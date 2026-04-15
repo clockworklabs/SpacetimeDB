@@ -16,9 +16,9 @@
     "spacetime:publish": "spacetime publish --module-path server --server maincloud"
   },
   "dependencies": {
-    "spacetimedb": "workspace:*",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "spacetimedb": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -34,8 +34,8 @@
     "globals": "^15.14.0",
     "jsdom": "^26.0.0",
     "prettier": "^3.3.3",
-    "typescript": "~5.6.2",
-    "typescript-eslint": "^8.18.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.58",
     "vite": "^7.3.8",
     "vitest": "3.2.6"
   },

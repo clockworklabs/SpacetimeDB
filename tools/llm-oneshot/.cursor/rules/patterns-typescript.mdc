@@ -73,7 +73,6 @@ spacetime publish chat-app-20260106-183045 --module-path backend/spacetimedb
     "module": "ESNext",
     "moduleResolution": "node",
     "strict": true,
-    "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "./dist"
   },
@@ -115,7 +114,7 @@ src/index.ts    → Import schema, define all reducers and lifecycle hooks
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.7.2",
+    "typescript": "~6.0",
     "vite": "^6.0.3"
   }
 }
