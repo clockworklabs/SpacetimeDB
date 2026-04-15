@@ -94,7 +94,7 @@ Create the Express + Socket.io server:
       "dotenv": "^16.4.5",
       "drizzle-kit": "^0.30.0",
       "tsx": "^4.19.0",
-      "typescript": "^5.4.0"
+      "typescript": "~6.0"
     }
   }
   ```
@@ -106,7 +106,6 @@ Create the Express + Socket.io server:
       "target": "ES2022",
       "module": "ES2022",
       "moduleResolution": "bundler",
-      "esModuleInterop": true,
       "strict": true,
       "outDir": "dist",
       "rootDir": "src",
@@ -178,7 +177,7 @@ Skip — PostgreSQL has no binding generation. The client calls REST/Socket.io A
       "@types/react": "^18.3.12",
       "@types/react-dom": "^18.3.1",
       "@vitejs/plugin-react": "^4.3.4",
-      "typescript": "^5.4.0",
+      "typescript": "~6.0",
       "vite": "^6.0.0"
     }
   }

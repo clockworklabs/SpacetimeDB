@@ -69,7 +69,7 @@
     "prettier": "^3.3.3",
     "@types/node": "^22.10.2",
     "tsx": "^4.21.0",
-    "typescript": "^5.9.3"
+    "typescript": "~6.0"
   },
   "dependencies": {
     "@noble/hashes": "^2.2.0"

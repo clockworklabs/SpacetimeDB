@@ -82,6 +82,6 @@
     "eslint": "^9.17.0",
     "prettier": "^3.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^5.9.3"
+    "typescript": "~6.0"
   }
 }
