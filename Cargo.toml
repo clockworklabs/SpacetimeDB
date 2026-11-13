@@ -163,7 +163,7 @@ debug = true
 version = "2.17.0"
 edition = "2024"
 # update rust-toolchain.toml too!
-rust-version = "1.97"
+rust-version = "1.98"
 
 [workspace.dependencies]
 spacetimedb = { path = "crates/bindings", version = "=2.17.0" }
