@@ -8182,6 +8182,7 @@ dependencies = [
  "mimalloc",
  "names",
  "notify",
+ "openssl",
  "path-clean",
  "percent-encoding",
  "pretty_assertions",

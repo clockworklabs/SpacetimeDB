@@ -45,6 +45,19 @@ export {
 } from './http.ts';
 export type { HandlerContext, HttpHandlerExport } from './http.ts';
 export { ScheduleAt } from '../lib/schedule_at.ts';
+export { AiError } from './ai.ts';
+export type { JsonObject, JsonValue } from '../lib/reducers.ts';
+export type {
+  Ai,
+  ChatMessage,
+  ChatReply,
+  ChatRequest,
+  EmbedReply,
+  EmbedRequest,
+  OwnKey,
+  Tool,
+  ToolCall,
+} from './ai.ts';
 
 export type { Environment } from './environment.ts';
 

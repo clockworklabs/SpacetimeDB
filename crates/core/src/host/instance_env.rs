@@ -1092,6 +1092,25 @@ impl InstanceEnv {
         //
         // See comments on and in `convert_http_request` for justification that there's no sensitive info in this error.
         let (request, timeout) = convert_http_request(request).map_err(http_error)?;
+        let max_timeout = Duration::from_secs(self.replica_ctx.module_http.max_timeout_secs);
+
+        // Requests for the reserved AI address go to the AI gateway, never to the internet.
+        // A model call often takes longer than the default timeout, so these default to the ceiling.
+        if super::ai_gateway::names_reserved_host(&request.uri) {
+            let gateway = self.replica_ctx.module_http.ai_gateway.clone();
+            let database = *self.database_identity();
+            let timeout = timeout.unwrap_or(max_timeout).min(max_timeout);
+            let fut = tokio::spawn(super::ai_gateway::send(gateway, database, request, body, timeout))
+                .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
+            let procedures_running = self.replica_ctx.procedures_running.clone();
+            return Ok(futures::future::Either::Left(async move {
+                let _in_progress_metric = _in_progress_metric;
+                procedures_running
+                    .run_until_cancelled(fut)
+                    .await
+                    .ok_or(NodesError::ShuttingDown)
+            }));
+        }
 
         let request = http::Request::from_parts(request, body);
 
@@ -1103,8 +1122,8 @@ impl InstanceEnv {
             .map_err(http_error)?;
 
         // If the user requested a timeout using our extension, slot it in to reqwest's timeout.
-        // Clamp to the range `0..HTTP_MAX_TIMEOUT`.
-        let timeout = timeout.unwrap_or(HTTP_DEFAULT_TIMEOUT).min(HTTP_MAX_TIMEOUT);
+        // Clamp to the range `0..max_timeout`.
+        let timeout = timeout.unwrap_or(HTTP_DEFAULT_TIMEOUT).min(max_timeout);
 
         // reqwest's timeout covers from the start of the request to the end of reading the body,
         // so there's no need to do our own timeout operation.
@@ -1158,7 +1177,7 @@ impl InstanceEnv {
         let database_identity = *self.database_identity();
         let procedures_running = self.replica_ctx.procedures_running.clone();
 
-        Ok(async move {
+        Ok(futures::future::Either::Right(async move {
             let (response, body) = procedures_running
                 .run_until_cancelled(response_fut)
                 .await
@@ -1193,7 +1212,7 @@ impl InstanceEnv {
                 .inc_by((response.size_in_bytes() + body.len()) as _);
 
             Ok((response, body))
-        })
+        }))
     }
 }
 
@@ -1203,12 +1222,6 @@ impl InstanceEnv {
 /// 30 seconds is generous enough for most external API calls (including LLM APIs)
 /// without silently hanging forever on a broken endpoint.
 const HTTP_DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
-/// Maximum timeout for HTTP requests performed by [`InstanceEnv::http_request`].
-///
-/// If the user requests a timeout longer than this, we will clamp to this value.
-/// 180 seconds accommodates long-running LLM and AI API calls,
-/// which routinely take 30-120 seconds for complex requests.
-const HTTP_MAX_TIMEOUT: Duration = Duration::from_secs(180);
 const MODULE_HTTP_DISABLED_ERROR: &str = "module outbound HTTP requests are disabled";
 const BLOCKED_HTTP_ADDRESS_ERROR: &str = "refusing to connect to private or special-purpose addresses";
 
@@ -1689,7 +1702,13 @@ pub(super) mod test {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
         let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
-        let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
+        let (replica_context, _runtime) = replica_ctx(
+            db,
+            crate::config::ModuleHttpConfig {
+                enabled: false,
+                ..Default::default()
+            },
+        )?;
         let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
         let request = st_http::Request {
             method: st_http::Method::Get,

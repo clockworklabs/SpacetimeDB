@@ -6,6 +6,7 @@ use core::ops::Deref;
 use spacetimedb_lib::bsatn;
 use std::rc::Rc;
 
+pub mod ai;
 #[cfg(feature = "unstable")]
 mod client_visibility_filter;
 pub mod http;
@@ -1492,6 +1493,8 @@ pub struct ProcedureContext {
 
     /// Methods for performing HTTP requests.
     pub http: crate::http::HttpClient,
+    /// Model calls through the Spacetime AI gateway or a provider.
+    pub ai: crate::ai::Ai,
     // TODO: Change rng?
     // Complex and requires design because we may want procedure RNG to behave differently from reducer RNG,
     // as it could actually be seeded by OS randomness rather than a deterministic source.
@@ -1524,6 +1527,7 @@ impl ProcedureContext {
             #[cfg(all(feature = "test-utils", feature = "rand08", not(target_arch = "wasm32")))]
             test_child_seed_rng: None,
             http: http::HttpClient::host(),
+            ai: ai::Ai::host(),
             #[cfg(feature = "rand08")]
             rng: std::cell::OnceCell::new(),
             #[cfg(feature = "rand08")]
@@ -1564,6 +1568,7 @@ impl ProcedureContext {
                 ))
             }),
             http,
+            ai: ai::Ai::host(),
             #[cfg(feature = "rand08")]
             rng: StdbRng::seeded_cell(rng_seed),
             #[cfg(feature = "rand")]

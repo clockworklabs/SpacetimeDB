@@ -82,6 +82,7 @@ rolldown_utils.workspace = true
 xmltree.workspace = true
 names.workspace = true
 notify.workspace = true
+openssl.workspace = true
 path-clean = "1.0.1"
 
 [dev-dependencies]

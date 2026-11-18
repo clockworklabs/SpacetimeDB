@@ -24,6 +24,7 @@ import {
 import { bsatnBaseSize } from '../lib/util.ts';
 import { Uuid } from '../lib/uuid.ts';
 import { httpClient, type HttpClient } from './http_internal.ts';
+import { makeAi, type Ai } from './ai.ts';
 import type { DbView } from './db_view.ts';
 import { makeRandom, makeRandomFromSeed, type Random } from './rng.ts';
 import {
@@ -118,6 +119,8 @@ export interface ProcedureCtx<S extends UntypedSchemaDef> {
   readonly timestamp: Timestamp;
   readonly connectionId: ConnectionId | null;
   readonly http: HttpClient;
+  /** Model calls through the Spacetime AI gateway or a provider. */
+  readonly ai: Ai;
   readonly random: Random;
   readonly as: ProcedureAliasViews<S>;
   withTx<T>(body: (ctx: TransactionCtx<S>) => T): T;
@@ -231,6 +234,7 @@ export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
   #dbView: () => DbView<any>;
   #backend: DatastoreBackend;
   #http: HttpClient;
+  #ai: Ai | undefined;
   #sleep: (duration: TimeDuration) => void;
   #childSeedRandom: Random | undefined;
   readonly env = environment as EnvironmentFor<S>;
@@ -277,6 +281,10 @@ export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
 
   get http() {
     return this.#http;
+  }
+
+  get ai() {
+    return (this.#ai ??= makeAi(this.#http, duration => this.sleep(duration)));
   }
 
   sleep(duration: TimeDuration): void {

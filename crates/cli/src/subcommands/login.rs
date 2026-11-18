@@ -1,8 +1,12 @@
 use crate::Config;
 use crate::{logout::ensure_logged_out, util::decode_identity};
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
+use openssl::ec::{EcGroup, EcKey};
+use openssl::nid::Nid;
+use openssl::pkey::PKey;
 use reqwest::Url;
 use serde::Deserialize;
+use spacetimedb_paths::SpacetimePaths;
 use webbrowser;
 
 pub const DEFAULT_AUTH_HOST: &str = "https://spacetimedb.com";
@@ -52,7 +56,7 @@ fn get_subcommands() -> Vec<Command> {
         .about("Show the current login info")]
 }
 
-pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches) -> Result<(), anyhow::Error> {
     if let Some((cmd, subcommand_args)) = args.subcommand() {
         return exec_subcommand(config, cmd, subcommand_args).await;
     }
@@ -79,9 +83,54 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         let host = Url::parse(&config.get_host_url(Some(server))?)?;
         spacetimedb_login_and_save(&mut config, &host, true, open_browser).await?;
     } else {
-        spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
+        let token = spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
+        register_server_key(paths, &host, &token).await?;
     }
 
+    Ok(())
+}
+
+/// Creates the key a local server signs logins and AI Gateway calls with, if it doesn't exist yet,
+/// and registers it with the signed-in account, so AI calls from this machine's server bill that account.
+/// `spacetime start` uses the key in the same folder.
+async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) -> anyhow::Result<()> {
+    let public_path = paths.cli_config_dir.jwt_pub_key();
+    let private_path = paths.cli_config_dir.jwt_priv_key();
+    let public_pem = match (public_path.read().ok(), private_path.read().ok()) {
+        (Some(public_pem), Some(_)) => public_pem,
+        (None, None) => {
+            // The same key type and PEM forms the server creates in `get_or_create_keys`.
+            let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+            let key = EcKey::generate(&group)?;
+            let public_pem = key.public_key_to_pem()?;
+            public_path.write(&public_pem)?;
+            private_path.write(PKey::from_ec_key(key)?.private_key_to_pem_pkcs8()?)?;
+            public_pem
+        }
+        _ => anyhow::bail!(
+            "Only one of {} and {} exists. Remove it to create a new key.",
+            public_path.display(),
+            private_path.display()
+        ),
+    };
+
+    #[derive(Deserialize)]
+    struct Registered {
+        key_id: String,
+    }
+    let registered: Registered = reqwest::Client::new()
+        .post(host.join("ai/v1/keys")?)
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)? }))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    println!(
+        "Registered this machine's server key ({}) for AI Gateway calls.",
+        registered.key_id
+    );
     Ok(())
 }
 

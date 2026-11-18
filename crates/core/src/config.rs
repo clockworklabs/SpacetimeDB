@@ -138,6 +138,7 @@ pub struct ConfigFile {
     pub certificate_authority: Option<CertificateAuthority>,
     pub logs: LogConfig,
     pub module_http: ModuleHttpConfig,
+    pub ai_gateway: Option<crate::host::ai_gateway::AiGatewayToml>,
     pub wasm: WasmConfig,
     pub v8: V8Config,
 }
@@ -151,6 +152,8 @@ struct ConfigFileToml {
     logs: LogConfig,
     #[serde(default)]
     module_http: ModuleHttpConfig,
+    #[serde(default)]
+    ai_gateway: Option<crate::host::ai_gateway::AiGatewayToml>,
     #[serde(default)]
     wasm: WasmConfigToml,
     #[serde(default)]
@@ -169,6 +172,7 @@ impl<'de> serde::Deserialize<'de> for ConfigFile {
             certificate_authority: config.certificate_authority,
             logs: config.logs,
             module_http: config.module_http,
+            ai_gateway: config.ai_gateway,
             wasm: WasmConfig {
                 procedure_instance_pool_size: config.wasm.procedure_instance_pool_size,
             },
@@ -217,16 +221,25 @@ pub struct LogConfig {
 }
 
 /// Controls outbound HTTP requests initiated by database modules.
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct ModuleHttpConfig {
     /// Whether modules may issue outbound HTTP requests.
     pub enabled: bool,
+    /// The longest a module's HTTP request may wait for its reply, in seconds.
+    pub max_timeout_secs: u64,
+    /// Where requests for the reserved AI address go. Built at startup from `[ai-gateway]`.
+    #[serde(skip)]
+    pub ai_gateway: Option<std::sync::Arc<crate::host::ai_gateway::AiGateway>>,
 }
 
 impl Default for ModuleHttpConfig {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            max_timeout_secs: 180,
+            ai_gateway: None,
+        }
     }
 }
 
