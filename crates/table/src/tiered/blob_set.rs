@@ -32,7 +32,7 @@ use crate::{
 };
 
 mod scan;
-pub use scan::{BlobScan, ScannedBlob};
+pub use scan::{BlobData, BlobScan, ScannedBlob};
 
 /// A blob set contains the content-addressed blobs, shared across all tables in
 /// a database.
@@ -564,7 +564,7 @@ impl BlobSet {
     }
 
     pub fn scan(&self) -> BlobScan<'_> {
-        BlobScan::new(&self.storage, self.entries.read())
+        BlobScan::new(self.entries.read())
     }
 
     /// The size + hash bytes of each resident blob in the set, summed.

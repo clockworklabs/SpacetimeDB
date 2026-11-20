@@ -5,15 +5,14 @@ use std::{
 };
 
 use spacetimedb_durability::TxOffset;
-use spacetimedb_fs_utils::dir_trie::{CountCreated, DirTrie};
+use spacetimedb_fs_utils::dir_trie::DirTrie;
 use spacetimedb_lib::{bsatn, Identity};
 use spacetimedb_paths::server::SnapshotDirPath;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
     page_pool::PagePool,
-    table::Table,
-    tiered::{BlobMap, BlobScan, ObjectKey},
+    tiered::{BlobMap, ObjectKey},
 };
 
 use crate::{
@@ -66,24 +65,6 @@ impl Snapshot {
     /// Obtain an iterator over the [`PathBuf`]s of all objects
     pub fn files<'a>(&'a self, repo: &'a SnapshotRepo) -> impl Iterator<Item = (blake3::Hash, PathBuf)> + 'a {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
-    }
-
-    pub(super) fn write_objects<'db, 'a>(
-        &mut self,
-        repo: &SnapshotRepo,
-        parent: Option<&SnapshotRepo>,
-        tables: impl Iterator<Item = &'db mut Table>,
-        blobs: BlobScan<'a>,
-        counter: &mut CountCreated,
-    ) -> Result<(), SnapshotError> {
-        let on_blob_write = |entry| self.blobs.push(entry);
-        let on_table_write = |entry| self.tables.push(entry);
-
-        let parent = parent.map(|repo| &repo.inner);
-        common::write_blobs(&repo.inner, parent, on_blob_write, counter, blobs)?;
-        common::write_tables(&repo.inner, parent, on_table_write, counter, tables)?;
-
-        Ok(())
     }
 
     pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
