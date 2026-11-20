@@ -36,7 +36,9 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use tokio_util::io::{InspectReader, InspectWriter, StreamReader};
 use zstd_framed::AsyncZstdReader;
 
-use crate::{common::read_from_file, ObjectType, Snapshot, SnapshotError, SnapshotRepository, WritableSnapshot};
+use crate::{
+    common::read_from_file, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotRepository, WritableSnapshot,
+};
 
 pub type Result<T> = std::result::Result<T, SnapshotError>;
 
@@ -228,8 +230,8 @@ pub fn default_page_pool() -> PagePool {
 pub struct SnapshotFetcher<P> {
     manifest: Snapshot,
     dir: SnapshotDirPath,
-    object_repo: Arc<WritableSnapshot>,
-    parent_repo: Option<Arc<WritableSnapshot>>,
+    object_repo: WritableSnapshot,
+    parent_repo: Option<ParentRepo>,
     provider: P,
 
     /// Re-usable memory for deserialized pages.
@@ -270,26 +272,17 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
 
         let snapshot_offset = manifest.tx_offset();
         let object_repo = manifest.clone().into_writable(&snapshot_dir)?;
-        let parent_offset = snapshot_repo.latest_snapshot_older_than(snapshot_offset)?;
-        // The parent offset must always be smaller than `snapshot`'s offset,
-        // because we locked `snapshot_dir`, so this snapshot is not selected.
-        debug_assert!(
-            parent_offset.is_none() || parent_offset.is_some_and(|offset| offset < snapshot_offset),
-            "invalid parent offset"
-        );
-        let parent_repo = parent_offset.and_then(|offset| {
-            let parent_dir = snapshot_repo.snapshot_dir_path(offset);
-            Snapshot::read_from_file(&parent_dir.snapshot_file(offset))
-                .and_then(|(snapshot, _)| snapshot.into_writable(&parent_dir))
-                .inspect_err(|e| warn!("error reading manifest for parent snapshot {offset}: {e}"))
-                .ok()
-        });
+        let parent_repo = object_repo
+            .parent()
+            .inspect_err(|e| warn!("failed to open parent of snapshot {snapshot_offset}: {e}"))
+            .ok()
+            .flatten();
 
         Ok(Self {
             manifest,
             dir: snapshot_dir,
-            object_repo: Arc::new(object_repo),
-            parent_repo: parent_repo.map(Arc::new),
+            object_repo,
+            parent_repo,
             provider,
             page_pool,
             buf_pool,
@@ -547,16 +540,25 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         let Some(parent) = self.parent_repo.as_ref() else {
             return Ok(false);
         };
+        if !parent.can_hardlink_to(&self.object_repo) {
+            return Ok(false);
+        }
 
-        let object_repo = Arc::clone(&self.object_repo);
-        let parent_repo = Arc::clone(parent);
+        let src_file = parent.file_path(key);
+        let dst_file = self.object_repo.file_path(key);
         if !self.dry_run {
-            spawn_blocking(move || object_repo.try_hardlink_from(&parent_repo, key))
-                .await
-                .unwrap()
-                .map_err(Into::into)
+            spawn_blocking(move || {
+                if let Some(parent) = dst_file.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::hard_link(src_file, dst_file)?;
+
+                Ok::<_, io::Error>(true)
+            })
+            .await
+            .unwrap()
+            .map_err(Into::into)
         } else {
-            let src_file = parent_repo.file_path(key);
             let meta = tokio::fs::metadata(src_file).await?;
             Ok(meta.is_file())
         }

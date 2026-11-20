@@ -23,7 +23,9 @@ use spacetimedb_table::{
     tiered::{BlobMap, BlobScan, ObjectKey},
 };
 
-use crate::{common, remote::ObjectProvider, v0, ObjectType, SnapshotError, SnapshotReadKindMetrics, TablePages};
+use crate::{
+    common, remote::ObjectProvider, v0, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics, TablePages,
+};
 
 pub const SNAPSHOT_VERSION: u8 = 1;
 
@@ -49,26 +51,30 @@ impl Snapshot {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
     }
 
-    pub fn write_objects<'db, 'a>(
+    pub(super) fn write_objects<'db, 'a>(
         &mut self,
         repo: &SnapshotRepo,
-        parent: Option<&SnapshotDirPath>,
+        parent: Option<&ParentRepo>,
         tables: impl Iterator<Item = &'db mut Table>,
         blobs: BlobScan<'a>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
-        let parent = parent.map(SnapshotRepo::open).transpose()?;
-
         common::write_blobs(
             &repo.blobs,
-            parent.as_ref().map(|repo| &repo.blobs),
+            parent.map(|repo| match repo {
+                ParentRepo::V0(repo) => &repo.inner,
+                ParentRepo::V1(repo) => &repo.blobs,
+            }),
             |entry| self.0.blobs.push(entry),
             counter,
             blobs,
         )?;
         common::write_tables(
             &repo.pages,
-            parent.as_ref().map(|repo| &repo.pages),
+            parent.map(|repo| match repo {
+                ParentRepo::V0(repo) => &repo.inner,
+                ParentRepo::V1(repo) => &repo.blobs,
+            }),
             |entry| self.0.tables.push(entry),
             counter,
             tables,
@@ -170,6 +176,10 @@ impl SnapshotRepo {
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
         }
+    }
+
+    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
+        common::parent_repo(&self.root)
     }
 
     pub(super) async fn untyped_object_reader(

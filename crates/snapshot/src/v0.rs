@@ -17,8 +17,8 @@ use spacetimedb_table::{
 };
 
 use crate::{
-    common, remote::ObjectProvider, BlobEntry, ObjectType, SnapshotError, SnapshotReadKindMetrics, TableEntry,
-    TablePages,
+    common, remote::ObjectProvider, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
+    TableEntry, TablePages,
 };
 
 pub const SNAPSHOT_VERSION: u8 = 0;
@@ -68,33 +68,20 @@ impl Snapshot {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
     }
 
-    pub fn write_objects<'db, 'a>(
+    pub(super) fn write_objects<'db, 'a>(
         &mut self,
         repo: &SnapshotRepo,
-        parent: Option<&SnapshotDirPath>,
+        parent: Option<&SnapshotRepo>,
         tables: impl Iterator<Item = &'db mut Table>,
         blobs: BlobScan<'a>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
-        let parent = parent.map(SnapshotRepo::open).transpose()?;
-
         let on_blob_write = |entry| self.blobs.push(entry);
         let on_table_write = |entry| self.tables.push(entry);
 
-        common::write_blobs(
-            &repo.inner,
-            parent.as_ref().map(|repo| &repo.inner),
-            on_blob_write,
-            counter,
-            blobs,
-        )?;
-        common::write_tables(
-            &repo.inner,
-            parent.as_ref().map(|repo| &repo.inner),
-            on_table_write,
-            counter,
-            tables,
-        )?;
+        let parent = parent.map(|repo| &repo.inner);
+        common::write_blobs(&repo.inner, parent, on_blob_write, counter, blobs)?;
+        common::write_tables(&repo.inner, parent, on_table_write, counter, tables)?;
 
         Ok(())
     }
@@ -126,7 +113,7 @@ impl Snapshot {
 
 pub struct SnapshotRepo {
     root: SnapshotDirPath,
-    inner: DirTrie,
+    pub(super) inner: DirTrie,
 }
 
 impl SnapshotRepo {
@@ -160,6 +147,10 @@ impl SnapshotRepo {
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         self.inner.file_path(key.as_bytes())
+    }
+
+    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
+        common::parent_repo(&self.root)
     }
 
     pub(super) async fn untyped_object_reader(

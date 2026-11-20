@@ -23,7 +23,7 @@
 
 #![allow(clippy::result_large_err)]
 
-use log::error;
+use log::{error, warn};
 use spacetimedb_data_structures::map::HashCollectionExt as _;
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::compression::{
@@ -402,6 +402,35 @@ pub struct WritableSnapshot {
     inner: RepoAndManifest,
 }
 
+enum ParentRepo {
+    V0(v0::SnapshotRepo),
+    V1(v1::SnapshotRepo),
+}
+
+impl ParentRepo {
+    fn file_path(&self, key: ObjectKey) -> PathBuf {
+        match self {
+            Self::V0(inner) => inner.file_path(key),
+            Self::V1(inner) => inner.file_path(key),
+        }
+    }
+
+    /// Determine whether it is safe to hardlink objects from `self` into
+    /// `target`.
+    ///
+    /// Currently, the only unsafe combination is V1 -> V0, because an object
+    /// with hash `H` can exist both as a blob and a page in V1, but not in V0
+    /// repos.
+    fn can_hardlink_to(&self, target: &WritableSnapshot) -> bool {
+        match (self, &target.inner) {
+            (ParentRepo::V1 { .. }, RepoAndManifest::V0 { .. }) => false,
+            (ParentRepo::V0 { .. }, RepoAndManifest::V0 { .. })
+            | (ParentRepo::V0 { .. }, RepoAndManifest::V1 { .. })
+            | (ParentRepo::V1 { .. }, RepoAndManifest::V1 { .. }) => true,
+        }
+    }
+}
+
 enum RepoAndManifest {
     V0 {
         manifest: v0::Snapshot,
@@ -540,27 +569,30 @@ impl WritableSnapshot {
 
     fn write_objects<'db, 'a>(
         &mut self,
-        parent: Option<&SnapshotDirPath>,
+        parent: Option<&ParentRepo>,
         tables: impl Iterator<Item = &'db mut Table>,
         blobs: BlobScan<'a>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
         match &mut self.inner {
-            RepoAndManifest::V0 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
+            RepoAndManifest::V0 { manifest, repo } => manifest.write_objects(
+                repo,
+                parent.and_then(|repo| match repo {
+                    ParentRepo::V0(v0) => Some(v0),
+                    ParentRepo::V1(_) => None,
+                }),
+                tables,
+                blobs,
+                counter,
+            ),
             RepoAndManifest::V1 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
         }
     }
 
-    fn try_hardlink_from(&self, parent: &Self, key: ObjectKey) -> io::Result<bool> {
-        let src = parent.file_path(key);
-        if src.is_file() {
-            let dst = self.file_path(key);
-            fs::create_dir_all(dst.parent().expect("dir trie paths have a parent"))?;
-            fs::hard_link(src, dst)?;
-
-            Ok(true)
-        } else {
-            Ok(false)
+    fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
+        match &self.inner {
+            RepoAndManifest::V0 { repo, .. } => repo.parent(),
+            RepoAndManifest::V1 { repo, .. } => repo.parent(),
         }
     }
 }
@@ -740,6 +772,13 @@ impl Snapshot {
         }
         .map_err(Into::into)
         .map(|inner| ReadableSnapshot { inner })
+    }
+
+    pub(crate) fn into_parent_repo(self, dir: &SnapshotDirPath) -> io::Result<ParentRepo> {
+        match self {
+            Self::V0(inner) => inner.repo(dir).map(ParentRepo::V0),
+            Self::V1(inner) => inner.repo(dir).map(ParentRepo::V1),
+        }
     }
 }
 
@@ -947,7 +986,12 @@ impl SnapshotRepository {
         let mut counter = CountCreated::default();
 
         let mut object_repo = manifest.into_writable(&snapshot_dir)?;
-        let parent = self.latest_snapshot()?.map(|offset| self.snapshot_dir_path(offset));
+        let parent = object_repo
+            .parent()
+            .inspect_err(|e| warn!("failed to open parent of snapshot {tx_offset}: {e}"))
+            .ok()
+            .flatten()
+            .and_then(|parent| parent.can_hardlink_to(&object_repo).then_some(parent));
         object_repo.write_objects(parent.as_ref(), tables, blobs, &mut counter)?;
 
         log::info!(
@@ -1175,41 +1219,11 @@ impl SnapshotRepository {
     /// Does not verify that the snapshot of the returned `TxOffset` is valid and uncorrupted,
     /// so a subsequent [`Self::read_snapshot`] may fail.
     pub fn latest_snapshot_older_than(&self, upper_bound: TxOffset) -> Result<Option<TxOffset>, SnapshotError> {
-        Ok(self
-            .all_snapshots()?
-            // Ignore `tx_offset`s greater than the current upper bound.
-            .filter(|tx_offset| *tx_offset <= upper_bound)
-            // Select the largest TxOffset.
-            .max())
+        common::latest_snapshot_older_than(&self.root, upper_bound)
     }
 
     pub fn all_snapshots(&self) -> Result<impl Iterator<Item = TxOffset> + use<>, SnapshotError> {
-        Ok(self
-            .root
-            // Item = Result<DirEntry>
-            .read_dir()?
-            // Item = DirEntry
-            .filter_map(Result::ok)
-            // Item = PathBuf
-            .map(|dirent| dirent.path())
-            // Ignore entries not shaped like snapshot directories.
-            .filter(|path| path.extension() == Some(OsStr::new(SNAPSHOT_DIR_EXT)))
-            // Ignore entries whose lockfile still exists.
-            .filter(|path| !Lockfile::lock_path(path).exists())
-            // Parse each entry's TxOffset from the file name; ignore unparsable.
-            // Also ignore if the snapshot file doesn't exists.
-            // This can happen on incomplete transfers, or if something went
-            // wrong during creation.
-            // Item = TxOffset
-            .filter_map(|path| {
-                let offset = TxOffset::from_str_radix(path.file_stem()?.to_str()?, 10).ok()?;
-                let snapshot_file = SnapshotDirPath::from_path_unchecked(path).snapshot_file(offset);
-                if !snapshot_file.0.exists() {
-                    None
-                } else {
-                    Some(offset)
-                }
-            }))
+        common::all_snapshots(&self.root)
     }
 
     /// Return an interator of [`ArchivedSnapshotDirPath`] for all the archived snapshot directories on disk

@@ -1,11 +1,11 @@
-use std::{collections::BTreeSet, io::Cursor, num::NonZeroUsize, sync::Arc};
+use std::{collections::BTreeSet, io::Cursor, sync::Arc};
 
 use proptest::{collection::vec, prelude::*};
 use spacetimedb_sats::{product, AlgebraicType};
 use spacetimedb_schema::schema::TableSchema;
 use spacetimedb_table::{
     indexes::SquashedOffset,
-    tiered::{EvictionPolicy, ScannedBlob, TieredDatabaseStorage, TieredStorageConfig},
+    tiered::{EvictionPolicy, TieredDatabaseStorage, TieredStorageConfig},
 };
 use tempfile::tempdir;
 

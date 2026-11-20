@@ -1,17 +1,23 @@
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     fs::{self, File},
     io::{self, Write as _},
     num::NonZeroUsize,
     time::Instant,
 };
 
+use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::{
     compression::{CompressReader, CompressType},
     dir_trie::{o_excl, o_rdonly, CountCreated, DirTrie},
+    lockfile::Lockfile,
 };
 use spacetimedb_lib::bsatn;
-use spacetimedb_paths::server::SnapshotFilePath;
+use spacetimedb_paths::{
+    server::{SnapshotDirPath, SnapshotFilePath, SnapshotsPath},
+    FromPathUnchecked as _,
+};
 use spacetimedb_primitives::TableId;
 use spacetimedb_table::{
     blob_store::BlobHash,
@@ -23,8 +29,8 @@ use spacetimedb_table::{
 use tempfile::NamedTempFile;
 
 use crate::{
-    v0, v1, BlobEntry, FileOrDirPath, ObjectType, Snapshot, SnapshotError, SnapshotReadKindMetrics, TableEntry,
-    TablePages, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
+    v0, v1, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
+    TableEntry, TablePages, MAGIC, SNAPSHOT_DIR_EXT, ZERO_HASH_DENOTING_ABSENT_PAGE,
 };
 
 pub(crate) fn read_from_file(path: &SnapshotFilePath) -> Result<(blake3::Hash, Snapshot, CompressType), SnapshotError> {
@@ -341,4 +347,58 @@ pub(crate) fn write_snapshot_file(
     FileOrDirPath::Dir(&snapshot_dir.0).sync_all()?;
 
     Ok(())
+}
+
+pub(crate) fn latest_snapshot_older_than(
+    root: &SnapshotsPath,
+    upper_bound: TxOffset,
+) -> Result<Option<TxOffset>, SnapshotError> {
+    all_snapshots(root).map(|iter| iter.filter(|&tx_offset| tx_offset <= upper_bound).max())
+}
+
+pub(crate) fn all_snapshots(root: &SnapshotsPath) -> Result<impl Iterator<Item = TxOffset> + use<>, SnapshotError> {
+    Ok(root
+        // Item = Result<DirEntry>
+        .read_dir()?
+        // Item = DirEntry
+        .filter_map(Result::ok)
+        // Item = PathBuf
+        .map(|dirent| dirent.path())
+        // Ignore entries not shaped like snapshot directories.
+        .filter(|path| path.extension() == Some(OsStr::new(SNAPSHOT_DIR_EXT)))
+        // Ignore entries whose lockfile still exists.
+        .filter(|path| !Lockfile::lock_path(path).exists())
+        // Parse each entry's TxOffset from the file name; ignore unparsable.
+        // Also ignore if the snapshot file doesn't exists.
+        // This can happen on incomplete transfers, or if something went
+        // wrong during creation.
+        // Item = TxOffset
+        .filter_map(|path| {
+            let offset = TxOffset::from_str_radix(path.file_stem()?.to_str()?, 10).ok()?;
+            let snapshot_file = SnapshotDirPath::from_path_unchecked(path).snapshot_file(offset);
+            if !snapshot_file.0.exists() {
+                None
+            } else {
+                Some(offset)
+            }
+        }))
+}
+
+pub(crate) fn parent_repo(dir: &SnapshotDirPath) -> Result<Option<ParentRepo>, SnapshotError> {
+    // At offset zero there cannot be a preceding manifest.
+    let before = match dir.tx_offset() {
+        Some(0) => return Ok(None),
+        Some(offset) => offset - 1,
+        None => TxOffset::MAX,
+    };
+    let root = dir.snapshots();
+    let Some(offset) = latest_snapshot_older_than(&root, before)? else {
+        return Ok(None);
+    };
+
+    let parent_dir = root.snapshot_dir(offset);
+    let (parent_snapshot, _) = Snapshot::read_from_file(&parent_dir.snapshot_file(offset))?;
+    let parent_repo = parent_snapshot.into_parent_repo(&parent_dir)?;
+
+    Ok(Some(parent_repo))
 }
