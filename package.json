@@ -49,6 +49,9 @@
       "cross-spawn@7": "^7.1.0",
       "ws@8": "^8.23.0",
       "websocket-driver@0": "^0.8.2"
+    },
+    "patchedDependencies": {
+      "@signalwire/docusaurus-plugin-llms-txt@1.2.2": "patches/@signalwire__docusaurus-plugin-llms-txt@1.2.2.patch"
     }
   }
 }

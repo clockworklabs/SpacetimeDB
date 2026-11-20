@@ -15,6 +15,11 @@ overrides:
   ws@8: ^8.23.0
   websocket-driver@0: ^0.8.2
 
+patchedDependencies:
+  '@signalwire/docusaurus-plugin-llms-txt@1.2.2':
+    hash: 3ed49912d510efcea32486fa5a443b7327aef91e35a4f996e0e00dabf04c0da6
+    path: patches/@signalwire__docusaurus-plugin-llms-txt@1.2.2.patch
+
 importers:
 
   .:
@@ -329,7 +334,7 @@ importers:
         version: 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.33))(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@signalwire/docusaurus-plugin-llms-txt':
         specifier: ^1.2.2
-        version: 1.2.2(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@18.3.23)(react@18.3.1))(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.6.3))
+        version: 1.2.2(patch_hash=3ed49912d510efcea32486fa5a443b7327aef91e35a4f996e0e00dabf04c0da6)(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@18.3.23)(react@18.3.1))(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.6.3))
       '@types/react':
         specifier: ^18.3.23
         version: 18.3.23
@@ -22008,7 +22013,7 @@ snapshots:
 
   '@sideway/pinpoint@2.0.0': {}
 
-  '@signalwire/docusaurus-plugin-llms-txt@1.2.2(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@18.3.23)(react@18.3.1))(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.6.3))':
+  '@signalwire/docusaurus-plugin-llms-txt@1.2.2(patch_hash=3ed49912d510efcea32486fa5a443b7327aef91e35a4f996e0e00dabf04c0da6)(@docusaurus/core@3.10.2(@mdx-js/react@3.1.1(@types/react@18.3.23)(react@18.3.1))(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.6.3))':
     dependencies:
       '@docusaurus/core': 3.10.2(@mdx-js/react@3.1.1(@types/react@18.3.23)(react@18.3.1))(debug@4.4.3)(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.6.3)
       fs-extra: 11.3.2
