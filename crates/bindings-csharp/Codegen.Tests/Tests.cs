@@ -824,6 +824,147 @@ public static class GeneratorSnapshotTests
     }
 
 #if NET10_0_OR_GREATER
+    // Runs against the module runtime, which this project doesn't reference, so it compiles and
+    // loads a check like `NamespaceDependenciesRegisterOnceInStableOrder` does, and like it is
+    // .NET 10 only: the .NET 8 fixture's language version can't compile the runtime.
+    [Fact]
+    public static async Task RegisterMigrationBuildsMigrationsSection()
+    {
+        var fixture = await Fixture.Compile("server");
+        var check = CSharpCompilation.Create(
+            "MigrationCheck",
+            [
+                CSharpSyntaxTree.ParseText(
+                    """
+                    using System;
+                    using System.Linq;
+                    using SpacetimeDB.BSATN;
+                    using SpacetimeDB.Internal;
+
+                    public sealed class OldUser { }
+
+                    public static class MigrationCheck {
+                        // Bytes 1, 2, ..., so reading them in the wrong order gives a different hash.
+                        private static byte[] Hash(int length) =>
+                            Enumerable.Range(1, length).Select(i => (byte)i).ToArray();
+
+                        private static RawTableDefV10 OldUserTable(ITypeRegistrar registrar) {
+                            var type = registrar.RegisterType<OldUser>(_ => new AlgebraicType.Product(
+                                [new AggregateElement("id", new AlgebraicType.U64(default))]
+                            ));
+                            return new RawTableDefV10(
+                                SourceName: "OldUser",
+                                ProductTypeRef: (uint)type.Ref_,
+                                PrimaryKey: [],
+                                Indexes: [],
+                                Constraints: [],
+                                Sequences: [],
+                                TableType: TableType.User,
+                                TableAccess: TableAccess.Public,
+                                DefaultValues: [],
+                                IsEvent: false
+                            );
+                        }
+
+                        public static string[] Migration() {
+                            var builder = new ModuleBuilder();
+                            builder.RegisterMigration(Hash(32), dropped => dropped.RegisterTable(OldUserTable));
+                            var migration = builder.BuildModuleDefinition().Sections
+                                .OfType<RawModuleDefV10Section.Migrations>()
+                                .Single()
+                                .Migrations_.Single();
+                            return [
+                                migration.Name,
+                                // The hash is the first field, so these are its bytes on the wire,
+                                // which Rust reads with `u256::from_le_bytes`.
+                                IStructuralReadWrite.ToBytes(migration)[..32].SequenceEqual(Hash(32)).ToString(),
+                                string.Join(",", migration.Dropped.Sections.Select(section => section.GetType().Name)),
+                            ];
+                        }
+
+                        public static string Rejection(int hashLength, bool twice) {
+                            var builder = new ModuleBuilder();
+                            try {
+                                if (twice) builder.RegisterMigration(Hash(hashLength), _ => { });
+                                builder.RegisterMigration(Hash(hashLength), _ => { });
+                                return "";
+                            } catch (ArgumentException e) {
+                                return e.Message;
+                            }
+                        }
+                    }
+                    """,
+                    fixture.ParseOptions
+                ),
+            ],
+            fixture.SampleCompilation.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        // The runtime is a project reference, so it's a compilation that has to be emitted too.
+        var images = new Dictionary<string, byte[]>();
+        void Emit(Compilation compilation)
+        {
+            foreach (var reference in compilation.References.OfType<CompilationReference>())
+            {
+                if (!images.ContainsKey(reference.Compilation.AssemblyName!))
+                {
+                    Emit(reference.Compilation);
+                }
+            }
+            using var dll = new MemoryStream();
+            var result = compilation.Emit(dll);
+            Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+            images[compilation.AssemblyName!] = dll.ToArray();
+        }
+        Emit(check);
+
+        var loadContext = new System.Runtime.Loader.AssemblyLoadContext(
+            "MigrationCheck",
+            isCollectible: true
+        );
+        loadContext.Resolving += (context, name) =>
+            images.TryGetValue(name.Name!, out var image)
+                ? context.LoadFromStream(new MemoryStream(image))
+                : context.LoadFromAssemblyPath(
+                    fixture
+                        .SampleCompilation.References.OfType<PortableExecutableReference>()
+                        .Single(r => Path.GetFileNameWithoutExtension(r.FilePath) == name.Name)
+                        .FilePath!
+                );
+        try
+        {
+            var type = loadContext
+                .LoadFromStream(new MemoryStream(images["MigrationCheck"]))
+                .GetType("MigrationCheck")!;
+            object Call(string method, params object[] args) =>
+                type.GetMethod(method)!.Invoke(null, args)!;
+
+            var name =
+                "migration_" + string.Concat(Enumerable.Range(1, 32).Select(i => i.ToString("x2")));
+            Assert.Equal<string[]>(
+                [
+                    name,
+                    "True",
+                    // No `Environment` section, which the host rejects in a dropped definition.
+                    "Typespace,Types,Tables",
+                ],
+                (string[])Call("Migration")
+            );
+            Assert.StartsWith(
+                "A schema hash is 32 bytes, got 31",
+                (string)Call("Rejection", 31, false)
+            );
+            Assert.StartsWith(
+                $"`{name}` is already registered",
+                (string)Call("Rejection", 32, true)
+            );
+        }
+        finally
+        {
+            loadContext.Unload();
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
