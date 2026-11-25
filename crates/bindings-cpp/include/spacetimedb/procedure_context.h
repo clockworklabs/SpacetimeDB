@@ -9,6 +9,7 @@
 #include <spacetimedb/internal/tx_execution.h>
 #include <spacetimedb/random.h> // For StdbRng
 #include <spacetimedb/http.h> // For HttpClient
+#include <spacetimedb/ai.h> // For ai::Ai
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
@@ -71,6 +72,10 @@ public:
     // IMPORTANT: HTTP calls are NOT allowed inside transactions!
     // Always call HTTP before with_tx() or try_with_tx()
     HttpClient http;
+
+    // Model calls through the Spacetime AI gateway or a provider.
+    // Like http, not allowed inside transactions.
+    ai::Ai ai;
 
 private:
     // Lazily initialized RNG for UUID generation
