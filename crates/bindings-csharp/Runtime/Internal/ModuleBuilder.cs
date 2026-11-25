@@ -178,6 +178,12 @@ public sealed class ModuleBuilder
         where View : ITableView<View, T>, new() =>
         RegisterTable(View.MakeTableDesc(TypeRegistrar), View.MakeScheduleDesc(), View.CachePolicy);
 
+    // For migration's dropped tables (without a table view type).
+    internal void RegisterTable(
+        Func<ITypeRegistrar, RawTableDefV10> makeTableDesc,
+        TableCachePolicy cachePolicy
+    ) => RegisterTable(makeTableDesc(TypeRegistrar), null, cachePolicy);
+
     internal void RegisterTable(
         RawTableDefV10 table,
         RawScheduleDefV10? schedule,
@@ -312,12 +318,16 @@ public sealed class ModuleBuilder
             }
         }
 
-        var sections = new List<RawModuleDefV10Section>
-        {
-            new RawModuleDefV10Section.Typespace(typespace),
-            new RawModuleDefV10Section.Environment(environment),
-        };
+        var sections = new List<RawModuleDefV10Section>();
 
+        if (typespace.Types.Count > 0)
+        {
+            sections.Add(new RawModuleDefV10Section.Typespace(typespace));
+        }
+        if (environment.Count > 0)
+        {
+            sections.Add(new RawModuleDefV10Section.Environment(environment));
+        }
         if (submoduleDefs.Count > 0)
         {
             sections.Add(new RawModuleDefV10Section.Submodules([.. submoduleDefs]));
