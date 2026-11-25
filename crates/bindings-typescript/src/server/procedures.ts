@@ -284,7 +284,7 @@ export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
   }
 
   get ai() {
-    return (this.#ai ??= makeAi(this.#http, duration => this.sleep(duration)));
+    return (this.#ai ??= makeAi(this.#http));
   }
 
   sleep(duration: TimeDuration): void {

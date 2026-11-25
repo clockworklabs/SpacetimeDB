@@ -36,7 +36,12 @@ export type ChatReply = {
   text: string | null;
   tool_calls: ToolCall[];
   finish_reason: string;
-  usage: { prompt_tokens: number; completion_tokens: number };
+  /** `energy_tev` is the energy the call was charged, in TeV. Zero for calls made with the developer's own key. */
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    energy_tev: number;
+  };
   /** The provider's whole reply. */
   body: JsonValue;
 };
@@ -49,7 +54,8 @@ export type EmbedRequest = {
 };
 export type EmbedReply = {
   embeddings: number[][];
-  usage: { prompt_tokens: number };
+  /** `energy_tev` is the energy the call was charged, in TeV. Zero for calls made with the developer's own key. */
+  usage: { prompt_tokens: number; energy_tev: number };
   body: JsonValue;
 };
 
@@ -76,7 +82,6 @@ export interface Ai {
 }
 
 const GATEWAY_BASE_URL = 'https://ai.spacetime.internal/v1';
-const MAX_RETRIES = 2;
 /** Longer than any ceiling; the host clamps it to its request-timeout ceiling. */
 const REQUEST_TIMEOUT = TimeDuration.fromMillis(24 * 60 * 60 * 1000);
 const KNOWN_CODES = new Set([
@@ -106,19 +111,6 @@ function errorFromReply(status: number, reply: any): AiError {
               ? 'rate_limit_exceeded'
               : 'upstream_error';
   return new AiError(code, message);
-}
-
-/** Like the OpenAI library: retry 408, 409, 429 and 5xx. Unlike it, don't retry `timeout`,
- *  because a call that used the whole ceiling would likely time out again,
- *  or `insufficient_quota`, which OpenAI sends with status 429. */
-function isRetryable(status: number, err: AiError): boolean {
-  const retryableStatus =
-    status === 408 || status === 409 || status === 429 || status >= 500;
-  return (
-    retryableStatus &&
-    err.code !== 'timeout' &&
-    err.code !== 'insufficient_quota'
-  );
 }
 
 function toWire(m: ChatMessage): JsonValue {
@@ -180,63 +172,42 @@ function parseChatReply(body: any): ChatReply {
     usage: {
       prompt_tokens: body.usage?.prompt_tokens ?? 0,
       completion_tokens: body.usage?.completion_tokens ?? 0,
+      energy_tev: body.usage?.energy_tev ?? 0,
     },
     body,
   };
 }
 
-export function makeAi(
-  http: HttpClient,
-  sleep: (duration: TimeDuration) => void
-): Ai {
+export function makeAi(http: HttpClient): Ai {
+  /** Sends one call. The gateway retries failed calls, so the library doesn't. */
   function call(path: string, body: JsonValue, key?: OwnKey): any {
     const base = key ? key.baseURL.replace(/\/+$/, '') : GATEWAY_BASE_URL;
     const headers: Record<string, string> = {
       'content-type': 'application/json',
     };
     if (key) headers.authorization = `Bearer ${key.apiKey}`;
-    const text = JSON.stringify(body);
-    for (let attempt = 0; ; attempt++) {
-      let err: AiError;
-      let retryable: boolean;
-      let retryAfter: number | undefined;
-      try {
-        const response = http.fetch(base + path, {
-          method: 'POST',
-          headers,
-          body: text,
-          timeout: REQUEST_TIMEOUT,
-        });
-        let reply: any = null;
-        try {
-          reply = response.json();
-        } catch {
-          reply = null;
-        }
-        if (response.ok) return reply;
-        err = errorFromReply(response.status, reply);
-        retryable = isRetryable(response.status, err);
-        const ra = Number(response.headers.get('retry-after'));
-        retryAfter = Number.isFinite(ra) && ra > 0 ? ra : undefined;
-      } catch (e) {
-        // Only a failed request is the provider's problem. Other host errors,
-        // such as calling inside a transaction, are the module's and pass through.
-        if (!(e instanceof errors.HttpError)) throw e;
-        err = new AiError('upstream_error', (e as Error).message);
-        retryable = true;
-      }
-      if (attempt >= MAX_RETRIES || !retryable) throw err;
-      const waitMs = Math.min(
-        retryAfter !== undefined ? retryAfter * 1000 : 500 * 2 ** attempt,
-        8000
-      );
-      try {
-        sleep(TimeDuration.fromMillis(waitMs));
-      } catch {
-        // The TypeScript host runtime has no sleep yet, so a retry can't wait. Report the failure.
-        throw err;
-      }
+    let response;
+    try {
+      response = http.fetch(base + path, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        timeout: REQUEST_TIMEOUT,
+      });
+    } catch (e) {
+      // Only a failed request is the provider's problem. Other host errors,
+      // such as calling inside a transaction, are the module's and pass through.
+      if (!(e instanceof errors.HttpError)) throw e;
+      throw new AiError('upstream_error', (e as Error).message);
     }
+    let reply: any = null;
+    try {
+      reply = response.json();
+    } catch {
+      reply = null;
+    }
+    if (response.ok) return reply;
+    throw errorFromReply(response.status, reply);
   }
 
   return Object.freeze({
@@ -258,7 +229,10 @@ export function makeAi(
       }
       return {
         embeddings: reply.data.map((d: any) => d.embedding),
-        usage: { prompt_tokens: reply.usage?.prompt_tokens ?? 0 },
+        usage: {
+          prompt_tokens: reply.usage?.prompt_tokens ?? 0,
+          energy_tev: reply.usage?.energy_tev ?? 0,
+        },
         body: reply,
       };
     },

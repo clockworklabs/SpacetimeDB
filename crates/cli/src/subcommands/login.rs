@@ -5,7 +5,7 @@ use openssl::ec::{EcGroup, EcKey};
 use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use reqwest::Url;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use spacetimedb_paths::SpacetimePaths;
 use webbrowser;
 
@@ -114,6 +114,8 @@ async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) ->
         ),
     };
 
+    let proof = sign_registration(&private_path.read()?, token)?;
+
     #[derive(Deserialize)]
     struct Registered {
         key_id: String,
@@ -121,7 +123,7 @@ async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) ->
     let registered: Registered = reqwest::Client::new()
         .post(host.join("ai/v1/keys")?)
         .bearer_auth(token)
-        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)? }))
+        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)?, "proof": proof }))
         .send()
         .await?
         .error_for_status()?
@@ -132,6 +134,57 @@ async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) ->
         registered.key_id
     );
     Ok(())
+}
+
+/// The issuer of key registration proofs. It differs from the AI token issuer, and the proof has no
+/// subject, so a proof is never accepted as an AI token or as a login.
+const REGISTRATION_ISSUER: &str = "spacetimedb-ai-key-v1";
+
+/// Signs a short note with the server's private key, naming the account the key is being registered to.
+/// The website accepts a key only with a note signed by that key, so a key can only be registered
+/// from the machine that holds it.
+fn sign_registration(private_pem: &[u8], token: &str) -> anyhow::Result<String> {
+    #[derive(Serialize)]
+    struct Proof<'a> {
+        iss: &'a str,
+        /// The website account ID, from the login token's subject.
+        account: String,
+        iat: u64,
+        /// The website accepts the note only until this time: 60 seconds after signing.
+        exp: u64,
+        /// A one-time ID. The website refuses an ID it has already seen.
+        jti: String,
+    }
+    #[derive(Deserialize)]
+    struct LoginClaims {
+        sub: String,
+    }
+    use base64::Engine as _;
+    let payload = token
+        .split('.')
+        .nth(1)
+        .ok_or_else(|| anyhow::anyhow!("The login token is not a JSON web token."))?;
+    let claims: LoginClaims =
+        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload)?)?;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let mut jti = [0u8; 16];
+    openssl::rand::rand_bytes(&mut jti)?;
+    let proof = Proof {
+        iss: REGISTRATION_ISSUER,
+        account: claims.sub,
+        iat: now,
+        exp: now + 60,
+        jti: jti.iter().map(|b| format!("{b:02x}")).collect(),
+    };
+    let key = jsonwebtoken::EncodingKey::from_ec_pem(private_pem)?;
+    Ok(jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256),
+        &proof,
+        &key,
+    )?)
 }
 
 async fn exec_subcommand(config: Config, cmd: &str, args: &ArgMatches) -> Result<(), anyhow::Error> {

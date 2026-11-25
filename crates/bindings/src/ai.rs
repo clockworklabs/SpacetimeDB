@@ -4,7 +4,7 @@
 //! sends to the Spacetime AI gateway, or straight to a provider with the developer's own key.
 
 use crate::http::{HttpClient, Request, Timeout};
-use spacetimedb_lib::{TimeDuration, Timestamp};
+use spacetimedb_lib::TimeDuration;
 
 /// Builds a [`Json`] value from JSON syntax.
 pub use serde_json::json;
@@ -14,7 +14,6 @@ pub use serde_json::Value as Json;
 pub type JsonObject = serde_json::Map<String, Json>;
 
 const GATEWAY_BASE_URL: &str = "https://ai.spacetime.internal/v1";
-const MAX_RETRIES: u32 = 2;
 /// Longer than any ceiling; the host clamps it to its request-timeout ceiling.
 const REQUEST_TIMEOUT_SECS: i64 = 24 * 60 * 60;
 
@@ -145,6 +144,8 @@ pub struct ChatReply {
 pub struct ChatUsage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
+    /// The energy the call was charged, in TeV. Zero for calls made with the developer's own key.
+    pub energy_tev: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -165,6 +166,8 @@ pub struct EmbedReply {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EmbedUsage {
     pub prompt_tokens: u64,
+    /// The energy the call was charged, in TeV. Zero for calls made with the developer's own key.
+    pub energy_tev: f64,
 }
 
 /// Sends the call straight to a provider with the developer's own key, instead of through the gateway.
@@ -230,88 +233,55 @@ impl Ai {
                     .ok_or_else(|| bad_reply("no embedding"))
             })
             .collect::<Result<_, _>>()?;
-        let prompt_tokens = body.pointer("/usage/prompt_tokens").and_then(Json::as_u64).unwrap_or(0);
+        let usage = EmbedUsage {
+            prompt_tokens: body.pointer("/usage/prompt_tokens").and_then(Json::as_u64).unwrap_or(0),
+            energy_tev: energy_tev(&body),
+        };
         Ok(EmbedReply {
             embeddings,
-            usage: EmbedUsage { prompt_tokens },
+            usage,
             body,
         })
     }
 
-    /// Sends one call, retrying a retryable failure up to [`MAX_RETRIES`] times with backoff.
+    /// Sends one call. The gateway retries failed calls, so the library doesn't.
     fn call(&self, path: &str, body: Json, key: Option<&OwnKey>) -> Result<Json, AiError> {
         let base = key.map_or(GATEWAY_BASE_URL, |k| k.base_url.trim_end_matches('/'));
-        let body = body.to_string();
-        let mut attempt = 0;
-        loop {
-            let mut builder = Request::builder()
-                .method("POST")
-                .uri(format!("{base}{path}"))
-                .header("content-type", "application/json")
-                .extension(Timeout(TimeDuration::from_micros(REQUEST_TIMEOUT_SECS * 1_000_000)));
-            if let Some(k) = key {
-                builder = builder.header("authorization", format!("Bearer {}", k.api_key));
-            }
-            let request = builder.body(body.clone()).map_err(|e| AiError {
-                code: "invalid_request".into(),
-                message: e.to_string(),
-            })?;
-            let (err, retryable, retry_after) = match self.http.send(request) {
-                Ok(response) => {
-                    let (parts, reply) = response.into_parts();
-                    let status = parts.status.as_u16();
-                    let reply: Json = serde_json::from_slice(&reply.into_bytes()).unwrap_or(Json::Null);
-                    if (200..300).contains(&status) {
-                        return Ok(reply);
-                    }
-                    let retry_after = parts
-                        .headers
-                        .get("retry-after")
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|v| v.trim().parse::<u64>().ok());
-                    let err = error_from_reply(status, &reply);
-                    (err.clone(), is_retryable(status, &err), retry_after)
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri(format!("{base}{path}"))
+            .header("content-type", "application/json")
+            .extension(Timeout(TimeDuration::from_micros(REQUEST_TIMEOUT_SECS * 1_000_000)));
+        if let Some(k) = key {
+            builder = builder.header("authorization", format!("Bearer {}", k.api_key));
+        }
+        let request = builder.body(body.to_string()).map_err(|e| AiError {
+            code: "invalid_request".into(),
+            message: e.to_string(),
+        })?;
+        match self.http.send(request) {
+            Ok(response) => {
+                let (parts, reply) = response.into_parts();
+                let status = parts.status.as_u16();
+                let reply: Json = serde_json::from_slice(&reply.into_bytes()).unwrap_or(Json::Null);
+                if (200..300).contains(&status) {
+                    Ok(reply)
+                } else {
+                    Err(error_from_reply(status, &reply))
                 }
-                // A dropped connection or other transport failure.
-                Err(e) => (
-                    AiError {
-                        code: "upstream_error".into(),
-                        message: e.to_string(),
-                    },
-                    true,
-                    None,
-                ),
-            };
-            if attempt >= MAX_RETRIES || !retryable {
-                return Err(err);
             }
-            attempt += 1;
-            // Exponential backoff from half a second, or the provider's `retry-after`, capped at 8 seconds.
-            let wait_ms = retry_after.map_or(500 << (attempt - 1), |s| s * 1000).min(8000);
-            sleep_ms(wait_ms);
+            // A dropped connection or other transport failure.
+            Err(e) => Err(AiError {
+                code: "upstream_error".into(),
+                message: e.to_string(),
+            }),
         }
     }
 }
 
-/// Like the OpenAI library: retry 408, 409, 429 and 5xx. Unlike it, don't retry `timeout`,
-/// because a call that used the whole ceiling would likely time out again,
-/// or `insufficient_quota`, which OpenAI sends with status 429.
-fn is_retryable(status: u16, err: &AiError) -> bool {
-    let retryable_status = matches!(status, 408 | 409 | 429 | 500..);
-    retryable_status && err.code != "timeout" && err.code != "insufficient_quota"
-}
-
-#[cfg(target_arch = "wasm32")]
-fn sleep_ms(ms: u64) {
-    let now = spacetimedb_bindings_sys::procedure::sleep_until(0);
-    let wake = Timestamp::from_micros_since_unix_epoch(now) + TimeDuration::from_micros(ms as i64 * 1000);
-    spacetimedb_bindings_sys::procedure::sleep_until(wake.to_micros_since_unix_epoch());
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn sleep_ms(ms: u64) {
-    let _ = Timestamp::UNIX_EPOCH;
-    std::thread::sleep(std::time::Duration::from_millis(ms));
+/// The energy the gateway charged, which it puts in the reply's usage.
+fn energy_tev(body: &Json) -> f64 {
+    body.pointer("/usage/energy_tev").and_then(Json::as_f64).unwrap_or(0.0)
 }
 
 fn bad_reply(what: &str) -> AiError {
@@ -352,7 +322,6 @@ fn error_from_reply(status: u16, reply: &Json) -> AiError {
             408 => "timeout",
             400 | 404 | 413 | 422 => "invalid_request",
             429 => "rate_limit_exceeded",
-            // 409 and 5xx are worth another attempt; they still report as upstream_error.
             _ => "upstream_error",
         },
     };
@@ -495,6 +464,7 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
             .pointer("/usage/completion_tokens")
             .and_then(Json::as_u64)
             .unwrap_or(0),
+        energy_tev: energy_tev(&body),
     };
     Ok(ChatReply {
         text,
