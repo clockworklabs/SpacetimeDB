@@ -1434,6 +1434,7 @@ mod tests {
             module_abi_version: [0, 0],
             blob_store,
             tables,
+            file_hashes: Vec::new(),
             compress_type: CompressType::None,
             read_metrics: <_>::default(),
         })

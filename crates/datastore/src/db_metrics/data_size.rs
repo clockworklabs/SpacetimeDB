@@ -36,6 +36,16 @@ metrics_group!(
         #[help = "The number of bytes used by large blobs stored in a database's blob store"]
         #[labels(db: Identity)]
         pub data_size_blob_store_bytes_used_by_blobs: IntGaugeVec,
+
+        #[name = spacetime_data_size_file_storage_num_files]
+        #[help = "The number of live files in a database's File Storage"]
+        #[labels(db: Identity)]
+        pub data_size_file_storage_num_files: IntGaugeVec,
+
+        #[name = spacetime_data_size_file_storage_bytes_used_by_files]
+        #[help = "The total size of the live files in a database's File Storage, counting each file once even when several share content"]
+        #[labels(db: Identity)]
+        pub data_size_file_storage_bytes_used_by_files: IntGaugeVec,
     }
 );
 
