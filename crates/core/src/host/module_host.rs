@@ -61,7 +61,7 @@ use spacetimedb_lib::db::raw_def::v9::Lifecycle;
 use spacetimedb_lib::http::{Request as HttpRequest, Response as HttpResponse};
 use spacetimedb_lib::identity::{AuthCtx, RequestId};
 use spacetimedb_lib::metrics::ExecutionMetrics;
-use spacetimedb_lib::{bsatn, ConnectionId, TimeDuration, Timestamp};
+use spacetimedb_lib::{bsatn, ConnectionId, FileRef, TimeDuration, Timestamp};
 use spacetimedb_primitives::{HttpHandlerId, ProcedureId, TableId, ViewFnPtr, ViewId};
 use spacetimedb_query::compile_subscription;
 use spacetimedb_query::estimation::{check_row_limit, estimate_rows_scanned};
@@ -866,6 +866,72 @@ pub fn call_identity_connected(
     }
 }
 
+/// What became of a request to delete a file.
+#[derive(Debug)]
+pub enum FileDeleteOutcome {
+    /// The module defines no `#[reducer(allow_file_delete)]`, so clients can't delete files.
+    NotAllowed,
+    /// No live file matches the reference.
+    NotFound,
+    /// The reducer ran. The file is deleted only if it committed.
+    Called(ReducerOutcome),
+}
+
+/// Deletes the file `file_ref` names and calls the module's `allow_file_delete` reducer in the same
+/// transaction, so that the deletion and the module's own cleanup commit together, or not at all if
+/// the reducer refuses.
+///
+/// The reducer runs after the file is deleted, so `ctx.files()` no longer finds it.
+pub fn call_allow_file_delete(
+    caller_identity: Identity,
+    caller_connection_id: ConnectionId,
+    file_ref: FileRef,
+    module: &ModuleInfo,
+    call_reducer: impl FnOnce(Option<MutTxId>, CallReducerParams) -> (ReducerCallResult, bool),
+    trapped_slot: &mut bool,
+) -> Result<FileDeleteOutcome, ReducerCallError> {
+    let Some((reducer_id, reducer_def)) = module.module_def.lifecycle_reducer(Lifecycle::AllowFileDelete) else {
+        return Ok(FileDeleteOutcome::NotAllowed);
+    };
+    let stdb = module.relational_db();
+    let workload = Workload::reducer_no_args(reducer_def.name.clone(), caller_identity, caller_connection_id);
+    let mut_tx = stdb.begin_mut_tx(IsolationLevel::Serializable, workload);
+    let mut mut_tx = scopeguard::guard(mut_tx, |mut_tx| {
+        let (_, metrics, reducer_name) = mut_tx.rollback();
+        stdb.report_mut_tx_metrics(reducer_name, metrics, None);
+    });
+    let to_call_error = |e: DBError| {
+        ReducerCallError::from(InvalidReducerArguments(InvalidFunctionArguments {
+            err: e.into(),
+            function_name: reducer_def.name.clone().into(),
+        }))
+    };
+    let live = crate::db::files::live_file_row_for_ref(&*mut_tx, file_ref)
+        .map_err(DBError::from)
+        .map_err(to_call_error)?;
+    let Some(row) = live else {
+        return Ok(FileDeleteOutcome::NotFound);
+    };
+    let file_id = row.file_id.0;
+    crate::db::files::delete_file(stdb, &mut mut_tx, file_id).map_err(to_call_error)?;
+
+    let args = spacetimedb_lib::bsatn::to_vec(&file_id).expect("a file ID always serializes");
+    let params = ModuleHost::call_reducer_params(
+        &module.module_def,
+        caller_identity,
+        Some(caller_connection_id),
+        None,
+        None,
+        None,
+        reducer_id,
+        reducer_def,
+        FunctionArgs::Bsatn(args.into()),
+    )?;
+    let (result, trapped) = call_reducer(Some(ScopeGuard::into_inner(mut_tx)), params);
+    *trapped_slot = trapped;
+    Ok(FileDeleteOutcome::Called(result.outcome))
+}
+
 pub struct CallReducerParams {
     pub timestamp: Timestamp,
     pub caller_identity: Identity,
@@ -1653,6 +1719,24 @@ impl UpdateDatabaseResult {
                 | UpdateDatabaseResult::UpdatePerformedWithClientDisconnect { .. }
         )
     }
+}
+
+/// What committing an uploaded file's record did.
+pub enum UploadedFileRecorded {
+    /// The record committed.
+    Inserted {
+        /// The transaction offset of the commit.
+        tx_offset: TransactionOffset,
+        /// The durable transaction offset of the database.
+        /// `None` if the database is in-memory only.
+        durable_offset: Option<DurableOffset>,
+    },
+    /// Another attempt with the same idempotency key completed first, creating this file.
+    /// Nothing was committed.
+    KeyAlreadyCompleted { file_id: spacetimedb_lib::FileId },
+    /// A view that reads files failed, or ran out of energy, while being re-evaluated for the record,
+    /// so the record was rolled back, as a reducer's writes are when a view fails.
+    ViewFailed { message: String },
 }
 
 #[derive(Debug)]
@@ -2866,6 +2950,67 @@ impl ModuleHost {
         res
     }
 
+    /// Whether the module defines an `#[reducer(allow_file_upload)]` lifecycle reducer.
+    /// Without one, it accepts no uploads.
+    pub fn accepts_file_uploads(&self) -> bool {
+        self.info
+            .module_def
+            .lifecycle_reducer(Lifecycle::AllowFileUpload)
+            .is_some()
+    }
+
+    /// Deletes a file if the module's `#[reducer(allow_file_delete)]` lifecycle reducer agrees.
+    /// See [`call_allow_file_delete`].
+    pub async fn call_allow_file_delete(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    ) -> Result<FileDeleteOutcome, ReducerCallError> {
+        call_instance!(
+            self,
+            "call_allow_file_delete",
+            (caller_identity, caller_connection_id, file_ref),
+            |(a, b, c), inst| inst.call_allow_file_delete(a, b, c),
+            |(a, b, c), inst| inst.call_allow_file_delete(a, b, c).await,
+        )
+        .map_err(ReducerCallError::from)?
+    }
+
+    /// Asks the module's `#[reducer(allow_file_upload)]` lifecycle reducer whether to accept an upload.
+    ///
+    /// Returns `Ok(None)` if the module defines none, which means uploads are disabled.
+    /// Clients can't call it themselves, as with any lifecycle reducer.
+    /// The reducer runs like any other, so its writes commit even if the upload later fails.
+    /// The uploader must be connected as `caller_connection_id`, as for a reducer called over HTTP,
+    /// so that the reducer can read its JWT.
+    pub async fn call_allow_file_upload(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        request: &spacetimedb_lib::UploadRequest,
+    ) -> Result<Option<ReducerCallResult>, ReducerCallError> {
+        let module_def = &self.info.module_def;
+        // Only the root module may declare lifecycle reducers.
+        let Some((reducer_id, reducer_def)) = module_def.lifecycle_reducer(Lifecycle::AllowFileUpload) else {
+            return Ok(None);
+        };
+        let owning_def = module_def;
+        let args = spacetimedb_lib::bsatn::to_vec(request).expect("an upload request always serializes");
+        let params = Self::call_reducer_params(
+            owning_def,
+            caller_identity,
+            Some(caller_connection_id),
+            None,
+            None,
+            None,
+            reducer_id,
+            reducer_def,
+            FunctionArgs::Bsatn(args.into()),
+        )?;
+        self.call_reducer_with_params(&reducer_def.name, params).await.map(Some)
+    }
+
     pub async fn call_reducer(
         &self,
         caller_identity: Identity,
@@ -3920,6 +4065,23 @@ impl ModuleHost {
             environment,
             |environment, inst| inst.update_environment(environment),
             |environment, inst| inst.update_environment(environment).await,
+        )?
+    }
+
+    /// Commits the `st_file` row of a file `uploader` uploaded, and its idempotency record if it has one,
+    /// re-evaluating the views that read files.
+    pub async fn insert_uploaded_file(
+        &self,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    ) -> Result<UploadedFileRecorded, anyhow::Error> {
+        call_instance!(
+            self,
+            "<insert_uploaded_file>",
+            (row, upload, uploader),
+            |(row, upload, uploader), inst| inst.insert_uploaded_file(row, upload, uploader),
+            |(row, upload, uploader), inst| inst.insert_uploaded_file(row, upload, uploader).await,
         )?
     }
 
