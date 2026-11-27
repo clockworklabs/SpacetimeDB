@@ -13,9 +13,8 @@ use crate::host::module_host::{
     call_allow_file_delete, call_identity_connected, init_database, CallHttpHandlerParams, CallProcedureParams,
     CallReducerParams, CallViewParams, ClientConnectedError, DatabaseUpdate, EventStatus, FileDeleteOutcome,
     HttpHandlerCallError, IdcDeliveryFailure, IdcMessageParams, IdcReducerCallOutcome, InitDatabaseResult,
-    MigrationExecutionError, ModuleEvent,
-    ModuleFunctionCall, ModuleInfo, RefInstance, SqlCommand, SqlCommandResult, UpdateEnvironmentResult, ViewCallResult,
-    ViewCommand, ViewCommandResult, ViewOutcome,
+    MigrationExecutionError, ModuleEvent, ModuleFunctionCall, ModuleInfo, RefInstance, SqlCommand, SqlCommandResult,
+    UpdateEnvironmentResult, ViewCallResult, ViewCommand, ViewCommandResult, ViewOutcome,
 };
 use crate::host::scheduler::{CallScheduledFunctionResult, ScheduledFunctionParams};
 use crate::host::{

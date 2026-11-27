@@ -2710,6 +2710,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
+name = "files-client"
+version = "2.18.0"
+dependencies = [
+ "anyhow",
+ "env_logger 0.10.2",
+ "futures",
+ "spacetimedb-sdk",
+ "test-counter",
+ "tokio",
+]
+
+[[package]]
 name = "filetime"
 version = "0.2.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7695,6 +7707,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdk-test-files-module"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "sdk-test-module"
 version = "0.1.0"
 dependencies = [
@@ -8449,6 +8468,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "sha2 0.10.9",
  "spacetimedb-client-api-messages",
  "spacetimedb-core",
  "spacetimedb-data-structures",
@@ -9140,6 +9160,7 @@ dependencies = [
  "once_cell",
  "prometheus",
  "rand 0.9.5",
+ "reqwest",
  "serde_json",
  "shlex",
  "spacetimedb-client-api-messages",
@@ -9153,6 +9174,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.27.0",
  "tokio-tungstenite-wasm",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
