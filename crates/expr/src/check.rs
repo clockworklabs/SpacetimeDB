@@ -424,6 +424,8 @@ mod tests {
                     ("u32", AlgebraicType::U32),
                     ("arr", AlgebraicType::array(AlgebraicType::String)),
                     ("bytes", AlgebraicType::bytes()),
+                    ("file", AlgebraicType::file_ref()),
+                    ("file_id", AlgebraicType::file_id()),
                 ]),
             ),
         ])
@@ -624,6 +626,14 @@ mod tests {
             TestCase {
                 sql: "select * from s as r where r.bytes = 0xABCD or bytes = X'ABCD'",
                 msg: "Type OR with table alias",
+            },
+            TestCase {
+                sql: "select * from s where file = 0x00000000000000000000000000000002000000000000000000000000000000ff",
+                msg: "Can compare a FileRef with its hex",
+            },
+            TestCase {
+                sql: "select * from s where file = 0xff or file_id != 0x000000000000000000000000000000ff",
+                msg: "Can compare a FileRef and a FileId with hex, with or without leading zeros",
             },
             TestCase {
                 sql: "select t.* from t join s",
