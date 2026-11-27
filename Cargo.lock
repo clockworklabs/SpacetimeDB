@@ -8809,6 +8809,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacetimedb-file-store"
+version = "2.18.0"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "bytes",
+ "futures",
+ "log",
+ "spacetimedb-lib",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "spacetimedb-fs-utils"
 version = "2.18.0"
 dependencies = [
