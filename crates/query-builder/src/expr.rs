@@ -1,6 +1,6 @@
 use spacetimedb_lib::{
     sats::{i256, u256},
-    ConnectionId, Identity, Timestamp, Uuid,
+    ConnectionId, FileId, FileRef, Identity, Timestamp, Uuid,
 };
 
 use crate::{Col, ColumnRef};
@@ -153,6 +153,8 @@ impl_rhs!(Identity, |id: Identity| format!("0x{}", id.to_hex()));
 impl_rhs!(ConnectionId, |id: ConnectionId| format!("0x{}", id.to_hex()));
 impl_rhs!(Timestamp, |ts: Timestamp| format!("'{}'", ts));
 impl_rhs!(Uuid, |uuid: Uuid| format!("'{}'", uuid));
+impl_rhs!(FileRef, |file: FileRef| format!("0x{file}"));
+impl_rhs!(FileId, |id: FileId| format!("0x{id}"));
 
 impl_rhs!(Vec<u8>, |b: Vec<u8>| {
     let hex: String = b.iter().map(|x| format!("{:02x}", x)).collect();
