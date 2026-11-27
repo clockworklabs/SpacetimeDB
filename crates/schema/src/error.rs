@@ -28,6 +28,12 @@ pub enum ValidationError {
     DuplicateTypeName { name: ScopedTypeName },
     #[error("Multiple reducers defined for lifecycle event {lifecycle:?}")]
     DuplicateLifecycle { lifecycle: Lifecycle },
+    #[error("the {lifecycle:?} reducer `{reducer}` must take exactly one `{expected}`")]
+    FileLifecycleSignature {
+        lifecycle: Lifecycle,
+        reducer: RawIdentifier,
+        expected: &'static str,
+    },
     #[error("module contains invalid identifier: {error}")]
     IdentifierError { error: IdentifierError },
     #[error("table `{}` has unnamed column `{}`, which is forbidden.", column.table, column.column)]

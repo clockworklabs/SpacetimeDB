@@ -1045,6 +1045,8 @@ fn write_type_in_context<W: Write>(
         AlgebraicTypeUse::Timestamp => write!(out, "{sdk_path}::Timestamp")?,
         AlgebraicTypeUse::TimeDuration => write!(out, "{sdk_path}::TimeDuration")?,
         AlgebraicTypeUse::Uuid => write!(out, "{sdk_path}::Uuid")?,
+        AlgebraicTypeUse::FileRef => write!(out, "{sdk_path}::FileRef")?,
+        AlgebraicTypeUse::FileId => write!(out, "{sdk_path}::FileId")?,
         AlgebraicTypeUse::ScheduleAt => write!(out, "{sdk_path}::ScheduleAt")?,
         AlgebraicTypeUse::Option(inner_ty) => {
             write_builtin(out, "::core::option", "Option")?;
@@ -2274,6 +2276,11 @@ impl DbConnection {{
         __sdk::DbConnectionBuilder::new()
     }}
 
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {{
+        self.imp.files()
+    }}
+
     /// If any WebSocket messages are waiting, process one of them.
     ///
     /// Returns `true` if a message was processed, or `false` if the queue is empty.
@@ -2594,6 +2601,13 @@ impl __sdk::DbContext for {struct_and_trait_name} {{
 }}
 
 impl __sdk::{struct_and_trait_name} for {struct_and_trait_name} {{}}
+
+impl {struct_and_trait_name} {{
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {{
+        self.imp.files()
+    }}
+}}
 "
     );
 }
