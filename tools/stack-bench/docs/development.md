@@ -13,8 +13,8 @@ or macOS run them in the source container below.
 ```bash
 pnpm --filter spacetimedb install --frozen-lockfile --ignore-scripts   # crates/bindings-typescript, the SDK
 cd tools/stack-bench
-npm ci
-npm run bootstrap:browsers
+pnpm install --frozen-lockfile
+pnpm run bootstrap:browsers
 docker build --platform linux/amd64 -t stack-bench-build:local container
 ```
 
@@ -26,36 +26,36 @@ execution needs the appliance images from the
 
 Run the smallest check that covers the change. Every test and check script builds `dist`
 first and a build clears it, so do not run two at once; to run several checks
-against one build, run `npm run build` and then call `node --test dist/tests/...`
+against one build, run `pnpm run build` and then call `node --test dist/tests/...`
 or `node dist/commands/...` directly.
 
 | Change | Check | Runs |
 |---|---|---|
-| TypeScript | `npm run typecheck`, then the focused test | |
-| Engine code | `npm test` | `tests/*.test.ts` |
-| Dashboard read model, routes, pages | `npm run test:dashboard` | `tests/dashboard/*.test.ts`; writes thirty campaigns of fixture evidence |
-| Tracks, prompts, references, repository policy, campaign definitions | `npm run test:contracts` | `tests/*.contract.ts` |
-| Reference source, grading checks, seeded-bug manifests | `npm run test:mutation-definitions` | `tests/*.mutation.ts`; model-free |
-| Browser, process, or Docker boundary | `npm run test:integration` | `tests/*.integration.ts`; serial, owns browsers, ports, and Docker |
-| Prompt composition | `npm run check:prompts` | |
-| Scenarios | `npm run check:scenarios` | |
-| Packs and recipes | `npm run check:composition` | |
-| Calibrations | `npm run check:calibration` | |
-| Reference registry | `npm run check:references` | `reference-apps/registry.json` and each fixture's hash |
-| Scenario, contract, reference, or SDK source behind a pinned hash | `npm run repin` | |
-| Feature graph | `npm run graph` | |
-| Spacetime transport | `npm run build`, then `node --test dist/tests/spacetime-captured-replay.integration.js` | |
-| Container preparation and reset publish | `npm run test:container` | needs Docker, the build image, and the local Spacetime CLI |
-| Teardown during a stack restart | `npm run test:faults` | same requirements |
-| Whole bench loop with the deterministic agent | `npm run test:loop` | stub backend, `loop` track |
+| TypeScript | `pnpm run typecheck`, then the focused test | |
+| Engine code | `pnpm test` | `tests/*.test.ts` |
+| Dashboard read model, routes, pages | `pnpm run test:dashboard` | `tests/dashboard/*.test.ts`; writes thirty campaigns of fixture evidence |
+| Tracks, prompts, references, repository policy, campaign definitions | `pnpm run test:contracts` | `tests/*.contract.ts` |
+| Reference source, grading checks, seeded-bug manifests | `pnpm run test:mutation-definitions` | `tests/*.mutation.ts`; model-free |
+| Browser, process, or Docker boundary | `pnpm run test:integration` | `tests/*.integration.ts`; serial, owns browsers, ports, and Docker |
+| Prompt composition | `pnpm run check:prompts` | |
+| Scenarios | `pnpm run check:scenarios` | |
+| Packs and recipes | `pnpm run check:composition` | |
+| Calibrations | `pnpm run check:calibration` | |
+| Reference registry | `pnpm run check:references` | `reference-apps/registry.json` and each fixture's hash |
+| Scenario, contract, reference, or SDK source behind a pinned hash | `pnpm run repin` | |
+| Feature graph | `pnpm run graph` | |
+| Spacetime transport | `pnpm run build`, then `node --test dist/tests/spacetime-captured-replay.integration.js` | |
+| Container preparation and reset publish | `pnpm run test:container` | needs Docker, the build image, and the local Spacetime CLI |
+| Teardown during a stack restart | `pnpm run test:faults` | same requirements |
+| Whole bench loop with the deterministic agent | `pnpm run test:loop` | stub backend, `loop` track |
 
 Once a shared runtime, composition, grading, campaign, or release change is
 stable, run the source gate once:
 
 ```bash
-npm run lint
-npm run typecheck
-npm run test:all
+pnpm run lint
+pnpm run typecheck
+pnpm run test:all
 ```
 
 `test:all` runs the unit, dashboard, and contract tiers; integration and

@@ -263,10 +263,10 @@ function parse(argv: string[]): CliArgs {
     trackRoot: values['track-root'] === undefined ? undefined : resolve(values['track-root']) };
   const [subject, command, ...paths] = args.positional;
   if (subject !== 'pack' && subject !== 'recipe') {
-    throw new Error('usage: npm run pack -- validate <file> --track <name> | npm run recipe -- validate|show <file> --track <name> | npm run recipe -- diff <from> <to> --track <name>');
+    throw new Error('usage: pnpm run pack validate <file> --track <name> | pnpm run recipe validate|show <file> --track <name> | pnpm run recipe diff <from> <to> --track <name>');
   }
   if (command !== 'validate' && command !== 'show' && command !== 'diff') {
-    throw new Error('usage: npm run pack -- validate <file> --track <name> | npm run recipe -- validate|show <file> --track <name> | npm run recipe -- diff <from> <to> --track <name>');
+    throw new Error('usage: pnpm run pack validate <file> --track <name> | pnpm run recipe validate|show <file> --track <name> | pnpm run recipe diff <from> <to> --track <name>');
   }
   if (subject === 'pack' && command !== 'validate') throw new Error(`pack ${command} is not supported`);
   if ((command === 'diff' ? paths.length !== 2 : paths.length !== 1)) throw new Error(`${subject} ${command} received the wrong number of paths`);

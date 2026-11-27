@@ -24,7 +24,7 @@ test('the dependency graph page is generated from the ecommerce definition', () 
   assert.deepEqual(graph.nodes.filter(node => node.level === 1).map(node => node.id),
     ['accounts', 'catalog', 'staff-access', 'support-intake']);
   assert.equal(renderProgressionGraphHtml(html, graph), html,
-    'run npm run graph after changing the progression definition');
+    'run pnpm run graph after changing the progression definition');
 });
 
 test('graph rendering rejects HTML without generated-data markers', () => {

@@ -6,6 +6,12 @@
 # An adapter can mount only its selected stack artifacts, read-only.
 # Keep the readable tag, but bind the base to an exact manifest. Campaigns use
 # the digest of the completed image, so every attempt runs the same artifact.
+FROM node:22-slim@sha256:f86be15afa9a8277608e141ce2a8aa55d3d9c40845921b8511f4fb7897be2554 AS browser-tools
+# pnpm installs the locked browser tools here, so the sandbox itself carries no pnpm.
+WORKDIR /opt/browser-tools
+COPY browser-tools/package.json browser-tools/pnpm-lock.yaml browser-tools/pnpm-workspace.yaml browser-tools/.npmrc ./
+RUN corepack enable && pnpm install --frozen-lockfile --prod --ignore-scripts
+
 FROM node:22-slim@sha256:f86be15afa9a8277608e141ce2a8aa55d3d9c40845921b8511f4fb7897be2554
 
 # git: builds initialise repositories and some tooling shells out to it.
@@ -23,9 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Browser testing uses the system browser; no downloads into the agent home are needed.
 ENV CHROME_BIN=/usr/bin/chromium
-COPY browser-tools/package*.json /opt/browser-tools/
-RUN npm ci --prefix /opt/browser-tools --omit=dev --ignore-scripts \
-    && node -e "require('/opt/browser-tools/node_modules/puppeteer-core')"
+COPY --from=browser-tools /opt/browser-tools /opt/browser-tools
+RUN node -e "require('/opt/browser-tools/node_modules/puppeteer-core')"
 
 # Pinned, and the auto-updater disabled: a CLI that updates itself mid-series
 # changes the thing under test between one backend and the next. Override at

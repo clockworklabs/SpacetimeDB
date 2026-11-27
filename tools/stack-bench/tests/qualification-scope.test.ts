@@ -83,7 +83,7 @@ function fixture(): string {
     'commands/null-control.ts', 'src/references/reference-live.ts',
     'src/references/reference-agent.ts', 'container/run-build.ts', 'grader/grade.ts',
     'container/browser-network-proxy.ts', 'src/actions/network-interruption.ts',
-    'grader/mutation-test.ts', 'linter/lint.ts', 'package.json', 'package-lock.json',
+    'grader/mutation-test.ts', 'linter/lint.ts', 'package.json', 'pnpm-lock.yaml',
     'docker-compose.yaml', 'appliance/Controller.Dockerfile', 'appliance/docker-compose.yaml',
     'tracks/ecommerce/walk.ts', 'src/evidence/provenance.ts',
   ]) write(root, path, `${path}\n`);

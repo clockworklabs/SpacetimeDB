@@ -27,12 +27,12 @@ behavior to every reference app.
 Validate, then review the rendered prompt for every stack and depth:
 
 ```sh
-npm run pack -- validate tracks/ecommerce/composition/packs/<pack>.json --track ecommerce
-npm run recipe -- validate tracks/ecommerce/composition/recipes/progression-catalog.json --track ecommerce
-npm run recipe -- show tracks/ecommerce/composition/recipes/progression-catalog.json --track ecommerce
-npm run check:scenarios
-npm run check:composition
-npm run check:prompts
+pnpm run pack validate tracks/ecommerce/composition/packs/<pack>.json --track ecommerce
+pnpm run recipe validate tracks/ecommerce/composition/recipes/progression-catalog.json --track ecommerce
+pnpm run recipe show tracks/ecommerce/composition/recipes/progression-catalog.json --track ecommerce
+pnpm run check:scenarios
+pnpm run check:composition
+pnpm run check:prompts
 ```
 
 ## Add a production check
@@ -44,7 +44,7 @@ probe strings or negative-test instructions to any stack's guidance.
 
 Then add a seeded bug that breaks exactly that behavior while everything else
 keeps working, declare the scenario and check ID it must fail, and run
-`npm run test:mutation-definitions`. Static tests prove nothing about
+`pnpm run test:mutation-definitions`. Static tests prove nothing about
 detection; see [Qualification](#qualification).
 
 ## Match the observation to the claim
@@ -87,8 +87,8 @@ the criterion means the same thing; a materially different behavior gets a new
 ID. Weights are the criterion's `points` in its scenario; nowhere else.
 
 Save `recipe show` before and after, and compare selected checks, points, task
-text, and hashes (`npm run recipe -- diff <old> <new> --track ecommerce`). Rerun
-the scenario, composition, prompt, and seeded-bug checks, and `npm run graph`
+text, and hashes (`pnpm run recipe diff <old> <new> --track ecommerce`). Rerun
+the scenario, composition, prompt, and seeded-bug checks, and `pnpm run graph`
 if the graph changed.
 
 ## Add a study condition

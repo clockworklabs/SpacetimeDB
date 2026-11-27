@@ -12,8 +12,8 @@ WORKDIR /workspace
 RUN --mount=type=bind,target=/checkout \
     git -c safe.directory=/checkout -C /checkout archive HEAD | tar -x -C /workspace
 WORKDIR /workspace/tools/stack-bench
-RUN corepack enable && pnpm --filter spacetimedb install --frozen-lockfile --ignore-scripts \
-    && npm ci --ignore-scripts --no-audit --no-fund && npm run build \
+RUN corepack enable && pnpm -C /workspace --filter spacetimedb install --frozen-lockfile --ignore-scripts \
+    && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build \
     && node dist/src/references/reference-fixtures.js \
     && node dist/commands/check-calibration.js \
     && rm -rf /workspace/node_modules /workspace/crates/bindings-typescript/node_modules
@@ -48,9 +48,9 @@ FROM source AS stack-bench-build
 COPY --from=binary-build /binaries/ ./container/bin/
 RUN node dist/container/binary-provenance.js record-snapshot \
       --root /workspace/tools/stack-bench --source-file /workspace/stack-bench-binary-source.json \
-    && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+    && pnpm prune --prod --ignore-scripts
 
-# npm run build:linux-cli uses this same build, rather than a second Rust recipe.
+# pnpm run build:linux-cli uses this same build, rather than a second Rust recipe.
 FROM scratch AS binary-export
 COPY --from=stack-bench-build /workspace/tools/stack-bench/container/bin/ /bin/
 COPY --from=stack-bench-build /workspace/tools/stack-bench/container/spacetimedb-binaries.json /spacetimedb-binaries.json
@@ -106,8 +106,7 @@ RUN node dist/container/binary-provenance.js verify \
     && chmod 0555 /opt/stack-bench-embedded-deps/spacetimedb-cli \
       /opt/stack-bench-embedded-deps/spacetimedb-standalone \
     && cd /opt/stack-bench-embedded-deps/bindings-typescript \
-    && pack_name="$(npm pack --pack-destination /opt/stack-bench-embedded-deps --silent)" \
-    && mv "/opt/stack-bench-embedded-deps/$pack_name" /opt/stack-bench-embedded-deps/spacetimedb.tgz \
+    && corepack pnpm@10.16.0 pack --out /opt/stack-bench-embedded-deps/spacetimedb.tgz \
     && tar -tzf /opt/stack-bench-embedded-deps/spacetimedb.tgz | grep -Fxq package/dist/server/index.d.ts \
     && tar -tzf /opt/stack-bench-embedded-deps/spacetimedb.tgz | grep -Fxq package/dist/server/index.mjs \
     && cd /opt/stack-bench \

@@ -61,7 +61,7 @@ export function checkDefinitionSnapshots(
   }
   if (changed.length > 0 && !update) {
     throw new Error(
-      `definition snapshot drift: ${changed.join(', ')}; inspect the semantic change, then run npm run check:definition-snapshots -- --update`,
+      `definition snapshot drift: ${changed.join(', ')}; inspect the semantic change, then run pnpm run check:definition-snapshots --update`,
     );
   }
   return { checked: entries.length, changed };

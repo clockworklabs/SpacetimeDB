@@ -18,7 +18,7 @@ is used. These identities do not prove the username/password contract.
 Build StackBench once, then run from this fixture directory:
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
+pnpm install --frozen-lockfile --ignore-scripts
 node prepare.mjs
 node node_modules/convex/bin/main.js dev --once --typecheck disable
 node probe.mjs

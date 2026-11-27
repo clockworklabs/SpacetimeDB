@@ -127,7 +127,7 @@ const REGISTRY_MODULES = new Set(['src/stacks/stack-adapters.ts', 'src/stacks/st
 const REGISTRATION = /^\s*(?:\[\s*'[a-z0-9]+',\s*)?(?:\{[^{}]*\}|[A-Za-z_$][\w$]*)\s*\]?,$/;
 const RUNTIME_INPUTS = Object.freeze([
   'package.json',
-  'package-lock.json',
+  'pnpm-lock.yaml',
   'docker-compose.yaml',
   'appliance/Controller.Dockerfile',
   'appliance/docker-compose.yaml',
