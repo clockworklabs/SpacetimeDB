@@ -14,6 +14,7 @@ use spacetimedb_lib::Identity;
 use spacetimedb_runtime::Handle;
 
 use super::{
+    files::DatabaseFiles,
     relational_db::{self, Txdata},
     snapshot::{self, SnapshotWorker},
 };
@@ -38,6 +39,30 @@ pub struct CommitlogConfig {
     pub offset_index_require_segment_fsync: Option<bool>,
     pub preallocate_segments: Option<bool>,
     pub write_buffer_size: Option<NonZeroUsize>,
+}
+
+/// How a database keeps the bytes of its files, exposed through server config as `[file-store]`.
+///
+/// The files live in the replica directory. The limits on files that transactions create are set
+/// here, as `max-tx-created-bytes` and `max-staged-bytes`.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub struct FileStoreConfig {
+    #[serde(flatten)]
+    pub limits: crate::files::FileLimits,
+}
+
+/// Opens the store for a database's files in `files_dir`, with the limits `config` sets.
+pub async fn open_database_files(
+    config: &FileStoreConfig,
+    files_dir: spacetimedb_paths::server::FileStoreDir,
+    runtime: &Handle,
+) -> anyhow::Result<Arc<DatabaseFiles>> {
+    let store = asyncify(runtime, move || {
+        spacetimedb_file_store::LocalFileStore::open(files_dir.0)
+    })
+    .await?;
+    Ok(DatabaseFiles::new(Arc::new(store), runtime.clone(), config.limits))
 }
 
 impl DurabilityConfig {
@@ -96,9 +121,15 @@ pub struct Persistent {
     pub disk_size: DiskSizeFn,
     pub snapshots: Option<SnapshotWorker>,
     pub runtime: Handle,
+    /// Where the database keeps the bytes of its files, if it supports File Storage.
+    ///
+    /// When set, the database wraps [`Self::durability`] in a [`crate::files::FileGatedDurability`],
+    /// so that a transaction is reported durable only once its files are persisted.
+    pub files: Option<Arc<DatabaseFiles>>,
 }
 
 impl Persistent {
+    #[allow(clippy::type_complexity)]
     pub fn unzip(
         this: Option<Self>,
     ) -> (
@@ -106,6 +137,7 @@ impl Persistent {
         Option<DiskSizeFn>,
         Option<SnapshotWorker>,
         Option<Handle>,
+        Option<Arc<DatabaseFiles>>,
     ) {
         match this {
             Some(Self {
@@ -113,8 +145,9 @@ impl Persistent {
                 disk_size,
                 snapshots,
                 runtime,
-            }) => (Some(durability), Some(disk_size), snapshots, Some(runtime)),
-            None => (None, None, None, None),
+                files,
+            }) => (Some(durability), Some(disk_size), snapshots, Some(runtime), files),
+            None => (None, None, None, None, None),
         }
     }
 
@@ -145,9 +178,20 @@ impl Persistence {
                 disk_size,
                 snapshots,
                 runtime,
+                files: None,
             }),
             table_storage,
         }
+    }
+
+    /// Enables File Storage, keeping file bytes in `files`.
+    ///
+    /// Has no effect on an ephemeral database, which has no durability to gate.
+    pub fn with_files(mut self, files: Arc<DatabaseFiles>) -> Self {
+        if let Some(persistent) = &mut self.persistent {
+            persistent.files = Some(files);
+        }
+        self
     }
 
     pub fn ephemeral(table_storage: TieredStorageConfig) -> Self {
@@ -191,6 +235,7 @@ pub struct LocalPersistenceProvider {
     durability: DurabilityConfig,
     page_pool: PagePool,
     table_storage: Option<Arc<OpenTableStorage>>,
+    file_store: FileStoreConfig,
 }
 
 impl LocalPersistenceProvider {
@@ -200,7 +245,13 @@ impl LocalPersistenceProvider {
             durability: DurabilityConfig::default(),
             page_pool,
             table_storage: None,
+            file_store: FileStoreConfig::default(),
         }
+    }
+
+    pub fn with_file_store_config(mut self, file_store: FileStoreConfig) -> Self {
+        self.file_store = file_store;
+        self
     }
 
     pub fn with_durability_config(mut self, durability: DurabilityConfig) -> Self {
@@ -228,6 +279,7 @@ impl PersistenceProvider for LocalPersistenceProvider {
     async fn persistent(&self, database: &Database, replica_id: u64) -> anyhow::Result<Persistence> {
         let database_identity = database.database_identity;
         let replica_dir = self.data_dir.replica(replica_id);
+        let files_dir = replica_dir.files();
         let snapshot_dir = replica_dir.snapshots();
         let runtime = Handle::tokio_current();
         let snapshot_worker = asyncify(&runtime, move || {
@@ -265,13 +317,12 @@ impl PersistenceProvider for LocalPersistenceProvider {
             runtime.clone(),
         ));
 
-        Ok(Persistence::persistent(
-            durability,
-            disk_size,
-            Some(snapshot_worker),
-            table_storage,
-            runtime,
-        ))
+        let files = open_database_files(&self.file_store, files_dir, &runtime).await?;
+
+        Ok(
+            Persistence::persistent(durability, disk_size, Some(snapshot_worker), table_storage, runtime)
+                .with_files(files),
+        )
     }
 
     async fn ephemeral(&self, _database: &Database, _replica_id: u64) -> anyhow::Result<Persistence> {

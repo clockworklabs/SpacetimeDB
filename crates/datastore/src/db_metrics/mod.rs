@@ -233,6 +233,13 @@ An individual HTTP response's size in bytes is the sum of the sizes of the heade
         #[labels(db: Identity)]
         pub http_response_size_bytes: IntCounterVec,
 
+        #[name = spacetime_file_storage_download_bytes_total]
+        #[help = "Total bytes of file contents sent by File Storage downloads.
+
+Counts only the body bytes actually sent: a ranged download counts its range, and `HEAD` and `304 Not Modified` responses count nothing."]
+        #[labels(db: Identity)]
+        pub file_storage_download_bytes: IntCounterVec,
+
         #[name = spacetime_procedure_num_http_requests]
         #[help = "Number of HTTP requests performed by procedures running in databases.
 
