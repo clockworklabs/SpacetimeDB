@@ -89,11 +89,11 @@ fn capture(
     assert_eq!(counter.objects_hardlinked, 0);
 
     // Sparse tables retain absent page slots, which must never become object files.
-    match &mut writable {
-        WritableSnapshot::V0 { manifest, .. } => {
+    match &mut writable.inner {
+        RepoAndManifest::V0 { manifest, .. } => {
             manifest.tables[0].pages.push(ZERO_HASH_DENOTING_ABSENT_PAGE);
         }
-        WritableSnapshot::V1 { manifest, .. } => {
+        RepoAndManifest::V1 { manifest, .. } => {
             manifest.get_mut().tables[0].pages.push(ZERO_HASH_DENOTING_ABSENT_PAGE);
         }
     }
@@ -300,7 +300,7 @@ fn rejects_unsupported_versions() -> anyhow::Result<()> {
         inner.version = version;
         let file = root.snapshot_dir(OFFSET).snapshot_file(OFFSET);
         fs::remove_file(&file)?;
-        common::write_snapshot_file(file.clone(), &bsatn::to_vec(&manifest)?)?;
+        common::write_snapshot_file(file.clone(), &bsatn::to_vec(&manifest)?, false)?;
 
         for error in [
             Snapshot::read_from_file(&file)

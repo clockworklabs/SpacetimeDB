@@ -249,7 +249,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
     fn read_object_error(&self, ty: ObjectType, cause: io::Error) -> SnapshotError {
         SnapshotError::ReadObject {
             ty,
-            source_repo: self.dir.0.clone(),
+            source_repo: self.dir.0.clone().into(),
             cause,
         }
     }
@@ -280,7 +280,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
             .map(|offset| {
                 let parent_dir = snapshot_repo.snapshot_dir_path(offset);
                 let (snapshot, _) = Snapshot::read_from_file(&parent_dir.snapshot_file(offset))?;
-                snapshot.into_writable(&parent_dir).map_err(SnapshotError::from)
+                snapshot.into_writable(&parent_dir)
             })
             .transpose()?;
 
@@ -310,29 +310,25 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
             serialize_snapshot(&mut buf, &self.manifest)?;
             buf
         };
-        let snapshot_hash = blake3::hash(&snapshot_bsatn);
+        let computed_hash = blake3::hash(&snapshot_bsatn);
         let snapshot_file_path = self.dir.snapshot_file(self.manifest.tx_offset());
         // If the snapshot file already exists at the target path,
         // check that it is valid and that it hashes to `snapshot_hash`.
         if fs::try_exists(&snapshot_file_path).await? {
-            let (existing, _) = spawn_blocking({
+            let (stored_hash, _, _) = spawn_blocking({
                 let snapshot_file_path = snapshot_file_path.clone();
                 move || read_from_file(&snapshot_file_path)
             })
             .await
             .unwrap()?;
-            let existing_hash = {
-                let mut hasher = Hasher::default();
-                serialize_snapshot(&mut hasher, &existing)?;
-                hasher.hash()
-            };
 
-            if existing_hash != snapshot_hash {
+            if stored_hash != computed_hash {
                 return Err(SnapshotError::HashMismatch {
                     ty: ObjectType::Snapshot,
-                    expected: *snapshot_hash.as_bytes(),
-                    computed: *existing_hash.as_bytes(),
-                    source_repo: snapshot_file_path.0.clone(),
+                    // Yes those are flipped, as we expect the computed hash.
+                    expected: *computed_hash.as_bytes(),
+                    computed: *stored_hash.as_bytes(),
+                    source_repo: snapshot_file_path.0.clone().into(),
                 });
             }
         }
@@ -343,7 +339,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         // Success. Write out the snapshot file.
         atomically((!self.dry_run).then_some(snapshot_file_path.0), |out| async {
             let mut out = BufWriter::new(out);
-            out.write_all(snapshot_hash.as_bytes()).await?;
+            out.write_all(computed_hash.as_bytes()).await?;
             out.write_all(&snapshot_bsatn).await?;
             out.flush().await?;
 
@@ -431,7 +427,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
                     ty: key.into(),
                     expected: *key.as_bytes(),
                     computed: *computed_hash.as_bytes(),
-                    source_repo: self.dir.0.clone(),
+                    source_repo: self.dir.0.clone().into(),
                 });
             }
 
@@ -538,7 +534,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         if self.dry_run {
             return Err(SnapshotError::ReadObject {
                 ty: key.into(),
-                source_repo: self.object_repo.root().to_owned(),
+                source_repo: self.object_repo.root().to_owned().into(),
                 cause: io::Error::new(io::ErrorKind::NotFound, format!("missing object {}", path.display())),
             });
         }
@@ -571,7 +567,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
             .take_deserialize_from(buf)
             .map_err(|cause| SnapshotError::Deserialize {
                 ty: expected_hash.into(),
-                source_repo: self.dir.0.clone(),
+                source_repo: self.dir.0.clone().into(),
                 cause,
             })?;
         let computed_hash = page.content_hash();
@@ -584,7 +580,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
                 }),
                 expected: *expected_hash.as_bytes(),
                 computed: *computed_hash.as_bytes(),
-                source_repo: self.dir.0.clone(),
+                source_repo: self.dir.0.clone().into(),
             });
         }
 

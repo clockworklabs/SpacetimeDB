@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
-    fs,
-    io::{BufWriter, Read as _, Write as _},
+    fs::{self, File},
+    io::{self, Write as _},
     num::NonZeroUsize,
     time::Instant,
 };
@@ -20,37 +20,53 @@ use spacetimedb_table::{
     table::Table,
     tiered::{BlobMap, ObjectStoreError, ScannedBlob},
 };
+use tempfile::NamedTempFile;
 
 use crate::{
     v0, v1, BlobEntry, FileOrDirPath, ObjectType, Snapshot, SnapshotError, SnapshotReadKindMetrics, TableEntry,
     TablePages, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
 };
 
-pub(crate) fn read_from_file(path: &SnapshotFilePath) -> Result<(Snapshot, CompressType), SnapshotError> {
-    read_from_file_with_metrics(path).map(|(snapshot, compress_type, _metrics)| (snapshot, compress_type))
+pub(crate) fn read_from_file(path: &SnapshotFilePath) -> Result<(blake3::Hash, Snapshot, CompressType), SnapshotError> {
+    read_from_file_with_metrics(path).map(|(hash, snapshot, compress_type, _metrics)| (hash, snapshot, compress_type))
 }
 
 pub(crate) fn read_from_file_with_metrics(
     path: &SnapshotFilePath,
-) -> Result<(Snapshot, CompressType, SnapshotReadKindMetrics), SnapshotError> {
+) -> Result<(blake3::Hash, Snapshot, CompressType, SnapshotReadKindMetrics), SnapshotError> {
     let read_start = Instant::now();
     let mut read_metrics = SnapshotReadKindMetrics {
         files: 1,
         ..Default::default()
     };
-    let err_read_object = |cause| SnapshotError::ReadObject {
-        ty: ObjectType::Snapshot,
-        source_repo: path.0.clone(),
-        cause,
-    };
+    let err_read_object = |cause| SnapshotError::read_object(ObjectType::Snapshot, path.0.clone(), cause);
+
     let snapshot_file = path.open_file(&o_rdonly()).map_err(err_read_object)?;
     read_metrics.disk_bytes = snapshot_file.metadata().map_err(err_read_object)?.len();
     let mut snapshot_file = CompressReader::new(snapshot_file)?;
 
+    let (hash, manifest) = read_from_reader(&mut snapshot_file, Some(path), &mut read_metrics)?;
+    read_metrics.read_time += read_start.elapsed();
+
+    Ok((hash, manifest, snapshot_file.compress_type(), read_metrics))
+}
+
+pub(crate) fn read_from_reader(
+    mut reader: impl io::Read,
+    path: Option<&SnapshotFilePath>,
+    metrics: &mut SnapshotReadKindMetrics,
+) -> Result<(blake3::Hash, Snapshot), SnapshotError> {
+    let source = || path.map(|p| p.0.to_owned());
+    let read_object = |cause| SnapshotError::read_object(ObjectType::Snapshot, source(), cause);
+    let hash_mismatch =
+        |expected, computed| SnapshotError::hash_mismatch(ObjectType::Snapshot, expected, computed, source());
+    let deserialize = |cause| SnapshotError::deserialize(ObjectType::Snapshot, source(), cause);
+    let bad_version = |version| SnapshotError::bad_version(path.and_then(|p| p.snapshot_dir().tx_offset()), version);
+
     // The snapshot file is prefixed with the hash of the `Snapshot`'s BSATN.
     // Read that hash.
     let mut hash = [0; blake3::OUT_LEN];
-    snapshot_file.read_exact(&mut hash).map_err(err_read_object)?;
+    reader.read_exact(&mut hash).map_err(read_object)?;
     let hash = blake3::Hash::from_bytes(hash);
 
     // Figure out the version.
@@ -62,54 +78,34 @@ pub(crate) fn read_from_file_with_metrics(
     // do it here already and avoid I/O.
     const HEADER_LEN: usize = 4 + MAGIC.len() + 1;
     let mut magic_and_version = [8; HEADER_LEN];
-    snapshot_file
-        .read_exact(&mut magic_and_version)
-        .map_err(err_read_object)?;
+    reader.read_exact(&mut magic_and_version).map_err(read_object)?;
     let version = magic_and_version[HEADER_LEN - 1];
 
     // Read the `Snapshot`'s BSATN and compute its hash.
     let mut snapshot_bsatn = magic_and_version.to_vec();
-    snapshot_file
-        .read_to_end(&mut snapshot_bsatn)
-        .map_err(err_read_object)?;
+    reader.read_to_end(&mut snapshot_bsatn).map_err(read_object)?;
     let hash_start = Instant::now();
     let computed_hash = blake3::hash(&snapshot_bsatn);
-    read_metrics.hash_time += hash_start.elapsed();
+    metrics.hash_time += hash_start.elapsed();
 
     // Compare the saved and computed hashes, and fail if they do not match.
     if hash != computed_hash {
-        return Err(SnapshotError::HashMismatch {
-            ty: ObjectType::Snapshot,
-            expected: *hash.as_bytes(),
-            computed: *computed_hash.as_bytes(),
-            source_repo: path.0.clone(),
-        });
+        return Err(hash_mismatch(*hash.as_bytes(), *computed_hash.as_bytes()));
     }
 
-    let deserialize_err = |cause| SnapshotError::Deserialize {
-        ty: ObjectType::Snapshot,
-        source_repo: path.0.clone(),
-        cause,
-    };
-
-    let snapshot = match version {
+    let manifest = match version {
         v0::SNAPSHOT_VERSION => {
-            let manifest: v0::Snapshot = bsatn::from_slice(&snapshot_bsatn).map_err(deserialize_err)?;
+            let manifest: v0::Snapshot = bsatn::from_slice(&snapshot_bsatn).map_err(deserialize)?;
             assert_eq!(manifest.version, v0::SNAPSHOT_VERSION);
             Ok(Snapshot::V0(manifest))
         }
         v1::SNAPSHOT_VERSION => bsatn::from_slice(&snapshot_bsatn)
-            .map_err(deserialize_err)
+            .map_err(deserialize)
             .map(Snapshot::V1),
-        v => Err(SnapshotError::BadVersion {
-            tx_offset: path.snapshot_dir().tx_offset().expect("invalid snapshot directory"),
-            version: v,
-        }),
+        v => Err(bad_version(v)),
     }?;
 
-    read_metrics.read_time += read_start.elapsed();
-
-    Ok((snapshot, snapshot_file.compress_type(), read_metrics))
+    Ok((hash, manifest))
 }
 
 pub(crate) fn reconstruct_blob_store(
@@ -132,12 +128,12 @@ pub(crate) fn reconstruct_blob_store(
         // Compare the computed hash to the one recorded in the `Snapshot`,
         // and fail if they do not match.
         if *hash != computed_hash {
-            return Err(SnapshotError::HashMismatch {
-                ty: ObjectType::Blob(*hash),
-                expected: hash.data,
-                computed: computed_hash.data,
-                source_repo: repo.root().to_path_buf(),
-            });
+            return Err(SnapshotError::hash_mismatch(
+                ObjectType::Blob(*hash),
+                hash.data,
+                computed_hash.data,
+                repo.root().to_path_buf(),
+            ));
         }
 
         if let Some(uses) = NonZeroUsize::new(*uses as usize) {
@@ -155,17 +151,11 @@ fn read_object_with_disk_bytes(
 ) -> Result<(Vec<u8>, u64), SnapshotError> {
     let source_repo = || repo.root().to_path_buf();
     let disk_bytes = fs::metadata(repo.file_path(file_id))
-        .map_err(|cause| SnapshotError::ReadObject {
-            ty,
-            source_repo: source_repo(),
-            cause,
-        })?
+        .map_err(|cause| SnapshotError::read_object(ty, source_repo(), cause))?
         .len();
-    let buf = repo.read_entry(file_id).map_err(|cause| SnapshotError::ReadObject {
-        ty,
-        source_repo: source_repo(),
-        cause,
-    })?;
+    let buf = repo
+        .read_entry(file_id)
+        .map_err(|cause| SnapshotError::read_object(ty, source_repo(), cause))?;
     Ok((buf, disk_bytes))
 }
 
@@ -222,10 +212,8 @@ fn reconstruct_one_table_pages(
 
                 // Deserialize the bytes into a `Page`.
                 let page = page_pool.take_deserialize_from(&buf);
-                let page = page.map_err(|cause| SnapshotError::Deserialize {
-                    ty: ObjectType::Page(*hash),
-                    source_repo: repo.root().to_path_buf(),
-                    cause,
+                let page = page.map_err(|cause| {
+                    SnapshotError::deserialize(ObjectType::Page(*hash), repo.root().to_path_buf(), cause)
                 })?;
 
                 // Compute the hash of the page.
@@ -236,12 +224,12 @@ fn reconstruct_one_table_pages(
                 // Compare the computed hash to the one recorded in the `Snapshot`,
                 // and fail if they do not match.
                 if *hash != computed_hash {
-                    return Err(SnapshotError::HashMismatch {
-                        ty: ObjectType::Page(*hash),
-                        expected: *hash.as_bytes(),
-                        computed: *computed_hash.as_bytes(),
-                        source_repo: repo.root().to_path_buf(),
-                    });
+                    return Err(SnapshotError::hash_mismatch(
+                        ObjectType::Page(*hash),
+                        *hash.as_bytes(),
+                        *computed_hash.as_bytes(),
+                        repo.root().to_path_buf(),
+                    ));
                 }
 
                 Ok::<Option<Box<Page>>, SnapshotError>(Some(page))
@@ -316,22 +304,32 @@ pub(crate) fn write_tables<'a>(
     Ok(())
 }
 
-pub(crate) fn write_snapshot_file(path: SnapshotFilePath, snapshot_bsatn: &[u8]) -> Result<(), SnapshotError> {
-    let hash = blake3::hash(snapshot_bsatn);
+pub(crate) fn write_snapshot_file(
+    path: SnapshotFilePath,
+    snapshot_bsatn: &[u8],
+    overwrite: bool,
+) -> Result<(), SnapshotError> {
+    let snapshot_dir = path.snapshot_dir();
 
-    // Create the snapshot file, containing first the hash, then the `Snapshot`.
-    {
-        let mut snapshot_file = BufWriter::new(path.open_file(&o_excl())?);
-        snapshot_file.write_all(hash.as_bytes())?;
-        snapshot_file.write_all(snapshot_bsatn)?;
-        snapshot_file.flush()?;
-        // fsync file + enclosing directory.
-        snapshot_file
-            .into_inner()
-            .expect("buffered writer just flushed")
-            .sync_all()?;
-        FileOrDirPath::Dir(&path.snapshot_dir().0).sync_all()?;
+    let write = |file: &mut File| -> io::Result<()> {
+        let hash = blake3::hash(snapshot_bsatn);
+        file.write_all(hash.as_bytes())?;
+        file.write_all(snapshot_bsatn)?;
+        file.flush()?;
+        file.sync_data()?;
+
+        Ok(())
+    };
+    if overwrite {
+        let mut tmp = NamedTempFile::new_in(&snapshot_dir.0)?;
+        write(tmp.as_file_mut())?;
+        tmp.persist(path).map_err(io::Error::other)?;
+    } else {
+        let mut snapshot_file = path.open_file(&o_excl())?;
+        write(&mut snapshot_file)?;
     }
+
+    FileOrDirPath::Dir(&snapshot_dir.0).sync_all()?;
 
     Ok(())
 }

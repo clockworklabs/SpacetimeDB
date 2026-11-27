@@ -5,12 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use futures::future;
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::dir_trie::{CountCreated, DirTrie};
 use spacetimedb_lib::{
     bsatn,
     de::{self, Deserializer},
     ser::Serializer,
+    Identity,
 };
 use spacetimedb_paths::server::SnapshotDirPath;
 use spacetimedb_primitives::TableId;
@@ -75,18 +77,22 @@ impl Snapshot {
         Ok(())
     }
 
-    pub fn write_snapshot_file(self, repo: &SnapshotRepo) -> Result<(), SnapshotError> {
+    pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
         let path = repo.root.snapshot_file(self.tx_offset);
         // Serialize and hash the in-memory `Snapshot` object.
         let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
             cause,
         })?;
-        common::write_snapshot_file(path, &snapshot_bsatn)
+        common::write_snapshot_file(path, &snapshot_bsatn, overwrite)
     }
 
     pub(super) fn repo(&self, dir: &SnapshotDirPath) -> io::Result<SnapshotRepo> {
         SnapshotRepo::open(dir)
+    }
+
+    pub(super) fn database_identity_mut(&mut self) -> &mut Identity {
+        &mut self.0.database_identity
     }
 }
 
@@ -163,6 +169,50 @@ impl SnapshotRepo {
         match key {
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
+        }
+    }
+
+    pub(super) async fn untyped_object_reader(
+        &self,
+        hash: blake3::Hash,
+    ) -> io::Result<<Self as ObjectProvider>::Reader> {
+        let reader = |trie: &DirTrie| {
+            let path = trie.file_path(hash.as_bytes());
+            async move { tokio::fs::File::open(path).await.map(tokio::io::BufReader::new) }
+        };
+        // Try both DirTries concurrently.
+        match future::join(reader(&self.pages), reader(&self.blobs)).await {
+            // The snapshot is corrupted -- the object is in both tries.
+            (Ok(_), Ok(_)) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{hash} resolves to both a page and a blob"),
+            )),
+            // Found a page.
+            (Ok(page), _) => Ok(page),
+            // Found a blob.
+            (_, Ok(blob)) => Ok(blob),
+            (Err(pages), Err(blobs)) => match (pages.kind(), blobs.kind()) {
+                // Definitely not found.
+                (io::ErrorKind::NotFound, io::ErrorKind::NotFound) => Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("object {hash} not found in repository"),
+                )),
+                // Not found in pages, some other error in blobs.
+                // Report the blobs error.
+                (io::ErrorKind::NotFound, kind) => Err(io::Error::new(
+                    kind,
+                    format!("failed to open reader for blob {hash}: {blobs}"),
+                )),
+                // Not found in blobs, some other error in pages.
+                // Report the pages error.
+                (kind, io::ErrorKind::NotFound) => Err(io::Error::new(
+                    kind,
+                    format!("failed to open reader for page {hash}: {pages}"),
+                )),
+                // Any error for both tries.
+                // Aribtrarily report the pages error.
+                _ => Err(pages),
+            },
         }
     }
 }

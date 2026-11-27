@@ -63,11 +63,7 @@ pub mod remote;
 mod v0;
 mod v1;
 
-use crate::remote::ObjectProvider;
-use crate::{
-    common::{read_from_file, read_from_file_with_metrics},
-    remote::verify_snapshot,
-};
+use crate::remote::{verify_snapshot, ObjectProvider};
 
 #[derive(Debug, Copy, Clone)]
 /// An object which may be associated with an error during snapshotting.
@@ -148,7 +144,7 @@ pub enum SnapshotError {
     #[error("Failed to read {ty} from {source_repo:?}: {cause}")]
     ReadObject {
         ty: ObjectType,
-        source_repo: PathBuf,
+        source_repo: Option<PathBuf>,
         #[source]
         cause: std::io::Error,
     },
@@ -157,7 +153,7 @@ pub enum SnapshotError {
         ty: ObjectType,
         expected: [u8; 32],
         computed: [u8; 32],
-        source_repo: PathBuf,
+        source_repo: Option<PathBuf>,
     },
     #[error("Failed to BSATN serialize {ty}: {cause}")]
     Serialize {
@@ -168,15 +164,15 @@ pub enum SnapshotError {
     #[error("Failed to BSATN deserialize {ty} from {source_repo:?}: {cause}")]
     Deserialize {
         ty: ObjectType,
-        source_repo: PathBuf,
+        source_repo: Option<PathBuf>,
         cause: bsatn::DecodeError,
     },
     #[error("Refusing to reconstruct incomplete snapshot {tx_offset}: lockfile {lockfile:?} exists")]
     Incomplete { tx_offset: TxOffset, lockfile: PathBuf },
     #[error("Refusing to reconstruct snapshot {tx_offset} with bad magic number {magic:x?}")]
     BadMagic { tx_offset: TxOffset, magic: [u8; 4] },
-    #[error("Refusing to reconstruct snapshot {tx_offset} with unsupported version {version}")]
-    BadVersion { tx_offset: TxOffset, version: u8 },
+    #[error("Refusing to reconstruct snapshot {tx_offset:?} with unsupported version {version}")]
+    BadVersion { tx_offset: Option<TxOffset>, version: u8 },
     #[error("Cannot open snapshot repository in non-directory {root:?}")]
     NotDirectory { root: SnapshotsPath },
     #[error(transparent)]
@@ -194,6 +190,43 @@ pub enum SnapshotError {
 impl SnapshotError {
     pub fn is_already_exists(&self) -> bool {
         matches!(self, Self::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists)
+    }
+
+    pub fn read_object(ty: ObjectType, repo: impl Into<Option<PathBuf>>, cause: std::io::Error) -> Self {
+        Self::ReadObject {
+            ty,
+            source_repo: repo.into(),
+            cause,
+        }
+    }
+
+    pub fn hash_mismatch(
+        ty: ObjectType,
+        expected: [u8; 32],
+        computed: [u8; 32],
+        repo: impl Into<Option<PathBuf>>,
+    ) -> Self {
+        Self::HashMismatch {
+            ty,
+            expected,
+            computed,
+            source_repo: repo.into(),
+        }
+    }
+
+    pub fn deserialize(ty: ObjectType, repo: impl Into<Option<PathBuf>>, cause: bsatn::DecodeError) -> Self {
+        Self::Deserialize {
+            ty,
+            source_repo: repo.into(),
+            cause,
+        }
+    }
+
+    pub fn bad_version(tx_offset: impl Into<Option<TxOffset>>, version: u8) -> Self {
+        Self::BadVersion {
+            tx_offset: tx_offset.into(),
+            version,
+        }
     }
 }
 
@@ -358,7 +391,11 @@ impl PendingSnapshot for UnflushedSnapshot {
     }
 }
 
-pub enum WritableSnapshot {
+pub struct WritableSnapshot {
+    inner: RepoAndManifest,
+}
+
+enum RepoAndManifest {
     V0 {
         manifest: v0::Snapshot,
         repo: v0::SnapshotRepo,
@@ -369,32 +406,43 @@ pub enum WritableSnapshot {
     },
 }
 
+impl ObjectProvider for RepoAndManifest {
+    type Reader = <DirTrie as ObjectProvider>::Reader;
+
+    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        match self {
+            Self::V0 { repo, .. } => repo.object_reader(key).await,
+            Self::V1 { repo, .. } => repo.object_reader(key).await,
+        }
+    }
+}
+
 impl WritableSnapshot {
     pub fn root(&self) -> &Path {
-        match self {
-            Self::V0 { repo, .. } => repo.root(),
-            Self::V1 { repo, .. } => repo.root(),
+        match &self.inner {
+            RepoAndManifest::V0 { repo, .. } => repo.root(),
+            RepoAndManifest::V1 { repo, .. } => repo.root(),
         }
     }
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
-        match self {
-            Self::V0 { repo, .. } => repo.file_path(key),
-            Self::V1 { repo, .. } => repo.file_path(key),
+        match &self.inner {
+            RepoAndManifest::V0 { repo, .. } => repo.file_path(key),
+            RepoAndManifest::V1 { repo, .. } => repo.file_path(key),
         }
     }
 
     pub fn tx_offset(&self) -> TxOffset {
-        match self {
-            Self::V0 { manifest, .. } => manifest.tx_offset,
-            Self::V1 { manifest, .. } => manifest.tx_offset,
+        match &self.inner {
+            RepoAndManifest::V0 { manifest, .. } => manifest.tx_offset,
+            RepoAndManifest::V1 { manifest, .. } => manifest.tx_offset,
         }
     }
 
     pub fn manifest(&self) -> Snapshot {
-        match self {
-            Self::V0 { manifest, .. } => Snapshot::V0(manifest.clone()),
-            Self::V1 { manifest, .. } => Snapshot::V1(manifest.clone()),
+        match &self.inner {
+            RepoAndManifest::V0 { manifest, .. } => Snapshot::V0(manifest.clone()),
+            RepoAndManifest::V1 { manifest, .. } => Snapshot::V1(manifest.clone()),
         }
     }
 
@@ -403,27 +451,52 @@ impl WritableSnapshot {
     }
 
     pub fn objects(&self) -> impl Iterator<Item = ObjectKey> {
-        let (v0, v1) = match self {
-            Self::V0 { manifest, .. } => (Some(manifest.objects()), None),
-            Self::V1 { manifest, .. } => (None, Some(manifest.objects())),
+        let (v0, v1) = match &self.inner {
+            RepoAndManifest::V0 { manifest, .. } => (Some(manifest.objects()), None),
+            RepoAndManifest::V1 { manifest, .. } => (None, Some(manifest.objects())),
         };
 
         v0.into_iter().flatten().chain(v1.into_iter().flatten())
     }
 
+    /// Change the database identity of this snapshot.
+    ///
+    /// # Safety
+    ///
+    /// This method is provided for tooling.
+    ///
+    /// The caller must ensure that the new snapshot is placed in the data
+    /// directory of the new database, and is not readable by the old database.
+    pub unsafe fn change_database_identity(self, new_identity: Identity) -> Result<(), SnapshotError> {
+        match self.inner {
+            RepoAndManifest::V0 { mut manifest, repo } => {
+                manifest.database_identity = new_identity;
+                manifest.write_snapshot_file(&repo, true)
+            }
+            RepoAndManifest::V1 { mut manifest, repo } => {
+                *manifest.database_identity_mut() = new_identity;
+                manifest.write_snapshot_file(&repo, true)
+            }
+        }
+    }
+
     fn object_keys_and_file_paths(&self) -> impl Iterator<Item = (ObjectKey, PathBuf)> {
-        let (v0, v1) = match self {
-            Self::V0 { manifest, repo } => (Some(manifest.objects().map(|key| (key, repo.file_path(key)))), None),
-            Self::V1 { manifest, repo } => (None, Some(manifest.objects().map(|key| (key, repo.file_path(key))))),
+        let (v0, v1) = match &self.inner {
+            RepoAndManifest::V0 { manifest, repo } => {
+                (Some(manifest.objects().map(|key| (key, repo.file_path(key)))), None)
+            }
+            RepoAndManifest::V1 { manifest, repo } => {
+                (None, Some(manifest.objects().map(|key| (key, repo.file_path(key)))))
+            }
         };
 
         v0.into_iter().flatten().chain(v1.into_iter().flatten())
     }
 
     fn commit(self) -> Result<(), SnapshotError> {
-        match self {
-            WritableSnapshot::V0 { manifest, repo } => manifest.write_snapshot_file(&repo),
-            WritableSnapshot::V1 { manifest, repo } => manifest.write_snapshot_file(&repo),
+        match self.inner {
+            RepoAndManifest::V0 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
+            RepoAndManifest::V1 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
         }
     }
 
@@ -432,8 +505,8 @@ impl WritableSnapshot {
         page_pool: &PagePool,
         metrics: &mut SnapshotReadMetrics,
     ) -> Result<(BlobMap, BTreeMap<TableId, TablePages>), SnapshotError> {
-        match self {
-            Self::V0 { manifest, repo } => {
+        match &self.inner {
+            RepoAndManifest::V0 { manifest, repo } => {
                 let blob_start = Instant::now();
                 let blob_store = repo.reconstruct_blobs(manifest, &mut metrics.blob)?;
                 metrics.blob.read_time = blob_start.elapsed();
@@ -444,7 +517,7 @@ impl WritableSnapshot {
 
                 Ok((blob_store, tables))
             }
-            Self::V1 { manifest, repo } => {
+            RepoAndManifest::V1 { manifest, repo } => {
                 let blob_start = Instant::now();
                 let blob_store = repo.reconstruct_blobs(manifest, &mut metrics.blob)?;
                 metrics.blob.read_time = blob_start.elapsed();
@@ -465,9 +538,9 @@ impl WritableSnapshot {
         blobs: impl Iterator<Item = Result<ScannedBlob<'a>, ObjectStoreError>>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
-        match self {
-            Self::V0 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
-            Self::V1 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
+        match &mut self.inner {
+            RepoAndManifest::V0 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
+            RepoAndManifest::V1 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
         }
     }
 
@@ -489,10 +562,28 @@ impl ObjectProvider for WritableSnapshot {
     type Reader = <DirTrie as ObjectProvider>::Reader;
 
     async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        match self {
-            Self::V0 { repo, .. } => repo.object_reader(key).await,
-            Self::V1 { repo, .. } => repo.object_reader(key).await,
+        self.inner.object_reader(key).await
+    }
+}
+
+pub struct ReadableSnapshot {
+    inner: RepoAndManifest,
+}
+
+impl ReadableSnapshot {
+    pub async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+        match &self.inner {
+            RepoAndManifest::V0 { repo, .. } => repo.untyped_object_reader(hash).await,
+            RepoAndManifest::V1 { repo, .. } => repo.untyped_object_reader(hash).await,
         }
+    }
+}
+
+impl ObjectProvider for ReadableSnapshot {
+    type Reader = <DirTrie as ObjectProvider>::Reader;
+
+    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key).await
     }
 }
 
@@ -513,7 +604,15 @@ impl Snapshot {
     /// - The file at `path` is corrupted,
     ///   as detected by comparing the hash of its bytes to a hash recorded in the file.
     pub fn read_from_file(path: &SnapshotFilePath) -> Result<(Self, CompressType), SnapshotError> {
-        read_from_file(path)
+        common::read_from_file(path).map(|(_, manifest, compression)| (manifest, compression))
+    }
+
+    pub fn read_from_file_with_hash(path: &SnapshotFilePath) -> Result<(blake3::Hash, Self), SnapshotError> {
+        common::read_from_file(path).map(|(hash, manifest, _)| (hash, manifest))
+    }
+
+    pub fn read_from(io: impl io::Read) -> Result<(blake3::Hash, Self), SnapshotError> {
+        common::read_from_reader(io, None, &mut <_>::default())
     }
 
     /// The transaction offset at which this snapshot was taken.
@@ -557,7 +656,7 @@ impl Snapshot {
         }
     }
 
-    fn database_identity(&self) -> Identity {
+    pub fn database_identity(&self) -> Identity {
         match self {
             Self::V0(inner) => inner.database_identity,
             Self::V1(inner) => inner.database_identity,
@@ -592,17 +691,34 @@ impl Snapshot {
         }
     }
 
-    pub fn into_writable(self, dir: &SnapshotDirPath) -> io::Result<WritableSnapshot> {
+    pub fn into_writable(self, dir: &SnapshotDirPath) -> Result<WritableSnapshot, SnapshotError> {
         match self {
             Self::V0(inner) => {
                 let repo = inner.repo(dir)?;
-                Ok(WritableSnapshot::V0 { manifest: inner, repo })
+                Ok(WritableSnapshot {
+                    inner: RepoAndManifest::V0 { manifest: inner, repo },
+                })
             }
             Self::V1(inner) => {
                 let repo = inner.repo(dir)?;
-                Ok(WritableSnapshot::V1 { manifest: inner, repo })
+                Ok(WritableSnapshot {
+                    inner: RepoAndManifest::V1 { manifest: inner, repo },
+                })
             }
         }
+    }
+
+    pub fn into_readable(self, dir: &SnapshotDirPath) -> Result<ReadableSnapshot, SnapshotError> {
+        match self {
+            Self::V0(inner) => inner
+                .repo(dir)
+                .map(|repo| RepoAndManifest::V0 { manifest: inner, repo }),
+            Self::V1(inner) => inner
+                .repo(dir)
+                .map(|repo| RepoAndManifest::V1 { manifest: inner, repo }),
+        }
+        .map_err(Into::into)
+        .map(|inner| ReadableSnapshot { inner })
     }
 }
 
@@ -762,6 +878,10 @@ impl SnapshotRepository {
         self.database_identity
     }
 
+    pub fn replica(&self) -> u64 {
+        self.replica_id
+    }
+
     /// Capture a snapshot of the state of the database at `tx_offset`,
     /// where `tables` is the committed state of all the tables in the database,
     /// and `blobs` is the committed state's blob store.
@@ -902,7 +1022,7 @@ impl SnapshotRepository {
         }
 
         let snapshot_file_path = snapshot_dir.snapshot_file(tx_offset);
-        let (snapshot, compress_type, metadata_metrics) = read_from_file_with_metrics(&snapshot_file_path)?;
+        let (_, snapshot, compress_type, metadata_metrics) = common::read_from_file_with_metrics(&snapshot_file_path)?;
 
         let mut read_metrics = SnapshotReadMetrics {
             metadata: metadata_metrics,
@@ -989,7 +1109,7 @@ impl SnapshotRepository {
                 }
 
                 let snapshot_file_path = snapshot_dir.snapshot_file(tx_offset);
-                let (snapshot, _) = read_from_file(&snapshot_file_path)?;
+                let (_, snapshot, _) = common::read_from_file(&snapshot_file_path)?;
 
                 if snapshot.magic() != MAGIC {
                     return Err(SnapshotError::BadMagic {
@@ -1158,7 +1278,7 @@ impl SnapshotRepository {
         let (tx_offset, snapshot_dir) = current;
         let tx_offset = *tx_offset;
         let snapshot_file_path = snapshot_dir.snapshot_file(tx_offset);
-        let (manifest, compress_type) = read_from_file(&snapshot_file_path)?;
+        let (_, manifest, compress_type) = common::read_from_file(&snapshot_file_path)?;
         let replica_id = manifest.replica_id();
 
         let mut stats = ObjectCompressionStats::default();
@@ -1172,7 +1292,7 @@ impl SnapshotRepository {
 
         let old = if let Some((tx_offset, snapshot_dir)) = parent {
             let snapshot_file_path = snapshot_dir.snapshot_file(*tx_offset);
-            let (manifest, _) = read_from_file(&snapshot_file_path)?;
+            let (_, manifest, _) = common::read_from_file(&snapshot_file_path)?;
             let snapshot = manifest.into_writable(snapshot_dir)?;
             // TODO: Use no-hasher map with ObjectKey directly.
             snapshot
@@ -1300,7 +1420,7 @@ impl SnapshotRepository {
         let snapshot_file_path = snapshot_dir.snapshot_file(offset);
         let snapshot_file_size = snapshot_file_path.metadata()?.len();
 
-        let (manifest, compress_type) = read_from_file(&snapshot_file_path)?;
+        let (_, manifest, compress_type) = common::read_from_file(&snapshot_file_path)?;
 
         size.snapshot = match compress_type {
             CompressType::None => CompressCount { none: 1, zstd: 0 },

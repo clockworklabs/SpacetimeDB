@@ -99,7 +99,7 @@ impl Snapshot {
         Ok(())
     }
 
-    pub fn write_snapshot_file(self, repo: &SnapshotRepo) -> Result<(), SnapshotError> {
+    pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
         let path = repo.root.snapshot_file(self.tx_offset);
         // Serialize and hash the in-memory `Snapshot` object.
         let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
@@ -107,7 +107,7 @@ impl Snapshot {
             cause,
         })?;
 
-        common::write_snapshot_file(path, &snapshot_bsatn)
+        common::write_snapshot_file(path, &snapshot_bsatn, overwrite)
     }
 
     pub fn total_objects(&self) -> usize {
@@ -160,6 +160,15 @@ impl SnapshotRepo {
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         self.inner.file_path(key.as_bytes())
+    }
+
+    pub(super) async fn untyped_object_reader(
+        &self,
+        hash: blake3::Hash,
+    ) -> io::Result<<Self as ObjectProvider>::Reader> {
+        tokio::fs::File::open(self.inner.file_path(hash.as_bytes()))
+            .await
+            .map(tokio::io::BufReader::new)
     }
 }
 
