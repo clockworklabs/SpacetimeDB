@@ -157,6 +157,8 @@ mod sym {
     symbol!(auto_inc);
     symbol!(btree);
     symbol!(cache_policy);
+    symbol!(allow_file_upload);
+    symbol!(allow_file_delete);
     symbol!(client_connected);
     symbol!(client_disconnected);
     symbol!(column);
