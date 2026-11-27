@@ -29,7 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Browser testing uses the system browser; no downloads into the agent home are needed.
 ENV CHROME_BIN=/usr/bin/chromium
-COPY --from=browser-tools /opt/browser-tools /opt/browser-tools
+COPY --from=browser-tools /opt/browser-tools/package.json /opt/browser-tools/package.json
+COPY --from=browser-tools /opt/browser-tools/node_modules /opt/browser-tools/node_modules
 RUN node -e "require('/opt/browser-tools/node_modules/puppeteer-core')"
 
 # Pinned, and the auto-updater disabled: a CLI that updates itself mid-series

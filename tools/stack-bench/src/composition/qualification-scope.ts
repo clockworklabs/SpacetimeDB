@@ -128,6 +128,8 @@ const REGISTRATION = /^\s*(?:\[\s*'[a-z0-9]+',\s*)?(?:\{[^{}]*\}|[A-Za-z_$][\w$]
 const RUNTIME_INPUTS = Object.freeze([
   'package.json',
   'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  '.npmrc',
   'docker-compose.yaml',
   'appliance/Controller.Dockerfile',
   'appliance/docker-compose.yaml',

@@ -39,7 +39,7 @@ docker compose --env-file operator.env -f appliance/docker-compose.yaml --profil
 Open `localhost:7331`. Docker publishes the port on the loopback interface only,
 and writes need the browser's origin and a per-server token, so there is no
 password. Do not expose it on a shared network. Outside the appliance,
-`npm run dashboard` serves a read-only view of `tools/stack-bench/results`;
+`pnpm run dashboard` serves a read-only view of `tools/stack-bench/results`;
 `--port` and `--results` change the defaults.
 
 Start, Resume, and Stop run the CLI in a controller container. Stop interrupts

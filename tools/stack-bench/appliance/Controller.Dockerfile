@@ -60,7 +60,9 @@ WORKDIR /workspace
 RUN pnpm --filter spacetimedb install --frozen-lockfile --ignore-scripts \
     && pnpm --filter spacetimedb run build \
     && test -f crates/bindings-typescript/dist/server/index.d.ts \
-    && test -f crates/bindings-typescript/dist/server/index.mjs
+    && test -f crates/bindings-typescript/dist/server/index.mjs \
+    && cp licenses/BSL.txt crates/bindings-typescript/LICENSE.txt \
+    && cd crates/bindings-typescript && pnpm pack --out /workspace/spacetimedb.tgz
 
 FROM mcr.microsoft.com/playwright:v1.62.1-noble@sha256:c091b21d9fae78c76e85cd4356431e9b018402f172a214fc7d7a5e9a7e29d8ac
 
@@ -88,6 +90,7 @@ COPY --from=source /workspace/skills/ /skills/
 COPY --from=source /workspace/crates/bindings-typescript/ /opt/stack-bench-embedded-deps/bindings-typescript/
 COPY --from=sdk-build /workspace/crates/bindings-typescript/dist/ /opt/stack-bench-embedded-deps/bindings-typescript/dist/
 COPY --from=source /workspace/licenses/BSL.txt /opt/stack-bench-embedded-deps/BSL.txt
+COPY --from=sdk-build /workspace/spacetimedb.tgz /opt/stack-bench-embedded-deps/spacetimedb.tgz
 
 RUN node dist/container/binary-provenance.js verify \
       --root /opt/stack-bench --source-sha256 "$(node -p "require('./source-identity.json').binarySourceSha256")" \
@@ -105,8 +108,6 @@ RUN node dist/container/binary-provenance.js verify \
     && chmod 0444 /opt/stack-bench-embedded-deps/bindings-typescript/LICENSE.txt \
     && chmod 0555 /opt/stack-bench-embedded-deps/spacetimedb-cli \
       /opt/stack-bench-embedded-deps/spacetimedb-standalone \
-    && cd /opt/stack-bench-embedded-deps/bindings-typescript \
-    && corepack pnpm@10.16.0 pack --out /opt/stack-bench-embedded-deps/spacetimedb.tgz \
     && tar -tzf /opt/stack-bench-embedded-deps/spacetimedb.tgz | grep -Fxq package/dist/server/index.d.ts \
     && tar -tzf /opt/stack-bench-embedded-deps/spacetimedb.tgz | grep -Fxq package/dist/server/index.mjs \
     && cd /opt/stack-bench \

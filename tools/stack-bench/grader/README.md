@@ -73,5 +73,5 @@ grading. A mismatch is a harness failure.
 
 Proving the checks against the reference apps, seeded bugs, and the empty app
 is the [qualify-checks skill](../skills/qualify-checks/SKILL.md).
-`npm run check:mutations -- --app <reference-app> --mutations <manifest>`
+`pnpm run check:mutations --app <reference-app> --mutations <manifest>`
 checks seeded-bug definitions and source anchors without starting a store.

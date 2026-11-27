@@ -32,12 +32,12 @@ source bytes. Version labels are for people; hashes identify content.
 From `tools/stack-bench`:
 
 ```bash
-npm run check:composition
-npm run check:calibration
-npm run pack -- validate <pack.json> --track ecommerce
-npm run recipe -- validate <recipe.json> --track ecommerce
-npm run recipe -- show <recipe.json> --track ecommerce
-npm run recipe -- diff <old-recipe.json> <new-recipe.json> --track ecommerce
+pnpm run check:composition
+pnpm run check:calibration
+pnpm run pack validate <pack.json> --track ecommerce
+pnpm run recipe validate <recipe.json> --track ecommerce
+pnpm run recipe show <recipe.json> --track ecommerce
+pnpm run recipe diff <old-recipe.json> <new-recipe.json> --track ecommerce
 ```
 
 `recipe show --pack <id>` or `--check <id>` inspects one selected scope and its
