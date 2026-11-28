@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::{io, sync::Arc};
 
 use spacetimedb_commitlog::SizeOnDisk;
@@ -16,7 +17,7 @@ use spacetimedb_table::tiered::TieredStorageConfig;
 use super::model::{Model, TxOverlay};
 use super::{normalize_rows, rules, CommitDelta, CountState, TableDelta, TableRowCount};
 use crate::harness::{assert_always, Choices, Rule, RunContext, World};
-use crate::schema::{default_schema, to_raw_def, SchemaPlan};
+use crate::schema::{generate_schema, to_raw_def, SchemaPlan, SchemaProfile, TableName};
 use crate::sim::commitlog::{InMemoryCommitlog, InMemoryCommitlogHandle};
 
 /// A `RelationalDB` over an in-memory commitlog, plus the model it is checked against.
@@ -28,7 +29,7 @@ pub struct Datastore {
     commitlog: InMemoryCommitlog,
     runtime: Handle,
     pub(super) schema: SchemaPlan,
-    pub(super) table_ids: Vec<TableId>,
+    pub(super) table_ids: BTreeMap<TableName, TableId>,
     pub(super) model: Model,
 }
 
@@ -43,7 +44,7 @@ impl World for Datastore {
     const RULES: &'static [Rule<Self>] = rules::RULES;
 
     async fn open(context: &RunContext, choices: &mut Choices) -> anyhow::Result<Self> {
-        let schema = default_schema(choices);
+        let schema = generate_schema(choices, &SchemaProfile::default());
         let commitlog = InMemoryCommitlog::new();
         let db = open_db(&commitlog, context.handle.clone())?;
         install_schema(&db, &schema)?;
@@ -103,7 +104,7 @@ impl Datastore {
         let db = self.db();
         let tx = db.begin_tx(Workload::Internal);
         let mut row_counts = Vec::with_capacity(self.table_ids.len());
-        for (table, table_id) in self.table_ids.iter().enumerate() {
+        for (table, table_id) in &self.table_ids {
             let count = match db.iter(&tx, *table_id) {
                 Ok(rows) => rows.count() as u64,
                 Err(err) => {
@@ -111,17 +112,21 @@ impl Datastore {
                     return Err(err.into());
                 }
             };
-            row_counts.push(TableRowCount { table, count });
+            row_counts.push(TableRowCount {
+                table: table.clone(),
+                count,
+            });
         }
         let _ = db.release_tx(tx);
         Ok(CountState { row_counts })
     }
 
-    /// The datastore's committed delta, in the model's table numbering.
+    /// The datastore's committed delta for the plan's tables, in table name order.
     pub(super) fn commit_delta(&self, tx_data: &TxData) -> CommitDelta {
         let mut tables = Vec::new();
         for (table_id, entry) in tx_data.iter_table_entries() {
-            let Some(table) = self.table_ids.iter().position(|id| *id == table_id) else {
+            // System tables are not in the plan.
+            let Some((table, _)) = self.table_ids.iter().find(|(_, id)| **id == table_id) else {
                 continue;
             };
             let inserts = normalize_rows(entry.inserts.iter().cloned().collect());
@@ -130,13 +135,13 @@ impl Datastore {
                 continue;
             }
             tables.push(TableDelta {
-                table,
+                table: table.clone(),
                 inserts,
                 deletes,
                 truncated: entry.truncated,
             });
         }
-        tables.sort_by_key(|delta| delta.table);
+        tables.sort_by(|left, right| left.table.cmp(&right.table));
         CommitDelta { tables }
     }
 }
@@ -181,17 +186,17 @@ fn install_schema(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn load_table_ids(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<Vec<TableId>> {
-    let mut table_ids = Vec::with_capacity(schema.tables.len());
+fn load_table_ids(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<BTreeMap<TableName, TableId>> {
+    let mut table_ids = BTreeMap::new();
     db.with_auto_commit(Workload::Internal, |tx| -> Result<(), DBError> {
-        for table_plan in &schema.tables {
+        for (name, _) in schema.tables() {
             let id = db
-                .table_id_from_name_mut(tx, &table_plan.name)?
-                .ok_or_else(|| anyhow::anyhow!("table '{}' not found after creation", table_plan.name))?;
-            table_ids.push(id);
+                .table_id_from_name_mut(tx, name.as_str())?
+                .ok_or_else(|| anyhow::anyhow!("table '{name}' not found after creation"))?;
+            table_ids.insert(name.clone(), id);
         }
         Ok(())
     })?;
-    assert!(table_ids.len() == schema.tables.len());
+    assert!(table_ids.len() == schema.table_count());
     Ok(table_ids)
 }
