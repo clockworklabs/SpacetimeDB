@@ -9,6 +9,8 @@ mod world;
 use spacetimedb_lib::bsatn::to_vec;
 use spacetimedb_lib::ProductValue;
 
+use crate::schema::TableName;
+
 pub use self::world::Datastore;
 
 pub type Row = ProductValue;
@@ -26,7 +28,7 @@ pub struct CommitDelta {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableDelta {
-    pub table: usize,
+    pub table: TableName,
     pub inserts: Vec<Row>,
     pub deletes: Vec<Row>,
     pub truncated: bool,
@@ -37,9 +39,9 @@ pub struct CountState {
     pub row_counts: Vec<TableRowCount>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableRowCount {
-    pub table: usize,
+    pub table: TableName,
     pub count: u64,
 }
 
