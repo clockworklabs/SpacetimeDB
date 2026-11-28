@@ -1,116 +1,54 @@
-use spacetimedb_lib::db::raw_def::v10::*;
-use spacetimedb_lib::db::raw_def::v9::{RawIndexAlgorithm, TableAccess, TableType};
-use spacetimedb_primitives::{ColId, ColList};
-use spacetimedb_sats::{AlgebraicType, ArrayType, ProductType, ProductTypeElement};
+//! Schema plans: what a generated schema is, and the rules every plan obeys.
+//!
+//! A [`SchemaPlan`] is the single source of truth for a run's schema: the
+//! model, the workload and the engine module definition all read it. Plans are
+//! pure data. Randomness lives in [`generate`], the engine bridge in [`lower`],
+//! and per-type facts in [`types`].
+//!
+//! Every plan is validated when it is built, so code holding a `SchemaPlan`
+//! can rely on its rules instead of re-checking them.
 
-use crate::harness::Choices;
+mod generate;
+mod lower;
+mod types;
 
-pub fn default_schema(choices: &mut Choices) -> SchemaPlan {
-    let profile = SchemaProfile::default();
-    let mut plan = SchemaGenerator::new(choices, profile).gen_schema();
-    plan.ensure_auto_inc_table();
-    plan
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+pub use self::generate::{generate_schema, SchemaProfile};
+pub use self::lower::to_raw_def;
+pub use self::types::TypePlan;
+
+/// A table's name, which is also its stable identity: tables are looked up by
+/// name, so adding or removing tables never shifts the others.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TableName(String);
+
+impl TableName {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
+impl fmt::Display for TableName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// Position of a column within its table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Type {
-    Bool,
-    I64,
-    U64,
-    String,
-    Bytes,
-}
+pub struct ColumnId(pub u16);
 
-impl Type {
-    pub const ALL: &'static [Type] = &[Type::Bool, Type::I64, Type::U64, Type::String, Type::Bytes];
-
-    pub fn to_algebraic(self) -> AlgebraicType {
-        match self {
-            Type::Bool => AlgebraicType::Bool,
-            Type::I64 => AlgebraicType::I64,
-            Type::U64 => AlgebraicType::U64,
-            Type::String => AlgebraicType::String,
-            Type::Bytes => AlgebraicType::Array(ArrayType {
-                elem_ty: Box::new(AlgebraicType::U8),
-            }),
-        }
+impl ColumnId {
+    /// Index into a row or into [`TablePlan::columns`], which stdlib types as `usize`.
+    pub fn index(self) -> usize {
+        self.0 as usize
     }
-
-    pub fn is_integral(self) -> bool {
-        matches!(self, Type::I64 | Type::U64)
-    }
-}
-
-// Schema plan — the canonical source of truth.
-// This Schema should be able to translate to valid `RawModuleDefV10`.
-#[derive(Debug, Clone)]
-pub struct SchemaPlan {
-    pub tables: Vec<TablePlan>,
-}
-
-impl SchemaPlan {
-    pub fn auto_inc_table_and_column(&self) -> Option<(usize, usize)> {
-        self.tables
-            .iter()
-            .enumerate()
-            .find_map(|(table_idx, table)| table.sequences.first().map(|sequence| (table_idx, sequence.column)))
-    }
-
-    pub fn ensure_auto_inc_table(&mut self) {
-        if self.auto_inc_table_and_column().is_some() {
-            return;
-        }
-
-        let table = self.tables.first_mut().expect("schema must contain at least one table");
-        if table.columns.is_empty() {
-            table.columns.push(ColumnPlan {
-                name: "id".into(),
-                ty: Type::U64,
-            });
-        } else {
-            table.columns[0].ty = Type::U64;
-        }
-
-        table.primary_key = Some(0);
-        if !table
-            .unique_constraints
-            .iter()
-            .any(|constraint| constraint.columns == [0])
-        {
-            table.unique_constraints.push(UniqueConstraintPlan { columns: vec![0] });
-        }
-        if !table.indexes.iter().any(|index| index.columns == [0]) {
-            table.indexes.push(IndexPlan {
-                columns: vec![0],
-                algorithm: IndexAlgorithm::BTree,
-            });
-        }
-        table.sequences = vec![SequencePlan::new(0, Type::U64).expect("u64 is integral")];
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TablePlan {
-    pub name: String,
-    pub columns: Vec<ColumnPlan>,
-    pub primary_key: Option<usize>,
-    pub indexes: Vec<IndexPlan>,
-    pub unique_constraints: Vec<UniqueConstraintPlan>,
-    pub sequences: Vec<SequencePlan>,
-    pub is_public: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct ColumnPlan {
-    pub name: String,
-    pub ty: Type,
-}
-
-#[derive(Debug, Clone)]
-pub struct IndexPlan {
-    /// Indices into `TablePlan.columns`.
-    pub columns: Vec<usize>,
-    pub algorithm: IndexAlgorithm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,367 +58,358 @@ pub enum IndexAlgorithm {
 }
 
 #[derive(Debug, Clone)]
-pub struct UniqueConstraintPlan {
-    /// Indices into `TablePlan.columns`. Non-empty.
-    pub columns: Vec<usize>,
+pub struct ColumnPlan {
+    pub name: String,
+    pub ty: TypePlan,
 }
 
-/// A sequence on a specific integral column.
 #[derive(Debug, Clone)]
-pub struct SequencePlan {
-    /// Index into `TablePlan.columns`.
-    pub column: usize,
+pub struct IndexPlan {
+    pub columns: Vec<ColumnId>,
+    pub algorithm: IndexAlgorithm,
 }
 
-impl SequencePlan {
-    /// Create a sequence plan. Returns `None` if the type is not integral.
-    pub fn new(column: usize, ty: Type) -> Option<Self> {
-        if !ty.is_integral() {
-            return None;
-        }
-        Some(Self { column })
+#[derive(Debug, Clone)]
+pub struct UniqueConstraintPlan {
+    pub columns: Vec<ColumnId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TablePlan {
+    pub columns: Vec<ColumnPlan>,
+    pub primary_key: Option<ColumnId>,
+    pub indexes: Vec<IndexPlan>,
+    pub unique_constraints: Vec<UniqueConstraintPlan>,
+    /// Column filled by an auto-increment sequence.
+    pub sequence: Option<ColumnId>,
+    pub is_public: bool,
+}
+
+impl TablePlan {
+    pub fn column(&self, column: ColumnId) -> &ColumnPlan {
+        &self.columns[column.index()]
+    }
+
+    /// Index algorithms this table may use.
+    pub fn allowed_index_algorithms(&self) -> &'static [IndexAlgorithm] {
+        &[IndexAlgorithm::BTree, IndexAlgorithm::Hash]
     }
 }
 
-// Lowering into RawModuleDefV10.
-pub fn to_raw_def(schema: &SchemaPlan) -> RawModuleDefV10 {
-    let mut builder = RawModuleDefV10Builder::new();
-    builder.set_case_conversion_policy(CaseConversionPolicy::None);
-
-    for table in &schema.tables {
-        to_raw_def_table(&mut builder, table);
-    }
-
-    builder.finish()
+/// A validated schema. Build one with [`SchemaPlan::new`].
+#[derive(Debug, Clone)]
+pub struct SchemaPlan {
+    tables: BTreeMap<TableName, TablePlan>,
 }
 
-fn to_raw_def_table(builder: &mut RawModuleDefV10Builder, table: &TablePlan) {
-    let product_type = ProductType {
-        elements: table
-            .columns
+impl SchemaPlan {
+    /// Build a plan, checking every schema rule.
+    pub fn new(tables: BTreeMap<TableName, TablePlan>) -> Result<Self, PlanError> {
+        let plan = Self { tables };
+        plan.validate()?;
+        Ok(plan)
+    }
+
+    /// Tables in name order, which is the same on every run.
+    pub fn tables(&self) -> impl ExactSizeIterator<Item = (&TableName, &TablePlan)> {
+        self.tables.iter()
+    }
+
+    pub fn table(&self, name: &TableName) -> &TablePlan {
+        self.tables.get(name).expect("table names come from this plan")
+    }
+
+    /// The table at `index` in name order. Lets workloads pick a table by a drawn number.
+    pub fn table_at(&self, index: usize) -> &TableName {
+        self.tables.keys().nth(index).expect("index is below the table count")
+    }
+
+    pub fn table_count(&self) -> usize {
+        self.tables.len()
+    }
+
+    /// The first table, in name order, with an auto-increment sequence.
+    pub fn auto_inc_table(&self) -> Option<&TableName> {
+        self.tables
             .iter()
-            .map(|col| ProductTypeElement {
-                name: Some(col.name.clone().into()),
-                algebraic_type: col.ty.to_algebraic(),
-            })
-            .collect(),
+            .find(|(_, table)| table.sequence.is_some())
+            .map(|(name, _)| name)
+    }
+
+    /// Check every schema rule. [`SchemaPlan::new`] calls this, so a plan
+    /// that exists is valid; call it again after editing a plan's tables.
+    pub fn validate(&self) -> Result<(), PlanError> {
+        if self.tables.is_empty() {
+            return Err(PlanError::NoTables);
+        }
+        for (name, table) in &self.tables {
+            validate_table(name, table)?;
+        }
+        Ok(())
+    }
+}
+
+/// A broken schema rule. One variant per rule, so failures name the rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanError {
+    NoTables,
+    NoColumns {
+        table: TableName,
+    },
+    DuplicateColumnName {
+        table: TableName,
+        column: String,
+    },
+    MissingColumn {
+        table: TableName,
+        column: ColumnId,
+    },
+    EmptyKey {
+        table: TableName,
+    },
+    DuplicateKey {
+        table: TableName,
+        columns: Vec<ColumnId>,
+    },
+    PrimaryKeyWithoutUniqueConstraint {
+        table: TableName,
+    },
+    UniqueConstraintWithoutIndex {
+        table: TableName,
+        columns: Vec<ColumnId>,
+    },
+    TypeNotIndexable {
+        table: TableName,
+        column: ColumnId,
+    },
+    TypeNotUnique {
+        table: TableName,
+        column: ColumnId,
+    },
+    SequenceOnUnsupportedType {
+        table: TableName,
+        column: ColumnId,
+    },
+    IndexAlgorithmNotAllowed {
+        table: TableName,
+        algorithm: IndexAlgorithm,
+    },
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid schema plan: {self:?}")
+    }
+}
+
+impl std::error::Error for PlanError {}
+
+fn validate_table(name: &TableName, table: &TablePlan) -> Result<(), PlanError> {
+    let table_name = || name.clone();
+    if table.columns.is_empty() {
+        return Err(PlanError::NoColumns { table: table_name() });
+    }
+
+    let mut column_names = BTreeSet::new();
+    for column in &table.columns {
+        if !column_names.insert(column.name.as_str()) {
+            return Err(PlanError::DuplicateColumnName {
+                table: table_name(),
+                column: column.name.clone(),
+            });
+        }
+    }
+
+    let exists = |column: ColumnId| -> Result<(), PlanError> {
+        if column.index() < table.columns.len() {
+            return Ok(());
+        }
+        Err(PlanError::MissingColumn {
+            table: table_name(),
+            column,
+        })
+    };
+    // Keys are compared as sets: unique constraints and indexes may not repeat one.
+    let check_key = |columns: &[ColumnId], seen: &mut BTreeSet<Vec<ColumnId>>| -> Result<(), PlanError> {
+        if columns.is_empty() {
+            return Err(PlanError::EmptyKey { table: table_name() });
+        }
+        columns.iter().try_for_each(|&column| exists(column))?;
+        let mut key = columns.to_vec();
+        key.sort();
+        key.dedup();
+        if key.len() != columns.len() || !seen.insert(key) {
+            return Err(PlanError::DuplicateKey {
+                table: table_name(),
+                columns: columns.to_vec(),
+            });
+        }
+        Ok(())
     };
 
-    let mut tbl = builder.build_table_with_new_type(table.name.clone(), product_type, true);
-
-    tbl = tbl.with_type(TableType::User);
-    tbl = tbl.with_access(if table.is_public {
-        TableAccess::Public
-    } else {
-        TableAccess::Private
-    });
-    // Primary key.
-    if let Some(pk) = table.primary_key {
-        tbl = tbl.with_primary_key(ColId(pk as u16));
-    }
-
-    // Unique constraints — all of them, including PK-matching.
+    let mut unique_keys = BTreeSet::new();
     for constraint in &table.unique_constraints {
-        let col_list: ColList = constraint.columns.iter().map(|&c| ColId(c as u16)).collect();
-        tbl = tbl.with_unique_constraint(col_list);
+        check_key(&constraint.columns, &mut unique_keys)?;
+        for &column in &constraint.columns {
+            if !table.column(column).ty.can_be_unique() {
+                return Err(PlanError::TypeNotUnique {
+                    table: table_name(),
+                    column,
+                });
+            }
+        }
     }
 
-    // Indexes.
+    let mut index_keys = BTreeSet::new();
     for index in &table.indexes {
-        let col_list: ColList = index.columns.iter().map(|&c| ColId(c as u16)).collect();
-
-        let algorithm = match index.algorithm {
-            IndexAlgorithm::BTree => RawIndexAlgorithm::BTree { columns: col_list },
-            IndexAlgorithm::Hash => RawIndexAlgorithm::Hash { columns: col_list },
-        };
-
-        let source_name = format!(
-            "{}_{}_idx",
-            table.name,
-            index
-                .columns
-                .iter()
-                .map(|&c| table.columns[c].name.as_str())
-                .collect::<Vec<_>>()
-                .join("_")
-        );
-
-        tbl = tbl.with_index_no_accessor_name(algorithm, source_name);
-    }
-
-    // Sequences — all of them.
-    for seq in &table.sequences {
-        tbl = tbl.with_column_sequence(ColId(seq.column as u16));
-    }
-
-    tbl.finish();
-}
-
-/// Controls the shape of generated schemas.
-#[derive(Debug, Clone)]
-pub struct SchemaProfile {
-    pub table_count: (usize, usize),
-    pub columns: (usize, usize),
-    pub pk_prob: f64,
-    pub auto_inc_prob: f64,
-    pub indexes: (usize, usize),
-    pub unique_constraints: (usize, usize),
-    pub btree_prob: f64,
-    pub private_prob: f64,
-}
-
-impl Default for SchemaProfile {
-    fn default() -> Self {
-        Self {
-            table_count: (1, 100),
-            columns: (1, 10),
-            pk_prob: 0.7,
-            auto_inc_prob: 0.3,
-            indexes: (0, 3),
-            unique_constraints: (0, 2),
-            btree_prob: 0.7,
-            private_prob: 0.1,
-        }
-    }
-}
-
-pub struct SchemaGenerator<'a> {
-    choices: &'a mut Choices,
-    profile: SchemaProfile,
-}
-
-impl<'a> SchemaGenerator<'a> {
-    pub fn new(choices: &'a mut Choices, profile: SchemaProfile) -> Self {
-        Self { choices, profile }
-    }
-
-    fn range(&mut self, label: &'static str, (lo, hi): (usize, usize)) -> usize {
-        if lo >= hi {
-            return lo;
-        }
-        self.choices.range(label, lo as u64..=hi as u64) as usize
-    }
-
-    /// Index into a collection of `len` items, which stdlib types as `usize`.
-    fn index(&mut self, label: &'static str, len: usize) -> usize {
-        self.choices.below(label, len as u64) as usize
-    }
-
-    fn gen_type(&mut self) -> Type {
-        Type::ALL[self.index("schema.column_type", Type::ALL.len())]
-    }
-
-    fn gen_columns(&mut self) -> Vec<ColumnPlan> {
-        let n = self.range("schema.columns", self.profile.columns);
-        let mut names = Vec::with_capacity(n);
-        let mut seen = Vec::with_capacity(n);
-        for _ in 0..n {
-            let name = self.gen_column_name(&seen);
-            seen.push(name.clone());
-            names.push(ColumnPlan {
-                name,
-                ty: self.gen_type(),
+        check_key(&index.columns, &mut index_keys)?;
+        if !table.allowed_index_algorithms().contains(&index.algorithm) {
+            return Err(PlanError::IndexAlgorithmNotAllowed {
+                table: table_name(),
+                algorithm: index.algorithm,
             });
         }
-        names
-    }
-
-    fn gen_ident(&mut self) -> String {
-        const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
-        const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyz_";
-        let len = 4 + self.index("schema.ident_len", 12);
-        let mut s = String::with_capacity(len);
-        s.push(FIRST[self.index("schema.ident_char", FIRST.len())] as char);
-        for _ in 1..len {
-            s.push(CHARS[self.index("schema.ident_char", CHARS.len())] as char);
-        }
-        s
-    }
-
-    fn gen_column_name(&mut self, seen: &[String]) -> String {
-        loop {
-            let name = self.gen_ident();
-            if !seen.contains(&name) {
-                return name;
+        for &column in &index.columns {
+            if !table.column(column).ty.can_index() {
+                return Err(PlanError::TypeNotIndexable {
+                    table: table_name(),
+                    column,
+                });
             }
         }
     }
 
-    fn gen_unique_constraints(&mut self, columns: &[ColumnPlan], pk: &Option<usize>) -> Vec<UniqueConstraintPlan> {
-        let n = self.range("schema.unique_constraints", self.profile.unique_constraints);
-        let mut seen: Vec<Vec<usize>> = Vec::new();
-        let mut result = Vec::new();
-        for _ in 0..n {
-            let num_cols = 1 + self.index("schema.key_width", columns.len().min(3));
-            let mut cols: Vec<usize> = (0..num_cols)
-                .map(|_| self.index("schema.key_column", columns.len()))
-                .collect();
-            cols.sort();
-            cols.dedup();
-            if !cols.is_empty() && !seen.contains(&cols) {
-                seen.push(cols.clone());
-                result.push(UniqueConstraintPlan { columns: cols });
-            }
-        }
-        // Ensure PK has a matching unique constraint.
-        if let Some(pk) = pk
-            && !seen.iter().any(|cols| cols.len() == 1 && cols[0] == *pk)
-        {
-            result.push(UniqueConstraintPlan { columns: vec![*pk] });
-        }
-        result
-    }
-
-    fn gen_indexes(
-        &mut self,
-        columns: &[ColumnPlan],
-        unique_constraints: &[UniqueConstraintPlan],
-        pk: &Option<usize>,
-    ) -> Vec<IndexPlan> {
-        // Every unique constraint and PK needs a matching index.
-        let mut seen_cols: Vec<Vec<usize>> = Vec::new();
-        let mut indexes: Vec<IndexPlan> = Vec::new();
-
-        // Index for PK.
-        if let Some(pk) = pk {
-            seen_cols.push(vec![*pk]);
-            indexes.push(IndexPlan {
-                columns: vec![*pk],
-                algorithm: IndexAlgorithm::BTree,
+    // Every unique constraint is enforced through an index on the same columns.
+    for key in &unique_keys {
+        if !index_keys.contains(key) {
+            return Err(PlanError::UniqueConstraintWithoutIndex {
+                table: table_name(),
+                columns: key.clone(),
             });
         }
+    }
 
-        // Indexes for unique constraints.
-        for constraint in unique_constraints {
-            if seen_cols.contains(&constraint.columns) {
-                continue;
-            }
-            seen_cols.push(constraint.columns.clone());
-            indexes.push(IndexPlan {
-                columns: constraint.columns.clone(),
-                algorithm: IndexAlgorithm::BTree,
+    if let Some(primary_key) = table.primary_key {
+        exists(primary_key)?;
+        if !unique_keys.contains(&vec![primary_key]) {
+            return Err(PlanError::PrimaryKeyWithoutUniqueConstraint { table: table_name() });
+        }
+    }
+
+    if let Some(column) = table.sequence {
+        exists(column)?;
+        if !table.column(column).ty.can_have_sequence() {
+            return Err(PlanError::SequenceOnUnsupportedType {
+                table: table_name(),
+                column,
             });
         }
-
-        // Additional random indexes.
-        let n = self.range("schema.indexes", self.profile.indexes);
-        for _ in 0..n {
-            let num_cols = 1 + self.index("schema.key_width", columns.len().min(3));
-            let mut cols: Vec<usize> = (0..num_cols)
-                .map(|_| self.index("schema.key_column", columns.len()))
-                .collect();
-            cols.sort();
-            cols.dedup();
-            if cols.is_empty() || seen_cols.contains(&cols) {
-                continue;
-            }
-            seen_cols.push(cols.clone());
-            let algorithm = if self.choices.probability("schema.btree", self.profile.btree_prob) {
-                IndexAlgorithm::BTree
-            } else {
-                IndexAlgorithm::Hash
-            };
-            indexes.push(IndexPlan {
-                columns: cols,
-                algorithm,
-            });
-        }
-
-        indexes
     }
-
-    fn gen_table(&mut self, _table_index: usize) -> TablePlan {
-        let columns = self.gen_columns();
-
-        let primary_key =
-            if self.choices.probability("schema.has_primary_key", self.profile.pk_prob) && !columns.is_empty() {
-                Some(self.index("schema.primary_key", columns.len()))
-            } else {
-                None
-            };
-
-        let unique_constraints = self.gen_unique_constraints(&columns, &primary_key);
-
-        let sequences = if let Some(pk) = primary_key {
-            if columns[pk].ty.is_integral() && self.choices.probability("schema.auto_inc", self.profile.auto_inc_prob) {
-                SequencePlan::new(pk, columns[pk].ty).into_iter().collect()
-            } else {
-                vec![]
-            }
-        } else {
-            vec![]
-        };
-
-        let indexes = self.gen_indexes(&columns, &unique_constraints, &primary_key);
-
-        let name = format!("tbl_{}", self.gen_ident());
-
-        TablePlan {
-            name,
-            columns,
-            primary_key,
-            indexes,
-            unique_constraints,
-            sequences,
-            is_public: !self.choices.probability("schema.private", self.profile.private_prob),
-        }
-    }
-
-    pub fn gen_schema(&mut self) -> SchemaPlan {
-        let table_count = self.range("schema.tables", self.profile.table_count);
-        let tables = (0..table_count).map(|i| self.gen_table(i)).collect();
-        SchemaPlan { tables }
-    }
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn lower_single_table() {
-        let schema = SchemaPlan {
-            tables: vec![TablePlan {
-                name: "users".into(),
-                columns: vec![
-                    ColumnPlan {
-                        name: "id".into(),
-                        ty: Type::U64,
-                    },
-                    ColumnPlan {
-                        name: "name".into(),
-                        ty: Type::String,
-                    },
-                    ColumnPlan {
-                        name: "score".into(),
-                        ty: Type::I64,
-                    },
-                ],
-                primary_key: Some(0),
-                indexes: vec![IndexPlan {
-                    columns: vec![2],
-                    algorithm: IndexAlgorithm::BTree,
-                }],
-                unique_constraints: vec![UniqueConstraintPlan { columns: vec![0] }],
-                sequences: vec![SequencePlan::new(0, Type::U64).unwrap()],
-                is_public: true,
+    /// One valid table: `id` (primary key, unique, btree) and `payload`.
+    pub(crate) fn valid_table() -> TablePlan {
+        TablePlan {
+            columns: vec![
+                ColumnPlan {
+                    name: "id".into(),
+                    ty: TypePlan::U64,
+                },
+                ColumnPlan {
+                    name: "payload".into(),
+                    ty: TypePlan::U64,
+                },
+            ],
+            primary_key: Some(ColumnId(0)),
+            indexes: vec![IndexPlan {
+                columns: vec![ColumnId(0)],
+                algorithm: IndexAlgorithm::BTree,
             }],
-        };
+            unique_constraints: vec![UniqueConstraintPlan {
+                columns: vec![ColumnId(0)],
+            }],
+            sequence: None,
+            is_public: true,
+        }
+    }
 
-        let raw = to_raw_def(&schema);
+    pub(crate) fn single_table_plan(table: TablePlan) -> Result<SchemaPlan, PlanError> {
+        SchemaPlan::new(BTreeMap::from([(TableName::new("items"), table)]))
+    }
 
-        // Should have Typespace, Types, and Tables sections.
-        assert!(raw.typespace().is_some());
-        assert!(raw.types().is_some());
-        let tables = raw.tables().unwrap();
-        assert_eq!(tables.len(), 1);
+    fn rejects(edit: impl FnOnce(&mut TablePlan)) -> PlanError {
+        let mut table = valid_table();
+        edit(&mut table);
+        single_table_plan(table).expect_err("the edit breaks a rule")
+    }
 
-        let t = &tables[0];
-        assert_eq!(t.source_name.as_ref(), "users");
-        assert_eq!(t.table_type, TableType::User);
-        assert_eq!(t.table_access, TableAccess::Public);
-        assert_eq!(t.primary_key.len(), 1);
-        assert_eq!(t.indexes.len(), 1);
-        assert_eq!(t.sequences.len(), 1);
+    #[test]
+    fn valid_plan_passes() {
+        single_table_plan(valid_table()).unwrap();
+    }
+
+    #[test]
+    fn empty_schema_is_rejected() {
+        assert_eq!(SchemaPlan::new(BTreeMap::new()).unwrap_err(), PlanError::NoTables);
+    }
+
+    #[test]
+    fn each_rule_is_enforced() {
+        let table = || TableName::new("items");
+        assert_eq!(rejects(|t| t.columns.clear()), PlanError::NoColumns { table: table() });
+        assert!(matches!(
+            rejects(|t| t.columns[1].name = "id".into()),
+            PlanError::DuplicateColumnName { .. }
+        ));
+        assert!(matches!(
+            rejects(|t| t.primary_key = Some(ColumnId(9))),
+            PlanError::MissingColumn { .. }
+        ));
+        assert_eq!(
+            rejects(|t| t.indexes[0].columns.clear()),
+            PlanError::EmptyKey { table: table() }
+        );
+        assert!(matches!(
+            rejects(|t| t.indexes.push(t.indexes[0].clone())),
+            PlanError::DuplicateKey { .. }
+        ));
+        assert_eq!(
+            rejects(|t| t.unique_constraints.clear()),
+            PlanError::PrimaryKeyWithoutUniqueConstraint { table: table() }
+        );
+        assert!(matches!(
+            rejects(|t| t.indexes.clear()),
+            PlanError::UniqueConstraintWithoutIndex { .. }
+        ));
+        assert!(matches!(
+            rejects(|t| {
+                t.columns[1].ty = TypePlan::String;
+                t.sequence = Some(ColumnId(1));
+            }),
+            PlanError::SequenceOnUnsupportedType { .. }
+        ));
+    }
+
+    #[test]
+    fn tables_are_found_by_name_in_name_order() {
+        let plan = SchemaPlan::new(BTreeMap::from([
+            (TableName::new("b"), valid_table()),
+            (
+                TableName::new("a"),
+                TablePlan {
+                    sequence: Some(ColumnId(0)),
+                    ..valid_table()
+                },
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(plan.table_at(0), &TableName::new("a"));
+        assert_eq!(plan.auto_inc_table(), Some(&TableName::new("a")));
+        assert_eq!(plan.table_count(), 2);
     }
 }

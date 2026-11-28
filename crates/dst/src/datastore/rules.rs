@@ -7,7 +7,7 @@ use spacetimedb_sats::ArrayValue;
 use super::world::{Datastore, OpenTx};
 use super::{row_to_bytes, InsertOutcome, Row};
 use crate::harness::{always_enabled, assert_always, assert_sometimes, Choices, Rule};
-use crate::schema::{TablePlan, Type};
+use crate::schema::{TableName, TablePlan, TypePlan};
 
 /// Weights reproduce the previous harness: outside a transaction, 99 begin
 /// to 1 replay; inside one, 50 insert, 20 delete, 29 commit, 1 replay. The
@@ -80,8 +80,8 @@ fn begin(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
 
 fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table = insert_table(world, choices);
-    let row = gen_insert_row(&world.schema.tables[table], choices);
-    let table_id = world.table_ids[table];
+    let row = gen_insert_row(world.schema.table(&table), choices);
+    let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
     let actual = match db.insert(&mut open.tx, table_id, &row_to_bytes(&row)) {
@@ -95,7 +95,7 @@ fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
         InsertOutcome::Accepted(inserted) => inserted,
         InsertOutcome::UniqueConstraintViolation => &row,
     };
-    let expected = model.insert(&mut open.overlay, table, model_row);
+    let expected = model.insert(&mut open.overlay, &table, model_row);
 
     assert_sometimes(
         actual == InsertOutcome::UniqueConstraintViolation,
@@ -108,20 +108,20 @@ fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
 
 fn delete(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table = deletable_table(world).expect("guarded by `in_tx_with_deletable_row`");
-    let table_id = world.table_ids[table];
+    let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
-    let count = model.visible_count(&open.overlay, table) as u64;
+    let count = model.visible_count(&open.overlay, &table) as u64;
     assert!(count > 0, "guarded by `in_tx_with_deletable_row`");
     // `below` returns less than `count`, a `usize` row count.
     let index = choices.below("delete.row", count) as usize;
     let row = model
-        .visible_row(&open.overlay, table, index)
+        .visible_row(&open.overlay, &table, index)
         .expect("`index` is below the visible row count")
         .clone();
 
     db.delete_by_rel(&mut open.tx, table_id, [row.clone()]);
-    model.delete(&mut open.overlay, table, &row);
+    model.delete(&mut open.overlay, &table, &row);
     Ok(())
 }
 
@@ -149,18 +149,23 @@ fn replay(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
 
 /// The previous harness deleted only from the first table without a
 /// sequence, so deletes never race the model on generated ids.
-fn deletable_table(world: &Datastore) -> Option<usize> {
+fn deletable_table(world: &Datastore) -> Option<TableName> {
     let open = world.tx.as_ref()?;
-    let auto_inc_table = world.schema.auto_inc_table_and_column().map(|(table, _)| table);
-    let table = (0..world.schema.tables.len()).find(|&table| Some(table) != auto_inc_table)?;
-    (world.model.visible_count(&open.overlay, table) > 0).then_some(table)
+    let auto_inc_table = world.schema.auto_inc_table();
+    let (table, _) = world
+        .schema
+        .tables()
+        .find(|(table, _)| Some(*table) != auto_inc_table)?;
+    (world.model.visible_count(&open.overlay, table) > 0).then(|| table.clone())
 }
 
-fn insert_table(world: &Datastore, choices: &mut Choices) -> usize {
-    let auto_inc_table = world.schema.auto_inc_table_and_column().map(|(table, _)| table);
-    match auto_inc_table {
-        Some(table) if choices.below("insert.prefer_auto_inc", 3) != 0 => table,
-        _ => choices.below("insert.table", world.schema.tables.len() as u64) as usize,
+fn insert_table(world: &Datastore, choices: &mut Choices) -> TableName {
+    match world.schema.auto_inc_table() {
+        Some(table) if choices.below("insert.prefer_auto_inc", 3) != 0 => table.clone(),
+        _ => {
+            let index = choices.below("insert.table", world.schema.table_count() as u64) as usize;
+            world.schema.table_at(index).clone()
+        }
     }
 }
 
@@ -172,23 +177,23 @@ fn gen_insert_row(table: &TablePlan, choices: &mut Choices) -> Row {
         .collect();
 
     // Zero asks the sequence for its next value.
-    if let Some(sequence) = table.sequences.first() {
-        row.elements[sequence.column] = match table.columns[sequence.column].ty {
-            Type::I64 => AlgebraicValue::I64(0),
-            Type::U64 => AlgebraicValue::U64(0),
-            _ => unreachable!("`SequencePlan::new` only accepts integral columns"),
+    if let Some(column) = table.sequence {
+        row.elements[column.index()] = match table.column(column).ty {
+            TypePlan::I64 => AlgebraicValue::I64(0),
+            TypePlan::U64 => AlgebraicValue::U64(0),
+            _ => unreachable!("plans only put sequences on `TypePlan::can_have_sequence` columns"),
         };
     }
     row
 }
 
-fn gen_value(ty: Type, choices: &mut Choices) -> AlgebraicValue {
+fn gen_value(ty: TypePlan, choices: &mut Choices) -> AlgebraicValue {
     match ty {
-        Type::Bool => AlgebraicValue::Bool(choices.bool("value.bool")),
-        Type::I64 => AlgebraicValue::I64(choices.u64("value.i64") as i64),
-        Type::U64 => AlgebraicValue::U64(choices.u64("value.u64")),
-        Type::String => AlgebraicValue::String(format!("v_{}", choices.u64("value.string")).into()),
-        Type::Bytes => {
+        TypePlan::Bool => AlgebraicValue::Bool(choices.bool("value.bool")),
+        TypePlan::I64 => AlgebraicValue::I64(choices.u64("value.i64") as i64),
+        TypePlan::U64 => AlgebraicValue::U64(choices.u64("value.u64")),
+        TypePlan::String => AlgebraicValue::String(format!("v_{}", choices.u64("value.string")).into()),
+        TypePlan::Bytes => {
             let len = choices.below("value.bytes_len", 16);
             let bytes: Vec<u8> = (0..len).map(|_| choices.u64("value.byte") as u8).collect();
             AlgebraicValue::Array(ArrayValue::U8(bytes.into()))
