@@ -15,6 +15,8 @@ mod types;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+pub use spacetimedb_lib::db::raw_def::v10::TableCachePolicy;
+
 pub use self::generate::{generate_schema, SchemaProfile};
 pub use self::lower::to_raw_def;
 pub use self::types::TypePlan;
@@ -83,6 +85,8 @@ pub struct TablePlan {
     /// Column filled by an auto-increment sequence.
     pub sequence: Option<ColumnId>,
     pub is_public: bool,
+    /// Whether pages and blobs may leave memory, and to which tiers.
+    pub cache_policy: TableCachePolicy,
 }
 
 impl TablePlan {
@@ -90,9 +94,13 @@ impl TablePlan {
         &self.columns[column.index()]
     }
 
-    /// Index algorithms this table may use.
+    /// Index algorithms this table may use. Tables whose data can leave
+    /// memory support only btree indexes.
     pub fn allowed_index_algorithms(&self) -> &'static [IndexAlgorithm] {
-        &[IndexAlgorithm::BTree, IndexAlgorithm::Hash]
+        match self.cache_policy {
+            TableCachePolicy::RequiredInMemory => &[IndexAlgorithm::BTree, IndexAlgorithm::Hash],
+            TableCachePolicy::RequiredOnDisk | TableCachePolicy::NoRequirement => &[IndexAlgorithm::BTree],
+        }
     }
 }
 
@@ -335,6 +343,7 @@ pub(crate) mod tests {
             }],
             sequence: None,
             is_public: true,
+            cache_policy: TableCachePolicy::RequiredInMemory,
         }
     }
 
@@ -392,6 +401,16 @@ pub(crate) mod tests {
                 t.sequence = Some(ColumnId(1));
             }),
             PlanError::SequenceOnUnsupportedType { .. }
+        ));
+        assert!(matches!(
+            rejects(|t| {
+                t.cache_policy = TableCachePolicy::NoRequirement;
+                t.indexes.push(IndexPlan {
+                    columns: vec![ColumnId(1)],
+                    algorithm: IndexAlgorithm::Hash,
+                });
+            }),
+            PlanError::IndexAlgorithmNotAllowed { .. }
         ));
     }
 

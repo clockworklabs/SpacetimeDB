@@ -9,7 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    ColumnId, ColumnPlan, IndexAlgorithm, IndexPlan, SchemaPlan, TableName, TablePlan, TypePlan, UniqueConstraintPlan,
+    ColumnId, ColumnPlan, IndexAlgorithm, IndexPlan, SchemaPlan, TableCachePolicy, TableName, TablePlan, TypePlan,
+    UniqueConstraintPlan,
 };
 use crate::harness::Choices;
 
@@ -104,6 +105,15 @@ impl Generator<'_> {
                     .probability("schema.auto_inc", self.profile.auto_inc_probability)
         });
 
+        // Drawn before the indexes, because it decides which algorithms they may use.
+        let cache_policy = self.choices.weighted(
+            "schema.cache_policy",
+            &[
+                (2, TableCachePolicy::RequiredInMemory),
+                (3, TableCachePolicy::RequiredOnDisk),
+                (5, TableCachePolicy::NoRequirement),
+            ],
+        );
         let mut table = TablePlan {
             columns,
             primary_key,
@@ -113,6 +123,7 @@ impl Generator<'_> {
             is_public: !self
                 .choices
                 .probability("schema.private", self.profile.private_probability),
+            cache_policy,
         };
         table.indexes = self.indexes(&table, unique_keys);
         table
@@ -268,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn indexes_use_algorithms_their_table_allows() {
+    fn hash_indexes_only_on_in_memory_tables() {
         for seed in 0..100 {
             let plan = generate_schema(&mut Choices::seeded(seed), &SchemaProfile::default());
             for (_, table) in plan.tables() {

@@ -13,6 +13,7 @@ pub fn to_raw_def(schema: &SchemaPlan) -> RawModuleDefV10 {
     builder.set_case_conversion_policy(CaseConversionPolicy::None);
     for (name, table) in schema.tables() {
         lower_table(&mut builder, name, table);
+        builder.add_table_cache_policy(name.to_string(), table.cache_policy);
     }
     builder.finish()
 }

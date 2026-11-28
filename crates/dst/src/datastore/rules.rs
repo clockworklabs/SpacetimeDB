@@ -2,10 +2,12 @@ use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::traits::IsolationLevel;
 use spacetimedb_engine::error::{DBError, DatastoreError, IndexError};
 use spacetimedb_lib::{AlgebraicValue, ProductValue};
+use spacetimedb_runtime::sim::derive_seed;
 use spacetimedb_sats::ArrayValue;
 
-use super::world::{Datastore, OpenTx};
-use super::{row_to_bytes, InsertOutcome, Row};
+use super::world::{row_difference, Datastore, OpenTx};
+use super::{normalize_rows, row_to_bytes, InsertOutcome, Row};
+
 use crate::harness::{always_enabled, assert_always, assert_sometimes, Choices, Rule};
 use crate::schema::{TableName, TablePlan, TypePlan};
 
@@ -58,6 +60,14 @@ pub(super) const RULES: &[Rule<Datastore>] = &[
         when: always_enabled,
         run: replay,
     },
+    // Reads are where evicted pages and blobs come back from lower tiers.
+    Rule {
+        name: "scan",
+        weight: 10,
+        required: false,
+        when: always_enabled,
+        run: scan,
+    },
 ];
 
 fn in_tx(world: &Datastore) -> bool {
@@ -76,6 +86,30 @@ fn in_tx_without_deletable_row(world: &Datastore) -> bool {
     in_tx(world) && deletable_table(world).is_none()
 }
 
+/// Read one whole table, inside the open transaction if there is one, and
+/// compare it with what the model says that reader sees.
+fn scan(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
+    let index = choices.below("scan.table", world.schema.table_count() as u64) as usize;
+    let table = world.schema.table_at(index).clone();
+    let table_id = world.table_ids[&table];
+    let (actual, expected) = match &world.tx {
+        Some(open) => {
+            let rows = world
+                .db()
+                .iter_mut(&open.tx, table_id)?
+                .map(|row| row.map(|row| row.to_product_value()))
+                .collect::<Result<Vec<Row>, _>>()?;
+            (normalize_rows(rows), world.model.visible_rows(&open.overlay, &table))
+        }
+        None => (world.committed_rows(&table)?, world.model.committed_rows(&table)),
+    };
+    let expected = normalize_rows(expected);
+    assert_sometimes(world.tx.is_some(), "scan inside a transaction");
+    assert_always(actual == expected, "scan matches model", || {
+        format!("table {table}: {}", row_difference(&actual, &expected))
+    })
+}
+
 fn begin(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
     assert!(world.tx.is_none(), "guarded by `not_in_tx`");
     let tx = world
@@ -88,7 +122,7 @@ fn begin(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
 
 fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table = insert_table(world, choices);
-    let row = gen_insert_row(world.schema.table(&table), world.profile.bytes_len_limit, choices);
+    let row = gen_insert_row(world.schema.table(&table), world.storage.bytes_len_max(), choices);
     let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
@@ -128,7 +162,10 @@ fn delete(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
         .expect("`index` is below the visible row count")
         .clone();
 
-    db.delete_by_rel(&mut open.tx, table_id, [row.clone()]);
+    let deleted = db.delete_by_rel(&mut open.tx, table_id, [row.clone()]);
+    assert_always(deleted == 1, "delete removes the chosen row", || {
+        format!("table {table}: delete_by_rel removed {deleted} rows for a visible row")
+    })?;
     model.delete(&mut open.overlay, &table, &row);
     Ok(())
 }
@@ -198,7 +235,12 @@ fn gen_value(ty: TypePlan, bytes_len_limit: u64, choices: &mut Choices) -> Algeb
         TypePlan::String => AlgebraicValue::String(format!("v_{}", choices.u64("value.string")).into()),
         TypePlan::Bytes => {
             let len = choices.below("value.bytes_len", bytes_len_limit);
-            let bytes: Vec<u8> = (0..len).map(|_| choices.u64("value.byte") as u8).collect();
+            // Expanded from one seed, so a 4 KiB value costs two recorded choices, not 4096.
+            let seed = choices.u64("value.bytes_seed");
+            let bytes: Vec<u8> = (0..len.div_ceil(8))
+                .flat_map(|chunk| derive_seed(seed, chunk).to_le_bytes())
+                .take(len as usize)
+                .collect();
             AlgebraicValue::Array(ArrayValue::U8(bytes.into()))
         }
     }

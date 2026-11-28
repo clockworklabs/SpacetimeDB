@@ -221,6 +221,23 @@ impl Model {
             .nth(index)
     }
 
+    /// Every row the open transaction sees, in no particular order.
+    pub fn visible_rows(&self, tx: &TxOverlay, table: &TableName) -> Vec<Row> {
+        let pending = tx.table(table);
+        self.committed(table)
+            .rows
+            .iter()
+            .filter(|row| !pending.deletes.contains(*row))
+            .chain(pending.inserts.iter())
+            .cloned()
+            .collect()
+    }
+
+    /// Every committed row, in no particular order.
+    pub fn committed_rows(&self, table: &TableName) -> Vec<Row> {
+        self.committed(table).rows.iter().cloned().collect()
+    }
+
     /// Committed row counts in table name order, which is what a replay must restore.
     pub fn committed_counts(&self) -> CountState {
         CountState {
