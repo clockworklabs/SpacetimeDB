@@ -24,7 +24,7 @@ For a tracked view of what is currently under simulator control, what is only co
 - `executor`: single-threaded task scheduler with deterministic runnable selection.
 - `time`: virtual clock, sleeps, and timeouts.
 - `rng`: seeded deterministic randomness for scheduler and workload decisions.
-- `buggify`: fault-injection surface. Calls rng to decide probabilistically whether to inject failures into simulated operations.
+- `buggify`: fault-injection surface. Calls rng to decide probabilistically whether to inject failures into simulated operations. Use it for fault points inside product code; faults a DST harness injects itself (for example in simulated stores) draw from the harness's recorded choices instead, so they replay and shrink with the workload.
 - `node`: node builders and node-local scheduling handles.
 
 [src/sim_std.rs](./src/sim_std.rs) contains `std`/OS glue around the simulator:

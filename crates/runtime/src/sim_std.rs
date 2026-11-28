@@ -9,6 +9,7 @@
 
 use core::{cell::Cell, future::Future};
 use std::boxed::Box;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use crate::sim;
@@ -39,11 +40,7 @@ where
     let first = make_future.clone();
     let log = std::thread::spawn(move || {
         let mut runtime = sim::Runtime::new(seed);
-        runtime.enable_determinism_log();
-        block_on(&mut runtime, first());
-        runtime
-            .take_determinism_log()
-            .expect("determinism log should be enabled")
+        block_on_recorded(&mut runtime, first()).1
     })
     .join()
     .map_err(|payload| panic_with_seed(seed, payload))
@@ -51,14 +48,41 @@ where
 
     std::thread::spawn(move || {
         let mut runtime = sim::Runtime::new(seed);
-        runtime.enable_determinism_check(log);
-        let output = block_on(&mut runtime, make_future());
-        runtime.finish_determinism_check().unwrap_or_else(|err| panic!("{err}"));
+        let (output, check) = block_on_checked(&mut runtime, log, make_future());
+        check.unwrap_or_else(|err| panic!("{err}"));
         output
     })
     .join()
     .map_err(|payload| panic_with_seed(seed, payload))
     .unwrap()
+}
+
+/// Like [`block_on`], and also record the runtime's determinism log, so a
+/// later run can be checked against it with [`block_on_checked`].
+///
+/// Building block for harnesses that need their own threads, seeds or panic
+/// handling instead of [`check_determinism`].
+pub fn block_on_recorded<F: Future>(runtime: &mut sim::Runtime, future: F) -> (F::Output, sim::DeterminismLog) {
+    runtime.enable_determinism_log();
+    let output = block_on(runtime, future);
+    let log = runtime
+        .take_determinism_log()
+        .expect("`enable_determinism_log` was called above");
+    (output, log)
+}
+
+/// Like [`block_on`], and also check the run against a log recorded by
+/// [`block_on_recorded`]. A diverging checkpoint panics inside the run; a run
+/// that ends early is reported in the returned `Err`.
+pub fn block_on_checked<F: Future>(
+    runtime: &mut sim::Runtime,
+    log: sim::DeterminismLog,
+    future: F,
+) -> (F::Output, Result<(), String>) {
+    runtime.enable_determinism_check(log);
+    let output = block_on(runtime, future);
+    let check = runtime.finish_determinism_check();
+    (output, check)
 }
 
 fn panic_with_seed(seed: u64, payload: Box<dyn core::any::Any + Send>) -> ! {
@@ -137,12 +161,18 @@ unsafe extern "C" fn pthread_attr_init(attr: *mut libc::pthread_attr_t) -> libc:
 //
 // This crate no longer tries to make host randomness deterministic. Any such
 // request is surfaced with a warning and then delegated to the host OS.
+//
+// The backtrace is printed once per process: symbolizing it costs ~25ms, and a
+// long DST campaign reopens the database thousands of times.
 #[unsafe(no_mangle)]
 #[inline(never)]
 unsafe extern "C" fn getrandom(buf: *mut u8, buflen: usize, flags: u32) -> isize {
+    static BACKTRACE_PRINTED: AtomicBool = AtomicBool::new(false);
     if in_simulation() {
         eprintln!("warning: randomness requested; delegating to host OS");
-        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        if !BACKTRACE_PRINTED.swap(true, Ordering::Relaxed) {
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        }
     }
     unsafe { real_getrandom()(buf, buflen, flags) }
 }

@@ -189,7 +189,17 @@ impl GlobalRng {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct DeterminismLog(Vec<u8>);
 
-fn probability_sample(value: u64, probability: f64) -> bool {
+/// Derive an independent seed for a named purpose from a root seed, so one
+/// root seed can drive the scheduler, the workload and faults separately.
+pub fn derive_seed(root: u64, purpose: u64) -> u64 {
+    mix64(root ^ mix64(purpose.wrapping_add(GAMMA)))
+}
+
+/// Turn a uniformly random `value` into `true` with the given probability.
+///
+/// Public so callers that record raw values, and replay them later, map them
+/// to the same decisions as [`GlobalRng::sample_probability`].
+pub fn probability_sample(value: u64, probability: f64) -> bool {
     if probability <= 0.0 {
         return false;
     }
@@ -203,4 +213,30 @@ fn probability_sample(value: u64, probability: f64) -> bool {
 
 fn checksum(value: u64) -> u8 {
     value.to_ne_bytes().into_iter().fold(0, |acc, byte| acc ^ byte)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derived_seeds_are_stable_and_differ_by_purpose() {
+        assert_eq!(derive_seed(1, 0), derive_seed(1, 0));
+        assert_ne!(derive_seed(1, 0), derive_seed(1, 1));
+        assert_ne!(derive_seed(1, 0), derive_seed(2, 0));
+    }
+
+    #[test]
+    fn probability_sample_matches_rng_sampling() {
+        let values = GlobalRng::new(9);
+        let decisions = GlobalRng::new(9);
+        for _ in 0..1000 {
+            assert_eq!(
+                probability_sample(values.next_u64(), 0.3),
+                decisions.sample_probability(0.3)
+            );
+        }
+        assert!(!probability_sample(u64::MAX, 0.0));
+        assert!(probability_sample(u64::MAX, 1.0));
+    }
 }
