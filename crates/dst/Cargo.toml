@@ -17,6 +17,7 @@ spacetimedb-commitlog.workspace = true
 spacetimedb-durability.workspace = true
 spacetimedb-engine.workspace = true
 spacetimedb-lib.workspace = true
+spacetimedb-memory-usage.workspace = true
 spacetimedb-primitives.workspace = true
 spacetimedb-runtime = { workspace = true, features = ["simulation"] }
 spacetimedb-sats.workspace = true

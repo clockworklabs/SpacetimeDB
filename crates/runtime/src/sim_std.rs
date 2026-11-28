@@ -159,8 +159,15 @@ unsafe extern "C" fn pthread_attr_init(attr: *mut libc::pthread_attr_t) -> libc:
 
 // Hook OS randomness by interposing `getrandom`.
 //
-// This crate no longer tries to make host randomness deterministic. Any such
-// request is surfaced with a warning and then delegated to the host OS.
+// Inside simulation, requests get bytes from one fixed-seed stream per process
+// instead of the host OS, and a warning is printed so new callers stay visible.
+//
+// Why one stream per process, not one per run seed: the callers seen so far
+// initialize process-wide state once (for example `ahash`'s hash key). Seeding
+// per run would give that state whichever seed ran first, so a seed could behave
+// differently in a campaign than when replayed alone. A fixed stream gives every
+// process the same keys. Randomness drawn per run would still depend on run
+// order; the warning is there to catch it.
 //
 // The backtrace is printed once per process: symbolizing it costs ~25ms, and a
 // long DST campaign reopens the database thousands of times.
@@ -168,13 +175,24 @@ unsafe extern "C" fn pthread_attr_init(attr: *mut libc::pthread_attr_t) -> libc:
 #[inline(never)]
 unsafe extern "C" fn getrandom(buf: *mut u8, buflen: usize, flags: u32) -> isize {
     static BACKTRACE_PRINTED: AtomicBool = AtomicBool::new(false);
-    if in_simulation() {
-        eprintln!("warning: randomness requested; delegating to host OS");
-        if !BACKTRACE_PRINTED.swap(true, Ordering::Relaxed) {
-            eprintln!("{}", std::backtrace::Backtrace::force_capture());
-        }
+    static HOST_ENTROPY: OnceLock<sim::Rng> = OnceLock::new();
+    const HOST_ENTROPY_SEED: u64 = 0x5eed;
+
+    if !in_simulation() {
+        return unsafe { real_getrandom()(buf, buflen, flags) };
     }
-    unsafe { real_getrandom()(buf, buflen, flags) }
+    eprintln!("warning: randomness requested; using deterministic bytes");
+    if !BACKTRACE_PRINTED.swap(true, Ordering::Relaxed) {
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }
+    let rng = HOST_ENTROPY.get_or_init(|| sim::Rng::new(HOST_ENTROPY_SEED));
+    // SAFETY: the caller of `getrandom` guarantees `buf` is valid for `buflen` bytes.
+    let bytes = unsafe { std::slice::from_raw_parts_mut(buf, buflen) };
+    for chunk in bytes.chunks_mut(size_of::<u64>()) {
+        chunk.copy_from_slice(&rng.next_u64().to_le_bytes()[..chunk.len()]);
+    }
+    assert!(buflen <= isize::MAX as usize, "slice lengths never exceed isize::MAX");
+    buflen as isize
 }
 
 #[cfg(target_os = "linux")]

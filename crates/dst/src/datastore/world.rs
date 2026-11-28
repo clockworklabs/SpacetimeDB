@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::{io, sync::Arc};
 
+use anyhow::Context as _;
+
 use spacetimedb_commitlog::SizeOnDisk;
 use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::traits::TxData;
@@ -15,8 +17,9 @@ use spacetimedb_schema::schema::{Schema, TableSchema};
 use spacetimedb_table::tiered::TieredStorageConfig;
 
 use super::model::{Model, TxOverlay};
-use super::{normalize_rows, rules, CommitDelta, CountState, DatastoreProfile, TableDelta, TableRowCount};
-use crate::harness::{assert_always, Choices, Rule, RunContext, World};
+use super::storage::{Storage, StoreCounts};
+use super::{normalize_rows, rules, CommitDelta, CountState, DatastoreProfile, Row, TableDelta, TableRowCount};
+use crate::harness::{assert_always, assert_sometimes, Choices, Rule, RunContext, World};
 use crate::schema::{generate_schema, to_raw_def, SchemaPlan, TableName};
 use crate::sim::commitlog::{InMemoryCommitlog, InMemoryCommitlogHandle};
 
@@ -34,6 +37,7 @@ pub struct Datastore {
     /// Drawn per run, so some runs concentrate inserts on a few tables.
     pub(super) insert_weights: Vec<(u32, usize)>,
     pub(super) model: Model,
+    pub(super) storage: Storage,
     pub(super) profile: DatastoreProfile,
 }
 
@@ -51,8 +55,9 @@ impl World for Datastore {
         let profile = DatastoreProfile::default();
         let schema = generate_schema(choices, &profile.schema);
         let insert_weights = draw_insert_weights(&schema, profile.table_weight_max, choices);
+        let mut storage = Storage::draw(choices);
         let commitlog = InMemoryCommitlog::new();
-        let db = open_db(&commitlog, context.handle.clone())?;
+        let db = open_db(&commitlog, context.handle.clone(), storage.open_config())?;
         install_schema(&db, &schema)?;
         let table_ids = load_table_ids(&db, &schema)?;
         let model = Model::new(schema.clone());
@@ -66,8 +71,30 @@ impl World for Datastore {
             table_ids,
             insert_weights,
             model,
+            storage,
             profile,
         })
+    }
+
+    fn check(&mut self, _context: &RunContext) -> anyhow::Result<()> {
+        if let Storage::Tiered(setup) = &self.storage {
+            let local = setup.local.counts();
+            let remote = setup.remote.counts();
+            assert_sometimes(StoreCounts::get(&local.writes) > 0, "tiered: written to the local tier");
+            assert_sometimes(
+                StoreCounts::get(&local.reads_found) > 0,
+                "tiered: read back from the local tier",
+            );
+            assert_sometimes(
+                StoreCounts::get(&remote.writes) > 0,
+                "tiered: written to the remote tier",
+            );
+            assert_sometimes(
+                StoreCounts::get(&remote.reads_found) > 0,
+                "tiered: read back from the remote tier",
+            );
+        }
+        Ok(())
     }
 
     /// Production never holds the mutable transaction across an await.
@@ -94,18 +121,45 @@ impl Datastore {
     }
 
     /// Roll back any open transaction, reopen from the commitlog, and check
-    /// that replay restored exactly the committed row counts.
+    /// that replay restored exactly the committed rows.
     pub(super) fn reopen_and_check(&mut self) -> anyhow::Result<()> {
         self.tx = None;
         let db = self.db.take().expect("`db` is open between steps");
         drop(db);
-        self.db = Some(open_db(&self.commitlog, self.runtime.clone())?);
+        let config = self.storage.open_config();
+        self.db = Some(open_db(&self.commitlog, self.runtime.clone(), config).context("reopen from commitlog")?);
 
-        let replayed = self.count_state()?;
+        let replayed = self.count_state().context("count rows after reopen")?;
         let expected = self.model.committed_counts();
         assert_always(replayed == expected, "replay restores committed row counts", || {
             format!("replayed {replayed:?}, model {expected:?}")
-        })
+        })?;
+        for table in self.table_ids.keys() {
+            let actual = self
+                .committed_rows(table)
+                .with_context(|| format!("read table {table} after reopen"))?;
+            let expected = normalize_rows(self.model.committed_rows(table));
+            assert_always(actual == expected, "replay restores committed rows", || {
+                format!("table {table}: {}", row_difference(&actual, &expected))
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Every committed row of `table`, read through a read transaction.
+    pub(super) fn committed_rows(&self, table: &TableName) -> anyhow::Result<Vec<Row>> {
+        let db = self.db();
+        let tx = db.begin_tx(Workload::Internal);
+        let rows = db
+            .iter(&tx, self.table_ids[table])
+            .map_err(anyhow::Error::from)
+            .and_then(|rows| {
+                rows.map(|row| row.map(|row| row.to_product_value()))
+                    .collect::<Result<Vec<Row>, _>>()
+                    .map_err(anyhow::Error::from)
+            });
+        let _ = db.release_tx(tx);
+        Ok(normalize_rows(rows?))
     }
 
     fn count_state(&self) -> anyhow::Result<CountState> {
@@ -114,7 +168,14 @@ impl Datastore {
         let mut row_counts = Vec::with_capacity(self.table_ids.len());
         for (table, table_id) in &self.table_ids {
             let count = match db.iter(&tx, *table_id) {
-                Ok(rows) => rows.count() as u64,
+                // Stop at the first error: scan iterators retry the failed page forever.
+                Ok(mut rows) => match rows.try_fold(0u64, |count, row| row.map(|_| count + 1)) {
+                    Ok(count) => count,
+                    Err(err) => {
+                        let _ = db.release_tx(tx);
+                        return Err(err.into());
+                    }
+                },
                 Err(err) => {
                     let _ = db.release_tx(tx);
                     return Err(err.into());
@@ -166,15 +227,30 @@ fn draw_insert_weights(schema: &SchemaPlan, max: u64, choices: &mut Choices) -> 
     weights
 }
 
-fn open_db(commitlog: &InMemoryCommitlog, runtime: Handle) -> anyhow::Result<RelationalDB> {
+/// A short description of how two sorted row lists differ.
+pub(super) fn row_difference(actual: &[Row], expected: &[Row]) -> String {
+    let missing: Vec<&Row> = expected.iter().filter(|row| !actual.contains(row)).take(3).collect();
+    let unexpected: Vec<&Row> = actual.iter().filter(|row| !expected.contains(row)).take(3).collect();
+    format!(
+        "datastore {} rows, model {} rows; missing (first 3) {missing:?}; unexpected (first 3) {unexpected:?}",
+        actual.len(),
+        expected.len()
+    )
+}
+
+fn open_db(
+    commitlog: &InMemoryCommitlog,
+    runtime: Handle,
+    table_storage: TieredStorageConfig,
+) -> anyhow::Result<RelationalDB> {
     let history = commitlog.open_handle()?;
-    let persistence = persistence(history.clone(), runtime);
+    let persistence = persistence(history.clone(), runtime, table_storage);
     let (db, connected_clients) = RelationalDB::open(Identity::ZERO, Identity::ZERO, history, persistence, None)?;
     anyhow::ensure!(connected_clients.is_empty(), "replay produced connected clients");
     Ok(db)
 }
 
-fn persistence(handle: InMemoryCommitlogHandle, runtime: Handle) -> Persistence {
+fn persistence(handle: InMemoryCommitlogHandle, runtime: Handle, table_storage: TieredStorageConfig) -> Persistence {
     let durability: Arc<EngineDurability> = Arc::new(handle);
     let disk_size: DiskSizeFn = Arc::new(|| {
         io::Result::Ok(SizeOnDisk {
@@ -182,13 +258,7 @@ fn persistence(handle: InMemoryCommitlogHandle, runtime: Handle) -> Persistence 
             total_blocks: 0,
         })
     });
-    Persistence::persistent(
-        durability,
-        disk_size,
-        None,
-        TieredStorageConfig::new_for_test(),
-        runtime,
-    )
+    Persistence::persistent(durability, disk_size, None, table_storage, runtime)
 }
 
 fn install_schema(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<()> {
