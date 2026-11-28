@@ -4,6 +4,7 @@
 
 mod model;
 mod rules;
+mod storage;
 mod world;
 
 use spacetimedb_lib::bsatn::to_vec;

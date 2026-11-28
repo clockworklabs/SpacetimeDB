@@ -31,7 +31,7 @@ For a tracked view of what is currently under simulator control, what is only co
 
 - `block_on` installs simulation guards for tests running in a normal process.
 - `check_determinism` replays the same seeded workload twice and compares traces.
-- libc randomness hooks warn and delegate if code reaches OS entropy.
+- libc randomness hooks warn and return deterministic bytes if code reaches OS entropy.
 - Unix thread hooks reject accidental `std::thread::spawn` while simulation is active.
 
 Tokio integration is intentionally small and lives directly in [src/lib.rs](./src/lib.rs).
@@ -57,4 +57,4 @@ Feature flags:
 
 - **No good alternative for blocking APIs.** The simulation backend has no `spawn_blocking` pool or OS thread escape hatch. API like `spawn_blocking` or `Handle::block_on` delegate to the single executor thread, so blocking inside them stalls all simulated tasks. The direction is to avoid relying on blocking semantics inside the simulation boundary.
 
-- **OS randomness is not controlled.** `sim_std` warns if code reaches OS entropy. The direction is to keep application code and testing harnesses off OS randomness entirely.
+- **OS randomness is only constrained.** `sim_std` returns bytes from one fixed-seed stream per process and warns. Process-wide state seeded once is reproducible; randomness drawn per run is not, so the direction is still to keep application code and testing harnesses off OS randomness entirely.

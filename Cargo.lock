@@ -8512,6 +8512,7 @@ dependencies = [
  "spacetimedb-durability",
  "spacetimedb-engine",
  "spacetimedb-lib",
+ "spacetimedb-memory-usage",
  "spacetimedb-primitives",
  "spacetimedb-runtime",
  "spacetimedb-sats",
