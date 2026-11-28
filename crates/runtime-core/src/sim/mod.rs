@@ -8,4 +8,4 @@ pub use executor::{
 };
 #[doc(hidden)]
 pub use rng::DeterminismLog;
-pub use rng::{GlobalRng, Rng};
+pub use rng::{derive_seed, probability_sample, GlobalRng, Rng};
