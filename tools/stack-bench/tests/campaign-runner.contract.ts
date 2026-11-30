@@ -1103,7 +1103,7 @@ test('campaign admission covers every stack once per distinct agent adapter and 
         },
       });
       assert.equal(admission.payload.ok, true);
-      assert.equal(calls.length, 1);
+      assert.equal(calls.length, plan.summary.parallelism, 'one preflight per run index');
       check(admission, calls[0]!);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }
