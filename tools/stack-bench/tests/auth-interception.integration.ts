@@ -61,7 +61,7 @@ test('selected authentication probes survive browser lifecycle and expose privil
       }] }).features[0]!;
       const result = await gradeFeature(browser, feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'auth-interception', roomName: name => name, url, actions: [], spacetime: null,
+        { runId: 'auth-interception', url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       assert.equal(result.setupEvidence.status, 'passed');
       assert.deepEqual(received.map(account => account.role), ['admin'], 'the native server must receive the patch once');

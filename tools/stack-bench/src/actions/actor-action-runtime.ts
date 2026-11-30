@@ -131,7 +131,6 @@ export interface BrowserCapability {
   readonly authReadEndpoints?: readonly string[];
   readonly applicationUrl?: string;
   readonly defaultWithin: number;
-  roomName(value: string): string;
   scopedUser(value: string): string;
   sleep(milliseconds: number, signal: AbortSignal): Promise<void>;
   testId(id: string): string;
@@ -211,6 +210,3 @@ export const browserFor = (capabilities: BrowserActorCapabilities): BrowserCapab
 
 export const transportFor = (capabilities: TransportActorCapabilities): TransportCapability =>
   capabilities['transport-observation'];
-
-export const pad = (index: number, count: number): string =>
-  String(index).padStart(String(count).length, '0');

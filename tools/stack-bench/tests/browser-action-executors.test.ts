@@ -265,19 +265,7 @@ test('observation and selection errors cannot become missing-control findings', 
   }
 });
 
-test('message order requires observed messages and compares the merged sender sequence', async () => {
-  for (const [left, right, expected] of [
-    [[], [], 'failed'],
-    [['AA-1', 'BB-1'], ['AA-1', 'BB-1'], 'passed'],
-    [['AA-1', 'BB-1'], ['BB-1', 'AA-1'], 'failed'],
-  ] as const) {
-    const provided = services({});
-    provided.capabilities.actors = { get: (name: string) => ({ page: {
-      locator: () => ({ allInnerTexts: async () => name === 'a' ? left : right }),
-    } }) };
-    const result = await run({ do: 'expectOrderMatches', actors: ['a', 'b'], prefix: '(?:AA|BB)' }, provided);
-    assert.equal(result.status, expected, result.summary ?? undefined);
-  }
+test('an ordered sequence matches the items in page order', async () => {
   // Ordered text is an explicit implementation-neutral observation.
   const items = {
     filter: () => items,

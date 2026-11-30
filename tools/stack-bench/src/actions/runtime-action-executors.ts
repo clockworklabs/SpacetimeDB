@@ -17,8 +17,6 @@ import type { ActionCall } from './actor-action-runtime.js';
 import { evidenceDisposition } from '../evidence/check-evidence.js';
 import { redactCredentials } from '../evidence/diagnostic-sanitizer.js';
 import type { CheckEvidenceStatus } from '../evidence/check-evidence.js';
-import { replayHeaders } from './actor-transport-action-executors.js';
-import { withBrowserRequest } from './browser-request.js';
 import { browserApplicationBoundary, numberMatches } from './browser-action-executors.js';
 import { harnessProcessFailure } from '../evidence/harness-errors.js';
 import { STACK_ADAPTER_REGISTRY } from '../stacks/stack-adapters.js';
@@ -126,13 +124,6 @@ interface ActionArguments<Input> {
   readonly signal: AbortSignal;
 }
 
-interface ReplayConcurrentlyInput {
-  readonly actors: readonly string[];
-  readonly match?: string;
-  readonly method?: string;
-  readonly settleMs?: number;
-}
-
 interface LocatorScope {
   readonly contains?: string;
   readonly testid: string;
@@ -158,17 +149,6 @@ interface RaceInput {
   readonly settleMs?: number;
 }
 
-interface ConcurrentSender {
-  readonly actor: string;
-  readonly count: number;
-  readonly delayMs?: number;
-  readonly prefix: string;
-}
-
-interface SendConcurrentlyInput {
-  readonly delayMs?: number;
-  readonly senders: readonly ConcurrentSender[];
-}
 
 interface SettleInput { readonly settleMs?: number }
 interface ActorInput { readonly actor: string; readonly settleMs?: number }
@@ -675,47 +655,6 @@ async function settleConcurrentActions<T>(pending: readonly Promise<T>[]): Promi
   return settled.map(result => (result as PromiseFulfilledResult<T>).value);
 }
 
-async function replayConcurrently(
-  { input, capabilities, signal }: ActionArguments<ReplayConcurrentlyInput>,
-) {
-  const concurrency = capabilities.concurrency;
-  const method = input.method ?? 'POST';
-  const match = input.match;
-  const pick = (actor: Actor): CapturedWrite | undefined | null => {
-    if (match) {
-      return [...(actor.writes ?? [])].reverse()
-        .find(write => write.method === method && write.url.includes(match));
-    }
-    return actor.lastWrites?.[method] ?? actor.lastWrite;
-  };
-  const pending = input.actors.map(name => {
-    const actor = actorFor(capabilities, name);
-    return { actor, write: pick(actor) };
-  }).filter((candidate): candidate is { actor: Actor; write: CapturedWrite } =>
-    candidate.write !== null && candidate.write !== undefined);
-  if (pending.length < 2) {
-    inconclusive('nothing-contended', { detail: `${pending.length} write request(s) captured; `
-      + 'this backend may not write over HTTP, or the request carried no JSON body' });
-  }
-  const replies = await Promise.all(pending.map(({ actor, write }) =>
-    withBrowserRequest(actor.page.request, async api => {
-      const response = await api.fetch(write.url, {
-        method: write.method,
-        headers: replayHeaders(write),
-        data: write.body === undefined || write.body === null ? undefined : JSON.stringify(write.body),
-      });
-      return response.status();
-    }).catch(error =>
-      `error: ${String(errorShape(error).message ?? error).split('\n')[0]}`)));
-  const answered = replies.filter(status => typeof status === 'number');
-  if (answered.length < 2) {
-    inconclusive('nothing-contended', { detail: `${answered.length} of ${pending.length} replayed requests `
-      + `reached the server (responses: ${replies.join(', ')})` });
-  }
-  await concurrency.sleep(input.settleMs ?? 3000, signal);
-  return { attempted: pending.length, answered: answered.length, replies };
-}
-
 // A visible, enabled control that times out does not show DOM churn when the
 // host was starved. Measure the host and whether each control is attached.
 async function timeoutObservation(concurrency: ConcurrencyCapability,
@@ -817,21 +756,6 @@ async function race({ input, capabilities, signal }: ActionArguments<RaceInput>)
   }));
   await concurrency.sleep(input.settleMs ?? 2000, signal);
   return { branches: input.branches.length };
-}
-
-async function sendConcurrently(
-  { input, capabilities, signal }: ActionArguments<SendConcurrentlyInput>,
-) {
-  const concurrency = capabilities.concurrency;
-  await settleConcurrentActions(input.senders.map(sender => dispatchNested(concurrency, {
-    do: 'sendMany',
-    actor: sender.actor,
-    prefix: sender.prefix,
-    count: sender.count,
-    delayMs: sender.delayMs ?? input.delayMs ?? 0,
-  }, signal)));
-  return { senders: input.senders.length,
-    messages: input.senders.reduce((total, sender) => total + sender.count, 0) };
 }
 
 async function restartBackend({ input, capabilities, signal }: ActionArguments<SettleInput>) {
@@ -1130,9 +1054,7 @@ export const RUNTIME_ACTION_IMPLEMENTATIONS = Object.freeze({
   freshClient: contractBrowserLifecycleAction(freshClient),
   openClient: contractBrowserLifecycleAction(openClient),
   race: contractLifecycleAction(race),
-  replayConcurrently: contractBrowserLifecycleAction(replayConcurrently),
   restartBackend: contractLifecycleAction(restartBackend),
-  sendConcurrently: contractLifecycleAction(sendConcurrently),
   setOffline: contractBrowserLifecycleAction(setOffline),
   startAppServer: contractLifecycleAction(startAppServer),
   stopAppServer: contractLifecycleAction(stopAppServer),

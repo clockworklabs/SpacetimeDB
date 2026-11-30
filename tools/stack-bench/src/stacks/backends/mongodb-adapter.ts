@@ -19,7 +19,6 @@ import { controlHostedFor, defineStackAdapter } from '../stack-adapter-common.js
 
 const MONGODB_GRADING_CAPABILITIES = [
   'actors',
-  'application-files',
   'application-lifecycle',
   'backend-lifecycle',
   'browser-interaction',
@@ -31,7 +30,6 @@ const MONGODB_GRADING_CAPABILITIES = [
   'named-actions',
   'process-crash',
   'response-loss',
-  'subprocess',
   'transport-observation',
 ] as const satisfies readonly GradingCapabilityId[];
 

@@ -2,7 +2,7 @@ import { actionImplementation, ActionApplicationFailure } from './action-contrac
 import type {
   ActionImplementation,
 } from './action-contract.js';
-import { actorFor, fail, inconclusive, pad } from './actor-action-runtime.js';
+import { actorFor, fail, inconclusive } from './actor-action-runtime.js';
 import { finding, findingText, renderFinding } from './action-findings.js';
 import { settledLocatorCount } from '../evidence/browser-evidence.js';
 import { harnessBrowserFailure } from '../evidence/harness-errors.js';
@@ -138,13 +138,6 @@ type ElementCountInput = CommonInput & {
 };
 type SequenceInput = CommonInput & { readonly equals: readonly string[] };
 type UnavailableInput = CommonInput;
-interface AllPresentInput {
-  readonly actor: string;
-  readonly count: number;
-  readonly prefix: string;
-  readonly within?: number;
-}
-type StableInput = CommonInput & { readonly samples?: number; readonly intervalMs?: number };
 type RecordNumberInput = CommonInput & { readonly as: string; readonly count?: boolean };
 type ExpectNumberInput = CommonInput & {
   readonly comparison?: 'atMost' | 'atLeast';
@@ -154,10 +147,6 @@ type ExpectNumberInput = CommonInput & {
   readonly atLeast?: number;
   readonly atMost?: number;
 };
-interface OrderMatchesInput {
-  readonly actors: readonly string[];
-  readonly prefix: string;
-}
 type AgreementInput = Omit<CommonInput, 'actor'> & {
   readonly actors: readonly string[];
   readonly numeric?: boolean;
@@ -219,11 +208,6 @@ function readControlNumber(text: string, control: string): number | null {
   // The catalog interface permits a stock state, without requiring numeric text.
   return control === 'item-stock' && /^out\s+of\s+stock$/i.test(text.trim())
     ? 0 : parseRenderedNumber(text);
-}
-
-async function clearInput({ input, capabilities }: BrowserArguments<{ actor: string }>) {
-  await actorFor(capabilities, input.actor).loc('message-input').fill('');
-  return { cleared: true };
 }
 
 async function click({ input, capabilities, signal }:
@@ -455,15 +439,6 @@ async function reload({ input, capabilities, signal }:
     : actor.page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 }), actor.page);
   await browser.sleep(input.settleMs ?? 2500, signal);
   return { reloaded: true, ...(input.application ? { application: true } : {}) };
-}
-
-async function typeInto({ input, capabilities }:
-    BrowserArguments<{ actor: string; text: string }>) {
-  const actor = actorFor(capabilities, input.actor);
-  const field = actor.loc('message-input');
-  await field.click();
-  await field.type(input.text, { delay: 40 });
-  return { typed: true };
 }
 
 async function wait({ input, capabilities, signal }:
@@ -729,43 +704,6 @@ async function expectUnavailable({ input, capabilities, signal }:
     await browser.sleep(250, signal);
   }
   return { unavailable: true, reason };
-}
-
-async function expectAllPresent({ input, capabilities, signal }:
-    BrowserArguments<AllPresentInput>) {
-  const actor = actorFor(capabilities, input.actor);
-  const browser = observation(capabilities);
-  const within = input.within ?? 10000;
-  const deadline = Date.now() + within;
-  for (;;) {
-    const counts: number[] = [];
-    for (let index = 1; index <= input.count; index++) {
-      counts.push(await actor.page.locator(browser.testId('message-item'),
-        { hasText: `${input.prefix}-${pad(index, input.count)}` }).count());
-    }
-    const missing = counts.filter(count => count === 0).length;
-    const duplicated = counts.filter(count => count > 1).length;
-    if (!missing && !duplicated) return { missing, duplicated };
-    if (Date.now() > deadline) {
-      fail('entries-missing', { expected: input.count, missing, duplicated });
-    }
-    await browser.sleep(500, signal);
-  }
-}
-
-async function expectStable({ input, capabilities, signal }: BrowserArguments<StableInput>) {
-  const actor = actorFor(capabilities, input.actor);
-  const browser = observation(capabilities);
-  const loc = actor.loc(input.testid, { contains: browser.expand(input.contains) });
-  await loc.waitFor({ state: 'visible', timeout: input.within ?? browser.defaultWithin });
-  const seen: string[] = [];
-  for (let index = 0; index < (input.samples ?? 4); index++) {
-    seen.push(((await loc.innerText()) || '').trim());
-    await browser.sleep(input.intervalMs ?? 700, signal);
-  }
-  const distinct = [...new Set(seen)];
-  if (distinct.length > 1) fail('value-unstable', { control: input.testid });
-  return { samples: seen };
 }
 
 function countLocator(actor: BrowserActor, browser: BrowserCapability, input: CommonInput): Locator {
@@ -1038,33 +976,6 @@ async function expectWarehouseInventory({ input, capabilities, signal }: Browser
   }
 }
 
-async function expectOrderMatches({ input, capabilities }:
-    BrowserArguments<OrderMatchesInput>) {
-  const browser = observation(capabilities);
-  const sequences: Record<string, string[]> = {};
-  for (const name of input.actors) {
-    const actor = actorFor(capabilities, name);
-    const texts = await actor.page.locator(browser.testId('message-item')).allInnerTexts();
-    sequences[name] = texts.flatMap((text) => {
-      const matched = text.match(new RegExp(`${input.prefix}-\\d+`))?.[0];
-      return matched ? [matched] : [];
-    });
-    if (sequences[name].length === 0) fail('control-empty', { control: 'message-item' });
-  }
-  const [first, ...rest] = input.actors;
-  if (!first) throw new TypeError('expectOrderMatches requires at least one actor');
-  const firstSequence = sequences[first];
-  if (!firstSequence) throw new TypeError(`no sequence recorded for actor "${first}"`);
-  for (const other of rest) {
-    const otherSequence = sequences[other];
-    if (!otherSequence) throw new TypeError(`no sequence recorded for actor "${other}"`);
-    if (firstSequence.join('|') !== otherSequence.join('|')) {
-      fail('order-mismatch', { control: 'message-item', actors: [first, other] });
-    }
-  }
-  return { sequences };
-}
-
 async function expectAgreement({ input, capabilities, signal }:
     BrowserArguments<AgreementInput>) {
   const browser = observation(capabilities);
@@ -1198,25 +1109,20 @@ async function expectNoScriptExecution(args: ScriptCanaryArguments): Promise<unk
 export const BROWSER_ACTION_IMPLEMENTATIONS = Object.freeze({
   armScriptCanary: actionImplementation(armScriptCanary),
   expectNoScriptExecution: actionImplementation(expectNoScriptExecution),
-  clearInput: contractBrowserAction(clearInput),
   click: contractBrowserAction(click),
   expect: contractBrowserAction(expect),
   expectActorsWith: contractBrowserAction(expectActorsWith),
   expectAgreement: contractBrowserAction(expectAgreement),
-  expectAllPresent: contractBrowserAction(expectAllPresent),
   expectElementCount: contractBrowserAction(expectElementCount),
   expectNumber: contractBrowserAction(expectNumber),
   expectWarehouseInventory: contractBrowserAction(expectWarehouseInventory),
-  expectOrderMatches: contractBrowserAction(expectOrderMatches),
   expectSequence: contractBrowserAction(expectSequence),
-  expectStable: contractBrowserAction(expectStable),
   expectUnavailable: contractBrowserAction(expectUnavailable),
   fill: contractBrowserAction(fill),
   openItem: contractBrowserAction(openItem),
   pressKey: contractBrowserAction(pressKey),
   recordNumber: contractBrowserAction(recordNumber),
   reload: contractBrowserAction(reload),
-  typeInto: contractBrowserAction(typeInto),
   wait: contractBrowserAction(wait),
   recordTime: contractBrowserAction(recordTime),
   expectElapsed: contractBrowserAction(expectElapsed),

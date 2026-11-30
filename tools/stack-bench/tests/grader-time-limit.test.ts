@@ -27,7 +27,7 @@ test('a check past the grading time limit fails and the rest of the grade is kep
         ] }] });
     const result = await gradeFeature(browser, definition.features[0]!, {
       url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'time-limit', roomName: name => name, url, actions: [], spacetime: null, nullControl: false,
+    }, { runId: 'time-limit', url, actions: [], spacetime: null, nullControl: false,
       timeLimit: { limitMs: 60_000, deadlineAtMs: Date.now() + 1000 } });
     const [started, late] = result.criteria;
     assert.equal(started!.evidence.status, 'passed');

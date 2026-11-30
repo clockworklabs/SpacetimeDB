@@ -46,7 +46,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-lease-'));
   const path = join(root, 'lease.json');
   const lease = createBackendLease({
-    runId: 'chat-spacetime-run0-test', backend: 'spacetime', track: 'chat', runIndex: 0,
+    runId: 'ecommerce-spacetime-run0-test', backend: 'spacetime', track: 'ecommerce', runIndex: 0,
     serverUri: 'http://127.0.0.1:3210', module: 'app-run0', dataDir: join(root, 'data'),
   });
   return { root, path, lease };
@@ -121,7 +121,7 @@ test('public lease evidence hashes rather than exposes the ownership token', () 
 
 test('Spacetime and Convex leases reject non-loopback and portless targets', () => {
   for (const base of [
-    { runId: 'unsafe', backend: 'spacetime', track: 'chat', runIndex: 0, module: 'app-run0', dataDir: tmpdir() },
+    { runId: 'unsafe', backend: 'spacetime', track: 'ecommerce', runIndex: 0, module: 'app-run0', dataDir: tmpdir() },
     { runId: 'unsafe', backend: 'convex', track: 'ecommerce', runIndex: 0 },
   ]) {
     assert.throws(() => createBackendLease({ ...base, serverUri: 'https://production.example:443' }),
@@ -148,7 +148,7 @@ test('private Convex lifecycle releases before first creation intent and preserv
       container: { name: 'ambient', id: 'ambient' } }), /requires an owned container/);
     const sharedPath = join(root, 'shared.json');
     const shared = createBackendLease({
-      runId: 'chat-postgres-run0-supervisor', backend: 'postgres', track: 'chat', runIndex: 0,
+      runId: 'ecommerce-postgres-run0-supervisor', backend: 'postgres', track: 'ecommerce', runIndex: 0,
       database: 'app_supervisor', container: { name: 'unused-postgres', id: 'unused-id' },
     });
     shared.state = 'active';
@@ -229,7 +229,7 @@ test('container teardown retries transient Docker removal failures', () => {
   const path = join(root, 'lease.json');
   try {
     const lease = createBackendLease({
-      runId: 'container-retry', backend: 'postgres', track: 'chat', runIndex: 0,
+      runId: 'container-retry', backend: 'postgres', track: 'ecommerce', runIndex: 0,
       database: 'container_retry', container: { name: 'owned-container', id: 'owned-id' },
     });
     lease.state = 'active';
@@ -305,14 +305,14 @@ test('pre-activation Spacetime cleanup releases only when its leased port stayed
   const occupied = createServer((_request, response) => response.end('foreign'));
   const occupiedPort = await listen(occupied);
   try {
-    const empty = createBackendLease({ runId: 'created-empty', backend: 'spacetime', track: 'chat',
+    const empty = createBackendLease({ runId: 'created-empty', backend: 'spacetime', track: 'ecommerce',
       runIndex: 0, serverUri: `http://127.0.0.1:${emptyPort}`, module: 'created-empty',
       dataDir: join(root, 'empty-data') });
     writeBackendLease(emptyPath, empty);
     assert.equal(releaseBackendLease(emptyPath, empty.ownershipToken), true);
     assert.equal(readBackendLease(emptyPath, { token: empty.ownershipToken }).state, 'released');
 
-    const blocked = createBackendLease({ runId: 'created-occupied', backend: 'spacetime', track: 'chat',
+    const blocked = createBackendLease({ runId: 'created-occupied', backend: 'spacetime', track: 'ecommerce',
       runIndex: 1, serverUri: `http://127.0.0.1:${occupiedPort}`,
       module: 'created-occupied', dataDir: join(root, 'occupied-data') });
     writeBackendLease(occupiedPath, blocked);

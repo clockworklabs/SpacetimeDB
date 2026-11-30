@@ -72,7 +72,7 @@ test('password scenario grades accepted bytes and safe unsupported-input refusal
         'tracks/ecommerce/scenarios/01-account-password.json'), 'utf8')));
       const grade = await gradeFeature(browser, scenario.features[0]!,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { url, runId: `password-${variant}`, roomName: name => name, actions: [], spacetime: null,
+        { url, runId: `password-${variant}`, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 200 });
       evidence.push({ variant, grade, calls: [...calls] });
       assert.equal(grade.criteria[0]!.evidence.status, expected, JSON.stringify(evidence.at(-1)));

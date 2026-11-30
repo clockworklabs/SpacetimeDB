@@ -66,7 +66,7 @@ test('privacy actors retain font bodies across reloads without changing ordinary
         }] }).features[0]!;
         const result = await gradeFeature(browser, feature,
           { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-          { runId: 'cache-capture', roomName: name => name, url, actions: [], spacetime: null,
+          { runId: 'cache-capture', url, actions: [], spacetime: null,
             backend: 'postgres', nullControl: false, defaultWithin: 3000 });
         assert.equal(result.setupEvidence.status, 'passed');
         assert.equal(result.criteria[0]!.evidence.status, leak ? 'failed' : 'passed', JSON.stringify(result));
@@ -120,7 +120,7 @@ test('privacy verdict drains an in-flight body and keeps a stalled response inco
       }] }).features[0]!;
       const result = await gradeFeature(browser, feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'body-completion', roomName: name => name, url, actions: [], spacetime: null,
+        { runId: 'body-completion', url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const diagnostics = stderr.mock.calls.map(call => String(call.arguments[0]));
       assert.equal(result.criteria[0]!.evidence.status,
@@ -204,7 +204,7 @@ test('privacy reload preserves preceding read and write responses', async t => {
       }] }).features[0]!;
       const result = await gradeFeature(browser, feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'save-reload', roomName: name => name, url, actions: [], spacetime: null,
+        { runId: 'save-reload', url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const diagnostics = stderr.mock.calls.map(call => String(call.arguments[0]));
       assert.equal(result.criteria[0]!.evidence.status, capturedLeak || leak || eventLeak ? 'failed' : stalled ? 'inconclusive' : 'passed', JSON.stringify(result));
@@ -355,7 +355,7 @@ test('privacy observes HTTP delivery through reload during a finite window', asy
       }] }).features[0]!;
       const result = await gradeFeature(browser, feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'finite-http', roomName: name => name, url, actions: [], spacetime: null,
+        { runId: 'finite-http', url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       evidence.push({ mode, wire: [...wire], result });
       assert.equal(result.setupEvidence.status, 'passed', JSON.stringify(result));

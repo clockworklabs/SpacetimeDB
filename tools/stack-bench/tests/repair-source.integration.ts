@@ -70,7 +70,7 @@ test('rejected schema repair restores accepted source and a fresh spacetime dev 
       catch (error) { if (attempt === 40) throw error; await delay(250); }
     }
     docker(['exec', '-w', '/app/spacetimedb', id, 'npm', 'install', '--ignore-scripts', '--no-audit', '--no-fund']);
-    const lease = createBackendLease({ runId: name, backend: 'spacetime', track: 'chat', runIndex: 0,
+    const lease = createBackendLease({ runId: name, backend: 'spacetime', track: 'ecommerce', runIndex: 0,
       serverUri: `http://127.0.0.1:${backendPort}`, module: 'repair-proof', dataDir: join(root, 'data') });
     lease.state = 'active';
     lease.resources.buildContainer = { name, id, image, running: true, owned: true, networkMode: 'bridge',
@@ -87,7 +87,7 @@ test('rejected schema repair restores accepted source and a fresh spacetime dev 
     const query = (): string => cli('sql', 'repair-proof', '-s', 'http://127.0.0.1:3299', 'select * from proof');
     await controlAppServer(spec, 'start');
     assert.match(query(), /accepted/);
-    await resetMutationDatabase({ backend: 'spacetime', app, track: 'chat',
+    await resetMutationDatabase({ backend: 'spacetime', app, track: 'ecommerce',
       reseedOnReset: true, restartSpec: spec }, null);
     assert.match(query(), /accepted/, 'isolated reset must run startup seeding outside init');
     await controlAppServer(spec, 'stop');

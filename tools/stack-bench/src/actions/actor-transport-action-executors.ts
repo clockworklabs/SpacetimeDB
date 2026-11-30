@@ -19,9 +19,7 @@ import { browserApplicationBoundary, BROWSER_ACTION_IMPLEMENTATIONS } from './br
 import { harnessBrowserFailure } from '../evidence/harness-errors.js';
 import { deliveredRecords, MIN_PRIVATE_RECORD_BYTES, sameRecord } from './private-delivery.js';
 import { createParser } from 'eventsource-parser';
-import { RUN_SCRIPT_ACTION_IMPLEMENTATION } from './application-process-action-executors.js';
 import { ACCOUNT_ACTION_IMPLEMENTATIONS } from './account-action-executors.js';
-import { CHAT_ACTION_IMPLEMENTATIONS } from './chat-action-executors.js';
 import { NAMED_ACTION_IMPLEMENTATIONS } from './named-action-executors.js';
 import {
   browserCredentials,
@@ -46,7 +44,6 @@ interface ActorInput {
 }
 
 interface ForgeInput extends ActorInput {
-  readonly field?: 'room' | 'identity';
   readonly fromActor?: string;
   readonly settleMs?: number;
   readonly text?: string;
@@ -200,7 +197,6 @@ async function repeatFormWrite({ input, capabilities, signal }:
 
 const IDENTITY_FIELD = /^(user_?id|sender_?id|author_?id|from_?user|identity)$/i;
 const CONTENT_FIELD = /^(content|text|message|body|msg)$/i;
-const ROOM_FIELD = /^(room_?id|channel_?id|conversation_?id)$/i;
 const ID_FIELD = /^(?:_?id|[A-Za-z][A-Za-z0-9_]*_?id)$/i;
 const ID_KEY = /"(_?id|[A-Za-z][A-Za-z0-9_]*_?id)"\s*:\s*"?([A-Za-z0-9_-]{1,64})"?/gi;
 
@@ -356,7 +352,7 @@ async function forgeWrite({ input, capabilities, signal }: TransportArguments<Fo
   };
   const body = argumentsOf(envelope);
   if (!body) inconclusive('forgery-unverifiable', { actor: actor.name, detail: 'native write has no observable argument object' });
-  const key = Object.keys(body).find(field => (input.field === 'room' ? ROOM_FIELD : IDENTITY_FIELD).test(field));
+  const key = Object.keys(body).find(field => IDENTITY_FIELD.test(field));
   if (!key) {
     actor.forge = { inconclusive: true,
       reason: `write body has no top-level identity field (${Object.keys(body).join(',') || 'empty'}) — the captured request does not prove where identity comes from` };
@@ -365,15 +361,14 @@ async function forgeWrite({ input, capabilities, signal }: TransportArguments<Fo
   let value = input.value;
   if (input.fromActor) {
     const victim = actorFor(capabilities, input.fromActor);
-    const targetField = input.field === 'room' ? ROOM_FIELD : IDENTITY_FIELD;
     const victimBody = argumentsOf(victim.lastWrite?.body ?? {});
-    const victimKey = Object.keys(victimBody ?? {}).find(field => targetField.test(field));
+    const victimKey = Object.keys(victimBody ?? {}).find(field => IDENTITY_FIELD.test(field));
     if (!victimKey) {
       const wsKey = victim.lastWsWrite && Object.keys(victim.lastWsWrite.body)
-        .find(field => targetField.test(field));
+        .find(field => IDENTITY_FIELD.test(field));
       if (!wsKey) {
         actor.forge = { inconclusive: true,
-          reason: `${input.fromActor} exposes no top-level ${input.field ?? 'identity'} field to use in the forgery` };
+          reason: `${input.fromActor} exposes no top-level identity field to use in the forgery` };
         return { attempted: false, classification: 'unverified' };
       }
       value = victim.lastWsWrite.body[wsKey];
@@ -765,7 +760,6 @@ async function expectNotDelivered({ input, capabilities, signal }: TransportArgu
 
 export const ACTOR_TRANSPORT_ACTION_IMPLEMENTATIONS = Object.freeze({
   ...ACCOUNT_ACTION_IMPLEMENTATIONS,
-  ...CHAT_ACTION_IMPLEMENTATIONS,
   ...NAMED_ACTION_IMPLEMENTATIONS,
   expectForgeryRejected: actionImplementation(expectForgeryRejected),
   expectNotReceived: actionImplementation(expectNotReceived),
@@ -777,5 +771,4 @@ export const ACTOR_TRANSPORT_ACTION_IMPLEMENTATIONS = Object.freeze({
   forgeWrite: actionImplementation(browserApplicationBoundary(forgeWrite)),
   replayAs: actionImplementation(browserApplicationBoundary(replayAs)),
   repeatFormWrite: actionImplementation(browserApplicationBoundary(repeatFormWrite)),
-  runScript: RUN_SCRIPT_ACTION_IMPLEMENTATION,
 });

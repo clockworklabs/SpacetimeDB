@@ -167,7 +167,7 @@ test('required action fields and nested race steps are validated', () => {
 
 test('extracted action inputs expose their runtime options without allowing script escapes', () => {
   const compiled = compileScenarioDefinition(scenario({ do: 'forgeWrite', actor: 'a',
-    fromActor: 'victim', settleMs: 1, field: 'room', value: 7, text: 'probe' }));
+    fromActor: 'victim', settleMs: 1, value: 7, text: 'probe' }));
   const feature = compiled.features[0];
   assert(feature, 'the fixture must compile one feature');
   const criterion = feature.criteria[0];
@@ -197,12 +197,6 @@ test('extracted action inputs expose their runtime options without allowing scri
     actors: ['a', 'a'], action: 'checkout', settleMs: 1 })), /at least two distinct actors/);
   assert.throws(() => compileScenarioDefinition(scenario({ do: 'clickConcurrently',
     actors: ['a', 'a'], testid: 'checkout', settleMs: 1 })), /at least two distinct actors/);
-  assert.throws(() => compileScenarioDefinition(scenario({ do: 'replayConcurrently',
-    actors: ['a', 'a'], settleMs: 1 })), /at least two distinct actors/);
-  assert.throws(() => compileScenarioDefinition(scenario({ do: 'sendConcurrently',
-    senders: [{ actor: 'a', prefix: 'one', count: 1 },
-      { actor: 'a', prefix: 'two', count: 1 }], delayMs: 1 })),
-  /at least two distinct actors/);
   assert.throws(() => compileScenarioDefinition(scenario({ do: 'expectAgreement',
     actors: ['a'], testid: 'total' })), /at least two distinct actors/);
   assert.throws(() => compileScenarioDefinition(scenario({ do: 'wait', actor: 'a', ms: -1 })),
@@ -254,13 +248,6 @@ test('extracted action inputs expose their runtime options without allowing scri
     namedAction: { ...namedReplay.namedAction,
       params: [{ name: 'orderId', in: 'body', wireType: 'f64' }] } })),
   /wireType: must be "u64"/);
-  assert.throws(() => compileScenarioDefinition(scenario({ do: 'runScript',
-    script: '../outside.mjs', args: [] })), /\.script: has the wrong type or value/);
-  assert.throws(() => compileScenarioDefinition(scenario({ do: 'runScript',
-    script: 'C:\\outside.mjs', args: [] })), /\.script: has the wrong type or value/);
-  assert.throws(() => compileScenarioDefinition(scenario({ do: 'runScript',
-    script: 'inside.mjs', args: [], timeoutMs: 90_000 })),
-  /\.timeoutMs: has the wrong type or value/);
 });
 
 test('declared scenario level is authoritative and can be checked explicitly', () => {

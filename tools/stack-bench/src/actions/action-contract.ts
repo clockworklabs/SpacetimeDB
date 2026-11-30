@@ -8,7 +8,6 @@ type ActionStatus = 'passed' | 'failed' | 'inconclusive' | 'harness_failure';
 type TimerHandle = ReturnType<typeof setTimeout>;
 
 export type ActionCategory =
-  | 'application-process'
   | 'browser-interaction'
   | 'browser-observation'
   | 'concurrency'
@@ -92,7 +91,6 @@ export const ACTION_EVIDENCE_SCHEMA_VERSION = 2;
 // which of these it provides; an action declares which it needs.
 export const GRADING_CAPABILITY_IDS = Object.freeze([
   'actors',
-  'application-files',
   'application-lifecycle',
   'backend-lifecycle',
   'browser-interaction',
@@ -104,7 +102,6 @@ export const GRADING_CAPABILITY_IDS = Object.freeze([
   'named-actions',
   'process-crash',
   'response-loss',
-  'subprocess',
   'transport-observation',
 ] as const);
 

@@ -67,7 +67,7 @@ test('promotion access measures denied management and writes rather than link vi
       }
       const grade = await gradeFeature(browser, compileScenarioDefinition(definition).features[0]!,
         { url, level: definition.level, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: `promotion-access-${mode}`, roomName: name => name, url, actions: [],
+        { runId: `promotion-access-${mode}`, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
       const row = { mode, grade, requests: [...requests], codes: [...codes] };
       assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(row));

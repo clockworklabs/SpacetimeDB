@@ -371,14 +371,6 @@ test('concurrent branches drain and preserve uncertainty over an earlier app fai
   }
 });
 
-test('concurrent replay refuses to invent contention when fewer than two writes exist', async () => {
-  const actor = { writes: [], lastWrites: {}, lastWrite: null };
-  const result = await run({ do: 'replayConcurrently', actors: ['a', 'b'],
-    settleMs: 0 }, services(new Map([['a', actor], ['b', actor]])));
-  assert.equal(result.status, 'inconclusive');
-  assert.match(result.summary ?? '', /never contended/);
-});
-
 test('lifecycle operations distinguish missing control, unsafe refusal, and success', async () => {
   const missing = await run({ do: 'restartBackend', settleMs: 0 }, services());
   assert.equal(missing.status, 'inconclusive');

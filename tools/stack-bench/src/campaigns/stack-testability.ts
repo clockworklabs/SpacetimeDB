@@ -55,7 +55,6 @@ function readsCapturedHttpWrite(step: CompiledStep, transport: StackGradingSuppo
   switch (step.do) {
     case 'forgeWrite':
     case 'expectForgeryRejected':
-    case 'replayConcurrently':
       return true;
     case 'replayAs':
       return step.namedAction === undefined && !(transport === 'convex' && step.actor === step.from

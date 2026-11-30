@@ -45,7 +45,7 @@ test('null analysis separates expected failures, vacuous passes and oracle gaps'
 });
 
 test('all conclusive failures make the null control pass', () => {
-  const result = analyseNullReports([{ track: 'chat', level: 2, id: 'invariants', scenario: '02.json',
+  const result = analyseNullReports([{ track: 'ecommerce', level: 2, id: 'invariants', scenario: '02.json',
     report: { features: [{ id: 10, criteria: [
       criterion('10a', 1, 'failed'),
       criterion('10b', 2, 'failed', 'setup', 'sign in did not complete'),

@@ -22,7 +22,6 @@ import { selectApplicationEnvironment } from '../application-environment.js';
 
 const SPACETIME_GRADING_CAPABILITIES = [
   'actors',
-  'application-files',
   'application-lifecycle',
   'backend-lifecycle',
   'browser-interaction',
@@ -34,7 +33,6 @@ const SPACETIME_GRADING_CAPABILITIES = [
   'named-actions',
   'process-crash',
   'response-loss',
-  'subprocess',
   'transport-observation',
 ] as const satisfies readonly GradingCapabilityId[];
 

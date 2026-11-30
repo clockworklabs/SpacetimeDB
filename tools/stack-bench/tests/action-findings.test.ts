@@ -26,14 +26,12 @@ const SAMPLES: { [K in FindingKind]: Finding } = {
   'text-unexpected': finding('text-unexpected', { control: 'support-ticket' }),
   'text-missing': finding('text-missing', { control: 'order-item', matchingText: 'Keyboard',
     observed: 'Keyboard · shipped', expected: 'returned' }),
-  'value-unstable': finding('value-unstable', { control: 'stock' }),
   'clients-disagree': finding('clients-disagree', { control: 'stock', actors: ['a', 'b'] }),
   'number-missing': finding('number-missing', { control: 'order-total' }),
   'number-mismatch': finding('number-mismatch', { control: 'order-total', observed: 9,
     expected: { equals: 12 } }),
   'count-mismatch': finding('count-mismatch', { control: 'order-item', observed: 2, expected: 1 }),
-  'order-mismatch': finding('order-mismatch', { control: 'message-item', actors: ['a', 'b'] }),
-  'entries-missing': finding('entries-missing', { expected: 10, missing: 2, duplicated: 1 }),
+  'order-mismatch': finding('order-mismatch', { control: 'order-item', actors: ['a', 'b'] }),
   'actors-with-control': finding('actors-with-control', { control: 'ticket', observed: 2, expected: 1 }),
   'too-many-per-actor': finding('too-many-per-actor', { control: 'ticket', maxEach: 1 }),
   'clicks-failed': finding('clicks-failed', { control: 'buy-now', failed: 1, total: 3, detail: DETAIL }),
@@ -43,8 +41,6 @@ const SAMPLES: { [K in FindingKind]: Finding } = {
   'grading-time-limit': finding('grading-time-limit', { limitMs: 2_220_000 }),
   'page-error': finding('page-error', { detail: DETAIL }),
   'app-control-failed': finding('app-control-failed', { mode: 'start', target: 'app-server', detail: DETAIL }),
-  'script-failed': finding('script-failed', { script: 'scripts/seed.js', detail: DETAIL }),
-  'script-invalid': finding('script-invalid', { script: '../outside.js' }),
   'action-failed': finding('action-failed', { action: 'click' }),
   'call-refused': finding('call-refused', { action: 'buy', actor: 'buyer', status: 404,
     operation: { reducer: 'buy_now', path: '/api/buy', method: 'POST' } }),
@@ -74,14 +70,12 @@ const SAMPLES: { [K in FindingKind]: Finding } = {
   'forgery-unverifiable': finding('forgery-unverifiable', { actor: 'customer', detail: DETAIL }),
   'not-observed': finding('not-observed', { actor: 'owner' }),
   'transport-incomplete': finding('transport-incomplete', {}),
-  'nothing-contended': finding('nothing-contended', { detail: DETAIL }),
   'network-not-interrupted': finding('network-not-interrupted', { actor: 'buyer', detail: DETAIL }),
   'no-backend-control': finding('no-backend-control', { target: 'backend-runtime' }),
   'control-refused': finding('control-refused', { target: 'app-server' }),
   'database-write-failed': finding('database-write-failed', { detail: DETAIL }),
   'stock-read-unavailable': finding('stock-read-unavailable', { detail: DETAIL }),
   'unsupported-backend': finding('unsupported-backend', { backend: 'stub' }),
-  'app-directory-unknown': finding('app-directory-unknown', {}),
   'invalid-input': finding('invalid-input', { detail: DETAIL }),
 };
 
@@ -98,7 +92,7 @@ test('every kind renders one agent-visible sentence and never its detail', () =>
 });
 
 test('repair findings retain measured quantities without changing evidence or prescribing a fix', () => {
-  for (const kind of ['number-mismatch', 'count-mismatch', 'entries-missing',
+  for (const kind of ['number-mismatch', 'count-mismatch',
     'actors-with-control', 'too-many-per-actor', 'clicks-failed', 'concurrent-calls-mismatch'] as const) {
     const original = structuredClone(SAMPLES[kind]);
     assert.match(renderRepairFinding(original), /\d/);
@@ -112,7 +106,6 @@ test('repair findings retain measured quantities without changing evidence or pr
   assert.match(renderRepairFinding(SAMPLES['call-refused']), /HTTP 404/);
   assert.match(renderFinding(SAMPLES['call-refused']), /names the buy_now reducer or POST \/api\/buy/);
   assert.match(renderFinding(SAMPLES['forgery-error']), /returned no server response/);
-  assert.match(renderRepairFinding(SAMPLES['entries-missing']), /missing.*duplicated/);
   assert.doesNotMatch(renderRepairFinding(finding('stock-interface-missing', {
     missingRow: 'warehouse',
   })), /check the|links/);

@@ -258,7 +258,7 @@ test('repair context identifies early control and value failures without claimin
       actions.unshift(action('callAction', { action: 'submitReview', accepted: true, status: 201,
         body: 'PRIVATE_BODY', url: 'http://PRIVATE_URL' }));
       actions.push(action('click', { clicked: false, testid: 'SKIPPED_CONTROL' }),
-        action('fill', { value: 'PRIVATE_PASSWORD' }), action('runScript', { script: 'PRIVATE_SCRIPT' }));
+        action('fill', { value: 'PRIVATE_PASSWORD' }), action('forgeWrite', { script: 'PRIVATE_SCRIPT' }));
       if (restarted) actions.push(action('reload', { reloaded: true }),
         action('stopAppServer', { operation: 'stop' }), action('startAppServer', { operation: 'start' }),
         action('restartBackend', { operation: 'restart' }));

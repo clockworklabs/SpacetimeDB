@@ -46,7 +46,7 @@ for (const backend of ['postgres', 'mongodb', 'spacetime']) test(`owned ${backen
         mkdirSync(directory, {recursive:true});
         const path = directory + '/lease.json';
         const lease = createBackendLease({runId:${JSON.stringify(prefix)}+'-'+backend,
-          backend,track:'chat',runIndex:20,
+          backend,track:'ecommerce',runIndex:20,
           database:backend==='spacetime'?null:'owned_probe',
           serverUri:backend==='spacetime'?'http://127.0.0.1:3299':null,
           module:backend==='spacetime'?'owned-probe':null,

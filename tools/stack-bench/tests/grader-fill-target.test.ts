@@ -26,7 +26,7 @@ test('fill types into the editable control when a listed value reuses its ID', a
         ] }] }] });
     const result = await gradeFeature(browser, definition.features[0]!, {
       url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'fill-target', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+    }, { runId: 'fill-target', url, actions: [], spacetime: null, nullControl: false });
     assert.equal(result.criteria[0]!.evidence.status, 'passed', result.criteria[0]!.evidence.summary ?? '');
   } finally {
     await browser.close();

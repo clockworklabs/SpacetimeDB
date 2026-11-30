@@ -35,7 +35,7 @@ test('two admitted native attempts overlap and deny cross-attempt traffic', {
       mkdirSync(directory,{recursive:true});
       const path=directory+'/lease.json';
       const lease=createBackendLease({backend,runId:process.env.PROBE_PREFIX+'-'+backend,
-        track:'chat',runIndex:18+index,database:'concurrent_probe'});
+        track:'ecommerce',runIndex:18+index,database:'concurrent_probe'});
       try {
         claimBackendResources(path,lease,{...resourceLockScope(),
           keys:backendResourceLockKeys(lease,portsFor(loadTrack(lease.track),backend,lease.runIndex))});

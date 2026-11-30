@@ -152,7 +152,7 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
       mode = entry.mode;
       const grade = await gradeFeature(browser, feature,
         { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: `warehouse-view-${mode}`, roomName: name => name, url, actions: [],
+        { runId: `warehouse-view-${mode}`, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 250 });
       const row = { ...entry, grade };
       assert.equal(grade.setupEvidence?.status, 'passed', JSON.stringify(row));
@@ -347,7 +347,7 @@ test('catalog ranking distinguishes exact name hooks from surrounding decoration
       const gated = !['plain', 'outside-icon', 'inside-icon', 'wrong-order', 'missing', 'duplicate', 'changed-name', 'no-gate'].includes(mode);
       const grade = await gradeFeature(browser, mode === 'live' || mode === 'stale' ? liveFeature : feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'catalog-name-contract', roomName: name => name, url, actions: [],
+        { runId: 'catalog-name-contract', url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 250,
           contractIds: gated ? ['ecommerce.progression.faceted-search-hooks'] : [] });
       evidence.push({ mode, expected, gated, grade });
@@ -436,7 +436,7 @@ test('catalog management reaches a declared inner tab and verifies the created p
         }
         const grade = await gradeFeature(browser, compileScenarioDefinition(definition).features[0]!,
           { url, level: definition.level, headed: false, selectedCheckKeys: [], nullControl: false },
-          { runId: `catalog-management-${layout}`, roomName: name => name, url, actions: [],
+          { runId: `catalog-management-${layout}`, url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
         const passed = ['direct', 'menu-tab', 'already-open'].includes(layout);
         const row = { layout, grade, visits: [...visits], products: [...products] };
@@ -479,7 +479,7 @@ test('catalog search reaches its controls when the home page also has an item li
       routes = [];
       const grade = await gradeFeature(browser, feature,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'catalog-search-navigation', roomName: name => name, url, actions: [],
+        { runId: 'catalog-search-navigation', url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       assert.equal(grade.criteria[0]!.evidence.status, layout === 'missing-link' ? 'failed' : 'passed',
         JSON.stringify({ layout, grade, routes }));

@@ -85,7 +85,7 @@ test('navigation timeout is inconclusive; connection refusal blocks setup and pr
     const browser = { newContext: async () => context } as unknown as Browser;
     const result = await gradeFeature(browser, scenario.features[0]!, {
       url: 'http://app', level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'navigation-test', roomName: name => name, url: 'http://app',
+    }, { runId: 'navigation-test', url: 'http://app',
       actions: [], spacetime: null, nullControl: false });
     assert.equal(result.setupEvidence.status, expected);
     assert.equal(result.criteria[0]!.evidence.status, expected === 'failed' ? 'blocked' : expected);
@@ -123,7 +123,7 @@ test('a cancelled browser session cannot start later feature work or media colle
     level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
     media: '/unused-media', failureMedia: '/unused-failure-media', trace: true,
   }, { actionCancellation: { reason: 'previous action cleanup failed' }, runId: 'cancel-test',
-    roomName: name => name, url: 'http://unused', actions: [], spacetime: null, nullControl: false });
+    url: 'http://unused', actions: [], spacetime: null, nullControl: false });
   assert.deepEqual(calls, []);
   assert.equal(result.score, 0);
   assert.equal(result.setupEvidence.status, 'harness_failure');

@@ -143,7 +143,6 @@ type GradeRunContext = {
   actionCancellation?: { reason: string | null };
   timeLimit?: { limitMs: number; deadlineAtMs: number };
   runId: string;
-  roomName: (base: string) => string;
   restartSpec?: RuntimeControlSpec;
   url: string;
   backend?: string;
@@ -302,7 +301,7 @@ const MAX_CONSOLE_ERRORS = 200;
 // Isolated browser actor
 
 // Which requests count as writes worth capturing for replay and forgery. The
-// default covers chat's routes; a scenario spec can widen it for an application
+// default covers common routes; a scenario spec can widen it for an application
 // whose endpoints are named differently (`writeUrlPattern`).
 const DEFAULT_WRITE_URL = '\\/api\\/|\\/rooms|\\/messages';
 let WRITE_URL_RE = new RegExp(DEFAULT_WRITE_URL);
@@ -535,7 +534,7 @@ export class Actor {
   loc(testid: string, { contains, scope, editable }:
     { contains?: string; scope?: { testid: string; contains?: string }; editable?: boolean } = {}) {
     // `scope` narrows the search to inside a specific container (e.g. the badge
-    // belonging to ONE room), so a stale element elsewhere can't satisfy it.
+    // of one card), so a stale element elsewhere can't satisfy it.
     const root = scope
       ? this.page.locator(tid(scope.testid), { hasText: scope.contains }).filter({ visible: true }).first()
       : this.page;
@@ -550,9 +549,8 @@ export class Actor {
 // Expand scenario aliases to the run-scoped values used by the app.
 const expand = (s: unknown, ctx: GradeRunContext): unknown =>
   typeof s === 'string'
-    ? s.replace(/\{room:([^}]+)\}/g, (_, b) => ctx.roomName(b))
-       // Keep generated usernames alphanumeric so ordinary validators accept them.
-       .replace(/\{user:([^}]+)\}/g, (_, n) => `${n}${ctx.scope}`)
+    // Keep generated usernames alphanumeric so ordinary validators accept them.
+    ? s.replace(/\{user:([^}]+)\}/g, (_, n) => `${n}${ctx.scope}`)
     : s;
 
 
@@ -626,7 +624,6 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
     defaultWithin,
     expand: (value: unknown) => expand(value, ctx),
     hyphenatedScopedUser: (name: string) => `${name}-${ctx.scope}`,
-    roomName: (base: string) => ctx.roomName(base),
     scopedUser: (name: string) => `${name}${ctx.scope}`,
     recorded: Object.freeze({
       get: (key: string) => ctx.recorded?.[key],
@@ -747,7 +744,6 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
         return gate;
       },
     }),
-    'application-files': Object.freeze({ root: ctx.appDir ?? null, expand: (value: unknown) => expand(value, ctx) }),
     'application-lifecycle': applicationLifecycle(ctx),
     'backend-lifecycle': createLifecycleCapability({
       restartSpec: ctx.restartSpec,
@@ -803,7 +799,6 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
       await closeOrderReaders(ctx);
       return prepareRuntimeCrash(ctx.restartSpec, target);
     } }),
-    subprocess: Object.freeze({ sleep: abortableSleep }),
     'transport-observation': transportObservation,
   });
 }
@@ -961,12 +956,12 @@ function completedFeatureResult(result: FeatureResult): CompletedGradeFeatureRes
 export async function gradeFeature(browser: Browser, feature: CompiledFeature, args: GradeArgs,
   runCtx: GradeRunContext): Promise<CompletedGradeFeatureResult> {
   // Features share the app's DATABASE even though each gets fresh browser
-  // contexts, so user and room names are scoped per feature — otherwise a
+  // contexts, so user names are scoped per feature — otherwise a
   // defect in one feature (e.g. a hijacked account) corrupts later setups.
   const scope = `${runCtx.runId}f${feature.id}`;
   runCtx.checkoutActivity ??= { unsettled: false };
   const extraContexts: ActorContextEntry[] = [];
-  const ctx: GradeRunContext = { ...runCtx, scope, roomName: (base: string) => `${base}-${scope}`, extraContexts, recorded: {}, checkoutSnapshots: new Map(),
+  const ctx: GradeRunContext = { ...runCtx, scope, extraContexts, recorded: {}, checkoutSnapshots: new Map(),
     unverified: [], verified: [], actionEvidence: [] };
   const actors = new Map();
   const contexts: ActorContextEntry[] = [];
@@ -1305,7 +1300,7 @@ async function main(): Promise<void> {
 
   const ctx: GradeRunContext = { actionCancellation: { reason: null },
     ...(args.timeLimitMs === undefined ? {} : { timeLimit: { limitMs: args.timeLimitMs, deadlineAtMs: Date.now() + args.timeLimitMs } }),
-    runId, roomName: (base: string) => `${base}-${runId}`,
+    runId,
     restartSpec: args.restartSpec, url: args.url!,
     backend: args.backend, actions, spacetime, dbName: args.dbName,
     databaseLease, authRequestPatch: args.backend ? platformAuthPatch(args.backend) : null,

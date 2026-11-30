@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { recordConvexSession } from '../src/stacks/backends/convex-browser-session.js';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -75,7 +74,7 @@ function services(
     defaultWithin: 5000,
     expand: (value: string) => value === '{room:test}' ? 'test-scoped' : value,
     hyphenatedScopedUser: (name: string) => `${name}-scope`,
-    roomName: (room: string) => `${room}-scope`,
+    
     scopedUser: (name: string) => `${name}scope`,
     sleep,
     testId: (id: string) => `[data-testid="${id}"]`,
@@ -93,7 +92,6 @@ function services(
   return {
     capabilities: {
       actors: { get: (name: string) => actors.get(name) },
-      'application-files': { root: overrides.appRoot ?? null, expand: browser.expand },
       'browser-interaction': browser,
       'named-actions': named,
       subprocess: { sleep },
@@ -992,7 +990,7 @@ test('awaitSignedIn false leaves the signed-in view to the following expect', as
     assert.throws(() => compile({ do: action, actor: 'a', name: 'Alice', awaitSignedIn: 'no' }), /awaitSignedIn/);
   }
   assert.throws(() => ACTION_REGISTRY.get('ensureSignedIn')
-    .compile({ do: 'ensureSignedIn', actor: 'a', name: 'Alice', awaitSignedIn: false }), /awaitSignedIn/);
+    .compile({ do: 'ensureSignedIn', actor: 'a', name: 'Alice', readyTestid: 'item-list', awaitSignedIn: false }), /awaitSignedIn/);
 });
 
 test('account restoration does not accept the wrong signed-in user', async () => {
@@ -1005,7 +1003,7 @@ test('account restoration does not accept the wrong signed-in user', async () =>
     name: 'browser-a',
     page: { locator: () => currentUser },
   };
-  const result = await run({ do: 'ensureSignedIn', actor: 'a', name: 'alice' },
+  const result = await run({ do: 'ensureSignedIn', actor: 'a', name: 'alice', readyTestid: 'item-list' },
     services(new Map<string, unknown>([['a', actor]])));
   assert.equal(result.status, 'failed');
   assert.match(result.summary ?? '', /different account/);
@@ -1798,7 +1796,7 @@ test('unobserved session tokens cannot issue a replay or earn authorization cred
   }
 });
 
-test('missing named actions and application roots stay inconclusive', async () => {
+test('missing named actions stay inconclusive', async () => {
   const actor = { context: { cookies: async () => [{ name: 'sid', value: 'a' }] },
     page: { evaluate: async () => null } };
   const missingAction = await run({ do: 'callConcurrently', actors: ['a', 'b'],
@@ -1806,24 +1804,6 @@ test('missing named actions and application roots stay inconclusive', async () =
   services(new Map<string, unknown>([['a', actor], ['b', actor]]), { actions: [] }));
   assert.equal(missingAction.status, 'inconclusive');
   assert.match(missingAction.summary ?? '', /track names no missing action/);
-
-  const missingRoot = await run({ do: 'runScript', script: 'backoffice.mjs', args: [] },
-    services(new Map<string, unknown>()));
-  assert.equal(missingRoot.status, 'inconclusive');
-  assert.match(missingRoot.summary ?? '', /application directory is unknown/);
-});
-
-test('an application-owned script timeout is a scored application failure', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'stack-bench-script-timeout-'));
-  try {
-    writeFileSync(join(root, 'slow.mjs'), 'await new Promise(resolve => setTimeout(resolve, 10000));\n');
-    const result = await run({ do: 'runScript', script: 'slow.mjs', args: [], timeoutMs: 20 },
-      services(new Map<string, unknown>(), { appRoot: root }));
-    assert.equal(result.status, 'failed');
-    assert.match(result.summary ?? '', /failed|timed out/i);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('named calls override one declared parameter from another actor without changing the caller', async () => {

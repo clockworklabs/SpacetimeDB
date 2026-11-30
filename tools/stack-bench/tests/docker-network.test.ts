@@ -49,7 +49,7 @@ test('attempt cache attachment preserves the shared gateway and binds only its e
   const image = process.env.STACK_BENCH_CONTROLLER_IMAGE_ID;
   process.env.STACK_BENCH_CONTROLLER_IMAGE_ID = `sha256:${'f'.repeat(64)}`;
   try {
-    const lease = createBackendLease({ backend: 'postgres', track: 'chat', runIndex: 0,
+    const lease = createBackendLease({ backend: 'postgres', track: 'ecommerce', runIndex: 0,
       runId: 'cache-attachment', database: 'cache_attachment' });
     const network = 'a'.repeat(64), cache = 'b'.repeat(64), anchor = 'c'.repeat(64);
     lease.resources.container = { name: 'anchor', id: anchor, owned: true };
@@ -97,7 +97,7 @@ test('attempt cache attachment preserves the shared gateway and binds only its e
 });
 
 test('lease binds sidecars to the exact backend namespace and excludes creation authority from evidence', () => {
-  const lease = createBackendLease({ backend: 'spacetime', track: 'chat', runIndex: 0, runId: 'network-proof',
+  const lease = createBackendLease({ backend: 'spacetime', track: 'ecommerce', runIndex: 0, runId: 'network-proof',
     serverUri: 'http://127.0.0.1:3210', module: 'proof', dataDir: tmpdir() });
   const anchor = 'a'.repeat(64);
   lease.resources.container = { name: 'anchor', id: anchor, owned: true };
@@ -156,7 +156,7 @@ test('attempt subnets avoid host routes and Docker IPAM, and retry only overlap 
   for (const mode of ['race', 'host-route', 'exhausted', 'daemon-error', 'removed-network', 'inspect-error', 'inspect-timeout'] as const) {
     const root = mkdtempSync(join(tmpdir(), 'attempt-subnet-'));
     try {
-      const lease = createBackendLease({ backend: 'postgres', track: 'chat', runIndex: 0,
+      const lease = createBackendLease({ backend: 'postgres', track: 'ecommerce', runIndex: 0,
         runId: `subnet-${mode}`, database: 'subnet_test' });
       const path = join(root, 'lease.json');
       writeBackendLease(path, lease);
@@ -212,7 +212,7 @@ for (const kind of ['backend', 'browser'] as const) {
   test(`${kind} start failure retains sanitized Docker diagnostics before cleanup`, () => {
     const root = mkdtempSync(join(tmpdir(), 'container-start-failure-'));
     try {
-      const lease = createBackendLease({ backend: 'postgres', track: 'chat', runIndex: 0,
+      const lease = createBackendLease({ backend: 'postgres', track: 'ecommerce', runIndex: 0,
         runId: 'container-start-failure', database: 'container_start_failure' });
       const id = 'c'.repeat(64);
       const anchor = 'a'.repeat(64);
@@ -249,7 +249,7 @@ for (const kind of ['backend', 'browser'] as const) {
   test(`${kind} creation enforces its own memory cap without swap`, () => {
     const root = mkdtempSync(join(tmpdir(), 'container-limits-'));
     try {
-      const lease = createBackendLease({ backend: 'postgres', track: 'chat', runIndex: 0,
+      const lease = createBackendLease({ backend: 'postgres', track: 'ecommerce', runIndex: 0,
         runId: 'container-limits', database: 'container_limits' });
       const anchor = 'a'.repeat(64);
       lease.resources.container = { name: 'anchor', id: anchor, owned: true };

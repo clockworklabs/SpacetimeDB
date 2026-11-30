@@ -21,7 +21,6 @@ interface AccountInput {
   readonly expectFailure?: boolean;
   readonly name: string;
   readonly password?: string;
-  readonly readyTestid?: string;
   readonly settleMs?: number;
   readonly requestPatch?: AuthRequestPatch;
 }
@@ -247,12 +246,13 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
   }
 }
 
-async function ensureSignedIn({ input, capabilities, signal }: AccountArguments) {
+async function ensureSignedIn({ input, capabilities, signal }:
+    ActorActionArguments<AccountInput & { readonly readyTestid: string }, BrowserActorCapabilities>) {
   const actor = actorFor(capabilities, input.actor);
   const browser = browserFor(capabilities);
   const result = await signIn({ input, capabilities, signal }, true);
   if (!result.signedIn) return { restored: false, user: result.user };
-  await actor.page.locator(browser.testId(input.readyTestid ?? 'room-list')).first()
+  await actor.page.locator(browser.testId(input.readyTestid)).first()
     .waitFor({ state: 'attached', timeout: browser.defaultWithin });
   await browser.sleep(input.settleMs ?? 1500, signal);
   return { restored: true, user: result.user };

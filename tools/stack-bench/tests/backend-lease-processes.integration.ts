@@ -48,7 +48,7 @@ test('starting Spacetime cleanup requires and stops the exact launched process',
     { detached: true, stdio: 'ignore' });
   child.unref();
   try {
-    const lease = createBackendLease({ runId: 'starting-owned', backend: 'spacetime', track: 'chat',
+    const lease = createBackendLease({ runId: 'starting-owned', backend: 'spacetime', track: 'ecommerce',
       runIndex: 0, serverUri: `http://127.0.0.1:${ownedPort}`, module: 'starting-owned',
       dataDir: join(root, 'owned-data') });
     lease.state = 'starting';
@@ -58,7 +58,7 @@ test('starting Spacetime cleanup requires and stops the exact launched process',
     assert.equal(readBackendLease(path, { token: lease.ownershipToken }).state, 'released');
 
     const ambiguous = createBackendLease({ runId: 'starting-ambiguous', backend: 'spacetime',
-      track: 'chat', runIndex: 1, serverUri: `http://127.0.0.1:${ambiguousPort}`,
+      track: 'ecommerce', runIndex: 1, serverUri: `http://127.0.0.1:${ambiguousPort}`,
       module: 'starting-ambiguous', dataDir: join(root, 'ambiguous-data') });
     ambiguous.state = 'starting';
     writeBackendLease(ambiguousPath, ambiguous);

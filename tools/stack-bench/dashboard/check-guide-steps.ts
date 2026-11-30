@@ -63,7 +63,6 @@ const meanings: Record<string, (s: GuideStep) => string> = {
   expectCallOutcomes: s => `Check all recorded concurrent request outcomes${s.accepted !== undefined ? `; require exactly ${s.accepted} accepted calls` : ''}; unknown outcomes remain inconclusive rather than assumed refusals.`,
   replayAs: s => `Replay the observed ${s.namedAction?.id ?? s.action ?? s.match ?? 'write'} from ${s.from ?? 'the source actor'} with ${s.actor}'s authority${s.namedTarget ? ', selecting the declared target entity' : ''}.`,
   repeatFormWrite: s => `Compare ${s.actor}'s confirmed form writes for ${q(s.match)} and ${q(s.control)}. Repeat only if they differ solely in that value, replacing it with ${q(s.replacement)}. Otherwise fill and submit the form. Choose the path before sending; never retry an uncertain or rejected write. The next database check must confirm the stored product.`,
-  replayConcurrently: s => `Replay recorded writes concurrently from ${(s.actors ?? []).join(', ')}.`,
   expectReplayRejected: s => `Require the replay by ${s.actor} to be rejected. Later state assertions, where present, check its effects.`,
   expectReplayCompleted: s => `Require ${s.actor}'s replay to complete${s.requireAccepted ? ' and be accepted' : ''}.`,
   forgeWrite: s => `Send a write as ${s.actor} while claiming ${s.fromActor}'s identity.`,
@@ -83,15 +82,6 @@ const meanings: Record<string, (s: GuideStep) => string> = {
   expectNotDelivered: s => `Watch ${s.actor}'s observed incoming data; reject any record recorded as ${q(s.as)} for ${s.from}. This is a bounded observation, not a proof against every possible leak.`,
   armScriptCanary: s => `Install a harmless execution marker in ${s.actor}'s browser.`,
   expectNoScriptExecution: s => `Require ${s.actor}'s execution marker to remain unchanged after the supplied content is displayed.`,
-  createRoom: s => `${actor(s)}create chat room ${q(s.room)}.`, enterRoom: s => `${actor(s)}enter chat room ${q(s.room)}.`,
-  send: s => `${actor(s)}send message ${q(s.text)}.`, typeInto: s => `${actor(s)}type ${q(s.text)} without sending.`,
-  clearInput: s => `${actor(s)}clear the message input.`,
-  sendMany: s => `${actor(s)}send ${s.count} numbered messages beginning ${q(s.prefix)}, ${seconds(s.delayMs ?? 0)} apart.`,
-  sendConcurrently: s => `Send messages concurrently: ${(s.senders ?? []).map(x=>`${x.actor}: ${x.count} beginning ${q(x.prefix)}`).join('; ')}; spacing ${seconds(s.delayMs ?? 0)}.`,
-  expectAllPresent: s => `${actor(s)}require all ${s.count} messages beginning ${q(s.prefix)}.`,
-  expectOrderMatches: s => `Require browsers ${(s.actors ?? []).join(', ')} to show the same nonempty message order matching ${q(s.prefix)}.`,
-  expectStable: s => `${actor(s)}sample ${target(s)} ${s.samples ?? 4} times, waiting ${seconds(s.intervalMs ?? 700)} after each sample; require a stable value.`,
-  runScript: s => `Run the application's ${q(s.script)} with arguments ${q(s.args ?? [])}.`,
 };
 export function stepsText(steps: GuideStep[], depth = 0): string[] {
   const lines = [];

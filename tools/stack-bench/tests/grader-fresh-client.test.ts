@@ -30,7 +30,7 @@ test('browser diagnostics survive setup failure without changing check verdicts'
             steps: [observation] }] }] });
       const result = await gradeFeature(browser, definition.features[0]!, {
         url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-      }, { runId: 'browser-diagnostics', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+      }, { runId: 'browser-diagnostics', url, actions: [], spacetime: null, nullControl: false });
       assert.equal(result.criteria[0]!.evidence.status,
         mode === 'setup' ? 'blocked' : mode === 'assertion' ? 'failed' : 'passed');
       assert.equal(result.consoleErrors.filter(line => line.includes('[buyer] query failed')).length, 1);
@@ -71,7 +71,7 @@ test('a step accepts a confirmation and an explicit reload accepts a leave-page 
         ] }] }] });
     const result = await gradeFeature(browser, definition.features[0]!, {
       url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'leave-page', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+    }, { runId: 'leave-page', url, actions: [], spacetime: null, nullControl: false });
     const evidence = result.criteria[0]!.evidence;
     assert.equal(evidence.status, 'passed', evidence.summary ?? undefined);
   } finally {
@@ -102,7 +102,7 @@ test('expect reads controls inside collapsed sections, including ones that arriv
       ] }] });
     const result = await gradeFeature(browser, definition.features[0]!, {
       url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'collapsed', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+    }, { runId: 'collapsed', url, actions: [], spacetime: null, nullControl: false });
     const [reply, hidden] = result.criteria.map(criterion => criterion.evidence);
     assert.equal(reply!.status, 'passed', reply!.summary ?? undefined);
     assert.equal(hidden!.status, 'failed');
@@ -142,7 +142,7 @@ test('a row action that asks for inline confirmation under the same name is conf
       ] }] });
     const result = await gradeFeature(browser, definition.features[0]!, {
       url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-    }, { runId: 'confirm', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+    }, { runId: 'confirm', url, actions: [], spacetime: null, nullControl: false });
     for (const criterion of result.criteria) assert.equal(criterion.evidence.status, 'passed', criterion.evidence.summary ?? undefined);
   } finally {
     await browser.close();
@@ -244,7 +244,7 @@ test('fresh clients can retain identity without retaining authorized transport h
             ] }] }] });
       const result = await gradeFeature(browser, definition.features[0]!, {
         url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false,
-      }, { runId: 'fresh-client', roomName: name => name, url, actions: [], spacetime: null, nullControl: false });
+      }, { runId: 'fresh-client', url, actions: [], spacetime: null, nullControl: false });
       assert.equal(result.setupEvidence.status, 'passed', result.setupEvidence.summary ?? undefined);
       const evidence = result.criteria[0]!.evidence;
       assert.equal(evidence.status, mode === 'leaky' ? 'failed' : 'passed', evidence.summary ?? undefined);

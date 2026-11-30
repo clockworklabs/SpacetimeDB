@@ -74,7 +74,7 @@ export interface TrackSuiteSource {
 
 export const TRACKS_DIR = join(ROOT, 'tracks');
 export const TRACK_MANIFEST_FILE = 'track.json';
-export const DEFAULT_TRACK = 'chat';
+export const DEFAULT_TRACK = 'ecommerce';
 
 export function listTracks({ includeInternal = false }: { includeInternal?: boolean } = {}): string[] {
   if (!existsSync(TRACKS_DIR)) return [];

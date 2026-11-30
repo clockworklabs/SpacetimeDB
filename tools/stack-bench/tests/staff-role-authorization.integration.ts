@@ -117,7 +117,7 @@ test('role authorization probes distinguish access control from account safeguar
       const feature = compileScenarioDefinition(definition, { source }).features[0]!;
       const grade = await gradeFeature(browser, feature,
         { url, level: definition.level, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: `role-authority-${fixture.check}-${mode}`, roomName: name => name, url, actions: [],
+        { runId: `role-authority-${fixture.check}-${mode}`, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const row = { ...fixture, grade, writes: [...writes], reads: [...reads], roles: Object.fromEntries(roles) };
       assert.equal(grade.criteria[0]!.evidence.status, fixture.status, JSON.stringify(row));

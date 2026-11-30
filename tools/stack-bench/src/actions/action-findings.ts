@@ -23,11 +23,11 @@ export type FindingKind = keyof FindingFields;
 export type InconclusiveFindingKind =
   | 'assertion-without-action' | 'unknown-action' | 'action-without-parameters'
   | 'no-session' | 'unresolved-action' | 'replay-unavailable' | 'route-unproven'
-  | 'forgery-unverifiable' | 'not-observed' | 'transport-incomplete' | 'nothing-contended' | 'observation-window-missed'
+  | 'forgery-unverifiable' | 'not-observed' | 'transport-incomplete' | 'observation-window-missed'
   | 'network-not-interrupted'
   | 'no-backend-control' | 'control-refused' | 'database-write-failed'
   | 'stock-read-unavailable'
-  | 'unsupported-backend' | 'app-directory-unknown' | 'invalid-input';
+  | 'unsupported-backend' | 'invalid-input';
 export type FailedFindingKind = Exclude<FindingKind, InconclusiveFindingKind>;
 export type FailedFindingFields = Pick<FindingFields, FailedFindingKind>;
 export type InconclusiveFindingFields = Pick<FindingFields, InconclusiveFindingKind>;
@@ -77,7 +77,6 @@ export const FAILED_FINDINGS: Renderers<FailedFindingFields> = {
   'text-missing': f => `${control(f.control)}${f.matchingText ? ` matching ${quoted(f.matchingText)}` : ''}`
     + ` does not contain ${f.expected === undefined ? 'the required text' : quoted(f.expected)}`
     + `${f.observed === undefined ? '' : `; observed ${quoted(f.observed)}`}`,
-  'value-unstable': f => `${control(f.control)} changed while nothing happened`,
   'clients-disagree': f => `${names(f.actors)} see different values in ${control(f.control)}`,
   'number-missing': f => `${control(f.control)} shows no number`,
   'number-mismatch': f => `${control(f.control)} reads ${f.observed ?? 'no number'}, `
@@ -86,7 +85,6 @@ export const FAILED_FINDINGS: Renderers<FailedFindingFields> = {
   'order-mismatch': f => f.actors?.length
     ? `${names(f.actors)} see ${control(f.control)} entries in different orders`
     : `${control(f.control)} entries are not in the required order`,
-  'entries-missing': f => `of ${f.expected} entries, ${f.missing} missing and ${f.duplicated} duplicated`,
   'actors-with-control': f => `${f.observed} actor(s) hold ${control(f.control)}, expected ${f.expected}`,
   'too-many-per-actor': f => `an actor holds more than ${f.maxEach} of ${control(f.control)}`,
   'clicks-failed': f => `${f.failed} of ${f.total} simultaneous clicks on ${control(f.control)} did not go through`,
@@ -99,8 +97,6 @@ export const FAILED_FINDINGS: Renderers<FailedFindingFields> = {
   'grading-time-limit': f => `the operation did not finish within ${Math.round(f.limitMs / 60_000)} minutes`,
   'page-error': f => `${f.control || f.scope ? scopedControl(f) : 'the page'} did not behave as required`,
   'app-control-failed': f => `${target(f.target)} could not ${f.mode}`,
-  'script-failed': f => `${f.script} failed`,
-  'script-invalid': f => `${f.script} is not a script inside the application directory`,
   'action-failed': f => `the ${f.action} step did not complete`,
   'call-refused': f => `the ${f.action} action was refused for ${f.actor} (${http(f.status)})${operation(f.operation)}`,
   'call-accepted': f => f.required === 'validation-refused'
@@ -140,7 +136,6 @@ export const INCONCLUSIVE_FINDINGS: Renderers<InconclusiveFindingFields> = {
       + ` unsupported streams: ${f.capture.unsupportedStreams}; pending bodies: ${f.capture.pendingBodies};`
       + (f.capture.navigationInterrupted === undefined ? '' : ` navigation interruptions: ${f.capture.navigationInterrupted};`)
       + ` retained bytes: ${f.capture.retainedBytes})` : ''),
-  'nothing-contended': () => 'the requests never contended',
   'network-not-interrupted': f => `could not interrupt the network for ${f.actor}`,
   'observation-window-missed': () => 'the timing observation window was missed',
   'no-backend-control': f => `no control over ${target(f.target)} was supplied`,
@@ -148,7 +143,6 @@ export const INCONCLUSIVE_FINDINGS: Renderers<InconclusiveFindingFields> = {
   'database-write-failed': () => 'the direct database write did not complete',
   'stock-read-unavailable': () => 'stored stock could not be measured',
   'unsupported-backend': f => `${f.backend} does not support this step`,
-  'app-directory-unknown': () => 'the application directory is unknown',
   'invalid-input': () => 'the step input is invalid',
 };
 
@@ -213,13 +207,11 @@ export const findingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('value-mismatch'), fields: controlSchema.extend({ observed: observedTextSchema, expected: observedTextSchema }) }),
   z.strictObject({ kind: z.literal('text-unexpected'), fields: controlSchema.extend({ matchedText: observedTextSchema }) }),
   z.strictObject({ kind: z.literal('text-missing'), fields: controlSchema.extend({ matchingText: observedTextSchema, observed: observedTextSchema, expected: observedTextSchema }) }),
-  z.strictObject({ kind: z.literal('value-unstable'), fields: controlSchema }),
   z.strictObject({ kind: z.literal('clients-disagree'), fields: z.strictObject({ control: z.string(), actors: z.array(z.string()) }) }),
   z.strictObject({ kind: z.literal('number-missing'), fields: controlSchema }),
   z.strictObject({ kind: z.literal('number-mismatch'), fields: z.strictObject({ control: z.string(), observed: z.number().nullable(), expected: expectationSchema, scopeText: observedTextSchema }) }),
   z.strictObject({ kind: z.literal('count-mismatch'), fields: z.strictObject({ control: z.string(), observed: z.number(), expected: z.number(), matchingText: z.string().max(160).optional() }) }),
   z.strictObject({ kind: z.literal('order-mismatch'), fields: z.strictObject({ control: z.string(), actors: z.array(z.string()).optional() }) }),
-  z.strictObject({ kind: z.literal('entries-missing'), fields: z.strictObject({ expected: z.number(), missing: z.number(), duplicated: z.number() }) }),
   z.strictObject({ kind: z.literal('actors-with-control'), fields: z.strictObject({ control: z.string(), observed: z.number(), expected: z.number() }) }),
   z.strictObject({ kind: z.literal('too-many-per-actor'), fields: z.strictObject({ control: z.string(), maxEach: z.number() }) }),
   z.strictObject({ kind: z.literal('clicks-failed'), fields: z.strictObject({ control: z.string(), failed: z.number(), total: z.number(), detail: z.string().optional() }) }),
@@ -229,8 +221,6 @@ export const findingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('grading-time-limit'), fields: z.strictObject({ limitMs: z.number() }) }),
   z.strictObject({ kind: z.literal('page-error'), fields: z.strictObject({ control: z.string().optional(), scope: z.string().optional(), detail: z.string().optional() }) }),
   z.strictObject({ kind: z.literal('app-control-failed'), fields: z.strictObject({ mode: z.string(), target: targetSchema, detail: z.string().optional() }) }),
-  z.strictObject({ kind: z.literal('script-failed'), fields: z.strictObject({ script: z.string(), detail: z.string().optional() }) }),
-  z.strictObject({ kind: z.literal('script-invalid'), fields: z.strictObject({ script: z.string() }) }),
   z.strictObject({ kind: z.literal('action-failed'), fields: actionSchema }),
   z.strictObject({ kind: z.literal('call-refused'), fields: z.strictObject({ action: z.string(), actor: z.string(), status: z.number().nullable(), operation: operationSchema.nullable() }) }),
   z.strictObject({ kind: z.literal('call-accepted'), fields: z.strictObject({ action: z.string(), actor: z.string(), status: z.number().nullable(), required: z.enum(['refused', 'validation-refused']) }) }),
@@ -266,7 +256,6 @@ export const findingSchema = z.discriminatedUnion('kind', [
       retainedBytes: z.number().int().nonnegative(),
     }).optional(),
   }) }),
-  z.strictObject({ kind: z.literal('nothing-contended'), fields: detailSchema }),
   z.strictObject({ kind: z.literal('network-not-interrupted'), fields: z.strictObject({ actor: z.string(), detail: z.string() }) }),
   z.strictObject({ kind: z.literal('observation-window-missed'), fields: detailSchema }),
   z.strictObject({ kind: z.literal('no-backend-control'), fields: z.strictObject({ target: targetSchema }) }),
@@ -274,7 +263,6 @@ export const findingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('database-write-failed'), fields: detailSchema }),
   z.strictObject({ kind: z.literal('stock-read-unavailable'), fields: detailSchema }),
   z.strictObject({ kind: z.literal('unsupported-backend'), fields: z.strictObject({ backend: z.string() }) }),
-  z.strictObject({ kind: z.literal('app-directory-unknown'), fields: z.strictObject({}) }),
   z.strictObject({ kind: z.literal('invalid-input'), fields: detailSchema }),
 ]);
 

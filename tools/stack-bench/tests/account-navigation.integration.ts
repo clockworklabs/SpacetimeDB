@@ -125,7 +125,7 @@ test('staff and role navigation follows declared account and role entry controls
       const feature = compileScenarioDefinition(definition).features[0]!;
       const grade = await gradeFeature(browser, feature,
         { url, level: definition.level, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: `staff-navigation-${kind}-${layout}`, roomName: name => name, url, actions: [],
+        { runId: `staff-navigation-${kind}-${layout}`, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
       const row = { ...fixture, grade, visits: [...visits], accountVisitors: [...accountVisitors], assignedRole, secondRole, roleWrites: [...roleWrites] };
       assert.equal(grade.criteria.every(criterion => criterion.evidence.status === 'passed'), fixture.passed, JSON.stringify(row));
@@ -206,7 +206,7 @@ test('rejected login cannot hide an app session that still permits a protected w
       bypass = defect; writes = 0;
       const grade = await gradeFeature(browser, feature,
         { url: appUrl, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'login-bypass', roomName: name => name, url: appUrl, actions: [], spacetime: null,
+        { runId: 'login-bypass', url: appUrl, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(grade));
       assert.equal(grade.criteria[0]!.evidence.status, defect ? 'failed' : 'passed', JSON.stringify(grade));
@@ -275,7 +275,7 @@ test('the real grader distinguishes an app prerequisite failure from its unexecu
             {id:'other',desc:'another target works',points:2,steps:[target]}]}]});
       const result = await gradeFeature(routedBrowser,scenario.features[0]!,{
         url:'http://prerequisite.test',level:1,headed:false,selectedCheckKeys:[],nullControl:false,
-      },{runId:'prerequisite',roomName:name=>name,url:'http://prerequisite.test',actions:[],spacetime:null,nullControl:false});
+      },{runId:'prerequisite',url:'http://prerequisite.test',actions:[],spacetime:null,nullControl:false});
       assert.equal(result.setupEvidence.status, quantity===100?'passed':'failed', result.setupEvidence.summary ?? 'setup');
       if(quantity===99)assert.equal(result.setupEvidence.finding?.kind,'number-mismatch');
       for (const criterion of result.criteria) {
@@ -512,7 +512,7 @@ test('support history reaches persistence and privacy checks through restored su
         }
         const grade = await gradeFeature(browser, compileScenarioDefinition(definition).features[0]!,
           { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
-          { runId: `support-navigation-${fixture}`, roomName: name => name, url, actions: [],
+          { runId: `support-navigation-${fixture}`, url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 500 });
         assert.equal(grade.setupEvidence.status, fixture === 'reject-all' ? 'failed' : 'passed', JSON.stringify(grade));
         if (fixture === 'reject-all') {

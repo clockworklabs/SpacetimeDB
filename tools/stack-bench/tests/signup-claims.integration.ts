@@ -139,7 +139,7 @@ test('signup claims grade each registration write through a fresh browser sessio
             ] }] }] });
       const grade = await gradeFeature(browser, definition.features[0]!,
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
-        { url, runId: `signup-${variant}`, roomName: name => name, actions: [], spacetime: null,
+        { url, runId: `signup-${variant}`, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 200 });
       evidence.push({ variant, grade, calls: [...calls], stock, registrations });
       assert.equal(grade.criteria[0]!.evidence.status, expected, JSON.stringify(evidence.at(-1)));

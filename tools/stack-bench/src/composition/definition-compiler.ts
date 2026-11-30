@@ -109,11 +109,6 @@ const stringArray = (value: unknown): value is string[] =>
 const anyArray = (value: unknown): value is unknown[] => array(value);
 const scalar = (value: unknown): boolean =>
   value === null || ['string', 'number', 'boolean'].includes(typeof value);
-const relativePath = (value: unknown): boolean => nonEmptyString(value)
-  && !/^(?:[A-Za-z]:[\\/]|[\\/])/.test(value)
-  && !value.split(/[\\/]/).includes('..');
-const processTimeout = (value: unknown): boolean =>
-  number(value) && value > 0 && value <= 85_000;
 
 type FieldPredicate = (value: unknown) => boolean;
 
@@ -189,7 +184,6 @@ export const ACTION_DEFINITIONS = Object.freeze({
   dbExpectStock: fields({ item: nonEmptyString },
     { warehouse: nonEmptyString, equals: integer, atLeast: integer, atMost: integer, relativeTo: nonEmptyString, plus: integer,
       within: value => positiveNumber(value) && Number(value) <= 80000 }),
-  clearInput: fields(actor),
   click: fields({ ...actor, testid: nonEmptyString },
     { contains: string, ifAvailable: boolean, awaitWrites: boolean,
       unlessVisible: value => nonEmptyString(value) || (stringArray(value) && value.length > 0),
@@ -197,12 +191,10 @@ export const ACTION_DEFINITIONS = Object.freeze({
   clickConcurrently: fields({ ...actors, testid: nonEmptyString, settleMs: nonNegativeNumber },
     { ...locator, targets: anyArray, readyWithin: positiveNumber, ...within }),
   closeClient: fields(actor),
-  createRoom: fields({ ...actor, room: nonEmptyString }, { private: boolean }),
   dbSetStock: fields({ item: nonEmptyString, warehouse: nonEmptyString,
     quantity: integer, settleMs: nonNegativeNumber }),
-  ensureSignedIn: fields({ ...actor, name: nonEmptyString },
-    { password: string, exact: boolean, readyTestid: nonEmptyString, ...settle }),
-  enterRoom: fields({ ...actor, room: nonEmptyString }),
+  ensureSignedIn: fields({ ...actor, name: nonEmptyString, readyTestid: nonEmptyString },
+    { password: string, exact: boolean, ...settle }),
   expect: fields({ ...actor, testid: nonEmptyString },
     { contains: string, containsText: nonEmptyString, statusText: nonEmptyString, notContains: string, value: string, ignoreCase: boolean, nonEmpty: boolean,
       recordAs: nonEmptyString, differsFrom: nonEmptyString, count: nonNegativeInteger, attribute: nonEmptyString,
@@ -214,8 +206,6 @@ export const ACTION_DEFINITIONS = Object.freeze({
   { routeProvenBy: nonEmptyString }),
   expectAgreement: fields({ ...actors, testid: nonEmptyString },
     { numeric: boolean, ...locator, ...within }),
-  expectAllPresent: fields({ ...actor, prefix: string, count: nonNegativeInteger,
-    within: positiveNumber }),
   expectCallOutcomes: fields({}, { accepted: nonNegativeInteger }),
   expectElementCount: fields({ ...actor, testid: nonEmptyString },
     { equals: nonNegativeInteger, relativeTo: nonEmptyString, plus: integer,
@@ -237,20 +227,17 @@ export const ACTION_DEFINITIONS = Object.freeze({
       && Object.keys(item.stock).length === 2
       && nonNegativeInteger(item.stock.East) && nonNegativeInteger(item.stock.West))
     && new Set(value.map(item => (item as UnknownRecord).name)).size === value.length }, within),
-  expectOrderMatches: fields({ ...actors, prefix: string }),
   expectSequence: fields({ ...actor, testid: nonEmptyString, equals: stringArray },
     { ...locator, ...within }),
   expectReceived: fields({ ...actor, contains: string, within: positiveNumber }),
   expectReplayCompleted: fields(actor, { requireAccepted: boolean }),
   expectReplayRejected: fields(actor, { allowNotFound: boolean }),
-  expectStable: fields({ ...actor, testid: nonEmptyString },
-    { samples: positiveInteger, intervalMs: positiveNumber, ...within }),
   expectUnavailable: fields({ ...actor, testid: nonEmptyString },
     { contains: string, ...locator, ...within }),
   fill: fields({ ...actor, testid: nonEmptyString, text: string },
     { enter: boolean, ifAvailable: boolean, ...locator, ...settle, ...within }),
   forgeWrite: fields({ ...actor, fromActor: nonEmptyString, settleMs: nonNegativeNumber },
-    { field: value => oneOf(value, ['room', 'identity']), text: string, value: scalar }),
+    { text: string, value: scalar }),
   freshClient: fields(actor, { preserveStorage: boolean }),
   openClient: fields(actor, settle),
   openItem: fields({ ...actor, item: nonEmptyString },
@@ -267,14 +254,7 @@ export const ACTION_DEFINITIONS = Object.freeze({
     { swap: isRecord, namedAction: isRecord, namedTarget: isRecord, ...settle }),
   repeatFormWrite: fields({ ...actor, match: nonEmptyString, control: nonEmptyString, replacement: nonEmptyString,
     fields: anyArray, submit: nonEmptyString }, { ...settle }),
-  replayConcurrently: fields({ ...actors, settleMs: nonNegativeNumber },
-    { match: string, method: nonEmptyString }),
   restartBackend: fields({ settleMs: nonNegativeNumber }),
-  runScript: fields({ script: relativePath, args: anyArray }, { ...settle, timeoutMs: processTimeout }),
-  send: fields({ ...actor, text: string }),
-  sendConcurrently: fields({ senders: anyArray, delayMs: nonNegativeNumber }),
-  sendMany: fields({ ...actor, prefix: string, count: positiveInteger,
-    delayMs: nonNegativeNumber }),
   setOffline: fields(actor, { offline: boolean, ...settle }),
   signIn: fields({ ...actor, name: nonEmptyString },
     { password: string, exact: boolean, expectFailure: boolean, requestPatch: isRecord, awaitSignedIn: boolean,
@@ -284,7 +264,6 @@ export const ACTION_DEFINITIONS = Object.freeze({
       deferAuthFailureToExpect: boolean }),
   startAppServer: fields({}, settle),
   stopAppServer: fields({}, settle),
-  typeInto: fields({ ...actor, text: string }),
   recordTime: fields({ as: nonEmptyString }),
   expectElapsed: fields({ since: nonEmptyString, atMost: positiveNumber }),
   wait: fields({ ...actor, ms: nonNegativeNumber }, { since: nonEmptyString }),
@@ -412,25 +391,6 @@ function validateInlineNamedAction(value: unknown,
   }
 }
 
-function validateSenders(value: unknown, at: string): void {
-  if (!array(value) || value.length === 0) fail(at, 'must be a non-empty array');
-  const actors = new Set<string>();
-  value.forEach((sender, index) => {
-    const where = `${at}[${index}]`;
-    strictObject(sender, where, new Set(['actor', 'prefix', 'count', 'delayMs']));
-    if (!nonEmptyString(sender.actor)) fail(`${where}.actor`, 'must be a non-empty string');
-    actors.add(sender.actor);
-    if (!string(sender.prefix)) fail(`${where}.prefix`, 'must be a string');
-    if (!positiveInteger(sender.count)) fail(`${where}.count`, 'must be a positive integer');
-    if (sender.delayMs !== undefined && !nonNegativeNumber(sender.delayMs)) {
-      fail(`${where}.delayMs`, 'must be a non-negative number');
-    }
-  });
-  if (actors.size < 2) {
-    fail(at, 'must contain at least two distinct actors');
-  }
-}
-
 function validateTargets(value: unknown, actors: readonly string[], at: string): void {
   if (!array(value) || value.length === 0) fail(at, 'must be a non-empty array');
   value.forEach((target, index) => {
@@ -509,13 +469,12 @@ function validateStep(step: unknown, at: string): asserts step is CompiledStep {
   if (step.do === 'replayAs' && step.namedTarget && !step.namedAction) {
     fail(at, 'replayAs namedTarget requires namedAction');
   }
-  if (step.do === 'sendConcurrently') validateSenders(step.senders, `${at}.senders`);
-  if (step.do === 'clickConcurrently' || step.do === 'replayConcurrently') {
+  if (step.do === 'clickConcurrently') {
     const population = step.actors;
     if (!stringArray(population) || new Set(population).size < 2) {
       fail(`${at}.actors`, 'must contain at least two distinct actors');
     }
-    if (step.do === 'clickConcurrently' && step.targets) {
+    if (step.targets) {
       validateTargets(step.targets, population, `${at}.targets`);
     }
   }
@@ -561,7 +520,7 @@ function validateStep(step: unknown, at: string): asserts step is CompiledStep {
     && (step.value !== undefined || step.containsText !== undefined || step.attribute !== undefined || step.absent === true)) {
     fail(at, 'statusText cannot be combined with value, containsText, attribute, or absent');
   }
-  if (step.do === 'expectAgreement' || step.do === 'expectOrderMatches') {
+  if (step.do === 'expectAgreement') {
     const population = step.actors;
     if (!stringArray(population) || new Set(population).size < 2) {
       fail(`${at}.actors`, 'must contain at least two distinct actors');

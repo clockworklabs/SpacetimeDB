@@ -31,7 +31,7 @@ test('null qualification can select one exact track and level', () => {
   assert.deepEqual(args.tracks, ['ecommerce']);
   assert.equal(args.level, 1);
   assert.throws(() => parseNullControlArgs(['node', 'null-control.js',
-    '--track', 'ecommerce,chat', '--level', '1']), /exactly one/);
+    '--track', 'ecommerce,loop', '--level', '1']), /exactly one/);
   assert.throws(() => parseNullControlArgs(['node', 'null-control.js',
     '--track', 'ecommerce', '--level', '0']), /positive integer/);
   assert.equal(parseNullControlArgs(['node', 'null-control.js', '--track', 'ecommerce',

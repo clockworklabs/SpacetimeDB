@@ -17,7 +17,7 @@ test('dynamic indices validate actual ports, including browser restrictions and 
       assert.throws(() => portsFor(track, backend, RUN_INDEX_CAP), /TCP port/);
     }
   }
-  assert.throws(() => portsFor(loadTrack('chat'), 'mongodb', 256), /6679/);
+  assert.throws(() => portsFor(loadTrack('ecommerce'), 'mongodb', 3357), /10080/);
 });
 
 test('Supabase application ports stay clear of every other stack and of its platform services', () => {

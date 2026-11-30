@@ -509,7 +509,7 @@ export async function writeApplicationDatabaseMarker(
           capabilities: {
             actors: new Map([[actor.name, actor]]),
             'browser-interaction': { defaultWithin: 8000,
-              roomName: (name: string) => name, scopedUser: (name: string) => name,
+              scopedUser: (name: string) => name,
               testId: stableElementSelector,
               sleep: (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal }),
             },

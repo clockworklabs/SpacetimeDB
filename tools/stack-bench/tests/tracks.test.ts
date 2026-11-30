@@ -6,8 +6,7 @@ import { loadTrack, portsFor, RUN_INDEX_CAP, suitesFor }
 import type { TrackSuiteSource } from '../src/composition/tracks.js';
 
 test('an undeclared level never falls back to L1 grading', () => {
-  const chat = loadTrack('chat');
-  assert.throws(() => suitesFor(chat, 3), /No scenario suites declared/);
+  assert.throws(() => suitesFor(loadTrack('loop'), 3), /No scenario suites declared/);
 });
 
 test('invalid track and run-index inputs throw instead of terminating the process', () => {

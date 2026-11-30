@@ -139,10 +139,6 @@
             },
             {
               "actor": "a",
-              "do": "clearInput"
-            },
-            {
-              "actor": "a",
               "do": "click",
               "testid": "button"
             },
@@ -158,11 +154,6 @@
             {
               "actor": "a",
               "do": "closeClient"
-            },
-            {
-              "actor": "a",
-              "do": "createRoom",
-              "room": "room"
             },
             {
               "do": "dbSetStock",
@@ -185,12 +176,8 @@
             {
               "actor": "a",
               "do": "ensureSignedIn",
-              "name": "alice"
-            },
-            {
-              "actor": "a",
-              "do": "enterRoom",
-              "room": "room"
+              "name": "alice",
+              "readyTestid": "item-list"
             },
             {
               "actor": "a",
@@ -220,13 +207,6 @@
               ],
               "do": "expectAgreement",
               "testid": "status"
-            },
-            {
-              "actor": "a",
-              "count": 1,
-              "do": "expectAllPresent",
-              "prefix": "message",
-              "within": 1
             },
             {
               "accepted": 1,
@@ -284,14 +264,6 @@
               "within": 1
             },
             {
-              "actors": [
-                "a",
-                "b"
-              ],
-              "do": "expectOrderMatches",
-              "prefix": "message"
-            },
-            {
               "actor": "a",
               "contains": "hello",
               "do": "expectReceived",
@@ -313,13 +285,6 @@
                 "two"
               ],
               "testid": "row"
-            },
-            {
-              "actor": "a",
-              "do": "expectStable",
-              "intervalMs": 1,
-              "samples": 2,
-              "testid": "count"
             },
             {
               "actor": "a",
@@ -418,49 +383,8 @@
               "match": "write"
             },
             {
-              "actors": [
-                "a",
-                "b"
-              ],
-              "do": "replayConcurrently",
-              "settleMs": 1
-            },
-            {
               "do": "restartBackend",
               "settleMs": 1
-            },
-            {
-              "args": [],
-              "do": "runScript",
-              "script": "fixture.mjs"
-            },
-            {
-              "actor": "a",
-              "do": "send",
-              "text": "hello"
-            },
-            {
-              "delayMs": 1,
-              "do": "sendConcurrently",
-              "senders": [
-                {
-                  "actor": "a",
-                  "count": 1,
-                  "prefix": "message-a"
-                },
-                {
-                  "actor": "b",
-                  "count": 1,
-                  "prefix": "message-b"
-                }
-              ]
-            },
-            {
-              "actor": "a",
-              "count": 1,
-              "delayMs": 1,
-              "do": "sendMany",
-              "prefix": "message"
             },
             {
               "actor": "a",
@@ -482,11 +406,6 @@
             },
             {
               "do": "stopAppServer"
-            },
-            {
-              "actor": "a",
-              "do": "typeInto",
-              "text": "value"
             },
             {
               "actor": "a",

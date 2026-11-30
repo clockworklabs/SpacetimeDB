@@ -90,7 +90,7 @@ test('support save completes before verification reload without changing timed r
       const compiled = compileScenarioDefinition(definition).features[0]!;
       const grade = await gradeFeature(browser, compiled,
         { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
-        { runId: 'support-save-completion', roomName: name => name, url, actions: [],
+        { runId: 'support-save-completion', url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 4000 });
       assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(grade));
       const correct = ['delayed', 'delayed-request-start', 'overlapping-writes', 'stale-success'].includes(mode);
@@ -220,7 +220,7 @@ test('ordinary profile, notification and promotion saves finish before verificat
         const compiled = compileScenarioDefinition(definition).features[0]!;
         const grade = await gradeFeature(browser, compiled,
           { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
-          { runId: 'ordinary-save-completion', roomName: name => name, url, actions: [],
+          { runId: 'ordinary-save-completion', url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 4000 });
         assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(grade));
         const commit = events.find(event => event.event === 'save-committed');
