@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { Actor } from '../grader/grade.js';
@@ -16,7 +15,7 @@ import { classifyResponseContract } from '../src/actions/named-action-runtime.js
 // Two UI writes must differ only in the name. Generated IDs/nonces disable replay.
 test('repeat form write selects UI before sending, never after an uncertain write', async () => {
   let mode = '', calls = 0;
-  const rows: unknown[] = [], observations: unknown[] = [];
+  const rows: unknown[] = [];
   const server = createServer(async (req, res) => {
     if (req.url === '/api/products') {
       const parts = []; for await (const part of req) parts.push(part);
@@ -43,7 +42,6 @@ test('repeat form write selects UI before sending, never after an uncertain writ
   await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch();
-  let result = 'failed';
   try {
     for (mode of ['accepted', 'convex-http', 'convex-query', 'missing', 'partial', 'duplicate', 'duplicate-value', 'non-json', 'unconfirmed', 'foreign', 'changing-argument', 'refused', 'lost']) {
       calls = 0; rows.length = 0;
@@ -86,16 +84,9 @@ test('repeat form write selects UI before sending, never after an uncertain writ
           { name: 'Control product', price: 1.25, category: 'Volume', ...mode === 'changing-argument' ? { nonce: 2 } : {} },
           ...mode === 'refused' ? [] : [{ name: 'New "product" $1', price: 1.25, category: 'Volume', ...mode === 'changing-argument' ? { nonce: 3 } : {} }],
         ]);
-        observations.push({ mode, outcome, requests: calls });
       } finally { await context.close(); }
     }
-    result = 'passed';
   } finally {
     await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_REPLAY_EVIDENCE) {
-      mkdirSync(process.env.STACK_BENCH_REPLAY_EVIDENCE, { recursive: true });
-      writeFileSync(`${process.env.STACK_BENCH_REPLAY_EVIDENCE}/form-receipt.json`, JSON.stringify({ result, observations,
-        rerun: 'node --test dist/tests/repeat-form-write.integration.js' }, null, 2));
-    }
   }
 });

@@ -56,14 +56,8 @@ async function run(
 // and late results must fail; hidden rows and rows outside the scope do not count.
 test('count observations wait for a rendered list without accepting missing or duplicate rows', async t => {
   const browser = await chromium.launch({ headless: true });
-  const observations: unknown[] = [];
   t.after(async () => {
     await browser.close();
-    if (process.env.STACK_BENCH_COUNT_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_COUNT_EVIDENCE,
-        JSON.stringify({ browser: browser.version(), observations }, null, 2));
-    }
   });
   for (const mode of ['delayed', 'missing', 'duplicates', 'late', 'scoped'] as const) {
     await t.test(mode, async () => {
@@ -96,13 +90,10 @@ test('count observations wait for a rendered list without accepting missing or d
             return typeof value === 'function' ? value.bind(target) : value;
           } });
         } };
-        const started = Date.now();
         const result = await run({ do: 'expect', actor: 'a', testid: 'row', count: 1,
           in: { testid: 'queue', contains: 'Selected queue' }, within: 600 }, services(actor, {
           browser: { sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) },
         }));
-        observations.push({ mode, elapsedMs: Date.now() - started, status: result.status,
-          finding: result.finding ?? null, summary: result.summary ?? null });
         assert.equal(result.status, mode === 'delayed' || mode === 'scoped' ? 'passed' : 'failed', result.summary ?? mode);
         if (mode === 'missing' || mode === 'duplicates' || mode === 'late') assert.equal(result.finding?.kind, 'count-mismatch');
       } finally { await page.close(); }
@@ -114,14 +105,8 @@ test('count observations wait for a rendered list without accepting missing or d
 // A value which arrives after that budget, or stays wrong, must not pass.
 test('number observations use the authored budget across a control redraw', async t => {
   const browser = await chromium.launch({ headless: true });
-  const observations: unknown[] = [];
   t.after(async () => {
     await browser.close();
-    if (process.env.STACK_BENCH_NUMBER_READ_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_NUMBER_READ_EVIDENCE,
-        JSON.stringify({ browser: browser.version(), observations }, null, 2));
-    }
   });
   // A final redraw must not erase a value already observed inside the budget.
   for (const mode of ['within-budget', 'after-budget', 'wrong-value', 'final-redraw', 'input', 'textarea', 'select'] as const) {
@@ -174,16 +159,9 @@ test('number observations use the authored budget across a control redraw', asyn
           in: { testid: 'warehouse', contains: 'East' }, within: 1000 }, services(actor, {
           browser: { sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) },
         }));
-        const elapsedMs = Date.now() - started;
         // Independently witness restoration even if the grader has already failed early.
         if (mode === 'within-budget') await page.locator('#value [data-testid="stock"]').waitFor({ timeout: 2000 });
         const restoredAt = await page.locator('#value').getAttribute('data-restored-at', { timeout: 2000 });
-        const evidence = process.env.STACK_BENCH_NUMBER_READ_EVIDENCE;
-        if (evidence) await page.screenshot({ path: `${evidence}.${mode}.png`, timeout: 5000 });
-        observations.push({ mode, locatorTimeoutMs: 100, withinMs: 1000,
-          restoredAfterMs: mode === 'within-budget' ? 350 : mode === 'after-budget' ? 1500 : null,
-          observedRestoreAfterMs: restoredAt ? Number(restoredAt) - started : null,
-          elapsedMs, status: result.status, finding: result.finding ?? null, summary: result.summary ?? null });
         if (mode === 'within-budget') assert(restoredAt && Number(restoredAt) - started < 1000);
         assert.equal(result.status, ['after-budget', 'wrong-value', 'final-redraw'].includes(mode) ? 'failed' : 'passed', result.summary ?? mode);
         if (mode === 'wrong-value' || mode === 'final-redraw') {
@@ -622,7 +600,6 @@ test('a click that removes its target before timing out is inconclusive and is n
 
 test('a hit-target interceptor that prevents the click is blocked-control evidence', async () => {
   const browser = await chromium.launch({ headless: true });
-  let observation: unknown;
   try {
     const page = await browser.newPage();
     await page.setContent(`<button id="submit" style="position:absolute;left:200px;top:200px"
@@ -641,9 +618,6 @@ test('a hit-target interceptor that prevents the click is blocked-control eviden
     const delivered = await page.locator('body').evaluate(body => ({
       pointerdown: body.dataset.down ?? null, click: body.dataset.clicks ?? null,
     }));
-    observation = { fixture: 'cover appears on pointerover, after the initial hit-target check',
-      expected: 'failed/control-blocked with no delivered pointerdown or click',
-      result, calls, detail, delivered };
     assert.match(detail, /performing click action/);
     assert.match(detail, /intercepts pointer events/);
     assert.doesNotMatch(detail, /click action done/);
@@ -652,20 +626,12 @@ test('a hit-target interceptor that prevents the click is blocked-control eviden
     assert.equal(result.status, 'failed');
     assert.equal(result.finding?.kind, 'control-blocked');
   } finally {
-    if (process.env.STACK_BENCH_CLICK_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_CLICK_EVIDENCE, JSON.stringify({
-        command: 'node --test --test-name-pattern="a hit-target interceptor|a click that removes" dist/tests/browser-action-executors.test.js',
-        browser: browser.version(), observation,
-      }, null, 2));
-    }
     await browser.close();
   }
 });
 
 test('an intercepted attempt cannot erase a later delivered click timeout', async () => {
   const browser = await chromium.launch({ headless: true });
-  let observation: unknown;
   try {
     const page = await browser.newPage();
     await page.setContent(`<button id="submit" style="position:absolute;left:200px;top:200px"
@@ -684,22 +650,12 @@ test('an intercepted attempt cannot erase a later delivered click timeout', asyn
         catch (error) { detail = String(error); throw error; }
       } }) }));
     const delivered = await page.locator('body').getAttribute('data-clicks');
-    observation = { fixture: 'one transient pointerover cover, then a delivered click blocks its completion',
-      expected: 'inconclusive with exactly one delivered click and one locator invocation',
-      result, calls, detail, delivered };
     assert.match(detail, /performing click action[\s\S]*intercepts pointer events[\s\S]*performing click action/);
     assert.equal(delivered, '1');
     assert.equal(await page.locator('#submit').count(), 0);
     assert.equal(calls, 1);
     assert.equal(result.status, 'inconclusive');
   } finally {
-    if (process.env.STACK_BENCH_CLICK_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(`${process.env.STACK_BENCH_CLICK_EVIDENCE}.mixed.json`, JSON.stringify({
-        command: 'node --test --test-name-pattern="an intercepted attempt" dist/tests/browser-action-executors.test.js',
-        browser: browser.version(), observation,
-      }, null, 2));
-    }
     await browser.close();
   }
 });
@@ -904,14 +860,8 @@ test('failed disappearance identifies the matched entry and scope', async () => 
 
 test('statusText accepts only boundary list decoration and keeps other values strict', async t => {
   const browser = await chromium.launch({ headless: true });
-  const observations: unknown[] = [];
   t.after(async () => {
     await browser.close();
-    if (process.env.STACK_BENCH_STATUS_TEXT_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_STATUS_TEXT_EVIDENCE,
-        JSON.stringify({ browser: browser.version(), observations }, null, 2));
-    }
   });
   const cases = [
     ['plain', 'pending', 'passed'],
@@ -942,8 +892,6 @@ test('statusText accepts only boundary list decoration and keeps other values st
         } };
         const result = await run({ do: 'expect', actor: 'a', testid: 'order-status', statusText: 'pending',
           ignoreCase: true, in: { testid: 'order', contains: 'Keyboard' }, within: 250 }, services(actor));
-        observations.push({ name, text, expected, status: result.status, finding: result.finding ?? null,
-          observation: result.observation });
         assert.equal(result.status, expected, result.summary ?? name);
         const visibleText = await page.locator('[data-testid="order"]').first()
           .locator('[data-testid="order-status"]').innerText();
@@ -966,7 +914,6 @@ test('statusText accepts only boundary list decoration and keeps other values st
         await page.setContent(markup);
         const result = await run({ do: 'expect', actor: 'a', testid: 'field', ...step, within: 250 },
           services({ page, loc: () => page.locator('[data-testid="field"]') }));
-        observations.push({ name, status: result.status, finding: result.finding ?? null });
         assert.equal(result.status, 'failed');
         assert.equal(result.finding?.kind, 'value-mismatch');
       } finally { await page.close(); }

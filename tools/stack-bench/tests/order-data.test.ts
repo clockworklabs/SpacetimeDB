@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -17,7 +17,7 @@ import { getSpacetimeCheckoutState } from '../src/stacks/backends/spacetime-oper
 import { createDatabaseReadCapability } from '../src/actions/runtime-action-executors.js';
 import { ACTION_REGISTRY } from '../src/actions/action-catalog.js';
 import { executeAction } from '../src/actions/action-contract.js';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
@@ -145,7 +145,6 @@ test('checkout preparation waits for delayed cart commits without excusing broke
   const setup = scenario.features[0]!.setup;
   const steps = setup.slice(setup.findIndex(step => step.do === 'dbRecordCheckout'),
     setup.findIndex(step => step.do === 'dbExpectCheckout') + 1);
-  const evidence: unknown[] = [];
   const browser = await chromium.launch({ headless: true });
   try {
     for (const mode of ['immediate', 'delayed', 'missing-line', 'no-op-add', 'lost-response']) await t.test(mode, async () => {
@@ -153,21 +152,17 @@ test('checkout preparation waits for delayed cart commits without excusing broke
       raw.order_account = [{ id: 'a', username: 'database' }];
       raw.item = [{ id: 'k', name: 'Keyboard', price: 19.99 }, { id: 'c', name: 'Coffee Grinder', price: 3.25 }];
       const storage = { kind: 'order-data' as const, cart: true, warehouses: false };
-      const events: unknown[] = [], pendingAdds: Promise<void>[] = [];
-      const started = performance.now();
-      const record = (event: string, details: object = {}) => events.push({ event, elapsedMs: Math.round(performance.now() - started), ...details });
+      const pendingAdds: Promise<void>[] = [];
       const server = createServer(async (req, res) => {
         if (req.url === '/state') {
-          record('independent-read', { cart: structuredClone(raw.order_cart), orders: raw.order_header.length });
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(raw)); return;
         }
         if (req.url === '/api/add') {
           let body = ''; for await (const part of req) body += String(part);
-          const { item } = JSON.parse(body) as { item: string }; record('add-dispatched', { item });
+          const { item } = JSON.parse(body) as { item: string };
           const pending = (async () => {
             if (item === 'c' && mode !== 'immediate') await delay(900);
             if (!(mode === 'no-op-add' && item === 'c')) raw.order_cart.push({ account_id: 'a', item_id: item, quantity: 1 });
-            record('add-finished', { item, committed: !(mode === 'no-op-add' && item === 'c') });
             if (mode === 'lost-response' && item === 'c') res.destroy();
             else res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
           })();
@@ -181,7 +176,7 @@ test('checkout preparation waits for delayed cart commits without excusing broke
           raw.order_header.push({ id: 'order', account_id: 'a', status: 'pending',
             total: lines.reduce((sum, line) => sum + Math.round(line.unit_price * 100) * line.quantity, 0) / 100, refunded: 0 });
           raw.order_line = mode === 'missing-line' ? lines.slice(0, 1) : lines;
-          raw.order_cart = []; record('checkout-committed', { lines: structuredClone(raw.order_line) });
+          raw.order_cart = [];
           res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}'); return;
         }
         res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><body>
@@ -219,7 +214,6 @@ test('checkout preparation waits for delayed cart commits without excusing broke
         const final = readOrderDataSnapshot(raw, 'database', 'Keyboard', storage).state;
         const actual = actions.at(-1)!.evidence;
         const expected = ['immediate', 'delayed'].includes(mode) ? 'passed' : mode === 'lost-response' ? 'inconclusive' : 'failed';
-        evidence.push({ mode, expected, actual: actual.status, events, actions, finalState: final });
         assert.equal(actual.status, expected, `${mode}: ${actual.summary}`);
         if (expected === 'passed') {
           assert.equal(final.orders[0]!.lines.length, 2);
@@ -234,11 +228,6 @@ test('checkout preparation waits for delayed cart commits without excusing broke
     });
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_PREPARED_CART_EVIDENCE) writeFileSync(process.env.STACK_BENCH_PREPARED_CART_EVIDENCE,
-      JSON.stringify({ rerun: 'STACK_BENCH_PREPARED_CART_EVIDENCE=<file> node --test --test-name-pattern="checkout preparation" dist/tests/order-data.test.js',
-        source, scenarioSha256: createHash('sha256').update(readFileSync(source)).digest('hex'), node: process.version,
-        scope: 'real browser, action dispatcher and independent order-data parser/oracle; local HTTP storage, no external database or crash',
-        cleanup: 'owned contexts, browser and loopback servers closed', cases: evidence }, null, 2));
   }
 });
 

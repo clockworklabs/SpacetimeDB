@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { Actor } from '../grader/grade.js';
@@ -54,8 +53,6 @@ test('native UI mutation replay uses a confirmed request and preserves its busin
     });
   });
   const browser = await chromium.launch({ headless: true });
-  const observations: unknown[] = [];
-  let result = 'failed';
   try {
     for (const action of ['replayAs', 'repeatFormWrite']) for (mode of ['accepted', 'other-module', 'bearer', 'foreign-origin', 'encoded-value', 'rejected', 'wrong-id', 'ambiguous', 'duplicate-value', 'query', 'disconnect', 'signed-out', 'replay-refused', 'lost-reply']) {
       rows.length = 0;
@@ -121,18 +118,10 @@ test('native UI mutation replay uses a confirmed request and preserves its busin
         await page.waitForTimeout(30);
         assert.deepEqual(rows, accepted || fallback || mode === 'lost-reply' ? [{ name: 'New "product" $1', category: 'Volume',
           price: 1.25, variants: ['Standard'], ...(mode === 'bearer' ? {} : { token: 'caller-session' }) }] : []);
-        observations.push({ action, mode, status: replay.status, writes: rows.length });
       } finally { await context.close(); }
     }
-    result = 'passed';
   } finally {
     await browser.close(); sockets.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    const out = process.env.STACK_BENCH_REPLAY_EVIDENCE;
-    if (out) {
-      mkdirSync(out, { recursive: true });
-      writeFileSync(`${out}/receipt.json`, JSON.stringify({ result, observations,
-        rerun: 'STACK_BENCH_REPLAY_EVIDENCE=<directory> node --test dist/tests/convex-captured-replay.integration.js' }, null, 2));
-    }
   }
 });

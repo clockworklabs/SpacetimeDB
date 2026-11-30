@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { gradeFeature } from '../grader/grade.js';
@@ -14,7 +14,6 @@ import { STACK_BENCH_ROOT } from '../src/package-root.js';
 test('support save completes before verification reload without changing timed reloads', async () => {
   let mode = '', stored = '', writes = 0;
   let events: { event: string; at: number; value?: string }[] = [];
-  const evidence: unknown[] = [];
   const server = createServer(async (request, response) => {
     if (request.url === '/poll') {
       events.push({ event: 'poll-start', at: Date.now() });
@@ -69,7 +68,6 @@ test('support save completes before verification reload without changing timed r
   await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
-  let result = 'failed';
   try {
     const original = JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
       'tracks/ecommerce/scenarios/progression-support-triage.json'), 'utf8'));
@@ -94,7 +92,6 @@ test('support save completes before verification reload without changing timed r
         { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
         { runId: 'support-save-completion', roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 4000 });
-      evidence.push({ mode, grade, events: [...events], writes, stored, steps: feature.criteria[0].steps });
       assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(grade));
       const correct = ['delayed', 'delayed-request-start', 'overlapping-writes', 'stale-success'].includes(mode);
       assert.equal(writes, mode === 'overlapping-writes' ? 2 : 1, `${mode}: no harness write retry`);
@@ -116,17 +113,10 @@ test('support save completes before verification reload without changing timed r
         }
       }
     }
-    result = 'passed';
   } finally {
     await browser.close();
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_SUPPORT_SAVE_EVIDENCE) {
-      const file = process.env.STACK_BENCH_SUPPORT_SAVE_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ result,
-        rerun: 'node --test dist/tests/support-save.integration.js', evidence }, null, 2));
-    }
   }
 });
 
@@ -135,7 +125,6 @@ test('support save completes before verification reload without changing timed r
 test('ordinary profile, notification and promotion saves finish before verification reload', async t => {
   type Event = { event: string; at: number; value?: string; method?: string; body?: string; status?: number };
   let mode = '', kind = '', stored = '', events: Event[] = [];
-  const evidence: unknown[] = [];
   const server = createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/save') {
       let body = ''; for await (const chunk of request) body += String(chunk);
@@ -233,8 +222,6 @@ test('ordinary profile, notification and promotion saves finish before verificat
           { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
           { runId: 'ordinary-save-completion', roomName: name => name, url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 4000 });
-        // Preserve evidence before the expected red assertion.
-        evidence.push({ kind, mode, source, steps: feature.criteria[0].steps, grade, stored, events: [...events] });
         assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(grade));
         const commit = events.find(event => event.event === 'save-committed');
         const reload = events.filter(event => event.event === 'page-load')[1];
@@ -256,11 +243,5 @@ test('ordinary profile, notification and promotion saves finish before verificat
     }
   } finally {
     await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_ORDINARY_SAVE_EVIDENCE) {
-      mkdirSync(dirname(process.env.STACK_BENCH_ORDINARY_SAVE_EVIDENCE), { recursive: true });
-      writeFileSync(process.env.STACK_BENCH_ORDINARY_SAVE_EVIDENCE, JSON.stringify({
-        rerun: 'node --test --test-name-pattern="ordinary profile, notification and promotion" dist/tests/support-save.integration.js', evidence,
-      }, null, 2));
-    }
   }
 });

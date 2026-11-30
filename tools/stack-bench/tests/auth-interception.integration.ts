@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { gradeFeature } from '../grader/grade.js';
@@ -43,7 +42,6 @@ test('selected authentication probes survive browser lifecycle and expose privil
     });
   });
   const browser = await chromium.launch({ headless: true });
-  const evidence: unknown[] = [];
   try {
     for (const phase of ['setup', 'criterion', 'replacement', 'fresh', 'race'] as const) for (defective of [false, true]) {
       received.length = 0;
@@ -65,7 +63,6 @@ test('selected authentication probes survive browser lifecycle and expose privil
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
         { runId: 'auth-interception', roomName: name => name, url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
-      evidence.push({ phase, defective, result });
       assert.equal(result.setupEvidence.status, 'passed');
       assert.deepEqual(received.map(account => account.role), ['admin'], 'the native server must receive the patch once');
       assert.equal(result.criteria[0]!.evidence.status, defective ? 'failed' : 'passed', JSON.stringify(result));
@@ -73,7 +70,5 @@ test('selected authentication probes survive browser lifecycle and expose privil
   } finally {
     await browser.close(); sockets.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_AUTH_EVIDENCE) writeFileSync(process.env.STACK_BENCH_AUTH_EVIDENCE,
-      JSON.stringify({ rerun: 'STACK_BENCH_AUTH_EVIDENCE=<file> node --test dist/tests/auth-interception.integration.js', evidence }, null, 2));
   }
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,7 +62,6 @@ test('write capture and response loss compose on every native transport', { time
   lease.state = 'active'; writeBackendLease(leasePath, lease);
   process.env.STACK_BENCH_LEASE = leasePath; process.env.STACK_BENCH_LEASE_TOKEN = lease.ownershipToken;
   const browser = await chromium.launch({ headless: true });
-  const evidence: object[] = [];
   try {
     for (const kind of ['spacetime', 'convex', 'socketio']) for (const gateFirst of [false, true])
       for (const reload of [false, true]) await t.test(`${kind}, gate first=${gateFirst}, reload=${reload}`, async () => {
@@ -118,8 +117,6 @@ test('write capture and response loss compose on every native transport', { time
           const retry = await withWriteCompletion(page, () => send(3, 2));
           assert.equal(retry.writes.length, 1); assert.equal(commits.size, before, 'retry cannot duplicate the effect');
           assert.deepEqual(gate!.evidence().errors, []); assert.equal(gate!.evidence().truncated, false);
-          evidence.push({ kind, gateFirst, reload, setupWrites: setup.writes.length,
-            lostReply: 'inconclusive', fault: gate!.evidence(), duplicateEffect: false });
         } finally { await gate?.finish(); await context.close(); }
       });
   } finally {
@@ -128,21 +125,12 @@ test('write capture and response loss compose on every native transport', { time
     if (prior.lease === undefined) delete process.env.STACK_BENCH_LEASE; else process.env.STACK_BENCH_LEASE = prior.lease;
     if (prior.token === undefined) delete process.env.STACK_BENCH_LEASE_TOKEN; else process.env.STACK_BENCH_LEASE_TOKEN = prior.token;
     rmSync(dir, { recursive: true, force: true });
-    if (process.env.STACK_BENCH_SOCKET_COMPOSITION_EVIDENCE) writeFileSync(process.env.STACK_BENCH_SOCKET_COMPOSITION_EVIDENCE,
-      JSON.stringify({ command: 'node --test --test-name-pattern="write capture and response loss compose" dist/tests/response-loss.integration.js',
-        cases: evidence, cleanup: 'browser, server and temporary lease closed' }, null, 2) + '\n');
   }
 });
 
 test('a lost browser HTTP reply keeps its committed effect and does not change the write', async t => {
   // A lost reply must not apply its Set-Cookie header, even after cleanup or retry.
   // A normally delivered reply must apply it; the duplicate-write refusal sets no cookie.
-  const evidence: { loss: boolean; reload: boolean; cookieBeforeFinish: string | null; cookieAfterFinish: string | null;
-    cookieAfterRetry: string | null; retryCookie: string | null; retryStatus: number }[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_RESPONSE_LOSS_EVIDENCE)
-      writeFileSync(process.env.STACK_BENCH_RESPONSE_LOSS_EVIDENCE, JSON.stringify(evidence, null, 2) + '\n');
-  });
   const carts = new Set<string>();
   const retryCookies = new Map<string, string | null>();
   const server = createServer((req, res) => {
@@ -212,7 +200,6 @@ test('a lost browser HTTP reply keeps its committed effect and does not change t
       assert.equal(retry, 409); assert.equal(carts.size, before);
       const observed = { loss: lose, reload, cookieBeforeFinish, cookieAfterFinish, cookieAfterRetry: await sessionCookie(),
         retryCookie: retryCookies.get(cart) ?? null, retryStatus: retry };
-      evidence.push(observed);
       assert.deepEqual([observed.cookieBeforeFinish, observed.cookieAfterFinish, observed.cookieAfterRetry],
         [lose ? null : cart, lose ? null : cart, lose ? null : cart], 'Only a delivered reply may update the browser session cookie');
       assert.deepEqual((observed.retryCookie ?? '').split('; ').sort(),
@@ -240,7 +227,7 @@ test('native text and binary WebSocket replies are dropped without changing requ
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: gate.test\r\n\r\n`);
     let pending = Buffer.alloc(0);
-    // ponytail: this fixture accepts only small, unfragmented frames; use a real
+    // This fixture accepts only small, unfragmented frames; use a real
     // protocol server if a future control needs extended lengths or fragmentation.
     socket.on('data', chunk => {
       pending = Buffer.concat([pending, chunk]);

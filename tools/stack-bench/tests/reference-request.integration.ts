@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
@@ -19,8 +18,6 @@ test('reference HTTP helpers preserve complete responses and reject body transpo
     { name: 'refused', status: 403, body: '{"error":"Not allowed"}', expected: undefined },
     { name: 'body-aborted', status: 200, body: '{"ok":', expected: undefined },
   ];
-  const observations: unknown[] = [];
-  const sources: Array<{ path: string; sha256: string }> = [];
   const server = createServer((request, response) => {
     const fixture = cases.find(item => request.url === `/${item.name}`)!;
     response.writeHead(fixture.status, { 'Content-Type': fixture.name === 'text' ? 'text/plain' : 'application/json',
@@ -37,7 +34,6 @@ test('reference HTTP helpers preserve complete responses and reject body transpo
       const path = stack.endsWith('-app') ? `reference-apps/ecommerce/${stack.slice(0, -4)}/client/src/App.tsx`
         : `reference-apps/ecommerce/${stack}/client/src/request.ts`;
       const source = readFileSync(join(STACK_BENCH_ROOT, path), 'utf8');
-      sources.push({ path, sha256: createHash('sha256').update(source).digest('hex') });
       let helper = source;
       if (stack.endsWith('-app')) {
         const name = stack === 'mongodb-app' ? 'apiFetch' : 'api';
@@ -55,8 +51,6 @@ test('reference HTTP helpers preserve complete responses and reject body transpo
         let value: unknown, rejected = false;
         try { value = await request(`${url}/${fixture.name}`, stack === 'postgres' ? 'POST' : stack === 'postgres-app' ? {} : null); }
         catch { rejected = true; }
-        observations.push({ stack, case: fixture.name, httpStatus: fixture.status,
-          expectedRejection: fixture.expected === undefined, rejected, value });
         assert.equal(rejected, fixture.expected === undefined, `${stack}: ${fixture.name}`);
         if (!rejected) assert.deepEqual(value,
           stack === 'postgres-app' && ['empty', 'text'].includes(fixture.name) ? null : fixture.expected);
@@ -65,11 +59,5 @@ test('reference HTTP helpers preserve complete responses and reject body transpo
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_REFERENCE_REQUEST_EVIDENCE) {
-      const path = process.env.STACK_BENCH_REFERENCE_REQUEST_EVIDENCE;
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, JSON.stringify({ rerun: 'node --test dist/tests/reference-request.integration.js',
-        sources, observations, cleanup: { serverClosed: !server.listening } }, null, 2));
-    }
   }
 });

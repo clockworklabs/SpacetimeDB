@@ -228,7 +228,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
   assert.throws(() => validateQualificationSlice(artifact, entry,
     { ...reviewContext, calibration: plan }), /changed check/);
   assert.doesNotThrow(() => validateQualificationSlice(artifact, entry, reviewContext));
-  const observations: Array<{ case: string; outcome: string }> = [{ case: 'reviewed contract text', outcome: 'accepted' }];
   for (const [name, change] of [
     ['wrong source task', (p: CalibrationPlan) => { p.qualificationReuse!.contractTextEquivalences![0]!.fromTaskSha256 = 'f'.repeat(64); }],
     ['wrong target task', (p: CalibrationPlan) => { p.qualificationReuse!.contractTextEquivalences![0]!.toTaskSha256 = 'f'.repeat(64); }],
@@ -237,8 +236,7 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
     ['empty rationale', (p: CalibrationPlan) => { p.qualificationReuse!.rationale = ''; }],
   ] as const) {
     const bad = structuredClone(reviewed); change(bad);
-    assert.throws(() => validateQualificationSlice(artifact, entry, { ...reviewContext, calibration: bad }));
-    observations.push({ case: name, outcome: 'rejected' });
+    assert.throws(() => validateQualificationSlice(artifact, entry, { ...reviewContext, calibration: bad }), name);
   }
   for (const change of [
     (d: typeof revised) => { (d.meaning.task as typeof task).requirements = []; },
@@ -260,11 +258,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
     reviewed.qualificationReuse!.contractTextEquivalences);
   assert(!unchanged.has(catalogKey), 'The review must not admit changed catalog scenario steps');
   assert(unchanged.has(entry.slice!.checks[0]!), 'Unchanged independent checks remain reusable');
-  observations.push({ case: 'changed requirements, owners and scenario', outcome: 'rejected' });
-  if (process.env.STACK_BENCH_SLICE_EVIDENCE) writeFileSync(process.env.STACK_BENCH_SLICE_EVIDENCE,
-    JSON.stringify({ rerun: 'STACK_BENCH_SLICE_EVIDENCE=<file> node --test dist/tests/qualification-slices.test.js',
-      artifact: { path: entry.path, sha256: entry.sha256 }, snapshot: entry.slice!.snapshot,
-      review: reviewed.qualificationReuse!.contractTextEquivalences, observations }, null, 2));
   assert.equal(plan.qualification.stacks.length, 3);
   const expandedStacks = structuredClone(plan);
   expandedStacks.qualification.stacks.push('convex');
@@ -327,7 +320,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
   const referenceManifest = structuredClone(saved.mutations.postgres);
   referenceManifest.fixtureSha256 = referenceReview.toSourceSha256;
   writeFileSync(mutationPath, JSON.stringify(referenceManifest));
-  const referenceObservations: Array<{ case: string; outcome: string }> = [];
   for (const [field, value] of [
     ['stack', 'mongodb'], ['referenceId', 'different-reference'],
     ['fromSourceSha256', 'e'.repeat(64)], ['toSourceSha256', 'e'.repeat(64)], ['checks', ['unreviewed']],
@@ -336,7 +328,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
     const review = bad.qualificationReuse!.referenceSourceEquivalences![0]!;
     Object.assign(review, { [field]: value });
     assert.throws(() => validateQualificationSlice(artifact, entry, { ...referenceContext, calibration: bad }), field);
-    referenceObservations.push({ case: `wrong ${field}`, outcome: 'rejected' });
   }
   for (const [name, change] of [
     ['no review', (p: CalibrationPlan) => { delete p.qualificationReuse!.referenceSourceEquivalences; }],
@@ -350,7 +341,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
     const bad = structuredClone(referencePlan); change(bad);
     assert.throws(() => validateQualificationSlice(artifact, entry,
       { ...referenceContext, calibration: bad, references: bad.references.entries }), name);
-    referenceObservations.push({ case: name, outcome: 'rejected' });
   }
   for (const field of ['setup', 'checkGroups']) {
     const changed = structuredClone(savedDocuments);
@@ -359,7 +349,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
     execution[field] = [{ changed: true }];
     assert.throws(() => validateQualificationSlice(artifact, entry,
       { ...referenceContext, qualificationDocuments: changed }));
-    referenceObservations.push({ case: `changed ${field}`, outcome: 'rejected' });
   }
   for (const change of [
     (m: typeof referenceManifest) => { m.fixtureSha256 = 'e'.repeat(64); },
@@ -376,7 +365,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
   // mutation receipt; both paths must retain the original fixture identity.
   assert.doesNotThrow(() => validateQualificationSlice(artifact, { ...entry, kind: 'reference' }, referenceContext));
   assert.equal(JSON.stringify(artifact), originalArtifact);
-  referenceObservations.push({ case: 'exact source pair and unchanged check', outcome: 'accepted' });
   const definition = JSON.parse(readFileSync(path, 'utf8'));
   definition.qualificationReuse = referenceReuse;
   // Reuse without source identities is valid only over sliced evidence.
@@ -390,12 +378,6 @@ test('saved slices validate real artifacts and reject incomplete or mismatched e
   ]) {
     const bad = structuredClone(definition); change(bad.qualificationReuse.referenceSourceEquivalences[0]);
     assert.throws(() => compileCalibrationDefinition(bad));
-  }
-  if (process.env.STACK_BENCH_SLICE_EVIDENCE) {
-    const proof = JSON.parse(readFileSync(process.env.STACK_BENCH_SLICE_EVIDENCE, 'utf8'));
-    proof.referenceSourceReview = { review: referenceReview, observations: referenceObservations,
-      sourceArtifactUnchanged: sha256(originalArtifact) === sha256(JSON.stringify(artifact)) };
-    writeFileSync(process.env.STACK_BENCH_SLICE_EVIDENCE, JSON.stringify(proof, null, 2));
   }
   writeFileSync(mutationPath, JSON.stringify(saved.mutations.postgres));
   const unrelatedReference = structuredClone(plan);

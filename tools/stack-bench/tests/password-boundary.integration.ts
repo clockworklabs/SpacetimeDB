@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -86,9 +86,5 @@ test('password scenario grades accepted bytes and safe unsupported-input refusal
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_PASSWORD_BOUNDARY_EVIDENCE) {
-      writeFileSync(process.env.STACK_BENCH_PASSWORD_BOUNDARY_EVIDENCE,
-        `${JSON.stringify({ schemaVersion: 1, modelCalls: 0, evidence }, null, 2)}\n`);
-    }
   }
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -36,7 +36,7 @@ test('SpacetimeDB catalog replay preserves the caller and never retries a sent w
     } });
   };
   let mode = '', calls = 0, connections = 0, page: Page;
-  const rows: string[] = [], observations: unknown[] = [];
+  const rows: string[] = [];
   const schema = (res: ServerResponse) => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ reducers: [{ name: 'catalog_add', params: { elements: [
@@ -102,7 +102,6 @@ test('SpacetimeDB catalog replay preserves the caller and never retries a sent w
   const leasePath = join(root, 'lease.json');
   const previous = { path: process.env.STACK_BENCH_LEASE, token: process.env.STACK_BENCH_LEASE_TOKEN };
   const browser = await chromium.launch();
-  let result = 'failed';
   try {
     for (mode of ['accepted', 'app-proxy', 'changing-argument', 'unsupported-schema', 'unsupported-protocol', 'unconfirmed', 'wrong-module', 'reconnect', 'refused', 'lost', 'malformed', 'collision', 'timeout']) {
       calls = 0; connections = 0; rows.length = 0;
@@ -147,21 +146,14 @@ test('SpacetimeDB catalog replay preserves the caller and never retries a sent w
         assert.equal(connections, mode === 'reconnect' ? 2 : 1, `${mode}: no harness-created connection`);
         assert.equal(outcome.status, mode === 'refused' ? 'failed' : ['lost', 'malformed', 'collision', 'timeout'].includes(mode) ? 'inconclusive' : 'passed', JSON.stringify(outcome));
         assert.equal(rows.filter(name => name === 'New "product"').length, mode === 'refused' ? 0 : 1, mode);
-        observations.push({ mode, calls, connections, outcome });
       } finally { await context.close(); }
     }
-    result = 'passed';
   } finally {
     await browser.close(); sockets.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await new Promise<void>(resolve => database.close(() => resolve()));
     if (previous.path === undefined) delete process.env.STACK_BENCH_LEASE; else process.env.STACK_BENCH_LEASE = previous.path;
     if (previous.token === undefined) delete process.env.STACK_BENCH_LEASE_TOKEN; else process.env.STACK_BENCH_LEASE_TOKEN = previous.token;
     rmSync(root, { recursive: true, force: true });
-    if (process.env.STACK_BENCH_REPLAY_EVIDENCE) {
-      mkdirSync(process.env.STACK_BENCH_REPLAY_EVIDENCE, { recursive: true });
-      writeFileSync(join(process.env.STACK_BENCH_REPLAY_EVIDENCE, 'spacetime-receipt.json'), JSON.stringify({ result, observations,
-        rerun: 'node --test dist/tests/spacetime-captured-replay.integration.js' }, null, 2));
-    }
   }
 });
 
@@ -347,8 +339,6 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
             const observed = await executeAction(ACTION_REGISTRY, 'expect',
               { do: 'expect', actor: 'probe', testid: 'current-user', contains: user, within: 100 }, { capabilities });
             assert.equal(observed.status, 'failed', `${mode}: the explicit session assertion must catch refusal`);
-            observations.push({ mode, submittedStatus: submitted.status, assertionStatus: observed.status,
-              nativeCalls: received.length });
             return;
           }
           if (['opaque-ambiguous-witness', 'opaque-unrelated-witness', 'opaque-closed-witness', 'opaque-abandoned-witness'].includes(mode)) {
@@ -410,7 +400,6 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
             }, { target, body: ['opaque-token-competing-call', 'opaque-token-body'].includes(mode) });
             observation?.stop();
             assert.equal(await observation?.finish(true), false, `${mode}: a competing POST must invalidate the witness`);
-            observations.push({ mode, rejectedCompetingWrite: true });
             return;
           }
           if (mode === 'opaque-delayed-login' || mode === 'opaque-ok-denial') {
@@ -599,10 +588,5 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
     if (previous.path === undefined) delete process.env.STACK_BENCH_LEASE; else process.env.STACK_BENCH_LEASE = previous.path;
     if (previous.token === undefined) delete process.env.STACK_BENCH_LEASE_TOKEN; else process.env.STACK_BENCH_LEASE_TOKEN = previous.token;
     rmSync(root, { recursive: true, force: true });
-    if (process.env.STACK_BENCH_REPLAY_EVIDENCE) {
-      mkdirSync(process.env.STACK_BENCH_REPLAY_EVIDENCE, { recursive: true });
-      writeFileSync(join(process.env.STACK_BENCH_REPLAY_EVIDENCE, 'spacetime-auth-receipt.json'), evidenceJson({ observations,
-        rerun: 'node --test --test-name-pattern="SpacetimeDB auth receipts" dist/tests/spacetime-captured-replay.integration.js' }));
-    }
   }
 });

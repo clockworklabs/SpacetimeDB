@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -16,7 +16,7 @@ import type { Browser } from 'playwright';
 test('staff and role navigation follows declared account and role entry controls', async t => {
   // Use the real scenarios. The HTTP fixture proves navigation, not database restart durability.
   let layout = '', kind = '', assignedRole = 'staff', secondRole = 'staff';
-  const visits: string[] = [], accountVisitors: string[] = [], evidence: unknown[] = [];
+  const visits: string[] = [], accountVisitors: string[] = [];
   const roleWrites: { actor: string; role: string; status: number }[] = [];
   const server = createServer(async (request, response) => {
     const path = new URL(request.url!, 'http://fixture.test').pathname;
@@ -128,7 +128,6 @@ test('staff and role navigation follows declared account and role entry controls
         { runId: `staff-navigation-${kind}-${layout}`, roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
       const row = { ...fixture, grade, visits: [...visits], accountVisitors: [...accountVisitors], assignedRole, secondRole, roleWrites: [...roleWrites] };
-      evidence.push(row);
       assert.equal(grade.criteria.every(criterion => criterion.evidence.status === 'passed'), fixture.passed, JSON.stringify(row));
       if (layout.startsWith('disabled-role-')) {
         assert.ok(roleWrites.some(write => write.actor === 'staff' && write.status === 403), 'reach the actual unauthorized write');
@@ -148,13 +147,6 @@ test('staff and role navigation follows declared account and role entry controls
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_STAFF_NAVIGATION_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_STAFF_NAVIGATION_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_STAFF_NAVIGATION_EVIDENCE=<file> node --test --test-name-pattern="staff and role navigation" dist/tests/account-navigation.integration.js',
-        evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -453,7 +445,7 @@ test('support history reaches persistence and privacy checks through restored su
   // account's tickets, retained logout access, and rejected intake must still fail.
   // This HTTP fixture omits restartBackend; it does not prove database durability.
   let mode = '';
-  const tickets: { user: string; subject: string }[] = [], evidence: unknown[] = [];
+  const tickets: { user: string; subject: string }[] = [];
   const server = createServer(async (request, response) => {
     const address = new URL(request.url!, 'http://fixture.test');
     if (address.pathname === '/history') {
@@ -522,7 +514,6 @@ test('support history reaches persistence and privacy checks through restored su
           { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
           { runId: `support-navigation-${fixture}`, roomName: name => name, url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 500 });
-        evidence.push({ fixture, grade, tickets: [...tickets] });
         assert.equal(grade.setupEvidence.status, fixture === 'reject-all' ? 'failed' : 'passed', JSON.stringify(grade));
         if (fixture === 'reject-all') {
           assert.equal((grade.setupEvidence.actions.at(-1)?.evidence as ActionEvidence).action.id, 'expect');
@@ -540,13 +531,6 @@ test('support history reaches persistence and privacy checks through restored su
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_SUPPORT_NAVIGATION_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_SUPPORT_NAVIGATION_EVIDENCE, JSON.stringify({
-        rerun: 'node --test --test-name-pattern="support history reaches" dist/tests/account-navigation.integration.js',
-        limitation: 'restartBackend omitted; real backend durability requires registered qualification controls', evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -675,10 +659,6 @@ test('checkout observations reopen the committed cart after redirects and reload
     { name: 'lost-reply-reload', source: duplicate, before: null, layouts: ['menu-confirmation', 'wrong', 'missing'] },
   ];
   const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_CART_NAVIGATION_EVIDENCE)
-      writeFileSync(process.env.STACK_BENCH_CART_NAVIGATION_EVIDENCE, JSON.stringify(evidence, null, 2) + '\n');
-  });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   for (const item of cases) for (const layout of item.layouts) await t.test(`${item.name}/${layout}`, async () => {
@@ -1137,7 +1117,6 @@ test('account creation accepts explicit login without masking refused or wrong-a
   let mode = 'auto', signupPending = false;
   const accounts = new Map<string, { password: string; role: string }>();
   const requests: { path: string; username: string; role?: string; signupPending: boolean }[] = [];
-  const evidence: unknown[] = [];
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
     if (request.method === 'POST') {
@@ -1229,7 +1208,6 @@ test('account creation accepts explicit login without masking refused or wrong-a
         const loginRequests = requests.filter(r => r.path === '/signin');
         const observation = { mode, result, requests: [...requests], accountCreated: accounts.has('Alice-scope'),
           currentUser: await page.locator('#current-user').innerText(), privilegedStatus: null as number | null };
-        evidence.push(observation);
         assert.equal(requests.filter(r => r.path === '/signup').length, 1, `${mode}: do not retry registration`);
         assert.equal(loginRequests.some(r => r.signupPending), false, `${mode}: visible login form is not signup completion`);
         if (mode.startsWith('restored-')) {
@@ -1293,13 +1271,6 @@ test('account creation accepts explicit login without masking refused or wrong-a
   } finally {
     await browser.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_SIGNUP_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_SIGNUP_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_SIGNUP_EVIDENCE=<file> node --test --test-name-pattern="account creation accepts explicit login" dist/tests/account-navigation.integration.js',
-        evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -1311,7 +1282,6 @@ test('mixed history reads the committed cart before preparing its next server op
   const reads = all.flatMap((step, index) => step.do === 'expectNumber' && step.testid === 'cart-quantity' ? [index] : []);
   assert.equal(reads.length, 3);
   const browser = await chromium.launch({ headless: true });
-  const evidence: unknown[] = [];
   try {
     for (const [position, end] of reads.entries()) for (const layout of ['correct', 'confirmation', 'restored-cart', 'wrong', 'missing', 'restored-missing']) {
       await t.test(`cart preparation ${position + 1}/${layout}`, async () => {
@@ -1319,7 +1289,7 @@ test('mixed history reads the committed cart before preparing its next server op
         const steps = all.slice(start, end + 1);
         const actorName = all[end]!.actor!;
         const user = actorName === 'b' ? 'history-17-b' : 'history-17-a';
-        let stored = 0, loads = 0, writes = 0;
+        let stored = 0, writes = 0;
         const page = await browser.newPage();
         const actions: ActionEvidence[] = [];
         try {
@@ -1329,7 +1299,6 @@ test('mixed history reads the committed cart before preparing its next server op
               await route.fulfill({ contentType: 'application/json', body: '{}' });
               return;
             }
-            loads++;
             const restored = stored > 0 && ['restored-cart', 'restored-missing'].includes(layout);
             const confirmation = stored > 0 && layout === 'confirmation';
             const cartTag = restored ? 'dialog' : 'section';
@@ -1370,30 +1339,16 @@ test('mixed history reads the committed cart before preparing its next server op
           assert.equal(writes, 1, 'observation must not add another cart item');
         } finally {
           await page.close();
-          evidence.push({ position: position + 1, layout, steps, expected: ['wrong', 'missing', 'restored-missing'].includes(layout) ? 'failed' : 'passed',
-            stored, loads, writes, actions, pageClosed: page.isClosed() });
         }
       });
     }
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_HISTORY_CART_EVIDENCE) {
-      const { createHash } = await import('node:crypto');
-      const hash = (file: string | URL) => createHash('sha256').update(readFileSync(file)).digest('hex');
-      writeFileSync(process.env.STACK_BENCH_HISTORY_CART_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_HISTORY_CART_EVIDENCE=<file> node --test --test-name-pattern="mixed history reads" dist/tests/account-navigation.integration.js',
-        fixture: 'Server cart read only on document load; direct POST commits quantity 1 or 2. Closed cart, restored cart, restored confirmation, and missing row variants.',
-        source, sourceSha256: hash(source), testSha256: hash(new URL(import.meta.url)),
-        driverSha256: hash(new URL('../src/actions/browser-action-executors.js', import.meta.url)),
-        browserClosed: !browser.isConnected(), evidence,
-      }, null, 2) + '\n');
-    }
   }
 });
 
 test('restored operational dialogs reach the stored value and order assertions', async t => {
   const browser = await chromium.launch({ headless: true });
-  const evidence: unknown[] = [];
   try {
     for (const kind of ['admin', 'staff', 'orders'] as const) {
       const source = join(STACK_BENCH_ROOT, 'tracks/ecommerce/scenarios',
@@ -1418,7 +1373,6 @@ test('restored operational dialogs reach the stored value and order assertions',
         if (phase !== 'reload') assert.ok(signedIn >= 0 && opened > signedIn);
         for (const defective of [false, true]) await t.test(`${kind}/${phase}: ${defective ? 'wrong stored value' : 'correct restored dialog'}`, async () => {
           const page = await browser.newPage();
-          const actions: ActionEvidence[] = [];
           try {
             // The route restores an open native dialog. Required entry links and the
             // account are still present behind it; the target surface is ready inside.
@@ -1451,7 +1405,6 @@ test('restored operational dialogs reach the stored value and order assertions',
             for (const [index, step] of steps.entries()) {
               last = await executeAction(ACTION_REGISTRY, step.do,
                 { ...step, ...(step.testid ? { within: 200 } : {}) }, { capabilities });
-              actions.push(last);
               if (index < steps.length - 1) assert.equal(last.status, 'passed',
                 `${kind} must reach its readback; ${step.do}/${step.testid ?? ''}: ${last.summary}`);
               if (last.status !== 'passed') break;
@@ -1459,26 +1412,11 @@ test('restored operational dialogs reach the stored value and order assertions',
             assert.equal(last?.status, defective ? 'failed' : 'passed', last?.summary ?? undefined);
           } finally {
             await page.close();
-            const { createHash } = await import('node:crypto');
-            evidence.push({ kind, phase, defective, source, sourceSha256: createHash('sha256')
-              .update(readFileSync(source)).digest('hex'), steps, expected: defective ? 'failed' : 'passed',
-            actions, pageClosed: page.isClosed() });
           }
         });
       }
     }
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_OPERATIONAL_NAVIGATION_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      const { createHash } = await import('node:crypto');
-      writeFileSync(process.env.STACK_BENCH_OPERATIONAL_NAVIGATION_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_OPERATIONAL_NAVIGATION_EVIDENCE=<file> node --test --test-name-pattern="restored operational dialogs" dist/tests/account-navigation.integration.js',
-        fixture: 'Native restored dialog; admin stock 99/100, fulfilment Keyboard/Different item, order shipped/pending',
-        testSha256: createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex'),
-        driverSha256: createHash('sha256').update(readFileSync(new URL('../src/actions/browser-action-executors.js', import.meta.url))).digest('hex'),
-        browserClosed: !browser.isConnected(), evidence,
-      }, null, 2));
-    }
   }
 });

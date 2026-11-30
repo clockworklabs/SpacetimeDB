@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -169,7 +168,5 @@ test('signup claims grade each registration write through a fresh browser sessio
   } finally {
     await browser.close(); sockets.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_SIGNUP_CLAIMS_EVIDENCE) writeFileSync(process.env.STACK_BENCH_SIGNUP_CLAIMS_EVIDENCE,
-      `${JSON.stringify({ schemaVersion: 1, modelCalls: 0, evidence }, null, 2)}\n`);
   }
 });

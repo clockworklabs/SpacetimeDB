@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { ACTION_REGISTRY } from '../src/actions/action-catalog.js';
 import { executeAction } from '../src/actions/action-contract.js';
-import { STACK_BENCH_ROOT } from '../src/package-root.js';
 
 // Failure cases, before the change: label/value disagreement, absent choices,
 // disabled controls, delayed options, and wrong date normalization. The real
@@ -25,8 +20,6 @@ test('form entry selects real choices and preserves refusal and delayed-readines
     { id: 'datetime', html: '<input type="datetime-local">', text: '2026-09-22', value: '2026-09-22T00:00', status: 'passed' },
     { id: 'text', html: '<input>', text: 'Volume Item 0999', value: 'Volume Item 0999', status: 'passed' },
   ];
-  const observations: unknown[] = [];
-  let result = 'failed';
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(400);
@@ -36,15 +29,12 @@ test('form entry selects real choices and preserves refusal and delayed-readines
         element.addEventListener('input', () => element.setAttribute('data-input-seen', 'yes'));
       });
       const actor = { page, loc: () => page.locator('select,input') };
-      const started = performance.now();
       const action = await executeAction(ACTION_REGISTRY, 'fill', { do: 'fill', actor: 'editor', testid: 'field', text: sample.text }, {
         capabilities: { actors: { get: () => actor }, 'browser-interaction': {
           defaultWithin: 400, expand: (value: string) => value, sleep: async () => {},
         } },
       });
-      const ms = performance.now() - started;
       const value = await page.locator('select,input').inputValue();
-      observations.push({ id: sample.id, ms, status: action.status, finding: action.finding?.kind, value });
       assert.equal(action.status, sample.status, `${sample.id}: ${action.summary}`);
       if (sample.finding) assert.equal(action.finding?.kind, sample.finding);
       if (sample.value !== undefined) {
@@ -52,16 +42,7 @@ test('form entry selects real choices and preserves refusal and delayed-readines
         assert.equal(await page.locator('select,input').getAttribute('data-input-seen'), 'yes');
       }
     }
-    result = 'passed';
   } finally {
     await browser.close();
-    const evidence = process.env.STACK_BENCH_FORM_EVIDENCE
-      ?? join(tmpdir(), 'stack-bench-form-input-evidence');
-    mkdirSync(evidence, { recursive: true });
-    writeFileSync(join(evidence, 'receipt.json'), JSON.stringify({ result,
-        command: 'node --test dist/tests/form-input.integration.js', cases, observations, browserClosed: true,
-        executorSha256: createHash('sha256').update(readFileSync(join(STACK_BENCH_ROOT,
-          'dist/src/actions/browser-action-executors.js'))).digest('hex'),
-    }, null, 2));
   }
 });

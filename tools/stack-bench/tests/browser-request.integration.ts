@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium, type APIRequestContext } from 'playwright';
@@ -55,11 +54,6 @@ test('evaluator requests preserve actor cookies without the browser-only proxy',
   registerBrowserRequest(b, userAgent);
   let pageResponses = 0;
   page.on('response', () => pageResponses++);
-  const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_BROWSER_REQUEST_EVIDENCE) writeFileSync(process.env.STACK_BENCH_BROWSER_REQUEST_EVIDENCE,
-      JSON.stringify({ browser: browser.version(), evidence, requests, pageResponses }, null, 2));
-  });
   await t.test('controller request avoids unreachable browser proxy and consumes the full body', async () => {
     await assert.rejects(a.request.get(`${url}/body`, { timeout: 500 }), /ECONNREFUSED|proxy|timeout/i);
     let used: APIRequestContext | undefined;
@@ -74,7 +68,6 @@ test('evaluator requests preserve actor cookies without the browser-only proxy',
     await assert.rejects(used.get(`${url}/body`, { timeout: 1000 }), /disposed|closed/i);
     assert.equal(pageResponses, 0, 'Evaluator echoes must not enter browser privacy evidence');
     assert.equal(requests.at(-1)?.userAgent, userAgent);
-    evidence.push({ case: 'full-body', result, pageResponses });
   });
   await t.test('current cookies rotate and delete without losing unrelated concurrent cookies', async () => {
     await a.addCookies([{ name: 'session', value: 'initial', url }, { name: 'remove', value: 'old', url }]);
@@ -91,7 +84,6 @@ test('evaluator requests preserve actor cookies without the browser-only proxy',
     assert.equal(cookies.find(c => c.name === 'concurrent')?.value, 'keep');
     const later = await withBrowserRequest(a.request, async api => (await api.get(`${url}/echo`, { timeout: 1000 })).json());
     assert.match(later.cookie, /session=rotated/);
-    evidence.push({ case: 'cookie-updates', result, cookies, later });
   });
   await t.test('another actor stays isolated and explicit forged Cookie is preserved', async () => {
     const isolated = await withBrowserRequest(b.request, async api => (await api.get(`${url}/echo`, { timeout: 1000 })).json());
@@ -101,7 +93,6 @@ test('evaluator requests preserve actor cookies without the browser-only proxy',
     })).json());
     assert.equal(forged.cookie, 'session=forged');
     assert.equal((await a.cookies(url)).find(c => c.name === 'session')?.value, 'rotated');
-    evidence.push({ case: 'isolation', isolated, forged });
   });
   await t.test('partitioned cookies are not flattened into an evaluator cookie jar', async () => {
     await b.addCookies([{ name: 'partitioned', value: 'private', domain: '127.0.0.1', path: '/',
@@ -173,7 +164,6 @@ test('evaluator requests preserve actor cookies without the browser-only proxy',
       assert.equal(routeError, undefined);
       const cookies = await context.cookies(url);
       assert.equal(cookies.find(cookie => cookie.name === 'route-session')?.value, 'accepted');
-      evidence.push({ case: 'fulfilled-cookie', cookies });
     } finally { await context.close(); }
   });
   await t.test('a dropped routed response does not apply evaluator response cookies', async () => {

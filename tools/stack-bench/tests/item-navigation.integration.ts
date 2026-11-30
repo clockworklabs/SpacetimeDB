@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { ACTION_REGISTRY } from '../src/actions/action-catalog.js';
@@ -71,7 +70,6 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
     { mode: 'late-snapshot', expected: 'inconclusive' },
   ];
   let mode = '';
-  const evidence: unknown[] = [];
   const server = createServer((_request, response) => {
     const items: Array<{ name: string; total?: number | string; hidden?: boolean }> = fixture.items.map(item => ({
       name: item.name, total: Object.values(item.stock).reduce((sum, value) => sum + value, 0),
@@ -156,7 +154,7 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
         { url, level: 2, headed: false, selectedCheckKeys: [], nullControl: false },
         { runId: `warehouse-view-${mode}`, roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 250 });
-      const row = { ...entry, grade }; evidence.push(row);
+      const row = { ...entry, grade };
       assert.equal(grade.setupEvidence?.status, 'passed', JSON.stringify(row));
       assert.equal(grade.criteria[0]!.evidence.status, entry.expected, JSON.stringify(row));
       if (entry.expected === 'failed') {
@@ -169,20 +167,6 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE) {
-      const file = process.env.STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      const files = [scenarioPath, fixturePath, 'dist/tests/item-navigation.integration.js',
-        'dist/src/actions/browser-action-executors.js', 'dist/src/composition/definition-compiler.js'];
-      writeFileSync(file, JSON.stringify({
-        rerun: 'STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE=<file> node --test --test-name-pattern="warehouse inventory accepts" dist/tests/item-navigation.integration.js',
-        browserVersion: browser.version(), fixture, scenario: JSON.parse(scenario),
-        deadlinePolicy: 'A first read that overruns is inconclusive. Expiry preserves the last timely mismatch, even if a later snapshot matches; late evidence never establishes a pass.',
-        sourceSha256: Object.fromEntries(files.map(path => [path,
-          createHash('sha256').update(readFileSync(join(STACK_BENCH_ROOT, path))).digest('hex')])),
-        cases, evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -289,18 +273,6 @@ test('warehouse totals validate every visible copy against one recorded baseline
     });
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE) {
-      const file = process.env.STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({
-        rerun: 'STACK_BENCH_WAREHOUSE_VIEW_EVIDENCE=<file> node --test --test-name-pattern="warehouse totals validate" dist/tests/item-navigation.integration.js',
-        fixture: 'Compiled 2a/201a numeric browser slices. A button models the confirmed effect; native database and authorization checks are outside this fixture.',
-        deadlinePolicy: 'A first read that overruns is inconclusive. Expiry preserves the last timely mismatch, even if a later snapshot matches; late evidence never establishes a pass.',
-        sourceSha256: Object.fromEntries([scenarioPath, 'dist/tests/item-navigation.integration.js',
-          'dist/src/actions/browser-action-executors.js'].map(path => [path,
-          createHash('sha256').update(readFileSync(join(STACK_BENCH_ROOT, path))).digest('hex')])), evidence,
-      }, null, 2) + '\n');
-    }
   }
 });
 
@@ -385,14 +357,6 @@ test('catalog ranking distinguishes exact name hooks from surrounding decoration
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE) {
-      const file = process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({
-        rerun: 'STACK_BENCH_ITEM_NAVIGATION_EVIDENCE=<file> node --test --test-name-pattern="catalog ranking distinguishes" dist/tests/item-navigation.integration.js',
-        browserVersion: browser.version(), names, scenario: JSON.parse(scenario), liveSource, evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -421,15 +385,13 @@ test('restock race accepts an open catalog and still requires catalog contents',
     }
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE) writeFileSync(process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE,
-      JSON.stringify({ rerun: 'node --test --test-name-pattern="restock race accepts" dist/tests/item-navigation.integration.js', evidence }, null, 2));
   }
 });
 
 test('catalog management reaches a declared inner tab and verifies the created product', async t => {
   // Failure first: a valid inner tab must work; broken navigation and missing fields must not pass.
   let layout = '', products: Array<{ name: string; variants: string[] }> = [];
-  const visits: string[] = [], evidence: unknown[] = [];
+  const visits: string[] = [];
   const server = createServer(async (request, response) => {
     const path = new URL(request.url!, 'http://fixture.test').pathname;
     visits.push(`${request.method} ${path}`);
@@ -477,7 +439,7 @@ test('catalog management reaches a declared inner tab and verifies the created p
           { runId: `catalog-management-${layout}`, roomName: name => name, url, actions: [],
             spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
         const passed = ['direct', 'menu-tab', 'already-open'].includes(layout);
-        const row = { layout, grade, visits: [...visits], products: [...products] }; evidence.push(row);
+        const row = { layout, grade, visits: [...visits], products: [...products] };
         assert.equal(grade.criteria.every(c => c.evidence.status === 'passed'), passed, JSON.stringify(row));
         assert.equal(products.length, passed ? 1 : 0, 'navigation must not add or repeat product writes');
         if (passed) assert.deepEqual(products[0], { name: 'Travel Mug', variants: ['Black', 'Silver'] });
@@ -488,17 +450,11 @@ test('catalog management reaches a declared inner tab and verifies the created p
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_CATALOG_MANAGEMENT_EVIDENCE) {
-      writeFileSync(process.env.STACK_BENCH_CATALOG_MANAGEMENT_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_CATALOG_MANAGEMENT_EVIDENCE=<file> node --test --test-name-pattern="catalog management reaches" dist/tests/item-navigation.integration.js', evidence,
-      }, null, 2));
-    }
   }
 });
 
 test('catalog search reaches its controls when the home page also has an item list', async () => {
   let layout = '', routes: string[] = [];
-  const evidence: unknown[] = [];
   const server = createServer((request, response) => {
     routes.push(request.url ?? '');
     const searchable = layout === 'direct' || request.url === '/catalog';
@@ -515,7 +471,6 @@ test('catalog search reaches its controls when the home page also has an item li
   await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
-  let result = 'failed';
   try {
     const definition = JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
       'tracks/ecommerce/scenarios/01-catalog-search.json'), 'utf8'));
@@ -526,21 +481,13 @@ test('catalog search reaches its controls when the home page also has an item li
         { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
         { runId: 'catalog-search-navigation', roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 1000 });
-      evidence.push({ layout, grade, routes: [...routes], setup: feature.setup, criteria: feature.criteria });
       assert.equal(grade.criteria[0]!.evidence.status, layout === 'missing-link' ? 'failed' : 'passed',
         JSON.stringify({ layout, grade, routes }));
       assert.equal(routes.includes('/catalog'), layout === 'separate', JSON.stringify({ layout, routes }));
     }
-    result = 'passed';
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE) {
-      const file = process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ result,
-        rerun: 'node --test dist/tests/item-navigation.integration.js', evidence }, null, 2));
-    }
   }
 });
 
@@ -634,17 +581,6 @@ test('filter setup supports input, change, and explicit Apply without accepting 
     }
   } finally {
     await browser.close();
-    if (process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE) {
-      const file = process.env.STACK_BENCH_ITEM_NAVIGATION_EVIDENCE;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({
-        rerun: 'STACK_BENCH_ITEM_NAVIGATION_EVIDENCE=<file> node --test --test-name-pattern="filter setup supports" dist/tests/item-navigation.integration.js',
-        fixture: 'Operations catalog; Coffee Grinder has zero stock for 401a; one prior Headphones purchase for 402b. Browser slices only.',
-        sourceSha256: Object.fromEntries([...files.map(name => `tracks/ecommerce/scenarios/${name}`),
-          'dist/tests/item-navigation.integration.js', 'dist/src/actions/browser-action-executors.js'].map(path => [path,
-          createHash('sha256').update(readFileSync(join(STACK_BENCH_ROOT, path))).digest('hex')])), evidence,
-      }, null, 2) + '\n');
-    }
   }
 });
 

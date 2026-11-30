@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -18,7 +18,6 @@ test('role authorization probes distinguish access control from account safeguar
   const users = ['admin', 'staff', 'staff2'];
   const writes: { actor: string; target: string; role: string; before: string; status: number; reason: string }[] = [];
   const reads: Record<string, string>[] = [];
-  const evidence: unknown[] = [];
   const server = createServer(async (request, response) => {
     const path = new URL(request.url!, 'http://fixture.test').pathname;
     const session = sessions.get((request.headers.authorization ?? '').replace('Bearer ', ''));
@@ -121,7 +120,6 @@ test('role authorization probes distinguish access control from account safeguar
         { runId: `role-authority-${fixture.check}-${mode}`, roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const row = { ...fixture, grade, writes: [...writes], reads: [...reads], roles: Object.fromEntries(roles) };
-      evidence.push(row);
       assert.equal(grade.criteria[0]!.evidence.status, fixture.status, JSON.stringify(row));
       if (fixture.mode === 'no-admin-check-self-guard' || fixture.mode === 'stale-session-last-admin') {
         assert.ok(writes.some(write => write.actor === 'staff' && write.target !== 'staff' && write.status === 200),
@@ -131,10 +129,5 @@ test('role authorization probes distinguish access control from account safeguar
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_ROLE_AUTHORIZATION_EVIDENCE) {
-      writeFileSync(process.env.STACK_BENCH_ROLE_AUTHORIZATION_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_ROLE_AUTHORIZATION_EVIDENCE=<file> node --test dist/tests/staff-role-authorization.integration.js', evidence,
-      }, null, 2));
-    }
   }
 });

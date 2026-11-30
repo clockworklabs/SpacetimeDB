@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -68,18 +68,6 @@ test('review eligibility sends the claimed username with the nonbuyer credential
 test('named action inputs wait for browser initialization without sending incomplete requests', async t => {
   // A row can render before its input arrives. Invalid, missing, late, or
   // cancelled input must still send no request, including concurrent groups.
-  const evidence: unknown[] = [];
-  t.after(() => {
-    const file = process.env.STACK_BENCH_NAMED_INPUT_EVIDENCE;
-    if (file) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({
-        rerun: 'STACK_BENCH_NAMED_INPUT_EVIDENCE=<file> node --test --test-name-pattern="named action inputs wait" dist/tests/review-owner.integration.js',
-        fixture: 'Browser row renders before a held HTTP input response; registered actions use real HTTP writes.',
-        evidence,
-      }, null, 2) + '\n');
-    }
-  });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   for (const mode of ['primary', 'override', 'concurrent', 'alongside', 'missing', 'malformed', 'late', 'cancelled']) {
@@ -147,7 +135,6 @@ test('named action inputs wait for browser initialization without sending incomp
         if (mode === 'late') { release(); await delay(30); }
         const expected = ['primary', 'override', 'concurrent', 'alongside'].includes(mode) ? 'passed'
           : mode === 'cancelled' ? 'inconclusive' : 'failed';
-        evidence.push({ mode, expected, result, requests });
         assert.equal(result.status, expected, result.summary ?? mode);
         if (expected === 'passed') {
           const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path);

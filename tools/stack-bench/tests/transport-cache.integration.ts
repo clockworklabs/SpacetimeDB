@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createGzip, constants } from 'node:zlib';
@@ -44,15 +44,6 @@ test('privacy actors retain font bodies across reloads without changing ordinary
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_CAPTURE_EVIDENCE) writeFileSync(process.env.STACK_BENCH_CAPTURE_EVIDENCE,
-      JSON.stringify({ rerun: 'STACK_BENCH_CAPTURE_EVIDENCE=<file> node --test dist/tests/transport-cache.integration.js',
-        browser: browser.version(), node: process.version, fontSha256: createHash('sha256').update(font).digest('hex'),
-        executables: ['./transport-cache.integration.js', '../grader/grade.js', '../grader/transport-frames.js']
-          .map(path => ({ path, sha256: createHash('sha256').update(readFileSync(new URL(path, import.meta.url))).digest('hex') })),
-        evidence }, null, 2));
-  });
   for (const phase of ['ordinary', 'initial', 'replacement', 'fresh', 'race']) {
     for (leak of phase === 'ordinary' ? [false] : [false, true]) {
       await t.test(`${phase}, leak=${leak}`, async () => {
@@ -77,7 +68,6 @@ test('privacy actors retain font bodies across reloads without changing ordinary
           { url, level: 1, headed: false, selectedCheckKeys: [], nullControl: false },
           { runId: 'cache-capture', roomName: name => name, url, actions: [], spacetime: null,
             backend: 'postgres', nullControl: false, defaultWithin: 3000 });
-        evidence.push({ phase, leak, fontRequests, result });
         assert.equal(result.setupEvidence.status, 'passed');
         assert.equal(result.criteria[0]!.evidence.status, leak ? 'failed' : 'passed', JSON.stringify(result));
         if (phase === 'ordinary') assert.equal(fontRequests, 1, 'Ordinary checks must still use native caching');
@@ -115,11 +105,6 @@ test('privacy verdict drains an in-flight body and keeps a stalled response inco
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_CAPTURE_EVIDENCE) writeFileSync(`${process.env.STACK_BENCH_CAPTURE_EVIDENCE}.pending.json`,
-      JSON.stringify({ browser: browser.version(), evidence }, null, 2));
-  });
   // Headers can arrive after the observation window; an unanswered started
   // request must not establish absence, and a late leak must still fail.
   for (mode of ['clean', 'leak', 'captured', 'stalled', 'late-clean', 'late-leak', 'headers-stalled']) {
@@ -138,7 +123,6 @@ test('privacy verdict drains an in-flight body and keeps a stalled response inco
         { runId: 'body-completion', roomName: name => name, url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const diagnostics = stderr.mock.calls.map(call => String(call.arguments[0]));
-      evidence.push({ mode, result, diagnostics });
       assert.equal(result.criteria[0]!.evidence.status,
         mode.endsWith('clean') ? 'passed' : mode.endsWith('stalled') ? 'inconclusive' : 'failed', JSON.stringify(result));
       assert.equal(browser.contexts().length, 0);
@@ -201,11 +185,6 @@ test('privacy reload preserves preceding read and write responses', async t => {
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_CAPTURE_EVIDENCE) writeFileSync(`${process.env.STACK_BENCH_CAPTURE_EVIDENCE}.reload.json`,
-      JSON.stringify({ browser: browser.version(), evidence }, null, 2));
-  });
   // A captured disclosure is a failure even if another request never finishes.
   for (const requestMethod of ['PUT', 'GET']) for (const mode of ['clean', 'leak', 'late-clean', 'late-leak', 'stalled', 'captured-stalled', 'eventsource-clean', 'eventsource-leak', 'ndjson-clean', 'ndjson-leak']) {
     await t.test(`${requestMethod} ${mode}`, async () => {
@@ -228,7 +207,6 @@ test('privacy reload preserves preceding read and write responses', async t => {
         { runId: 'save-reload', roomName: name => name, url, actions: [], spacetime: null,
           backend: 'postgres', nullControl: false, defaultWithin: 1000 });
       const diagnostics = stderr.mock.calls.map(call => String(call.arguments[0]));
-      evidence.push({ method, mode, result, diagnostics });
       assert.equal(result.criteria[0]!.evidence.status, capturedLeak || leak || eventLeak ? 'failed' : stalled ? 'inconclusive' : 'passed', JSON.stringify(result));
       if (mode === 'stalled') {
         const lines = diagnostics.filter(line => line.startsWith('transport request pending '));
@@ -320,10 +298,6 @@ test('privacy observes HTTP delivery through reload during a finite window', asy
   const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   t.after(() => browser.close());
   const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_CAPTURE_EVIDENCE) writeFileSync(`${process.env.STACK_BENCH_CAPTURE_EVIDENCE}.finite-http.json`,
-      JSON.stringify({ browser: browser.version(), executable: chromium.executablePath(), evidence }, null, 2));
-  });
   for (mode of ['clean', 'zero-headers', 'split-leak', 'gzip-leak', 'future-leak', 'completed', 'silent', 'capture-lost', 'overflow', 'leak-capture-lost']) {
     await t.test(mode, async caseT => {
       wire.length = 0; loads = 0;
@@ -474,7 +448,7 @@ test('HTTP privacy fragments do not become completed source or confirmed writes'
         },
       },
     });
-  const before = { received: [...actor.received], confirmed: actor.writes.at(-1)?.confirmed ?? null, observation };
+  const before = { received: [...actor.received], confirmed: actor.writes.at(-1)?.confirmed ?? null };
   assert(finish, 'The real response must have delivered its first bytes');
   assert(append);
   // Repeated observations of one growing 2 MiB body must not exhaust the
@@ -496,8 +470,6 @@ test('HTTP privacy fragments do not become completed source or confirmed writes'
   const after = { received: [...actor.received], confirmed: actor.writes.at(-1)?.confirmed ?? null };
   await actor.syncReceived();
   assert.equal(actor.wasSent('not-in-this-response'), false, 'Growing prefixes must count once against the byte limit');
-  if (process.env.STACK_BENCH_CAPTURE_EVIDENCE) writeFileSync(`${process.env.STACK_BENCH_CAPTURE_EVIDENCE}.write-boundary.json`,
-    JSON.stringify({ browser: browser.version(), before, after }, null, 2));
   assert(!before.received.some(body => body.includes(marker)), 'Partial JSON cannot supply discovered IDs');
   assert.notEqual(before.confirmed, true, 'Partial HTTP success cannot authorize bulk replay');
   assert.equal(observation.status, 'failed', JSON.stringify(observation));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { ACTION_REGISTRY } from '../src/actions/action-catalog.js';
@@ -16,7 +16,6 @@ test('promotion access measures denied management and writes rather than link vi
   // Failure first: a visible denied link is valid; a write is forbidden even if its response says 403.
   let mode = '', codes: string[] = [];
   const requests: Array<{ code: string; authorized: boolean; status: number; committed: boolean }> = [];
-  const evidence: unknown[] = [];
   const server = createServer(async (request, response) => {
     if (request.url === '/api/promotions' && request.method === 'POST') {
       let body = ''; for await (const chunk of request) body += String(chunk);
@@ -70,7 +69,7 @@ test('promotion access measures denied management and writes rather than link vi
         { url, level: definition.level, headed: false, selectedCheckKeys: [], nullControl: false },
         { runId: `promotion-access-${mode}`, roomName: name => name, url, actions: [],
           spacetime: null, backend: 'postgres', nullControl: false, defaultWithin: 700 });
-      const row = { mode, grade, requests: [...requests], codes: [...codes] }; evidence.push(row);
+      const row = { mode, grade, requests: [...requests], codes: [...codes] };
       assert.equal(grade.setupEvidence.status, 'passed', JSON.stringify(row));
       assert.equal(grade.criteria[0]!.evidence.status, mode === 'denied' ? 'passed' : 'failed', JSON.stringify(row));
       assert.equal(requests.filter(request => request.authorized && request.code === 'ACCESS10').length, 1);
@@ -82,12 +81,6 @@ test('promotion access measures denied management and writes rather than link vi
   } finally {
     await browser.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    if (process.env.STACK_BENCH_PROMOTION_ACCESS_EVIDENCE) {
-      const { writeFileSync } = await import('node:fs');
-      writeFileSync(process.env.STACK_BENCH_PROMOTION_ACCESS_EVIDENCE, JSON.stringify({
-        rerun: 'STACK_BENCH_PROMOTION_ACCESS_EVIDENCE=<file> node --test --test-name-pattern="promotion access measures" dist/tests/stock-alert-delivery.integration.js', evidence,
-      }, null, 2));
-    }
   }
 });
 
@@ -248,7 +241,6 @@ test('stock alerts accept fresh load-on-open views and reject missing, premature
       let freshClients = 0;
       let waitMs = 0;
       const navigation = { catalog: 0, settings: 0, toggle: 0, account: 0 };
-      const observations: { action: string; actor?: string; control?: string; status: string; summary: string | null }[] = [];
       const actors = new Map<string, { name: string; page: Page; context: BrowserContext; record(): void;
         writes: { url: string; headers: { authorization: string } }[];
         loc: (id: string, options?: { contains?: string; scope?: { testid: string; contains?: string | RegExp } }) => ReturnType<Page['locator']> }>();
@@ -372,21 +364,11 @@ test('stock alerts accept fresh load-on-open views and reject missing, premature
           const input = ['expect', 'expectElementCount', 'click'].includes(step.do)
             ? { ...step, within: 500 } : step;
           const result = await executeAction(ACTION_REGISTRY, step.do, input, { capabilities });
-          observations.push({ action: step.do, actor: step.actor, control: step.testid,
-            status: result.status, summary: result.summary ?? null });
           if (result.status !== 'passed') {
             assert.equal(result.status, 'failed', result.summary ?? undefined);
             failed = `${step.do}/${restocked ? 'after-restock' : 'before-restock'}`;
             break;
           }
-        }
-        const evidenceFile = process.env.STACK_BENCH_NOTIFICATION_NAVIGATION_EVIDENCE;
-        if (evidenceFile) {
-          mkdirSync(dirname(evidenceFile), { recursive: true });
-          const screenshot = join(dirname(evidenceFile), `${id}-${mode}-${layout}.png`);
-          await actors.get('subscriber-fresh')!.page.screenshot({ path: screenshot });
-          appendFileSync(evidenceFile, `${JSON.stringify({ id, mode, layout, scenario: name,
-            expectedFailure, failed, navigation, observations, screenshot })}\n`);
         }
         assert.equal(failed, expectedFailure, `${id}: ${mode}/${layout}`);
         if (['inline', 'inline-loading', 'inline-no-toggle', 'inline-menu', 'modal', 'page'].includes(layout)) {

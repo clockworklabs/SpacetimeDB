@@ -1779,7 +1779,6 @@ test('Sol screenshot receipts require usage, not an image reservation bound', as
       output: [{ id: 'ws_1', type: 'web_search_call', status: 'completed' }] },
       tools: [{ type: 'web_search' }], unknown: true, searches: 1 },
   ];
-  const evidence: unknown[] = [];
   try { for (const row of cases) await t.test(row.name, async () => {
     await withBroker('subscription-token', async ({ brokerPort, sessionToken, seen }) => {
       const input = [{ type: 'custom_tool_call_output', output: [{ type: 'input_image',
@@ -1793,7 +1792,6 @@ test('Sol screenshot receipts require usage, not an image reservation bound', as
       const reconciled = reconcileCredentialBrokerReceipt({ ledger, provider: 'openai',
         cliResult: { usage: ZERO_RAW_USAGE }, model: 'gpt-6-sol', maxBudgetUsd: 2, pricingRates: rates });
       assert.equal(reconciled.ok, true, reconciled.receipt.error ?? undefined);
-      evidence.push({ name: row.name, ledger, receipt: reconciled.receipt, expectedUnknown: row.unknown });
       assert.equal(reconciled.receipt.exact, !row.unknown);
       if (!row.unknown) assert.equal(reconciled.receipt.costUsd, row.status ? 0 : 0.0025);
       assert.equal(reconciled.receipt.unpricedRequests, row.unknown ? 1 : 0);
@@ -1802,9 +1800,6 @@ test('Sol screenshot receipts require usage, not an image reservation bound', as
       pricingRates: rates, maxBudgetUsd: 2,
       upstreamBody: JSON.stringify(row.body), upstreamStatus: row.status ?? 200 });
   }); } finally {
-    if (process.env.STACK_BENCH_IMAGE_COST_EVIDENCE) writeFileSync(process.env.STACK_BENCH_IMAGE_COST_EVIDENCE,
-      JSON.stringify({ rerun: 'node --test --test-name-pattern="Sol screenshot receipts" dist/tests/credential-broker.test.js',
-        modelCalls: 0, rates, cases: evidence }, null, 2));
     rmSync(root, { recursive: true, force: true });
   }
 });

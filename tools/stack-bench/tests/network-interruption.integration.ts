@@ -6,7 +6,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import test from 'node:test';
-import { writeFileSync } from 'node:fs';
 import { gzipSync, deflateSync, brotliCompressSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import type { Browser, Page } from 'playwright';
@@ -87,11 +86,6 @@ const windowValue = (page: Page, key: string) => page.evaluate(name => Reflect.g
 // The receipt is proxy-owned; compressed failures and bounded-storage overflow
 // cannot certify absence. Harness API replay tunnels must remain excluded.
 test('HTTP proxy snapshots preserve delivered bodies and exclude replay tunnels', async t => {
-  const evidence: unknown[] = [];
-  t.after(() => {
-    if (process.env.STACK_BENCH_PROXY_HTTP_EVIDENCE) writeFileSync(process.env.STACK_BENCH_PROXY_HTTP_EVIDENCE,
-      JSON.stringify({ node: process.version, evidence }, null, 2));
-  });
   for (const encoding of ['identity', 'gzip', 'deflate', 'br', 'unknown', 'corrupt', 'overflow']) {
     await t.test(encoding, async () => {
       type Record = { id: string; url: string; method: string; status: number; contentType: string; body: string; complete: boolean };
@@ -144,7 +138,6 @@ test('HTTP proxy snapshots preserve delivered bodies and exclude replay tunnels'
         if (encoding === 'overflow') await received.finished();
         await page.waitForTimeout(50);
         const finished = await command('httpSnapshot');
-        evidence.push({ encoding, responseReceipt: received.headers()['x-stack-bench-capture'], partial, finished });
         assert.equal(finished.pending, 0, 'Completed delivery releases the pending request');
         if (['unknown', 'corrupt', 'overflow'].includes(encoding)) {
           assert.equal(finished.incomplete, true, 'Unsupported, corrupt or lost bytes cannot establish absence');
@@ -192,7 +185,6 @@ test('HTTP proxy snapshots preserve delivered bodies and exclude replay tunnels'
             await page.evaluate(() => fetch('/failed').catch(() => {}));
             const failed = await command('httpSnapshot');
             assert.equal(failed.pending, 0, 'Forwarding errors release the request');
-            evidence.push({ preheaders, canceledHeaders, canceledBody, failed });
             // Repeated completed bundles retain one body without losing receipts.
             for (let n = 0; n < 5; n++) await page.evaluate(() => fetch('/duplicate').then(r => r.text()));
             const duplicates = await command('httpSnapshot');
@@ -208,8 +200,7 @@ test('HTTP proxy snapshots preserve delivered bodies and exclude replay tunnels'
             assert(!afterReplay.records?.some(record => record.url === `${url}/replay`), 'APIRequestContext CONNECT is not browser HTTP delivery');
           }
         }
-      } catch (error) { evidence.push({ encoding, error: error instanceof Error ? error.message : String(error) }); throw error; }
-      finally {
+      } finally {
         await context.close(); await browser.close();
         if (!stopped) await command('dispose');
         server.closeAllConnections(); server.close();
