@@ -180,6 +180,12 @@ public sealed class Ai
 
     public Result<EmbedReply, AiError> Embed(EmbedRequest request, OwnKey? key = null)
     {
+        return Call("/embeddings", EmbedBody(request), key)
+            .Match(ParseEmbedReply, Result<EmbedReply, AiError>.Err);
+    }
+
+    internal static JsonObject EmbedBody(EmbedRequest request)
+    {
         var body = new JsonObject
         {
             ["model"] = request.Model,
@@ -192,12 +198,10 @@ public sealed class Ai
             body["dimensions"] = d;
         }
         MergeExtra(body, request.Extra);
-
-        return Call("/embeddings", body, key)
-            .Match(ParseEmbedReply, Result<EmbedReply, AiError>.Err);
+        return body;
     }
 
-    private static Result<EmbedReply, AiError> ParseEmbedReply(JsonNode reply)
+    internal static Result<EmbedReply, AiError> ParseEmbedReply(JsonNode reply)
     {
         if (reply["data"] is not JsonArray data)
         {
@@ -271,7 +275,7 @@ public sealed class Ai
         return Result<JsonNode, AiError>.Err(ErrorFromReply(response.StatusCode, reply));
     }
 
-    private static AiError ErrorFromReply(ushort status, JsonNode? reply)
+    internal static AiError ErrorFromReply(ushort status, JsonNode? reply)
     {
         // Google's compatibility endpoint wraps the error in a one-element array.
         if (reply is JsonArray { Count: 1 } wrapped)
@@ -295,7 +299,7 @@ public sealed class Ai
         return new AiError(code, message);
     }
 
-    private static JsonObject ChatBody(ChatRequest request)
+    internal static JsonObject ChatBody(ChatRequest request)
     {
         var body = new JsonObject
         {
@@ -397,7 +401,7 @@ public sealed class Ai
         return message;
     }
 
-    private static Result<ChatReply, AiError> ParseChatReply(JsonNode body)
+    internal static Result<ChatReply, AiError> ParseChatReply(JsonNode body)
     {
         if (
             body["choices"] is not JsonArray { Count: > 0 } choices

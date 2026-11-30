@@ -213,35 +213,8 @@ impl Ai {
     }
 
     fn embed_inner(&self, req: &EmbedRequest, key: Option<&OwnKey>) -> Result<EmbedReply, AiError> {
-        let mut obj = JsonObject::new();
-        obj.insert("model".into(), req.model.clone().into());
-        obj.insert("input".into(), req.input.clone().into());
-        if let Some(d) = req.dimensions {
-            obj.insert("dimensions".into(), d.into());
-        }
-        merge_extra(&mut obj, &req.extra);
-        let body = self.call("/embeddings", Json::Object(obj), key)?;
-        let embeddings = body
-            .get("data")
-            .and_then(Json::as_array)
-            .ok_or_else(|| bad_reply("no data"))?
-            .iter()
-            .map(|d| {
-                d.get("embedding")
-                    .and_then(Json::as_array)
-                    .map(|v| v.iter().filter_map(Json::as_f64).map(|x| x as f32).collect())
-                    .ok_or_else(|| bad_reply("no embedding"))
-            })
-            .collect::<Result<_, _>>()?;
-        let usage = EmbedUsage {
-            prompt_tokens: body.pointer("/usage/prompt_tokens").and_then(Json::as_u64).unwrap_or(0),
-            energy_tev: energy_tev(&body),
-        };
-        Ok(EmbedReply {
-            embeddings,
-            usage,
-            body,
-        })
+        let body = self.call("/embeddings", embed_request_json(req), key)?;
+        parse_embed_reply(body)
     }
 
     /// Sends one call. The gateway retries failed calls, so the library doesn't.
@@ -427,6 +400,41 @@ fn chat_request_json(req: &ChatRequest) -> Json {
     Json::Object(obj)
 }
 
+fn embed_request_json(req: &EmbedRequest) -> Json {
+    let mut obj = JsonObject::new();
+    obj.insert("model".into(), req.model.clone().into());
+    obj.insert("input".into(), req.input.clone().into());
+    if let Some(d) = req.dimensions {
+        obj.insert("dimensions".into(), d.into());
+    }
+    merge_extra(&mut obj, &req.extra);
+    Json::Object(obj)
+}
+
+fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
+    let embeddings = body
+        .get("data")
+        .and_then(Json::as_array)
+        .ok_or_else(|| bad_reply("no data"))?
+        .iter()
+        .map(|d| {
+            d.get("embedding")
+                .and_then(Json::as_array)
+                .map(|v| v.iter().filter_map(Json::as_f64).map(|x| x as f32).collect())
+                .ok_or_else(|| bad_reply("no embedding"))
+        })
+        .collect::<Result<_, _>>()?;
+    let usage = EmbedUsage {
+        prompt_tokens: body.pointer("/usage/prompt_tokens").and_then(Json::as_u64).unwrap_or(0),
+        energy_tev: energy_tev(&body),
+    };
+    Ok(EmbedReply {
+        embeddings,
+        usage,
+        body,
+    })
+}
+
 fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     let choice = body.pointer("/choices/0").ok_or_else(|| bad_reply("no choices"))?;
     let message = choice.get("message").ok_or_else(|| bad_reply("no message"))?;
@@ -473,4 +481,149 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
         usage,
         body,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chat_request_has_only_the_fields_given() {
+        let req = ChatRequest {
+            model: "a/b".into(),
+            messages: vec![ChatMessage::system("s"), ChatMessage::user("u")],
+            ..Default::default()
+        };
+        assert_eq!(
+            chat_request_json(&req),
+            json!({ "model": "a/b", "messages": [
+                { "role": "system", "content": "s" },
+                { "role": "user", "content": "u" },
+            ] })
+        );
+    }
+
+    #[test]
+    fn chat_request_carries_tools_options_and_extra() {
+        let mut extra = JsonObject::new();
+        extra.insert("top_p".into(), json!(0.5));
+        let req = ChatRequest {
+            model: "a/b".into(),
+            messages: vec![ChatMessage::tool_result("call_1", "{}")],
+            temperature: Some(0.2),
+            max_completion_tokens: Some(10),
+            stop: Some(vec!["x".into()]),
+            seed: Some(7),
+            tools: Some(vec![Tool {
+                name: "f".into(),
+                description: None,
+                parameters: json!({ "type": "object" }),
+            }]),
+            tool_choice: Some(ToolChoice::Name("f".into())),
+            response_format: Some(json!({ "type": "json_object" })),
+            extra: Some(extra),
+        };
+        assert_eq!(
+            chat_request_json(&req),
+            json!({
+                "model": "a/b",
+                "messages": [{ "role": "tool", "content": "{}", "tool_call_id": "call_1" }],
+                "temperature": 0.2,
+                "max_completion_tokens": 10,
+                "stop": ["x"],
+                "seed": 7,
+                "tools": [{ "type": "function", "function": { "name": "f", "parameters": { "type": "object" } } }],
+                "tool_choice": { "type": "function", "function": { "name": "f" } },
+                "response_format": { "type": "json_object" },
+                "top_p": 0.5,
+            })
+        );
+    }
+
+    #[test]
+    fn chat_reply_reads_text_tool_calls_and_energy() {
+        let reply = parse_chat_reply(json!({
+            "choices": [{ "message": { "content": null, "tool_calls": [
+                { "id": "c1", "type": "function", "function": { "name": "f", "arguments": "{\"a\":1}" } }
+            ] }, "finish_reason": "tool_calls" }],
+            "usage": { "prompt_tokens": 3, "completion_tokens": 4, "energy_tev": 0.25 },
+        }))
+        .unwrap();
+        assert_eq!(reply.text, None);
+        assert_eq!(reply.finish_reason, "tool_calls");
+        assert_eq!(reply.tool_calls.len(), 1);
+        assert_eq!(reply.tool_calls[0].name, "f");
+        assert_eq!(reply.tool_calls[0].arguments, r#"{"a":1}"#);
+        assert_eq!((reply.usage.prompt_tokens, reply.usage.completion_tokens), (3, 4));
+        assert_eq!(reply.usage.energy_tev, 0.25);
+
+        // A reply from the developer's own provider has no energy.
+        let own = parse_chat_reply(json!({ "choices": [{ "message": { "content": "hi" } }] })).unwrap();
+        assert_eq!(own.text.as_deref(), Some("hi"));
+        assert_eq!(own.usage.energy_tev, 0.0);
+
+        assert_eq!(parse_chat_reply(json!({})).unwrap_err().code, "upstream_error");
+    }
+
+    #[test]
+    fn a_reply_goes_back_into_the_conversation() {
+        let reply = parse_chat_reply(json!({ "choices": [{ "message": { "content": null, "tool_calls": [
+            { "id": "c1", "function": { "name": "f", "arguments": "{}" } }
+        ] } }] }))
+        .unwrap();
+        let req = ChatRequest {
+            model: "a/b".into(),
+            messages: vec![ChatMessage::from_reply(&reply)],
+            ..Default::default()
+        };
+        assert_eq!(
+            chat_request_json(&req)["messages"][0],
+            json!({ "role": "assistant", "content": null, "tool_calls": [
+                { "id": "c1", "type": "function", "function": { "name": "f", "arguments": "{}" } }
+            ] })
+        );
+    }
+
+    #[test]
+    fn embeddings_round_trip() {
+        let req = EmbedRequest {
+            model: "e/m".into(),
+            input: vec!["a".into(), "b".into()],
+            dimensions: Some(2),
+            extra: None,
+        };
+        assert_eq!(
+            embed_request_json(&req),
+            json!({ "model": "e/m", "input": ["a", "b"], "dimensions": 2 })
+        );
+        let reply = parse_embed_reply(json!({
+            "data": [{ "embedding": [0.5, 1.0] }, { "embedding": [0.0, -1.0] }],
+            "usage": { "prompt_tokens": 2, "energy_tev": 0.01 },
+        }))
+        .unwrap();
+        assert_eq!(reply.embeddings, vec![vec![0.5, 1.0], vec![0.0, -1.0]]);
+        assert_eq!(reply.usage.prompt_tokens, 2);
+        assert_eq!(reply.usage.energy_tev, 0.01);
+        assert_eq!(parse_embed_reply(json!({})).unwrap_err().code, "upstream_error");
+    }
+
+    #[test]
+    fn errors_keep_our_codes_and_map_others_by_status() {
+        let ours = json!({ "error": { "code": "insufficient_quota", "message": "cap" } });
+        assert_eq!(error_from_reply(402, &ours).code, "insufficient_quota");
+        assert_eq!(error_from_reply(402, &ours).message, "cap");
+
+        let numeric = json!({ "error": { "code": 429, "message": "slow down" } });
+        assert_eq!(error_from_reply(429, &numeric).code, "rate_limit_exceeded");
+
+        let google = json!([{ "error": { "code": 400, "message": "bad" } }]);
+        assert_eq!(error_from_reply(400, &google).code, "invalid_request");
+        assert_eq!(error_from_reply(400, &google).message, "bad");
+
+        for (status, code) in [(408, "timeout"), (413, "invalid_request"), (500, "upstream_error")] {
+            assert_eq!(error_from_reply(status, &Json::Null).code, code);
+        }
+        assert_eq!(error_from_reply(503, &Json::Null).message, "The call failed.");
+    }
 }

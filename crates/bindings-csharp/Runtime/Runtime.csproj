@@ -59,6 +59,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SpacetimeDB.Testing" />
     <InternalsVisibleTo Include="SpacetimeDB.Testing.Tests" />
+    <InternalsVisibleTo Include="Runtime.Tests" />
   </ItemGroup>
 
   <ItemGroup>
