@@ -63,6 +63,10 @@ fn is_template_path(path: &Path) -> bool {
     path.starts_with("templates")
 }
 
+fn is_stack_bench_reference_app_path(path: &Path) -> bool {
+    path.starts_with("tools/stack-bench/reference-apps")
+}
+
 fn minimum_release_age(path: &Path) -> Result<u64> {
     let workspace = fs::read_to_string(path)?;
     workspace
@@ -180,6 +184,11 @@ fn check_pnpm_release_age_policy() -> Result<()> {
         // They must not require adjacent .npmrc files for this repo's package-age
         // policy; smoketests enforce it at the pnpm process boundary instead.
         if is_template_path(&package_json_path) {
+            continue;
+        }
+        // StackBench copies these apps into its sandbox and installs them there with npm,
+        // as it does the apps agents build.
+        if is_stack_bench_reference_app_path(&package_json_path) {
             continue;
         }
         let package_json = read_package_json(&package_json_path)?;
