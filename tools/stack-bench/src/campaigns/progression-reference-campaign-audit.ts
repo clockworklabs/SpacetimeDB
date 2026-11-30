@@ -46,6 +46,7 @@ interface CampaignRunAuditInput {
 
 interface RunAuditSummary {
   ok: boolean;
+  graphPassed: boolean;
   graphOwned: ProgressionReferenceAuditReport['graphOwned'];
   finalCatalogAudit: {
     status: string;
@@ -73,6 +74,7 @@ interface ReferenceCampaignAttemptAudit {
   ok: boolean;
   progressionGraph: {
     complete: boolean;
+    passed: boolean;
     nodes: { covered: number; total: number };
     checks: { covered: number; total: number };
     points: number;
@@ -139,6 +141,7 @@ function summarizeAttempt(attempt: CampaignAttemptPlan, execution: CampaignExecu
     ok: audit.ok,
     progressionGraph: {
       complete: audit.graphOwned.complete,
+      passed: audit.graphPassed,
       nodes: { covered: audit.graphOwned.coveredNodes, total: audit.graphOwned.nodes },
       checks: { covered: audit.graphOwned.coveredChecks, total: audit.graphOwned.checks },
       points: audit.graphOwned.points,
@@ -203,11 +206,11 @@ export function auditProgressionReferenceCampaign(directory: string, {
   };
 }
 
-/** Every attempt passed its whole planned graph, and the checks outside it were not run. */
+/** Every attempt passed every planned check, and the recipe's other checks were not run. */
 export function referenceAuditIncomplete(report: ReferenceCampaignAudit): boolean {
   const attempts = report.attempts as ReferenceCampaignAttemptAudit[];
   return !report.ok && attempts.every(attempt =>
-    attempt.progressionGraph.complete && attempt.fullRecipeCatalog.status === 'not-run');
+    attempt.progressionGraph.passed && attempt.fullRecipeCatalog.status === 'not-run');
 }
 
 export function formatProgressionReferenceCampaignAudit(

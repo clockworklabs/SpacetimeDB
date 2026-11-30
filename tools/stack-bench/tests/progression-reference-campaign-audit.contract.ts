@@ -26,6 +26,7 @@ function completedCampaign() {
 
 const passingAudit = {
   ok: false,
+  graphPassed: true,
   graphOwned: {
     nodes: 43,
     checks: 146,
@@ -86,7 +87,12 @@ test('completed reference campaigns audit exact owners and recipe bindings', () 
   assert(first);
   assert.deepEqual(first.progressionGraph.checks, { covered: 146, total: 146 });
   assert.equal(first.fullRecipeCatalog.status, 'not-run');
-  assert.equal(referenceAuditIncomplete(report), true, 'a complete graph with the rest unrun is incomplete, not failed');
+  assert.equal(referenceAuditIncomplete(report), true, 'a passed graph with the rest unrun is incomplete, not failed');
+  const failedCheck = auditProgressionReferenceCampaign(campaign.paths.root, { readState: () => campaign,
+    auditRun: () => ({ ...structuredClone(passingAudit), graphPassed: false }) });
+  assert(failedCheck);
+  assert.equal(referenceAuditIncomplete(failedCheck), false, 'a failed planned check fails the audit');
+  assert.match(formatProgressionReferenceCampaignAudit(failedCheck), /Reference progression audit: FAIL/);
   assert.equal(first.fullRecipeCatalog.outsideGraph.length, 2);
   assert.match(formatProgressionReferenceCampaignAudit(report),
     /Reference progression audit: INCOMPLETE/);

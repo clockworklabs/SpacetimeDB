@@ -74,6 +74,8 @@ type RecordedResult = NonNullable<ProgressionEvent['result']> & { sourceSha256: 
 
 export interface ProgressionReferenceAuditReport {
   ok: boolean;
+  // Every planned check passed in its first build, with no repair; the rest of the recipe is not considered.
+  graphPassed: boolean;
   progression: ProgressionInput['identity'];
   recipe: ExactRecipeIdentity;
   actions: AuditAction[];
@@ -327,11 +329,12 @@ export function auditProgressionReferenceRun({ outputDir, progression, featureCa
   const coverage = coverageReport(validatedProgression.definition, validatedRelease,
     coveredNodeIds, coveredCheckIds);
   const terminal = progressionEngine.nextAction(state);
+  const graphPassed = terminal.type === 'terminal' && terminal.outcome.kind === 'passed'
+    && coverage.graphOwned.complete && grants.length === 0
+    && actions.every(action => action.type === 'build' && action.passed);
   return {
-    ok: terminal.type === 'terminal' && terminal.outcome.kind === 'passed'
-      && coverage.graphOwned.complete && grants.length === 0
-      && coverage.finalCatalogAudit.status === 'passed'
-      && actions.every(action => action.type === 'build' && action.passed),
+    ok: graphPassed && coverage.finalCatalogAudit.status === 'passed',
+    graphPassed,
     progression: validatedProgression.identity,
     recipe: recipeIdentity,
     actions,
