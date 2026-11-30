@@ -84,7 +84,14 @@ pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches)
         spacetimedb_login_and_save(&mut config, &host, true, open_browser).await?;
     } else {
         let token = spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
-        register_server_key(paths, &host, &token).await?;
+        // Logging in has worked by now, so a registration problem is a warning, not an error.
+        let registered = match config.web_session_token() {
+            Some(session_token) => register_server_key(paths, &host, session_token, &token).await,
+            None => Err(anyhow::anyhow!("there is no website session to register it with")),
+        };
+        if let Err(e) = registered {
+            eprintln!("Warning: this machine's server key was not registered for AI Gateway calls: {e:#}");
+        }
     }
 
     Ok(())
@@ -93,7 +100,15 @@ pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches)
 /// Creates the key a local server signs logins and AI Gateway calls with, if it doesn't exist yet,
 /// and registers it with the signed-in account, so AI calls from this machine's server bill that account.
 /// `spacetime start` uses the key in the same folder.
-async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) -> anyhow::Result<()> {
+///
+/// The website session token authorizes the registration. The login token only names the account:
+/// the CLI sends it to every server it talks to, so it must not be enough to register a key.
+async fn register_server_key(
+    paths: &SpacetimePaths,
+    host: &Url,
+    session_token: &str,
+    login_token: &str,
+) -> anyhow::Result<()> {
     let public_path = paths.cli_config_dir.jwt_pub_key();
     let private_path = paths.cli_config_dir.jwt_priv_key();
     let public_pem = match (public_path.read().ok(), private_path.read().ok()) {
@@ -114,24 +129,27 @@ async fn register_server_key(paths: &SpacetimePaths, host: &Url, token: &str) ->
         ),
     };
 
-    let proof = sign_registration(&private_path.read()?, token)?;
+    let proof = sign_registration(&private_path.read()?, login_token)?;
 
-    #[derive(Deserialize)]
-    struct Registered {
-        key_id: String,
-    }
-    let registered: Registered = reqwest::Client::new()
+    let response = reqwest::Client::new()
         .post(host.join("ai/v1/keys")?)
-        .bearer_auth(token)
+        .bearer_auth(session_token)
         .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)?, "proof": proof }))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    if !status.is_success() {
+        let reason = body
+            .pointer("/error/message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("no reason given");
+        anyhow::bail!("the website refused it ({status}): {reason}");
+    }
+    let key_id = body.get("key_id").and_then(|k| k.as_str()).unwrap_or("?");
     println!(
-        "Registered this machine's server key ({}) for AI Gateway calls.",
-        registered.key_id
+        "Registered this machine's server key ({key_id}, {}) for AI Gateway calls.",
+        public_path.display()
     );
     Ok(())
 }
