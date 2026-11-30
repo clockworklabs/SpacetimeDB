@@ -5,9 +5,9 @@ use ci_common::ensure_repo_root;
 use clap::Parser;
 use duct::cmd;
 
-/// Verify that no npm lockfiles are committed outside StackBench's reference apps. Other JavaScript packages in this repository are
-/// installed with pnpm, so a `package-lock.json` is never read and only goes stale, while
-/// Dependabot still reports every vulnerability it pins.
+/// Verify that no npm lockfiles are committed outside StackBench's reference apps. Other JavaScript
+/// packages in this repository are installed with pnpm, so a `package-lock.json` is never read and
+/// only goes stale, while Dependabot still reports every vulnerability it pins.
 #[derive(Parser)]
 struct Cli {}
 
