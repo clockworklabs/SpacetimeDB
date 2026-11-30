@@ -61,7 +61,7 @@ RUN pnpm --filter spacetimedb install --frozen-lockfile --ignore-scripts \
     && pnpm --filter spacetimedb run build \
     && test -f crates/bindings-typescript/dist/server/index.d.ts \
     && test -f crates/bindings-typescript/dist/server/index.mjs \
-    && cp licenses/BSL.txt crates/bindings-typescript/LICENSE.txt \
+    && cp --remove-destination licenses/BSL.txt crates/bindings-typescript/LICENSE.txt \
     && cd crates/bindings-typescript && pnpm pack --out /workspace/spacetimedb.tgz
 
 FROM mcr.microsoft.com/playwright:v1.62.1-noble@sha256:c091b21d9fae78c76e85cd4356431e9b018402f172a214fc7d7a5e9a7e29d8ac
