@@ -233,6 +233,22 @@ namespace SpacetimeDB
     [AttributeUsage(AttributeTargets.Method, Inherited = false)]
     public sealed class HttpRouterAttribute() : Attribute { }
 
+    /// <summary>
+    /// Registers a class as a manual migration from the schema with the given hash.
+    ///
+    /// <para>
+    /// The class must be <c>static partial</c>, declare the old tables it reads in a nested
+    /// <c>static partial class Dropped</c>, and declare <c>static void Migrate(MigrationContext ctx)</c>.
+    /// <c>spacetime migrate generate</c> writes this declaration.
+    /// </para>
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+    public sealed class MigrationAttribute : Attribute
+    {
+        /// <summary>The old schema's hash: <c>0x</c> followed by 64 hex digits.</summary>
+        public string Hash { get; init; } = "";
+    }
+
 #if NET10_0_OR_GREATER
     [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
     public sealed class ModuleDescriptorAttribute(Type descriptorType) : Attribute

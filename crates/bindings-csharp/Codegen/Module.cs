@@ -260,6 +260,11 @@ record ColumnDeclaration : MemberDeclaration
         {
             diag.Report(ErrorDescriptor.IncompatibleDefaultAttributesCombination, field);
         }
+
+        if (attrs.HasFlag(ColumnAttrs.Default) && MigrationDeclaration.IsInDropped(field))
+        {
+            diag.Report(ErrorDescriptor.DroppedColumnDefault, field);
+        }
     }
 
     public ColumnAttrs GetAttrs(TableAccessor tableAccessor) =>
@@ -292,7 +297,11 @@ record TableAccessor
         IsPublic = attr.Public;
         IsEvent = attr.Event;
         CachePolicy = attr.CachePolicy;
-        if (
+        if (table.isDropped && attr.Scheduled is not null)
+        {
+            diag.Report(ErrorDescriptor.DroppedTableScheduled, (data, Name));
+        }
+        else if (
             attr.Scheduled is { } reducer
             && table.GetColumnIndex(data, attr.ScheduledAt, diag) is { } scheduledAtIndex
         )
@@ -494,6 +503,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     public readonly EquatableArray<TableAccessor> TableAccessors;
     public readonly EquatableArray<TableIndex> Indexes;
 
+    /// <summary>Whether this is one of a migration's dropped tables, not a table of the module.</summary>
+    public readonly bool isDropped;
+
     private readonly bool isRowStruct;
     private readonly string assemblyIdentity;
     private readonly bool sharedContexts;
@@ -606,6 +618,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             : "SpacetimeDB.Internal";
 
         isRowStruct = ((INamedTypeSymbol)context.TargetSymbol).IsValueType;
+        isDropped = MigrationDeclaration.IsInDropped(context.TargetSymbol);
 
         if (Kind is TypeKind.Sum)
         {
@@ -1564,6 +1577,7 @@ record ViewDeclaration
     {
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(method, "View", diag);
         var attrData = context.Attributes.Single();
         var attr = attrData.ParseAs<ViewAttribute>();
         var hasContextParam = method.Parameters.Length > 0;
@@ -1870,6 +1884,7 @@ record ReducerDeclaration
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(method, "Reducer", diag);
         var attr = context.Attributes.Single().ParseAs<ReducerAttribute>();
 
         if (!method.ReturnsVoid)
@@ -2055,6 +2070,7 @@ record ProcedureDeclaration
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(method, "Procedure", diag);
         var attr = context.Attributes.Single().ParseAs<ProcedureAttribute>();
 
         if (
@@ -2318,6 +2334,7 @@ record HttpHandlerDeclaration
     {
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(method, "HTTP handler", diag);
         var compilation = context.SemanticModel.Compilation;
 
         if (method.Arity != 0 || method.Parameters.Length != 2)
@@ -2426,6 +2443,7 @@ record HttpRouterDeclaration
     {
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(method, "HTTP router", diag);
         var compilation = context.SemanticModel.Compilation;
 
         if (
@@ -2459,6 +2477,7 @@ record ClientVisibilityFilterDeclaration
     )
     {
         var fieldSymbol = (IFieldSymbol)context.TargetSymbol;
+        MigrationDeclaration.ReportIfInDropped(fieldSymbol, "Client visibility filter", diag);
 
         if (
             !fieldSymbol.IsStatic
@@ -3072,6 +3091,8 @@ public class Module : IIncrementalGenerator
             .WithTrackingName("SpacetimeDB.Table.GenerateExtensions")
             .RegisterSourceOutputs(context);
 
+        tables = tables.Where(t => !t.isDropped);
+
         var viewDeclarations = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(ViewAttribute).FullName!,
@@ -3199,6 +3220,23 @@ public class Module : IIncrementalGenerator
             .Collect()
             .Select((routers, ct) => new EquatableArray<HttpRouterDeclaration>(routers))
             .WithTrackingName("SpacetimeDB.HttpRouter.Collect");
+
+        var migrations = CollectDistinct(
+            "Migration",
+            context,
+            context
+                .SyntaxProvider.ForAttributeWithMetadataName(
+                    fullyQualifiedMetadataName: typeof(MigrationAttribute).FullName,
+                    predicate: (node, ct) => true, // already covered by attribute restrictions
+                    transform: (context, ct) =>
+                        context.ParseWithDiags(diag => new MigrationDeclaration(context, diag))
+                )
+                .ReportDiagnostics(context)
+                .Where(m => m.IsValid)
+                .WithTrackingName("SpacetimeDB.Migration.Parse"),
+            m => m.Hash!,
+            m => m.FullName
+        );
 
         var tableAccessors = CollectDistinct(
             "Table",

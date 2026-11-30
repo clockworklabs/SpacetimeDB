@@ -1734,6 +1734,24 @@ public static class GeneratorSnapshotTests
     }
 
     [Fact]
+    public static async Task Migrations()
+    {
+        var fixture = await Fixture.Compile("migrations");
+
+        var compilationAfterGen = await fixture.RunAndCheckGenerators(
+            new SpacetimeDB.Codegen.Type(),
+            new SpacetimeDB.Codegen.Module()
+        );
+
+        // The only errors are uses of `MigrationContext`, which isn't generated yet.
+        Assert.All(
+            GetCompilationErrors(compilationAfterGen)
+                .Where(d => d.Severity == DiagnosticSeverity.Error),
+            error => Assert.Contains("'MigrationContext'", error.GetMessage())
+        );
+    }
+
+    [Fact]
     public static async Task CSharpKeywordIdentifiersAreEscapedInGeneratedCode()
     {
         var fixture = await Fixture.Compile("server");
