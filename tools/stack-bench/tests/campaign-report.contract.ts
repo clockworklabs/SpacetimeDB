@@ -722,7 +722,7 @@ test('HTML escapes caller-controlled labels and reports exact scope', () => {
     throw new Error('a pending campaign must not read run evidence');
   });
   const html = renderCampaignHtml(report);
-  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /<script/i);
   assert.match(html, /&lt;script&gt;/);
   const malformedScope = structuredClone(report);
   (malformedScope.scope as typeof malformedScope.scope & { surprise: boolean }).surprise = true;

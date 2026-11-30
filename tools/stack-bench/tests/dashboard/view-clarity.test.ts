@@ -101,7 +101,7 @@ test('campaign separates aggregate scores from selected evidence and explains pe
   assert.match(categorized, /No observation details were recorded/);
   assert.match(categorized, /&lt;script&gt;Two orders/);
   assert.match(categorized, /Stopped at &lt;callAction&gt;/);
-  assert.doesNotMatch(categorized, /<script>|check-evidence[^>]* open/);
+  assert.doesNotMatch(categorized, /<script|check-evidence[^>]* open/i);
   const missing = attemptPage({ sheet, attemptId: attempt.id, tab: 'checks', evidence: null, log: '',
     checks: { attemptId: attempt.id, stack: 'spacetime', checks: [],
       grades: [{ id: 'grading', level: null, round: 0, score: null, error: 'grade bundle is missing' }] } });
@@ -134,7 +134,7 @@ test('campaign separates aggregate scores from selected evidence and explains pe
       { id: 'm2', role: 'Bash', text: 'echo hello', tool: true }],
   } });
   assert.match(transcriptHtml, /&lt;script&gt;/);
-  assert.doesNotMatch(transcriptHtml, /<script>|<details[^>]*open/);
+  assert.doesNotMatch(transcriptHtml, /<script|<details[^>]*open/i);
   assert.match(transcriptHtml, /data-transcript-before="100"/);
   attempt.status = 'running';
   const progression: CampaignProgression = {
