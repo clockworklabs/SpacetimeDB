@@ -107,6 +107,25 @@ internal record MigrationDeclaration
         yield return extensions;
     }
 
+    /// <summary>
+    /// Registers the migration with a <c>ModuleBuilder builder</c>, given the statements that
+    /// register its dropped tables with a <c>MigrationBuilder dropped</c>.
+    /// </summary>
+    public string GenerateRegistration(IEnumerable<string> droppedTables)
+    {
+        // The bytes in the order the hash is written, as `RegisterMigration` expects.
+        var bytes = string.Join(
+            ", ",
+            Enumerable.Range(0, Hash!.Length / 2).Select(i => "0x" + Hash.Substring(i * 2, 2))
+        );
+        return $$"""
+            builder.RegisterMigration([{{bytes}}], dropped =>
+            {
+                {{string.Join("\n", droppedTables)}}
+            });
+            """;
+    }
+
     public static bool IsInDropped(ISymbol symbol) => GetDropped(symbol) is not null;
 
     /// <summary>The migration's Dropped class that contains <paramref name="symbol"/>, if any.</summary>

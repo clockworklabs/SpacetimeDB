@@ -16,6 +16,40 @@ namespace MyModule.Migrations
                     internal userReadOnly()
                         : base("dropped.user") { }
 
+                    internal static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+                        SpacetimeDB.BSATN.ITypeRegistrar registrar
+                    ) =>
+                        new(
+                            SourceName: "user",
+                            ProductTypeRef: (uint)
+                                new global::MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User.BSATN()
+                                    .GetAlgebraicType(registrar)
+                                    .Ref_,
+                            PrimaryKey: [0],
+                            Indexes:
+                            [
+                                new(
+                                    SourceName: "user_id_idx_btree",
+                                    AccessorName: "id",
+                                    Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                                ),
+                                new(
+                                    SourceName: "user_name_idx_btree",
+                                    AccessorName: "name",
+                                    Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([1])
+                                ),
+                            ],
+                            Constraints:
+                            [
+                                global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                            ],
+                            Sequences: [],
+                            TableType: SpacetimeDB.Internal.TableType.User,
+                            TableAccess: SpacetimeDB.Internal.TableAccess.Public,
+                            DefaultValues: [],
+                            IsEvent: false
+                        );
+
                     /// <summary>
                     /// Returns the number of rows in this table.
                     ///
@@ -44,6 +78,18 @@ namespace MyModule.Migrations
                         public global::MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User? Find(
                             ulong key
                         ) => FindSingle(key);
+
+                        public bool TryFind(
+                            ulong key,
+                            out global::MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User row
+                        )
+                        {
+                            var found = FindSingle(key);
+                            row = found.GetValueOrDefault();
+                            return found.HasValue;
+                        }
+
+                        public bool Contains(ulong key) => FindSingle(key) is not null;
                     }
 
                     public idIndex id => new();

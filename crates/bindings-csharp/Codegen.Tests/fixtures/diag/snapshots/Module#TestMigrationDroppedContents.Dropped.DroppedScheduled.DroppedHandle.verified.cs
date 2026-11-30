@@ -14,6 +14,35 @@ partial class TestMigrationDroppedContents
                 internal DroppedScheduledReadOnly()
                     : base("dropped.DroppedScheduled") { }
 
+                internal static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+                    SpacetimeDB.BSATN.ITypeRegistrar registrar
+                ) =>
+                    new(
+                        SourceName: "DroppedScheduled",
+                        ProductTypeRef: (uint)
+                            new global::TestMigrationDroppedContents.Dropped.DroppedScheduled.BSATN()
+                                .GetAlgebraicType(registrar)
+                                .Ref_,
+                        PrimaryKey: [0],
+                        Indexes:
+                        [
+                            new(
+                                SourceName: "DroppedScheduled_Id_idx_btree",
+                                AccessorName: "Id",
+                                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                            ),
+                        ],
+                        Constraints:
+                        [
+                            global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                        ],
+                        Sequences: [],
+                        TableType: SpacetimeDB.Internal.TableType.User,
+                        TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                        DefaultValues: [],
+                        IsEvent: false
+                    );
+
                 /// <summary>
                 /// Returns the number of rows in this table.
                 ///
@@ -42,6 +71,18 @@ partial class TestMigrationDroppedContents
                     public global::TestMigrationDroppedContents.Dropped.DroppedScheduled? Find(
                         ulong key
                     ) => FindSingle(key);
+
+                    public bool TryFind(
+                        ulong key,
+                        out global::TestMigrationDroppedContents.Dropped.DroppedScheduled row
+                    )
+                    {
+                        var found = FindSingle(key);
+                        row = found.GetValueOrDefault();
+                        return found.HasValue;
+                    }
+
+                    public bool Contains(ulong key) => FindSingle(key) is not null;
                 }
 
                 public IdIndex Id => new();

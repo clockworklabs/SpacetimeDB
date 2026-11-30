@@ -14,6 +14,25 @@ partial class TestMigrationDroppedContents
                 internal DroppedDefaultReadOnly()
                     : base("dropped.DroppedDefault") { }
 
+                internal static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+                    SpacetimeDB.BSATN.ITypeRegistrar registrar
+                ) =>
+                    new(
+                        SourceName: "DroppedDefault",
+                        ProductTypeRef: (uint)
+                            new global::TestMigrationDroppedContents.Dropped.DroppedDefault.BSATN()
+                                .GetAlgebraicType(registrar)
+                                .Ref_,
+                        PrimaryKey: [],
+                        Indexes: [],
+                        Constraints: [],
+                        Sequences: [],
+                        TableType: SpacetimeDB.Internal.TableType.User,
+                        TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                        DefaultValues: [],
+                        IsEvent: false
+                    );
+
                 /// <summary>
                 /// Returns the number of rows in this table.
                 ///
