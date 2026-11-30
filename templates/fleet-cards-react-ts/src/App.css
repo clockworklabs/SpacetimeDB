@@ -1,0 +1,296 @@
+/* The screens around the game: name, lobby, searching and result. The board
+   itself is styled in Board.css. */
+
+.screen {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+}
+
+/* Title */
+
+.title {
+  font-size: clamp(3.2rem, 11vw, 6.5rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.title span {
+  background: linear-gradient(266deg, var(--green), var(--violet));
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.06em;
+}
+
+.lockup {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* Your mothership with two escorts on each wing. */
+.lockup-fleet {
+  align-items: center;
+  display: flex;
+  gap: clamp(0.25rem, 2vw, 1.25rem);
+  justify-content: center;
+}
+
+.flagship {
+  animation: drift 7s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 28px rgb(76 244 144 / 28%));
+  width: clamp(150px, 34vw, 300px);
+}
+
+.escort {
+  animation: drift 5s ease-in-out infinite alternate;
+  width: clamp(44px, 10vw, 92px);
+}
+
+.escort.inner {
+  margin-top: clamp(1rem, 6vw, 4rem);
+}
+
+.escort.outer {
+  animation-delay: -2.5s;
+  margin-top: clamp(2.5rem, 13vw, 8.5rem);
+  width: clamp(36px, 8vw, 72px);
+}
+
+.escort.right {
+  animation-delay: -1.2s;
+}
+
+@keyframes drift {
+  from {
+    transform: translateY(-4px);
+  }
+
+  to {
+    transform: translateY(5px);
+  }
+}
+
+/* Lobby and name entry */
+
+.status {
+  animation: pulse 1.6s ease-in-out infinite alternate;
+  color: var(--green);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  text-transform: uppercase;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.commander {
+  align-items: baseline;
+  display: flex;
+  gap: 0.75rem;
+}
+
+.commander .value {
+  font-size: 1.05rem;
+}
+
+.name-form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 380px;
+  width: 100%;
+}
+
+.name-form div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.name-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.error {
+  border-left: 2px solid var(--red);
+  color: var(--orange);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  padding: 0.35rem 0.75rem;
+}
+
+/* Searching: a radar with the seconds left in the middle. */
+
+.radar {
+  --ring: rgb(76 244 144 / 22%);
+
+  aspect-ratio: 1;
+  background:
+    radial-gradient(
+      circle,
+      transparent 32%,
+      var(--ring) 32.6%,
+      transparent 33.4%
+    ),
+    radial-gradient(
+      circle,
+      transparent 65%,
+      var(--ring) 65.6%,
+      transparent 66.4%
+    ),
+    linear-gradient(var(--ring), var(--ring)) center / 1px 100% no-repeat,
+    linear-gradient(var(--ring), var(--ring)) center / 100% 1px no-repeat,
+    radial-gradient(circle, rgb(76 244 144 / 8%), transparent 70%);
+  border: 1px solid rgb(76 244 144 / 45%);
+  border-radius: 50%;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  position: relative;
+  width: min(280px, 70vw);
+}
+
+.radar-sweep {
+  animation: sweep 2.4s linear infinite;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 280deg,
+    rgb(76 244 144 / 55%) 360deg
+  );
+  border-radius: 50%;
+  inset: 0;
+  position: absolute;
+}
+
+.radar-blip {
+  animation: blip 2.4s linear infinite;
+  background: var(--green);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--green);
+  height: 6px;
+  left: 68%;
+  position: absolute;
+  top: 27%;
+  width: 6px;
+}
+
+.radar-value {
+  font-family: var(--mono);
+  font-size: 3.5rem;
+  font-weight: 700;
+  position: relative;
+  text-shadow: 0 0 18px var(--space);
+}
+
+@keyframes sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes blip {
+  0%,
+  8% {
+    opacity: 0;
+  }
+
+  14% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Result: shown over the finished board. */
+
+.result {
+  align-content: center;
+  animation: fade-in 0.4s ease-out;
+  background: rgb(6 6 6 / 84%);
+  display: grid;
+  gap: 1.5rem;
+  inset: 0;
+  justify-items: center;
+  padding: 1rem;
+  position: fixed;
+  z-index: 10;
+}
+
+.result .mothership-art {
+  animation: arrive 0.9s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+  filter: drop-shadow(
+    0 0 36px color-mix(in srgb, var(--lamp) 45%, transparent)
+  );
+  width: min(360px, 70vw);
+}
+
+.result h2 {
+  animation: headline 0.7s cubic-bezier(0.2, 0.9, 0.2, 1) 0.15s backwards;
+  background: linear-gradient(266deg, var(--green), var(--violet));
+  background-clip: text;
+  color: transparent;
+  font-size: clamp(4rem, 16vw, 9rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  padding: 0 0.06em 0.08em;
+}
+
+.result.enemy h2 {
+  background-image: linear-gradient(266deg, var(--orange), var(--red));
+}
+
+.result button {
+  animation: fade-in 0.5s ease-out 0.6s backwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 60px;
+  }
+}
+
+@keyframes headline {
+  from {
+    letter-spacing: 0.3em;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flagship,
+  .escort,
+  .status,
+  .radar-sweep,
+  .radar-blip,
+  .result,
+  .result * {
+    animation: none;
+  }
+
+  .radar-sweep {
+    display: none;
+  }
+}

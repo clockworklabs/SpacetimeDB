@@ -1,0 +1,124 @@
+Get a two-player Spacetime card game running with React and TypeScript.
+
+## Prerequisites
+
+- A recent version of [Node.js](https://nodejs.org/) 22, 24, or 26 or later
+- [Spacetime CLI](https://spacetimedb.com/install) installed
+
+Install the [Spacetime CLI](https://spacetimedb.com/install) before continuing.
+
+---
+
+## Create your project
+
+Run the `spacetime dev` command to create a new project with a TypeScript Spacetime module and React client.
+
+This will start the local Spacetime server, publish your module, generate TypeScript bindings, and start the React development server.
+
+```bash
+spacetime dev --template fleet-cards-react-ts
+```
+
+## Open your app
+
+Navigate to [http://localhost:5173](http://localhost:5173) to play.
+
+Each player commands a mothership with 20 hull. The first mothership to reach 0 hull loses.
+
+- You start with 3 cards and draw 1 at the start of each turn. You can hold at most 7.
+- Your energy goes up by 1 each turn, to a maximum of 8. Spend it to put ships into play. You can have at most 5 ships in play.
+- A ship can't attack on the turn it is played. After that, each ship attacks once per turn.
+- Click one of your ready ships, then an enemy ship or the enemy mothership. Two ships deal damage to each other. A mothership doesn't hit back.
+- While the enemy has a Shield ship in play, you must attack a Shield ship.
+- You have 45 seconds per turn. Miss two turns in a row and you lose.
+
+If nobody else joins within 5 seconds, the computer takes the other seat. To play another person on the same computer, open the second player in a private window, so each player gets their own identity.
+
+## Explore the project structure
+
+Your project contains both server and client code.
+
+Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface.
+
+```
+my-spacetime-app/
+├── spacetimedb/          # Your Spacetime module
+│   └── src/
+│       └── index.ts      # Cards, tables, reducers, and timers
+├── src/                  # React frontend
+│   ├── App.tsx           # Name, matchmaking, and results screens
+│   ├── Screens.tsx       # The title and the matchmaking radar
+│   ├── Board.tsx         # The game board, turns, and targeting
+│   ├── Mothership.tsx    # A mothership with its hull and energy meters
+│   ├── Cards.tsx         # Ships in play and cards in hand
+│   ├── art/              # Ship, mothership, and icon drawings
+│   └── module_bindings/  # Auto-generated types
+└── package.json
+```
+
+## Understand tables and reducers
+
+Open `spacetimedb/src/index.ts` to see the module code. Tables store game state. Reducers are functions that modify data. They are the only way to write to the database.
+
+The template has one reducer for each move a player makes:
+
+- `set_name` picks your commander name.
+- `find_game` joins a waiting player or starts waiting for one.
+- `play_card` puts a ship from your hand into play.
+- `attack` sends one of your ships against an enemy ship, or against the enemy mothership when `target_ship_id` is left out.
+- `end_turn` passes the turn.
+- `concede` gives up the game.
+
+Every rule is checked on the server. A reducer that rejects a move throws a `SenderError`, and the client shows its message:
+
+```typescript
+export const play_card = spacetimedb.reducer(
+  { card_id: t.u64() },
+  (ctx, { card_id }) => {
+    const { me } = startMove(ctx);
+    playCard(ctx, me, card_id);
+  }
+);
+```
+
+## Test with the CLI
+
+Open a new terminal and navigate to your project directory. Then use the Spacetime CLI to start a game and inspect it.
+
+```bash
+cd my-spacetime-app
+
+# Pick a name, then find a game
+spacetime call set_name '"Ada"'
+spacetime call find_game
+
+# Inspect the public board and your private hand
+spacetime sql "SELECT * FROM game"
+spacetime sql "SELECT * FROM seat"
+spacetime sql "SELECT * FROM my_hand"
+```
+
+## Understand hidden hands and turns
+
+A card game needs information that only one player can see. The module keeps it on the server:
+
+- `game`, `seat`, and `ship` are public. Both players see the board, each mothership's hull and energy, and how many cards each player holds.
+- `card` is private. Clients cannot subscribe to it.
+- `my_hand` is a view that returns only the caller's own cards in hand. Your opponent's hand never leaves the server.
+- Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`, so there is no hidden order to read.
+- `game_timer` is a schedule table. It runs `run_timer` to end a turn after 45 seconds, to seat the computer player, to play the computer's turn, and to delete a finished game after a minute. Two timed-out turns in a row lose the game.
+
+## Customize the game
+
+The card list and the game's numbers are at the top of `spacetimedb/src/index.ts`. Add cards, change costs and stats, or change the mothership's hull, the energy cap, or the turn length there.
+
+The computer player is `playBotTurn` in the same file. It plays its most expensive cards first, then attacks with every ready ship.
+
+Each ship is an SVG drawing in `src/art/Ships.tsx`, looked up by the card's name. A new card needs a drawing there, or it gets a plain placeholder ship. The colours of both fleets are in `src/art/art.css`, and the board's layout and animations are in `src/Board.css`.
+
+`src/Board.tsx` and `src/Mothership.tsx` repeat four numbers from the module so they know how much to draw: the turn length, the ship limit, the mothership's hull, and the energy cap. Change them there when you change them on the server.
+
+## Next steps
+
+- Read the [TypeScript SDK Reference](https://spacetimedb.com/docs/clients/typescript) for detailed API docs
+- See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for another complete React example

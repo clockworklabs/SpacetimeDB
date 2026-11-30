@@ -1,0 +1,142 @@
+/* Colours for the ship drawings. A drawing never names a colour itself: it
+   uses the classes below, and the side it belongs to sets the variables. */
+
+:root,
+.ally {
+  --plate-1: #e3e8f2;
+  --plate-2: #a7b1c4;
+  --plate-3: #68728a;
+  --plate-4: #2a2f3d;
+  --gun-metal: #4a5266;
+  --lamp: var(--green);
+  --exhaust: var(--teal);
+  --ink: #0a0b10;
+}
+
+.enemy {
+  --plate-1: #9d94a6;
+  --plate-2: #6b6377;
+  --plate-3: #453f52;
+  --plate-4: #1c1924;
+  --gun-metal: #2f2a3a;
+  --lamp: var(--red);
+  --exhaust: var(--orange);
+}
+
+.ship-art,
+.mothership-art {
+  display: block;
+  overflow: visible;
+}
+
+/* Enemy ships fly down the screen, towards you. */
+.enemy .ship-art,
+.enemy .mothership-art {
+  transform: rotate(180deg);
+}
+
+.ship-art *,
+.mothership-art * {
+  stroke: var(--ink);
+  stroke-linejoin: round;
+  stroke-width: 1.1;
+}
+
+.p1 {
+  fill: var(--plate-1);
+}
+
+.p2 {
+  fill: var(--plate-2);
+}
+
+.p3 {
+  fill: var(--plate-3);
+}
+
+.p4 {
+  fill: var(--plate-4);
+}
+
+.gun {
+  fill: var(--gun-metal);
+}
+
+.glass {
+  fill: #12283a;
+  stroke: var(--blue);
+  stroke-width: 0.9;
+}
+
+.lamp {
+  fill: var(--lamp);
+}
+
+.field {
+  fill: var(--teal);
+}
+
+.glint {
+  fill: #fff;
+  stroke: none;
+}
+
+.rivet {
+  fill: var(--ink);
+  opacity: 0.55;
+  stroke: none;
+}
+
+.seam {
+  fill: none;
+  opacity: 0.6;
+  stroke-linecap: round;
+  stroke-width: 0.9;
+}
+
+.charge {
+  fill: none;
+  stroke: var(--lamp);
+  stroke-linecap: round;
+  stroke-width: 1.4;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--plate-2);
+  stroke-width: 4.2;
+}
+
+.ring-edge {
+  fill: none;
+  stroke-width: 6.4;
+}
+
+/* Engine exhaust: a soft plume with no outline. */
+.burn {
+  fill: var(--exhaust);
+  opacity: 0.85;
+  stroke: none;
+  filter: drop-shadow(0 0 3px var(--exhaust));
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: burn 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes burn {
+  from {
+    opacity: 0.6;
+    transform: scaleY(0.82);
+  }
+
+  to {
+    opacity: 0.95;
+    transform: scaleY(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .burn {
+    animation: none;
+  }
+}

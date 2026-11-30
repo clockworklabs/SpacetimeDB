@@ -1,0 +1,1101 @@
+/* The game board: top bar, enemy zone, turn bar, your zone, your hand. */
+
+.app {
+  display: grid;
+  gap: 6px;
+  grid-template-rows: auto 1fr;
+  height: 100dvh;
+  margin: 0 auto;
+  max-width: 1480px;
+  min-height: 720px;
+  padding: 10px 24px 14px;
+}
+
+.topbar {
+  align-items: baseline;
+  display: flex;
+  justify-content: space-between;
+}
+
+.topbar .title {
+  font-size: 1.25rem;
+}
+
+.turn-count {
+  align-items: baseline;
+  display: flex;
+  gap: 0.6rem;
+}
+
+.app > .error {
+  left: 50%;
+  position: fixed;
+  top: 10px;
+  transform: translateX(-50%);
+  z-index: 20;
+}
+
+.board {
+  display: grid;
+  gap: 6px;
+  grid-template-rows: minmax(178px, 1fr) auto minmax(178px, 1fr) auto;
+  min-height: 0;
+}
+
+/* Zones: one for each fleet. Each has a mothership and a lane of ships. The
+   enemy mothership sits top right and yours bottom left. */
+
+.zone {
+  --side: var(--green);
+
+  align-items: center;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: clamp(380px, 32vw, 460px) 1fr;
+  padding: 6px 16px;
+  position: relative;
+}
+
+.zone.enemy {
+  --side: var(--red);
+
+  grid-template-columns: 1fr clamp(380px, 32vw, 460px);
+}
+
+/* A faint floor in the side's colour, brighter while it is that side's
+   turn. */
+.zone::before {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--side) 9%, transparent),
+    transparent 75%
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
+  content: '';
+  inset: 0;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12%,
+    #000 88%,
+    transparent
+  );
+  opacity: 0.45;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity 0.4s;
+}
+
+.zone.enemy::before {
+  transform: scaleY(-1);
+}
+
+.zone.active::before {
+  opacity: 1;
+}
+
+.lane {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  min-width: 0;
+  position: relative;
+}
+
+/* Motherships */
+
+.mothership {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  display: grid;
+  font: inherit;
+  --figure: clamp(150px, 12.5vw, 190px);
+
+  gap: 16px;
+  grid-template-columns: var(--figure) 1fr;
+  letter-spacing: 0;
+  padding: 4px;
+  position: relative;
+  text-align: left;
+  text-transform: none;
+}
+
+.zone.enemy .mothership {
+  grid-template-columns: 1fr var(--figure);
+}
+
+.zone.enemy .mothership-figure {
+  order: 1;
+}
+
+.mothership:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.mothership-figure {
+  animation: hover-drift 6s ease-in-out infinite alternate;
+  display: block;
+  width: var(--figure);
+  filter: drop-shadow(
+    0 0 14px color-mix(in srgb, var(--side) 22%, transparent)
+  );
+  position: relative;
+  transition: filter 0.4s;
+}
+
+.mothership.active .mothership-figure {
+  filter: drop-shadow(
+    0 0 22px color-mix(in srgb, var(--side) 55%, transparent)
+  );
+}
+
+@keyframes hover-drift {
+  from {
+    translate: 0 -2px;
+  }
+
+  to {
+    translate: 0 3px;
+  }
+}
+
+.mothership-data {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mothership-name {
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mothership.active .mothership-name {
+  color: var(--side);
+}
+
+/* A meter is a label, a bar and one number. */
+.meter {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 48px 1fr 22px;
+}
+
+.meter .value {
+  font-size: 1rem;
+  text-align: right;
+}
+
+.hull-bar {
+  display: flex;
+  gap: 2px;
+}
+
+.hull-bar .cell {
+  background: var(--green);
+  flex: 1;
+  height: 12px;
+  transform: skewX(-18deg);
+}
+
+.hull-bar .cell.lost {
+  background: var(--n6);
+}
+
+.meter.critical .cell:not(.lost) {
+  animation: pulse-dim 0.8s ease-in-out infinite alternate;
+}
+
+.energy-bar {
+  display: flex;
+  gap: 2px;
+}
+
+.crystal {
+  color: var(--blue);
+  width: 13px;
+}
+
+.crystal.full {
+  filter: drop-shadow(0 0 3px rgb(2 190 250 / 70%));
+}
+
+.crystal.spent {
+  opacity: 0.28;
+}
+
+.crystal.locked {
+  color: var(--n6);
+}
+
+.counts {
+  display: flex;
+  gap: 18px;
+}
+
+.count {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+}
+
+.count .label {
+  width: 48px;
+}
+
+/* Number shapes: crystal, burst and armour plate. */
+
+.icon {
+  display: block;
+  overflow: visible;
+}
+
+.icon-body {
+  fill: currentcolor;
+}
+
+.icon-shade {
+  fill: rgb(0 0 0 / 20%);
+}
+
+.icon-line {
+  fill: none;
+  stroke: rgb(0 0 0 / 30%);
+  stroke-width: 1;
+}
+
+.icon-crack {
+  fill: none;
+  stroke: var(--space);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.stat {
+  display: grid;
+  height: 28px;
+  place-items: center;
+  position: relative;
+  width: 28px;
+}
+
+.stat .icon {
+  inset: 0;
+  position: absolute;
+}
+
+.stat-cost {
+  color: var(--blue);
+}
+
+.stat-attack {
+  color: var(--yellow);
+}
+
+.stat-hull {
+  color: var(--green);
+}
+
+.stat-hull.damaged {
+  color: var(--red);
+}
+
+.stat-value {
+  color: var(--space);
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1;
+  position: relative;
+}
+
+/* Shield: a hexagonal field around the ship. */
+
+.shield-field {
+  animation: shield-hum 2.6s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 6px rgb(0 204 180 / 60%));
+  inset: -7%;
+  overflow: visible;
+  pointer-events: none;
+  position: absolute;
+}
+
+.shield-wall {
+  fill: rgb(0 204 180 / 9%);
+  stroke: var(--teal);
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+.shield-cells {
+  fill: none;
+  stroke: rgb(0 204 180 / 38%);
+  stroke-width: 0.8;
+}
+
+@keyframes shield-hum {
+  from {
+    opacity: 0.7;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* Ships in play */
+
+.unit {
+  animation: warp-in 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+  background: none;
+  border: 0;
+  color: inherit;
+  display: grid;
+  flex: none;
+  font: inherit;
+  gap: 4px;
+  justify-items: center;
+  letter-spacing: 0;
+  padding: 0 0 2px;
+  position: relative;
+  text-transform: none;
+  transition: translate 0.18s;
+  width: 132px;
+}
+
+.unit:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* A new ship jumps in from its own side of the board. */
+@keyframes warp-in {
+  from {
+    filter: brightness(3);
+    opacity: 0;
+    scale: 0.5 1.7;
+    translate: 0 var(--warp-from, 50px);
+  }
+}
+
+.zone.enemy .unit {
+  --warp-from: -50px;
+}
+
+.unit-art {
+  display: block;
+  margin-bottom: 8px;
+  position: relative;
+  width: 96px;
+}
+
+/* One of your ships that cannot attack this turn powers down. */
+.zone.ally .unit.idle .ship-art {
+  filter: saturate(0.35) brightness(0.62);
+}
+
+/* The landing ring under the ship. */
+.unit-ring {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--side) 14%, transparent),
+    transparent 68%
+  );
+  border: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
+  border-radius: 50%;
+  height: 104px;
+  left: 50%;
+  position: absolute;
+  top: -4px;
+  translate: -50% 0;
+  width: 104px;
+}
+
+.zone.ally .unit.idle .unit-ring {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+/* An empty slot is a ring with no ship on it. */
+.slot {
+  flex: none;
+  height: 162px;
+  position: relative;
+  width: 132px;
+}
+
+.slot::before {
+  border: 1px dashed color-mix(in srgb, var(--side) 22%, transparent);
+  border-radius: 50%;
+  content: '';
+  height: 104px;
+  left: 50%;
+  position: absolute;
+  top: -4px;
+  translate: -50% 0;
+  width: 104px;
+}
+
+/* Ready to attack: the ring glows and breathes. */
+.unit.can-attack .unit-ring {
+  animation: ring-ready 1.4s ease-in-out infinite alternate;
+  border-color: var(--side);
+}
+
+@keyframes ring-ready {
+  from {
+    box-shadow:
+      0 0 6px color-mix(in srgb, var(--side) 50%, transparent),
+      inset 0 0 10px color-mix(in srgb, var(--side) 20%, transparent);
+  }
+
+  to {
+    box-shadow:
+      0 0 20px color-mix(in srgb, var(--side) 85%, transparent),
+      inset 0 0 18px color-mix(in srgb, var(--side) 40%, transparent);
+  }
+}
+
+.unit.can-attack:hover {
+  translate: 0 -4px;
+}
+
+/* Selected attacker: lifted towards the enemy inside a spinning ring. */
+.unit.selected {
+  translate: 0 -12px;
+}
+
+.unit.selected .unit-ring {
+  animation: none;
+  border: 2px solid var(--text);
+  box-shadow:
+    0 0 24px var(--side),
+    inset 0 0 20px color-mix(in srgb, var(--side) 55%, transparent);
+}
+
+.unit.selected .unit-ring::after {
+  animation: spin 6s linear infinite;
+  border: 2px dashed var(--side);
+  border-radius: 50%;
+  content: '';
+  inset: -9px;
+  position: absolute;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* While you pick a target, enemies you cannot hit fade back. */
+.board.targeting .zone.enemy .unit:not(.targetable),
+.board.targeting .zone.enemy .mothership:not(.targetable) {
+  opacity: 0.38;
+}
+
+/* Valid target: red brackets close in on it. */
+.targetable {
+  cursor: crosshair;
+}
+
+.unit.targetable .unit-ring {
+  border-color: var(--red);
+  box-shadow: 0 0 16px rgb(255 76 76 / 55%);
+}
+
+.unit.targetable .unit-art::after,
+.mothership.targetable .mothership-figure::after {
+  --bracket: var(--text);
+
+  animation: lock-on 0.7s ease-in-out infinite alternate;
+  background:
+    linear-gradient(var(--bracket), var(--bracket)) top left / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) top left / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 2px 16px;
+  background-repeat: no-repeat;
+  content: '';
+  filter: drop-shadow(0 0 4px var(--red));
+  inset: -6px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.targetable:hover .unit-art::after,
+.mothership.targetable:hover .mothership-figure::after {
+  --bracket: var(--red);
+
+  animation: none;
+  inset: 0;
+}
+
+@keyframes lock-on {
+  from {
+    inset: -10px;
+  }
+
+  to {
+    inset: -2px;
+  }
+}
+
+/* Hit: the ship flashes white and shakes when its hull drops. */
+.hit {
+  animation: hit 0.55s ease-out;
+}
+
+.mothership-figure.hit {
+  animation:
+    hit 0.55s ease-out,
+    hover-drift 6s ease-in-out 0.55s infinite alternate;
+}
+
+@keyframes hit {
+  0% {
+    filter: brightness(4) drop-shadow(0 0 18px var(--red));
+    translate: -7px 0;
+  }
+
+  20% {
+    translate: 6px 2px;
+  }
+
+  40% {
+    filter: brightness(1.6) drop-shadow(0 0 12px var(--red));
+    translate: -4px -1px;
+  }
+
+  60% {
+    translate: 3px 0;
+  }
+
+  80% {
+    translate: -1px 0;
+  }
+}
+
+.unit-name {
+  color: var(--n3);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.unit-stats {
+  display: flex;
+  gap: 14px;
+}
+
+/* One pip per point of hull; lost points stay as red outlines. */
+.hull-pips {
+  display: flex;
+  gap: 2px;
+}
+
+.pip {
+  background: var(--green);
+  height: 4px;
+  transform: skewX(-18deg);
+  width: 9px;
+}
+
+.pip.lost {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+
+/* Turn bar: whose turn it is, the clock and the turn controls. */
+
+.turn-bar {
+  --side: var(--n4);
+
+  align-items: center;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(190px, auto) 1fr auto auto;
+  padding: 4px 16px;
+}
+
+.turn-bar.turn-ally {
+  --side: var(--green);
+}
+
+.turn-bar.turn-enemy {
+  --side: var(--red);
+}
+
+.turn-label {
+  animation: turn-change 0.7s cubic-bezier(0.2, 0.9, 0.2, 1);
+  align-items: center;
+  color: var(--side);
+  display: flex;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  gap: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* An arrow that points at the fleet whose turn it is. */
+.turn-label::before {
+  border: 6px solid transparent;
+  content: '';
+}
+
+.turn-ally .turn-label::before {
+  border-top-color: var(--side);
+  margin-top: 6px;
+}
+
+.turn-enemy .turn-label::before {
+  border-bottom-color: var(--side);
+  margin-bottom: 6px;
+}
+
+@keyframes turn-change {
+  from {
+    filter: brightness(2.5);
+    letter-spacing: 0.6em;
+    opacity: 0;
+  }
+}
+
+.timer {
+  align-items: center;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 2.2ch;
+}
+
+.timer-track {
+  background: var(--n6);
+  height: 2px;
+}
+
+.timer-fill {
+  background: var(--side);
+  box-shadow: 0 0 8px var(--side);
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.timer-value {
+  color: var(--yellow);
+  font-family: var(--mono);
+  font-size: 1.375rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.timer.urgent .timer-value {
+  animation: pulse-dim 0.5s ease-in-out infinite alternate;
+  color: var(--red);
+}
+
+.timer.urgent .timer-fill {
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+}
+
+@keyframes pulse-dim {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* Hand */
+
+.hand {
+  display: flex;
+  gap: 10px;
+  justify-content: safe center;
+  min-height: 222px;
+  padding: 12px 4px 0;
+}
+
+.hand-card {
+  --trim: var(--blue);
+
+  animation: draw 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+  background: none;
+  border: 0;
+  color: inherit;
+  flex: none;
+  font: inherit;
+  height: 210px;
+  letter-spacing: 0;
+  padding: 0;
+  position: relative;
+  text-align: left;
+  text-transform: none;
+  transition:
+    translate 0.18s,
+    filter 0.18s;
+  width: 150px;
+}
+
+.hand-card.weight-2 {
+  --trim: var(--purple);
+}
+
+.hand-card.weight-3 {
+  --trim: var(--yellow);
+}
+
+@keyframes draw {
+  from {
+    opacity: 0;
+    translate: 0 40px;
+  }
+}
+
+/* A card you cannot play yet is dark. */
+.hand-card:disabled {
+  --trim: var(--n5);
+
+  cursor: default;
+  filter: saturate(0.45) brightness(0.68);
+  opacity: 1;
+}
+
+.hand-card:hover:not(:disabled) {
+  filter: drop-shadow(
+    0 0 14px color-mix(in srgb, var(--trim) 60%, transparent)
+  );
+  translate: 0 -10px;
+}
+
+/* The card frame. The cut corners clip the border too, so the border is a
+   layer of trim colour with the card face laid over it. */
+.card {
+  background: var(--trim);
+  clip-path: var(--cut-corners);
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  grid-template-rows: 1fr auto;
+  inset: 0;
+  position: absolute;
+}
+
+.card::before {
+  background: linear-gradient(160deg, #1b1d25, #0c0d10 70%);
+  clip-path: var(--cut-corners);
+  content: '';
+  inset: 1px;
+  position: absolute;
+}
+
+.card > * {
+  position: relative;
+}
+
+/* A stripe of trim along the cut corner. */
+.card::after {
+  background: var(--trim);
+  clip-path: polygon(0 0, 28% 0, 100% 72%, 100% 100%);
+  content: '';
+  height: 14px;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 14px;
+}
+
+/* The rail down the left side holds the three numbers. */
+.card-rail {
+  align-items: center;
+  border-right: 1px solid var(--n6);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  grid-row: 1 / -1;
+  padding: 10px 0 20px;
+}
+
+/* One to three chevrons: the card's weight class. */
+.card-chevrons {
+  align-content: center;
+  display: grid;
+  flex: 1;
+  gap: 3px;
+}
+
+.card-chevrons span {
+  background: var(--trim);
+  clip-path: polygon(0 40%, 50% 0, 100% 40%, 100% 100%, 50% 60%, 0 100%);
+  height: 7px;
+  width: 12px;
+}
+
+/* The ship on a blueprint grid. */
+.card-art {
+  background-image:
+    linear-gradient(rgb(255 255 255 / 5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 5%) 1px, transparent 1px),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--trim) 20%, transparent),
+      transparent 70%
+    );
+  background-position: center;
+  background-size:
+    14px 14px,
+    14px 14px,
+    100% 100%;
+  display: grid;
+  margin: 8px 8px 0;
+  place-items: center;
+}
+
+.card-art .ship-art {
+  width: 100%;
+}
+
+.card-art .shield-field {
+  inset: 2%;
+}
+
+.card-title {
+  display: grid;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 10px 10px;
+}
+
+.card-name {
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.card-keyword {
+  color: var(--teal);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Narrow windows: the hand scrolls sideways, the ships get smaller and each
+   mothership stands above its numbers. */
+@media (max-width: 1180px) {
+  .hand {
+    overflow-x: auto;
+  }
+
+  .zone {
+    grid-template-columns: 230px 1fr;
+  }
+
+  .zone.enemy {
+    grid-template-columns: 1fr 230px;
+  }
+
+  .mothership,
+  .zone.enemy .mothership {
+    --figure: 118px;
+
+    gap: 6px;
+    grid-template-columns: 1fr;
+  }
+
+  .zone.enemy .mothership-figure {
+    order: 0;
+  }
+
+  .unit,
+  .slot {
+    width: 112px;
+  }
+}
+
+@media (max-width: 960px) {
+  .unit,
+  .slot {
+    width: 92px;
+  }
+
+  .unit-art {
+    width: 80px;
+  }
+
+  .unit-ring,
+  .slot::before {
+    height: 88px;
+    width: 88px;
+  }
+
+  .slot {
+    height: 146px;
+  }
+}
+
+/* Phones: each mothership becomes a slim bar above or below its lane. */
+@media (max-width: 860px) {
+  .app {
+    height: auto;
+    min-height: 100dvh;
+    padding: 8px 10px 12px;
+  }
+
+  .zone,
+  .zone.enemy {
+    gap: 8px;
+    grid-template-columns: 1fr;
+    padding: 6px 0;
+  }
+
+  .zone.enemy .mothership {
+    order: -1;
+  }
+
+  .zone.ally .mothership {
+    order: 1;
+  }
+
+  .mothership,
+  .zone.enemy .mothership {
+    --figure: 92px;
+
+    gap: 10px;
+    grid-template-columns: var(--figure) 1fr;
+  }
+
+  .mothership-data {
+    gap: 4px;
+  }
+
+  .mothership-name {
+    font-size: 1rem;
+  }
+
+  .lane {
+    align-items: flex-start;
+    gap: 2px;
+    min-height: 118px;
+  }
+
+  .unit,
+  .slot {
+    flex: 0 1 96px;
+    min-width: 0;
+    width: auto;
+  }
+
+  .slot {
+    aspect-ratio: 1;
+    height: auto;
+  }
+
+  .slot::before {
+    height: auto;
+    inset: -2px 0 auto;
+    aspect-ratio: 1;
+    translate: none;
+    width: 100%;
+  }
+
+  .unit-art {
+    width: 100%;
+  }
+
+  .unit-ring {
+    aspect-ratio: 1;
+    height: auto;
+    top: -2px;
+    width: 100%;
+  }
+
+  /* The name stays for screen readers; the drawing identifies the ship. */
+  .unit-name {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+
+  .unit-stats {
+    gap: 6px;
+  }
+
+  .unit .stat {
+    height: 22px;
+    width: 22px;
+  }
+
+  .unit .stat-value {
+    font-size: 0.75rem;
+  }
+
+  .pip {
+    width: 6px;
+  }
+
+  .turn-bar {
+    gap: 8px 10px;
+    grid-template-columns: 1fr auto auto;
+    padding: 4px 0;
+  }
+
+  .turn-bar .timer {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .turn-bar button {
+    padding: 0.6rem 0.8rem;
+  }
+
+  .hand {
+    margin: 0 -10px;
+    padding: 12px 10px 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mothership-figure,
+  .mothership-figure.hit,
+  .shield-field,
+  .unit,
+  .unit-ring,
+  .unit-ring::after,
+  .unit-art::after,
+  .mothership-figure::after,
+  .hit,
+  .turn-label,
+  .hand-card,
+  .meter.critical .cell,
+  .timer.urgent .timer-value {
+    animation: none !important;
+  }
+
+  .unit,
+  .hand-card {
+    transition: none;
+  }
+}
