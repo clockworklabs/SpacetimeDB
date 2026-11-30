@@ -27,7 +27,7 @@ function removeUnusedDependencyVolumes(current: string, run: Docker): void {
 /** The controller and Docker daemon see one native Linux path on every host OS. */
 export function prepareStateVolume(env: NodeJS.ProcessEnv = process.env, run: Docker = docker): string {
   if (run(['version', '--format', '{{.Server.Os}}']).trim() !== 'linux') {
-    throw new Error('Stack Bench requires a Docker daemon running Linux containers');
+    throw new Error('StackBench requires a Docker daemon running Linux containers');
   }
   const inspect = (_command: string, args: readonly string[]) => run(args);
   const controller = resolveContainerImage(env.STACK_BENCH_CONTROLLER_IMAGE

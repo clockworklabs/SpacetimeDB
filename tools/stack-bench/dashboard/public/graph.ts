@@ -3,7 +3,7 @@
 // node carries one dot per stack in fixed order. The renderer takes one
 // node-status snapshot per stack, which is what the replay feeds it per step.
 
-import type { CampaignProgression } from '../dashboard-views.js';
+import type { CampaignProgression } from '../dashboard-progression.js';
 import { esc, stackLabel, statusWord } from './format.js';
 
 export interface GraphStack {

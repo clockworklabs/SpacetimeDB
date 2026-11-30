@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 
-import { REPOSITORY_ROOT } from '../package-root.js';
-
 const RELEASE_SOURCE_PATHS = Object.freeze([
   'tools/stack-bench',
   'skills',
@@ -51,10 +49,6 @@ export interface ReleaseSourceIdentity extends SourceIdentity {
 interface TrackedEntry {
   name: string;
   objectId: string;
-}
-
-export function releaseSourceRoot(): string {
-  return realpathSync(REPOSITORY_ROOT);
 }
 
 function defaultGit(root: string, args: string[], options: GitOptions = {}): string | Buffer {

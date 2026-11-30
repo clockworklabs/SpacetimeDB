@@ -9,7 +9,7 @@ import { CAMPAIGN_MODE_REGISTRY } from '../src/campaigns/campaign-mode.js';
 import { executeCampaign, inspectCampaign, reconcileCampaign }
   from '../src/campaigns/campaign-runner.js';
 import { inspectCampaignSummary } from '../src/campaigns/campaign-inspection.js';
-import { exportCampaignReport, generateCampaignReport } from '../src/campaigns/campaign-report.js';
+import { exportCampaignReport, generateCampaignReport } from '../src/campaigns/campaign-report-files.js';
 import { publishCampaign } from '../src/campaigns/campaign-publish.js';
 import { grantCampaignDependencyRepairs }
   from '../src/campaigns/campaign-progression-grant.js';

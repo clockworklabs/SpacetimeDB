@@ -7,6 +7,7 @@ import { canonicalDefinitionJson } from '../composition/definition-plan.js';
 import { adoptRecordedSourceIdentity } from './source-snapshot.js';
 import type { LevelCheckpoint } from './source-checkpoint.js';
 import type { RunRepairRecord } from '../evidence/benchmark-run.js';
+import { isRecord } from '../values.js';
 
 export interface RepairOutcome extends Record<string, unknown> {
   kind: string;
@@ -169,9 +170,6 @@ export interface RepairBaselineComparison {
   mismatches: string[];
 }
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function same(left: unknown, right: unknown): boolean {
   return canonicalDefinitionJson(left) === canonicalDefinitionJson(right);
 }
@@ -189,7 +187,7 @@ function child(root: string, relativePath: unknown, label: string): string {
 
 function requireCompletedFailure(level: RepairLevel | undefined,
   parent: RepairParent): asserts level is RepairLevel {
-  if (!object(level)) throw new Error('parent run does not contain the requested level');
+  if (!isRecord(level)) throw new Error('parent run does not contain the requested level');
   if (level.outcome?.kind !== 'app_failure') {
     throw new Error(`L${level.level} is ${level.outcome?.kind ?? 'ungraded'}, not a conclusive application failure`);
   }
@@ -257,7 +255,7 @@ export function inspectRepairParent(parentDirectory: string,
   requireCompletedFailure(level, parent);
 
   const checkpointRef = level.checkpoint;
-  if (!object(checkpointRef)) throw new Error(`L${levelNumber} has no source checkpoint`);
+  if (!isRecord(checkpointRef)) throw new Error(`L${levelNumber} has no source checkpoint`);
   const checkpointPath = child(root, checkpointRef.artifact, 'checkpoint artifact');
   const sourcePath = child(root, checkpointRef.directory, 'checkpoint source');
   if (!existsSync(sourcePath)) throw new Error(`checkpoint source does not exist: ${sourcePath}`);
@@ -311,7 +309,7 @@ export function inspectRepairParent(parentDirectory: string,
   if (typeof agentAdapter !== 'string' || !agentAdapter) {
     throw new Error('parent run does not identify its agent adapter');
   }
-  const recipe = object(level.selection?.recipe)
+  const recipe = isRecord(level.selection?.recipe)
     && typeof level.selection.recipe.id === 'string'
     ? level.selection.recipe.id : null;
   return {

@@ -117,7 +117,7 @@ export function checkGuidePage(): string {
   const data = inventory();
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">'
-    + '<title>Checks · Stack Bench</title><link rel="stylesheet" href="/styles.css">'
+    + '<title>Checks · StackBench</title><link rel="stylesheet" href="/styles.css">'
     + '<script type="module" src="/check-guide.js"></script></head><body>'
     + topbar({ page: 'check-guide', key: '', canStart: false, resumable: false, error: '' })
     + '<main class="page guide"><div class="title"><h1>Checks</h1></div>'

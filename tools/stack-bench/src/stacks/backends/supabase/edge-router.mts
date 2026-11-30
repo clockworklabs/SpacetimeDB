@@ -1,4 +1,4 @@
-// Stack Bench Edge Functions router. Serves <app>/supabase/functions/<name> at
+// StackBench Edge Functions router. Serves <app>/supabase/functions/<name> at
 // /functions/v1/<name>. It has no remote imports. A worker is reused until a file
 // under supabase/functions changes, so an edited function is live on the next
 // request. A new worker per request held memory until its timeout, and a burst

@@ -72,6 +72,7 @@ import type { CompiledFeature, CompiledScenarioDefinition,
   CompiledStep } from '../src/composition/definition-compiler.js';
 import type { RecipeCheck, RecipeGradeRelease, RecipeRelease } from '../src/composition/recipe-release.js';
 import type { TrackAction } from '../src/composition/tracks.js';
+import { errorMessage } from '../src/values.js';
 
 type JsonRecord = Record<string, unknown>;
 type ActorWrite = {
@@ -192,10 +193,6 @@ type CheckFailure = {
   expected: unknown;
   retryable: boolean;
 };
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function actionFailure(error: unknown): ActionFailure | null {
   return error instanceof Error ? error as ActionFailure : null;

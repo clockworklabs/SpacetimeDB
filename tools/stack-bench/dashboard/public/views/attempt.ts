@@ -2,8 +2,9 @@ import type { TranscriptPage } from '../../dashboard-transcript.js';
 // One attempt: figures, feature dependencies, and the evidence behind tabs.
 // Each tab is a link, so what is open survives a reload and a back button.
 
-import type { AttemptCheck, AttemptChecks, AttemptPackage, CampaignProgression, CampaignSheet, SheetAttempt, SheetStack }
-  from '../../dashboard-views.js';
+import type { AttemptCheck, AttemptChecks, AttemptPackage } from '../../dashboard-attempt.js';
+import type { CampaignSheet, SheetAttempt, SheetStack } from '../../dashboard-campaign-sheet.js';
+import type { CampaignProgression } from '../../dashboard-progression.js';
 import type { readCampaignTimeBudget } from '../../../src/campaigns/campaign-time-grant.js';
 import { graph } from '../graph.js';
 import { bigClimb } from '../climb.js';

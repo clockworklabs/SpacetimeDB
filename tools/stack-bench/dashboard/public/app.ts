@@ -11,8 +11,11 @@ import type { referenceRuns } from '../dashboard-reference-runs.js';
 // refresh does not move what the pointer is on. Every view is a pure function
 // of data; the only DOM work in the dashboard happens here.
 
-import type { AttemptChecks, AttemptPackage, CampaignLiveUpdate, CampaignProgression, CampaignSheet, OverviewEntry, OverviewPage }
-  from '../dashboard-views.js';
+import type { AttemptChecks, AttemptPackage } from '../dashboard-attempt.js';
+import type { CampaignSheet } from '../dashboard-campaign-sheet.js';
+import type { CampaignLiveUpdate } from '../dashboard-live.js';
+import type { OverviewEntry, OverviewPage } from '../dashboard-overview.js';
+import type { CampaignProgression } from '../dashboard-progression.js';
 import type { DashboardPlan } from '../dashboard-model.js';
 import type { readCampaignTimeBudget } from '../../src/campaigns/campaign-time-grant.js';
 import { type QuestlineView, campaignPage, replayTimeline, selectedProgression } from './views/campaign.js';

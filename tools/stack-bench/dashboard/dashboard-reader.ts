@@ -1,6 +1,7 @@
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
-import { overviewPage, campaignLiveSheet, campaignLiveUpdate, campaignLiveProgression,
-  attemptChecks, attemptPackage, attemptTranscript, attemptLogSlice } from './dashboard-views.js';
+import { attemptChecks, attemptPackage, attemptTranscript, attemptLogSlice } from './dashboard-attempt.js';
+import { campaignLiveSheet, campaignLiveUpdate, campaignLiveProgression } from './dashboard-live.js';
+import { overviewPage } from './dashboard-overview.js';
 import { discoverPlans } from './dashboard-model.js';
 
 const reads = { overviewPage, campaignLiveSheet, campaignLiveUpdate, campaignLiveProgression,

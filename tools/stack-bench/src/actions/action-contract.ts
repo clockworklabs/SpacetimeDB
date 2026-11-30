@@ -1,6 +1,7 @@
 import { evidenceNowMs } from '../evidence/evidence-timing.js';
 import { isFinding } from './action-findings.js';
 import type { Finding } from './action-findings.js';
+import { isRecord } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 type ActionStatus = 'passed' | 'failed' | 'inconclusive' | 'harness_failure';
@@ -87,9 +88,6 @@ export interface ActionEvidence {
 }
 
 export const ACTION_EVIDENCE_SCHEMA_VERSION = 2;
-
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 // Every runtime capability the grader can hand an action. A stack declares
 // which of these it provides; an action declares which it needs.
 export const GRADING_CAPABILITY_IDS = Object.freeze([
@@ -220,7 +218,7 @@ function structuredValue(value: unknown, seen: Set<object> = new Set(), topLevel
   if (value === undefined) return topLevel;
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
-  if (!object(value) && !Array.isArray(value)) return false;
+  if (!isRecord(value) && !Array.isArray(value)) return false;
   if (seen.has(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;

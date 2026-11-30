@@ -1,11 +1,11 @@
 // The campaign history, with any reference run in progress above it.
 
-import type { OverviewCampaign, OverviewEntry, OverviewPage } from '../../dashboard-views.js';
+import type { OverviewCampaign, OverviewEntry, OverviewPage } from '../../dashboard-overview.js';
 import { DASH, esc, pct, shape, since, stackLabel, statusWord } from '../format.js';
 import type { ReferenceRun } from '../../dashboard-reference-runs.js';
 
-import type { CampaignFilter } from '../../dashboard-views.js';
-export type { CampaignFilter } from '../../dashboard-views.js';
+import type { CampaignFilter } from '../../dashboard-overview.js';
+export type { CampaignFilter } from '../../dashboard-overview.js';
 
 const FILTERS: Array<{ id: CampaignFilter; label: string }> = [{ id: 'all', label: 'All' },
   { id: 'attention', label: 'Needs attention' }, { id: 'completed', label: 'Completed' },

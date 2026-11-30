@@ -104,6 +104,7 @@ import type { BackendLease } from '../src/runtime/backend-lease.js';
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
 import { stackBenchResultsRoot } from '../src/runtime/operational-paths.js';
 import { runningContainerIdentity } from '../src/runtime/container-identity.js';
+import { isRecord } from '../src/values.js';
 const COMMAND_TIMEOUT_MS = 20 * 60_000;
 const MAX_STALLED_REPAIRS = 3;
 
@@ -143,9 +144,6 @@ type FirstBuildRecord = {
 type RepairStatus = 'not-needed' | 'corrected' | 'budget-exhausted' | 'incomplete' | 'ungraded';
 type ProgressionFailure = { kind?: string; reason?: string };
 
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 const errorMessage = (error: unknown): string =>
   redactCredentials(error instanceof Error ? error.message : String(error));
 
@@ -158,11 +156,11 @@ function parseLeakAudit(value: string): LeakAuditEntry[] {
   const parsed: unknown = JSON.parse(value);
   if (!Array.isArray(parsed)) throw new Error('contamination audit output must be an array');
   return parsed.map((entry, index) => {
-    if (!object(entry) || !Array.isArray(entry.hits)) {
+    if (!isRecord(entry) || !Array.isArray(entry.hits)) {
       throw new Error(`contamination audit output[${index}] is invalid`);
     }
     const hits = entry.hits.map((hit, hitIndex) => {
-      if (!object(hit) || typeof hit.kind !== 'string' || typeof hit.path !== 'string') {
+      if (!isRecord(hit) || typeof hit.kind !== 'string' || typeof hit.path !== 'string') {
         throw new Error(`contamination audit output[${index}].hits[${hitIndex}] is invalid`);
       }
       return { kind: hit.kind, path: hit.path };
@@ -179,7 +177,7 @@ function stringArray(value: unknown, at: string): string[] {
 }
 
 function campaignSelection(value: unknown, at: string): CampaignSelection {
-  if (!object(value)) throw new Error(`${at} must be an object`);
+  if (!isRecord(value)) throw new Error(`${at} must be an object`);
   const optionalStrings = (field: 'packs' | 'checks'): string[] | undefined => {
     const entry = value[field];
     if (entry === undefined) return undefined;
@@ -189,7 +187,7 @@ function campaignSelection(value: unknown, at: string): CampaignSelection {
   if (value.levels !== undefined) {
     if (!Array.isArray(value.levels)) throw new Error(`${at}.levels must be an array`);
     levels = value.levels.map((entry, index) => {
-      if (!object(entry)) throw new Error(`${at}.levels[${index}] is invalid`);
+      if (!isRecord(entry)) throw new Error(`${at}.levels[${index}] is invalid`);
       const level = entry.level;
       const recipe = entry.recipe;
       if (typeof level !== 'number' || !Number.isSafeInteger(level) || typeof recipe !== 'string') {
@@ -214,8 +212,8 @@ function isProgressionWorkRecipeAction(value: ProgressionRecipeAction):
 
 function repairCheckKeys(value: ProgressionRecipeAction | null): string[] {
   if (!value || !isProgressionWorkRecipeAction(value) || value.action.type !== 'repair') return [];
-  if (!object(value.action.prompt) || !Array.isArray(value.action.prompt.nodeIds)
-    || !object(value.action.grading) || !Array.isArray(value.action.grading.checks)) {
+  if (!isRecord(value.action.prompt) || !Array.isArray(value.action.prompt.nodeIds)
+    || !isRecord(value.action.grading) || !Array.isArray(value.action.grading.checks)) {
     throw new Error('dependency repair action has invalid prompt or grading selections');
   }
   const promptNodeIds = new Set(value.action.prompt.nodeIds.map(nodeId => {
@@ -225,7 +223,7 @@ function repairCheckKeys(value: ProgressionRecipeAction | null): string[] {
     return nodeId;
   }));
   const checks = value.action.grading.checks.flatMap(check => {
-    if (!object(check) || typeof check.id !== 'string' || !check.id
+    if (!isRecord(check) || typeof check.id !== 'string' || !check.id
       || typeof check.nodeId !== 'string' || !check.nodeId) {
       throw new Error('dependency repair action has an invalid grading check');
     }
@@ -285,7 +283,7 @@ function progressionFailure(outcome: RunOutcome): ProgressionFailure {
 
 function featureCheckKeys(selected: ProgressionWorkRecipeAction,
   state: ProgressionState): string[] {
-  if (!object(selected.action.prompt) || !Array.isArray(selected.action.prompt.nodeIds)) {
+  if (!isRecord(selected.action.prompt) || !Array.isArray(selected.action.prompt.nodeIds)) {
     throw new Error('feature action has no prompt nodes');
   }
   const selectedNodes = new Set(selected.action.prompt.nodeIds);
@@ -316,7 +314,7 @@ function featureCandidateAccepted(selected: ProgressionWorkRecipeAction,
 function featureActionNeedsCoding(selected: ProgressionWorkRecipeAction,
   state: ProgressionState): boolean {
   if (selected.action.type === 'repair') return true;
-  if (!object(selected.action.prompt) || !Array.isArray(selected.action.prompt.nodeIds)) {
+  if (!isRecord(selected.action.prompt) || !Array.isArray(selected.action.prompt.nodeIds)) {
     throw new Error('feature action has no prompt nodes');
   }
   return selected.action.prompt.nodeIds.some(nodeId => {
@@ -423,7 +421,7 @@ function mutationControlArgs(args: BenchArgs): MutationControlArgs {
 
 function mutationOutcome(value: unknown): RunOutcome | null {
   if (value === null || value === undefined) return null;
-  if (!object(value)) {
+  if (!isRecord(value)) {
     throw new Error('mutation control artifact outcome is invalid');
   }
   return { kind: runOutcomeKind(value.kind),
@@ -433,7 +431,7 @@ function mutationOutcome(value: unknown): RunOutcome | null {
 
 function recipeRequestIdentity(value: unknown): { recipeSha256: string; selectionSha256: string;
   taskPacks: unknown; taskSha256: string } {
-  if (!object(value) || !object(value.recipe) || !object(value.selection) || !object(value.task)
+  if (!isRecord(value) || !isRecord(value.recipe) || !isRecord(value.selection) || !isRecord(value.task)
     || typeof value.recipe.contentSha256 !== 'string' || typeof value.selection.sha256 !== 'string'
     || typeof value.task.sha256 !== 'string') {
     throw new Error('recipe task request has no complete identity');
@@ -520,7 +518,7 @@ function auditContamination(appDir: string, network: ReturnType<typeof runAuditN
 }
 
 export function auditFailureSummary(error: unknown): string {
-  const failure = object(error) ? error : {};
+  const failure = isRecord(error) ? error : {};
   const message = errorMessage(error).split(/\r?\n/)[0] ?? '';
   const stderrLines = String(failure.stderr ?? '').trim().split(/\r?\n/).filter(Boolean);
   const stderr = stderrLines.find(line => /(?:error|eacces|permission denied|failed)/i.test(line))
@@ -824,7 +822,7 @@ export function inspectGradeSource(directory: string,
   const run = parent.payload;
   // The saved store starts with the variable names its run was built with.
   adoptRecordedApplicationEnvironment(run.setup);
-  if (!object(run.mode)
+  if (!isRecord(run.mode)
     || !['sequential', 'dependency'].includes(String(run.mode.id)) || run.contaminated) {
     throw new Error('--grade-from requires an uncontaminated sequential or dependency run');
   }
@@ -880,7 +878,7 @@ export function inspectGradeSource(directory: string,
   const sourcePath = child(sourceDirectory);
   const recorded = dependency ? level.firstBuild?.source
     : { sha256: checkpoint!.sha256, files: checkpoint!.files };
-  const source = object(recorded) && typeof recorded.sha256 === 'string' && typeof recorded.files === 'number'
+  const source = isRecord(recorded) && typeof recorded.sha256 === 'string' && typeof recorded.files === 'number'
     ? adoptRecordedSourceIdentity(sourcePath, { sha256: recorded.sha256, files: recorded.files })
     : hashAppSource(sourcePath);
   assertPlainAppSourceTree(sourcePath);
@@ -891,7 +889,7 @@ export function inspectGradeSource(directory: string,
     const grade = readArtifact<GradeBundlePayload & { backend: string; track: string; level: number;
       observation: string; selection: typeof declared.selection }>(gradeFile, { expectedKind: 'grade_bundle' });
     const expected = level.firstBuild?.source;
-    if (!object(expected) || source.sha256 !== expected.sha256 || source.files.length !== expected.files
+    if (!isRecord(expected) || source.sha256 !== expected.sha256 || source.files.length !== expected.files
       || grade.attempt.parentId !== parent.id || grade.payload.source?.sha256 !== source.sha256
       || grade.payload.backend !== run.backend || grade.payload.track !== run.track
       || grade.payload.level !== level.level || grade.payload.observation !== 'scored'
@@ -1512,7 +1510,7 @@ async function main() {
       }
     } catch (error) {
       failure = errorMessage(error);
-      if (object(error) && typeof error.startLog === 'string') {
+      if (isRecord(error) && typeof error.startLog === 'string') {
         writeFileSync(join(outputDir, 'application-start.log'), error.startLog);
       }
       throw error;
@@ -2155,7 +2153,7 @@ async function main() {
         extraSessions: sessions, accepted,
         ...(prior ? { priorCost: runCostEvidence(prior),
           initialChecks: priorCheckpoint?.checks } : {}),
-        workNodeIds: object(prompt) && Array.isArray(prompt.nodeIds)
+        workNodeIds: isRecord(prompt) && Array.isArray(prompt.nodeIds)
           ? prompt.nodeIds.filter((id): id is string => typeof id === 'string') : [] });
       persistRun(join(outputDir, ARTIFACT_FILE.run), run);
     };

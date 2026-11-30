@@ -9,6 +9,7 @@ import { processIdentity } from './platform.js';
 import { ATTEMPT_STARTUP_MEMORY_BYTES } from '../composition/product-config.js';
 import { stackIdentity } from '../stacks/stack-identities.js';
 import type { BackendLease, BackendResourceLock } from './backend-lease.js';
+import { isRecord } from '../values.js';
 
 export interface ResourceLockTransaction {
   operation: 'acquire' | 'release' | 'release-intent' | 'verify';
@@ -19,8 +20,6 @@ export interface ResourceLockTransaction {
 }
 
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function slotIdentity(key: unknown, owner: unknown): string | null {
   const slot = typeof key === 'string' ? /^slot:([^:]+):[^:]+:run(\d+)$/.exec(key) : null;
@@ -45,7 +44,7 @@ export function heldRunSlots(root: string): number {
   for (const name of readdirSync(root).filter(name => name.endsWith('.lock.json'))) {
     let record: unknown;
     try { record = JSON.parse(readFileSync(resolve(root, name), 'utf8')); } catch { continue; }
-    if (object(record)) addSlot(slots, record.key, record.ownershipMarkerSha256);
+    if (isRecord(record)) addSlot(slots, record.key, record.ownershipMarkerSha256);
   }
   return slots.size;
 }
@@ -123,7 +122,7 @@ export function resourceLockTransaction(input: ResourceLockTransaction,
     const slots = new Set<string>();
     for (const name of readdirSync(root).filter(name => name.endsWith('.lock.json'))) {
       const record: unknown = JSON.parse(readFileSync(resolve(root, name), 'utf8'));
-      if (!object(record) || typeof record.key !== 'string'
+      if (!isRecord(record) || typeof record.key !== 'string'
         || typeof record.ownershipMarkerSha256 !== 'string') throw new Error('unreadable host resource claim');
       addSlot(slots, record.key, record.ownershipMarkerSha256);
     }
@@ -135,7 +134,7 @@ export function resourceLockTransaction(input: ResourceLockTransaction,
     let record: unknown;
     try { record = JSON.parse(readFileSync(lock.path, 'utf8')); }
     catch { throw new Error(`resource lock ${lock.path} exists but is unreadable; refusing to steal it`); }
-    if (!object(record) || !Number.isInteger(record.ownerPid)
+    if (!isRecord(record) || !Number.isInteger(record.ownerPid)
       || typeof record.ownerPid !== 'number' || typeof record.runId !== 'string'
       || !record.runId || typeof record.ownershipMarkerSha256 !== 'string'
       || !record.ownershipMarkerSha256) {
@@ -174,7 +173,7 @@ export function resourceLockTransaction(input: ResourceLockTransaction,
     // use measured pressure; phase reservations would be needed to guarantee later spikes.
     for (const name of readdirSync(root).filter(name => name.endsWith('.lock.json'))) {
       const record: unknown = JSON.parse(readFileSync(resolve(root, name), 'utf8'));
-      if (!object(record) || typeof record.key !== 'string'
+      if (!isRecord(record) || typeof record.key !== 'string'
         || typeof record.ownershipMarkerSha256 !== 'string' || typeof record.acquiredAt !== 'string'
         || !Number.isFinite(Date.parse(record.acquiredAt))) throw new Error('unreadable host resource claim');
       const memoryBytes = record.startupMemoryBytes ?? ATTEMPT_STARTUP_MEMORY_BYTES;

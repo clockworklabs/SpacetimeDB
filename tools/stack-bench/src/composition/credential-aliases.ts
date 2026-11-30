@@ -1,7 +1,4 @@
-type MutableRecord = Record<string, unknown>;
-
-const isRecord = (value: unknown): value is MutableRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+import { isRecord } from '../values.js';
 
 export function validateCredentialAliases(
   input: unknown,

@@ -1,7 +1,7 @@
 // One spelling per value. Every figure the dashboard prints goes through here,
 // so a percentage, a duration and a dash look the same on every page.
 
-import type { SheetAttempt } from '../dashboard-views.js';
+import type { SheetAttempt } from '../dashboard-campaign-sheet.js';
 import type { CostEvidence } from '../../src/evidence/cost-proof.js';
 import { statusWord } from '../../src/evidence/status-words.js';
 import { outputSilentMinutes } from './metrics.js';

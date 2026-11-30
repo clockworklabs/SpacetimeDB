@@ -16,7 +16,7 @@ import { contained, readCampaignArtifactBody,
 } from './dashboard-model.js';
 import type { DashboardPlan } from './dashboard-model.js';
 import { createDashboardReader } from './dashboard-reader.js';
-import type { CampaignFilter } from './dashboard-views.js';
+import type { CampaignFilter } from './dashboard-overview.js';
 import { watchCampaigns } from './dashboard-events.js';
 import type { CampaignChange, CampaignWatcher } from './dashboard-events.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
@@ -387,7 +387,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
           return json(response, 200, readExecutionJob(resultsRoot, id));
         }
         if (request.method === 'POST' && (!id || cancel)) {
-          if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the Stack Bench appliance.' });
+          if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the StackBench appliance.' });
           if (!controlAuthorized(request, request.headers.host, token)) {
             return json(response, 403, { error: 'The job request is not authorized.' });
           }
@@ -415,7 +415,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
         response.write(': open\n\n');
         listeners.add(response);
         watcher ??= watchCampaigns(campaignsRoot, broadcast,
-          mode => console.log(`Stack Bench dashboard: campaign watcher ${mode}`));
+          mode => console.log(`StackBench dashboard: campaign watcher ${mode}`));
         // A silent connection is dropped by proxies long before a campaign
         // writes anything.
         heartbeat ??= setInterval(() => {
@@ -443,7 +443,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
             throw error;
           }
         }
-        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the Stack Bench appliance.' });
+        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the StackBench appliance.' });
         if (!controlAuthorized(request, request.headers.host, token)) {
           return json(response, 403, { error: 'The time request is not authorized.' });
         }
@@ -465,7 +465,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
       }
       const stopRoute = url.pathname.match(/^\/api\/campaigns\/([^/]+)\/stop$/);
       if (request.method === 'POST' && stopRoute) {
-        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the Stack Bench appliance.' });
+        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the StackBench appliance.' });
         if (!controlAuthorized(request, request.headers.host, token)) {
           return json(response, 403, { error: 'The stop request is not authorized.' });
         }
@@ -491,7 +491,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
       }
       const resumeRoute = url.pathname.match(/^\/api\/campaigns\/([^/]+)\/resume$/);
       if (request.method === 'POST' && resumeRoute) {
-        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the Stack Bench appliance.' });
+        if (!allowLaunch) return json(response, 503, { error: 'Run controls are available inside the StackBench appliance.' });
         if (!controlAuthorized(request, request.headers.host, token)) {
           return json(response, 403, { error: 'The run request is not authorized.' });
         }
@@ -656,7 +656,7 @@ async function main() {
     server.once('error', reject);
     server.listen(args.port, args.host, resolveListen);
   });
-  console.log(`Stack Bench dashboard: http://${args.host}:${args.port} (${allowLaunch ? 'controller' : 'read-only'})`);
+  console.log(`StackBench dashboard: http://${args.host}:${args.port} (${allowLaunch ? 'controller' : 'read-only'})`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

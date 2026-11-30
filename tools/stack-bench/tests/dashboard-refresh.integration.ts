@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { createDashboardServer } from '../dashboard/dashboard-server.js';
-import { campaignSheet } from '../dashboard/dashboard-views.js';
+import { campaignSheet } from '../dashboard/dashboard-campaign-sheet.js';
 import { EXAMPLE_CAMPAIGN, writeCampaign, writeRunEvidence } from './fixtures/dashboard-fixture.js';
 import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import { claimNextAttempt, createCampaignState, finishCampaignExecution } from '../src/campaigns/campaign-scheduler.js';

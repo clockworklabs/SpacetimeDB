@@ -3,11 +3,11 @@ import { validatePricingAuthority } from '../evidence/pricing-authority.js';
 import { isExactSemanticVersion } from '../semantic-version.js';
 import { formatZodError } from '../zod-error.js';
 import { z } from 'zod';
+import { isRecord } from '../values.js';
 
 export const AGENT_ADAPTER_SCHEMA_VERSION = 5;
 
 const ID = /^[a-z][a-z0-9]*(?:[.:-][a-z0-9]+)*$/;
-type UnknownRecord = Record<string, unknown>;
 export type AgentMode = 'build' | 'upgrade' | 'resume' | 'fix';
 export type AgentCostLimit = 'native' | 'non-billable' | 'unsupported';
 
@@ -40,9 +40,6 @@ export interface AgentAdapterRegistry {
   readonly ids: readonly string[];
   get(id: string): AgentAdapter;
 }
-
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const unique = (items: readonly string[]) => new Set(items).size === items.length;
 const environmentVariableSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
 const agentAdapterSchema = z.strictObject({
@@ -106,10 +103,10 @@ export function agentRecipeIdentity(
   explicitRecipe: string | null | undefined,
   recipeTask: unknown,
 ): string | null {
-  const task = object(recipeTask) ? recipeTask : null;
+  const task = isRecord(recipeTask) ? recipeTask : null;
   const bound = task?.recipe;
   if (!bound) return explicitRecipe ?? null;
-  if (!object(bound) || typeof bound.id !== 'string' || !bound.id) {
+  if (!isRecord(bound) || typeof bound.id !== 'string' || !bound.id) {
     throw new Error('recipe-bound agent task has an invalid recipe identity');
   }
   if (explicitRecipe && explicitRecipe !== bound.id) {

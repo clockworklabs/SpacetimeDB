@@ -11,9 +11,11 @@ import { emptyArtifactIdentities, readArtifact, writeArtifact,
 import { campaignProgressionOwner, compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import type { CampaignAttemptPlan, CompiledCampaignPlan }
   from '../src/campaigns/campaign-compiler.js';
-import { buildCampaignReport, campaignActiveDurationMs, campaignMeasuredRunWork, campaignReportCsv, exportCampaignReport, generateCampaignReport,
-  campaignRunMetrics, campaignRunFirstBuildObservations, progressionGradeCompletions, renderCampaignHtml,
+import { buildCampaignReport, campaignActiveDurationMs, campaignMeasuredRunWork,
+  campaignRunMetrics, campaignRunFirstBuildObservations, progressionGradeCompletions,
   validateCampaignReport } from '../src/campaigns/campaign-report.js';
+import { campaignReportCsv, exportCampaignReport, generateCampaignReport } from '../src/campaigns/campaign-report-files.js';
+import { renderCampaignHtml } from '../src/campaigns/campaign-report-html.js';
 import type { BenchmarkRun, RunSelection } from '../src/campaigns/campaign-report.js';
 import type { RunSessionRecord } from '../src/evidence/benchmark-run.js';
 import type { RunCheckpoint } from '../src/evidence/run-checkpoints.js';
@@ -31,7 +33,7 @@ import { writeProgressionState } from '../src/progression/progression-state.js';
 import type { ProgressionState } from '../src/progression/progression-state.js';
 import { scoreDependencyState } from '../src/progression/dependency-score.js';
 import type { DependencyState } from '../src/progression/dependency-mode.js';
-import { campaignProgression } from '../dashboard/dashboard-views.js';
+import { campaignProgression } from '../dashboard/dashboard-progression.js';
 import { DEPENDENCY_CAMPAIGN, writeCampaign } from './fixtures/dashboard-fixture.js';
 
 const projectRoot = STACK_BENCH_ROOT;

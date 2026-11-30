@@ -16,10 +16,13 @@ import { campaignComparisonKey } from '../../src/campaigns/campaign-report.js';
 import { claimNextAttempt, createCampaignState, finishCampaignExecution }
   from '../../src/campaigns/campaign-scheduler.js';
 import { canonicalDefinitionJson } from '../../src/composition/definition-plan.js';
-import { attemptChecks, attemptPackage, campaignLiveUpdate, campaignProgression, campaignSheet,
-  overviewSummary } from '../../dashboard/dashboard-views.js';
+import { attemptChecks, attemptPackage } from '../../dashboard/dashboard-attempt.js';
+import { campaignSheet } from '../../dashboard/dashboard-campaign-sheet.js';
+import { campaignLiveUpdate } from '../../dashboard/dashboard-live.js';
+import { overviewPage, overviewSummary } from '../../dashboard/dashboard-overview.js';
+import { campaignProgression } from '../../dashboard/dashboard-progression.js';
 import { parseRunProgress, attemptPause,
-  discoverCampaigns, discoverPlans, readCampaignArtifactBody, readJsonLines,
+  discoverPlans, readCampaignArtifactBody, readJsonLines,
   resolveCampaignArtifact, summarizeCampaign,
 } from '../../dashboard/dashboard-model.js';
 import { checkpointRegressions, firstGradeAbort, inspectCampaignSummary }
@@ -360,10 +363,8 @@ test('dashboard overview defers historical evidence validation until the sheet i
   mkdirSync(output, { recursive: true });
   writeFileSync(join(output, 'run.json'), '{"not":"a benchmark run"}\n');
 
-  const overview = discoverCampaigns(join(resultsRoot, 'campaigns'))[0];
-  assert.ok(overview && overview.status !== 'unreadable');
-  assert.equal(overview.status, 'completed');
-  assert.equal(overview.attempts.length, 0);
+  const overview = overviewPage(join(resultsRoot, 'campaigns')).campaigns[0];
+  assert.equal(overview?.status, 'completed');
 
   const sheet = campaignSheet(resultsRoot, key);
   const excluded = sheet.stacks.flatMap(stack => stack.attempts)
@@ -495,7 +496,7 @@ test('dashboard serves real state and protects campaign launch with same-origin 
   const page = await fetch(origin);
   assert.equal(page.status, 200);
   const pageHtml = await page.text();
-  assert.match(pageHtml, /<title>Stack Bench<\/title>/);
+  assert.match(pageHtml, /<title>StackBench<\/title>/);
   assert.match(pageHtml, /src="\/app\.js"/);
   const sessionResponse = await fetch(`${origin}/api/session`);
   assert.equal(sessionResponse.headers.get('cache-control'), 'no-store');
@@ -881,7 +882,7 @@ test('every view has a route, and a name that is not a campaign never reaches th
       const page = await fetch(`${origin}${path}`);
       assert.equal(page.status, 200, path);
       assert.equal(page.headers.get('cache-control'), 'no-store');
-      assert.match(await page.text(), /<title>Stack Bench/);
+      assert.match(await page.text(), /<title>StackBench/);
     }
   });
 

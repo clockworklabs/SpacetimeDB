@@ -50,6 +50,7 @@ import type { Track, TrackSuite } from '../src/composition/tracks.js';
 
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
 import { setAttemptFirewallMode } from '../src/runtime/docker-network.js';
+import { isRecord } from '../src/values.js';
 const RESET = compiledEntrypoint('commands', 'reset-backend.js');
 
 type Observation = 'scored' | 'observed';
@@ -143,9 +144,6 @@ type Bundle = {
   packRuntime?: AggregatedPackRuntimeEvidence;
   phaseTimings: PhaseTiming[];
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const parseObservation = (value: string): Observation => {
   if (value === 'scored' || value === 'observed') return value;

@@ -94,7 +94,7 @@ export function createMongoDbOrderDataReader({ lease, exec = execFileSync }: {
     else if ('result' in reply) current.resolve(reply.result);
     else current.reject(new Error('MongoDB order reader returned an invalid reply'));
   };
-  // execFileSync's prior stdout limit was 1 MiB. Reject a larger or unterminated reply.
+  // Reject an oversized or unterminated reply.
   child.stdout.on('data', (chunk: Buffer) => {
     if (closed) return;
     output = Buffer.concat([output, chunk]);

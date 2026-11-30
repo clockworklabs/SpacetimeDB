@@ -162,7 +162,7 @@ test('repair feedback includes actionable runtime evidence without private artif
     assert.doesNotMatch(repair, /Application URL|http:\/\//);
     assert.doesNotMatch(repair, /failure-buyer\.png/);
     assert.match(repair, /Console or network errors:[\s\S]*HTTP 500/);
-    assert.doesNotMatch(repair, /expect number|private\.check|Stack Bench|grader|criterion/i);
+    assert.doesNotMatch(repair, /expect number|private\.check|Stack ?Bench|grader|criterion/i);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -225,7 +225,7 @@ test('repair feedback refuses internal evaluation language', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-repair-disclosure-'));
   try {
     const app = join(root, 'app');
-    writeGrade(app, 'failed', 'x', { statedBy: 'the Stack Bench test failed' });
+    writeGrade(app, 'failed', 'x', { statedBy: 'the StackBench test failed' });
     const reported = spawnSync(process.execPath, [CLI, '--app', app], { encoding: 'utf8' });
     assert.equal(reported.status, 2);
     assert.match(reported.stderr, /contains internal language/);

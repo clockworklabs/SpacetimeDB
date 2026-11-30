@@ -16,6 +16,7 @@ import { campaignProgressionOwner } from './campaign-compiler.js';
 import { inspectCampaign } from './campaign-runner.js';
 import { scheduleDependencyContinuation, writeCampaignState }
   from './campaign-scheduler.js';
+import { isRecord } from '../values.js';
 
 export interface CampaignDependencyRepairGrant {
   attemptId: string;
@@ -106,9 +107,6 @@ interface GrantOptions {
   prepareWorkspace?: typeof prepareGrantWorkspace;
   now?: string;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function childPath(root: string, input: string, label: string): string {
   const absoluteRoot = resolve(root);

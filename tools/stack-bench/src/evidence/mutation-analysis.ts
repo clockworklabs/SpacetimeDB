@@ -6,6 +6,7 @@ import type { CheckEvidence, CheckEvidenceStatus, CheckOutcomeKind } from './che
 import type { ActionEvidence } from '../actions/action-contract.js';
 import type { RecipeRelease } from '../composition/recipe-release.js';
 import { STACK_BENCH_ROOT } from '../package-root.js';
+import { isRecord } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -69,10 +70,6 @@ export interface LoadedMutationManifest extends MutationManifest {
   mutations: LoadedMutationDefinition[];
 }
 
-function object(value: unknown): value is UnknownRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function exact(value: UnknownRecord, allowed: ReadonlySet<string>, at: string): void {
   const unknown = Object.keys(value).filter(key => !allowed.has(key));
   if (unknown.length) throw new Error(`${at} has unknown fields: ${unknown.join(', ')}`);
@@ -93,7 +90,7 @@ function stringList(value: unknown, at: string): string[] {
 }
 
 function loadedMutationEdit(value: unknown, at: string): LoadedMutationEdit {
-  if (!object(value)) throw new Error(`${at} must be an object`);
+  if (!isRecord(value)) throw new Error(`${at} must be an object`);
   exact(value, new Set(['file', 'find', 'replace']), at);
   const file = optionalString(value.file, `${at}.file`);
   return { ...value, find: requiredString(value.find, `${at}.find`),
@@ -102,7 +99,7 @@ function loadedMutationEdit(value: unknown, at: string): LoadedMutationEdit {
 }
 
 function loadedMutation(value: unknown, at: string): LoadedMutationDefinition {
-  if (!object(value)) throw new Error(`${at} must be an object`);
+  if (!isRecord(value)) throw new Error(`${at} must be an object`);
   exact(value, new Set(['id', 'desc', 'file', 'find', 'replace', 'edits', 'targets', 'scenario']), at);
   if (!Array.isArray(value.edits) || value.edits.length === 0) {
     throw new Error(`${at}.edits must be a non-empty array`);
@@ -120,7 +117,7 @@ function loadedMutation(value: unknown, at: string): LoadedMutationDefinition {
 
 export function readMutationManifest(path: string): LoadedMutationManifest {
   const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!object(value)) throw new Error(`mutation manifest ${path} must be an object`);
+  if (!isRecord(value)) throw new Error(`mutation manifest ${path} must be an object`);
   exact(value, new Set(['schemaVersion', 'fixtureSha256', 'backend', 'track', 'scenario',
     'note', 'mutations']), `mutation manifest ${path}`);
   if (value.schemaVersion !== 3) throw new Error(`mutation manifest ${path} must use schema version 3`);
@@ -395,7 +392,7 @@ function failedAction(actions: CheckEvidence['actions']): string | null {
   let index = recorded.length - 1;
   let current = recorded[index];
   if (!current || current.status === 'passed') return null;
-  while (object(current.observation) && object(current.observation.nestedAction)) {
+  while (isRecord(current.observation) && isRecord(current.observation.nestedAction)) {
     const parent = current, cause = current.observation.nestedAction;
     const child = recorded.findIndex((candidate, at) => at < index
       && candidate.status === parent.status && isDeepStrictEqual(candidate.finding, parent.finding)

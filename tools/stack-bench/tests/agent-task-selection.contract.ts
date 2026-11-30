@@ -55,7 +55,7 @@ test('agent-facing documents reject internal evaluation language', () => {
     assert.equal(agentVisibleContractText(accepted), accepted);
   }
   for (const source of [
-    'Stack Bench checks this.',
+    'StackBench checks this.',
     'The grader checks this.',
     'The automated harness checks this.',
     'Expose this test action.',

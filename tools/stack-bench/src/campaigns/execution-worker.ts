@@ -20,7 +20,6 @@ export async function runExecutionWorker(results: string, hostId: string, {
   let after = '';
   try {
     while (!signal.aborted) {
-      // ponytail: directory scans suit the local appliance; use the product queue for a large shared backlog.
       let page: ReturnType<typeof listExecutionJobs>;
       try { page = listExecutionJobs(results, { after }); scanFailures = 0; }
       catch (error) {

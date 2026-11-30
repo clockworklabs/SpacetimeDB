@@ -147,7 +147,7 @@ export function forwardControllerSignals(child: SignalChild,
 }
 
 function help(): void {
-  process.stdout.write('Stack Bench controller\n'
+  process.stdout.write('StackBench controller\n'
     + '\n'
     + 'Docker setup\n'
     + '  setup                            prepare the state volume and print operator.env\n'

@@ -57,7 +57,8 @@ for (const count of [1, 4, 6]) {
 }
 
 import { progressChart } from '../../dashboard/public/progress-chart.js';
-import type { CampaignSheet, CampaignProgression } from '../../dashboard/dashboard-views.js';
+import type { CampaignSheet } from '../../dashboard/dashboard-campaign-sheet.js';
+import type { CampaignProgression } from '../../dashboard/dashboard-progression.js';
 
 // A run's plotted [x, y] points, so assertions survive layout and margin changes.
 const line = (html: string, run: string): number[][] =>

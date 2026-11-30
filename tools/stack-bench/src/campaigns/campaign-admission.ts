@@ -25,6 +25,7 @@ import type { RequestedScope } from './condition-compiler.js';
 import { campaignChildPath as contained } from './campaign-path.js';
 import { campaignExecutionEnvironment, campaignSlotEnvironment } from './campaign-runtime.js';
 import { formatZodError } from '../zod-error.js';
+import { isRecord } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 type AdmissionStatus = 'pass' | 'warn' | 'fail';
@@ -110,9 +111,6 @@ interface CampaignAdmissionPlan {
   summary: { parallelism: number };
   attempts?: CampaignAttemptPlan[];
 }
-
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const admissionCheckSchema = z.looseObject({
   id: z.string(),
@@ -251,7 +249,7 @@ export class CampaignResourceUnavailable extends Error {}
 
 function reservationLease(authority: CampaignReservation): ReservationLease {
   const lease = readBackendLease(authority.path, { token: authority.token });
-  if (!('campaign' in lease) || !object(lease.campaign)
+  if (!('campaign' in lease) || !isRecord(lease.campaign)
     || typeof lease.campaign.sha256 !== 'string'
     || typeof lease.campaign.admissionId !== 'string'
     || !Array.isArray(lease.campaign.runIndices)) throw new Error('invalid campaign reservation');
@@ -456,7 +454,7 @@ export function readCampaignAdmission(
   const path = contained(directory, join('admissions', `${id}.json`), 'campaign admission');
   const artifact = readArtifact(path, { expectedKind: 'campaign_admission', expectedId: id });
   const experiment = artifact.identities.experiment;
-  if (!object(experiment) || experiment.sha256 !== plan.contentSha256) {
+  if (!isRecord(experiment) || experiment.sha256 !== plan.contentSha256) {
     throw new Error(`campaign admission ${id} has the wrong experiment identity`);
   }
   return validateCampaignAdmission(artifact.payload, plan, directory, options);

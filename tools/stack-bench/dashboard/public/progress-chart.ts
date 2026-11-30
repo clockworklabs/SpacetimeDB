@@ -1,4 +1,5 @@
-import type { CampaignProgression, CampaignSheet } from '../dashboard-views.js';
+import type { CampaignSheet } from '../dashboard-campaign-sheet.js';
+import type { CampaignProgression } from '../dashboard-progression.js';
 import { duration, esc, runLabel, stackLabel } from './format.js';
 
 export function progressChart(sheet: CampaignSheet, progression: CampaignProgression | null,

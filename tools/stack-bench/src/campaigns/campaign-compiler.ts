@@ -350,6 +350,7 @@ interface ValidationOptions {
 
 export const CAMPAIGN_SCHEMA_VERSION = 8;
 import { STACK_BENCH_ROOT as ROOT } from '../package-root.js';
+import { isRecord } from '../values.js';
 const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[a-z][a-z0-9]*(?:[.:-][a-z0-9]+)*$/;
 const ROOT_FIELDS = new Set(['schemaVersion', 'kind', 'id', 'version', 'state', 'title',
@@ -381,9 +382,6 @@ const OUTCOME_METRICS = new Set(['firstBuildScoreRate', 'finalScoreRate', 'quest
   'invalidAttemptRate']);
 const DISPERSION = new Set(['median-iqr', 'mean-sd']);
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
-
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const requestedTaskMode = (request: UnknownRecord): string | undefined => {
   const task = request.task;
   if (task === null || typeof task !== 'object') return undefined;
@@ -397,7 +395,7 @@ function fail(at: string, message: string): never {
 
 function strict<T>(value: T, at: string, fields: ReadonlySet<string>):
   asserts value is T & UnknownRecord {
-  if (!object(value)) throw new Error(`invalid campaign at ${at}: must be an object`);
+  if (!isRecord(value)) throw new Error(`invalid campaign at ${at}: must be an object`);
   for (const key of Object.keys(value)) if (!fields.has(key)) fail(`${at}.${key}`, 'is unknown');
 }
 
@@ -509,7 +507,7 @@ export function validateCampaignDefinition(input: unknown,
     fail(`${source}.mode.pauseAfterDepth`, 'must precede a selected later depth');
   }
 
-  const modularSelection = object(value.selection)
+  const modularSelection = isRecord(value.selection)
     && Object.hasOwn(value.selection, 'levels');
   if (value.featureCatalog && !modularSelection) {
     fail(`${source}.selection`, 'feature catalog campaigns require recipe bindings by level');
@@ -645,7 +643,7 @@ export function validateCampaignDefinition(input: unknown,
     fail(`${source}.pricing.capturedAt`, 'must be an ISO-8601 timestamp');
   }
   string(value.pricing.source, `${source}.pricing.source`);
-  if (!object(value.pricing.models) || Object.keys(value.pricing.models).length === 0) {
+  if (!isRecord(value.pricing.models) || Object.keys(value.pricing.models).length === 0) {
     fail(`${source}.pricing.models`, 'must be a non-empty object');
   }
   for (const [model, rates] of Object.entries(value.pricing.models)) {
@@ -1226,7 +1224,7 @@ export function validateCompiledCampaignPlan(input: unknown, {
   calibrationResolver = resolveCalibrationForRelease,
   recipeResolver = resolveRecipeRelease,
 }: ValidationOptions = {}): CompiledCampaignPlan {
-  if (!object(input)) throw new Error('compiled campaign plan must be an object');
+  if (!isRecord(input)) throw new Error('compiled campaign plan must be an object');
   const plan = canonicalizeDefinition(input) as unknown as CompiledCampaignPlan;
   const fields = new Set(['campaignSchemaVersion', 'id', 'version', 'state', 'title', 'source',
     'contentSha256', 'definition', 'identities', 'bindings', 'stacks', 'agents', 'conditions',
@@ -1251,10 +1249,10 @@ export function validateCompiledCampaignPlan(input: unknown, {
   for (const field of ['id', 'version', 'state', 'title'] as const) {
     if (plan[field] !== definition[field]) throw new Error(`compiled campaign ${field} does not match its definition`);
   }
-  if (!object(plan.source) || Object.keys(plan.source).length !== 1 || !HASH.test(plan.source.sha256)) {
+  if (!isRecord(plan.source) || Object.keys(plan.source).length !== 1 || !HASH.test(plan.source.sha256)) {
     throw new Error('compiled campaign source identity is invalid');
   }
-  if (!object(plan.identities) || !object(plan.identities.engine)) {
+  if (!isRecord(plan.identities) || !isRecord(plan.identities.engine)) {
     throw new Error('compiled campaign engine identity is missing');
   }
   if (!Array.isArray(plan.bindings) || plan.bindings.length !== definition.levels.length

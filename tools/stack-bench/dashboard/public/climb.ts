@@ -1,7 +1,7 @@
 // The climb: one point per completed grade, unaided grades ringed, the current
 // grade filled. Small in a lane or a sheet cell, large on the attempt page.
 
-import type { ClimbPoint } from '../dashboard-views.js';
+import type { ClimbPoint } from '../dashboard-campaign-sheet.js';
 import { esc } from './format.js';
 
 interface Plot {

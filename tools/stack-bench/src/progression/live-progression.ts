@@ -35,6 +35,7 @@ import type {
   ProgressionResumeBinding,
   ProgressionState,
 } from './progression-state.js';
+import { isRecord } from '../values.js';
 
 interface WorkspaceProgressionOwner extends ProgressionOwner {
   workspace: { appDirectory: string };
@@ -156,7 +157,7 @@ export function timeContinuationEligibility(root: string): TimeContinuationEligi
     if (!existsSync(markerPath)) return { eligible: false,
       reason: 'No committed between-depth boundary; interrupted coding or grading cannot be restored.' };
     const marker: unknown = JSON.parse(readFileSync(markerPath, 'utf8'));
-    if (!object(marker) || marker.schemaVersion !== 1
+    if (!isRecord(marker) || marker.schemaVersion !== 1
       || marker.runSha256 !== continuationRunSha256(root)
       || marker.progressionSha256 !== sha256(readFileSync(join(root, ARTIFACT_FILE.progressionState)))) {
       throw new Error('Continuation boundary does not match the latest saved execution.');
@@ -209,9 +210,6 @@ export function commitTimeContinuationBoundary(root: string, state: ProgressionS
     progressionSha256: sha256(readFileSync(join(root, ARTIFACT_FILE.progressionState))),
   }, false);
 }
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const FAILURE_CATEGORIES = [
   'provider_failure', 'harness_failure', 'interrupted', 'inconclusive_evidence',
 ] as const satisfies ReadonlyArray<CodingFailureResult['category']>;
@@ -237,7 +235,7 @@ function workspaceOwner(input: unknown): WorkspaceProgressionOwner {
 }
 
 function resumeBinding(input: unknown): ProgressionResumeBinding {
-  if (!object(input) || typeof input.actionSha256 !== 'string' || !object(input.source)
+  if (!isRecord(input) || typeof input.actionSha256 !== 'string' || !isRecord(input.source)
     || typeof input.source.directory !== 'string' || typeof input.source.sha256 !== 'string'
     || !Number.isSafeInteger(input.source.files) || Number(input.source.files) < 0) {
     throw new Error('saved dependency progression action does not match its state');
@@ -378,7 +376,7 @@ export function createLiveProgressionExecution(
     if (action.type !== 'repair') return;
     const index = activeState.attempts.findLastIndex(attempt => attempt.outcome === 'conclusive');
     const attempt = activeState.attempts[index];
-    const evidence = object(attempt?.evidence) ? attempt.evidence : null;
+    const evidence = isRecord(attempt?.evidence) ? attempt.evidence : null;
     if (index < 0 || !attempt?.sourceSha256 || !attempt.selectionSha256
       || evidence?.kind !== 'grade_bundle' || typeof evidence.id !== 'string'
       || typeof evidence.sha256 !== 'string') {
@@ -518,7 +516,7 @@ export function createLiveProgressionExecution(
         category,
         reason: failure.reason ?? `${category.replaceAll('_', ' ')} during coding`,
       };
-    } else if (!object(bundle) || !object(bundle.selection)
+    } else if (!isRecord(bundle) || !isRecord(bundle.selection)
       || !existsSync(join(evidenceDirectory, ARTIFACT_FILE.gradeBundle))) {
       result = {
         attemptId: `${runId}-progression-${sequence}`,

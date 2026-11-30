@@ -8,7 +8,7 @@ import type { CompiledCampaignPlan }
 import type { CampaignAttemptState } from '../src/campaigns/campaign-scheduler.js';
 import { ARTIFACT_FILE } from '../src/evidence/artifacts.js';
 import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
-import { campaignLockIsActive, readCampaignLock } from '../src/campaigns/campaign-lock.js';
+import { readCampaignLock } from '../src/campaigns/campaign-lock.js';
 import { readDepthPause } from '../src/campaigns/campaign-depth-pause.js';
 import { readCampaignState } from '../src/campaigns/campaign-scheduler.js';
 import { campaignFacts, inspectCampaignAttempt } from '../src/campaigns/campaign-inspection.js';
@@ -17,6 +17,7 @@ import type { CalibrationPlan } from '../src/composition/calibration-compiler.js
 import { redactCredentials } from '../src/evidence/diagnostic-sanitizer.js';
 import { CAMPAIGN_FILE } from '../src/campaigns/campaign-path.js';
 import { repairBudgetLimit } from '../src/progression/repair-plan.js';
+import { errorMessage } from '../src/values.js';
 
 export const MAX_LOG_BYTES = 96 * 1024;
 const MAX_PUBLIC_TEXT_BYTES = 8 * 1024 * 1024;
@@ -46,10 +47,6 @@ export interface DashboardArtifact {
 
 export interface ResolvedDashboardArtifact extends DashboardArtifact {
   absolute: string;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function contained(root: string, path: string, label: string): string {
@@ -387,84 +384,6 @@ export function summarizeCampaign(directory: string, {
     attempts,
     ...(includePackage ? { package: campaignPackage(directory, state.attempts) } : {}),
   };
-}
-
-export interface UnreadableDashboardCampaign {
-  key: string;
-  id: string;
-  title: string;
-  status: 'unreadable';
-  error: string;
-  attempts: [];
-}
-
-export type DashboardCampaign = ReturnType<typeof summarizeCampaign>;
-export type DashboardCampaignSummary = DashboardCampaign | UnreadableDashboardCampaign;
-
-const overviewCampaignCache = new Map<string, {
-  fingerprint: string;
-  campaign: DashboardCampaign;
-}>();
-
-function summarizeOverviewCampaign(directory: string, includeAttempts: boolean,
-  controllerActive: ControllerActive): DashboardCampaign {
-  const fingerprint = [CAMPAIGN_FILE.plan, CAMPAIGN_FILE.state]
-    .map(file => {
-      const stat = statSync(join(directory, file));
-      return `${stat.size}:${stat.mtimeMs}`;
-    }).join('|');
-  const key = `${includeAttempts ? 'attempts' : 'summary'}:${directory}`;
-  const cached = overviewCampaignCache.get(key);
-  if (cached?.fingerprint === fingerprint) return cached.campaign;
-  const campaign = summarizeCampaign(directory, { includeAttempts, controllerActive });
-  if (campaign.summary.running === 0) {
-    overviewCampaignCache.set(key, { fingerprint, campaign });
-  }
-  return campaign;
-}
-
-export function discoverCampaigns(campaignsRoot: string, {
-  includeLogs = false,
-  controllerActive = campaignLockIsActive,
-}: { includeLogs?: boolean; controllerActive?: ControllerActive } = {}) {
-  if (!existsSync(campaignsRoot)) return [];
-  const campaigns: DashboardCampaignSummary[] = [];
-  for (const entry of readdirSync(campaignsRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const directory = join(campaignsRoot, entry.name);
-    if (!existsSync(join(directory, CAMPAIGN_FILE.state))
-      || !existsSync(join(directory, CAMPAIGN_FILE.plan))) continue;
-    try {
-      campaigns.push(includeLogs
-        ? summarizeCampaign(directory, { includeLogs, controllerActive })
-        : summarizeOverviewCampaign(directory, false, controllerActive));
-    } catch (error) {
-      campaigns.push({ key: entry.name, id: entry.name, title: entry.name,
-        status: 'unreadable', error: errorMessage(error), attempts: [] });
-    }
-  }
-  campaigns.sort((left, right) => String('updatedAt' in right ? right.updatedAt ?? '' : '')
-    .localeCompare(String('updatedAt' in left ? left.updatedAt ?? '' : '')));
-  if (includeLogs) return campaigns;
-
-  const verdict = campaigns.find(campaign => campaign.status === 'completed'
-    && 'facts' in campaign && campaign.facts.grading.status === 'qualified');
-  return campaigns.map(campaign => {
-    if (campaign.status !== 'running' && campaign !== verdict) return campaign;
-    try {
-      return summarizeOverviewCampaign(join(campaignsRoot, campaign.key), true, controllerActive);
-    } catch (error) {
-      const unreadable: UnreadableDashboardCampaign = {
-        key: campaign.key,
-        id: campaign.id,
-        title: campaign.title,
-        status: 'unreadable',
-        error: errorMessage(error),
-        attempts: [],
-      };
-      return unreadable;
-    }
-  });
 }
 
 export interface DashboardPlan {

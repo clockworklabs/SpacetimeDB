@@ -81,7 +81,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/stack-bench
-LABEL org.opencontainers.image.title="Stack Bench controller"
+LABEL org.opencontainers.image.title="StackBench controller"
 
 COPY --from=stack-bench-build /workspace/tools/stack-bench/ ./
 COPY --from=stack-bench-build /workspace/stack-bench-source.json ./source-identity.json
@@ -117,7 +117,7 @@ RUN node dist/container/binary-provenance.js verify \
     && node dist/appliance/dependency-volume.js verify \
       --target /opt/stack-bench-embedded-deps \
       --manifest /opt/stack-bench/dependency-manifest.json \
-    && rm -rf results .spacetime-data .loop-test
+    && rm -rf results .loop-test
 
 # Direct launches use the image's pinned dependencies; Compose can override them.
 ENV SPACETIME_BIN=/opt/stack-bench-embedded-deps/spacetimedb-cli \

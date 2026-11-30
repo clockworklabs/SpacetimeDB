@@ -13,6 +13,7 @@ import type { CompiledProgressionDefinition, ProgressionInput }
 import { resolveProgressionRecipeAction } from './progression-recipe-selection.js';
 import { readProgressionState, validateProgressionOwner } from './progression-state.js';
 import type { ProgressionEvent, ProgressionTerminalOutcome } from './progression-state.js';
+import { isRecord } from '../values.js';
 
 interface ExactRecipeIdentity {
   id: string;
@@ -98,15 +99,12 @@ export interface ProgressionReferenceAuditReport {
     additionalChecks: Array<{ stableKey: string; points: number }>;
   };
 }
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const same = (left: unknown, right: unknown): boolean =>
   canonicalDefinitionJson(left) === canonicalDefinitionJson(right);
 const HASH = /^[a-f0-9]{64}$/;
 
 function auditRecipeRelease(release: unknown): AuditRecipeRelease {
-  if (!object(release) || typeof release.id !== 'string'
+  if (!isRecord(release) || typeof release.id !== 'string'
     || typeof release.contentSha256 !== 'string'
     || !HASH.test(release.contentSha256) || !Array.isArray(release.checkCatalog)) {
     throw new Error('progression reference audit requires an exact recipe release');
@@ -129,9 +127,9 @@ function bindingAt(recipeBindings: RecipeBindings, level: number): RecipeBinding
 function checkMap(checks: unknown[], key: 'id' | 'stableKey', label: string): Map<string, number> {
   const result = new Map<string, number>();
   for (const check of checks) {
-    const id = object(check) ? check[key] : undefined;
+    const id = isRecord(check) ? check[key] : undefined;
     if (typeof id !== 'string' || !id || result.has(id)
-      || !object(check) || typeof check.points !== 'number'
+      || !isRecord(check) || typeof check.points !== 'number'
       || !Number.isSafeInteger(check.points) || check.points < 0) {
       throw new Error(`${label} contains an invalid or duplicate check`);
     }
@@ -185,15 +183,15 @@ function coverageReport(definition: CompiledProgressionDefinition, release: Audi
 }
 
 function auditWorkSelection(action: ProgressionWorkAction): AuditWorkSelection {
-  if (!object(action.prompt) || !Array.isArray(action.prompt.nodeIds)
+  if (!isRecord(action.prompt) || !Array.isArray(action.prompt.nodeIds)
     || action.prompt.nodeIds.some(id => typeof id !== 'string' || !id)
-    || !object(action.grading) || !Array.isArray(action.grading.nodeIds)
+    || !isRecord(action.grading) || !Array.isArray(action.grading.nodeIds)
     || action.grading.nodeIds.some(id => typeof id !== 'string' || !id)
     || !Array.isArray(action.grading.checks)) {
     throw new Error('progression reference audit action selection is invalid');
   }
   const checks = action.grading.checks.map(check => {
-    if (!object(check) || typeof check.id !== 'string' || !check.id
+    if (!isRecord(check) || typeof check.id !== 'string' || !check.id
       || typeof check.points !== 'number' || !Number.isSafeInteger(check.points)) {
       throw new Error('progression reference audit action check is invalid');
     }
@@ -207,7 +205,7 @@ function auditWorkSelection(action: ProgressionWorkAction): AuditWorkSelection {
 }
 
 function recordedResult(event: ProgressionEvent): RecordedResult {
-  if (!object(event.result) || typeof event.result.sourceSha256 !== 'string'
+  if (!isRecord(event.result) || typeof event.result.sourceSha256 !== 'string'
     || !HASH.test(event.result.sourceSha256)) {
     throw new Error('progression reference audit recorded result is invalid');
   }

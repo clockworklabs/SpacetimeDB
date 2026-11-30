@@ -1,8 +1,8 @@
 // Results compare stacks. Runs expose individual evidence. Feature views use
 // the same selected attempt per stack, separate from aggregate results.
 
-import type { CampaignProgression, CampaignSheet, ProgressionStep, SheetAttempt, SheetStack }
-  from '../../dashboard-views.js';
+import type { CampaignSheet, SheetAttempt, SheetStack } from '../../dashboard-campaign-sheet.js';
+import type { CampaignProgression, ProgressionStep } from '../../dashboard-progression.js';
 import { DASH, completionLabel, modelLabel, duration, executionClock, esc, metricLabel, spend, num, pct, phrase, ratio, stackLabel, statusWord } from '../format.js';
 import { progressChart } from '../progress-chart.js';
 import { graph } from '../graph.js';

@@ -8,7 +8,8 @@ import test from 'node:test';
 
 import { durableCostLedger, runCostEvidence, sumCostEvidence } from '../src/evidence/cost-proof.js';
 import { recordedExecutionSpend } from '../src/evidence/run-checkpoints.js';
-import { executionSpend, formatCostEvidence } from '../src/campaigns/campaign-report.js';
+import { executionSpend } from '../src/campaigns/campaign-report.js';
+import { formatCostEvidence } from '../src/campaigns/campaign-report-html.js';
 import { validateAgentCostReceipt } from '../src/agents/agent-result-contract.js';
 import { noUnpriced } from '../container/credential-broker-accounting.js';
 import { spend } from '../dashboard/public/format.js';

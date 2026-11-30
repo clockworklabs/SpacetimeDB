@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { completionLabel, spend } from '../../dashboard/public/format.js';
-import type { CampaignProgression, CampaignSheet, SheetAttempt } from '../../dashboard/dashboard-views.js';
+import type { CampaignSheet, SheetAttempt } from '../../dashboard/dashboard-campaign-sheet.js';
+import type { CampaignProgression } from '../../dashboard/dashboard-progression.js';
 import { campaignPage, replayTimeline, selectedProgression } from '../../dashboard/public/views/campaign.js';
 import { attemptPage } from '../../dashboard/public/views/attempt.js';
 import { topbar } from '../../dashboard/public/views/plans.js';

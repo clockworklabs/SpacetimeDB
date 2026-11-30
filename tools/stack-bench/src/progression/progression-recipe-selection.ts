@@ -19,6 +19,7 @@ import type {
   ProgressionInput,
 } from './progression-definition.js';
 import type { ProgressionState } from './progression-state.js';
+import { isRecord } from '../values.js';
 
 interface GradingCheckSelection {
   id: string;
@@ -95,21 +96,18 @@ interface LeveledRecipeBinding extends RecipeBinding {
   level: number;
 }
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function asModularBoundTask(value: unknown): ModularBoundTask {
-  if (!object(value) || !object(value.request) || !object(value.selection)
-    || !object(value.task) || typeof value.selection.sha256 !== 'string'
+  if (!isRecord(value) || !isRecord(value.request) || !isRecord(value.selection)
+    || !isRecord(value.task) || typeof value.selection.sha256 !== 'string'
     || !Array.isArray(value.selection.scoredChecks)
-    || !Array.isArray(value.selection.promptPacks) || !object(value.selection.requested)) {
+    || !Array.isArray(value.selection.promptPacks) || !isRecord(value.selection.requested)) {
     throw new Error('progression recipe selection requires a modular recipe task');
   }
   return value as unknown as ModularBoundTask;
 }
 
 function asModularTaskRequest(value: unknown): ModularTaskRequest {
-  if (!object(value) || !object(value.selection) || !object(value.selection.requested)
+  if (!isRecord(value) || !isRecord(value.selection) || !isRecord(value.selection.requested)
     || !Array.isArray(value.selection.promptPacks)) {
     throw new Error('progression agent request requires a modular recipe task');
   }
@@ -117,8 +115,8 @@ function asModularTaskRequest(value: unknown): ModularTaskRequest {
 }
 
 function asRecipeWorkAction(action: ProgressionWorkAction): RecipeWorkAction {
-  if (!object(action.prompt) || !Array.isArray(action.prompt.nodeIds)
-    || !object(action.grading) || !Array.isArray(action.grading.nodeIds)
+  if (!isRecord(action.prompt) || !Array.isArray(action.prompt.nodeIds)
+    || !isRecord(action.grading) || !Array.isArray(action.grading.nodeIds)
     || !Array.isArray(action.grading.checks)) {
     throw new Error('progression action has invalid prompt or grading selections');
   }
@@ -126,7 +124,7 @@ function asRecipeWorkAction(action: ProgressionWorkAction): RecipeWorkAction {
 }
 
 const validateCatalog = (input: unknown): ProgressionInput =>
-  object(input) && object(input.definition) && input.definition.kind === 'feature-catalog'
+  isRecord(input) && isRecord(input.definition) && input.definition.kind === 'feature-catalog'
     ? validateFeatureCatalogInput(input) : validateProgressionInput(input);
 
 function unique(values: string[]): string[] {

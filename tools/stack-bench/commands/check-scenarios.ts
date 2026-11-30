@@ -13,6 +13,7 @@ import { compileScenarioDefinition, type CompiledStep }
   from '../src/composition/definition-compiler.js';
 import { DEFAULT_TRACK, listTracks, loadTrack, type Track }
   from '../src/composition/tracks.js';
+import { isRecord } from '../src/values.js';
 
 interface ScenarioScope {
   features: Map<number, Set<string>>;
@@ -29,10 +30,6 @@ interface RecipeSource {
 }
 
 type HooksByLevel = Map<string, Set<string>>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8')) as unknown;

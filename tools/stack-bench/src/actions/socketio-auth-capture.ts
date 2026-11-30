@@ -1,6 +1,7 @@
 import type { Page, Request } from 'playwright';
 import { withBrowserRequest } from './browser-request.js';
 import { connectBrowserSocket } from './browser-socket-delivery.js';
+import { isRecord } from '../values.js';
 
 interface ConnectCall {
   packet: string;
@@ -23,7 +24,6 @@ interface Session {
 }
 interface Capture { activate(owner: Owner): { stop(): void; dispose(): void } }
 const captures = new WeakMap<object, Capture>();
-const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function socketIoTransport(address: string, transport: 'polling' | 'websocket'): boolean {
   const url = new URL(address);
@@ -55,7 +55,7 @@ export async function installSocketIoAuthCapture(page: Page): Promise<Capture> {
     try {
       if (packet.startsWith('0')) {
         const open: unknown = JSON.parse(packet.slice(1));
-        if (!object(open) || typeof open.sid !== 'string' || !open.sid || !Array.isArray(open.upgrades)
+        if (!isRecord(open) || typeof open.sid !== 'string' || !open.sid || !Array.isArray(open.upgrades)
           || open.upgrades.some(value => value !== 'websocket')
           || typeof open.pingInterval !== 'number' || open.pingInterval <= 0
           || typeof open.pingTimeout !== 'number' || open.pingTimeout <= 0) throw new Error('Invalid Engine.IO handshake');
@@ -68,7 +68,7 @@ export async function installSocketIoAuthCapture(page: Page): Promise<Capture> {
         else if (packet.startsWith('40') || packet.startsWith('44')) {
           const data: unknown = JSON.parse(packet.slice(2));
           const accepted = packet.startsWith('40');
-          if (!object(data) || (accepted ? typeof data.sid !== 'string' || !data.sid : typeof data.message !== 'string')) {
+          if (!isRecord(data) || (accepted ? typeof data.sid !== 'string' || !data.sid : typeof data.message !== 'string')) {
             throw new Error('Invalid Socket.IO connection receipt');
           }
           session.connecting = false; session.connected = accepted; finish(session, accepted);
@@ -87,7 +87,7 @@ export async function installSocketIoAuthCapture(page: Page): Promise<Capture> {
       else if (packet === '1') { session.connecting = false; session.connected = false; finish(session, null); }
       else if (packet === '40' || packet.startsWith('40{')) {
         const body: unknown = packet === '40' ? null : JSON.parse(packet.slice(2));
-        if (body !== null && !object(body) || session.connecting || session.connected) throw new Error('Unproved CONNECT');
+        if (body !== null && !isRecord(body) || session.connecting || session.connected) throw new Error('Unproved CONNECT');
         session.connecting = true;
         if (owner) {
           const call = owner.connect(session.endpoint, body as Record<string, unknown> | null, packet);

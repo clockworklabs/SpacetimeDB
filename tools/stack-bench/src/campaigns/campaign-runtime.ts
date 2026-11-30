@@ -27,7 +27,7 @@ export function verifyCampaignRuntime(plan: CampaignRuntimePlan,
   const expected = plan.definition.runtime;
   const plannedEngine = plan.identities?.engine;
   if (!plannedEngine?.sha256 || currentEngineIdentity().sha256 !== plannedEngine.sha256) {
-    throw new Error('running Stack Bench engine does not match the recorded test plan');
+    throw new Error('running StackBench engine does not match the recorded test plan');
   }
   if (env.STACK_BENCH_CONTROLLER_IMAGE !== expected.controllerImage) {
     throw new Error('running controller image does not match the recorded test plan');

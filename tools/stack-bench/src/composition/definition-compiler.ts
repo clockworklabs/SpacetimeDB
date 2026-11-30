@@ -1,5 +1,6 @@
 // Validate and normalize scenario definitions before resource acquisition.
 import { orderDataSelectionSchema } from '../stacks/order-data.js';
+import { isRecord } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -102,8 +103,6 @@ const integer = (value: unknown): value is number => Number.isInteger(value);
 const positiveInteger = (value: unknown): value is number => integer(value) && value > 0;
 const nonNegativeInteger = (value: unknown): value is number => integer(value) && value >= 0;
 const boolean = (value: unknown): value is boolean => typeof value === 'boolean';
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const array = (value: unknown): value is unknown[] => Array.isArray(value);
 const stringArray = (value: unknown): value is string[] =>
   array(value) && value.every(nonEmptyString);
@@ -139,30 +138,30 @@ const actor = { actor: nonEmptyString };
 const actors = { actors: stringArray };
 const settle = { settleMs: nonNegativeNumber };
 const within = { within: positiveNumber };
-const locator = { in: object };
+const locator = { in: isRecord };
 const callCount = (value: unknown) => positiveInteger(value) && Number(value) <= 64;
 const callTimeout = (value: unknown) => positiveInteger(value) && Number(value) <= 60000;
 const callDelay = (value: unknown) => nonNegativeInteger(value) && Number(value) <= 1000;
 
 const checkoutQuantity: FieldPredicate = value => positiveInteger(value) || array(value) && value.length > 0
-  && value.every(row => object(row) && nonEmptyString(row.item) && positiveInteger(row.quantity)
+  && value.every(row => isRecord(row) && nonEmptyString(row.item) && positiveInteger(row.quantity)
     && Object.keys(row).every(key => key === 'item' || key === 'quantity'))
   && new Set(value.map(row => (row as Record<string, unknown>).item)).size === value.length;
 
 export const ACTION_DEFINITIONS = Object.freeze({
   callAction: fields({ ...actor, action: nonEmptyString },
-    { input: object, from: nonEmptyString, authentication: nonEmptyString,
-      browserOrigin: value => value === 'same-site' || value === 'cross-site', namedAction: object, ...settle }),
+    { input: isRecord, from: nonEmptyString, authentication: nonEmptyString,
+      browserOrigin: value => value === 'same-site' || value === 'cross-site', namedAction: isRecord, ...settle }),
   callConcurrently: fields({ ...actors, action: nonEmptyString, settleMs: nonNegativeNumber },
-    { args: anyArray, body: object, input: object, namedAction: object, from: nonEmptyString,
+    { args: anyArray, body: isRecord, input: isRecord, namedAction: isRecord, from: nonEmptyString,
       requests: callCount, requestTimeoutMs: callTimeout, delayMs: callDelay,
-      alongside: value => array(value) && value.length === 1 && value.every(object) }),
+      alongside: value => array(value) && value.length === 1 && value.every(isRecord) }),
   crashCheckout: fields({ actor: nonEmptyString, before: nonEmptyString, prepared: nonEmptyString,
     quantity: checkoutQuantity, requests: value => value === 1 || value === 16,
     offsetMs: value => value === 0 || value === 5 || value === 20,
-    target: value => value === 'application' || value === 'database' }, { namedAction: object, as: nonEmptyString, reuseCombinedFrom: nonEmptyString }),
+    target: value => value === 'application' || value === 'database' }, { namedAction: isRecord, as: nonEmptyString, reuseCombinedFrom: nonEmptyString }),
   expectCrashCheckout: fields({ from: nonEmptyString, verdict: value => value === 'atomicity' || value === 'durability' }),
-  confirmCheckout: fields({ actor: nonEmptyString }, { namedAction: object }),
+  confirmCheckout: fields({ actor: nonEmptyString }, { namedAction: isRecord }),
   prepareResponseLoss: fields({ actor: nonEmptyString }),
   loseCheckoutResponse: fields({ actor: nonEmptyString, before: nonEmptyString,
     prepared: nonEmptyString, quantity: checkoutQuantity }),
@@ -181,7 +180,7 @@ export const ACTION_DEFINITIONS = Object.freeze({
     { shipping: value => value === 'wins' || value === 'competes' }),
   dbExpectNoPurchase: fields({ before: nonEmptyString }),
   dbExpectPurchase: fields({ before: nonEmptyString, actor: nonEmptyString, stockBefore: nonEmptyString }),
-  dbExpectPurchases: fields({ before: value => object(value) && Object.keys(value).length > 0
+  dbExpectPurchases: fields({ before: value => isRecord(value) && Object.keys(value).length > 0
     && Object.values(value).every(nonEmptyString), purchases: positiveInteger }),
   dbExpectPurchaseCount: fields({ before: value => stringArray(value) && value.length > 0
     && value.length <= 64 && new Set(value).size === value.length,
@@ -233,7 +232,7 @@ export const ACTION_DEFINITIONS = Object.freeze({
       comparison: value => oneOf(value, ['atMost', 'atLeast']),
       ...locator, ...within }),
   expectWarehouseInventory: fields({ ...actor, items: value => array(value) && value.length > 0
-    && value.every(item => object(item) && nonEmptyString(item.name) && object(item.stock)
+    && value.every(item => isRecord(item) && nonEmptyString(item.name) && isRecord(item.stock)
       && Object.keys(item).every(key => key === 'name' || key === 'stock')
       && Object.keys(item.stock).length === 2
       && nonNegativeInteger(item.stock.East) && nonNegativeInteger(item.stock.West))
@@ -258,14 +257,14 @@ export const ACTION_DEFINITIONS = Object.freeze({
     { unlessVisible: nonEmptyString, ...within, ...settle }),
   pressKey: fields({ ...actor, key: nonEmptyString }, settle),
   race: fields({ branches: anyArray, settleMs: nonNegativeNumber }),
-  probeSignupClaims: fields({ ...actor, name: nonEmptyString, fields: object, branches: anyArray }),
+  probeSignupClaims: fields({ ...actor, name: nonEmptyString, fields: isRecord, branches: anyArray }),
   probePasswordBoundary: fields({ ...actor, returningActor: nonEmptyString, impostorActor: nonEmptyString,
     name: nonEmptyString, password: nonEmptyString, wrongPassword: nonEmptyString }),
   recordNumber: fields({ ...actor, testid: nonEmptyString, as: nonEmptyString },
     { count: boolean, ...locator, ...within }),
   reload: fields({ ...actor, settleMs: number }, { application: boolean }),
   replayAs: fields({ ...actor, from: nonEmptyString, match: string },
-    { swap: object, namedAction: object, namedTarget: object, ...settle }),
+    { swap: isRecord, namedAction: isRecord, namedTarget: isRecord, ...settle }),
   repeatFormWrite: fields({ ...actor, match: nonEmptyString, control: nonEmptyString, replacement: nonEmptyString,
     fields: anyArray, submit: nonEmptyString }, { ...settle }),
   replayConcurrently: fields({ ...actors, settleMs: nonNegativeNumber },
@@ -278,10 +277,10 @@ export const ACTION_DEFINITIONS = Object.freeze({
     delayMs: nonNegativeNumber }),
   setOffline: fields(actor, { offline: boolean, ...settle }),
   signIn: fields({ ...actor, name: nonEmptyString },
-    { password: string, exact: boolean, expectFailure: boolean, requestPatch: object, awaitSignedIn: boolean,
+    { password: string, exact: boolean, expectFailure: boolean, requestPatch: isRecord, awaitSignedIn: boolean,
       deferAuthFailureToExpect: boolean }),
   signUp: fields({ ...actor, name: nonEmptyString },
-    { password: string, exact: boolean, expectFailure: boolean, requestPatch: object, awaitSignedIn: boolean,
+    { password: string, exact: boolean, expectFailure: boolean, requestPatch: isRecord, awaitSignedIn: boolean,
       deferAuthFailureToExpect: boolean }),
   startAppServer: fields({}, settle),
   stopAppServer: fields({}, settle),
@@ -304,7 +303,7 @@ function fail(at: string, message: string): never {
 }
 
 function strictObject(value: unknown, at: string, allowed: Set<string>): asserts value is UnknownRecord {
-  if (!object(value)) fail(at, 'must be an object');
+  if (!isRecord(value)) fail(at, 'must be an object');
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) fail(`${at}.${key}`, 'unknown field');
   }
@@ -354,7 +353,7 @@ function validateActionInput(value: unknown, at: string): void {
     fail(`${at}.fields`, 'must be a non-empty array of distinct parameter names');
   }
   if (value.overrides !== undefined) {
-    if (!object(value.overrides)) fail(`${at}.overrides`, 'must be an object');
+    if (!isRecord(value.overrides)) fail(`${at}.overrides`, 'must be an object');
     for (const [name, override] of Object.entries(value.overrides)) {
       const where = `${at}.overrides.${name}`;
       if (!nonEmptyString(name)) fail(where, 'parameter name must be non-empty');
@@ -445,7 +444,7 @@ function validateTargets(value: unknown, actors: readonly string[], at: string):
 }
 
 function validateStep(step: unknown, at: string): asserts step is CompiledStep {
-  if (!object(step)) fail(at, 'must be an object');
+  if (!isRecord(step)) fail(at, 'must be an object');
   if (!nonEmptyString(step.do)) fail(`${at}.do`, 'must be a non-empty string');
   if (!Object.hasOwn(ACTION_DEFINITIONS, step.do)) {
     fail(`${at}.do`, `unknown action ${JSON.stringify(step.do)}`);
@@ -474,7 +473,7 @@ function validateStep(step: unknown, at: string): asserts step is CompiledStep {
   }
   if (step.swap) validateSwap(step.swap, `${at}.swap`);
   if (step.namedAction) validateInlineNamedAction(step.namedAction, `${at}.namedAction`);
-  if ((step.do === 'crashCheckout' || step.do === 'confirmCheckout') && object(step.namedAction) && step.namedAction.id !== 'checkout') {
+  if ((step.do === 'crashCheckout' || step.do === 'confirmCheckout') && isRecord(step.namedAction) && step.namedAction.id !== 'checkout') {
     fail(`${at}.namedAction.id`, 'must be checkout');
   }
   if (step.namedTarget) validateNamedTarget(step.namedTarget, `${at}.namedTarget`);
@@ -488,7 +487,7 @@ function validateStep(step: unknown, at: string): asserts step is CompiledStep {
         fail(`${at}.namedAction.params`, 'must be a non-empty array');
       }
       const declared = new Set((namedAction.params ?? []).map(param => param.name));
-      if (object(step.input) && stringArray(step.input.fields) && step.input.fields.some(field => !declared.has(field))) {
+      if (isRecord(step.input) && stringArray(step.input.fields) && step.input.fields.some(field => !declared.has(field))) {
         fail(`${at}.input.fields`, 'must name declared parameters');
       }
       const fixedBody = namedAction.params?.length && namedAction.params.every(param => param.in === 'body')
@@ -627,7 +626,7 @@ function compileSteps(steps: unknown[], at: string): CompiledStep[] {
   const result: CompiledStep[] = [];
   steps.forEach((step, index) => {
     const where = `${at}[${index}]`;
-    if (object(step) && ('repeat' in step || 'forEach' in step)) {
+    if (isRecord(step) && ('repeat' in step || 'forEach' in step)) {
       const each = 'forEach' in step;
       strictObject(step, where, new Set([each ? 'forEach' : 'repeat', 'steps']));
       if (each) {
@@ -740,7 +739,7 @@ const NAMED_ACTION_FIELDS = new Set(['args', 'id', 'params', 'path', 'reducer'])
 export function compileTrackManifest(input: unknown,
   { source = '<track>' }: { source?: string } = {}): CompiledTrackManifest {
   const manifest = structuredClone(input);
-  if (!object(manifest)) fail(source, 'must be an object');
+  if (!isRecord(manifest)) fail(source, 'must be an object');
   strictObject(manifest, source, TRACK_FIELDS);
   if (manifest.schemaVersion !== DEFINITION_SCHEMA_VERSION) {
     fail(`${source}.schemaVersion`, `unsupported version ${manifest.schemaVersion}`);
@@ -763,7 +762,7 @@ export function compileTrackManifest(input: unknown,
       fail(`${source}.databaseProvenance.browserAction`, 'must be signUp');
     }
   }
-  if (!object(manifest.suites) || Object.keys(manifest.suites).length === 0) {
+  if (!isRecord(manifest.suites) || Object.keys(manifest.suites).length === 0) {
     fail(`${source}.suites`, 'must be a non-empty level map');
   }
   for (const [level, suites] of Object.entries(manifest.suites)) {

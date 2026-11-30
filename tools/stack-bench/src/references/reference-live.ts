@@ -50,6 +50,7 @@ import type { CalibrationPlan, CalibrationReference }
   from '../composition/calibration-compiler.js';
 import type { ProgressionRecipeSelections }
   from '../progression/progression-recipe-selection.js';
+import { errorMessage } from '../values.js';
 
 // The flags a qualification run is launched with.
 export interface ReferenceQualificationArgs {
@@ -104,9 +105,6 @@ export interface MutationManifest {
 
 const record = (value: unknown): value is UnknownRecord =>
   value !== null && typeof value === 'object';
-
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 
 interface QualificationRunRecord {

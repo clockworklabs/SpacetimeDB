@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { OverviewCampaign } from '../../dashboard/dashboard-views.js';
+import type { OverviewCampaign } from '../../dashboard/dashboard-overview.js';
 import { campaignsPage } from '../../dashboard/public/views/campaigns.js';
 import { compareCampaign } from '../../dashboard/public/metrics.js';
 

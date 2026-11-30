@@ -47,7 +47,7 @@ export async function demoCommand(args: string[]): Promise<void> {
   writeFileSync(environmentPath, config.savedEnvironment, { mode: 0o600 });
   chmodSync(environmentPath, 0o600);
   await docker(config.dashboard, config.env);
-  console.log('Stack Bench dashboard: http://127.0.0.1:7331');
+  console.log('StackBench dashboard: http://127.0.0.1:7331');
   const directory = join('/state/results', config.output);
   if (existsSync(join(directory, 'state.json'))) {
     const { state } = readCampaignState(directory);

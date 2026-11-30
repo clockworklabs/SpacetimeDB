@@ -84,7 +84,7 @@ test('binary source identity uses canonical Git content across checkout line end
   try {
     git(['init', '--quiet']);
     git(['config', 'user.email', 'stack-bench@example.invalid']);
-    git(['config', 'user.name', 'Stack Bench']);
+    git(['config', 'user.name', 'StackBench']);
     git(['config', 'core.autocrlf', 'false']);
     git(['add', '.gitattributes', 'Cargo.toml', 'crates/cli/src/main.rs']);
     git(['commit', '--quiet', '-m', 'fixture']);

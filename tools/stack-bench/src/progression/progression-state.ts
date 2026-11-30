@@ -19,6 +19,7 @@ import {
   validateProgressionInput,
   type CompiledProgressionDefinition,
 } from './progression-definition.js';
+import { isRecord } from '../values.js';
 
 interface BoundIdentity extends Record<string, unknown> {
   id: string;
@@ -186,9 +187,6 @@ interface GrantProgressionStateOptions {
   grant: ProgressionRepairGrant;
   expectedStateSha256: unknown;
 }
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const HASH = /^[a-f0-9]{64}$/;
 const hashSchema = z.string().regex(HASH);
 const boundIdentitySchema = z.strictObject({
@@ -408,8 +406,8 @@ function rejectTreeSymlinks(path: string, label: string): void {
 
 function validateGrantSource(state: ProgressionState, owner: WorkspaceProgressionOwner,
   resume: unknown, workspaceRoot: string): void {
-  if (!object(resume) || typeof resume.actionSha256 !== 'string'
-    || !HASH.test(resume.actionSha256) || !object(resume.source)
+  if (!isRecord(resume) || typeof resume.actionSha256 !== 'string'
+    || !HASH.test(resume.actionSha256) || !isRecord(resume.source)
     || resume.source.directory !== owner.workspace.appDirectory
     || typeof resume.source.sha256 !== 'string' || !HASH.test(resume.source.sha256)
     || !Number.isSafeInteger(resume.source.files) || Number(resume.source.files) < 0) {

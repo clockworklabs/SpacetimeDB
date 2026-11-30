@@ -1,3 +1,4 @@
+import { isRecord } from '../values.js';
 export const REPAIR_SELECTIONS = ['feature', 'batch'] as const;
 
 export type RepairSelection = typeof REPAIR_SELECTIONS[number];
@@ -34,9 +35,6 @@ export interface RepairPlan extends Record<string, unknown> {
   order: RepairOrder;
 }
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function integer(value: unknown, at: string): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) {
     throw new Error(`${at} must be a non-negative safe integer`);
@@ -45,7 +43,7 @@ function integer(value: unknown, at: string): number {
 }
 
 export function validateRepairPlan(input: unknown, at = 'repair'): RepairPlan {
-  if (!object(input)) throw new Error(`${at} must be an object`);
+  if (!isRecord(input)) throw new Error(`${at} must be an object`);
   for (const key of Object.keys(input)) {
     if (!['selection', 'budget', 'order'].includes(key)) throw new Error(`${at}.${key} is unknown`);
   }
@@ -56,7 +54,7 @@ export function validateRepairPlan(input: unknown, at = 'repair'): RepairPlan {
   if (!REPAIR_ORDERS.includes(order as RepairOrder)) {
     throw new Error(`${at}.order must be "declared" or "shuffled"`);
   }
-  if (!object(input.budget)) throw new Error(`${at}.budget must be an object`);
+  if (!isRecord(input.budget)) throw new Error(`${at}.budget must be an object`);
   const budgetKeys = Object.keys(input.budget);
   if (budgetKeys.length === 0) throw new Error(`${at}.budget must contain a limit`);
   for (const key of budgetKeys) {
@@ -72,7 +70,7 @@ export function validateRepairPlan(input: unknown, at = 'repair'): RepairPlan {
     budget.perFeature = integer(input.budget.perFeature, `${at}.budget.perFeature`);
   }
   if (input.budget.perDepth !== undefined) {
-    if (!object(input.budget.perDepth)) {
+    if (!isRecord(input.budget.perDepth)) {
       throw new Error(`${at}.budget.perDepth must be an object`);
     }
     for (const key of Object.keys(input.budget.perDepth)) {

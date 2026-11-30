@@ -13,6 +13,7 @@ import { STACK_BENCH_RUNNER_PLATFORM } from '../runtime/runner-environment.js';
 import { isExactSemanticVersion } from '../semantic-version.js';
 import { stackReleaseImages } from '../stacks/stack-identities.js';
 import { formatZodError } from '../zod-error.js';
+import { isRecord } from '../values.js';
 
 export const RELEASE_MANIFEST_SCHEMA_VERSION = 2;
 export type ReleaseState = 'candidate' | 'qualified';
@@ -88,8 +89,6 @@ const REQUIRED_FILE_ROLES = Object.freeze(['compose', 'dependency', 'operator-gu
   'secrets-template', 'support-policy']);
 const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
-const object = (value: unknown): value is UnknownRecord => value !== null
-  && typeof value === 'object' && !Array.isArray(value);
 
 const relativePathSchema = z.string().min(1).refine(value => !value.startsWith('/')
   && !/^[A-Za-z]:[\\/]/.test(value) && !value.split(/[\\/]/).includes('..')
@@ -228,16 +227,16 @@ function regularContainedFile(root: string, relative: string): ContainedFile {
 
 export function validateSpdxImageSbom(value: unknown, image: Pick<ReleaseImage, 'digest' | 'sbomPath'>,
   { source = image.sbomPath }: { source?: string } = {}): UnknownRecord {
-  if (!object(value)) throw new Error(`${source} must be an object`);
+  if (!isRecord(value)) throw new Error(`${source} must be an object`);
   if (value.spdxVersion !== 'SPDX-2.3' || value.dataLicense !== 'CC0-1.0'
     || value.SPDXID !== 'SPDXRef-DOCUMENT') throw new Error(`${source} is not an SPDX 2.3 JSON document`);
-  if (!object(value.creationInfo) || !Array.isArray(value.creationInfo.creators)
+  if (!isRecord(value.creationInfo) || !Array.isArray(value.creationInfo.creators)
     || value.creationInfo.creators.length === 0) throw new Error(`${source}.creationInfo is incomplete`);
   if (!Array.isArray(value.packages) || value.packages.length === 0) {
     throw new Error(`${source}.packages must be non-empty`);
   }
-  const locators = value.packages.flatMap(entry => object(entry) && Array.isArray(entry.externalRefs)
-    ? entry.externalRefs.map(reference => object(reference) ? reference.referenceLocator : undefined) : []);
+  const locators = value.packages.flatMap(entry => isRecord(entry) && Array.isArray(entry.externalRefs)
+    ? entry.externalRefs.map(reference => isRecord(reference) ? reference.referenceLocator : undefined) : []);
   const digestLocator = new RegExp(`^pkg:oci/[^?]+@sha256:${image.digest}(?:\\?|$)`);
   if (!locators.some(locator => typeof locator === 'string' && digestLocator.test(locator))) {
     throw new Error(`${source} does not bind image digest sha256:${image.digest}`);
@@ -255,7 +254,7 @@ function defaultRun(executable: string, args: string[]): CommandResult {
 }
 
 function normalizeRunResult(value: unknown): CommandResult {
-  if (object(value) && typeof value.ok === 'boolean') {
+  if (isRecord(value) && typeof value.ok === 'boolean') {
     return { ok: value.ok, ...(typeof value.detail === 'string' && value.detail
       ? { detail: value.detail.slice(0, 4096) } : {}) };
   }

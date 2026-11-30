@@ -1,4 +1,4 @@
-# Stack Bench rendering of supabase/supabase docker/volumes/api/envoy/lds.template.yaml
+# StackBench rendering of supabase/supabase docker/volumes/api/envoy/lds.template.yaml
 # at e8547352c529ed99545fafbc8619dec42945d74e: Studio and postgres-meta routes and clusters removed,
 # clusters are static loopback endpoints in the attempt namespace. Placeholders
 # are filled at activation.

@@ -1,8 +1,5 @@
-# The image a generated app is built in.
-#
-# The generated app must not see the harness, grader, or test definitions.
-#
-# No harness, grader, or test definition is copied in or mounted at run time.
+# The image a generated app is built in. No harness, grader, or test definition is
+# copied in or mounted at run time.
 # An adapter can mount only its selected stack artifacts, read-only.
 # Keep the readable tag, but bind the base to an exact manifest. Campaigns use
 # the digest of the completed image, so every attempt runs the same artifact.

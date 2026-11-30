@@ -55,6 +55,7 @@ import type { LoadedMutationManifest, MutationDefinition } from '../src/evidence
 import { redactCredentials } from '../src/evidence/diagnostic-sanitizer.js';
 import type { MutationCheckpointBaseline, MutationCheckpointIdentity,
   MutationCheckpointResult } from '../src/evidence/mutation-checkpoint.js';
+import { errorMessage } from '../src/values.js';
 
 type JsonRecord = Record<string, unknown>;
 type MutationSpec = LoadedMutationManifest;
@@ -90,10 +91,6 @@ export function mutationFailureMessage(error: unknown): string {
   return redactCredentials(error instanceof AggregateError
     ? `${error.message}: ${error.errors.map(mutationFailureMessage).join('; ')}`
     : errorMessage(error));
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function restoreMutationSource(file: { target: string; backup: string; original: string }): void {

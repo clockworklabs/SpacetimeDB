@@ -150,7 +150,7 @@ function resolveLocalImport(from: string, specifier: string, root: string): stri
   if (!match) fail(`unmapped local import ${specifier} from ${relative(root, from).replaceAll('\\', '/')}`);
   const rel = relative(root, match);
   if (rel === '..' || rel.startsWith(`..\\`) || rel.startsWith('../')) {
-    fail(`local import escapes Stack Bench: ${specifier}`);
+    fail(`local import escapes StackBench: ${specifier}`);
   }
   return match;
 }
@@ -304,7 +304,7 @@ export function qualificationScopeIdentity({ kind, release, stack = null, refere
   mutation = null, stackBenchRoot, graphs }: QualificationScopeInput): QualificationScopeIdentity {
   if (!KINDS.has(kind)) fail(`unknown evidence kind ${JSON.stringify(kind)}`);
   const root = resolve(stackBenchRoot);
-  if (!existsSync(root)) fail(`Stack Bench root does not exist: ${root}`);
+  if (!existsSync(root)) fail(`StackBench root does not exist: ${root}`);
   if (!release?.id || !release?.contentSha256 || !release?.track) {
     fail('a resolved recipe release is required');
   }

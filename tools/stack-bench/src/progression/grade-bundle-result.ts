@@ -5,6 +5,7 @@ import { validateArtifact } from '../evidence/artifacts.js';
 import { canonicalDefinitionJson } from '../composition/definition-plan.js';
 import { sha256 } from '../evidence/provenance.js';
 import { validateProgressionOwner } from './progression-state.js';
+import { isRecord } from '../values.js';
 
 interface GradeCheck {
   id: string;
@@ -111,15 +112,12 @@ export interface ConclusiveProgressionResult extends ProgressionResultBase {
 export type ProgressionGradeResult =
   | InconclusiveProgressionResult
   | ConclusiveProgressionResult;
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const HASH = /^[a-f0-9]{64}$/;
 
 function exactKeys(values: unknown, at: string): string[] {
   if (!Array.isArray(values)) throw new Error(`${at} must be an array`);
   const keys = values.map((value, index) => {
-    const key = typeof value === 'string' ? value : object(value) ? value.stableKey : undefined;
+    const key = typeof value === 'string' ? value : isRecord(value) ? value.stableKey : undefined;
     if (typeof key !== 'string' || !key) throw new Error(`${at}[${index}] has no stable key`);
     return key;
   });
@@ -179,12 +177,12 @@ export function gradeBundleToProgressionResult(input: unknown, action: unknown,
   const run = validateArtifact<BenchmarkRunPayload>(runArtifact,
     { source: '<progression-benchmark-run>' });
   const validatedOwner = validateProgressionOwner(owner, { requireWorkspace: true });
-  if (artifact.kind !== 'grade_bundle' || !object(action) || !object(action.grading)) {
+  if (artifact.kind !== 'grade_bundle' || !isRecord(action) || !isRecord(action.grading)) {
     throw new Error('grade bundle conversion requires an artifact and progression grading action');
   }
   const gradingAction: ProgressionGradingAction = {
     grading: action.grading,
-    ...(object(action.prompt) ? { prompt: action.prompt } : {}),
+    ...(isRecord(action.prompt) ? { prompt: action.prompt } : {}),
   };
   const bundle = artifact.payload;
   const runAgentAdapter = run.identities.agentAdapter;
@@ -217,11 +215,11 @@ export function gradeBundleToProgressionResult(input: unknown, action: unknown,
   const mismatch = (changed: boolean, field: string): void => {
     if (changed) ownerMismatches.push(field);
   };
-  mismatch(!object(featureCatalogIdentity)
+  mismatch(!isRecord(featureCatalogIdentity)
     || typeof featureCatalogIdentity.contentSha256 !== 'string'
     || !HASH.test(featureCatalogIdentity.contentSha256),
     'featureCatalogIdentity');
-  mismatch(!object(dependencyPolicyIdentity)
+  mismatch(!isRecord(dependencyPolicyIdentity)
     || typeof dependencyPolicyIdentity.contentSha256 !== 'string'
     || !HASH.test(dependencyPolicyIdentity.contentSha256),
     'dependencyPolicyIdentity');
@@ -246,7 +244,7 @@ export function gradeBundleToProgressionResult(input: unknown, action: unknown,
   if (ownerMismatches.length) {
     throw new Error(`grade bundle benchmark owner does not match the progression campaign attempt: ${ownerMismatches.join(', ')}`);
   }
-  if (!object(recipeIdentity) || typeof recipeIdentity.id !== 'string'
+  if (!isRecord(recipeIdentity) || typeof recipeIdentity.id !== 'string'
     || typeof recipeIdentity.sha256 !== 'string' || !HASH.test(recipeIdentity.sha256)
     || gradeRecipe?.id !== recipeIdentity.id
     || gradeRecipe.sha256 !== recipeIdentity.sha256) {
@@ -278,7 +276,7 @@ export function gradeBundleToProgressionResult(input: unknown, action: unknown,
     || missingNodeOwner) {
     throw new Error('progression checks require node ownership and positive points');
   }
-  if (!object(bundle.selection)) throw new Error('grade bundle selection is required');
+  if (!isRecord(bundle.selection)) throw new Error('grade bundle selection is required');
   const selection = bundle.selection;
   if (typeof selectionSha256 !== 'string' || !selectionSha256) {
     throw new Error('progression grading selection identity is required');

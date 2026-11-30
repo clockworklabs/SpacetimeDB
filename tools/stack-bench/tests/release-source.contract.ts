@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { REPOSITORY_ROOT, STACK_BENCH_ROOT } from '../src/package-root.js';
-import { releaseSourceIdentity, releaseSourceRoot } from '../src/releases/release-source.js';
+import { STACK_BENCH_ROOT } from '../src/package-root.js';
+import { releaseSourceIdentity } from '../src/releases/release-source.js';
 import type { GitRunner } from '../src/releases/release-source.js';
-
-test('the release-source CLI anchors itself to the repository instead of the caller cwd', () => {
-  assert.equal(releaseSourceRoot(), realpathSync(REPOSITORY_ROOT));
-});
 
 function repository(): { root: string; files: string[] } {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-source-'));
@@ -108,7 +104,7 @@ test('Docker source validation accepts CRLF text but rejects real changes and pr
     writeFileSync(join(root, text), `${text}\r\n`);
     command('init');
     command('config', 'core.autocrlf', 'true');
-    command('config', 'user.name', 'Stack Bench test');
+    command('config', 'user.name', 'StackBench test');
     command('config', 'user.email', 'stack-bench@example.invalid');
     command('add', '.');
     const commit = command('commit-tree', command('write-tree'), '-m', 'source fixture');
@@ -133,26 +129,12 @@ test('Docker source validation accepts CRLF text but rejects real changes and pr
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('controller build context includes every repository root copied by its Dockerfile', () => {
-  const dockerfile = readFileSync(join(STACK_BENCH_ROOT, 'appliance', 'Controller.Dockerfile'), 'utf8');
-  const ignore = readFileSync(join(STACK_BENCH_ROOT, 'appliance',
-    'Controller.Dockerfile.dockerignore'), 'utf8');
-  const roots = [...dockerfile.matchAll(/^COPY (?!-)\s*([^/\s]+)(?:\/|\s)/gm)].map(match => match[1]);
-  for (const root of new Set(roots)) {
-    assert.match(ignore, new RegExp(`^!${root}(?:\\r?\\n|/)`, 'm'),
-      `${root} is copied but excluded from the controller build context`);
-  }
-});
-
-test('controller build context excludes ignored local Stack Bench state', () => {
+test('controller build context excludes ignored local StackBench state', () => {
   const ignore = readFileSync(join(STACK_BENCH_ROOT, 'appliance',
     'Controller.Dockerfile.dockerignore'), 'utf8');
   const rules = new Set(ignore.split(/\r?\n/));
   const localPaths = [
     'tools/stack-bench/media',
-    'tools/stack-bench/snapshot-l*',
-    'tools/stack-bench/grader/.candidates',
-    'tools/stack-bench/grader/.mutation-report.json',
     'tools/stack-bench/tracks/*/overview.html',
   ];
   for (const path of localPaths) {

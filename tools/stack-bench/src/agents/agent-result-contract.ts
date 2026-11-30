@@ -5,6 +5,7 @@ import type { CredentialBrokerReceipt, UnpricedReason } from '../../container/cr
 import { formatZodError } from '../zod-error.js';
 import type { AgentMode, AgentRequest } from './agent-adapter-contract.js';
 import { z } from 'zod';
+import { isRecord } from '../values.js';
 
 export const AGENT_COST_RECEIPT_TOLERANCE_USD = 0.0001;
 
@@ -98,9 +99,6 @@ export interface ValidatedAgentResult {
   provenance?: UnknownRecord | null;
   providerMetadata?: UnknownRecord | null;
 }
-
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const nonNegativeNumber = z.number().finite().nonnegative();
 const receiptUsageSchema = z.strictObject({
   input: nonNegativeNumber,
@@ -330,10 +328,10 @@ export function validateAgentResult(value: unknown, request: AgentRequest): Vali
 }
 
 export function agentSessionFailure(value: unknown): AgentSessionFailure | null {
-  if (!object(value)) throw new Error('agent session result must be an object');
+  if (!isRecord(value)) throw new Error('agent session result must be an object');
   const result = value;
   if (result.ok === true && result.sessionId) return null;
-  const providerMetadata = object(result.providerMetadata) ? result.providerMetadata : null;
+  const providerMetadata = isRecord(result.providerMetadata) ? result.providerMetadata : null;
   const failureCode = providerMetadata?.failureCode;
   const diagnostic = providerMetadata?.diagnostic;
   const kind = typeof failureCode === 'string' && (failureCode.startsWith('provider-') || failureCode === 'broker-budget')

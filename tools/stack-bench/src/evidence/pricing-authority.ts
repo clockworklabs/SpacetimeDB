@@ -1,3 +1,4 @@
+import { isRecord } from '../values.js';
 export const PRICING_UNIT = 'USD-per-million-tokens';
 export const PRICING_RATE_FIELDS = Object.freeze([
   'input', 'output', 'cacheWrite5m', 'cacheWrite1h', 'cacheRead',
@@ -11,13 +12,11 @@ export interface PricingAuthority {
 }
 
 const PRICING_RATE_FIELD_SET: ReadonlySet<string> = new Set(PRICING_RATE_FIELDS);
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function validatePricingRates(value: unknown, { at = 'pricing rates' }: {
   at?: string;
 } = {}): PricingRates {
-  if (!object(value)) throw new Error(`${at} must be an object`);
+  if (!isRecord(value)) throw new Error(`${at} must be an object`);
   const keys = Object.keys(value);
   if (keys.length !== PRICING_RATE_FIELDS.length
     || keys.some(key => !PRICING_RATE_FIELD_SET.has(key))) {
@@ -36,7 +35,7 @@ export function validatePricingRates(value: unknown, { at = 'pricing rates' }: {
 export function validatePricingAuthority(value: unknown, { at = 'pricing' }: {
   at?: string;
 } = {}): Readonly<PricingAuthority> {
-  if (!object(value) || Object.keys(value).some(key => !['unit', 'rates'].includes(key))) {
+  if (!isRecord(value) || Object.keys(value).some(key => !['unit', 'rates'].includes(key))) {
     throw new Error(`${at} must contain only unit and rates`);
   }
   if (value.unit !== PRICING_UNIT) {

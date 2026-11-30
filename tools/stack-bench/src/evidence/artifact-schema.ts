@@ -19,6 +19,7 @@ import type {
 import { formatZodError } from '../zod-error.js';
 import { REPAIR_EXHAUSTION_REASONS } from '../progression/repair-plan.js';
 import { checkpointSchema } from './run-checkpoints.js';
+import { errorMessage } from '../values.js';
 
 export {
   currentEngineIdentity,
@@ -179,10 +180,6 @@ function validateRunOutcome(value: unknown, at: string): void {
   const outcome = asObject(value, `${at} must be an object`);
   try { runOutcomeKind(outcome.kind); }
   catch { fail(`${at}.kind is invalid`); }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function normalizeKind(kind: unknown): ArtifactKind {

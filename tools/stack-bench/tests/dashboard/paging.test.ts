@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { overviewPage } from '../../dashboard/dashboard-views.js';
+import { overviewPage } from '../../dashboard/dashboard-overview.js';
 import { createDashboardServer } from '../../dashboard/dashboard-server.js';
 import { campaignsPage } from '../../dashboard/public/views/campaigns.js';
 import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';

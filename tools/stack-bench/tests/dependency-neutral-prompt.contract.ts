@@ -54,7 +54,7 @@ test('the prompt names the installed skills and the disclosure check covers all 
 const AGENT = resolve(STACK_BENCH_ROOT, 'dist', 'commands', 'agent.js');
 const STACKS = ['mongodb', 'postgres', 'spacetime', 'convex', 'supabase'] as const;
 const EVALUATION_LANGUAGE =
-  /\b(?:benchmark|harness|grader|graded|grading|scored|scoring|tests?|testing|evaluation|criterion|testids?)\b|stackbench|Stack Bench|external client|run configuration/i;
+  /\b(?:benchmark|harness|grader|graded|grading|scored|scoring|tests?|testing|evaluation|criterion|testids?)\b|stackbench|Stack ?Bench|external client|run configuration/i;
 const UNSTATED_QUALITY_LANGUAGE = [
   /\b(?:reload|reconnect|live)\b/i,
   /\b(?:another customer|another account)\b/i,

@@ -3,6 +3,7 @@ import { sleepSync } from '../runtime/platform.js';
 import { AGENT_COST_RECEIPT_TOLERANCE_USD, validateAgentCostReceipt }
   from './agent-result-contract.js';
 import type { CodexUsage } from './codex-protocol.js';
+import { isRecord } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -147,9 +148,6 @@ export interface CodingSessionRetryResult {
   result: AggregatedCodingSessionResult;
 }
 
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function text(value: unknown): string {
   return Buffer.isBuffer(value) ? value.toString('utf8') : String(value ?? '');
 }
@@ -195,14 +193,14 @@ export function providerSessionFailure(
 }
 
 function codingSessionResult(value: unknown): CodingSessionResult | null {
-  if (!object(value)) return null;
+  if (!isRecord(value)) return null;
   if (value.stack_bench_provider_failure !== undefined) {
     const failure = value.stack_bench_provider_failure;
-    if (!object(failure) || !['rate-limit', 'unreachable', 'quota', 'authentication', 'transport', 'request', 'broker-budget']
+    if (!isRecord(failure) || !['rate-limit', 'unreachable', 'quota', 'authentication', 'transport', 'request', 'broker-budget']
       .includes(String(failure.category)) || !(failure.status === null || Number.isInteger(failure.status))
       || !(failure.code === null || typeof failure.code === 'string')) return null;
     const budget = failure.budget;
-    if (budget !== undefined && (!object(budget)
+    if (budget !== undefined && (!isRecord(budget)
       || ['maxBudgetUsd', 'spentUsd', 'estimatedSpendUsd', 'reservedUsd', 'requestCeilingUsd']
         .some(key => typeof budget[key] !== 'number' || !Number.isFinite(budget[key])
           || budget[key] < 0))) return null;
@@ -218,12 +216,12 @@ function codingSessionResult(value: unknown): CodingSessionResult | null {
       return null;
     }
   }
-  if (value.usage !== undefined && !object(value.usage)) return null;
+  if (value.usage !== undefined && !isRecord(value.usage)) return null;
   if (value.stack_bench_cost_receipt !== undefined
-    && !object(value.stack_bench_cost_receipt)) return null;
+    && !isRecord(value.stack_bench_cost_receipt)) return null;
   if (value.stack_bench_credential_broker !== undefined
-    && !object(value.stack_bench_credential_broker)) return null;
-  if (object(value.stack_bench_credential_broker)
+    && !isRecord(value.stack_bench_credential_broker)) return null;
+  if (isRecord(value.stack_bench_credential_broker)
     && value.stack_bench_credential_broker.endpointKind !== undefined
     && typeof value.stack_bench_credential_broker.endpointKind !== 'string') return null;
   return value;
@@ -254,7 +252,7 @@ function codingProcessDiagnostic(
   try {
     const parsed: unknown = JSON.parse(
       line.slice('STACK_BENCH_CODING_PROCESS_DIAGNOSTIC '.length));
-    return object(parsed) ? parsed : null;
+    return isRecord(parsed) ? parsed : null;
   }
   catch { return null; }
 }
@@ -434,7 +432,7 @@ export function runCodingSessionWithRetries({ invoke, prompt, model, retryLimit,
       raw = text(invoke({ input, maxBudgetUsd: invocationBudget, resumeSession, priorSessionUsage,
         recoverStoppedContainer, invocation }));
     } catch (err) {
-      error = object(err) ? err : {};
+      error = isRecord(err) ? err : {};
       raw = text(error.stdout);
     }
     const result = parseCodingSessionResult(raw);

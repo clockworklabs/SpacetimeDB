@@ -16,6 +16,7 @@ import { CODING_CONTAINER_BUG_REPORT_FILE } from '../src/runtime/coding-containe
 import { CHECK_EVIDENCE_SCHEMA_VERSION } from '../src/evidence/check-evidence.js';
 
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
+import { isRecord } from '../src/values.js';
 const WORK = mkdtempSync(join(tmpdir(), 'stack-bench-loop-'));
 const APP = join(WORK, 'app');
 // A cold Playwright start plus two grades can exceed three minutes on Windows
@@ -64,10 +65,6 @@ interface RepairContinuation {
   resumeSetup?: { sourceVerified?: boolean };
 }
 interface RepairContinuationPayload extends LoopRun { continuation?: RepairContinuation; }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function processOutput(error: unknown): string {
   if (!isRecord(error)) return String(error);

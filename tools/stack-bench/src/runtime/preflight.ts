@@ -38,6 +38,7 @@ import { STACK_BENCH_RUNNER_PLATFORM } from './runner-environment.js';
 import { CODING_CONTAINER_AGENT_CREDENTIAL_FILE } from './coding-container-policy.js';
 
 import { STACK_BENCH_ROOT as ROOT } from '../package-root.js';
+import { isRecord } from '../values.js';
 const REPO = resolve(ROOT, '..', '..');
 const COMPOSE = process.env.STACK_BENCH_COMPOSE_FILE ?? join(ROOT, 'docker-compose.yaml');
 const LINUX_CLI = process.env.STACK_BENCH_LINUX_CLI
@@ -134,10 +135,6 @@ interface DockerContainerInspection {
 
 function errorMessage(error: unknown): string {
   return redactCredentials(error instanceof Error ? error.message : String(error));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function nativeServerUri(value: unknown): string {
@@ -638,7 +635,7 @@ export function runPreflight(
         } catch (error) {
           add('service.postgres.identity', 'fail',
             `PostgreSQL application identity is unavailable: ${errorMessage(error)}`,
-            `Recreate or migrate the Stack Bench PostgreSQL volume, then restart ${container.name}.`);
+            `Recreate or migrate the StackBench PostgreSQL volume, then restart ${container.name}.`);
         }
       }
     } catch {

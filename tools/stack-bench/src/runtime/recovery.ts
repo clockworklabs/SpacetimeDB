@@ -8,6 +8,7 @@ import { publicBackendLease, readBackendLease } from './backend-lease.js';
 import { releaseBackendLease } from './backend-teardown.js';
 import { redactCredentials } from '../evidence/diagnostic-sanitizer.js';
 import type { BackendLease, PublicBackendLease } from './backend-lease.js';
+import { isRecord } from '../values.js';
 
 export const SUPERVISOR_STATE_VERSION = 2;
 
@@ -98,13 +99,9 @@ function authorizedRuntimeDirectory(runtimeDir: string, runtimeRoot?: string): s
   const directory = existsSync(absolute) ? realpathSync(absolute)
     : join(existsSync(parent) ? realpathSync(parent) : parent, basename(absolute));
   if (dirname(directory) !== trustedRuntimeRoot(runtimeRoot)) {
-    throw new Error('runtime directory is not a direct child of the configured Stack Bench runtime root');
+    throw new Error('runtime directory is not a direct child of the configured StackBench runtime root');
   }
   return directory;
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function requiredString(value: Record<string, unknown>, key: string, source: string): string {
@@ -117,7 +114,7 @@ export function validateSupervisorState(
   value: unknown,
   { source = 'supervisor state' }: { source?: string } = {},
 ): SupervisorState {
-  if (!object(value)) throw new Error(`${source} must be an object`);
+  if (!isRecord(value)) throw new Error(`${source} must be an object`);
   const fields = new Set(['version', 'runId', 'backend', 'runtimeDir', 'leasePath',
     'ownershipToken', 'output']);
   for (const key of Object.keys(value)) if (!fields.has(key)) throw new Error(`${source}.${key} is unknown`);

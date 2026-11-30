@@ -16,7 +16,7 @@ import {
   initializeCampaignDirectory,
   writeCampaignState,
 } from '../src/campaigns/campaign-scheduler.js';
-import { generateCampaignReport } from '../src/campaigns/campaign-report.js';
+import { generateCampaignReport } from '../src/campaigns/campaign-report-files.js';
 import { createCampaignUpload, publishCampaign } from '../src/campaigns/campaign-publish.js';
 import {
   artifactPayload,

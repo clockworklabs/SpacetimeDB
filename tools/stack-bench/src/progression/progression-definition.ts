@@ -27,6 +27,7 @@ import type { DependencyWorkSelection }
 import { validateRepairPlan } from './repair-plan.js';
 import type { RepairPlan } from './repair-plan.js';
 import { progressionEngine } from './progression-engine.js';
+import { isRecord } from '../values.js';
 const PROGRESSION_IDENTIFIER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 
 export interface CompiledProgressionCheck {
@@ -117,16 +118,13 @@ interface AuthoredProgressionDefinition {
 }
 
 export const PROGRESSION_DEFINITION_SCHEMA_VERSION = 2;
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = (at: string, message: string): never => {
   throw new Error(`invalid progression definition at ${at}: ${message}`);
 };
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')) as unknown;
 
 function strictObject(value: unknown, at: string, fields: ReadonlySet<string>): asserts value is Record<string, unknown> {
-  if (!object(value)) return fail(at, 'must be an object');
+  if (!isRecord(value)) return fail(at, 'must be an object');
   for (const key of Object.keys(value)) if (!fields.has(key)) fail(`${at}.${key}`, 'unknown field');
 }
 
@@ -187,7 +185,7 @@ const inlineCode = (value: string): string[] =>
 function inlineNamedActions(steps: readonly CompiledStep[]): ResolvedGradingGroup['namedActions'] {
   const actions: ResolvedGradingGroup['namedActions'] = [];
   const visit = (step: CompiledStep): void => {
-    if (object(step.namedAction)) {
+    if (isRecord(step.namedAction)) {
       const action = step.namedAction;
       if (typeof action.id === 'string') actions.push({ id: action.id,
         ...(typeof action.method === 'string' ? { method: action.method } : {}),
@@ -499,7 +497,7 @@ export function compileFeatureCatalogInput(input: unknown): ProgressionInput {
 }
 
 export function validateFeatureCatalogInput(input: unknown): ProgressionInput {
-  if (!object(input)) throw new Error('feature catalog input must be an object');
+  if (!isRecord(input)) throw new Error('feature catalog input must be an object');
   const fields = new Set(['definition', 'identity']);
   for (const key of Object.keys(input)) {
     if (!fields.has(key)) throw new Error(`feature catalog input.${key} is unknown`);
@@ -639,12 +637,12 @@ export function compileDependencyPolicyInput(repair: unknown, featureCatalog: un
 
 function validateDependencyPolicyForCatalog(input: unknown,
   catalog: ProgressionInput): ProgressionInput<CompiledDependencyPolicyDefinition> {
-  if (!object(input)) throw new Error('dependency policy input must be an object');
+  if (!isRecord(input)) throw new Error('dependency policy input must be an object');
   const fields = new Set(['definition', 'identity']);
   for (const key of Object.keys(input)) {
     if (!fields.has(key)) throw new Error(`dependency policy input.${key} is unknown`);
   }
-  if (!object(input.definition) || !object(input.definition.repair)) {
+  if (!isRecord(input.definition) || !isRecord(input.definition.repair)) {
     throw new Error('dependency policy input definition is incomplete');
   }
   if (!Array.isArray(input.definition.levels)
@@ -692,7 +690,7 @@ export function compileProgressionInput(input: unknown): ProgressionInput {
 }
 
 export function validateProgressionInput(input: unknown): ProgressionInput {
-  if (!object(input)) throw new Error('progression input must be an object');
+  if (!isRecord(input)) throw new Error('progression input must be an object');
   const fields = new Set(['definition', 'identity']);
   for (const key of Object.keys(input)) {
     if (!fields.has(key)) throw new Error(`progression input.${key} is unknown`);
@@ -705,7 +703,7 @@ export function validateProgressionInput(input: unknown): ProgressionInput {
 }
 
 export function progressionLevels(input: unknown): number[] {
-  const catalog = object(input) && object(input.definition)
+  const catalog = isRecord(input) && isRecord(input.definition)
     && input.definition.kind === 'feature-catalog';
   const validator = catalog
     ? validateFeatureCatalogInput : validateProgressionInput;

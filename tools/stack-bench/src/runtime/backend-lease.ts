@@ -12,6 +12,7 @@ import { validateStackLeaseResources } from '../stacks/stack-lease-capabilities.
 import { resourceLockDescriptors } from './resource-lock-worker.js';
 import type { ResourceLockTransaction } from './resource-lock-worker.js';
 import { GRADING_CAPACITY, RESTRICTED_PORTS } from '../composition/product-config.js';
+import { errorMessage, isRecord } from '../values.js';
 
 export const LEASE_VERSION = 1;
 const LEASE_STATES = new Set<string>(['created', 'starting', 'active', 'restarting',
@@ -150,14 +151,6 @@ const SERVICE_ROLE = /^[a-z][a-z0-9]{0,31}$/;
 
 function fail(message: string): never {
   throw new Error(`invalid backend lease: ${message}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function requireString(value: unknown, name: string): string {
@@ -520,7 +513,7 @@ function lockedResources(input: ResourceLockTransaction): BackendResourceLock[] 
     fail('resource-backed execution requires the Linux Docker appliance (flock)');
   }
   mkdirSync(input.root, { recursive: true, mode: 0o700 });
-  // ponytail: one kernel mutex per lock root; split only if measured contention matters.
+  // One kernel mutex per lock root.
   // Never unlink this guard: every controller must lock the same inode.
   const result = spawnSync('flock', ['--exclusive', '--wait', '30',
     resolve(input.root, '.resource-lock.guard'), process.execPath,

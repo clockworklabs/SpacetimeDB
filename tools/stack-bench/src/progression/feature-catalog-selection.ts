@@ -7,9 +7,7 @@ import type {
   CompiledProgressionDefinition,
   ProgressionInput,
 } from './progression-definition.js';
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+import { isRecord } from '../values.js';
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')) as unknown;
 
 export interface FeatureCatalogTrack {
@@ -28,7 +26,7 @@ export function resolveFeatureCatalog(input: unknown,
     throw new Error('feature catalog path escapes the track');
   }
   const value = readJson(path);
-  if (!object(value) || typeof value.id !== 'string') {
+  if (!isRecord(value) || typeof value.id !== 'string') {
     throw new Error(`feature catalog path ${input} has no stable id`);
   }
   return compileFeatureCatalogInput(compileProgressionDefinitionFile(path, {

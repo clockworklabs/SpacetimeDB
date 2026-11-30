@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import test from 'node:test';
 
-import { generateCampaignReport } from '../src/campaigns/campaign-report.js';
+import { generateCampaignReport } from '../src/campaigns/campaign-report-files.js';
 import { validateCampaignRun } from '../src/campaigns/campaign-run-validation.js';
 import { sha256 } from '../src/evidence/provenance.js';
 import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';

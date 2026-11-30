@@ -73,7 +73,7 @@ export function parsePreflightArgs(
 }
 
 export function printPreflightReport(report: PreflightReport): void {
-  console.log(`Stack Bench preflight: ${report.ok ? 'READY' : 'NOT READY'}`);
+  console.log(`StackBench preflight: ${report.ok ? 'READY' : 'NOT READY'}`);
   for (const check of report.checks) {
     const mark = check.status === 'pass' ? 'PASS' : check.status === 'warn' ? 'WARN' : 'FAIL';
     console.log(`  ${mark.padEnd(4)}  ${check.id.padEnd(28)} ${check.summary}`);

@@ -20,6 +20,7 @@ import { harnessBrowserFailure } from '../evidence/harness-errors.js';
 import { deliveredRecords, MIN_PRIVATE_RECORD_BYTES, sameRecord } from './private-delivery.js';
 import { createParser } from 'eventsource-parser';
 import { RUN_SCRIPT_ACTION_IMPLEMENTATION } from './application-process-action-executors.js';
+import { ACCOUNT_ACTION_IMPLEMENTATIONS } from './account-action-executors.js';
 import { CHAT_ACTION_IMPLEMENTATIONS } from './chat-action-executors.js';
 import { NAMED_ACTION_IMPLEMENTATIONS } from './named-action-executors.js';
 import {
@@ -763,6 +764,7 @@ async function expectNotDelivered({ input, capabilities, signal }: TransportArgu
 }
 
 export const ACTOR_TRANSPORT_ACTION_IMPLEMENTATIONS = Object.freeze({
+  ...ACCOUNT_ACTION_IMPLEMENTATIONS,
   ...CHAT_ACTION_IMPLEMENTATIONS,
   ...NAMED_ACTION_IMPLEMENTATIONS,
   expectForgeryRejected: actionImplementation(expectForgeryRejected),

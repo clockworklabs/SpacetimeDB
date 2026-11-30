@@ -30,5 +30,5 @@ test('campaign guidance rejects malformed and out-of-root paths', () => {
   assert.throws(() => readBackendGuidanceDocument({ ...identity, path: '..\\secret.md' },
     'unused.md'), /identity is invalid/);
   assert.throws(() => readBackendGuidanceDocument({ ...identity, path: '../../Cargo.toml' },
-    'unused.md'), /escapes the Stack Bench root/);
+    'unused.md'), /escapes the StackBench root/);
 });

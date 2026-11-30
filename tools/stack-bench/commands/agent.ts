@@ -55,11 +55,12 @@ import type { PricingAuthority } from '../src/evidence/pricing-authority.js';
 
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
 import { applicationEnvironmentRule } from '../src/stacks/application-environment.js';
+import { isRecord } from '../src/values.js';
+
 const REPO = resolve(ROOT, '..', '..');
 const CONTROL_COMMAND_TIMEOUT_MS = 120_000;
 const DEFAULT_CODING_INTERRUPTION_RETRIES = 2;
 
-type UnknownRecord = Record<string, unknown>;
 interface PromptMaterials {
   skillIds?: string[];
   requirementText?: string;
@@ -109,9 +110,6 @@ interface SessionUsage {
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
 }
-
-const isRecord = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const stringValue = (value: unknown): string | null => typeof value === 'string' ? value : null;
 
@@ -474,12 +472,12 @@ export function readBackendGuidanceDocument(
   const candidate = resolve(root, document?.path ?? fallbackRelativePath);
   const candidateRel = relative(root, candidate);
   if (candidateRel === '..' || candidateRel.startsWith(`..${sep}`) || isAbsolute(candidateRel)) {
-    throw new Error('campaign guidance document escapes the Stack Bench root');
+    throw new Error('campaign guidance document escapes the StackBench root');
   }
   const selectedPath = realpathSync(candidate);
   const resolvedRel = relative(root, selectedPath);
   if (resolvedRel === '..' || resolvedRel.startsWith(`..${sep}`) || isAbsolute(resolvedRel)) {
-    throw new Error('campaign guidance document resolves outside the Stack Bench root');
+    throw new Error('campaign guidance document resolves outside the StackBench root');
   }
   const bytes = Buffer.from(normalizePromptText(readFileSync(selectedPath, 'utf8')), 'utf8');
   if (document && (sha256(bytes) !== document.sha256 || bytes.length !== document.bytes)) {

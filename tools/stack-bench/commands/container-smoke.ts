@@ -21,6 +21,7 @@ import { CODING_CONTAINER_APP_ROOT, CODING_CONTAINER_SPACETIME_CLI,
 import { ARTIFACT_FILE } from '../src/evidence/artifacts.js';
 
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
+import { isRecord } from '../src/values.js';
 const REPO = resolve(ROOT, '..', '..');
 const IMAGE = process.env.STACK_BENCH_IMAGE ?? DEFAULT_BUILD_IMAGE;
 const CLI = process.env.SPACETIME_BIN ?? join(REPO, 'target', 'release',
@@ -32,10 +33,6 @@ interface PreparedContainerIdentity {
   containerName: string;
   identity: string;
   networkMode: string | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parsePreparedContainerIdentity(text: string): PreparedContainerIdentity {

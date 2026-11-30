@@ -4,13 +4,12 @@ import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rena
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isRecord } from '../values.js';
 
 const VERSION = 2;
 const HASH = /^[a-f0-9]{64}$/;
 const SAFE_ID = /^[a-z0-9][a-z0-9.-]*$/;
 const CONTAINER_HOSTNAME_MOUNT = /\/containers\/([a-f0-9]{64})\/hostname(?=\s|$)/;
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
 const fail = (message: string): never => { throw new Error(`campaign lock: ${message}`); };
 
@@ -97,7 +96,7 @@ export function ownerAlive(record: LockOwner, currentInstance: string, {
 }
 
 function validateRecord(input: unknown, path = '<campaign-lock>'): CampaignLockRecord {
-  if (!object(input)) return fail(`${path} must contain an object`);
+  if (!isRecord(input)) return fail(`${path} must contain an object`);
   const fields = new Set(['version', 'campaignId', 'campaignSha256', 'ownerPid',
     'ownerInstance', 'ownershipMarkerSha256', 'acquiredAt']);
   for (const key of Object.keys(input)) if (!fields.has(key)) fail(`${path}.${key} is unknown`);
@@ -258,7 +257,7 @@ export function campaignCancellationRequested(lock: CampaignLock): boolean {
   let request: unknown;
   try { request = JSON.parse(readFileSync(`${lock.path}.cancel`, 'utf8')); }
   catch (error) { if (errorCode(error) === 'ENOENT') return false; throw error; }
-  if (!object(request) || request.version !== 1 || !object(request.campaign)) {
+  if (!isRecord(request) || request.version !== 1 || !isRecord(request.campaign)) {
     return fail('cancellation request is malformed');
   }
   return request.ownershipMarkerSha256 === lock.record.ownershipMarkerSha256

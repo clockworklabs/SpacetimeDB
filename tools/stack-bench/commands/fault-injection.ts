@@ -20,6 +20,7 @@ import { ARTIFACT_FILE, readArtifact, readArtifactPayload } from '../src/evidenc
 import { DEFAULT_BUILD_IMAGE } from '../src/composition/product-config.js';
 
 import { STACK_BENCH_ROOT as ROOT, compiledEntrypoint } from '../src/package-root.js';
+import { isRecord } from '../src/values.js';
 const REPO = resolve(ROOT, '..', '..');
 const IMAGE = process.env.STACK_BENCH_IMAGE ?? DEFAULT_BUILD_IMAGE;
 const CLI = process.env.SPACETIME_BIN ?? join(REPO, 'target', 'release',
@@ -38,10 +39,6 @@ interface FaultLeaseEvidence {
   stoppedAt?: string;
   releasedAt?: string;
   resources: FaultLeaseResources;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function freePort() {

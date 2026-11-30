@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { attemptChecks } from '../../dashboard/dashboard-views.js';
+import { attemptChecks } from '../../dashboard/dashboard-attempt.js';
 import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
 import { claimNextAttempt, createCampaignState } from '../../src/campaigns/campaign-scheduler.js';
 import { writeArtifact } from '../../src/evidence/artifacts.js';

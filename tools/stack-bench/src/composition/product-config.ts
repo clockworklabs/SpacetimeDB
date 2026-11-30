@@ -10,9 +10,8 @@ export const PREFLIGHT_RESOURCE_FLOORS = Object.freeze({
 
 // Every build container runs with the same enforced Docker limits. These are
 // caps, not reserved CPU or RAM, and do not define a measured host minimum.
-// Docker counts threads as PIDs. Gemini 3.8 Flash sessions reached the former 512 cap
-// in 7 of 15 runs on 2026-10-10, all on stacks with a separate API server, running
-// their own browser tests beside the app; no earlier model had exceeded 438.
+// Docker counts threads as PIDs, and an agent may run its own browser tests beside an
+// app with a separate API server.
 export const BUILD_CONTAINER_RESOURCE_LIMITS = Object.freeze({
   cpuCount: 2,
   memoryBytes: 4 * 1024 ** 3,
@@ -20,12 +19,10 @@ export const BUILD_CONTAINER_RESOURCE_LIMITS = Object.freeze({
   pids: 2048,
 });
 
-// The backend sidecar holds the stack's database. It peaked at 922 MiB during the
-// 2026-09-24 L3 qualification runs, too close to the former 1 GiB cap.
+// The backend sidecar holds the stack's database.
 export const SIDECAR_CONTAINER_RESOURCE_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 2 * 1024 ** 3, pids: 256 });
 // Chromium shares these limits across actors and video encoders. Docker counts
-// threads as PIDs; the seven-actor purchase probe exceeds the database's 256 cap.
-// The staff-role reference probe hit the former 2 GiB cap and lost renderer processes.
+// threads as PIDs, and checks with several actors need more of both than the database.
 export const BROWSER_CONTAINER_RESOURCE_LIMITS = Object.freeze({ ...SIDECAR_CONTAINER_RESOURCE_LIMITS,
   memoryBytes: 4 * 1024 ** 3, pids: 512 });
 // The broker holds several copies of each request body while it parses, prices and forwards it,
@@ -44,15 +41,10 @@ export const ATTEMPT_CONTAINER_LIMIT_TOTALS = Object.freeze({
 
 // Admission holds this much for an attempt's first minute, before its real use
 // shows in the host's free memory; later launches then use measured free memory.
-// Across 29 attempts of the four-stack L3 reference and mutation runs of
-// 2026-09-24, whole-attempt memory (build, browser and backend containers) peaked
-// at 1.9 GiB in an attempt's first minute and 3.1 GiB overall.
 export const ATTEMPT_STARTUP_MEMORY_BYTES = 2.5 * 1024 ** 3;
 
-// Gradings restart the app per suite and drive several browsers against fixed time budgets.
-// On a 32-CPU Docker VM, seven whole-level gradings at once failed those budgets (2026-10-02).
-// With a slot per suite, seven full Convex and SpacetimeDB regrades on six slots matched their
-// grades exactly (2026-10-03), no worse than on three; coding work keeps the runner capacity.
+// Gradings restart the app per suite and drive several browsers against fixed time budgets,
+// so too many at once miss them. Each suite takes a slot; coding work keeps the runner capacity.
 export const GRADING_CAPACITY = 6;
 
 export const BUILD_OUTBOUND_DESTINATIONS = Object.freeze([

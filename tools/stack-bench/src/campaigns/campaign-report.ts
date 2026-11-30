@@ -1,19 +1,9 @@
 import { retainedRunCost } from '../evidence/retained-run-cost.js';
-import { randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
-  readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-
-import { ARTIFACT_FILE, emptyArtifactIdentities, readArtifact, readArtifactPayload, writeArtifact }
-  from '../evidence/artifacts.js';
-import { inspectCampaign } from './campaign-runner.js';
-import { validateCampaignRun } from './campaign-run-validation.js';
+import { ARTIFACT_FILE } from '../evidence/artifacts.js';
 import { canonicalDefinitionJson, canonicalizeDefinition } from '../composition/definition-plan.js';
 import { RUN_INDEX_CAP } from '../composition/tracks.js';
 import { sha256 } from '../evidence/provenance.js';
-import { campaignGradingQualification, campaignProgressionOwner } from './campaign-compiler.js';
-import { readProgressionState } from '../progression/progression-state.js';
-import { compileProgressionInput, dependencyRuntimeDefinition } from '../progression/progression-definition.js';
+import { campaignGradingQualification } from './campaign-compiler.js';
 import type { CampaignAttemptPlan, CampaignGradingQualification,
   CompiledCampaignPlan } from './campaign-compiler.js';
 import type { CampaignExecution, CampaignState } from './campaign-scheduler.js';
@@ -30,14 +20,14 @@ import { scoreDependencyState } from '../progression/dependency-score.js';
 import type { DependencyState } from '../progression/dependency-mode.js';
 import { checkCompletion } from '../evidence/check-completion.js';
 import type { CheckCompletion, CheckStatus } from '../evidence/check-completion.js';
-import { CAMPAIGN_FILE, campaignChildPath } from './campaign-path.js';
+import { CAMPAIGN_FILE } from './campaign-path.js';
 import type { BenchmarkRunRecord, GradeBundleSelection, RunLevelRecord, RunTotals }
   from '../evidence/benchmark-run.js';
 import { assessStoppedProviderContinuation, providerWaitSummary }
   from '../agents/provider-continuation-audit.js';
 import type { HistoricalProviderContinuation, ProviderWaitSummary }
   from '../agents/provider-continuation-audit.js';
-import { readCampaignProviderWaitHistory } from './campaign-provider-continuation.js';
+import { isRecord } from '../values.js';
 
 export const CAMPAIGN_REPORT_SCHEMA_VERSION = 8;
 
@@ -147,7 +137,7 @@ export interface CampaignRunObservationSummary {
   }>;
 }
 
-interface CampaignReportCondition {
+export interface CampaignReportCondition {
   key: string;
   stack: string;
   agent: { adapter: string; model: string; providerRoute?: string; maxOutputTokens?: number };
@@ -251,9 +241,6 @@ export interface CampaignReport {
   contentSha256: string;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
 const number = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value)
   ? value : null;
 const ratio = (value: number | null, max: number | null): number | null =>
@@ -261,46 +248,6 @@ const ratio = (value: number | null, max: number | null): number | null =>
   ? Number((value / max).toFixed(6)) : null;
 const mean = (values: number[]): number =>
   values.reduce((total, value) => total + value, 0) / values.length;
-
-export function formatDurationMs(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
-  const totalSeconds = Math.round(value / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours) return `${hours}h ${minutes}m ${seconds}s`;
-  if (minutes) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
-}
-
-function formatUsd(value: unknown): string {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? `$${Number(value.toFixed(4))}` : '—';
-}
-
-export function formatCostEvidence(cost: CostEvidence): string {
-  return cost.status === 'unknown' ? cost.lowerBoundUsd === undefined ? 'Unknown' : `≥ ${formatUsd(cost.lowerBoundUsd)}`
-    : `${cost.status === 'upper-bound' ? '≤ ' : ''}${formatUsd(cost.costUsd)}`;
-}
-
-function formatRate(value: unknown): string {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? `${Number((value * 100).toFixed(2))}%` : '—';
-}
-
-function formatTokens(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
-  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M tokens`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}k tokens`;
-  return `${Math.round(value)} tokens`;
-}
-
-function formatMetric(metric: string, value: unknown): string {
-  if (metric.endsWith('Rate')) return formatRate(value);
-  if (metric.endsWith('CostUsd') || metric.endsWith('SpendUsd')) return formatUsd(value);
-  if (metric === 'totalDurationMs') return formatDurationMs(value);
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '—';
-}
 
 function declaredMax(measurableMax: unknown, outcome: RunOutcome | undefined,
   selection: RunSelection | undefined): number | null {
@@ -1101,319 +1048,4 @@ export function buildCampaignReport(plan: CompiledCampaignPlan, state: CampaignS
     ],
   }) as unknown as Omit<CampaignReport, 'contentSha256'>;
   return validateCampaignReport({ ...body, contentSha256: sha256(canonicalDefinitionJson(body)) });
-}
-
-function escape(value: unknown): string {
-  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-}
-
-export function renderCampaignHtml(report: CampaignReport,
-  { evidencePrefix = '..' }: { evidencePrefix?: string } = {},
-): string {
-  report = validateCampaignReport(report);
-  const coverageMetric = report.policy.primaryMetric === 'finalScoreRate'
-    ? 'finalCoverageRate' : report.policy.primaryMetric === 'firstBuildScoreRate'
-      ? 'firstBuildCoverageRate' : null;
-  const primaryLabel = report.policy.primaryMetric === 'finalScoreRate'
-    ? 'Final score' : report.policy.primaryMetric === 'firstBuildScoreRate'
-      ? 'First-build score' : report.policy.primaryMetric;
-  const rows = report.conditions.map(condition => `<tr><td>${escape(condition.stack)}</td>`
-    + `<td>${escape(condition.agent.adapter)} / ${escape(condition.agent.model)}${condition.agent.providerRoute ? ` / ${escape(condition.agent.providerRoute)}` : ''}</td>`
-    + `<td>${escape(condition.condition.id)}</td>`
-      + `<td>${condition.sample.completedAttempts}/${condition.sample.plannedAttempts}`
-      + `<br><small>Target delivered: ${condition.targetDelivery.passedAttempts}/${condition.targetDelivery.assignedAttempts} assigned</small></td>`
-    + `<td>${condition.sample.invalidExecutions}/${condition.sample.executions}</td>`
-    + `<td>${escape(formatMetric(report.policy.primaryMetric,
-      condition.metrics[report.policy.primaryMetric]?.center))}`
-    + ` (n=${condition.metrics[report.policy.primaryMetric]?.n ?? 0})`
-    + `<br><small>${coverageMetric
-      ? `${escape(formatRate(condition.metrics[coverageMetric]?.center))} coverage · ` : ''}`
-    + `${condition.metrics.questlineAverageRate?.center != null
-      ? `${escape(formatRate(condition.metrics.questlineAverageRate.center))} questline average · ` : ''}`
-    + `${escape(formatUsd(condition.metrics.totalCostUsd?.center))} API-equivalent usage`
-    + `${condition.metrics.totalTokens?.center != null
-      ? ` (${escape(formatTokens(condition.metrics.totalTokens.center))})` : ''} · `
-    + `${escape(formatDurationMs(condition.metrics.totalDurationMs?.center))}</small>`
-    + `<br><small>Check completion: ${escape(formatRate(condition.metrics.checkCompletionRate?.center))}`
-    + ` · All execution spend: ${escape(formatCostEvidence(condition.spend))}`
-    + ` · ${condition.spend.unknownExecutions} unknown, ${condition.spend.boundedExecutions} bounded execution(s)</small></td></tr>`).join('');
-  const treatmentRows = report.scope.conditions.flatMap(condition =>
-    (condition.requested?.levels ?? []).flatMap(level => {
-      const specifications = level.selection?.schemaVersion === 3
-        ? level.selection.specifications : null;
-      if (!specifications) return [];
-      const list = (values: string[]): string => values.length ? values.join(', ') : 'none';
-      return [`<tr><td>${escape(condition.id)}</td>`
-        + `<td>L${escape(level.level)}</td>`
-        + `<td>${escape(list(specifications.requested ?? []))}</td>`
-        + `<td>${escape(list(specifications.expected ?? []))}</td>`
-        + `<td>${escape(list(specifications.observed ?? []))}</td></tr>`];
-    })).join('');
-  const treatmentSection = treatmentRows
-    ? `<h2>What this run asks for and tests</h2><p>The build brief lists what the coding agent is asked to build. Scored checks affect the result and may be included in repair feedback. Additional measurements are reported separately and do not affect the score or repairs.</p><table><thead><tr><th>Run setup</th><th>Level</th><th>Build brief + score</th><th>Score</th><th>Additional measurements</th></tr></thead><tbody>${treatmentRows}</tbody></table>`
-    : '';
-  const observationRows = report.conditions.filter((condition): condition is CampaignReportCondition & {
-    firstBuildObservations: NonNullable<CampaignReportCondition['firstBuildObservations']>;
-  } => condition.firstBuildObservations !== null)
-    .map(condition => `<tr><td>${escape(condition.stack)}</td>`
-      + `<td>${escape(condition.agent.adapter)} / ${escape(condition.agent.model)}${condition.agent.providerRoute ? ` / ${escape(condition.agent.providerRoute)}` : ''}</td>`
-      + `<td>${escape(condition.condition.id)}</td>`
-      + `<td>${condition.firstBuildObservations.sample.measuredAttempts}/${condition.firstBuildObservations.sample.selectedAttempts}</td>`
-      + `<td>${escape(formatRate(condition.firstBuildObservations.metrics.passRate.center))}`
-      + `<br><small>${escape(formatRate(condition.firstBuildObservations.metrics.coverageRate.center))} coverage</small></td></tr>`)
-    .join('');
-  const observationSection = observationRows ? `<h2>Additional first-build measurements</h2><p>These checks record selected behavior in the original build. They are shown separately, add no points to the score, and do not enter repair feedback.</p><table><thead><tr><th>Stack</th><th>Agent / model</th><th>Run setup</th><th>Measured</th><th>Pass rate</th></tr></thead><tbody>${observationRows}</tbody></table>` : '';
-  const qualificationWarning = report.scope.grading.status === 'pending'
-    ? '<div class="warn"><strong>Provisional scores.</strong> Grading qualification is pending.</div>'
-    : '';
-  const curves = report.attempts.map(attempt => `<section><h3>${escape(attempt.id)}</h3>`
-    + (attempt.completion.unmeasured === attempt.completion.selected ? '<p>Check completion: not measured.</p>'
-      : `<p>Check completion: ${attempt.completion.passed}/${attempt.completion.selected}`
-      + ` (${escape(formatRate(attempt.completion.rate))}). ${attempt.completion.failed} failed, `
-      + `${attempt.completion.blocked} blocked, ${attempt.completion.unmeasured} `
-      + `${attempt.mode.id === 'dependency' ? 'without an accepted outcome' : 'unmeasured'}.</p>`)
-    + (attempt.mode.id === 'dependency'
-      ? '<p>Blocked descendants receive no completion credit, even when a raw check passed. A guarantee may be deferred after a prerequisite fails. '
-        + 'The saved summary does not separate prerequisite deferral from missing conclusive evidence in the unmeasured count. '
-        + 'Use the linked grade evidence for raw outcomes; neither condition changes the full selected denominator.</p>'
-        + (attempt.curveBasis === 'raw' ? '<p>This curve shows raw grade outcomes: the progression history behind these points could not be replayed.</p>' : '') : '')
-    + (attempt.curve.checkpoints.length ? '<table><thead><tr><th>Measurement</th><th>Phase</th><th>Completion</th><th>All execution spend</th><th>Source</th></tr></thead><tbody>'
-      + attempt.curve.checkpoints.map(point => `<tr><td>${point.sequence}${point.excluded ? ' (excluded execution)' : point.accepted ? '' : ' (rejected regression)'}</td>`
-        + `<td>${escape(point.phase)}</td><td>${point.completion.passed}/${point.completion.selected}</td>`
-        + `<td>${escape(formatCostEvidence(point.cost))}</td><td><a href="${escape(`${evidencePrefix}/${point.evidence.path}`)}">Grade evidence</a><br><code>${escape(point.sourceSha256)}</code></td></tr>`).join('')
-      + '</tbody></table>' : '<p>No recorded cost/completion checkpoints. Progress between grades is not estimated.</p>')
-    + (attempt.curve.completionAtSpend.length ? '<ul>' + attempt.curve.completionAtSpend.map(point =>
-      `<li>At or below ${escape(formatUsd(point.budgetUsd))}: ${point.completion
-        ? `${point.completion.passed}/${point.completion.selected} at measurement ${point.sequence}` : 'unmeasured'}</li>`).join('') + '</ul>' : '')
-    + (attempt.curve.costToCompletion.length ? '<ul>' + attempt.curve.costToCompletion.map(point =>
-      `<li>${escape(formatRate(point.targetRate))} completion: ${point.status === 'reached'
-        ? escape(formatCostEvidence(point.cost)) : escape(point.status)}</li>`).join('') + '</ul>' : '')
-    + (attempt.groups.length ? '<table><thead><tr><th>Feature group</th><th>Completion</th><th>Cost attribution</th></tr></thead><tbody>'
-      + attempt.groups.map(group => `<tr><td>${escape(group.title)}</td><td>${group.completion.passed}/${group.completion.selected}</td>`
-        + `<td>${group.costAttribution === 'measured-work' ? escape(formatCostEvidence(group.cost))
-          : 'Not separable from shared coding sessions'}</td></tr>`).join('') + '</tbody></table>' : '')
-    + '<ul>' + attempt.executions.map(execution => `<li>${escape(execution.id)}: ${escape(formatCostEvidence(execution.cost))}`
-      + ` · build ${escape(formatCostEvidence(execution.usage.build))}, repair ${escape(formatCostEvidence(execution.usage.repair))}, resume ${escape(formatCostEvidence(execution.usage.resume))}`
-      + ` · input ${escape(execution.usage.input ?? 'unknown')}, output ${escape(execution.usage.output ?? 'unknown')}, cache read ${escape(execution.usage.cacheRead ?? 'unknown')}, cache write ${escape(execution.usage.cacheWrite ?? 'unknown')}`
-      + (execution.providerWaits ? ` · provider waits ${execution.providerWaits.waits}, ${execution.providerWaits.durationKind === 'lower-bound' ? 'at least ' : ''}${escape(formatDurationMs(execution.providerWaits.waitedMs))}, continued ${execution.providerWaits.continued}, stopped ${execution.providerWaits.stopped}, unclosed ${execution.providerWaits.waiting ?? 0}` : '')
-      + (execution.providerContinuation ? `<p>Provider continuation ineligible (${escape(execution.providerContinuation.work)}): ${escape(execution.providerContinuation.reason)}</p>` : '')
-      + '</li>').join('')
-    + '</ul></section>').join('');
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(report.campaign.title)}</title><style>body{font:16px system-ui;max-width:1100px;margin:40px auto;padding:0 20px;color:#17202a}code{font-size:.85em}table{border-collapse:collapse;width:100%}th,td{padding:.65rem;border-bottom:1px solid #ccd;text-align:left}.meta{color:#566} .warn{background:#fff4cf;padding:1rem}</style></head><body><h1>${escape(report.campaign.title)}</h1><p class="meta">Campaign <code>${escape(report.campaign.id)}</code> · ${escape(report.campaign.sha256)} · status ${escape(report.summary.campaignStatus)}</p>${qualificationWarning}<p>This report shows exactly what ran: ${report.summary.completedAttempts} completed of ${report.summary.plannedAttempts} planned attempts, with ${report.summary.invalidExecutions} invalid execution(s) retained.</p><h2>Conditions</h2><table><thead><tr><th>Stack</th><th>Agent / model</th><th>Study condition</th><th>Completed</th><th>Invalid executions</th><th>${escape(primaryLabel)}</th></tr></thead><tbody>${rows}</tbody></table>${treatmentSection}${observationSection}<h2>Cost and measured completion</h2>${curves}<h2>Scope</h2><pre>${escape(JSON.stringify(report.scope, null, 2))}</pre><h2>Attempts and raw evidence</h2><ul>${report.attempts.map(attempt => `<li><strong>${escape(attempt.id)}</strong> — ${escape(attempt.status)}${attempt.executions.map(execution => ` · <a href="${escape(`${evidencePrefix}/${execution.evidence}`)}">${escape(execution.id)}</a> (${escape(execution.outcome ?? execution.status)}) · <a href="${escape(`${evidencePrefix}/${execution.admissionEvidence}`)}">admission</a>${(execution.firstBuildObservations?.levels ?? []).filter(level => level.artifact).map(level => ` · <a href="${escape(`${evidencePrefix}/${execution.evidence.slice(0, -ARTIFACT_FILE.run.length)}${level.artifact}`)}">L${escape(level.level)} observations</a>`).join('')}`).join('')}</li>`).join('')}</ul><div class="warn"><strong>Limitations</strong><ul>${report.limitations.map(item => `<li>${escape(item)}</li>`).join('')}</ul></div><p class="meta">Report identity: <code>${escape(report.contentSha256)}</code></p></body></html>\n`;
-}
-
-// Readers see the previous file or the complete new one, never a partial write.
-function replaceFile(path: string, text: string): void {
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    const fd = openSync(temporary, 'wx');
-    try { writeFileSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(temporary, path);
-  } finally { rmSync(temporary, { force: true }); }
-}
-
-export interface GeneratedCampaignReport { report: CampaignReport; reportPath: string;
-  htmlPath: string; exportManifestPath: string; relativeOutput: string }
-
-export function readCampaignReport(directory: string) {
-  const { plan, state, paths } = inspectCampaign(directory,
-    { requireCurrentInputs: false, allowRelocatedEvidence: true });
-  if (state.status === 'running') throw new Error('cannot report while a campaign attempt is running');
-  const report = buildCampaignReport(plan, state, (attempt, execution) => {
-    const run = readArtifactPayload(join(paths.root, execution.output, ARTIFACT_FILE.run),
-      { expectedKind: 'benchmark_run' });
-    if (execution.status === 'completed') {
-      validateCampaignRun(plan, attempt, run, { resultDir: join(paths.root, execution.output) });
-    } else if ((run.artifactEnvelope as { attempt?: { parentId?: string } } | undefined)?.attempt?.parentId !== attempt.id
-      || run.backend !== attempt.stack
-      || run.model !== attempt.model || canonicalDefinitionJson(run.pricing) !== canonicalDefinitionJson(attempt.pricing)) {
-      throw new Error(`invalid execution ${execution.id} cost evidence belongs to another attempt`);
-    }
-    return run as BenchmarkRun;
-  }, (attempt, execution) => readCampaignProviderWaitHistory(paths.root, attempt.id, execution.id),
-  (attempt, execution) => {
-    if (!plan.featureCatalog || !plan.dependencyPolicy) return null;
-    const directory = join(paths.root, execution.output);
-    try {
-      const stored = readProgressionState(join(directory, ARTIFACT_FILE.progressionState), {
-        progression: compileProgressionInput(dependencyRuntimeDefinition(plan.featureCatalog, plan.dependencyPolicy)),
-        featureCatalogIdentity: plan.featureCatalog.identity,
-        dependencyPolicyIdentity: plan.dependencyPolicy.identity,
-        owner: campaignProgressionOwner(plan, attempt, { workspace: true }),
-      });
-      const completions = progressionGradeCompletions(stored.state as DependencyState);
-      return checkpoint => {
-        try {
-          const bundle = readArtifact(join(directory, checkpoint.evidence.path), { expectedKind: 'grade_bundle' });
-          return completions.get(`${bundle.id}:${sha256(canonicalDefinitionJson(bundle))}`) ?? null;
-        } catch { return null; }
-      };
-    } catch { return null; }
-  });
-  return { plan, state, paths, report };
-}
-
-export function generateCampaignReport(directory: string,
-  { output: requestedOutput }: { output?: string } = {},
-): GeneratedCampaignReport {
-  const { plan, state, paths, report } = readCampaignReport(directory);
-  const output = campaignChildPath(paths.root, requestedOutput ?? join(resolve(directory), 'report'), 'report output');
-  const outputRelative = relative(paths.root, output);
-  mkdirSync(output, { recursive: true });
-  // The manifest is written last, so it only ever describes this generation's files.
-  const exportManifestPath = join(output, 'export-manifest.json');
-  rmSync(exportManifestPath, { force: true });
-  const reportPath = join(output, CAMPAIGN_FILE.reportJson);
-  writeArtifact(reportPath, { kind: 'campaign_report', id: `${plan.id}-report-${report.contentSha256.slice(0, 16)}`,
-    timestamps: { startedAt: state.createdAt, completedAt: state.updatedAt },
-    identities: emptyArtifactIdentities({ experiment: {
-      id: plan.id, version: plan.version, sha256: plan.contentSha256, state: plan.state,
-    } }), payload: report });
-  const htmlPath = join(output, CAMPAIGN_FILE.reportHtml);
-  const evidencePrefix = relative(output, paths.root).replaceAll('\\', '/') || '.';
-  replaceFile(htmlPath, renderCampaignHtml(report, { evidencePrefix }));
-  replaceFile(exportManifestPath,
-    `${JSON.stringify(publicExportManifest(paths.root, report, htmlPath), null, 2)}\n`);
-  return { report, reportPath, htmlPath, exportManifestPath,
-    relativeOutput: outputRelative.replaceAll('\\', '/') };
-}
-
-/** Index only: never copy transcripts, source trees, or private authority into an export. */
-function publicExportManifest(root: string, report: CampaignReport, htmlPath: string) {
-  const allowed = new Set(['campaign_plan', 'campaign_state', 'campaign_admission', 'campaign_report',
-    'benchmark_run', 'grade_bundle', 'grade', 'action_check', 'contract_lint', 'progression_state',
-    'source_checkpoint', 'reference_qualification', 'mutation_control', 'null_control']);
-  const files: Array<{ path: string; kind: string; bytes: number; sha256: string }> = [];
-  const omitted = { privateDirectories: 0, symbolicLinks: 0, otherFiles: 0, invalidArtifacts: 0 };
-  const visit = (directory: string): void => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name === 'export-manifest.json') continue;
-      const path = join(directory, entry.name);
-      if (entry.isSymbolicLink()) { omitted.symbolicLinks++; continue; }
-      if (entry.isDirectory()) {
-        if (entry.name.startsWith('.') || ['source', 'node_modules', 'transcripts'].includes(entry.name)) {
-          omitted.privateDirectories++; continue;
-        }
-        visit(path); continue;
-      }
-      if (!entry.isFile() || (!entry.name.endsWith('.json') && path !== htmlPath)) {
-        omitted.otherFiles++; continue;
-      }
-      let kind = 'report_html';
-      if (path !== htmlPath) {
-        try { kind = readArtifact(path).kind; }
-        catch { omitted.invalidArtifacts++; continue; }
-        if (!allowed.has(kind)) { omitted.otherFiles++; continue; }
-      }
-      const bytes = readFileSync(path);
-      files.push({ path: relative(root, path).replaceAll('\\', '/'), kind,
-        bytes: bytes.length, sha256: sha256(bytes) });
-    }
-  };
-  visit(root);
-  return { schemaVersion: 1, campaignSha256: report.campaign.sha256, reportSha256: report.contentSha256,
-    scope: 'Manifest of schema-validated public artifacts and generated report HTML. Paths are relative to the campaign directory. No files are copied.',
-    reconstruction: 'Partial. Compiled plans and artifact identities retain prompt, definition, reference, and source hashes. Source files, raw transcripts, media, private credentials, and external referenced evidence are omitted; retain their original owners for full reconstruction. Review free-text artifact content before public release.',
-    files: files.sort((a, b) => a.path.localeCompare(b.path)), omitted };
-}
-
-/** Blank cells mean unknown or unavailable, never zero. Quote and neutralize spreadsheet formulas. */
-export function campaignReportCsv(report: CampaignReport): Record<string, string> {
-  const csv = (rows: unknown[][]): string => rows.map(row => row.map(value => {
-    let text = value === null || value === undefined ? '' : String(value);
-    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text)) text = `'${text}`;
-    return `"${text.replaceAll('"', '""')}"`;
-  }).join(',')).join('\r\n') + '\r\n';
-  return {
-    'conditions.csv': csv([
-      ['stack', 'agentAdapter', 'model', 'conditionId', 'conditionSha256',
-        'targetPassedAttempts', 'assignedAttempts', 'targetDeliveryRate',
-        'completedAttempts', 'invalidAttempts', 'pendingAttempts'],
-      ...report.conditions.map(condition => [condition.stack, condition.agent.adapter,
-        condition.agent.model, condition.condition.id, condition.condition.contentSha256,
-        condition.targetDelivery.passedAttempts, condition.targetDelivery.assignedAttempts,
-        condition.targetDelivery.rate, condition.sample.completedAttempts,
-        condition.sample.invalidAttempts, condition.sample.pendingAttempts]),
-    ]),
-    'attempts.csv': csv([
-      ['campaignId', 'campaignSha256', 'conditionId', 'conditionSha256', 'agentAdapter', 'levels',
-        'attempt', 'stack', 'model', 'repetition', 'status', 'selectedChecks', 'diagnosticPassedChecks',
-        'diagnosticFailedChecks', 'diagnosticBlockedChecks', 'diagnosticUnmeasuredChecks', 'checkCompletionRate', 'weightedScoreRate',
-        'outcomeCostUsd', 'outcomeCostUpperBoundUsd', 'allExecutionCostStatus', 'allExecutionCostUsd',
-        'sumOfAvailableExactCostsAndUpperBoundsUsd', 'unknownExecutions', 'boundedExecutions', 'totalTokens', 'durationMs',
-        'originalTimeLimitMinutes', 'effectiveTimeLimitMinutes', 'consumedExecutionMs', 'timeExtensions', 'providerRoute', 'maxOutputTokens'],
-      ...report.attempts.map(attempt => [report.campaign.id, report.campaign.sha256,
-        attempt.condition.id, attempt.condition.contentSha256, attempt.agentAdapter, attempt.levels.join(';'),
-        attempt.id, attempt.stack, attempt.model, attempt.repetition,
-        attempt.status, attempt.completion.selected, attempt.completion.passed, attempt.completion.failed,
-        attempt.completion.blocked, attempt.completion.unmeasured, attempt.metrics?.checkCompletionRate,
-        attempt.metrics?.finalScoreRate, attempt.metrics?.totalCostUsd,
-        attempt.metrics?.totalCostUpperBoundUsd, attempt.spend.status, attempt.spend.costUsd,
-        attempt.spend.knownCostUsd, attempt.spend.unknownExecutions, attempt.spend.boundedExecutions,
-        attempt.metrics?.totalTokens, attempt.metrics?.totalDurationMs,
-        attempt.timeBudget?.originalMinutes, attempt.timeBudget?.effectiveMinutes,
-        attempt.timeBudget?.consumedMs, attempt.timeBudget?.extensionCount, attempt.providerRoute, attempt.maxOutputTokens]),
-    ]),
-    'executions.csv': csv([
-      ['attempt', 'execution', 'stack', 'status', 'outcome', 'recordedStatus', 'recordedOutcome', 'costStatus', 'costUsd',
-        'inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'evidence', 'admissionEvidence',
-        'providerWaits', 'providerWaitMs', 'providerContinued', 'providerStopped', 'providerUnclosed', 'providerWaitDurationKind', 'providerContinuationWork', 'providerContinuationReason'],
-      ...report.attempts.flatMap(attempt => attempt.executions.map(execution => [attempt.id,
-        execution.id, attempt.stack, execution.status, execution.outcome,
-        execution.recordedStatus ?? execution.status, execution.recordedOutcome ?? execution.outcome, execution.cost.status,
-        execution.cost.costUsd, execution.usage.input, execution.usage.output, execution.usage.cacheWrite,
-        execution.usage.cacheRead, execution.evidence, execution.admissionEvidence,
-        execution.providerWaits?.waits, execution.providerWaits?.waitedMs,
-        execution.providerWaits?.continued, execution.providerWaits?.stopped,
-        execution.providerWaits?.waiting, execution.providerWaits?.durationKind,
-        execution.providerContinuation?.work, execution.providerContinuation?.reason])),
-    ]),
-  };
-}
-
-export function exportCampaignReport(directory: string, destination: string): string {
-  const root = realpathSync(directory);
-  const requested = resolve(destination);
-  if (lstatSync(requested, { throwIfNoEntry: false })) throw new Error('export destination must not exist');
-  // Resolve the existing parent so a symlink cannot place the export inside the campaign.
-  const output = join(realpathSync(dirname(requested)), basename(requested));
-  if (output === root || output.startsWith(`${root}${sep}`)) {
-    throw new Error('export destination must be outside the campaign directory');
-  }
-  const generated = generateCampaignReport(root);
-  const manifest = publicExportManifest(root, generated.report, generated.htmlPath);
-  const staging = mkdtempSync(join(dirname(output), '.stack-bench-export-'));
-  try {
-    for (const file of manifest.files) {
-      const source = campaignChildPath(root, file.path, 'export source');
-      const bytes = readFileSync(source);
-      if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
-        throw new Error(`export source changed: ${file.path}`);
-      }
-      const target = campaignChildPath(staging, file.path, 'export target');
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes, { flag: 'wx' });
-    }
-    const additional = {
-      ...campaignReportCsv(generated.report),
-      'README.txt': 'Partial research export. Open report/report.html.\n'
-        + 'CSV cells left blank mean unknown or unavailable. USD is API-equivalent usage, not an invoice.\n'
-        + 'Attempt outcome metrics exclude invalid executions; execution rows and all-execution spend retain them.\n'
-        + 'Source, transcripts, media, private directories and external evidence are omitted.\n'
-        + 'Links to omitted evidence will not open offline. Review free-text content before publication.\n',
-    };
-    for (const [path, text] of Object.entries(additional)) {
-      const bytes = Buffer.from(text);
-      writeFileSync(join(staging, path), bytes, { flag: 'wx' });
-      manifest.files.push({ path, kind: path.endsWith('.csv') ? 'report_csv' : 'export_readme',
-        bytes: bytes.length, sha256: sha256(bytes) });
-    }
-    manifest.scope = 'Partial portable copy of the indexed public artifacts and report tables. Paths are relative to this directory.';
-    manifest.files.sort((left, right) => left.path.localeCompare(right.path));
-    writeFileSync(join(staging, 'export-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
-    if (lstatSync(output, { throwIfNoEntry: false })) throw new Error('export destination must not exist');
-    renameSync(staging, output);
-  } finally { rmSync(staging, { recursive: true, force: true }); }
-  return output;
 }

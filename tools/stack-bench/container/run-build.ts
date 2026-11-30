@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The build container must not expose Stack Bench source or grading material.
+// The build container must not expose StackBench source or grading material.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs';

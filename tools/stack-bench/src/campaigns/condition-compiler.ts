@@ -8,6 +8,7 @@ import { validateCredentialAliases } from '../composition/credential-aliases.js'
 import { stackApplicationInterface } from '../stacks/stack-identities.js';
 
 import { STACK_BENCH_ROOT as ROOT } from '../package-root.js';
+import { isRecord } from '../values.js';
 const CATALOG = resolve(ROOT, 'conditions', 'catalog.json');
 const ID = /^[a-z][a-z0-9]*(?:[.:-][a-z0-9]+)*$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -122,15 +123,13 @@ export interface ResolvedStudyCondition {
     scoredEvidence: true; observedEvidence: false; scenarioValues: 'failed-observations' };
 }
 
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 function fail(at: string, message: string): never {
   throw new Error(`invalid study condition at ${at}: ${message}`);
 }
 
 function strict(value: unknown, at: string, fields: Set<string>,
   optional: Set<string> = new Set()): asserts value is UnknownRecord {
-  if (!object(value)) throw new Error(`invalid study condition at ${at}: must be an object`);
+  if (!isRecord(value)) throw new Error(`invalid study condition at ${at}: must be an object`);
   for (const key of Object.keys(value)) if (!fields.has(key)) fail(`${at}.${key}`, 'is unknown');
   for (const key of fields) {
     if (!optional.has(key) && !Object.hasOwn(value, key)) fail(`${at}.${key}`, 'is required');
@@ -169,7 +168,7 @@ function loadCatalog(path: string = CATALOG): Catalog {
   }
   for (const field of ['guidanceProfiles', 'repairPolicies'] as const) {
     const section = value[field];
-    if (!object(section)) fail(`catalog.${field}`, 'must be an object');
+    if (!isRecord(section)) fail(`catalog.${field}`, 'must be an object');
     for (const [key, pathValue] of Object.entries(section)) {
       if (!conditionReference(key) || typeof pathValue !== 'string' || !pathValue) {
         fail(`catalog.${field}.${key}`, 'must map an id to a path');
@@ -213,11 +212,11 @@ function resolveGuidance(catalog: Catalog, reference: string, stacks: readonly s
   for (const field of ['accessFacts', 'apiReference', 'designAdvice'] as const) {
     if (typeof profile.material[field] !== 'boolean') fail(`${reference}.material.${field}`, 'must be boolean');
   }
-  if (!object(profile.documents)) fail(`${reference}.documents`, 'must be an object');
-  if (!object(profile.applicationInterfaces)) {
+  if (!isRecord(profile.documents)) fail(`${reference}.documents`, 'must be an object');
+  if (!isRecord(profile.applicationInterfaces)) {
     fail(`${reference}.applicationInterfaces`, 'must be an object');
   }
-  if (!object(profile.skills)) fail(`${reference}.skills`, 'must be an object');
+  if (!isRecord(profile.skills)) fail(`${reference}.skills`, 'must be an object');
   const documents: Record<string, ResolvedGuidanceDocument> = {};
   const skills: Record<string, ResolvedSkills> = {};
   for (const stack of stacks) {
@@ -273,7 +272,7 @@ export function resolveDefaultGuidanceForStack(mode: string,
     ? 'neutral' : 'prescribed';
   const catalog = loadCatalog();
   const { profile } = readProfile(catalog, 'guidanceProfiles', reference);
-  if (object(profile) && object(profile.documents) && !Object.hasOwn(profile.documents, stack)) {
+  if (isRecord(profile) && isRecord(profile.documents) && !Object.hasOwn(profile.documents, stack)) {
     return null;
   }
   return resolveGuidance(catalog, reference, [stack], ROOT);
@@ -301,7 +300,7 @@ function resolveRepair(catalog: Catalog, reference: string): ResolvedStudyCondit
 }
 
 export function validateConditionReference(input: unknown, at = 'condition'): ConditionReference {
-  if (!object(input)) fail(at, 'must be an object');
+  if (!isRecord(input)) fail(at, 'must be an object');
   const value = structuredClone(input) as UnknownRecord;
   const fields = new Set(['id', 'guidanceProfile', 'repairPolicy',
     'specifications', 'productionQuality']);
@@ -442,7 +441,7 @@ function validateRequestedScope(input: unknown): RequestedScope {
         }
       }
       const requestedSpecifications = entry.selection.requested.specifications;
-      if (!object(requestedSpecifications)) {
+      if (!isRecord(requestedSpecifications)) {
         fail(`${at}.selection.requested.specifications`, 'must be an object');
       }
       for (const specifications of [requestedSpecifications,

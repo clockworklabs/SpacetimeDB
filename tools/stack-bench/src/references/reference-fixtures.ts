@@ -10,6 +10,7 @@ import { STACK_ADAPTER_REGISTRY } from '../stacks/stack-adapters.js';
 import { metadataField, type ReferenceLayout } from '../stacks/stack-reference-operations.js';
 
 import { STACK_BENCH_ROOT as ROOT } from '../package-root.js';
+import { errorMessage } from '../values.js';
 
 export interface ReferenceFixture {
   id: string;
@@ -55,9 +56,6 @@ interface ImportedInspection {
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
-
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 const REGISTRY = join(ROOT, 'reference-apps', 'registry.json');
 export const REFERENCE_METADATA_FILE = 'reference.json';

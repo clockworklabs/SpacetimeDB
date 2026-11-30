@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CODING_CONTAINER_APP_ROOT } from './coding-container-policy.js';
+import { isRecord } from '../values.js';
 
 const SKIP_DIRECTORIES = new Set([
   '.git', '.vite', 'dist', 'module_bindings', 'node_modules', 'stack-bench',
@@ -30,10 +31,6 @@ export interface SpacetimeModuleLayout {
 
 function fail(message: string): never {
   throw new GeneratedAppLayoutError(message);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function readConfig(appRoot: string, path: string): Record<string, unknown> {

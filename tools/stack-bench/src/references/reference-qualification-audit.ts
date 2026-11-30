@@ -10,6 +10,7 @@ import type { CompiledPackBudget } from '../composition/composition-compiler.js'
 import { canonicalDefinitionJson } from '../composition/definition-plan.js';
 
 import type { ReferenceFixture } from './reference-fixtures.js';
+import { errorMessage } from '../values.js';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -68,9 +69,6 @@ interface MutationControlPayload {
 
 const record = (value: unknown): value is UnknownRecord =>
   value !== null && typeof value === 'object';
-
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 // Timing collection can bootstrap an unmeasured budget, but cannot qualify it.
 function hasTimingOnlyPackRuntime(runtime: unknown, release: UnknownRecord,

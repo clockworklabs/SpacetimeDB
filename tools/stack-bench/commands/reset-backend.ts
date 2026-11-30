@@ -20,6 +20,6 @@ Promise.resolve().then(() => resetBackend({ backend, app })).then(result => {
     .filter(value => value !== undefined && value !== null && String(value).trim())
     .map(value => String(value).trim()).join('\n');
   if (childOutput) console.error(redactCredentials(childOutput).slice(-2000));
-    console.error(redactCredentials(error.stack ?? error.message));
+  console.error(redactCredentials(error.stack ?? error.message));
   process.exitCode = error?.code === 'generated_app_not_restartable' ? GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE : 1;
 });

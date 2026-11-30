@@ -2,6 +2,7 @@ import {
   DEFAULT_DEPENDENCY_WORK_SELECTION,
   isDependencyWorkSelection,
 } from '../progression/dependency-definition.js';
+import { isRecord } from '../values.js';
 
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 type UnknownRecord = Record<string, unknown>;
@@ -19,14 +20,12 @@ export interface CampaignModeRegistry {
   validate(input: unknown, options?: { at?: string }): CampaignModeInput;
 }
 
-const object = (value: unknown): value is UnknownRecord =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 function fail(message: string): never {
   throw new Error(`invalid campaign mode: ${message}`);
 }
 
 function validateIdentity(value: unknown, at: string): asserts value is CampaignModeInput {
-  if (!object(value)) fail(`${at} must be an object`);
+  if (!isRecord(value)) fail(`${at} must be an object`);
   if (typeof value.id !== 'string' || !ID.test(value.id)) fail(`${at}.id is invalid`);
 }
 
