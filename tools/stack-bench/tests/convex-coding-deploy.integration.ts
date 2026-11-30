@@ -46,10 +46,10 @@ test('private Convex fixture deploys as the normal coding user with owned creden
       .filter((mount: { Type: string }) => mount.Type === 'volume').map((mount: { Name: string }) => mount.Name);
     mkdirSync(app);
     // Only application source and its setup enter the coding workspace. No probes or readers.
-    for (const name of ['package.json', 'package-lock.json', 'convex.json', 'prepare-auth.mjs', 'convex']) {
+    for (const name of ['package.json', 'convex.json', 'prepare-auth.mjs', 'convex']) {
       cpSync(join(fixture, name), join(app, name), { recursive: true });
     }
-    const sourceFiles = ['package.json', 'package-lock.json', 'convex.json', 'prepare-auth.mjs',
+    const sourceFiles = ['package.json', 'convex.json', 'prepare-auth.mjs',
       ...readdirSync(join(app, 'convex')).filter(name => name.endsWith('.js')).map(name => `convex/${name}`)].sort();
     const sourceHashes = () => Object.fromEntries(sourceFiles.map(name =>
       [name, createHash('sha256').update(readFileSync(join(app, name))).digest('hex')]));
@@ -81,7 +81,7 @@ test('private Convex fixture deploys as the normal coding user with owned creden
       + 'test ! -e /app/probe-owned.mjs; test ! -e /app/snapshot.mjs; '
       + 'test -z "$STACK_BENCH_LEASE_TOKEN$OPENAI_API_KEY$ANTHROPIC_API_KEY"; '
       + 'test ! -w /usr/bin/node; test ! -r /run/application']);
-    developer('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
+    developer('npm', ['install', '--no-package-lock', '--ignore-scripts', '--no-audit', '--no-fund']);
     developer('node', ['prepare-auth.mjs']);
     developer('node', ['node_modules/convex/bin/main.js', 'dev', '--once', '--typecheck', 'disable']);
     evidence.deployedSource = sourceHashes();

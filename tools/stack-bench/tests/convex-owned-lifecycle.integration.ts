@@ -76,7 +76,7 @@ test('Convex campaign-delegated launch, warm restart, full reset, and exact clea
     const run = (command: string, args: string[], settings = environment) => execFileSync(command, args, {
       cwd: workspace, env: { ...process.env, ...settings }, encoding: 'utf8', stdio: 'pipe', timeout: 120_000 });
     const cache = active.resources.network!.services[0]!;
-    run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--registry', `http://${cache.address}:${cache.port}`]);
+    run('npm', ['install', '--no-package-lock', '--ignore-scripts', '--no-audit', '--no-fund', '--registry', `http://${cache.address}:${cache.port}`]);
     run(process.execPath, ['prepare-auth.mjs']);
     run(process.execPath, ['node_modules/convex/bin/main.js', 'dev', '--once', '--typecheck', 'disable']);
     const deployedSource = sourceHashes();
