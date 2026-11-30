@@ -144,7 +144,7 @@ pub struct ConfigFile {
     pub certificate_authority: Option<CertificateAuthority>,
     pub logs: LogConfig,
     pub module_http: ModuleHttpConfig,
-    pub ai_gateway: Option<crate::host::ai_gateway::AiGatewayToml>,
+    pub ai_gateway: crate::host::ai_gateway::AiGatewayToml,
     pub wasm: WasmConfig,
     pub v8: V8Config,
 }
@@ -159,7 +159,7 @@ struct ConfigFileToml {
     #[serde(default)]
     module_http: ModuleHttpConfig,
     #[serde(default)]
-    ai_gateway: Option<crate::host::ai_gateway::AiGatewayToml>,
+    ai_gateway: crate::host::ai_gateway::AiGatewayToml,
     #[serde(default)]
     wasm: WasmConfigToml,
     #[serde(default)]

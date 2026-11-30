@@ -181,6 +181,13 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
         .or_else(|| cert_dir.map(CertificateAuthority::in_cli_config_dir))
         .context("cannot omit --jwt-{pub,priv}-key-path when those options are not specified in config.toml")?;
 
+    let mut module_http = config.common.module_http;
+    spacetimedb::host::ai_gateway::AiGateway::install(
+        &mut module_http,
+        &config.common.ai_gateway,
+        &certs.get_or_create_keys()?,
+    )?;
+
     let data_dir = Arc::new(data_dir.clone());
     let ctx = StandaloneEnv::init(
         StandaloneOptions {
@@ -189,7 +196,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
                 commitlog: config.commitlog,
             },
             websocket: config.websocket,
-            module_http: ai_gateway_module_http(config.common.module_http, config.common.ai_gateway, &certs)?,
+            module_http,
             wasm: config.common.wasm,
             v8: config.common.v8,
         },
@@ -612,28 +619,4 @@ mod tests {
         );
         assert_eq!(config.commitlog.offset_index_require_segment_fsync, Some(true));
     }
-}
-
-/// Builds the AI gateway client from `[ai-gateway]`. It signs with the server's existing key,
-/// the one that signs login tokens. The token's issuer keeps the two kinds apart.
-/// Prototype stand-in for registration: the key ID and public key path are printed,
-/// and the gateway's config lists the public key.
-fn ai_gateway_module_http(
-    mut module_http: spacetimedb::config::ModuleHttpConfig,
-    ai_gateway: Option<spacetimedb::host::ai_gateway::AiGatewayToml>,
-    certs: &spacetimedb::config::CertificateAuthority,
-) -> anyhow::Result<spacetimedb::config::ModuleHttpConfig> {
-    let Some(config) = ai_gateway else {
-        return Ok(module_http);
-    };
-    let keys = certs.get_or_create_keys()?;
-    let gateway = spacetimedb::host::ai_gateway::AiGateway::new(&config, &keys.public_pem, &keys.private_pem)?;
-    println!(
-        "AI gateway: sending to {}, key ID {}, public key {}",
-        config.base_url,
-        gateway.kid(),
-        certs.jwt_pub_key_path.display()
-    );
-    module_http.ai_gateway = Some(gateway);
-    Ok(module_http)
 }

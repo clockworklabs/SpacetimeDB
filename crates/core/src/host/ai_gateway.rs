@@ -28,12 +28,28 @@ const ALLOWED_ROUTES: [(&str, &str); 4] = [
     ("GET", "/v1/embeddings/models"),
 ];
 
+/// The AI Gateway's public address, used when `[ai-gateway]` doesn't name another.
+pub const DEFAULT_BASE_URL: &str = "https://spacetimedb.com/ai/v1";
+
 /// The `[ai-gateway]` section of the server config.
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct AiGatewayToml {
     /// Where the host sends requests for the reserved address, including the `/v1` prefix.
+    #[serde(default = "default_base_url")]
     pub base_url: String,
+}
+
+impl Default for AiGatewayToml {
+    fn default() -> Self {
+        Self {
+            base_url: default_base_url(),
+        }
+    }
+}
+
+fn default_base_url() -> String {
+    DEFAULT_BASE_URL.to_owned()
 }
 
 /// The signing key and client the host uses for the reserved address.
@@ -67,6 +83,24 @@ impl AiGateway {
             kid: key_id(public_pem),
             client,
         }))
+    }
+
+    /// Sets up the reserved address on `module_http`, signing with the server's own key pair:
+    /// the login key on a local or self-hosted server, the cluster key on Maincloud.
+    /// The token's issuer keeps AI tokens and login tokens apart.
+    pub fn install(
+        module_http: &mut crate::config::ModuleHttpConfig,
+        config: &AiGatewayToml,
+        keys: &crate::auth::JwtKeys,
+    ) -> anyhow::Result<()> {
+        let gateway = Self::new(config, &keys.public_pem, &keys.private_pem)?;
+        log::info!(
+            "AI Gateway: sending to {} with key ID {}",
+            gateway.base_url,
+            gateway.kid
+        );
+        module_http.ai_gateway = Some(gateway);
+        Ok(())
     }
 
     pub fn kid(&self) -> &str {
