@@ -519,29 +519,14 @@ pub struct TestContextTemplate {
 impl TestContextTemplate {
     /// Create an independent context with the committed state captured by this template.
     pub fn fork(&self) -> Result<TestContext, TestDatastoreError> {
-        Ok(Self {
-            datastore: Arc::new(self.datastore.fork()?),
-            environment: self.environment.fork(),
-            timestamp: self.timestamp,
+        Ok(TestContext::from_forked_parts(
+            Arc::new(self.datastore.fork()?),
+            self.environment.fork(),
+            self.timestamp,
             #[cfg(feature = "rand08")]
-            rng: self.rng.clone(),
-            identity: self.identity,
-        }
-        .into_context())
-    }
-
-    fn into_context(self) -> TestContext {
-        TestContext {
-            db: crate::Local::__test(self.datastore.clone()),
-            clock: TestClock::new(self.timestamp),
-            #[cfg(feature = "rand08")]
-            rng: TestRng {
-                state: std::rc::Rc::new(std::cell::RefCell::new(self.rng)),
-            },
-            identity: self.identity,
-            datastore: self.datastore,
-            environment: self.environment,
-        }
+            self.rng.clone(),
+            self.identity,
+        ))
     }
 }
 
@@ -591,7 +576,34 @@ impl TestContext {
     ///
     /// Returns an error if a mutable transaction is open on this datastore.
     pub fn fork(&self) -> Result<Self, TestDatastoreError> {
-        Ok(self.template()?.into_context())
+        Ok(Self::from_forked_parts(
+            Arc::new(self.datastore.fork()?),
+            self.environment.fork(),
+            self.clock.now(),
+            #[cfg(feature = "rand08")]
+            self.rng.state.borrow().clone(),
+            self.identity,
+        ))
+    }
+
+    fn from_forked_parts(
+        datastore: Arc<TestDatastore>,
+        environment: Arc<TestEnvironment>,
+        timestamp: crate::Timestamp,
+        #[cfg(feature = "rand08")] rng: TestRngState,
+        identity: crate::Identity,
+    ) -> Self {
+        Self {
+            db: crate::Local::__test(datastore.clone()),
+            clock: TestClock::new(timestamp),
+            #[cfg(feature = "rand08")]
+            rng: TestRng {
+                state: std::rc::Rc::new(std::cell::RefCell::new(rng)),
+            },
+            identity,
+            datastore,
+            environment,
+        }
     }
 
     /// Capture this test world in a template suitable for a process-wide test fixture.

@@ -117,7 +117,7 @@ impl Locking {
     /// Copy the committed state into isolated, in-memory storage for native tests.
     ///
     /// Returns an error if a mutable transaction is in progress.
-    #[cfg(feature = "test")]
+    #[cfg(any(test, feature = "test"))]
     pub fn fork_for_test(&self) -> Result<Self> {
         // A test may call this from inside its own transaction.
         let state = self

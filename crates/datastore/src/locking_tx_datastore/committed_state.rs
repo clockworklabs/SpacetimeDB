@@ -219,7 +219,8 @@ impl StateView for CommittedState {
 }
 
 impl CommittedState {
-    #[cfg(feature = "test")]
+    /// Copy the committed rows and database state into fresh in-memory storage.
+    #[cfg(any(test, feature = "test"))]
     pub(super) fn fork_for_test(&self, storage: TieredDatabaseStorage) -> Result<Self> {
         let Self {
             next_tx_offset,

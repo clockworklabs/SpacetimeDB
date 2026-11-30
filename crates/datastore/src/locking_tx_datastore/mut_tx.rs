@@ -162,7 +162,8 @@ impl MemoryUsage for ViewInstanceArgs {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub(super) struct ViewInstanceState {
     pub(super) args: ViewInstanceArgs,
     pub(super) active_subscribers: HashMap<Identity, u64>,
@@ -392,7 +393,8 @@ impl ViewInstanceTxState {
 }
 
 /// A data structure for tracking the database rows/keys that are read by views
-#[derive(Clone, Default)]
+#[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub struct ViewReadSets {
     tables: IntMap<TableId, TableReadSet>,
     replacements: HashSet<ViewCallInfo>,
@@ -504,7 +506,8 @@ type IndexKeyReadSet = HashMap<AlgebraicValue, HashSet<ViewCallInfo>>;
 type IndexColReadSet = HashMap<ColList, IndexKeyReadSet>;
 
 /// A table-level read set for views
-#[derive(Clone, Default)]
+#[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 struct TableReadSet {
     table_scans: HashSet<ViewCallInfo>,
     index_reads: IndexColReadSet,

@@ -2246,11 +2246,20 @@ impl Table {
     /// The new table will be completely empty
     /// and will use the given `squashed_offset` instead of that of `self`.
     pub fn clone_structure(&self, squashed_offset: SquashedOffset) -> Self {
-        self.clone_structure_in(squashed_offset, self.inner.pages.manager.clone())
+        self.clone_structure_with_page_manager(squashed_offset, self.inner.pages.manager.clone())
     }
 
     /// Clone the empty table structure into a different page manager.
+    #[cfg(any(test, feature = "test"))]
     pub fn clone_structure_in(&self, squashed_offset: SquashedOffset, page_manager: Arc<PageManager>) -> Self {
+        self.clone_structure_with_page_manager(squashed_offset, page_manager)
+    }
+
+    fn clone_structure_with_page_manager(
+        &self,
+        squashed_offset: SquashedOffset,
+        page_manager: Arc<PageManager>,
+    ) -> Self {
         // Clone a bunch of static data.
         // NOTE(centril): It's important that these be cheap to clone.
         // This is why they are all `Arc`ed or have some sort of small-vec optimization.

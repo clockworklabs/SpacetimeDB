@@ -199,7 +199,7 @@ fn fork_copies_rows_indexes_and_sequence_progress() {
 
     let fork_id = insert_timer(&fork, 25).scheduled_id;
     assert!(fork_id > deleted.scheduled_id);
-    assert_eq!(insert_timer(&fork, 26).label, 26);
+    assert!(insert_timer(&fork, 26).scheduled_id > fork_id);
     assert_eq!(insert_timer(&source, 27).scheduled_id, fork_id);
     assert_eq!(insert_timer(&sibling, 28).scheduled_id, fork_id);
     assert_eq!(
@@ -213,7 +213,7 @@ fn fork_copies_rows_indexes_and_sequence_progress() {
 }
 
 #[test]
-fn template_keeps_clock_and_environment_across_threads() {
+fn template_forks_isolate_rows_clock_and_environment_across_threads() {
     let mut source = spacetimedb::test_utils::TestContext::new().unwrap();
     source.identity = spacetimedb::Identity::from_byte_array([7; 32]);
     let timestamp = Timestamp::from_micros_since_unix_epoch(42);
@@ -233,7 +233,13 @@ fn template_keeps_clock_and_environment_across_threads() {
             scope.spawn(move || {
                 let fork = template.fork().unwrap();
                 let view = fork.anonymous_view_context();
-                assert_eq!(fork.db.test_utils_user().count(), 0);
+                let users = fork.db.test_utils_user();
+                assert_eq!(users.count(), 0);
+                users.insert(TestUtilsUser {
+                    id: 1,
+                    name: value.into(),
+                });
+                assert_eq!(users.count(), 1);
                 assert_eq!(view.env.FORK_VALUE().as_deref(), Some("original"));
                 assert_eq!(fork.clock.now(), timestamp);
                 fork.set_env("FORK_VALUE", value).unwrap();
@@ -253,7 +259,9 @@ fn template_keeps_clock_and_environment_across_threads() {
         source.anonymous_view_context().env.FORK_VALUE().as_deref(),
         Some("source")
     );
-    assert_eq!(template.fork().unwrap().clock.now(), timestamp);
+    let fork = template.fork().unwrap();
+    assert_eq!(fork.clock.now(), timestamp);
+    assert_eq!(fork.db.test_utils_user().count(), 0);
 }
 
 #[cfg(feature = "rand08")]
