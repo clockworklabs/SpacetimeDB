@@ -132,81 +132,6 @@ impl BlobSet {
         result
     }
 
-    fn evict_inner(&self, target_usage: u64) -> Result<u64, BlobError> {
-        let mut bytes_freed = 0;
-
-        if self.resident.usage().accounted_bytes() <= target_usage {
-            return Ok(bytes_freed);
-        }
-
-        let mut candidates = self.evictable.lock();
-        self.resident.evictable_blobs(&mut candidates);
-        for candidate in candidates.drain(..) {
-            let maybe_resident = self.entries.read().get(&candidate.key).and_then(|entry| match entry {
-                BlobEntry::Resident { blob, pins, .. } => (pins == &0).then(|| blob.clone()),
-                BlobEntry::NonResident { .. } => None,
-            });
-
-            if let Some(blob) = maybe_resident {
-                let mut backing = self.storage.write(Object::from(&blob), DiskRetention::Required)?;
-                assert_eq!(
-                    backing.key().as_blob_hash().expect("storage key to be a blob hash"),
-                    &candidate.key
-                );
-
-                let mut entries = self.entries.write();
-                let Some(entry) = entries.get_mut(&candidate.key) else {
-                    continue;
-                };
-                let BlobEntry::Resident {
-                    uses,
-                    blob: current,
-                    pins,
-                    disk_pins,
-                    ..
-                } = entry
-                else {
-                    continue;
-                };
-                // Skip pinned entries.
-                if *pins > 0 {
-                    continue;
-                }
-                // Eviction may proceed concurrent to blob set access, in
-                // particular we're not holding an entries lock while writing to
-                // the tiered storage. Therefore, ensure that the entry is still
-                // the same allocation.
-                //
-                // An evictable frame must have exactly two references: one in
-                // `entries` + the clone of `blob` that was done above.
-                if !Arc::ptr_eq(&blob.frame, &current.frame) || Arc::strong_count(&blob.frame) != 2 {
-                    continue;
-                };
-
-                let size = blob.size();
-                backing.set_pins(*disk_pins);
-                *entry = BlobEntry::NonResident {
-                    uses: *uses,
-                    size,
-                    backing,
-                };
-                self.resident
-                    .metrics()
-                    .evicted(ObjectType::Blob, EvictionDirection::MemoryToDisk, size);
-                drop(blob);
-                self.resident.evict_blob(candidate);
-                drop(entries);
-                bytes_freed += size;
-
-                if self.resident.usage().accounted_bytes() <= target_usage {
-                    break;
-                }
-            }
-        }
-
-        Ok(bytes_freed)
-    }
-
     #[inline]
     pub fn resident_usage(&self) -> ByteBudgetUsage {
         self.resident.usage()
@@ -665,14 +590,13 @@ impl BlobSet {
 impl MemoryUsage for BlobSet {
     fn heap_usage(&self) -> usize {
         // Cache and backing store are counted by `TieredDatabaseStorage`.
-        let scratch = self.evictable.lock().capacity() * size_of::<BlobEvictionCandidate>();
         self.inner.heap_usage()
     }
 }
 
 impl MemoryUsage for BlobSetInner {
     fn heap_usage(&self) -> usize {
-        let scratch = self.evictable.lock().capacity() + size_of::<BlobEvictionCandidate>();
+        let scratch = self.evictable.lock().capacity() * size_of::<BlobEvictionCandidate>();
         scratch + self.entries.read().heap_usage()
     }
 }
