@@ -9133,6 +9133,7 @@ version = "2.17.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
+ "base64 0.21.7",
  "cargo_metadata",
  "fs_extra",
  "futures",

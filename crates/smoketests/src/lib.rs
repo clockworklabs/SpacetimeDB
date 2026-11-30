@@ -850,6 +850,7 @@ pub struct SmoketestBuilder {
     module_code: Option<String>,
     precompiled_module: Option<String>,
     data_dir_fixture: Option<DataDirFixture>,
+    server_config: Option<String>,
     bindings_features: Vec<String>,
     extra_deps: String,
     autopublish: bool,
@@ -876,6 +877,7 @@ impl SmoketestBuilder {
             module_code: None,
             precompiled_module: None,
             data_dir_fixture: None,
+            server_config: None,
             bindings_features: vec!["unstable".to_string()],
             extra_deps: String::new(),
             autopublish: true,
@@ -893,6 +895,13 @@ impl SmoketestBuilder {
     /// Uses a specific CLI binary instead of the pre-built CLI for this test.
     pub fn cli_path(mut self, path: impl AsRef<Path>) -> Self {
         self.cli_path = Some(path.as_ref().to_path_buf());
+        self
+    }
+
+    /// Starts the local server with these sections added to its default `config.toml`.
+    /// The sections must not already be in the default file.
+    pub fn server_config(mut self, toml: &str) -> Self {
+        self.server_config = Some(toml.to_owned());
         self
     }
 
@@ -1009,6 +1018,22 @@ impl SmoketestBuilder {
 
             let guard = timed!(
                 "server spawn from data dir fixture",
+                SpacetimeDbGuard::spawn_with_data_dir(temp_dir.path().to_path_buf(), self.pg_port)
+            );
+            let url = guard.host_url.clone();
+            (Some(guard), url, Some(temp_dir))
+        } else if let Some(toml) = self.server_config.as_ref() {
+            if self.server_url_override.is_some() || remote_server_url().is_some() {
+                panic!("server_config requires a local server managed by the smoketest harness");
+            }
+            let temp_dir = tempfile::tempdir().expect("Failed to create temp data directory");
+            // Keep the default file's settings, such as the log levels the harness waits on.
+            let default = fs::read_to_string(workspace_root().join("crates/standalone/config.toml"))
+                .expect("Failed to read the default server config.toml");
+            fs::write(temp_dir.path().join("config.toml"), format!("{default}\n{toml}"))
+                .expect("Failed to write server config.toml");
+            let guard = timed!(
+                "server spawn with config",
                 SpacetimeDbGuard::spawn_with_data_dir(temp_dir.path().to_path_buf(), self.pg_port)
             );
             let url = guard.host_url.clone();

@@ -5,6 +5,7 @@
 // repeated against a cluster. Tests that require local server control keep
 // `require_local_server!()` as a defensive check.
 mod standalone {
+    mod ai_gateway;
     mod auto_migration;
     mod change_host_type;
     mod cli;

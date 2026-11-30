@@ -552,6 +552,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoketest-module-ai-gateway"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "smoketest-module-auto-migration-add-columns"
 version = "0.1.0"
 dependencies = [

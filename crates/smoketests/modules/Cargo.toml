@@ -65,6 +65,7 @@ members = [
 
     # HTTP tests
     "http-egress",
+    "ai-gateway",
     "http-routes",
     "http-routes-example",
     "http-routes-strict-root",
