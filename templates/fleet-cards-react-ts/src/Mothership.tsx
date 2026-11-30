@@ -91,7 +91,7 @@ export function Mothership({
   if (!onClick) return <div className={classes}>{content}</div>;
   return (
     <button
-      aria-label={`${seat.name}'s mothership, hull ${seat.hull}`}
+      aria-label={`${seat.name}'s mothership, hull ${seat.hull}, energy ${seat.energy}, hand ${seat.handCount}, deck ${seat.deckCount}`}
       className={classes}
       disabled={!targetable}
       onClick={onClick}

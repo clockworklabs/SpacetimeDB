@@ -15,7 +15,8 @@ function weightClass(cost: number) {
 function describe(
   name: string,
   stats: { cost?: number; attack: number; hull: number; maxHull?: number },
-  shield: boolean
+  shield: boolean,
+  ready?: boolean
 ) {
   const parts = [name];
   if (stats.cost !== undefined) parts.push(`cost ${stats.cost}`);
@@ -26,6 +27,7 @@ function describe(
       : `hull ${stats.hull}`
   );
   if (shield) parts.push('shield');
+  if (ready) parts.push('ready');
   return parts.join(', ');
 }
 
@@ -83,11 +85,14 @@ export function ShipUnit({
       aria-label={describe(
         ship.name,
         { attack: ship.attack, hull: ship.hull, maxHull: ship.maxHull },
-        ship.shield
+        ship.shield,
+        Boolean(onClick) && !targetable
       )}
       aria-pressed={onClick && !targetable ? Boolean(selected) : undefined}
+      // Not `disabled`, so keyboard users can still reach the ship and hear
+      // its stats when it cannot act.
+      aria-disabled={!onClick}
       className={classes}
-      disabled={!onClick}
       onClick={onClick}
       type="button"
     >

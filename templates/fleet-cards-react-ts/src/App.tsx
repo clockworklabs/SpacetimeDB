@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
@@ -50,6 +50,13 @@ function App() {
   const endTurn = useReducer(reducers.endTurn);
   const concede = useReducer(reducers.concede);
   const [error, setError] = useState('');
+
+  // A rejected move's message is only useful for a moment.
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => setError(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
 
   const run = async (action: () => Promise<void>) => {
     setError('');

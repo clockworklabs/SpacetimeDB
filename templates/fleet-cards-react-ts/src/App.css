@@ -287,7 +287,8 @@
   .radar-blip,
   .result,
   .result * {
-    animation: none;
+    /* Beats the more specific .result rules above. */
+    animation: none !important;
   }
 
   .radar-sweep {

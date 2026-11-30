@@ -160,7 +160,11 @@ export function Board({
           <HandCard
             key={card.id.toString()}
             card={card}
-            playable={myTurn && card.cost <= me.energy}
+            playable={
+              myTurn &&
+              card.cost <= me.energy &&
+              myShips.length < MAX_SHIPS_IN_PLAY
+            }
             onPlay={() => onPlayCard(card.id)}
           />
         ))}

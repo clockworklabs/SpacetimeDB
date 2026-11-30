@@ -51,6 +51,7 @@ my-spacetime-app/
 │   ├── Board.tsx         # The game board, turns, and targeting
 │   ├── Mothership.tsx    # A mothership with its hull and energy meters
 │   ├── Cards.tsx         # Ships in play and cards in hand
+│   ├── useTimeLeft.ts    # The turn countdown
 │   ├── art/              # Ship, mothership, and icon drawings
 │   └── module_bindings/  # Auto-generated types
 └── package.json
