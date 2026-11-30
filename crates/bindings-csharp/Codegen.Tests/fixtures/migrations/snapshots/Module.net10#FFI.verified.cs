@@ -334,13 +334,14 @@ namespace SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B
     public static partial class AssemblyDescriptor
     {
         public const string? CaseConversionPolicy = null;
-        public const string RootOnlyDeclarations = "";
+        public const string RootOnlyDeclarations = "migrations";
         public const string OutboxTables = "";
         public const int ReducerCount = 0;
         public const int ProcedureCount = 0;
         public const int HttpHandlerCount = 0;
         public const int ViewCount = 0;
         public const int AnonymousViewCount = 0;
+        public const int MigrationCount = 1;
 
         public static global::SpacetimeDB.Internal.Errno CallLocalReducer(
             int id,
@@ -450,6 +451,12 @@ namespace SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B
             global::SpacetimeDB.Internal.BytesSink sink,
             int instanceId = 0
         ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink, instanceId);
+
+        public static global::SpacetimeDB.Internal.Errno CallLocalMigration(
+            int id,
+            global::SpacetimeDB.Internal.BytesSource args,
+            global::SpacetimeDB.Internal.BytesSink error
+        ) => global::ModuleRegistration.CallLocalMigration(id, args, error);
 
         /// <summary>Registers only this assembly's declarations.</summary>
         public static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
@@ -640,7 +647,7 @@ namespace SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(User),
+                SourceName: "User",
                 ProductTypeRef: (uint)
                     new global::MyModule.User.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -652,13 +659,7 @@ namespace SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        User,
-                        global::MyModule.User
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Public,
@@ -854,6 +855,55 @@ static class ModuleRegistration
             global::MyModule.User,
             global::SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B.TableHandles.User
         >();
+
+        builder.RegisterMigration(
+            [
+                0x95,
+                0xa0,
+                0x01,
+                0x06,
+                0xbd,
+                0xf5,
+                0xbd,
+                0x06,
+                0xc1,
+                0xe2,
+                0xd3,
+                0xf4,
+                0xa5,
+                0xb6,
+                0xc7,
+                0xd8,
+                0xe9,
+                0xf0,
+                0xa1,
+                0xb2,
+                0xc3,
+                0xd4,
+                0xe5,
+                0xf6,
+                0x07,
+                0x18,
+                0x29,
+                0x3a,
+                0x4b,
+                0x5c,
+                0x6d,
+                0x7e,
+            ],
+            dropped =>
+            {
+                dropped.RegisterTable(
+                    global::MyModule
+                        .Migrations
+                        .Migration_95a00106bdf5bd06
+                        .Dropped
+                        .Local
+                        .userReadOnly
+                        .MakeTableDesc
+                );
+            }
+        );
     }
 
     // Export entrypoints live in generated module code so all build modes can
@@ -1262,6 +1312,81 @@ static class ModuleRegistration
         SpacetimeDB.Log.Error($"Unknown anonymous view id: {id}");
         return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
     }
+
+    // The host calls this during a publish that has a manual migration, with the
+    // migration's position in the registered `Migrations` section. A throw aborts the publish.
+#if SPACETIMEDB_WASM_AOT
+    [UnmanagedCallersOnly(EntryPoint = "__call_migration__")]
+#endif
+    public static SpacetimeDB.Internal.Errno __call_migration__(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+#if NET10_0_OR_GREATER
+        if (id < 0)
+        {
+            throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+        }
+        var localId = id;
+        if (
+            (uint)localId
+            < (uint)
+                global::SpacetimeDB
+                    .Generated
+                    .migrations_EAB1D29B5A6EA20B
+                    .AssemblyDescriptor
+                    .MigrationCount
+        )
+            return global::SpacetimeDB.Generated.migrations_EAB1D29B5A6EA20B.AssemblyDescriptor.CallLocalMigration(
+                localId,
+                args,
+                error
+            );
+        localId -= global::SpacetimeDB
+            .Generated
+            .migrations_EAB1D29B5A6EA20B
+            .AssemblyDescriptor
+            .MigrationCount;
+        throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+#else
+        return CallLocalMigration(id, args, error);
+#endif
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_migration_0(
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+        try
+        {
+            global::MyModule.Migrations.Migration_95a00106bdf5bd06.Migrate(
+                new global::MyModule.Migrations.Migration_95a00106bdf5bd06.MigrationContext()
+            );
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    // `args` is ignored, as in Rust: a migration takes no arguments.
+    internal static SpacetimeDB.Internal.Errno CallLocalMigration(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    ) =>
+        id switch
+        {
+            0 => __call_migration_0(error),
+            _ => throw new System.ArgumentOutOfRangeException(
+                nameof(id),
+                id,
+                "Unknown migration id"
+            ),
+        };
 }
 
 #pragma warning restore STDB_UNSTABLE
