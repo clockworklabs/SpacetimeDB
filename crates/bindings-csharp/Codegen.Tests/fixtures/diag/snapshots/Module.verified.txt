@@ -556,6 +556,40 @@ public partial struct TestOutboxParamIssues
       }
     },
     {/*
+    {
+        [SpacetimeDB.Table(Accessor = "DroppedScheduled", Scheduled = "DroppedReducer")]
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        internal partial struct DroppedScheduled
+*/
+      Message: Dropped table DroppedScheduled can't be scheduled. A migration only reads the old schema's tables.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0057,
+        Title: Dropped tables can't be scheduled,
+        MessageFormat: Dropped table {0} can't be scheduled. A migration only reads the old schema's tables.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+            [SpacetimeDB.Default(1)]
+            public int Value;
+                       ^^^^^
+        }
+*/
+      Message: Field Value of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0058,
+        Title: Dropped table columns can't have default values,
+        MessageFormat: Field {0} of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
 // `target` would need a second Target column.
 [SpacetimeDB.Outbox(typeof(OutboxDiag.Reducers.TakesTarget), Accessor = "OutboxTargetParam")]
  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -768,6 +802,23 @@ public partial struct TestOutboxWithFields
       }
     },
     {/*
+        [SpacetimeDB.View(Accessor = "DroppedView", Public = true)]
+        public static DroppedDefault? DroppedView(ViewContext ctx) => null;
+                                      ^^^^^^^^^^^
+
+*/
+      Message: View DroppedView can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
     [SpacetimeDB.Reducer]
     public static int TestReducerReturnType(ReducerContext ctx) => 0;
                   ^^^
@@ -869,6 +920,23 @@ public partial struct TestOutboxWithFields
         IsEnabledByDefault: true
       }
     },
+    {/*
+        [SpacetimeDB.Reducer]
+        public static void DroppedReducer(ReducerContext ctx, DroppedScheduled row) { }
+                           ^^^^^^^^^^^^^^
+
+*/
+      Message: Reducer DroppedReducer can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
     {
       Location: ,
       Message: Several reducers are assigned to the same lifecycle kind Init: Reducers.TestDuplicateReducerKind1, Reducers.TestDuplicateReducerKind2,
@@ -902,6 +970,189 @@ public partial struct TestOutboxWithFields
     {
       Location: ,
       Message: Reducer with the same export name TestDuplicateReducerName is registered in multiple places: Reducers.TestDuplicateReducerName, Reducers.InAnotherNamespace.TestDuplicateReducerName,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0007,
+        Title: Duplicate exports,
+        MessageFormat: {0} with the same export name {1} is registered in multiple places: {2},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+        [SpacetimeDB.Procedure]
+        public static void DroppedProcedure(ProcedureContext ctx) { }
+                           ^^^^^^^^^^^^^^^^
+
+*/
+      Message: Procedure DroppedProcedure can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+        [SpacetimeDB.HttpHandler]
+        public static SpacetimeDB.HttpResponse DroppedHttpHandler(
+                                               ^^^^^^^^^^^^^^^^^^
+            HandlerContext ctx,
+*/
+      Message: HTTP handler DroppedHttpHandler can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+        [SpacetimeDB.HttpRouter]
+        public static SpacetimeDB.Router DroppedHttpRouter() => SpacetimeDB.Router.New();
+                                         ^^^^^^^^^^^^^^^^^
+
+*/
+      Message: HTTP router DroppedHttpRouter can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+// Invalid: the hash isn't 0x followed by 64 hex digits.
+[SpacetimeDB.Migration(Hash = "95a00106bdf5bd06")]
+ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+public static partial class TestMigrationInvalidHash
+*/
+      Message: Migration hash "95a00106bdf5bd06" must be 0x followed by the 64 hex digits of the old schema's hash.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0052,
+        Title: Invalid migration hash,
+        MessageFormat: Migration hash "{0}" must be 0x followed by the 64 hex digits of the old schema's hash.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+[SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000001")]
+public partial class TestMigrationNotStatic
+                     ^^^^^^^^^^^^^^^^^^^^^^
+{
+*/
+      Message: Migration TestMigrationNotStatic must be a static partial class.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0053,
+        Title: Migrations must be static partial classes,
+        MessageFormat: Migration {0} must be a static partial class.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+[SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000002")]
+public static class TestMigrationNotPartial
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+{
+*/
+      Message: Migration TestMigrationNotPartial must be a static partial class.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0053,
+        Title: Migrations must be static partial classes,
+        MessageFormat: Migration {0} must be a static partial class.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+[SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000003")]
+public static partial class TestMigrationWithoutDropped
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+{
+*/
+      Message: Migration TestMigrationWithoutDropped must declare the tables it reads in a nested static partial class Dropped.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0054,
+        Title: Migrations must declare a static partial Dropped class,
+        MessageFormat: Migration {0} must declare the tables it reads in a nested static partial class Dropped.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+{
+    internal class Dropped { }
+                   ^^^^^^^
+
+*/
+      Message: Migration TestMigrationDroppedNotStaticPartial must declare the tables it reads in a nested static partial class Dropped.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0054,
+        Title: Migrations must declare a static partial Dropped class,
+        MessageFormat: Migration {0} must declare the tables it reads in a nested static partial class Dropped.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+[SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000005")]
+public static partial class TestMigrationWithoutMigrate
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+{
+*/
+      Message: Migration TestMigrationWithoutMigrate must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0055,
+        Title: Migrations must declare one static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+
+    public static int Migrate(MigrationContext ctx) => 0;
+                      ^^^^^^^
+}
+*/
+      Message: Migration TestMigrationWrongMigrateSignature must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0055,
+        Title: Migrations must declare one static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: ,
+      Message: Migration with the same export name 0000000000000000000000000000000000000000000000000000000000000007 is registered in multiple places: TestMigrationDuplicateHash1, TestMigrationDuplicateHash2,
       Severity: Error,
       Descriptor: {
         Id: STDB0007,
@@ -984,6 +1235,23 @@ public partial struct TestOutboxWithFields
         Id: STDB0017,
         Title: ClientVisibilityFilters must be Filters,
         MessageFormat: Field {0} is marked as ClientVisibilityFilter but it has type {1} which is not SpacetimeDB.Filter,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+        [SpacetimeDB.ClientVisibilityFilter]
+        public static readonly SpacetimeDB.Filter DroppedFilter = new SpacetimeDB.Filter.Sql(
+                                                  ^^^^^^^^^^^^^
+            "SELECT * FROM DroppedDefault"
+*/
+      Message: Client visibility filter DroppedFilter can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0056,
+        Title: A migration's Dropped class only declares tables and types,
+        MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

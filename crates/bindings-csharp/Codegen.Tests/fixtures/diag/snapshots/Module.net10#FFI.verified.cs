@@ -1210,7 +1210,12 @@ namespace SpacetimeDB
     }
 #endif
 
-    internal static class Handlers { }
+    internal static class Handlers
+    {
+        public static readonly global::SpacetimeDB.Handler DroppedHttpHandler = new(
+            nameof(TestMigrationDroppedContents.Dropped.DroppedHttpHandler)
+        );
+    }
 
 #if !NET10_0_OR_GREATER
     public sealed record ReducerContext : DbContext<Local>, Internal.IReducerContext
@@ -1653,10 +1658,10 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
         public const string RootOnlyDeclarations =
             "row-level security filters, lifecycle reducer OnResultIssues.LifecycleResult (ClientConnected), lifecycle reducer Reducers.TestDuplicateReducerKind1 (Init), lifecycle reducer Reducers.TestDuplicateReducerKind2 (Init)";
         public const string OutboxTables = "";
-        public const int ReducerCount = 14;
-        public const int ProcedureCount = 0;
-        public const int HttpHandlerCount = 0;
-        public const int ViewCount = 12;
+        public const int ReducerCount = 15;
+        public const int ProcedureCount = 1;
+        public const int HttpHandlerCount = 1;
+        public const int ViewCount = 13;
         public const int AnonymousViewCount = 4;
 
         public static global::SpacetimeDB.Internal.Errno CallLocalReducer(
@@ -6519,6 +6524,54 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
     }
 }
 
+sealed class DroppedViewViewDispatcher : global::SpacetimeDB.Internal.IView
+{
+    public SpacetimeDB.Internal.RawViewDefV10 MakeViewDef(
+        SpacetimeDB.BSATN.ITypeRegistrar registrar
+    ) =>
+        new global::SpacetimeDB.Internal.RawViewDefV10(
+            SourceName: "DroppedView",
+            Index: 0,
+            IsPublic: true,
+            IsAnonymous: false,
+            Params: [],
+            ReturnType: new SpacetimeDB.BSATN.ValueOption<
+                TestMigrationDroppedContents.Dropped.DroppedDefault,
+                TestMigrationDroppedContents.Dropped.DroppedDefault.BSATN
+            >().GetAlgebraicType(registrar)
+        );
+
+    public static byte[] Invoke(
+        System.IO.BinaryReader reader,
+        global::SpacetimeDB.Internal.IViewContext ctx
+    )
+    {
+        try
+        {
+            var returnValue = TestMigrationDroppedContents.Dropped.DroppedView(
+                (SpacetimeDB.ViewContext)ctx
+            );
+            var listSerializer = SpacetimeDB.BSATN.ValueOption<
+                TestMigrationDroppedContents.Dropped.DroppedDefault,
+                TestMigrationDroppedContents.Dropped.DroppedDefault.BSATN
+            >.GetListSerializer();
+            var listValue = ModuleRegistration.ToListOrEmpty(returnValue);
+            var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
+            var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
+            using var output = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(output);
+            headerRW.Write(writer, header);
+            listSerializer.Write(writer, listValue);
+            return output.ToArray();
+        }
+        catch (System.Exception e)
+        {
+            global::SpacetimeDB.Log.Error("Error in view 'DroppedView': " + e);
+            throw;
+        }
+    }
+}
+
 sealed class view_def_ienumerable_return_from_filterViewDispatcher
     : global::SpacetimeDB.Internal.IView
 {
@@ -6527,7 +6580,7 @@ sealed class view_def_ienumerable_return_from_filterViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_ienumerable_return_from_filter",
-            Index: 0,
+            Index: 1,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6578,7 +6631,7 @@ sealed class view_def_ienumerable_return_from_iterViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_ienumerable_return_from_iter",
-            Index: 1,
+            Index: 2,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6622,7 +6675,7 @@ sealed class view_def_no_contextViewDispatcher : global::SpacetimeDB.Internal.IV
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_context",
-            Index: 2,
+            Index: 3,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6664,7 +6717,7 @@ sealed class view_def_no_publicViewDispatcher : global::SpacetimeDB.Internal.IVi
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_public",
-            Index: 3,
+            Index: 4,
             IsPublic: false,
             IsAnonymous: false,
             Params: [],
@@ -6706,7 +6759,7 @@ sealed class view_def_wrong_contextViewDispatcher : global::SpacetimeDB.Internal
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_wrong_context",
-            Index: 4,
+            Index: 5,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6748,7 +6801,7 @@ sealed class view_def_wrong_returnViewDispatcher : global::SpacetimeDB.Internal.
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_wrong_return",
-            Index: 5,
+            Index: 6,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6787,7 +6840,7 @@ sealed class view_no_deleteViewDispatcher : global::SpacetimeDB.Internal.IView
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_no_delete",
-            Index: 6,
+            Index: 7,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6832,7 +6885,7 @@ sealed class view_no_insertViewDispatcher : global::SpacetimeDB.Internal.IView
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_no_insert",
-            Index: 7,
+            Index: 8,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6877,7 +6930,7 @@ sealed class view_primary_key_missing_columnViewDispatcher : global::SpacetimeDB
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_missing_column",
-            Index: 8,
+            Index: 9,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6920,7 +6973,7 @@ sealed class view_primary_key_non_equatable_columnViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_non_equatable_column",
-            Index: 9,
+            Index: 10,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6969,7 +7022,7 @@ sealed class view_primary_key_uses_non_bsatn_partial_fieldViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_uses_non_bsatn_partial_field",
-            Index: 10,
+            Index: 11,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -7020,7 +7073,7 @@ sealed class view_primary_key_uses_wrong_source_nameViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_uses_wrong_source_name",
-            Index: 11,
+            Index: 12,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -8147,6 +8200,33 @@ static class ModuleRegistration
         }
     }
 
+    sealed class DroppedReducer : SpacetimeDB.Internal.IReducer
+    {
+        private static readonly TestMigrationDroppedContents.Dropped.DroppedScheduled.BSATN rowRW =
+            new();
+
+        public SpacetimeDB.Internal.RawReducerDefV10 MakeReducerDef(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(DroppedReducer),
+                Params: [new("row", rowRW.GetAlgebraicType(registrar))],
+                Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable,
+                OkReturnType: SpacetimeDB.BSATN.AlgebraicType.Unit,
+                ErrReturnType: new SpacetimeDB.BSATN.AlgebraicType.String(default)
+            );
+
+        public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
+
+        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        {
+            TestMigrationDroppedContents.Dropped.DroppedReducer(
+                (SpacetimeDB.ReducerContext)ctx,
+                rowRW.Read(reader)
+            );
+        }
+    }
+
     sealed class DummyScheduledReducer : SpacetimeDB.Internal.IReducer
     {
         private static readonly TestScheduleIssues.BSATN tableRW = new();
@@ -8463,6 +8543,44 @@ static class ModuleRegistration
         }
     }
 
+    sealed class DroppedProcedure : SpacetimeDB.Internal.IProcedure
+    {
+        public SpacetimeDB.Internal.RawProcedureDefV10 MakeProcedureDef(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(DroppedProcedure),
+                Params: [],
+                ReturnType: SpacetimeDB.BSATN.AlgebraicType.Unit,
+                Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable
+            );
+
+        public static byte[] Invoke(BinaryReader reader, SpacetimeDB.Internal.IProcedureContext ctx)
+        {
+            TestMigrationDroppedContents.Dropped.DroppedProcedure(
+                (SpacetimeDB.ProcedureContext)ctx
+            );
+            return System.Array.Empty<byte>();
+        }
+    }
+
+    sealed class DroppedHttpHandler : SpacetimeDB.Internal.IHttpHandler
+    {
+        public SpacetimeDB.Internal.RawHttpHandlerDefV10 MakeHandlerDef() =>
+            new(SourceName: nameof(DroppedHttpHandler));
+
+        public static SpacetimeDB.HttpResponse Invoke(
+            SpacetimeDB.HandlerContextBase ctx,
+            SpacetimeDB.HttpRequest request
+        )
+        {
+            return TestMigrationDroppedContents.Dropped.DroppedHttpHandler(
+                (SpacetimeDB.HandlerContext)ctx,
+                request
+            );
+        }
+    }
+
     public static List<T> ToListOrEmpty<T>(T? value)
         where T : struct => value is null ? new List<T>() : new List<T> { value.Value };
 
@@ -8534,6 +8652,7 @@ static class ModuleRegistration
 
         builder.RegisterReducer<__ReducerWithReservedPrefix>();
         builder.RegisterReducer<AmbiguousOutbox>();
+        builder.RegisterReducer<DroppedReducer>();
         builder.RegisterReducer<DummyScheduledReducer>();
         builder.RegisterReducer<FirstResult>();
         builder.RegisterReducer<LifecycleResult>();
@@ -8546,10 +8665,13 @@ static class ModuleRegistration
         builder.RegisterReducer<TestReducerWithoutContext>();
         builder.RegisterReducer<UnknownTable>();
         builder.RegisterReducer<WrongSignature>();
+        builder.RegisterProcedure<DroppedProcedure>();
+        builder.RegisterHttpHandler<DroppedHttpHandler>();
 
         // IMPORTANT: The order in which we register views matters.
         // It must correspond to the order in which we call `GenerateDispatcherClass`.
         // See the comment on `GenerateDispatcherClass` for more explanation.
+        builder.RegisterView<DroppedViewViewDispatcher>();
         builder.RegisterView<view_def_ienumerable_return_from_filterViewDispatcher>();
         builder.RegisterView<view_def_ienumerable_return_from_iterViewDispatcher>();
         builder.RegisterView<view_def_no_contextViewDispatcher>();
@@ -8667,10 +8789,14 @@ static class ModuleRegistration
             global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.TestUniqueNotEquatable
         >();
 
+        builder.RegisterHttpRouter(TestMigrationDroppedContents.Dropped.DroppedHttpRouter());
         builder.RegisterClientVisibilityFilter(global::Module.MY_FILTER);
         builder.RegisterClientVisibilityFilter(global::Module.MY_FOURTH_FILTER);
         builder.RegisterClientVisibilityFilter(global::Module.MY_SECOND_FILTER);
         builder.RegisterClientVisibilityFilter(global::Module.MY_THIRD_FILTER);
+        builder.RegisterClientVisibilityFilter(
+            global::TestMigrationDroppedContents.Dropped.DroppedFilter
+        );
         {
             var value = new SpacetimeDB.BSATN.String();
             __memoryStream.Position = 0;
@@ -8934,7 +9060,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            DummyScheduledReducer.Invoke(reader, ctx);
+            DroppedReducer.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -8974,7 +9100,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            FirstResult.Invoke(reader, ctx);
+            DummyScheduledReducer.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9014,7 +9140,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            LifecycleResult.Invoke(reader, ctx);
+            FirstResult.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9054,7 +9180,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            OnReducerWithReservedPrefix.Invoke(reader, ctx);
+            LifecycleResult.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9094,7 +9220,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            SecondResult.Invoke(reader, ctx);
+            OnReducerWithReservedPrefix.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9134,7 +9260,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            TestDuplicateReducerKind1.Invoke(reader, ctx);
+            SecondResult.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9174,7 +9300,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            TestDuplicateReducerKind2.Invoke(reader, ctx);
+            TestDuplicateReducerKind1.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9214,7 +9340,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            TestDuplicateReducerName.Invoke(reader, ctx);
+            TestDuplicateReducerKind2.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9254,7 +9380,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            TestReducerReturnType.Invoke(reader, ctx);
+            TestDuplicateReducerName.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9294,7 +9420,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            TestReducerWithoutContext.Invoke(reader, ctx);
+            TestReducerReturnType.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9334,7 +9460,7 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            UnknownTable.Invoke(reader, ctx);
+            TestReducerWithoutContext.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -9374,6 +9500,46 @@ static class ModuleRegistration
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
+            UnknownTable.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_reducer_14(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        ulong conn_id_0,
+        ulong conn_id_1,
+        SpacetimeDB.Timestamp timestamp,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateReducerContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref reducerArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
             WrongSignature.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
@@ -9381,6 +9547,94 @@ static class ModuleRegistration
         catch (System.Exception e)
         {
             return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_procedure_0(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        ulong conn_id_0,
+        ulong conn_id_1,
+        SpacetimeDB.Timestamp timestamp,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink result_sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateProcedureContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref procedureArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = DroppedProcedure.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "procedure arguments");
+            SpacetimeDB.Internal.Module.WriteBytes(result_sink, bytes);
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking procedure: {e}");
+            throw;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_http_handler_0(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource sender_jwt,
+        SpacetimeDB.Timestamp timestamp,
+        SpacetimeDB.Internal.BytesSource request,
+        SpacetimeDB.Internal.BytesSource request_body,
+        SpacetimeDB.Internal.BytesSink response_sink,
+        SpacetimeDB.Internal.BytesSink response_body_sink
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateHandlerContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
+                timestamp
+            );
+            var response = DroppedHttpHandler.Invoke(
+                ctx,
+                SpacetimeDB.Internal.Module.ReadHttpRequest(
+                    request,
+                    ref httpRequestBuffer,
+                    request_body,
+                    ref httpRequestBodyBuffer
+                )
+            );
+            SpacetimeDB.Internal.Module.WriteHttpResponse(
+                response_sink,
+                response_body_sink,
+                response
+            );
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking HTTP handler: {e}");
+            throw;
         }
     }
 
@@ -9405,7 +9659,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_ienumerable_return_from_filterViewDispatcher.Invoke(reader, ctx);
+            var bytes = DroppedViewViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9437,7 +9691,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_ienumerable_return_from_iterViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_ienumerable_return_from_filterViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9469,7 +9723,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_contextViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_ienumerable_return_from_iterViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9501,7 +9755,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_publicViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_no_contextViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9533,7 +9787,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_wrong_contextViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_no_publicViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9565,7 +9819,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_wrong_returnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_wrong_contextViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9597,7 +9851,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_no_deleteViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_wrong_returnViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9629,7 +9883,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_no_insertViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_no_deleteViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9661,7 +9915,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_primary_key_missing_columnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_no_insertViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9693,7 +9947,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_primary_key_non_equatable_columnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_primary_key_missing_columnViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9705,6 +9959,38 @@ static class ModuleRegistration
     }
 
     private static SpacetimeDB.Internal.Errno __call_view_10(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateViewContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = view_primary_key_non_equatable_columnViewDispatcher.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
+            return (SpacetimeDB.Internal.Errno)2;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking view: {e}");
+            return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_view_11(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -9739,7 +10025,7 @@ static class ModuleRegistration
         }
     }
 
-    private static SpacetimeDB.Internal.Errno __call_view_11(
+    private static SpacetimeDB.Internal.Errno __call_view_12(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -10122,6 +10408,18 @@ static class ModuleRegistration
                 error,
                 instanceId
             ),
+            14 => __call_reducer_14(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                args,
+                error,
+                instanceId
+            ),
             _ => SpacetimeDB.Internal.Module.WriteReducerError(
                 error,
                 new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown reducer id")
@@ -10209,6 +10507,18 @@ static class ModuleRegistration
     ) =>
         id switch
         {
+            0 => __call_procedure_0(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                args,
+                result_sink,
+                instanceId
+            ),
             _ => throw new System.ArgumentOutOfRangeException(
                 nameof(id),
                 id,
@@ -10299,6 +10609,18 @@ static class ModuleRegistration
     ) =>
         id switch
         {
+            0 => __call_http_handler_0(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
+                timestamp,
+                request,
+                request_body,
+                response_sink,
+                response_body_sink
+            ),
             _ => throw new System.ArgumentOutOfRangeException(
                 nameof(id),
                 id,
@@ -10370,6 +10692,7 @@ static class ModuleRegistration
             9 => __call_view_9(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             10 => __call_view_10(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             11 => __call_view_11(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
+            12 => __call_view_12(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             _ => UnknownViewId(id),
         };
 
