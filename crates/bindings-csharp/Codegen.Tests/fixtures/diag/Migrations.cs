@@ -125,3 +125,27 @@ public static partial class TestMigrationDroppedContents
 
     public static void Migrate(MigrationContext ctx) { }
 }
+
+[SpacetimeDB.Type]
+public enum TestMigrationNewKind
+{
+    A,
+    B,
+}
+
+// Invalid: a dropped table uses a type declared outside Dropped, so it reads old rows as the new type.
+[SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000009")]
+public static partial class TestMigrationDroppedTypeOutside
+{
+    internal static partial class Dropped
+    {
+        [SpacetimeDB.Table(Accessor = "DroppedTypeOutside")]
+        internal partial struct DroppedTypeOutside
+        {
+            public TestMigrationNewKind Kind;
+            public System.Collections.Generic.List<TestMigrationNewKind> Kinds;
+        }
+    }
+
+    public static void Migrate(MigrationContext ctx) { }
+}

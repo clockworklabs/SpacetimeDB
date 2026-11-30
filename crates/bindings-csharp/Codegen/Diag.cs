@@ -548,4 +548,16 @@ internal static class ErrorDescriptor
                 $"Field {field.Name} of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.",
             field => field
         );
+
+    public static readonly ErrorDescriptor<(
+        IFieldSymbol field,
+        ITypeSymbol type
+    )> DroppedColumnTypeOutsideDropped =
+        new(
+            group,
+            "Dropped table columns can only use types declared inside Dropped",
+            ctx =>
+                $"Field {ctx.field.Name} of a dropped table uses {ctx.type.Name}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {ctx.type.Name} inside Dropped.",
+            ctx => ctx.field
+        );
 }

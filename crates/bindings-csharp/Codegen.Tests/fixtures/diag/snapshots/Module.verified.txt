@@ -590,6 +590,40 @@ public partial struct TestOutboxParamIssues
       }
     },
     {/*
+        {
+            public TestMigrationNewKind Kind;
+                                        ^^^^
+            public System.Collections.Generic.List<TestMigrationNewKind> Kinds;
+*/
+      Message: Field Kind of a dropped table uses TestMigrationNewKind, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of TestMigrationNewKind inside Dropped.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0059,
+        Title: Dropped table columns can only use types declared inside Dropped,
+        MessageFormat: Field {0} of a dropped table uses {1}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {2} inside Dropped.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+            public TestMigrationNewKind Kind;
+            public System.Collections.Generic.List<TestMigrationNewKind> Kinds;
+                                                                         ^^^^^
+        }
+*/
+      Message: Field Kinds of a dropped table uses TestMigrationNewKind, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of TestMigrationNewKind inside Dropped.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0059,
+        Title: Dropped table columns can only use types declared inside Dropped,
+        MessageFormat: Field {0} of a dropped table uses {1}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {2} inside Dropped.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
 // `target` would need a second Target column.
 [SpacetimeDB.Outbox(typeof(OutboxDiag.Reducers.TakesTarget), Accessor = "OutboxTargetParam")]
  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
