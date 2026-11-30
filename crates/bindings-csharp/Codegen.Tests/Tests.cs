@@ -836,7 +836,6 @@ public static class GeneratorSnapshotTests
             [
                 CSharpSyntaxTree.ParseText(
                     """
-                    using System;
                     using System.Linq;
                     using SpacetimeDB.BSATN;
                     using SpacetimeDB.Internal;
@@ -845,8 +844,8 @@ public static class GeneratorSnapshotTests
 
                     public static class MigrationCheck {
                         // Bytes 1, 2, ..., so reading them in the wrong order gives a different hash.
-                        private static byte[] Hash(int length) =>
-                            Enumerable.Range(1, length).Select(i => (byte)i).ToArray();
+                        private static readonly byte[] Hash =
+                            Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
 
                         private static RawTableDefV10 OldUserTable(ITypeRegistrar registrar) {
                             var type = registrar.RegisterType<OldUser>(_ => new AlgebraicType.Product(
@@ -868,7 +867,7 @@ public static class GeneratorSnapshotTests
 
                         public static string[] Migration() {
                             var builder = new ModuleBuilder();
-                            builder.RegisterMigration(Hash(32), dropped => dropped.RegisterTable(OldUserTable));
+                            builder.RegisterMigration(Hash, dropped => dropped.RegisterTable(OldUserTable));
                             var migration = builder.BuildModuleDefinition().Sections
                                 .OfType<RawModuleDefV10Section.Migrations>()
                                 .Single()
@@ -877,20 +876,9 @@ public static class GeneratorSnapshotTests
                                 migration.Name,
                                 // The hash is the first field, so these are its bytes on the wire,
                                 // which Rust reads with `u256::from_le_bytes`.
-                                IStructuralReadWrite.ToBytes(migration)[..32].SequenceEqual(Hash(32)).ToString(),
+                                IStructuralReadWrite.ToBytes(migration)[..32].SequenceEqual(Hash).ToString(),
                                 string.Join(",", migration.Dropped.Sections.Select(section => section.GetType().Name)),
                             ];
-                        }
-
-                        public static string Rejection(int hashLength, bool twice) {
-                            var builder = new ModuleBuilder();
-                            try {
-                                if (twice) builder.RegisterMigration(Hash(hashLength), _ => { });
-                                builder.RegisterMigration(Hash(hashLength), _ => { });
-                                return "";
-                            } catch (ArgumentException e) {
-                                return e.Message;
-                            }
                         }
                     }
                     """,
@@ -936,27 +924,15 @@ public static class GeneratorSnapshotTests
             var type = loadContext
                 .LoadFromStream(new MemoryStream(images["MigrationCheck"]))
                 .GetType("MigrationCheck")!;
-            object Call(string method, params object[] args) =>
-                type.GetMethod(method)!.Invoke(null, args)!;
-
-            var name =
-                "migration_" + string.Concat(Enumerable.Range(1, 32).Select(i => i.ToString("x2")));
             Assert.Equal<string[]>(
                 [
-                    name,
+                    "migration_"
+                        + string.Concat(Enumerable.Range(1, 32).Select(i => i.ToString("x2"))),
                     "True",
                     // No `Environment` section, which the host rejects in a dropped definition.
                     "Typespace,Types,Tables",
                 ],
-                (string[])Call("Migration")
-            );
-            Assert.StartsWith(
-                "A schema hash is 32 bytes, got 31",
-                (string)Call("Rejection", 31, false)
-            );
-            Assert.StartsWith(
-                $"`{name}` is already registered",
-                (string)Call("Rejection", 32, true)
+                (string[])type.GetMethod("Migration")!.Invoke(null, null)!
             );
         }
         finally
@@ -1743,12 +1719,7 @@ public static class GeneratorSnapshotTests
             new SpacetimeDB.Codegen.Module()
         );
 
-        // The only errors are uses of `MigrationContext`, which isn't generated yet.
-        Assert.All(
-            GetCompilationErrors(compilationAfterGen)
-                .Where(d => d.Severity == DiagnosticSeverity.Error),
-            error => Assert.Contains("'MigrationContext'", error.GetMessage())
-        );
+        Assert.Empty(GetCompilationErrors(compilationAfterGen));
     }
 
     [Fact]

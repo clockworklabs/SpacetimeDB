@@ -36,10 +36,7 @@ public static class Utils
                 | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
         );
 
-    public static string SymbolToName(ISymbol symbol)
-    {
-        return symbol.ToDisplayString(SymbolFormat);
-    }
+    public static string SymbolToName(ISymbol symbol) => symbol.ToDisplayString(SymbolFormat);
 
     public static string EscapeIdentifier(string name)
     {
@@ -148,23 +145,20 @@ public static class Utils
 
         static string GetTypeInfoForNamedType(INamedTypeSymbol type)
         {
-            if (type.TypeKind == Microsoft.CodeAnalysis.TypeKind.Error)
+            switch (type.TypeKind)
             {
-                throw new UnresolvedTypeException(type);
-            }
-            if (type.TypeKind == Microsoft.CodeAnalysis.TypeKind.Enum)
-            {
-                if (
-                    !type.GetAttributes()
-                        .Any(a => a.AttributeClass?.ToString() == "SpacetimeDB.TypeAttribute")
-                )
-                {
+                case Microsoft.CodeAnalysis.TypeKind.Error:
+                    throw new UnresolvedTypeException(type);
+                case Microsoft.CodeAnalysis.TypeKind.Enum
+                    when !type.GetAttributes()
+                        .Any(a => a.AttributeClass?.ToString() == "SpacetimeDB.TypeAttribute"):
                     throw new InvalidOperationException(
                         $"Enum {type} does not have a [SpacetimeDB.Type] attribute"
                     );
-                }
-                return $"SpacetimeDB.BSATN.Enum<{SymbolToName(type)}>";
+                case Microsoft.CodeAnalysis.TypeKind.Enum:
+                    return $"SpacetimeDB.BSATN.Enum<{SymbolToName(type)}>";
             }
+
             var result = type.OriginalDefinition.ToString() switch
             {
                 // {U/I}{128/256} are not treated by C# as regular primitives, so we need to match them by type name.
@@ -215,19 +209,20 @@ public static class Utils
 
     private static object? ResolveConstant(TypedConstant constant, System.Type targetType)
     {
-        if (constant.Kind == TypedConstantKind.Array)
+        if (constant.Kind != TypedConstantKind.Array)
         {
-            // We can't use LINQ ToArray() here because it doesn't support dynamic Type
-            // and will build `object[]` instead of the desired `T[]`.
-            var elementType = targetType.GetElementType();
-            var array = Array.CreateInstance(elementType, constant.Values.Length);
-            for (var i = 0; i < constant.Values.Length; i++)
-            {
-                array.SetValue(ResolveConstant(constant.Values[i], elementType), i);
-            }
-            return array;
+            return constant.Value;
         }
-        return constant.Value;
+
+        // We can't use LINQ ToArray() here because it doesn't support dynamic Type
+        // and will build `object[]` instead of the desired `T[]`.
+        var elementType = targetType.GetElementType();
+        var array = Array.CreateInstance(elementType, constant.Values.Length);
+        for (var i = 0; i < constant.Values.Length; i++)
+        {
+            array.SetValue(ResolveConstant(constant.Values[i], elementType), i);
+        }
+        return array;
     }
 
     public static T ParseAs<T>(this AttributeData attrData, System.Type? type = null)
@@ -301,18 +296,12 @@ public static class Utils
         }
 
         /// <returns>Whether this Scope is a struct declaration.</returns>
-        public bool IsStruct
-        {
-            get => typeScopes[0].Keyword == "struct";
-        }
+        public bool IsStruct => typeScopes[0].Keyword == "struct";
 
         /// <returns>Whether this Scope is a record declaration.</returns>
-        public bool IsRecord
-        {
-            get => typeScopes[0].Keyword == "record";
-        }
+        public bool IsRecord => typeScopes[0].Keyword == "record";
 
-        public readonly record struct TypeScope(string Keyword, string Name, string Constraints);
+        private readonly record struct TypeScope(string Keyword, string Name, string Constraints);
 
         public sealed record Extensions(Scope Scope, string FullName)
         {

@@ -17,18 +17,18 @@ namespace MyModule.Migrations
 #endif
                 public void ReadFields(System.IO.BinaryReader reader)
                 {
-                    Id = BSATN.IdRW.Read(reader);
-                    Name = BSATN.NameRW.Read(reader);
-                    Email = BSATN.EmailRW.Read(reader);
-                    Kind = BSATN.KindRW.Read(reader);
+                    id = BSATN.idRW.Read(reader);
+                    name = BSATN.nameRW.Read(reader);
+                    email = BSATN.emailRW.Read(reader);
+                    kind = BSATN.kindRW.Read(reader);
                 }
 
                 public void WriteFields(System.IO.BinaryWriter writer)
                 {
-                    BSATN.IdRW.Write(writer, Id);
-                    BSATN.NameRW.Write(writer, Name);
-                    BSATN.EmailRW.Write(writer, Email);
-                    BSATN.KindRW.Write(writer, Kind);
+                    BSATN.idRW.Write(writer, id);
+                    BSATN.nameRW.Write(writer, name);
+                    BSATN.emailRW.Write(writer, email);
+                    BSATN.kindRW.Write(writer, kind);
                 }
 
                 object SpacetimeDB.BSATN.IStructuralReadWrite.GetSerializer()
@@ -37,15 +37,15 @@ namespace MyModule.Migrations
                 }
 
                 public override string ToString() =>
-                    $"User {{ Id = {SpacetimeDB.BSATN.StringUtil.GenericToString(Id)}, Name = {SpacetimeDB.BSATN.StringUtil.GenericToString(Name)}, Email = {SpacetimeDB.BSATN.StringUtil.GenericToString(Email)}, Kind = {SpacetimeDB.BSATN.StringUtil.GenericToString(Kind)} }}";
+                    $"User {{ id = {SpacetimeDB.BSATN.StringUtil.GenericToString(id)}, name = {SpacetimeDB.BSATN.StringUtil.GenericToString(name)}, email = {SpacetimeDB.BSATN.StringUtil.GenericToString(email)}, kind = {SpacetimeDB.BSATN.StringUtil.GenericToString(kind)} }}";
 
                 public readonly partial struct BSATN
                     : SpacetimeDB.BSATN.IReadWrite<MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User>
                 {
-                    internal static readonly SpacetimeDB.BSATN.U64 IdRW = new();
-                    internal static readonly SpacetimeDB.BSATN.String NameRW = new();
-                    internal static readonly SpacetimeDB.BSATN.String EmailRW = new();
-                    internal static readonly SpacetimeDB.BSATN.Enum<MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.UserKind> KindRW =
+                    internal static readonly SpacetimeDB.BSATN.U64 idRW = new();
+                    internal static readonly SpacetimeDB.BSATN.String nameRW = new();
+                    internal static readonly SpacetimeDB.BSATN.String emailRW = new();
+                    internal static readonly SpacetimeDB.BSATN.Enum<MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.UserKind> kindRW =
                         new();
 
                     public MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User Read(
@@ -73,10 +73,10 @@ namespace MyModule.Migrations
                             _ => new SpacetimeDB.BSATN.AlgebraicType.Product(
                                 new SpacetimeDB.BSATN.AggregateElement[]
                                 {
-                                    new("Id", IdRW.GetAlgebraicType(registrar)),
-                                    new("Name", NameRW.GetAlgebraicType(registrar)),
-                                    new("Email", EmailRW.GetAlgebraicType(registrar)),
-                                    new("Kind", KindRW.GetAlgebraicType(registrar)),
+                                    new("id", idRW.GetAlgebraicType(registrar)),
+                                    new("name", nameRW.GetAlgebraicType(registrar)),
+                                    new("email", emailRW.GetAlgebraicType(registrar)),
+                                    new("kind", kindRW.GetAlgebraicType(registrar)),
                                 }
                             )
                         );
@@ -88,23 +88,23 @@ namespace MyModule.Migrations
 
                 public override int GetHashCode()
                 {
-                    var ___hashId = Id.GetHashCode();
-                    var ___hashName = Name == null ? 0 : Name.GetHashCode();
-                    var ___hashEmail = Email == null ? 0 : Email.GetHashCode();
-                    var ___hashKind = Kind.GetHashCode();
-                    return ___hashId ^ ___hashName ^ ___hashEmail ^ ___hashKind;
+                    var ___hashid = id.GetHashCode();
+                    var ___hashname = name == null ? 0 : name.GetHashCode();
+                    var ___hashemail = email == null ? 0 : email.GetHashCode();
+                    var ___hashkind = kind.GetHashCode();
+                    return ___hashid ^ ___hashname ^ ___hashemail ^ ___hashkind;
                 }
 
 #nullable enable
                 public bool Equals(MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User that)
                 {
-                    var ___eqId = this.Id.Equals(that.Id);
-                    var ___eqName =
-                        this.Name == null ? that.Name == null : this.Name.Equals(that.Name);
-                    var ___eqEmail =
-                        this.Email == null ? that.Email == null : this.Email.Equals(that.Email);
-                    var ___eqKind = this.Kind == that.Kind;
-                    return ___eqId && ___eqName && ___eqEmail && ___eqKind;
+                    var ___eqid = this.id.Equals(that.id);
+                    var ___eqname =
+                        this.name == null ? that.name == null : this.name.Equals(that.name);
+                    var ___eqemail =
+                        this.email == null ? that.email == null : this.email.Equals(that.email);
+                    var ___eqkind = this.kind == that.kind;
+                    return ___eqid && ___eqname && ___eqemail && ___eqkind;
                 }
 
                 public override bool Equals(object? that)

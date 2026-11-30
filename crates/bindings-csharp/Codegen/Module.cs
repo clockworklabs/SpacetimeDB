@@ -261,9 +261,16 @@ record ColumnDeclaration : MemberDeclaration
             diag.Report(ErrorDescriptor.IncompatibleDefaultAttributesCombination, field);
         }
 
-        if (attrs.HasFlag(ColumnAttrs.Default) && MigrationDeclaration.IsInDropped(field))
+        if (MigrationDeclaration.GetDropped(field) is { } dropped)
         {
-            diag.Report(ErrorDescriptor.DroppedColumnDefault, field);
+            if (attrs.HasFlag(ColumnAttrs.Default))
+            {
+                diag.Report(ErrorDescriptor.DroppedColumnDefault, field);
+            }
+            if (MigrationDeclaration.FindTypeOutsideDropped(type, dropped) is { } outside)
+            {
+                diag.Report(ErrorDescriptor.DroppedColumnTypeOutsideDropped, (field, outside));
+            }
         }
     }
 
@@ -506,6 +513,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// <summary>Whether this is one of a migration's dropped tables, not a table of the module.</summary>
     public readonly bool isDropped;
 
+    /// <summary>The migration's Dropped class, for a dropped table.</summary>
+    private readonly Scope? droppedScope;
+
     private readonly bool isRowStruct;
     private readonly string assemblyIdentity;
     private readonly bool sharedContexts;
@@ -618,7 +628,22 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             : "SpacetimeDB.Internal";
 
         isRowStruct = ((INamedTypeSymbol)context.TargetSymbol).IsValueType;
-        isDropped = MigrationDeclaration.IsInDropped(context.TargetSymbol);
+        if (MigrationDeclaration.GetDropped(context.TargetSymbol) is { } dropped)
+        {
+            isDropped = true;
+            // The handle goes in the Dropped class, however deep the table is nested in it.
+            droppedScope = new Scope(
+                typeSyntax
+                    .Ancestors()
+                    .OfType<TypeDeclarationSyntax>()
+                    .First(declaration =>
+                        SymbolEqualityComparer.Default.Equals(
+                            context.SemanticModel.GetDeclaredSymbol(declaration),
+                            dropped
+                        )
+                    )
+            );
+        }
 
         if (Kind is TypeKind.Sum)
         {
@@ -912,10 +937,29 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         }
     }
 
-    private IEnumerable<string> GenerateReadOnlyAccessorFilters(TableAccessor tableAccessor)
+    /// <param name="tableAccessor">The table accessor to generate the indexes for.</param>
+    /// <param name="handleType">The read-only table handle the indexes belong to.</param>
+    /// <param name="dropped">
+    /// Whether the indexes belong to a dropped table. Those are only read by a migration, which
+    /// runs in the root module, so they skip the instance caches and look up <c>dropped.</c> names.
+    /// </param>
+    private IEnumerable<string> GenerateReadOnlyAccessorFilters(
+        TableAccessor tableAccessor,
+        string handleType,
+        bool dropped = false
+    )
     {
         var vis = SyntaxFacts.GetText(Visibility);
         var globalName = $"global::{FullName}";
+
+        string Constructor(string typeName, string indexName) =>
+            dropped
+                ? $"internal {typeName}() : base({SymbolDisplay.FormatLiteral(DroppedPrefix + indexName, true)}) {{ }}"
+            : managedAccess ? ManagedIndexConstructor(typeName, indexName)
+            : $"internal {typeName}({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(indexName)}) {{ }}";
+        string Cache(string typeName, string identifier) =>
+            dropped ? "" : IndexInstanceCache(typeName, identifier);
+        string Instance(string identifier) => dropped ? "new()" : IndexInstance(identifier);
 
         var uniqueIndexBase = isRowStruct
             ? "global::SpacetimeDB.Internal.ReadOnlyUniqueIndex"
@@ -934,20 +978,18 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             yield return $$$"""
                 public sealed class {{{f.Identifier}}}Index
                     : {{{uniqueIndexBase}}}<
-                          global::{{{ViewHandlesNamespace}}}.{{{tableAccessor.Identifier}}}ReadOnly,
+                          {{{handleType}}},
                           {{{globalName}}},
                           {{{f.Type.Name}}},
                           {{{f.Type.BSATNName}}}>
                 {
-                    {{{(managedAccess ? ManagedIndexConstructor(f.Identifier + "Index", standardIndexName) : $"internal {f.Identifier}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}")}}}
+                    {{{Constructor(f.Identifier + "Index", standardIndexName)}}}
 
                     public {{{globalName}}}? Find({{{f.Type.Name}}} key) => FindSingle(key);
                 }
 
-                {{{IndexInstanceCache(f.Identifier + "Index", f.Identifier)}}}
-                public {{{f.Identifier}}}Index {{{f.Identifier}}} => {{{IndexInstance(
-                    f.Identifier
-                )}}};
+                {{{Cache(f.Identifier + "Index", f.Identifier)}}}
+                public {{{f.Identifier}}}Index {{{f.Identifier}}} => {{{Instance(f.Identifier)}}};
                 """;
         }
 
@@ -969,11 +1011,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     public sealed class {{{identifierName}}}Index
                     : global::SpacetimeDB.Internal.ReadOnlyIndexBase<{{{globalName}}}>
                     {
-                    {{{(
-                        managedAccess
-                            ? ManagedIndexConstructor(identifierName + "Index", standardIndexName)
-                            : $"internal {identifierName}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}"
-                    )}}}
+                    {{{Constructor(identifierName + "Index", standardIndexName)}}}
                     """,
             };
 
@@ -1018,7 +1056,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             }
 
             blocks.Add(
-                $"}}\n{IndexInstanceCache(identifierName + "Index", identifierName)}\n{vis} {identifierName}Index {identifierName} => {IndexInstance(identifierName)};"
+                $"}}\n{Cache(identifierName + "Index", identifierName)}\n{vis} {identifierName}Index {identifierName} => {Instance(identifierName)};"
             );
             yield return string.Join("\n", blocks);
         }
@@ -1194,7 +1232,13 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var globalName = $"global::{FullName}";
             var accessorIdentifier = accessor.Identifier;
 
-            var readOnlyIndexDecls = string.Join("\n", GenerateReadOnlyAccessorFilters(accessor));
+            var readOnlyIndexDecls = string.Join(
+                "\n",
+                GenerateReadOnlyAccessorFilters(
+                    accessor,
+                    $"global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly"
+                )
+            );
             var visibility = SyntaxFacts.GetText(Visibility);
             yield return new(
                 accessor.Name,
@@ -1225,6 +1269,72 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 $"{visibility} global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly {accessorIdentifier} => {(managedAccess ? $"new({ManagedTableAccess(accessor.Name, "__owner")})" : sharedContexts ? $"global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly.__GetInstance(__instanceId)" : "new()")};"
             );
         }
+    }
+
+    /// <summary>
+    /// During a migration, the host moves each dropped table and its indexes under <c>dropped.</c>,
+    /// so that the new tables can take their names.
+    /// </summary>
+    private const string DroppedPrefix = "dropped.";
+
+    /// <summary>
+    /// Generates a dropped table's read-only handle in its migration's <c>Dropped.Local</c>,
+    /// which <c>MigrationContext.Dropped</c> returns.
+    /// </summary>
+    /// <remarks>
+    /// Like Rust, the handle looks the table up by <c>dropped.</c> and its accessor. The host
+    /// renames the table with its canonical name and removes its accessor names, so this only
+    /// finds tables whose accessor is their canonical name.
+    /// </remarks>
+    public IEnumerable<Scope.Extensions> GenerateDroppedHandle()
+    {
+        if (droppedScope is not { } scope || Kind is TypeKind.Sum)
+        {
+            yield break;
+        }
+
+        var extensions = new Scope.Extensions(scope, FullName + ".DroppedHandle");
+        var globalName = $"global::{FullName}";
+        var visibility = SyntaxFacts.GetText(Visibility);
+        foreach (var accessor in TableAccessors)
+        {
+            var handle = accessor.Identifier + "ReadOnly";
+            var lookupName = SymbolDisplay.FormatLiteral(DroppedPrefix + accessor.Name, true);
+            var indexes = string.Join(
+                "\n",
+                GenerateReadOnlyAccessorFilters(accessor, handle, dropped: true)
+            );
+            extensions.Contents.Append(
+                $$"""
+                partial class Local
+                {
+                    {{visibility}} sealed class {{handle}} : global::SpacetimeDB.Internal.ReadOnlyTableView<{{globalName}}>
+                    {
+                        internal {{handle}}() : base({{lookupName}}) { }
+
+                        /// <summary>
+                        /// Returns the number of rows in this table.
+                        ///
+                        /// This reads datastore metadata, so it runs in constant time.
+                        /// </summary>
+                        public ulong Count => DoCount();
+
+                        /// <summary>
+                        /// Returns every row of this table. Unlike a view, a migration can scan
+                        /// whole tables, since it has to copy their rows.
+                        /// </summary>
+                        public global::System.Collections.Generic.IEnumerable<{{globalName}}> Iter() => DoIter();
+
+                        {{indexes}}
+                    }
+
+                    {{visibility}} {{handle}} {{accessor.Identifier}} => new();
+                }
+                
+                """
+            );
+        }
+        yield return extensions;
     }
 
     // useExtensions means we're in a .NET 10 context
@@ -3091,6 +3201,11 @@ public class Module : IIncrementalGenerator
             .WithTrackingName("SpacetimeDB.Table.GenerateExtensions")
             .RegisterSourceOutputs(context);
 
+        tables
+            .SelectMany((t, ct) => t.GenerateDroppedHandle())
+            .WithTrackingName("SpacetimeDB.Table.GenerateDroppedHandle")
+            .RegisterSourceOutputs(context);
+
         tables = tables.Where(t => !t.isDropped);
 
         var viewDeclarations = context
@@ -3221,19 +3336,26 @@ public class Module : IIncrementalGenerator
             .Select((routers, ct) => new EquatableArray<HttpRouterDeclaration>(routers))
             .WithTrackingName("SpacetimeDB.HttpRouter.Collect");
 
+        var parsedMigrations = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                fullyQualifiedMetadataName: typeof(MigrationAttribute).FullName,
+                predicate: (node, ct) => true, // already covered by attribute restrictions
+                transform: (context, ct) =>
+                    context.ParseWithDiags(diag => new MigrationDeclaration(context, diag))
+            )
+            .ReportDiagnostics(context)
+            .WithTrackingName("SpacetimeDB.Migration.Parse");
+
+        // Generated even for invalid migrations, so that `Migrate` doesn't add errors of its own.
+        parsedMigrations
+            .SelectMany((m, ct) => m.ToExtensions())
+            .WithTrackingName("SpacetimeDB.Migration.GenerateContext")
+            .RegisterSourceOutputs(context);
+
         var migrations = CollectDistinct(
             "Migration",
             context,
-            context
-                .SyntaxProvider.ForAttributeWithMetadataName(
-                    fullyQualifiedMetadataName: typeof(MigrationAttribute).FullName,
-                    predicate: (node, ct) => true, // already covered by attribute restrictions
-                    transform: (context, ct) =>
-                        context.ParseWithDiags(diag => new MigrationDeclaration(context, diag))
-                )
-                .ReportDiagnostics(context)
-                .Where(m => m.IsValid)
-                .WithTrackingName("SpacetimeDB.Migration.Parse"),
+            parsedMigrations.Where(m => m.IsValid),
             m => m.Hash!,
             m => m.FullName
         );
