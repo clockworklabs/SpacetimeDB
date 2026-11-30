@@ -14,6 +14,35 @@ partial class TestMigrationDroppedContents
                 internal DroppedScheduledReadOnly()
                     : base("dropped.DroppedScheduled") { }
 
+                internal static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+                    SpacetimeDB.BSATN.ITypeRegistrar registrar
+                ) =>
+                    new(
+                        SourceName: "DroppedScheduled",
+                        ProductTypeRef: (uint)
+                            new global::TestMigrationDroppedContents.Dropped.DroppedScheduled.BSATN()
+                                .GetAlgebraicType(registrar)
+                                .Ref_,
+                        PrimaryKey: [0],
+                        Indexes:
+                        [
+                            new(
+                                SourceName: "DroppedScheduled_Id_idx_btree",
+                                AccessorName: "Id",
+                                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                            ),
+                        ],
+                        Constraints:
+                        [
+                            global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                        ],
+                        Sequences: [],
+                        TableType: SpacetimeDB.Internal.TableType.User,
+                        TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                        DefaultValues: [],
+                        IsEvent: false
+                    );
+
                 /// <summary>
                 /// Returns the number of rows in this table.
                 ///

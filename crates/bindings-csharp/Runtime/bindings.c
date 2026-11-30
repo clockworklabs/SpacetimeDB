@@ -223,6 +223,10 @@ EXPORT(int16_t, __call_view__,
 EXPORT(int16_t, __call_view_anon__,
        (uint32_t id, BytesSource args, BytesSink rows),
        &id, &args, &rows);
+
+EXPORT(int16_t, __call_migration__,
+       (uint32_t id, BytesSource args, BytesSink error),
+       &id, &args, &error);
 #endif
 
 // Shims to avoid dependency on WASI in the generated Wasm file.

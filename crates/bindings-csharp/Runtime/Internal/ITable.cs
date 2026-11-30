@@ -218,8 +218,15 @@ public interface ITableView<View, T>
             ScheduleAtCol: colIndex,
             FunctionName: reducerName
         );
+}
 
-    protected static RawSequenceDefV10 MakeSequence(ushort colIndex) =>
+/// <summary>
+/// Helpers for generated table descriptors, shared by the module's tables and a migration's
+/// dropped tables, which aren't <see cref="ITableView{View, T}"/>s.
+/// </summary>
+public static class TableDefs
+{
+    public static RawSequenceDefV10 MakeSequence(ushort colIndex) =>
         new(
             SourceName: null,
             Column: colIndex,
@@ -229,6 +236,6 @@ public interface ITableView<View, T>
             Increment: 1
         );
 
-    protected static RawConstraintDefV10 MakeUniqueConstraint(ushort colIndex) =>
+    public static RawConstraintDefV10 MakeUniqueConstraint(ushort colIndex) =>
         new(SourceName: null, Data: new RawConstraintDataV9.Unique(new([colIndex])));
 }

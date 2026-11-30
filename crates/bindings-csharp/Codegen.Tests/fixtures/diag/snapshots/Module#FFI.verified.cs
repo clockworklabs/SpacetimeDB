@@ -944,12 +944,13 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
     {
         public const string? CaseConversionPolicy = "SnakeCase";
         public const string RootOnlyDeclarations =
-            "row-level security filters, lifecycle reducer Reducers.TestDuplicateReducerKind1 (Init), lifecycle reducer Reducers.TestDuplicateReducerKind2 (Init)";
+            "row-level security filters, migrations, lifecycle reducer Reducers.TestDuplicateReducerKind1 (Init), lifecycle reducer Reducers.TestDuplicateReducerKind2 (Init)";
         public const int ReducerCount = 9;
         public const int ProcedureCount = 1;
         public const int HttpHandlerCount = 1;
         public const int ViewCount = 13;
         public const int AnonymousViewCount = 4;
+        public const int MigrationCount = 3;
 
         public static global::SpacetimeDB.Internal.Errno CallLocalReducer(
             int id,
@@ -1052,6 +1053,12 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
             global::SpacetimeDB.Internal.BytesSource args,
             global::SpacetimeDB.Internal.BytesSink sink
         ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink);
+
+        public static global::SpacetimeDB.Internal.Errno CallLocalMigration(
+            int id,
+            global::SpacetimeDB.Internal.BytesSource args,
+            global::SpacetimeDB.Internal.BytesSink error
+        ) => global::ModuleRegistration.CallLocalMigration(id, args, error);
 
         /// <summary>Registers only this assembly's declarations.</summary>
         public static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
@@ -2394,7 +2401,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(Player),
+                SourceName: "Player",
                 ProductTypeRef: (uint)new global::Player.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
                 Indexes:
@@ -2405,13 +2412,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        Player,
-                        global::Player
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -2490,7 +2491,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestAutoIncNotInteger),
+                SourceName: "TestAutoIncNotInteger",
                 ProductTypeRef: (uint)
                     new global::TestAutoIncNotInteger.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -2502,23 +2503,11 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([1])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestAutoIncNotInteger,
-                        global::TestAutoIncNotInteger
-                    >.MakeUniqueConstraint(1),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1)],
                 Sequences:
                 [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestAutoIncNotInteger,
-                        global::TestAutoIncNotInteger
-                    >.MakeSequence(0),
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestAutoIncNotInteger,
-                        global::TestAutoIncNotInteger
-                    >.MakeSequence(1),
+                    global::SpacetimeDB.Internal.TableDefs.MakeSequence(0),
+                    global::SpacetimeDB.Internal.TableDefs.MakeSequence(1),
                 ],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -2602,7 +2591,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestDefaultFieldValues),
+                SourceName: "TestDefaultFieldValues",
                 ProductTypeRef: (uint)
                     new global::TestDefaultFieldValues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -2614,13 +2603,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestDefaultFieldValues,
-                        global::TestDefaultFieldValues
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -2685,7 +2668,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestDuplicateTableName),
+                SourceName: "TestDuplicateTableName",
                 ProductTypeRef: (uint)
                     new global::TestDuplicateTableName.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -2752,7 +2735,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestIndexIssues),
+                SourceName: "TestIndexIssues",
                 ProductTypeRef: (uint)
                     new global::TestIndexIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -2989,7 +2972,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestScheduleWithMissingScheduleAtField),
+                SourceName: "TestScheduleWithMissingScheduleAtField",
                 ProductTypeRef: (uint)
                     new global::TestScheduleIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -3059,7 +3042,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestScheduleWithoutPrimaryKey),
+                SourceName: "TestScheduleWithoutPrimaryKey",
                 ProductTypeRef: (uint)
                     new global::TestScheduleIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -3133,7 +3116,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestScheduleWithoutScheduleAt),
+                SourceName: "TestScheduleWithoutScheduleAt",
                 ProductTypeRef: (uint)
                     new global::TestScheduleIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [1],
@@ -3145,13 +3128,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([1])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestScheduleWithoutScheduleAt,
-                        global::TestScheduleIssues
-                    >.MakeUniqueConstraint(1),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -3238,7 +3215,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestScheduleWithWrongPrimaryKeyType),
+                SourceName: "TestScheduleWithWrongPrimaryKeyType",
                 ProductTypeRef: (uint)
                     new global::TestScheduleIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -3250,13 +3227,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestScheduleWithWrongPrimaryKeyType,
-                        global::TestScheduleIssues
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -3347,7 +3318,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestScheduleWithWrongScheduleAtType),
+                SourceName: "TestScheduleWithWrongScheduleAtType",
                 ProductTypeRef: (uint)
                     new global::TestScheduleIssues.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [1],
@@ -3359,13 +3330,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([1])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestScheduleWithWrongScheduleAtType,
-                        global::TestScheduleIssues
-                    >.MakeUniqueConstraint(1),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -3456,7 +3421,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(TestUniqueNotEquatable),
+                SourceName: "TestUniqueNotEquatable",
                 ProductTypeRef: (uint)
                     new global::TestUniqueNotEquatable.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [1],
@@ -3475,14 +3440,8 @@ namespace SpacetimeDB.Internal.TableHandles
                 ],
                 Constraints:
                 [
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestUniqueNotEquatable,
-                        global::TestUniqueNotEquatable
-                    >.MakeUniqueConstraint(0),
-                    global::SpacetimeDB.Internal.ITableView<
-                        TestUniqueNotEquatable,
-                        global::TestUniqueNotEquatable
-                    >.MakeUniqueConstraint(1),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1),
                 ],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
@@ -5283,6 +5242,143 @@ static class ModuleRegistration
             var array = __memoryStream.ToArray();
             builder.RegisterTableDefaultValue("TestDefaultFieldValues", 9, array);
         }
+
+        builder.RegisterMigration(
+            [
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x07,
+            ],
+            dropped => { }
+        );
+        builder.RegisterMigration(
+            [
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x08,
+            ],
+            dropped =>
+            {
+                dropped.RegisterTable(
+                    global::TestMigrationDroppedContents
+                        .Dropped
+                        .Local
+                        .DroppedDefaultReadOnly
+                        .MakeTableDesc
+                );
+                dropped.RegisterTable(
+                    global::TestMigrationDroppedContents
+                        .Dropped
+                        .Local
+                        .DroppedScheduledReadOnly
+                        .MakeTableDesc
+                );
+            }
+        );
+        builder.RegisterMigration(
+            [
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x09,
+            ],
+            dropped =>
+            {
+                dropped.RegisterTable(
+                    global::TestMigrationDroppedTypeOutside
+                        .Dropped
+                        .Local
+                        .DroppedTypeOutsideReadOnly
+                        .MakeTableDesc
+                );
+            }
+        );
     }
 
     // Export entrypoints live in generated module code so all build modes can
@@ -6726,6 +6822,117 @@ static class ModuleRegistration
         SpacetimeDB.Log.Error($"Unknown anonymous view id: {id}");
         return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
     }
+
+    // The host calls this during a publish that has a manual migration, with the
+    // migration's position in the registered `Migrations` section. A throw aborts the publish.
+#if SPACETIMEDB_WASM_AOT
+    [UnmanagedCallersOnly(EntryPoint = "__call_migration__")]
+#endif
+    public static SpacetimeDB.Internal.Errno __call_migration__(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+#if NET10_0_OR_GREATER
+        if (id < 0)
+        {
+            throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+        }
+        var localId = id;
+        if (
+            (uint)localId
+            < (uint)
+                global::SpacetimeDB
+                    .Generated
+                    .diag_4F830E2879BB50E3
+                    .AssemblyDescriptor
+                    .MigrationCount
+        )
+            return global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.CallLocalMigration(
+                localId,
+                args,
+                error
+            );
+        localId -= global::SpacetimeDB
+            .Generated
+            .diag_4F830E2879BB50E3
+            .AssemblyDescriptor
+            .MigrationCount;
+        throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+#else
+        return CallLocalMigration(id, args, error);
+#endif
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_migration_0(
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+        try
+        {
+            global::TestMigrationDuplicateHash1.Migrate(
+                new global::TestMigrationDuplicateHash1.MigrationContext()
+            );
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_migration_1(
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+        try
+        {
+            global::TestMigrationDroppedContents.Migrate(
+                new global::TestMigrationDroppedContents.MigrationContext()
+            );
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_migration_2(
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+        try
+        {
+            global::TestMigrationDroppedTypeOutside.Migrate(
+                new global::TestMigrationDroppedTypeOutside.MigrationContext()
+            );
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    // `args` is ignored, as in Rust: a migration takes no arguments.
+    internal static SpacetimeDB.Internal.Errno CallLocalMigration(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    ) =>
+        id switch
+        {
+            0 => __call_migration_0(error),
+            1 => __call_migration_1(error),
+            2 => __call_migration_2(error),
+            _ => throw new System.ArgumentOutOfRangeException(
+                nameof(id),
+                id,
+                "Unknown migration id"
+            ),
+        };
 }
 
 #pragma warning restore STDB_UNSTABLE
