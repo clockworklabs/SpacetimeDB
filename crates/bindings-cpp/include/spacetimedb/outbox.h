@@ -139,6 +139,9 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
         SpacetimeDB::Internal::getV10Builder().RegisterOutbox<type, receiver>(#table_name); \
     } \
     inline std::bool_constant<true> lookup_table_allowed(::SpacetimeDB::query_builder::detail::row_tag<type>); \
+    namespace SpacetimeDB { namespace detail { \
+        std::true_type outbox_row_marker(outbox_row_tag<type>); \
+    }} \
     struct SPACETIMEDB_PASTE(table_name, _tag_type) : SpacetimeDB::TableTag<type> { \
         static constexpr const char* __table_name_internal = #table_name; \
         static constexpr bool __is_event_internal = false; \
@@ -147,16 +150,11 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
     }; \
     constexpr SPACETIMEDB_PASTE(table_name, _tag_type) table_name{};
 
-#define SPACETIMEDB_OUTBOX_TABLE_IMPL(type, table_name, access_enum, receiver, canonical_name) \
-    template<> \
-    struct ::SpacetimeDB::is_outbox_row<type> : std::true_type {}; \
-    SPACETIMEDB_OUTBOX_TABLE_DECLARE(type, table_name, access_enum, receiver, canonical_name)
-
 #define SPACETIMEDB_OUTBOX_TABLE_4(type, table_name, access_enum, receiver) \
-    SPACETIMEDB_OUTBOX_TABLE_IMPL(type, table_name, access_enum, receiver, nullptr)
+    SPACETIMEDB_OUTBOX_TABLE_DECLARE(type, table_name, access_enum, receiver, nullptr)
 
 #define SPACETIMEDB_OUTBOX_TABLE_5(type, table_name, access_enum, receiver, canonical_name) \
-    SPACETIMEDB_OUTBOX_TABLE_IMPL(type, table_name, access_enum, receiver, canonical_name)
+    SPACETIMEDB_OUTBOX_TABLE_DECLARE(type, table_name, access_enum, receiver, canonical_name)
 
 #define SPACETIMEDB_OUTBOX_TABLE_SELECT(_1, _2, _3, _4, _5, NAME, ...) NAME
 

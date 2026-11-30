@@ -127,6 +127,8 @@ $cases = switch ($Suite) {
             (New-CompileCase "error_on_result_regular_table" "cases/idc/error_on_result_regular_table.cpp" "failure" "SPACETIMEDB_REDUCER_ON_RESULT requires an outbox table declared with SPACETIMEDB_OUTBOX_TABLE.")
             (New-CompileCase "ok_generated_outbox" "cases/idc/ok_generated_outbox.cpp" "success")
             (New-CompileCase "error_generated_outbox_update" "cases/idc/error_generated_outbox_update.cpp" "failure" "attempt to use a deleted function")
+            (New-CompileCase "ok_shared_outbox_row" "cases/idc/ok_shared_outbox_row.cpp" "success")
+            (New-CompileCase "error_shared_outbox_row_update" "cases/idc/error_shared_outbox_row_update.cpp" "failure" "attempt to use a deleted function")
         )
     }
 }

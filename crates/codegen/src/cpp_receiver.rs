@@ -189,12 +189,6 @@ pub(super) fn generate_cpp_module_bindings(module: &ModuleDef, dependency_name: 
             "SPACETIMEDB_GENERATE_FIELD_REGISTRAR_WITH_FIELDS({}, {fields})",
             row.cpp_name
         );
-        writeln!(out, "template<>");
-        writeln!(
-            out,
-            "struct ::SpacetimeDB::is_outbox_row<{}> : std::true_type {{}};",
-            row.cpp_name
-        );
     }
 
     writeln!(out);

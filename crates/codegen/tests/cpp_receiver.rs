@@ -104,7 +104,7 @@ fn cpp_receiver_bindings() {
     assert!(code.contains("}, \"ReceivePingOutbox\");"));
     assert!(code
         .contains("SPACETIMEDB_GENERATE_FIELD_REGISTRAR_WITH_FIELDS(::remote_module::outbox::noop, msg_id, target)"));
-    assert!(code.contains("struct ::SpacetimeDB::is_outbox_row<::remote_module::outbox::noop> : std::true_type {};"));
+    assert!(!code.contains("is_outbox_row"));
     assert!(code.contains("static constexpr std::array<std::string_view, 0> param_names{{}};"));
     for reducer in ["wire_ping", "receive_detailed_ping", "noop"] {
         assert!(code.contains(&format!(

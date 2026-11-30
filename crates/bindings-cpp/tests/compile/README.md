@@ -38,6 +38,7 @@ Covered cases:
 - bindings for two dependencies used side by side, with a same-named local type
 - an identity from one dependency used for another
 - an implicit conversion from a plain `Identity`
+- outbox and regular tables sharing a row type, each keeping its own access rules
 
 ## Run
 

@@ -356,16 +356,10 @@ inline AlgebraicType bsatn_traits<::receiver::outbox::receive_ping>::algebraic_t
 } // namespace SpacetimeDB::bsatn
 
 SPACETIMEDB_GENERATE_FIELD_REGISTRAR_WITH_FIELDS(::receiver::outbox::noop, msg_id, target)
-template<>
-struct ::SpacetimeDB::is_outbox_row<::receiver::outbox::noop> : std::true_type {};
 
 SPACETIMEDB_GENERATE_FIELD_REGISTRAR_WITH_FIELDS(::receiver::outbox::receive_detailed_ping, msg_id, target, body, details)
-template<>
-struct ::SpacetimeDB::is_outbox_row<::receiver::outbox::receive_detailed_ping> : std::true_type {};
 
 SPACETIMEDB_GENERATE_FIELD_REGISTRAR_WITH_FIELDS(::receiver::outbox::receive_ping, msg_id, target, body)
-template<>
-struct ::SpacetimeDB::is_outbox_row<::receiver::outbox::receive_ping> : std::true_type {};
 
 namespace receiver::reducers {
 
