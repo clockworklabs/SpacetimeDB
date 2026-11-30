@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import { requireRecipeRelease as resolveRecipeRelease } from '../src/composition/recipe-release.js';
-import { auditProgressionReferenceCampaign, formatProgressionReferenceCampaignAudit }
+import { auditProgressionReferenceCampaign, formatProgressionReferenceCampaignAudit, referenceAuditIncomplete }
   from '../src/campaigns/progression-reference-campaign-audit.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 
@@ -86,6 +86,7 @@ test('completed reference campaigns audit exact owners and recipe bindings', () 
   assert(first);
   assert.deepEqual(first.progressionGraph.checks, { covered: 146, total: 146 });
   assert.equal(first.fullRecipeCatalog.status, 'not-run');
+  assert.equal(referenceAuditIncomplete(report), true, 'a complete graph with the rest unrun is incomplete, not failed');
   assert.equal(first.fullRecipeCatalog.outsideGraph.length, 2);
   assert.match(formatProgressionReferenceCampaignAudit(report),
     /Reference progression audit: INCOMPLETE/);

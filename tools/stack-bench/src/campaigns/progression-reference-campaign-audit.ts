@@ -203,6 +203,13 @@ export function auditProgressionReferenceCampaign(directory: string, {
   };
 }
 
+/** Every attempt passed its whole planned graph, and the checks outside it were not run. */
+export function referenceAuditIncomplete(report: ReferenceCampaignAudit): boolean {
+  const attempts = report.attempts as ReferenceCampaignAttemptAudit[];
+  return !report.ok && attempts.every(attempt =>
+    attempt.progressionGraph.complete && attempt.fullRecipeCatalog.status === 'not-run');
+}
+
 export function formatProgressionReferenceCampaignAudit(
   report: DetailedReferenceCampaignAudit): string;
 export function formatProgressionReferenceCampaignAudit(
@@ -214,8 +221,7 @@ export function formatProgressionReferenceCampaignAudit(
     throw new Error('reference campaign audit report has no attempts');
   }
   const attempts = report.attempts as ReferenceCampaignAttemptAudit[];
-  const incomplete = !report.ok && attempts.every(attempt =>
-    attempt.progressionGraph.complete && attempt.fullRecipeCatalog.status === 'not-run');
+  const incomplete = referenceAuditIncomplete(report);
   const lines = [`Reference progression audit: ${report.ok ? 'PASS' : incomplete ? 'INCOMPLETE' : 'FAIL'}`];
   for (const attempt of attempts) {
     const graph = attempt.progressionGraph;

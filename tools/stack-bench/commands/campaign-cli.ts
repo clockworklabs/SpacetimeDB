@@ -16,7 +16,7 @@ import { grantCampaignDependencyRepairs }
 import { requestCampaignTimeGrant } from '../src/campaigns/campaign-time-grant.js';
 import { readCampaignProviderContinuationStatus, requestCampaignProviderContinuation }
   from '../src/campaigns/campaign-provider-continuation.js';
-import { auditProgressionReferenceCampaign, formatProgressionReferenceCampaignAudit }
+import { auditProgressionReferenceCampaign, formatProgressionReferenceCampaignAudit, referenceAuditIncomplete }
   from '../src/campaigns/progression-reference-campaign-audit.js';
 import type { ReferenceCampaignAudit }
   from '../src/campaigns/progression-reference-campaign-audit.js';
@@ -416,7 +416,8 @@ async function main() {
     console.log(JSON.stringify(campaignStateSummary(plan, state), null, 2));
     const audit = auditCompletedReferenceCampaign(args.directory, plan, state);
     if (audit !== null) console.log(formatProgressionReferenceCampaignAudit(audit));
-    if (state.status !== 'completed' || audit?.ok === false) process.exitCode = 1;
+    // A plan below the last depth leaves the rest of the recipe unrun; only a failed check fails it.
+    if (state.status !== 'completed' || (audit && !audit.ok && !referenceAuditIncomplete(audit))) process.exitCode = 1;
     return;
   }
   if (args.command === 'show') console.log(JSON.stringify(plan, null, 2));
