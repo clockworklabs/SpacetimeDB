@@ -1898,15 +1898,16 @@ impl Table {
             blob_refs: BTreeMap::new(),
         };
 
-        // Discover references while faults are allowed.
-        // We can skip this if the policy did not actually change.
-        if policy != self.eviction_policy {
-            self.for_each_blob_ref(|hash| {
-                prepared.clone_ref(hash);
-
-                Ok(())
-            })?;
+        if policy == self.eviction_policy {
+            return Ok(prepared);
         }
+
+        // Discover references while faults are allowed.
+        self.for_each_blob_ref(|hash| {
+            prepared.clone_ref(hash);
+
+            Ok(())
+        })?;
 
         match (self.eviction_policy, policy) {
             // Policy is unchanged.
