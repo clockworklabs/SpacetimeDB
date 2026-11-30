@@ -410,7 +410,7 @@ An outbox table's rows are calls to one reducer in another database. To declare 
 | Outbox option | `outbox: { receiver: gw.reducers.admitPlayer }` in the options of `table()` | `outbox(game_world::admit_player)` in `#[table(...)]` | `SPACETIMEDB_OUTBOX_TABLE(Row, admit_player_outbox, Private, game_world::reducers::admit_player)` instead of `SPACETIMEDB_TABLE` |
 | Message ID column | `t.u64().primaryKey().autoInc()` | `#[primary_key]` and `#[auto_inc]` on a `u64` | `FIELD_PrimaryKeyAutoInc` on a `uint64_t` |
 | Target column | `gw.identity().target()` | `#[target]` on a `game_world::Identity` | `FIELD_Target` on a `game_world::Identity` |
-| Parameter alias | `.param({ name: 'name' })` | `FIELD_Param(admit_player_outbox, player_name, name)` | `#[param(name = name)]` |
+| Parameter alias | `.param({ name: 'name' })` |  `#[param(name = name)]` |`FIELD_Param(admit_player_outbox, player_name, name)` |
 
 Columns in an outbox table must follow these rules:
 
