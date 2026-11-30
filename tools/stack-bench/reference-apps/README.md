@@ -25,8 +25,8 @@ Only matching live evidence does.
 From `tools/stack-bench`, a model-free Docker compile of every app, or one:
 
 ```bash
-npm run test:references
-npm run test:references -- --fixture <fixture-id>
+pnpm run test:references
+pnpm run test:references --fixture <fixture-id>
 ```
 
 The compile copies the source into a temporary workspace and never edits the

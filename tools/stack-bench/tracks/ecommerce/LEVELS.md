@@ -26,7 +26,7 @@ depth:
 The graph continues to depth 6 with price history, reservations, delivery,
 payments, promotions, bundles, subscriptions, store credit, returns, and
 split-tender refunds. Convex and Supabase have reference apps for depths 1 to
-3; SpacetimeDB, PostgreSQL, and MongoDB through depth 6.
+3; Spacetime, PostgreSQL, and MongoDB through depth 6.
 
 ## Sequential mode
 

@@ -11,7 +11,7 @@ failed assertion to try again.
 ## Database reset
 
 Between check files, every stack runs the store's normal startup after the
-database is emptied, including SpacetimeDB stores that initialize outside the
+database is emptied, including Spacetime stores that initialize outside the
 module's `init`. The prompt requires startup to create the starting data on an
 empty database and to preserve existing data otherwise. PostgreSQL resets
 recreate only the leased database. Durability probes restart services without

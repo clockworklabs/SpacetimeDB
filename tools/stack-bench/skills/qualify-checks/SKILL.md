@@ -81,5 +81,5 @@ supporting diff. A commit label alone is not evidence.
 - Oversubscribing the host produces load-induced undecided results, such as
   navigation timeouts and a missed crash window. Rerun that stack alone before
   treating it as a defect.
-- Seeded bugs must fail at an `expect` or `dbExpect` step. A bug that breaks a
+- Seeded bugs must fail at an `expect`, `dbExpect`, or `waitUntilAbsent` step. A bug that breaks a
   click or sign-in instead is `CAUGHT_OFF_ASSERTION` and does not count.

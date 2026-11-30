@@ -69,8 +69,13 @@ docker build --platform linux/amd64 --no-cache-filter=source --target source -f 
 docker run --rm --init --network none stack-bench-source-tests:local node --test --test-concurrency=4 "dist/tests/*.test.js" "dist/tests/dashboard/*.test.js" "dist/tests/*.contract.js"
 ```
 
-Browser tests under `tests/dashboard/*.browser.ts` run by hand with
-`STACK_BENCH_BROWSER_TEST_URL` pointing at an isolated appliance.
+Integration tests that start their own backends or containers are skipped unless
+the `STACK_BENCH_*_TEST` or `STACK_BENCH_*_DOCKER` variable named in the test is `1`.
+
+No script runs the `*.browser.ts` tests. `tests/dashboard/form-navigation.browser.ts`
+needs `STACK_BENCH_BROWSER_TEST_URL` pointing at an isolated appliance, and
+`tests/reference-notification-draft.browser.ts` needs the MongoDB reference client's
+packages installed with `npm ci`.
 
 A passing check stays valid until one of its inputs changes. Add a test only
 for an invariant no existing test covers. Documentation changes need link and
