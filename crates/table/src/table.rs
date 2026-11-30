@@ -2246,6 +2246,11 @@ impl Table {
     /// The new table will be completely empty
     /// and will use the given `squashed_offset` instead of that of `self`.
     pub fn clone_structure(&self, squashed_offset: SquashedOffset) -> Self {
+        self.clone_structure_in(squashed_offset, self.inner.pages.manager.clone())
+    }
+
+    /// Clone the empty table structure into a different page manager.
+    pub fn clone_structure_in(&self, squashed_offset: SquashedOffset, page_manager: Arc<PageManager>) -> Self {
         // Clone a bunch of static data.
         // NOTE(centril): It's important that these be cheap to clone.
         // This is why they are all `Arc`ed or have some sort of small-vec optimization.
@@ -2253,7 +2258,6 @@ impl Table {
         let layout = self.row_layout().clone();
         let sbl = self.inner.static_layout.clone();
         let visitor = self.inner.visitor_prog.clone();
-        let page_manager = self.inner.pages.manager.clone();
         let eviction_policy = self.inner.pages.eviction_policy;
 
         // If we had a pointer map, we'll have one in the cloned one as well, but empty.

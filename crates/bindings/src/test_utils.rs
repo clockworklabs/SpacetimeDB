@@ -82,6 +82,7 @@ pub struct TestRng {
 }
 
 #[cfg(all(feature = "rand08", not(target_arch = "wasm32")))]
+#[derive(Clone)]
 struct TestRngState {
     explicit_seed: Option<u64>,
     rng: rand08::rngs::StdRng,
@@ -345,10 +346,18 @@ impl TestEnvironment {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        Self::register(declarations, BTreeMap::new())
+    }
+
+    fn fork(&self) -> Arc<Self> {
+        Self::register(self.declarations.clone(), self.values.lock().unwrap().clone())
+    }
+
+    fn register(declarations: Vec<RawEnvironmentDeclarationV10>, values: BTreeMap<String, String>) -> Arc<Self> {
         let environment = Arc::new(Self {
             id: NEXT_TEST_ENVIRONMENT_ID.fetch_add(1, Ordering::Relaxed),
             declarations,
-            values: Mutex::new(BTreeMap::new()),
+            values: Mutex::new(values),
         });
         TEST_ENVIRONMENTS
             .lock()
@@ -481,6 +490,9 @@ impl<'a> ProcedureContextBuilder<'a> {
 }
 
 /// A native unit-test context with an in-memory module datastore.
+///
+/// Clones share the datastore, clock, RNG, and environment. Use
+/// [`Self::fork`] to give a test its own state.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct TestContext {
     pub db: crate::Local,
@@ -490,6 +502,47 @@ pub struct TestContext {
     pub identity: crate::Identity,
     datastore: std::sync::Arc<TestDatastore>,
     environment: Arc<TestEnvironment>,
+}
+
+/// An initialized test world that can be shared across test threads.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct TestContextTemplate {
+    datastore: Arc<TestDatastore>,
+    environment: Arc<TestEnvironment>,
+    timestamp: crate::Timestamp,
+    #[cfg(feature = "rand08")]
+    rng: TestRngState,
+    identity: crate::Identity,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl TestContextTemplate {
+    /// Create an independent context with the committed state captured by this template.
+    pub fn fork(&self) -> Result<TestContext, TestDatastoreError> {
+        Ok(Self {
+            datastore: Arc::new(self.datastore.fork()?),
+            environment: self.environment.fork(),
+            timestamp: self.timestamp,
+            #[cfg(feature = "rand08")]
+            rng: self.rng.clone(),
+            identity: self.identity,
+        }
+        .into_context())
+    }
+
+    fn into_context(self) -> TestContext {
+        TestContext {
+            db: crate::Local::__test(self.datastore.clone()),
+            clock: TestClock::new(self.timestamp),
+            #[cfg(feature = "rand08")]
+            rng: TestRng {
+                state: std::rc::Rc::new(std::cell::RefCell::new(self.rng)),
+            },
+            identity: self.identity,
+            datastore: self.datastore,
+            environment: self.environment,
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -526,6 +579,34 @@ impl TestContext {
             identity: crate::Identity::ZERO,
             datastore,
             environment,
+        })
+    }
+
+    /// Copy this test world into an independently writable context.
+    ///
+    /// Copies committed rows, indexes, sequence progress, identity, clock, RNG
+    /// progress, and environment values. Scheduled rows still require explicit
+    /// calls. Configure procedure hooks and HTTP responders on each procedure
+    /// context as usual.
+    ///
+    /// Returns an error if a mutable transaction is open on this datastore.
+    pub fn fork(&self) -> Result<Self, TestDatastoreError> {
+        Ok(self.template()?.into_context())
+    }
+
+    /// Capture this test world in a template suitable for a process-wide test fixture.
+    ///
+    /// The template owns its committed snapshot. Later changes to this context
+    /// or to contexts created from the template leave the snapshot unchanged.
+    /// Returns an error if a mutable transaction is open on this datastore.
+    pub fn template(&self) -> Result<TestContextTemplate, TestDatastoreError> {
+        Ok(TestContextTemplate {
+            datastore: Arc::new(self.datastore.fork()?),
+            environment: self.environment.fork(),
+            timestamp: self.clock.now(),
+            #[cfg(feature = "rand08")]
+            rng: self.rng.state.borrow().clone(),
+            identity: self.identity,
         })
     }
 

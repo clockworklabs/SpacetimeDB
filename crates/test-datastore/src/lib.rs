@@ -32,7 +32,7 @@ use thiserror::Error;
 #[derive(Debug)]
 pub struct TestDatastore {
     db: Arc<RelationalDB>,
-    module_def: ModuleDef,
+    module_def: Arc<ModuleDef>,
 }
 
 /// A single pending mutable transaction for procedure unit tests.
@@ -56,7 +56,18 @@ impl TestDatastore {
             Ok::<(), TestDatastoreError>(())
         })?;
 
-        Ok(Self { db, module_def })
+        Ok(Self {
+            db,
+            module_def: Arc::new(module_def),
+        })
+    }
+
+    /// Copy the committed data into a new in-memory datastore.
+    pub fn fork(&self) -> Result<Self, TestDatastoreError> {
+        Ok(Self {
+            db: Arc::new(tests_utils::TestDB::fork_in_memory(&self.db)?),
+            module_def: self.module_def.clone(),
+        })
     }
 
     /// The underlying in-memory relational database.
