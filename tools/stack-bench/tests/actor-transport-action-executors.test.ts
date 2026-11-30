@@ -72,9 +72,8 @@ function services(
     ?? (async (_milliseconds: number, _signal: AbortSignal): Promise<void> => {});
   const browser = {
     defaultWithin: 5000,
-    expand: (value: string) => value === '{room:test}' ? 'test-scoped' : value,
+    expand: (value: string) => value === '{user:test}' ? 'test-scoped' : value,
     hyphenatedScopedUser: (name: string) => `${name}-scope`,
-    
     scopedUser: (name: string) => `${name}scope`,
     sleep,
     testId: (id: string) => `[data-testid="${id}"]`,
@@ -1239,7 +1238,7 @@ test('replay uses an authenticated named action when the source write is an opaq
 
   const replay = { do: 'replayAs', from: 'staff', match: 'ship',
     namedAction: { id: 'ship', path: '/api/fulfilment/ship', reducer: 'ship_order', args: [0] },
-    namedTarget: { testid: 'order-item', contains: '{room:test}',
+    namedTarget: { testid: 'order-item', contains: '{user:test}',
       attribute: 'data-entity-id', valueType: 'number' }, settleMs: 0 };
   const replayed = await run({ ...replay, actor: 'customer', swap: { find: '52', with: '53' } }, provided);
   assert.equal(replayed.status, 'passed');

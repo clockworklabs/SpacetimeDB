@@ -29,7 +29,7 @@ test('planned hold preserves the L3 action, repair history, cohort and cost acco
   const waits: Promise<number>[] = [];
   try {
     const manifest = JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
-      'appliance/campaign.ecommerce-progression-reference.json'), 'utf8'));
+      'appliance/plans/ecommerce-progression.json'), 'utf8'));
     manifest.levels = [1, 2, 3];
     manifest.selection.levels = manifest.selection.levels.slice(0, 3);
     manifest.repair = { selection: 'feature', budget: { perFeature: 5 } };
@@ -248,7 +248,7 @@ test('killing the pause owner preserves evidence and refuses a false live contin
   let exited: Promise<unknown> | undefined;
   try {
     const manifest = JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
-      'appliance/campaign.ecommerce-progression-reference.json'), 'utf8'));
+      'appliance/plans/ecommerce-progression.json'), 'utf8'));
     manifest.levels = [1, 2, 3];
     manifest.selection.levels = manifest.selection.levels.slice(0, 3);
     manifest.parallelism = 3;

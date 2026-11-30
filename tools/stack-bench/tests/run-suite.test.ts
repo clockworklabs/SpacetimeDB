@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,7 +8,7 @@ import test from 'node:test';
 import { createBoundRecipeTaskRequest, selectScenarioChecks } from '../src/composition/recipe-selection.js';
 import { isModularRecipeTaskRequest } from '../src/composition/recipe-selection.js';
 import { requireRecipeRelease as resolveRecipeRelease } from '../src/composition/recipe-release.js';
-import { attachRegressionScope, childFailureDetail, clearPreviousGradeOutputs, findMutationBackups, selectObservationScope,
+import { childFailureDetail, clearPreviousGradeOutputs, findMutationBackups, selectObservationScope,
   applicationFailureTotals, codeMetrics, resetFailureOutcome, suitesForRecipe,
   checkRuntimeDatabaseProvenance, databaseProvenanceFailure, verifyApplicationDatabaseMarker,
   contractLintArgv, databaseLeaseForGrading, databaseNameForGrading, runGraderChild,
@@ -69,13 +69,6 @@ test('browser shutdown failure replaces a previously written app outcome before 
   await closeSuiteBrowser({ close: async () => {} }, bundle,
     () => assert.fail('successful cleanup must not replace evidence'));
 });
-
-function sequentialL2Track() {
-  const temp = mkdtempSync(join(tmpdir(), 'stack-bench-sequential-l2-'));
-  const root = join(temp, 'ecommerce');
-  cpSync(ECOMMERCE, root, { recursive: true });
-  return { temp, track: { ...loadTrack('ecommerce'), dir: root } };
-}
 
 test('a targeted staff repair writes explicit empty lint evidence without falling back to level contracts', () => {
   const out = mkdtempSync(join(tmpdir(), 'stack-bench-empty-lint-'));
@@ -344,18 +337,17 @@ test('application readiness returns as soon as the public app responds', async (
   assert.equal(calls, 2);
 });
 
-test('an application setup failure receives the exact current and inherited denominators', () => {
+test('an application setup failure receives the exact denominator', () => {
   const selection = { checks: [
-    { executionId: 'current', points: 3 },
-    { executionId: 'inherited', points: 2 },
+    { executionId: 'features', points: 3 },
+    { executionId: 'guarantees', points: 2 },
     { executionId: 'control', points: 0 },
   ] };
-  const suites = [{ id: 'current' }, { id: 'inherited', inherited: true }, { id: 'control' }];
-  assert.deepEqual(applicationFailureTotals(selection, suites, new Set()), { score: 0, max: 3, dirty: false,
-    contractPass: null, regression: { score: 0, max: 2 } });
+  assert.deepEqual(applicationFailureTotals(selection, new Set()), { score: 0, max: 5, dirty: false,
+    contractPass: null, regression: null });
   const measured = { checks: selection.checks.map((check, index) => ({ ...check, stableKey: `check-${index}` })) };
-  assert.equal(applicationFailureTotals(measured, suites, new Set(['check-0', 'check-1'])).score, 3,
-    'passes measured before the abort count; inherited regression guards stay unscored');
+  assert.equal(applicationFailureTotals(measured, new Set(['check-0'])).score, 3,
+    'passes measured before the abort count');
 });
 
 test('a new grade removes every prior grade output but keeps operator records', () => {
@@ -387,9 +379,9 @@ test('a new grade removes every prior grade output but keeps operator records', 
 
 test('observed-only scope is modular, disjoint, and contributes no score', () => {
   const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1');
+    'ecommerce.progression-catalog');
   const selected = createBoundRecipeTaskRequest(binding, {
-    featureIds: ['ecommerce.feature.accounts'],
+    featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh',
     observedSpecifications: ['ecommerce.spec.state-durability'],
   });
   assert(isModularRecipeTaskRequest(selected));
@@ -413,17 +405,21 @@ test('observed-only scope is modular, disjoint, and contributes no score', () =>
   assert.equal(measurementPoints, observed.observedPoints);
   assert.equal(observed.checks.some(check => scored.checks.includes(check)), false);
   assert.throws(() => selectObservationScope(
-    createBoundRecipeTaskRequest(binding, { featureIds: ['ecommerce.feature.accounts'] }),
+    createBoundRecipeTaskRequest(binding, { featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh' }),
     'observed'), /scope is empty/);
 });
 
 test('recipe weights govern scenario grading with and without explicit check filters', () => {
-  const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1, 'ecommerce.sequential-l1');
-  let total = 0;
+  const track = loadTrack('ecommerce');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
+  assert.deepEqual(suitesForRecipe(track, binding).map(suite => suite.id),
+    binding.plan.execution.map(execution => execution.id));
   let overridden = 0;
   let zeroPoint = 0;
   for (const execution of binding.plan.execution) {
-    const checks = binding.release.checkCatalog.filter(check => check.executionId === execution.id);
+    // A recipe may weigh a check differently from its scenario, or not at all.
+    const checks = binding.release.checkCatalog.filter(check => check.executionId === execution.id)
+      .map((check, index) => ({ ...check, points: index === 0 ? 0 : check.points + 1 }));
     const scenario = compileScenarioDefinition(JSON.parse(readFileSync(join(ECOMMERCE, execution.source), 'utf8')));
     const original = structuredClone(scenario);
     for (const keys of [[], checks.map(check => check.stableKey)]) {
@@ -438,7 +434,6 @@ test('recipe weights govern scenario grading with and without explicit check fil
     }
     assert.equal(selectScenarioChecks(scenario, null).features, scenario.features);
     for (const check of checks) {
-      total += check.points;
       const source = scenario.features.find(feature => feature.id === check.featureId)?.criteria
         .find(criterion => criterion.id === check.criterionId);
       assert(source);
@@ -446,60 +441,8 @@ test('recipe weights govern scenario grading with and without explicit check fil
       if (check.points === 0) zeroPoint += 1;
     }
   }
-  assert.equal(total, 57);
   assert(overridden > 0, 'the regression must exercise a recipe weight override');
   assert(zeroPoint > 0, 'zero-point controls must retain zero weight');
-});
-
-test('recipe execution keeps inherited suites out of the current-level score', () => {
-  const { temp, track } = sequentialL2Track();
-  try {
-    const binding = resolveRecipeRelease(track, 2, 'ecommerce.sequential-l2');
-    const suites = suitesForRecipe(track, binding);
-    const inherited = suites.filter(suite => suite.inherited);
-    assert.equal(inherited.length, 37);
-    assert(inherited.every(suite => suite.fromLevel === 1));
-    assert.equal(suites.filter(suite => !suite.inherited).length, 11);
-  } finally { rmSync(temp, { recursive: true, force: true }); }
-});
-
-test('L2 grading rechecks the exact selected L1 score without adding it to L2 points', () => {
-  const { temp, track } = sequentialL2Track();
-  try {
-    const l1 = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
-    const l2 = resolveRecipeRelease(track, 2, 'ecommerce.sequential-l2');
-    const prior = createBoundRecipeTaskRequest(l1, {
-      featureIds: ['ecommerce.feature.accounts', 'ecommerce.feature.cart-checkout',
-        'ecommerce.feature.catalog', 'ecommerce.feature.purchasing',
-        'ecommerce.feature.reviews', 'ecommerce.feature.warehouse-admin'],
-      expectedSpecifications: ['ecommerce.spec.access-control',
-        'ecommerce.spec.concurrency-safety',
-        'ecommerce.spec.external-data-sync', 'ecommerce.spec.live-state',
-        'ecommerce.spec.state-durability',
-        'ecommerce.spec.transactional-integrity'],
-    });
-    const current = createBoundRecipeTaskRequest(l2, {
-      featureIds: ['ecommerce.inventory-operations-features',
-        'ecommerce.operations-access-features', 'ecommerce.returns-pricing-features'],
-      expectedSpecifications: ['ecommerce.inventory-operations-specifications',
-        'ecommerce.operations-access-specifications',
-        'ecommerce.returns-pricing-specifications'],
-      dependencyExpansion: 'exact',
-    });
-    assert(isModularRecipeTaskRequest(prior));
-    assert(isModularRecipeTaskRequest(current));
-    const scope = attachRegressionScope(current.selection, l2, suitesForRecipe(track, l2),
-      prior.selection.scoredChecks.map(check => check.stableKey));
-    assert(scope);
-    assert(scope.regressionChecks);
-    assert(scope.evaluationSha256);
-    assert.equal(scope.scoredPoints, current.selection.scoredPoints);
-    assert.equal(scope.regressionPoints, prior.selection.scoredPoints);
-    assert.equal(scope.regressionChecks.length, prior.selection.scoredChecks.length);
-    assert.equal(scope.checks.length,
-      current.selection.scoredChecks.length + prior.selection.scoredChecks.length);
-    assert.match(scope.evaluationSha256, /^[a-f0-9]{64}$/);
-  } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 
 test('a readiness probe timeout is recorded as a timeout, not a refusal', async () => {

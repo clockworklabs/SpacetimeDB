@@ -3,8 +3,7 @@ import { parseArgs } from 'node:util';
 import { readArtifact } from '../src/evidence/artifacts.js';
 import { DEFAULT_TRACK, RUN_INDEX_CAP } from '../src/composition/tracks.js';
 import { campaignProgressionOwner, validateCompiledCampaignPlan } from '../src/campaigns/campaign-compiler.js';
-import type { CampaignAttemptPlan, CampaignSelection }
-  from '../src/campaigns/campaign-compiler.js';
+import type { CampaignAttemptPlan } from '../src/campaigns/campaign-compiler.js';
 import { readCampaignAdmission }
   from '../src/campaigns/campaign-admission.js';
 import { compileProgressionInput, dependencyRuntimeDefinition, progressionLevels,
@@ -18,10 +17,15 @@ import { parseGuidanceMode } from '../src/campaigns/condition-compiler.js';
 import type { GuidanceMode } from '../src/campaigns/condition-compiler.js';
 import { validateCampaignExtensionSeed } from '../src/campaigns/campaign-scheduler.js';
 import type { CampaignExtensionSeed } from '../src/campaigns/campaign-scheduler.js';
-import { repairBudgetLimit } from '../src/progression/repair-plan.js';
 
 type StudyCondition = CampaignAttemptPlan['condition'];
 type UnknownRecord = Record<string, unknown>;
+
+export interface SelectionRequest {
+  packs?: string[];
+  checks?: string[];
+  levels?: Array<{ level: number; recipe: string; features?: string[]; checks?: string[] }>;
+}
 
 export interface BenchArguments {
   backend?: string;
@@ -48,7 +52,7 @@ export interface BenchArguments {
   condition?: StudyCondition;
   /** Aliases the grader expects instead of the condition's; `{}` grades with the fixture credentials. */
   gradingCredentialAliases?: Record<string, string>;
-  selectionRequest?: CampaignSelection;
+  selectionRequest?: SelectionRequest;
   taskMode?: string;
   retainPriorContracts?: boolean;
   pauseAfterDepth?: number;
@@ -260,19 +264,11 @@ export function parseBenchArguments(argv: readonly string[]): BenchArguments {
       throw new Error('--seed-through requires progressive dependency work selection');
     }
   } else {
-    const [fromText, toText] = args.levels.split('-');
-    const from = Number(fromText);
-    const to = toText === undefined ? from : Number(toText);
-    if (!Number.isSafeInteger(from) || from < 1 || !Number.isSafeInteger(to) || to < from) {
-      throw new Error('--levels must be one positive level or an ascending range');
+    const level = Number(args.levels);
+    if (!Number.isSafeInteger(level) || level < 1) {
+      throw new Error('--levels must be one positive level');
     }
-    args.levelList = Array.from({ length: (to ?? from) - from + 1 }, (_, index) => from + index);
-    if (args.seedThrough !== undefined) {
-      throw new Error('--seed-through requires dependency mode');
-    }
-  }
-  if (args.recipe && args.levelList.length !== 1) {
-    throw new Error('--recipe requires exactly one requested level');
+    args.levelList = [level];
   }
   if (!Number.isSafeInteger(args.repairs) || args.repairs < 0) {
     throw new Error('--repairs must be a non-negative safe integer');
@@ -321,10 +317,7 @@ function bindCampaign(args: BenchArguments): void {
   args.selectionRequest = structuredClone(plan.definition.selection);
   args.guidanceDocument = structuredClone(
     attempt.condition.guidance.documents[attempt.stack]);
-  args.packIds = structuredClone(plan.definition.selection.packs ?? []);
-  args.checkKeys = structuredClone(plan.definition.selection.checks ?? []);
-  args.repairs = attempt.mode.id === 'dependency'
-    ? 0 : repairBudgetLimit(plan.definition.repair);
+  args.repairs = 0;
   args.maxBudgetUsd ??= plannedBudget ?? undefined;
   args.parentAttemptId = attempt.id;
   args.media = false;
@@ -338,18 +331,14 @@ function bindCampaign(args: BenchArguments): void {
     if (!admission.ok) throw new Error('campaign admission did not pass');
   }
   args.runMode = structuredClone(attempt.mode);
-  if (plan.featureCatalog) {
-    args.featureCatalog = validateFeatureCatalogInput(plan.featureCatalog);
+  args.pauseAfterDepth = attempt.mode.pauseAfterDepth;
+  args.retainPriorContracts = attempt.mode.retainPriorContracts === true;
+  if (!plan.dependencyPolicy || !plan.featureCatalog) {
+    throw new Error('dependency campaign requires a feature catalog and dependency policy');
   }
-  if (attempt.mode.id === 'dependency') {
-    args.pauseAfterDepth = attempt.mode.pauseAfterDepth;
-    args.retainPriorContracts = attempt.mode.retainPriorContracts === true;
-    if (!plan.dependencyPolicy || !args.featureCatalog) {
-      throw new Error('dependency campaign requires a feature catalog and dependency policy');
-    }
-    args.dependencyPolicy = plan.dependencyPolicy;
-    args.progression = compileProgressionInput(dependencyRuntimeDefinition(
-      args.featureCatalog, args.dependencyPolicy));
-    args.progressionOwner = { ...campaignProgressionOwner(plan, attempt) };
-  }
+  args.featureCatalog = validateFeatureCatalogInput(plan.featureCatalog);
+  args.dependencyPolicy = plan.dependencyPolicy;
+  args.progression = compileProgressionInput(dependencyRuntimeDefinition(
+    args.featureCatalog, args.dependencyPolicy));
+  args.progressionOwner = { ...campaignProgressionOwner(plan, attempt) };
 }

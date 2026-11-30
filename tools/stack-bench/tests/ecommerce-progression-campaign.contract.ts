@@ -20,7 +20,7 @@ import { requireRecipeRelease as resolveRecipeRelease } from '../src/composition
 import { loadTrack } from '../src/composition/tracks.js';
 
 const root = STACK_BENCH_ROOT;
-const campaignPath = join(root, 'appliance', 'campaign.ecommerce-progression-reference.json');
+const campaignPath = join(root, 'appliance', 'plans', 'ecommerce-progression.json');
 // One compile of the reference campaign, cloned for each test that reads it.
 let referencePlanCache: ReturnType<typeof compileCampaignFile> | null = null;
 const referencePlan = (): ReturnType<typeof compileCampaignFile> =>
@@ -74,37 +74,16 @@ test('the ecommerce reference pilot resolves the exact L1-L6 progression inputs'
   assert.equal(validateCompiledCampaignPlan(plan).contentSha256, plan.contentSha256);
 });
 
-test('sequential mode can run a prefix of the same ecommerce feature catalog', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'stack-bench-sequential-prefix-'));
-  try {
-    const manifest = JSON.parse(readFileSync(campaignPath, 'utf8'));
-    manifest.id = 'ecommerce-sequential-prefix-proof';
-    manifest.mode = { id: 'sequential' };
-    manifest.repair = { selection: 'batch', budget: { total: 1 } };
-    manifest.levels = [1, 2, 3];
-    manifest.selection.levels = manifest.selection.levels.slice(0, 3);
-    const path = join(directory, 'campaign.json');
-    writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
-    const plan = compileCampaignFile(path);
-    const featureCatalog = plan.featureCatalog;
-    assert(featureCatalog);
-    const condition = first(plan.conditions);
-    assert.deepEqual(plan.definition.levels, [1, 2, 3]);
-    assert(plan.attempts.every(attempt => attempt.dependencyPolicy === undefined));
-    assert(plan.attempts.every(attempt => {
-      assert(attempt.featureCatalog);
-      return attempt.featureCatalog.contentSha256 === featureCatalog.identity.contentSha256;
-    }));
-    assert.deepEqual(condition.requested.levels.map(level => level.level), [1, 2, 3]);
-    for (const level of condition.requested.levels) {
-      assert(level.selection.scoredChecks);
-      assert.deepEqual(level.selection.scoredChecks.map(check => check.stableKey).sort(),
-        featureCatalog.definition.nodes.filter(node => node.level === level.level)
-          .flatMap(node => node.gradingChecks.map(check => check.id)).sort(),
-      `sequential level ${level.level} must select its catalog checks exactly once`);
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+test('every level selects each catalog check through its depth exactly once', () => {
+  const plan = referencePlan();
+  const featureCatalog = plan.featureCatalog;
+  assert(featureCatalog);
+  for (const level of first(plan.conditions).requested.levels) {
+    assert(level.selection.scoredChecks);
+    assert.deepEqual(level.selection.scoredChecks.map(check => check.stableKey).sort(),
+      featureCatalog.definition.nodes.filter(node => node.level <= level.level)
+        .flatMap(node => node.gradingChecks.map(check => check.id)).sort(),
+    `level ${level.level} must select its catalog checks exactly once`);
   }
 });
 
@@ -175,7 +154,7 @@ test('every progression action input is exposed by every reference app', () => {
   assert.deepEqual(missing, []);
 });
 
-test('campaign admission sends the exact catalog, mode, and default build image to preflight', async () => {
+test('campaign admission sends the exact catalog and default build image to preflight', async () => {
   const output = mkdtempSync(join(tmpdir(), 'stack-bench-progression-admission-'));
   try {
     const plan = referencePlan();
@@ -204,6 +183,5 @@ test('campaign admission sends the exact catalog, mode, and default build image 
       assert(call.featureCatalog);
       return call.featureCatalog.identity.contentSha256 === featureCatalog.identity.contentSha256;
     }));
-    assert(calls.every(call => call.mode.id === 'dependency'));
   } finally { rmSync(output, { recursive: true, force: true }); }
 });

@@ -109,24 +109,10 @@ test('neutral guidance uses current stack documents, skills, and credential alia
 test('condition references use stable IDs', () => {
   assert.deepEqual(validateConditionReference(prescribed), prescribed);
   assert.throws(() => validateConditionReference({ ...prescribed, surprise: true }), /surprise.*unknown/);
+  assert.throws(() => validateConditionReference({ ...prescribed, specifications: { levels: [] } }),
+    /specifications.*unknown/);
   assert.throws(() => validateConditionReference({ ...prescribed, repairPolicy: 'scored-only@1.1.0' }), /must use an id/);
   assert.throws(() => resolveStudyConditions([prescribed], ['postgres']), /requested/);
-});
-
-test('modular condition references are canonical without mutating caller-owned input', () => {
-  const input = { ...prescribed, specifications: { levels: [
-    { level: 2, requested: ['example.spec.second'], expected: [], observed: [] },
-    { level: 1, requested: [], expected: ['example.spec.first'], observed: [] },
-  ] } };
-  const original = structuredClone(input);
-  const validated = validateConditionReference(input);
-  assert.deepEqual(input, original);
-  assert.ok(validated.specifications);
-  assert.deepEqual(validated.specifications.levels.map(entry => entry.level), [1, 2]);
-  assert.throws(() => validateConditionReference({ ...prescribed, specifications: { levels: [
-    { level: 1, requested: ['example.spec.same'],
-      expected: ['example.spec.same'], observed: [] },
-  ] } }), /both requested and expected/);
 });
 
 function customCondition({ guidance = {}, repair = {} } = {}) {

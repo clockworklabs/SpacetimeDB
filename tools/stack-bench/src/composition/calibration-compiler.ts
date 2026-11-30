@@ -680,23 +680,22 @@ export function currentLevelPoints(
   if (!Array.isArray(execution) || execution.length === 0) {
     throw new Error('qualification requires a typed execution plan');
   }
-  const ownership = new Map();
+  const planned = new Set<string>();
   for (const entry of execution) {
-    if (typeof entry?.id !== 'string' || !entry.id || ownership.has(entry.id)
-      || !['current', 'inherited'].includes(entry.ownership?.kind)) {
+    if (typeof entry?.id !== 'string' || !entry.id || planned.has(entry.id)
+      || entry.ownership?.kind !== 'current') {
       throw new Error('qualification received an invalid typed execution plan');
     }
-    ownership.set(entry.id, entry.ownership.kind);
+    planned.add(entry.id);
   }
   const selected = new Set();
   let points = 0;
   for (const check of release.checkCatalog) {
-    const kind = ownership.get(check.executionId);
-    if (!kind) throw new Error(`typed execution plan is missing ${check.executionId}`);
+    if (!planned.has(check.executionId)) throw new Error(`typed execution plan is missing ${check.executionId}`);
     selected.add(check.executionId);
-    if (kind === 'current') points += check.points;
+    points += check.points;
   }
-  const empty = [...ownership.keys()].filter(id => !selected.has(id));
+  const empty = [...planned].filter(id => !selected.has(id));
   if (empty.length) throw new Error(`typed execution plan has no checks for ${empty.join(', ')}`);
   return points;
 }
@@ -988,7 +987,7 @@ export function validateQualificationSlice(artifact: UnknownRecord, entry: Calib
   // graph work gated by previous results. Their source is hash-bound and each
   // scenario resets. An unrelated check/catalog digest may therefore change;
   // the complete retained scenario and its dependencies must still match below.
-  // This does not permit reuse of model progression or sequential-stage grades.
+  // This does not permit reuse of model progression grades.
   const trackRoot = resolve(stackBenchRoot, 'tracks', release.track);
   const current = context.qualificationDocuments ?? validateQualificationDocuments(buildRecipeQualificationDocuments(
     resolve(trackRoot, calibration.recipe.path), { trackRoot }));
@@ -1009,13 +1008,8 @@ export function validateQualificationSlice(artifact: UnknownRecord, entry: Calib
   }
   const sourceSelection = calibrationQualificationRelease(
     { qualification: { checks: sourceKeys as string[] } }, source.release,
-    // This first reuse path supports independent dependency scenarios only.
-    // Sequential inherited-stage evidence needs its original ownership plan.
     [...new Set(source.release.checkCatalog.map(check => check.executionId))]
       .map(id => ({ id, ownership: { kind: 'current' as const } })));
-  if (source.release.sequence !== null || current.release.sequence !== null) {
-    evidenceFailure(at, 'sliced qualification requires independent dependency scenarios');
-  }
   const manifests = snapshot.mutations;
   if (!isObject(manifests)) evidenceFailure(at, 'snapshot has no mutation inputs');
   const subset = (manifest: unknown, keys: string[], recipe: RecipeRelease): UnknownRecord => {

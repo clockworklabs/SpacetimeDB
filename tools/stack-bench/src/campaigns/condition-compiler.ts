@@ -67,16 +67,11 @@ interface RepairProfile extends IdentityProfile {
   scenarioValues: unknown;
 }
 
-interface ConditionSpecifications {
-  levels: Array<{ level: number; requested: string[]; expected: string[]; observed: string[] }>;
-}
-
 export interface ConditionReference {
   id: string;
   productionQuality?: boolean;
   guidanceProfile: string;
   repairPolicy: string;
-  specifications?: ConditionSpecifications;
 }
 
 export interface RequestedSelectionScope {
@@ -302,8 +297,7 @@ function resolveRepair(catalog: Catalog, reference: string): ResolvedStudyCondit
 export function validateConditionReference(input: unknown, at = 'condition'): ConditionReference {
   if (!isRecord(input)) fail(at, 'must be an object');
   const value = structuredClone(input) as UnknownRecord;
-  const fields = new Set(['id', 'guidanceProfile', 'repairPolicy',
-    'specifications', 'productionQuality']);
+  const fields = new Set(['id', 'guidanceProfile', 'repairPolicy', 'productionQuality']);
   for (const key of Object.keys(value)) if (!fields.has(key)) fail(`${at}.${key}`, 'is unknown');
   for (const key of ['id', 'guidanceProfile', 'repairPolicy']) {
     if (!Object.hasOwn(value, key)) fail(`${at}.${key}`, 'is required');
@@ -317,39 +311,6 @@ export function validateConditionReference(input: unknown, at = 'condition'): Co
     if (!conditionReference(reference)) {
       fail(`${at}.${field}`, 'must use an id');
     }
-  }
-  if (value.specifications !== undefined) {
-    strict(value.specifications, `${at}.specifications`, new Set(['levels']));
-    if (!Array.isArray(value.specifications.levels) || value.specifications.levels.length === 0) {
-      fail(`${at}.specifications.levels`, 'must be a non-empty array');
-    }
-    const specifications = value.specifications as unknown as ConditionSpecifications;
-    const seen = new Set<number>();
-    specifications.levels.forEach((entry, index) => {
-      const levelAt = `${at}.specifications.levels[${index}]`;
-      strict(entry, levelAt, new Set(['level', 'requested', 'expected', 'observed']));
-      if (!Number.isSafeInteger(entry.level) || entry.level < 1 || seen.has(entry.level)) {
-        fail(`${levelAt}.level`, 'must be a unique positive integer');
-      }
-      seen.add(entry.level);
-      for (const field of ['requested', 'expected', 'observed'] as const) {
-        if (!Array.isArray(entry[field]) || new Set(entry[field]).size !== entry[field].length
-          || entry[field].some(reference => !conditionReference(reference))) {
-          fail(`${levelAt}.${field}`, 'must contain unique ids');
-        }
-        entry[field] = [...entry[field]].sort();
-      }
-      const treatments = new Map();
-      for (const field of ['requested', 'expected', 'observed'] as const) {
-        for (const reference of entry[field]) {
-          if (treatments.has(reference)) {
-            fail(levelAt, `cannot treat ${reference} as both ${treatments.get(reference)} and ${field}`);
-          }
-          treatments.set(reference, field);
-        }
-      }
-    });
-    specifications.levels.sort((left, right) => left.level - right.level);
   }
   return canonicalizeDefinition(value) as unknown as ConditionReference;
 }

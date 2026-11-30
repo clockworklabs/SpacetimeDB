@@ -64,9 +64,9 @@ test('external synchronization scenarios are focused and state-independent', () 
     'the scenario and recipe score must agree');
 });
 
-test('901b is independently selectable from the current L1 recipe', () => {
+test('901b is independently selectable from the current recipe', () => {
   const release = buildRecipeRelease(join(ROOT, 'tracks', 'ecommerce', 'composition', 'recipes',
-    'sequential-l1.json'));
+    'progression-catalog.json'));
   const key = 'ecommerce.spec.external-data-sync.external-stock.901b';
   const check = release.checkCatalog.find(candidate => candidate.stableKey === key);
   assert(check, `${key} must exist in the release`);

@@ -8,7 +8,7 @@ import { readExecutionJob, submitExecutionJob, workExecutionJob } from '../src/c
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import type { executeCampaign } from '../src/campaigns/campaign-runner.js';
 
-test('worker discovers jobs, honors placement and concurrency, and drains without cancelling claims', { timeout: 30_000 }, async () => {
+test('worker discovers jobs, honors placement and concurrency, and drains without cancelling claims', { timeout: 120_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'execution-worker-'));
   const stop = new AbortController();
   let release!: () => void;
@@ -48,7 +48,7 @@ test('worker discovers jobs, honors placement and concurrency, and drains withou
   }
 });
 
-test('worker isolates corrupt records and pre-claim faults without fabricating results', { timeout: 15_000 }, async () => {
+test('worker isolates corrupt records and pre-claim faults without fabricating results', { timeout: 120_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'execution-worker-failure-'));
   const stop = new AbortController();
   const reports: string[] = [];

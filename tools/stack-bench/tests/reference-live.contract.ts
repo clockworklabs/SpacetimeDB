@@ -101,8 +101,8 @@ test('shared restock mutations retain every in-recipe target and execute the com
   const a = 'ecommerce.feature.warehouse-admin.admin-write.103a';
   const b = 'ecommerce.spec.access-control.warehouse-write-boundary.103b';
   for (const [name, recipe, level, expected] of [
-    ['sequential-l1', 'ecommerce.sequential-l1', 1, [a]],
     ['dependency-l3', 'ecommerce.progression-catalog', 3, [a, b]],
+    ['dependency-l6', 'ecommerce.progression-catalog', 6, [a, b]],
   ] as const) {
     const release = resolveRecipeRelease(track, level, recipe).release;
     const calibrationPath = join(track.dir, 'composition/calibrations', name + '.json');
@@ -202,7 +202,7 @@ test('reference qualification requires an explicit valid stack scope', () => {
     '--backend', 'postgres', '--track', 'ecommerce', '--level', '4']), /declared/);
   assert.equal(parseReferenceQualificationArgs(['node', 'reference-live.js',
     '--backend', 'postgres', '--track', 'ecommerce', '--level', '1',
-    '--recipe', 'ecommerce.sequential-l1']).recipe, 'ecommerce.sequential-l1');
+    '--recipe', 'ecommerce.progression-catalog']).recipe, 'ecommerce.progression-catalog');
   assert.equal(parseReferenceQualificationArgs(['node', 'reference-live.js',
     '--backend', 'postgres', '--repetitions', '1']).repetitions, 1);
   assert.throws(() => parseReferenceQualificationArgs(['node', 'reference-live.js',
@@ -234,7 +234,7 @@ test('parallel mutation qualification reserves bounded slots and exact child sha
   /run-index cap/);
 
   const argv = parallelMutationChildArgv(args,
-    { binding: { release: { id: 'ecommerce.sequential-l2' } } },
+    { binding: { release: { id: 'ecommerce.progression-catalog' } } },
     { artifactPath: '/results/w3.json', baselineBundle: '/results/clean/bundle.json',
       workerIndex: 2, workerCount: 4 });
   const after = (flag: string) => required(argv[argv.indexOf(flag) + 1], `${flag} value`);
@@ -249,14 +249,14 @@ test('parallel mutation qualification reserves bounded slots and exact child sha
 
   args.mutationIds = ['one-defect'];
   const targetedArgv = parallelMutationChildArgv(args,
-    { binding: { release: { id: 'ecommerce.sequential-l2' } } },
+    { binding: { release: { id: 'ecommerce.progression-catalog' } } },
     { artifactPath: '/results/w3.json', baselineBundle: '/results/clean/bundle.json',
       workerIndex: 2, workerCount: 4 });
   assert.equal(targetedArgv[targetedArgv.indexOf('--mutation-id') + 1], 'one-defect');
 
   args.mutationCheckpointDir = '/results/checkpoints';
   const resumable = parallelMutationChildArgv(args,
-    { binding: { release: { id: 'ecommerce.sequential-l2' } } },
+    { binding: { release: { id: 'ecommerce.progression-catalog' } } },
     { artifactPath: '/results/w3.json', baselineBundle: '/results/clean/bundle.json',
       workerIndex: 2, workerCount: 4 });
   assert.equal(required(resumable[resumable.indexOf('--mutation-checkpoint') + 1], 'mutation checkpoint')
@@ -471,18 +471,18 @@ test('partial parallel mutation accounting preserves completed shard results', (
 
 test('reference qualification resolves the exact executable calibration identity', () => {
   const current = required(loadReferenceRegistry().fixtures.find(item => item.id === 'ecommerce-reference-mongodb'), 'current MongoDB reference');
-  const context = referenceQualificationContext({ ...current, level: 1 });
-  assert.equal(record(context.identity, 'qualification identity').id, 'ecommerce.sequential-l1-calibration');
+  const context = referenceQualificationContext({ ...current, level: 3 });
+  assert.equal(record(context.identity, 'qualification identity').id, 'ecommerce.dependency-l3-calibration');
   assert.equal(record(context.identity, 'qualification identity').contentSha256,
     context.calibration.qualificationSha256);
-  const explicit = referenceQualificationContext({ ...current, level: 1 }, 'ecommerce.sequential-l1');
-  assert.equal(explicit.binding.release.id, 'ecommerce.sequential-l1');
-  assert.equal(explicit.calibration.id, 'ecommerce.sequential-l1-calibration');
+  const explicit = referenceQualificationContext({ ...current, level: 3 }, 'ecommerce.progression-catalog');
+  assert.equal(explicit.binding.release.id, 'ecommerce.progression-catalog');
+  assert.equal(explicit.calibration.id, 'ecommerce.dependency-l3-calibration');
 });
 
 test('modular reference qualification selects every exact check without prescribing specifications', () => {
   const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1');
+    'ecommerce.progression-catalog');
   const argv = referenceQualificationSelectionArgs(binding);
   const featureIds = valuesAfter(argv, '--feature-module');
   const expectedSpecifications = valuesAfter(argv, '--expect-spec');
@@ -491,7 +491,7 @@ test('modular reference qualification selects every exact check without prescrib
   assert.equal(checkKeys.length, binding.release.checkCatalog.length);
   assert.equal(new Set(checkKeys).size, checkKeys.length);
   const task = createBoundRecipeTaskRequest(binding,
-    { featureIds, expectedSpecifications, checkKeys });
+    { featureIds, expectedSpecifications, checkKeys, taskMode: 'fresh' });
   assert.equal(task.selection.checks.length, checkKeys.length);
   assert.equal(task.selection.scoredPoints, binding.release.scoring.points);
   assert.equal(required(task.selection.specifications, 'task specifications').requested.length, 0);
@@ -502,8 +502,7 @@ test('progression reference qualification follows the catalog check selection', 
   const track = loadTrack('ecommerce');
   const binding = resolveRecipeRelease(track, 3, 'ecommerce.progression-catalog');
   const catalog = resolveFeatureCatalog('progression/ecommerce.json', track);
-  const selection = resolveProgressionRecipeLevelSelection(binding, catalog, 3,
-    { cumulative: true });
+  const selection = resolveProgressionRecipeLevelSelection(binding, catalog, 3);
   const argv = referenceQualificationSelectionArgs(binding, selection);
   assert.deepEqual(valuesAfter(argv, '--check').sort(), [...selection.grader.checkKeys].sort());
   assert.deepEqual(valuesAfter(argv, '--feature-module').sort(),

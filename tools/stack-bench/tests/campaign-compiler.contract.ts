@@ -12,10 +12,17 @@ import { attemptArgv } from '../src/campaigns/campaign-runner.js';
 import { writeArtifact } from '../src/evidence/artifacts.js';
 import { parseBenchArguments } from '../commands/bench-arguments.js';
 
-const APPLIANCE = resolve(STACK_BENCH_ROOT, 'appliance');
+const APPLIANCE = resolve(STACK_BENCH_ROOT, 'appliance', 'plans');
 
 function manifest(name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(APPLIANCE, name), 'utf8')) as Record<string, unknown>;
+}
+
+// Plan fields that do not depend on depth are checked at level 1, where a compile is quickest.
+function levelOneManifest(): Record<string, unknown> {
+  const value = manifest('ecommerce-progression.json');
+  return { ...value, levels: [1],
+    selection: { levels: (value.selection as { levels: unknown[] }).levels.slice(0, 1) } };
 }
 
 function compile(value: unknown) {
@@ -27,7 +34,7 @@ function compile(value: unknown) {
 }
 
 test('campaign duration follows safe deadline arithmetic rather than a twelve-hour policy', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   for (const minutes of [1, 721, 43_200]) {
     const budgets = { ...(value.budgets as object), attemptTimeoutMinutes: minutes };
     assert.equal(validateCampaignDefinition({ ...value, budgets }).budgets.attemptTimeoutMinutes, minutes);
@@ -39,7 +46,7 @@ test('campaign duration follows safe deadline arithmetic rather than a twelve-ho
 });
 
 test('campaign effort is retained per attempt, and campaign choices change campaign identity', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   value.stacks = (value.stacks as Array<{ id: string }>).filter(stack => stack.id === 'postgres');
   const agents = value.agents as Array<Record<string, unknown>>;
   const medium = compile({ ...value, agents: agents.map(agent => ({ ...agent, effort: 'medium' })) });
@@ -56,7 +63,7 @@ test('campaign effort is retained per attempt, and campaign choices change campa
 });
 
 test('every compiled campaign records its tool policy, and the policy changes campaign identity', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   value.stacks = (value.stacks as Array<{ id: string }>).filter(stack => stack.id === 'postgres');
   const byDefault = compile(value);
   assert.deepEqual(byDefault.definition.tools, { webSearch: false, subagents: false });
@@ -84,7 +91,7 @@ test('every compiled campaign records its tool policy, and the policy changes ca
 });
 
 test('campaign repetitions use checked expansion rather than a hundred-run policy', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   const expanded = compile({ ...value, repetitions: 101 });
   assert.equal(expanded.attempts.length, 101 * expanded.stacks.length * expanded.agents.length * expanded.conditions.length);
   assert.throws(() => compile({ ...value, repetitions: Number.MAX_SAFE_INTEGER }), /array length limit/);
@@ -93,7 +100,7 @@ test('campaign repetitions use checked expansion rather than a hundred-run polic
 });
 
 test('dependency campaigns bind a graph and feature catalog by stable ID and content hash', () => {
-  const plan = compile(manifest('campaign.ecommerce-progression-reference.json'));
+  const plan = compile(manifest('ecommerce-progression.json'));
   assert(plan.featureCatalog && plan.dependencyPolicy);
   assert.match(plan.featureCatalog.identity.contentSha256, /^[a-f0-9]{64}$/);
   assert.match(plan.dependencyPolicy.identity.contentSha256, /^[a-f0-9]{64}$/);
@@ -111,14 +118,14 @@ test('dependency campaigns bind a graph and feature catalog by stable ID and con
 });
 
 test('campaign definitions reject versioned authored references', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   const selection = value.selection as { levels: Array<{ recipe: string }> };
-  selection.levels[0]!.recipe = 'ecommerce.sequential-l1@2.5.0';
+  selection.levels[0]!.recipe = 'ecommerce.progression-catalog@2.5.0';
   assert.throws(() => validateCampaignDefinition(value), /recipe.*invalid/);
 });
 
 test('prior interface retention defaults on in new plans and freezes the JSON opt-out', () => {
-  const value = manifest('campaign.ecommerce-progression-reference.json');
+  const value = levelOneManifest();
   assert.equal(validateCampaignDefinition(value).mode.retainPriorContracts, undefined,
     'stored definitions without the option must not be reinterpreted');
   const enabled = compile(value);
@@ -148,7 +155,7 @@ test('prior interface retention defaults on in new plans and freezes the JSON op
 });
 
 test('campaign runtime accepts immutable local IDs and registry digests, but rejects tags', () => {
-  const value = manifest('campaign.paid-l1.json');
+  const value = manifest('paid-l1.json');
   value.state = 'frozen';
   const runtime = value.runtime as Record<string, unknown>;
   const id = `sha256:${'a'.repeat(64)}`;
@@ -168,7 +175,7 @@ test('campaign runtime accepts immutable local IDs and registry digests, but rej
 });
 
 test('cost/completion thresholds are declared numeric campaign policy, not inferred from results', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   const analysis = value.analysis as Record<string, unknown>;
   analysis.spendThresholdsUsd = [0, 2, 5];
   analysis.completionTargets = [0.5, 1];
@@ -181,7 +188,7 @@ test('cost/completion thresholds are declared numeric campaign policy, not infer
 });
 
 test('campaigns bind the repeated-finding stop independently of repair allowance', () => {
-  const value = manifest('campaign.ecommerce-progression-reference.json');
+  const value = levelOneManifest();
   const baseline = compile(value);
   const plan = compile({ ...value, repair: { selection: 'feature', budget: { perFeature: 5 } },
     mode: { ...(value.mode as object), unchangedFailureLimit: 5 } });
@@ -197,7 +204,7 @@ test('campaigns bind the repeated-finding stop independently of repair allowance
 });
 
 test('OpenRouter fixes one provider route in the campaign and attempt identity', () => {
-  const value = manifest('campaign.example.json');
+  const value = manifest('demo.json');
   const rates = Object.values((value.pricing as { models: Record<string, unknown> }).models)[0];
   value.pricing = { ...(value.pricing as object), models: { 'openai/gpt-5.3-codex': rates } };
   const selection = { adapter: 'openrouter', adapterVersion: '1.0.0',
@@ -206,7 +213,7 @@ test('OpenRouter fixes one provider route in the campaign and attempt identity',
   const first = compile(value);
   assert(first.attempts.every(attempt => attempt.providerRoute === 'openai'
     && attempt.maxOutputTokens === 8192));
-  for (const maxOutputTokens of [undefined, 0, 128001, 1.5]) {
+  for (const maxOutputTokens of [undefined, 0, 262145, 1.5]) {
     assert.throws(() => validateCampaignDefinition({ ...value,
       agents: [{ ...selection, maxOutputTokens }] }), /maxOutputTokens/);
   }

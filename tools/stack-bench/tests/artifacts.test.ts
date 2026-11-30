@@ -11,7 +11,7 @@ test('run artifacts are atomic and identify the producing run', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-artifact-'));
   try {
     const path = join(root, 'run.json');
-    const mode = { id: 'sequential', version: '1.0.0' };
+    const mode = { id: 'dependency', workSelection: 'progressive' };
     const featureCatalog = { id: 'catalog', sha256: 'a'.repeat(64) };
     writeRunJson(path, { id: 'run-a', mode, featureCatalog, levels: [] });
     const artifact = readRunJson(path, 'run-a');

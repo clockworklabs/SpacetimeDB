@@ -33,8 +33,10 @@ In Windows PowerShell 5, replace `> file` with `| Out-File -Encoding utf8 file`,
 or the file is written as UTF-16.
 
 `setup` creates the volume, pins the two local images by content ID, pulls the
-database images, installs the prepared plans, and keeps any existing plans and
-credentials. `operator.env` is ignored by Git.
+database images, installs the prepared plans, and keeps existing credentials.
+`setup` refreshes the three draft plans and never replaces `plans/paid-l1.json`
+or a preset, so after an upgrade delete ones it can no longer compile.
+`operator.env` is ignored by Git.
 
 `controller` below means this Compose prefix:
 
@@ -114,7 +116,7 @@ attempt is using.
 
 ```sh
 docker compose --env-file operator.env -f appliance/docker-compose.yaml config --quiet
-controller preflight --backend spacetime,postgres,mongodb --track ecommerce --levels 1 --run-index 0 --agent-adapter reference-fixture --guidance neutral
+controller preflight --backend spacetime,convex,supabase,postgres,mongodb --track ecommerce --levels 1 --run-index 0 --agent-adapter reference-fixture --guidance neutral
 controller campaign trial plans/reference-check.json --out campaigns/reference-check
 ```
 
@@ -127,7 +129,7 @@ model calls. Run both before collecting model results.
 A plan fixes everything a campaign needs: model, stacks, features, checks,
 budgets, repetitions, parallelism, pricing, and the exact image IDs. Plans live
 under `plans/` in the state volume. Setup installs `plans/paid-l1.json` from
-[`campaign.paid-l1.json`](campaign.paid-l1.json); inspect it before launch:
+[`plans/paid-l1.json`](plans/paid-l1.json); inspect it before launch:
 
 ```sh
 controller campaign show plans/paid-l1.json
@@ -137,7 +139,7 @@ Use a new plan ID and output directory for each comparison, and never edit a
 running campaign's plan. A plan frozen on another machine binds that machine's
 image IDs and will not run here.
 
-Plan fields that shape a dependency campaign:
+Plan fields that shape a campaign:
 
 - `mode.workSelection`: how much ready work each session gets. `feature` (one),
   `progressive` (every ready feature, the default), or `all-at-once`.
@@ -190,7 +192,7 @@ attempts finish, and exit 2. Set the variable to a number for a fixed quota.
   It does not change the plan, the cost cap, or the repair allowance. A stopped
   attempt can take a grant only at a completed-depth checkpoint; then
   `campaign resume`.
-- More repairs for a dependency campaign:
+- More repairs:
   `campaign grant-repairs <dir> --attempt <id> --grant-id <unique-id> --level <N> --feature <id> --repairs <N>`,
   then `campaign resume`.
 - A pause between depths in one live execution: set `mode.pauseAfterDepth` in
@@ -255,7 +257,7 @@ attempts across hosts or share provider quotas.
 
 ## Upload to StackBench
 
-Report a finished, frozen dependency campaign, then publish it to a file or to
+Report a finished, frozen campaign, then publish it to a file or to
 the site:
 
 ```sh

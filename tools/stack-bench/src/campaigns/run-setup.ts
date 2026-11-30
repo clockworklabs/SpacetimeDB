@@ -122,7 +122,7 @@ export function prepareRun(results: string, input: unknown, env: NodeJS.ProcessE
   }
   d.id = request.key; d.title = request.key;
   d.levels = d.levels.filter(level => level <= request.level);
-  if (d.selection.levels) d.selection.levels = d.selection.levels.filter(level => d.levels.includes(level.level));
+  d.selection.levels = d.selection.levels.filter(level => d.levels.includes(level.level));
   d.stacks = select(d.stacks, request.stacks, stack => stack.id).map(stack => ({ ...stack, repetitions: request.repetitions }));
   d.agents = request.agents.map(({ index, effort, model, pricing, pricingSource, pricingCapturedAt,
     maxOutputTokens, outputLimitSource, providerRoute }) => {
@@ -159,12 +159,7 @@ export function prepareRun(results: string, input: unknown, env: NodeJS.ProcessE
       ...(maxOutputTokens ? { maxOutputTokens } : {}), ...(providerRoute ? { providerRoute } : {}) };
   });
   d.conditions = select(d.conditions, request.conditions, condition => condition.id);
-  for (const condition of d.conditions) {
-    condition.productionQuality = request.productionQuality;
-    if (condition.specifications?.levels) {
-      condition.specifications.levels = condition.specifications.levels.filter(level => d.levels.includes(level.level));
-    }
-  }
+  for (const condition of d.conditions) condition.productionQuality = request.productionQuality;
   d.repetitions = request.repetitions; d.parallelism = request.parallelism;
   d.repair = { ...d.repair, budget: { total: request.repairs } };
   d.budgets = { attemptTimeoutMinutes: request.timeoutMinutes, maxCostUsdPerAttempt: request.maxCostUsd };

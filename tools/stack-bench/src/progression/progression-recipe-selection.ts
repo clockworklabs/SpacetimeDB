@@ -373,15 +373,14 @@ export function resolveProgressionRepairTarget(binding: RecipeBinding,
 }
 
 export function resolveProgressionRecipeLevelSelection(binding: RecipeBinding, input: unknown,
-  level: number, { cumulative = true }: { cumulative?: boolean } = {}): ProgressionRecipeSelections {
+  level: number): ProgressionRecipeSelections {
   const { definition } = validateCatalog(input);
   const promptNodeIds = definition.nodes.filter(node => node.level === level)
     .map(node => node.id);
   if (promptNodeIds.length === 0) {
     throw new Error(`progression has no nodes at level ${level}`);
   }
-  const gradingNodes = definition.nodes.filter(node => cumulative
-    ? node.level <= level : node.level === level);
+  const gradingNodes = definition.nodes.filter(node => node.level <= level);
   return resolveSelections(binding, definition, promptNodeIds,
     gradingNodes.map(node => node.id), gradingNodes.flatMap(node =>
       node.gradingChecks.map(check => ({ ...check, nodeId: node.id }))),

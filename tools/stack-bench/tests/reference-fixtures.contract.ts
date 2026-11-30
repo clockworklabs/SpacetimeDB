@@ -55,13 +55,11 @@ test('reference kinds and backends come from the adapters that deploy references
 test('a recipe-bound full fixture can serve only its declared progression action levels', () => {
   const registry = loadReferenceRegistry();
   for (const backend of ['mongodb', 'postgres', 'spacetime']) {
-    for (const [recipe, levels] of [['ecommerce.progression-catalog', [1, 2, 3, 4, 5, 6]],
-      ['ecommerce.sequential-l1', [1]], ['ecommerce.sequential-l2', [2]]] as const) {
-      for (const level of levels) {
-        const fixture = selectReferenceFixture(registry, { backend, track: 'ecommerce', level, recipe });
-        assert.equal(fixture.id, `ecommerce-reference-${backend}`);
-        assert.equal(fixture.targetPath, `reference-apps/ecommerce/${backend}`);
-      }
+    for (const level of [1, 2, 3, 4, 5, 6]) {
+      const fixture = selectReferenceFixture(registry, { backend, track: 'ecommerce', level,
+        recipe: 'ecommerce.progression-catalog' });
+      assert.equal(fixture.id, `ecommerce-reference-${backend}`);
+      assert.equal(fixture.targetPath, `reference-apps/ecommerce/${backend}`);
     }
   }
 
@@ -85,13 +83,13 @@ test('default reference tooling follows the current recipe', () => {
   const selection = resolveReferenceSelection(registry, {
     backend: 'mongodb', track: 'ecommerce', level: 1,
   });
-  assert.equal(selection.recipe, 'ecommerce.sequential-l1');
+  assert.equal(selection.recipe, 'ecommerce.progression-catalog');
   assert.equal(selection.fixture.id, 'ecommerce-reference-mongodb');
 
   const l2 = resolveReferenceSelection(registry, {
     backend: 'mongodb', track: 'ecommerce', level: 2,
   });
-  assert.equal(l2.recipe, 'ecommerce.sequential-l2');
+  assert.equal(l2.recipe, 'ecommerce.progression-catalog');
   assert.equal(l2.fixture.id, 'ecommerce-reference-mongodb');
 
   assert.throws(() => resolveReferenceSelection(registry, {

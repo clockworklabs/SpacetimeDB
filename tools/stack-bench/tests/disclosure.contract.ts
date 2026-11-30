@@ -18,7 +18,7 @@ import { progressionEngine } from '../src/progression/progression-engine.js';
 import { priorProgressionContractIds, resolveProgressionRecipeAction }
   from '../src/progression/progression-recipe-selection.js';
 
-const reference = join(STACK_BENCH_ROOT, 'appliance', 'campaign.ecommerce-progression-reference.json');
+const reference = join(STACK_BENCH_ROOT, 'appliance', 'plans', 'ecommerce-progression.json');
 const placeholder = (route: string): string => route.replace(/\{[a-zA-Z]+\}|:[a-zA-Z]+/g, '{}');
 
 function* eachStep(steps: readonly CompiledStep[]): Generator<CompiledStep> {

@@ -346,7 +346,7 @@ export function referenceQualificationContext(fixture: ReferenceFixture,
     throw new Error(`${calibration.id} feature catalog identity does not match`);
   }
   const progressionSelection = catalog
-    ? resolveProgressionRecipeLevelSelection(binding, catalog, level, { cumulative: true }) : null;
+    ? resolveProgressionRecipeLevelSelection(binding, catalog, level) : null;
   const selectedCheckKeys = progressionSelection?.grader.checkKeys
     ?? binding.release.checkCatalog.map(check => check.stableKey);
   return { binding, calibration, identity: calibrationQualificationIdentity(calibration),

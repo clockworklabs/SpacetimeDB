@@ -308,7 +308,7 @@ function discoverIds(actor: Actor, needle: string): DiscoveredId[] {
       || left.proximity - right.proximity);
 }
 
-export function replayHeaders(
+function replayHeaders(
   write: Pick<CapturedWrite, 'headers'>,
   overrides: HeaderRecord = {},
 ): HeaderRecord {

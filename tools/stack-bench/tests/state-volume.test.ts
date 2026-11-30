@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
+import { seedPlans } from '../appliance/seed-plans.js';
 import { prepareStateVolume, writeStateSecret } from '../appliance/state-volume.js';
 import { DATABASE_IMAGES } from '../src/stacks/database-containers.js';
 import { stackReleaseImages } from '../src/stacks/stack-identities.js';
@@ -54,67 +54,50 @@ test('setup removes unattached dependency volumes from other images and nothing 
   assert.match(env, new RegExp(`STACK_BENCH_RELEASE_DEPS_VOLUME=${current}`));
 });
 
-test('setup installs an image-bound paid demo and preserves an existing plan', () => {
+test('setup installs the starter plans and never rebinds a plan or preset bound to images', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-setup-'));
   const controller = `sha256:${'a'.repeat(64)}`;
   const build = `sha256:${'b'.repeat(64)}`;
-  let initialization: readonly string[] = [];
+  const stacks = ['spacetime', 'convex', 'supabase', 'postgres', 'mongodb'];
   try {
-    prepareStateVolume({}, args => {
-      if (args[0] === 'version') return 'linux';
-      if (args[0] === 'image') return args.at(-1) === 'stack-bench-build:local' ? build : controller;
-      if (args[0] === 'volume' && args[1] === 'inspect') return '/state';
-      if (args[0] === 'run') initialization = args;
-      return '';
-    });
-    const script = initialization[initialization.indexOf('-e') + 1]!;
-    const localScript = script.replaceAll('/opt/stack-bench/appliance',
-      resolve(STACK_BENCH_ROOT, 'appliance').replaceAll('\\', '/'));
-    const initialize = (image: string) => execFileSync(process.execPath,
-      ['-e', localScript, root, image, build]);
-    initialize(controller);
-    assert.equal(readFileSync(join(root, 'results', 'plans', 'demo.json'), 'utf8'),
-      readFileSync(resolve(STACK_BENCH_ROOT, 'appliance', 'campaign.demo.json'), 'utf8'));
-    const path = join(root, 'results', 'plans', 'paid-l1.json');
-    const bytes = readFileSync(path, 'utf8');
-    const plan = JSON.parse(bytes);
-    assert.equal(plan.state, 'frozen');
-    assert.equal(plan.runtime.controllerImage, controller);
-    assert.equal(plan.runtime.buildImage, build);
-    assert.equal(plan.parallelism, 3);
-    assert.equal(plan.budgets.maxCostUsdPerAttempt, 10);
-    const compiled = compileCampaignFile(path);
+    seedPlans(root, controller, build);
+    for (const name of ['demo.json', 'reference-check.json', 'ecommerce-progression.json']) {
+      const installed = readFileSync(join(root, 'results/plans', name), 'utf8');
+      assert.equal(installed, readFileSync(join(STACK_BENCH_ROOT, 'appliance/plans', name), 'utf8'));
+      assert.equal(JSON.parse(installed).mode.id, 'dependency');
+    }
+    const paidPath = join(root, 'results/plans/paid-l1.json');
+    const paid = JSON.parse(readFileSync(paidPath, 'utf8'));
+    assert.deepEqual(paid.stacks.map((stack: { id: string }) => stack.id), stacks);
+    assert.equal(paid.budgets.maxCostUsdPerAttempt, 10);
+    assert.equal(paid.runtime.controllerImage, controller);
+    assert.equal(paid.runtime.buildImage, build);
+    const compiled = compileCampaignFile(paidPath);
     assert.equal(compiled.state, 'frozen');
-    assert.deepEqual(compiled.definition.runtime, plan.runtime);
-    const presetBytes = new Map<string, string>();
-    for (const id of ['ecommerce-sequential', 'ecommerce-progressive', 'ecommerce-progressive-l3', 'ecommerce-single-build']) {
-      const presetPath = join(root, 'results/run-presets', `${id}.json`);
-      presetBytes.set(presetPath, readFileSync(presetPath, 'utf8'));
-      const preset = JSON.parse(presetBytes.get(presetPath)!);
+    assert.deepEqual(compiled.definition.runtime, paid.runtime);
+    const bound = new Map([[paidPath, readFileSync(paidPath, 'utf8')]]);
+    for (const id of ['ecommerce-progressive-l3', 'ecommerce-progressive', 'ecommerce-single-build']) {
+      const path = join(root, 'results/run-presets', `${id}.json`);
+      bound.set(path, readFileSync(path, 'utf8'));
+      const preset = JSON.parse(bound.get(path)!);
       assert.equal(preset.runtime.controllerImage, controller);
       assert.equal(preset.runtime.buildImage, build);
       assert.equal(preset.agents[0].adapter, 'claude-code');
       assert.equal(preset.repair.budget.total, 0);
       assert.equal(preset.conditions.length, 4);
-      if (id === 'ecommerce-single-build') assert.equal(preset.mode.workSelection, 'all-at-once');
-      if (id === 'ecommerce-progressive' || id === 'ecommerce-progressive-l3') {
-        assert.deepEqual(preset.mode, { id: 'dependency', workSelection: 'progressive',
-          retainPriorContracts: true, unchangedFailureLimit: 7 });
-        assert.deepEqual(preset.budgets, { attemptTimeoutMinutes: 240, maxCostUsdPerAttempt: 50 });
-      }
-      if (id === 'ecommerce-progressive-l3') {
+      assert.equal(preset.mode.id, 'dependency');
+      assert.equal(preset.mode.workSelection, id === 'ecommerce-single-build' ? 'all-at-once' : 'progressive');
+      assert.deepEqual(preset.budgets, { attemptTimeoutMinutes: 240, maxCostUsdPerAttempt: 50 });
+      assert.equal(preset.parallelism, preset.stacks.length);
+      if (id !== 'ecommerce-progressive') {
         assert.deepEqual(preset.levels, [1, 2, 3]);
-        assert.deepEqual(preset.selection.levels.map((selection: { level: number }) => selection.level), [1, 2, 3]);
-        assert.deepEqual(preset.stacks.map((stack: { id: string }) => stack.id), ['mongodb', 'postgres', 'spacetime', 'convex']);
-        assert.equal(preset.stacks.at(-1).adapterVersion, '1.0.0');
-        assert.equal(preset.parallelism, 4);
-      } else assert.equal(preset.stacks.length, 3, 'existing three-stack presets keep their scope');
+        assert.deepEqual(preset.stacks.map((stack: { id: string }) => stack.id), stacks);
+      }
     }
-    initialize(`sha256:${'c'.repeat(64)}`);
-    assert.equal(readFileSync(path, 'utf8'), bytes, 'setup must not rebind an existing plan');
-    for (const [presetPath, original] of presetBytes) {
-      assert.equal(readFileSync(presetPath, 'utf8'), original, 'setup must not rebind an existing preset');
-    }
+    writeFileSync(join(root, 'results/plans/demo.json'), '{}');
+    seedPlans(root, `sha256:${'c'.repeat(64)}`, build);
+    for (const [path, bytes] of bound) assert.equal(readFileSync(path, 'utf8'), bytes, path);
+    assert.notEqual(readFileSync(join(root, 'results/plans/demo.json'), 'utf8'), '{}', 'setup refreshes its drafts');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

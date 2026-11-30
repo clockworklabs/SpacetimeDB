@@ -8,8 +8,8 @@ import { auditProgressionReferenceCampaign, formatProgressionReferenceCampaignAu
   from '../src/campaigns/progression-reference-campaign-audit.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 
-const campaignPath = join(STACK_BENCH_ROOT, 'appliance',
-  'campaign.ecommerce-progression-reference.json');
+const campaignPath = join(STACK_BENCH_ROOT, 'appliance', 'plans',
+  'ecommerce-progression.json');
 const plan = compileCampaignFile(campaignPath);
 
 function completedCampaign() {

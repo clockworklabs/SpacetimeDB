@@ -11,7 +11,6 @@ import { sha256 } from '../evidence/provenance.js';
 import { interfaceNeutralText } from './agent-visible-contract.js';
 import type {
   CompiledOwnedTaskFragment,
-  CompiledRecipeSelectionCatalog,
   CompiledRecipePlan,
 } from './composition-compiler.js';
 import type { CompiledStep } from './definition-compiler.js';
@@ -79,7 +78,7 @@ interface RecipeSourceManifestEntry {
 
 export interface RecipeRelease extends RecipeReleaseIdentity {
   title: string;
-  sequence: { level: number } | null;
+  sequence: null;
   capabilities: string[];
   scoring: { mode: string; checks: number; points: number };
   checkCatalog: RecipeCheck[];
@@ -90,7 +89,7 @@ export interface RecipeRelease extends RecipeReleaseIdentity {
   };
   task: {
     mode: string;
-    baseRecipe: RecipeReleaseIdentity | null;
+    baseRecipe: null;
     requirements: RecipeTaskFragment[];
     contracts: RecipeTaskFragment[];
     requirementSha256: string;
@@ -99,14 +98,10 @@ export interface RecipeRelease extends RecipeReleaseIdentity {
   };
 }
 
-export type RecipeExecutionOwnership =
-  | { kind: 'current'; level?: number }
-  | { kind: 'inherited'; fromLevel?: number };
-
 export interface RecipeExecution {
   id: string;
   source?: string;
-  ownership: RecipeExecutionOwnership;
+  ownership: { kind: 'current'; level?: number };
 }
 
 interface RecipeSelectionIdentity {
@@ -385,19 +380,12 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
   const documents = taskDocuments(plan);
   const details = checkDetails(plan);
 
-  let baseRelease = null;
-  if (plan.recipe.task.baseRecipe) {
-    baseRelease = buildRecipeRelease(join(root, 'composition', plan.recipe.task.baseRecipe.path), {
-      trackRoot: root,
-    });
-  }
-
   const meaningDocument = canonicalizeDefinition({
     schemaVersion: RECIPE_RELEASE_SCHEMA_VERSION,
     track: plan.recipe.track,
     task: {
       mode: plan.recipe.task.mode,
-      baseMeaningSha256: baseRelease?.meaningSha256 ?? null,
+      baseMeaningSha256: null,
       requirements: documents.requirements.map(({ id, owners, ownerConditions,
         requiresFeatures, text }) => ({
         id, owners, ...(ownerConditions === undefined ? {} : { ownerConditions }),
@@ -447,7 +435,7 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
     track: plan.recipe.track,
     task: {
       mode: plan.recipe.task.mode,
-      baseExecutionSha256: baseRelease?.executionSha256 ?? null,
+      baseExecutionSha256: null,
     },
     fixture: {
       warehouses: plan.fixture.warehouses,
@@ -508,7 +496,7 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
   }));
 
   const fixturePath = realpathSync(resolve(dirname(absoluteRecipe), recipeFixturePath(rawRecipe, absoluteRecipe)));
-  const ownSources = [
+  const sourceManifest = mergeSources([
     sourceEntry(root, trackManifestPath, 'track-manifest'),
     sourceEntry(root, absoluteRecipe, 'recipe'),
     sourceEntry(root, fixturePath, 'fixture'),
@@ -516,10 +504,6 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
     ...plan.execution.map(execution => sourceEntry(root, join(root, execution.source), 'scenario')),
     ...documents.requirements.map(fragment => sourceEntry(root, join(root, fragment.path), 'requirement-source')),
     ...documents.contracts.map(fragment => sourceEntry(root, join(root, fragment.path), 'contract-source')),
-  ];
-  const sourceManifest = mergeSources([
-    ...ownSources,
-    ...(baseRelease?.sourceManifest ?? []),
   ]);
   const packSource = (pack: CompiledRecipePlan['packs'][number]) => {
     const path = trackRelative(root, join(root, 'composition', pack.path));
@@ -533,10 +517,10 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
     id: plan.recipe.id,
     title: plan.recipe.title,
     track: plan.recipe.track,
-    sequence: plan.recipe.sequence,
+    sequence: null,
     task: {
       mode: plan.recipe.task.mode,
-      baseRecipe: baseRelease ? recipeReleaseIdentity(baseRelease) : null,
+      baseRecipe: null,
       requirements: documents.requirements.map(({ text: _text, ...fragment }) => fragment),
       contracts: documents.contracts.map(({ text: _text, ...fragment }) => fragment),
       requirementSha256: sha256(documents.requirementText),
@@ -583,97 +567,10 @@ function buildCompiledRecipeRelease(absoluteRecipe: string, root: string,
   return { release, meaning: meaningDocument, execution: executionDocument };
 }
 
-function sequentialBasePlan(plan: CompiledRecipePlan, track: { dir: string }, level: number): CompiledRecipePlan {
-  if (plan.recipe.sequence?.level !== Number(level) || Number(level) <= 1) {
-    throw new Error(`${plan.recipe.id} is not sequential L${level}`);
-  }
-  const base = plan.recipe.task.baseRecipe;
-  if (!base) throw new Error(`${plan.recipe.id} has no sequential base recipe`);
-  const basePlan = compileRecipeFile(join(track.dir, 'composition', base.path), {
-    trackRoot: track.dir,
-  });
-  const candidateByKey = new Map(plan.checks.map(check => [check.stableKey, check]));
-  for (const check of basePlan.checks) {
-    const carried = candidateByKey.get(check.stableKey);
-    if (!carried || canonicalDefinitionJson(carried) !== canonicalDefinitionJson(check)) {
-      throw new Error(`${plan.recipe.id} does not carry base check ${check.stableKey} exactly`);
-    }
-  }
-  return basePlan;
-}
-
-function executionStableKeys(execution: CompiledRecipePlan['execution'][number]): string[] {
-  return execution.checkGroups.flatMap(group => group.feature.criteria.map(criterion =>
-    `${group.stablePackId ?? group.packId}.${group.checkGroupId}.${criterion.id}`));
-}
-
-// Preserve check ownership through the exact base-recipe chain.
-function sequentialUpgradeExecutionPlan(
-  plan: CompiledRecipePlan,
-  track: { dir: string },
-  level: number,
-): RecipeExecution[] {
-  const base = plan.recipe.task.baseRecipe;
-  if (!base) throw new Error(`${plan.recipe.id} has no sequential base recipe`);
-  const basePlan = compileRecipeFile(join(track.dir, 'composition', base.path), {
-    trackRoot: track.dir,
-  });
-  const baseLevel = basePlan.recipe.sequence?.level;
-  if (baseLevel === undefined || !Number.isInteger(baseLevel)
-      || baseLevel < 1 || baseLevel !== Number(level) - 1) {
-    throw new Error(`${plan.recipe.id} must inherit exact L${Number(level) - 1}, `
-      + `not L${baseLevel}`);
-  }
-  const baseExecution = executionPlanForRecipe(basePlan, track, baseLevel);
-  const baseById = new Map(basePlan.execution.map(execution => [execution.id, execution]));
-  const baseOrigins = new Map<string, number>();
-  for (const owned of baseExecution) {
-    const execution = baseById.get(owned.id);
-    if (!execution) throw new Error(`base recipe lost execution ${owned.id}`);
-    const origin = owned.ownership.kind === 'inherited'
-      ? owned.ownership.fromLevel : owned.ownership.level;
-    if (origin === undefined) throw new Error(`base recipe execution ${owned.id} has no owner level`);
-    for (const stableKey of executionStableKeys(execution)) baseOrigins.set(stableKey, origin);
-  }
-
-  return plan.execution.map(execution => {
-    const stableKeys = executionStableKeys(execution);
-    const inherited = stableKeys.filter(stableKey => baseOrigins.has(stableKey));
-    if (inherited.length === 0) {
-      return { id: execution.id, source: execution.source,
-        ownership: { kind: 'current' as const, level: Number(level) } };
-    }
-    if (inherited.length !== stableKeys.length) {
-      throw new Error(`${plan.recipe.id} execution ${execution.id} `
-        + 'mixes inherited and current-level checks');
-    }
-    const origins = new Set<number>();
-    for (const stableKey of inherited) {
-      const origin = baseOrigins.get(stableKey);
-      if (origin === undefined) throw new Error(`base recipe lost check owner ${stableKey}`);
-      origins.add(origin);
-    }
-    if (origins.size !== 1) {
-      throw new Error(`${plan.recipe.id} execution ${execution.id} `
-        + `mixes checks owned by levels ${[...origins].sort((a, b) => a - b).join(', ')}`);
-    }
-    return { id: execution.id, source: execution.source,
-      ownership: { kind: 'inherited' as const, fromLevel: [...origins][0] ?? baseLevel } };
-  });
-}
-
 export function executionPlanForRecipe(
   plan: CompiledRecipePlan,
-  track: { dir: string },
   level: number,
 ): RecipeExecution[] {
-  const sequenceLevel = plan.recipe.sequence?.level;
-  if (sequenceLevel !== undefined && sequenceLevel !== Number(level)) {
-    throw new Error(`${plan.recipe.id} is sequential L${sequenceLevel}, not L${level}`);
-  }
-  if (sequenceLevel !== undefined && sequenceLevel > 1) {
-    return sequentialUpgradeExecutionPlan(plan, track, level);
-  }
   return plan.execution.map(execution => ({
     id: execution.id,
     source: execution.source,
@@ -690,26 +587,7 @@ export function executionPlanForRelease(recipePath: string, {
   }
   const root = realpathSync(resolve(trackRoot));
   const plan = compileRecipeFile(recipePath, { trackRoot: root });
-  return executionPlanForRecipe(plan, { dir: root }, Number(level));
-}
-
-function assertSequentialBase(plan: CompiledRecipePlan, selection: CompiledRecipeSelectionCatalog,
-  track: Track, level: number): void {
-  if (Number(level) <= 1) return;
-  const base = plan.recipe.task.baseRecipe;
-  const alias = `L${Number(level) - 1}`;
-  const selected = selection.entries.filter(entry => entry.alias === alias);
-  if (!base || selected.length !== 1) throw new Error(`${plan.recipe.id} requires one ${alias} base recipe`);
-  sequentialBasePlan(plan, track, level);
-  const current = selected[0];
-  if (!current || base.id !== current.recipe.id) {
-    throw new Error(`${plan.recipe.id} does not select the current ${alias} recipe`);
-  }
-  const embedded = buildRecipeRelease(join(track.dir, 'composition', base.path), { trackRoot: track.dir });
-  const resolved = buildRecipeRelease(join(track.dir, 'composition', current.recipe.path), { trackRoot: track.dir });
-  if (embedded.contentSha256 !== resolved.contentSha256) {
-    throw new Error(`${plan.recipe.id} does not bind the current ${alias} content`);
-  }
+  return executionPlanForRecipe(plan, Number(level));
 }
 
 export function validateRecipeRequest(requested: unknown): ResolvedRecipe | null {
@@ -732,34 +610,24 @@ export function resolveRecipeRelease(track: Track, level: number,
   requested: RecipeRequest | null = null): RecipeBinding | null {
   const alias = `L${Number(level)}`;
   const exact = validateRecipeRequest(requested);
-  const modes = exact ? ['sequential', 'dependency'] as const : ['sequential'] as const;
-  const choices = modes.flatMap(selectionMode => {
-    const path = join(track.dir, 'composition', `${selectionMode}.json`);
-    if (!existsSync(path)) return [];
-    const catalog = compileRecipeSelectionFile(path, { trackRoot: track.dir });
-    return catalog.entries.filter(entry => entry.alias === alias
-      && (!exact || entry.recipe.id === exact.id)).map(entry => ({ catalog, entry, path }));
-  });
-  if (!choices.length && !exact) return null;
-  if (choices.length !== 1) throw new Error(`${alias} requires exactly one selected recipe; found ${choices.length}`);
-  const choice = choices[0];
-  if (!choice) throw new Error(`${alias} recipe selection disappeared`);
-  const { catalog, entry: selected, path: selectionPath } = choice;
+  const selectionPath = join(track.dir, 'composition', 'dependency.json');
+  const selected = existsSync(selectionPath)
+    ? compileRecipeSelectionFile(selectionPath, { trackRoot: track.dir }).entries
+      .find(entry => entry.alias === alias && (!exact || entry.recipe.id === exact.id))
+    : undefined;
+  if (!selected) {
+    if (exact) throw new Error(`${alias} requires exactly one selected recipe; found 0`);
+    return null;
+  }
   const recipePath = join(track.dir, 'composition', selected.recipe.path);
   const plan = compileRecipeFile(recipePath, { trackRoot: track.dir });
-  if (plan.recipe.sequence?.level !== undefined && plan.recipe.sequence.level !== Number(level)) {
-    throw new Error(`${plan.recipe.id} is sequential L${plan.recipe.sequence.level}, not ${alias}`);
-  }
-  if (plan.recipe.sequence?.level && plan.recipe.sequence.level > 1) {
-    assertSequentialBase(plan, catalog, track, level);
-  }
   const { release } = buildCompiledRecipeRelease(realpathSync(recipePath), realpathSync(track.dir), plan);
   if (exact?.contentSha256 && release.contentSha256 !== exact.contentSha256) {
     throw new Error(`${exact.id} content changed: expected ${exact.contentSha256}, resolved ${release.contentSha256}`);
   }
   return { alias, selection: { path: trackRelative(track.dir, selectionPath),
     sha256: sha256(readFileSync(selectionPath)) }, recipePath, plan,
-    execution: executionPlanForRecipe(plan, track, level), release };
+    execution: executionPlanForRecipe(plan, level), release };
 }
 
 export function requireRecipeRelease(

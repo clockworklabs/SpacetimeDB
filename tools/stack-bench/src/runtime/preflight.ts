@@ -68,7 +68,6 @@ export interface PreflightRequest {
   supervisorState?: string;
   requestedScopes?: RequestedScope[];
   featureCatalog?: unknown;
-  mode?: { id?: string };
   agentSkills?: string[] | null;
 }
 
@@ -341,8 +340,7 @@ export function runPreflight(
           }
           const selection = requested.selection.requested;
           const resolvedRequest = featureCatalog
-            ? resolveProgressionRecipeLevelSelection(binding, featureCatalog, requested.level,
-              { cumulative: request.mode?.id === 'dependency' }).grader.request
+            ? resolveProgressionRecipeLevelSelection(binding, featureCatalog, requested.level).grader.request
             : createBoundRecipeTaskRequest(binding, selection.features
               ? { featureIds: selection.features,
                   requestedSpecifications: selection.specifications?.requested,

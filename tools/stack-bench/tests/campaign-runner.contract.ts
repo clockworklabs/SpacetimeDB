@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import { readCampaignTimeBudget, requestCampaignTimeGrant } from '../src/campaigns/campaign-time-grant.js';
-import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
+import { campaignProgressionOwner, compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import type { CampaignAttemptPlan, CompiledCampaignPlan }
   from '../src/campaigns/campaign-compiler.js';
 import { emptyArtifactIdentities, readArtifact,
@@ -25,7 +25,6 @@ import { attemptArgv, campaignRetryAuthority,
 import { expectedDependencyRunOutcomeKind, validateCampaignRun }
   from '../src/campaigns/campaign-run-validation.js';
 import { createCheckEvidence } from '../src/evidence/check-evidence.js';
-import { hashDirectory } from '../src/evidence/provenance.js';
 import { compileProgressionInput, dependencyRuntimeDefinition }
   from '../src/progression/progression-definition.js';
 import { progressionEngine } from '../src/progression/progression-engine.js';
@@ -34,15 +33,9 @@ import { writeProgressionState } from '../src/progression/progression-state.js';
 import { claimNextAttempt, initializeCampaignDirectory, readCampaignState,
   writeCampaignState } from '../src/campaigns/campaign-scheduler.js';
 import type { CampaignState } from '../src/campaigns/campaign-scheduler.js';
+import { completedRun } from './fixtures/dashboard-fixture.js';
 
 type UnknownRecord = Record<string, unknown>;
-interface MutableSelection extends UnknownRecord {
-  sha256: string;
-  scoredPoints: number;
-  specifications?: { requested: string[]; expected: string[]; observed: string[] };
-  scoredChecks?: Array<UnknownRecord & { stableKey: string; points: number }>;
-  observedChecks?: Array<UnknownRecord & { stableKey: string; points: number }>;
-}
 
 test('campaign paths reject escapes and existing symbolic-link segments', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-campaign-path-'));
@@ -78,21 +71,11 @@ interface MutableOutcome extends UnknownRecord {
 }
 interface MutableLevel extends UnknownRecord {
   level: number;
-  selection?: MutableSelection;
   score?: number | null;
   max?: number | null;
-  repairs?: number;
   graded?: boolean;
   error?: string;
-  contractPass?: boolean | null;
-  regression?: { score: number; max: number } | null;
-  firstBuild?: UnknownRecord & { score?: number; max?: number; outcome?: MutableOutcome;
-    observations?: UnknownRecord & { sourceSha256: string; selectionSha256: string;
-      selectedChecks: string[]; reportedChecks: string[]; passedPoints: number;
-      observedPoints: number; scoreContribution: boolean; repairVisible: boolean } };
   buildSessions?: Array<UnknownRecord & { costReceipts?: unknown[] }>;
-  repair?: { status: string; limit: number; used: number;
-    stopReason: string | null };
   outcome?: MutableOutcome;
 }
 interface MutableRun extends UnknownRecord {
@@ -100,13 +83,9 @@ interface MutableRun extends UnknownRecord {
   levels: MutableLevel[];
   outcome: MutableOutcome;
   totals?: { costUsd?: number; costComplete?: boolean };
-  validation?: { ladder: UnknownRecord & { blockedLevels: number[] } };
 }
 
-const APPLIANCE_ROOT = resolve(STACK_BENCH_ROOT, 'appliance');
 const example = join(STACK_BENCH_ROOT, 'tests', 'fixtures', 'campaign.deterministic.json');
-const productBrief = join(APPLIANCE_ROOT,
-  'campaign.product-brief-reference.json');
 const dependencyModelFree = resolve(STACK_BENCH_ROOT, 'tests', 'fixtures',
   'dependency-model-free-campaign.json');
 const compiledExample = compileCampaignFile(example);
@@ -115,38 +94,38 @@ const examplePlan = (): CompiledCampaignPlan => structuredClone(compiledExample)
 const dependencyExamplePlan = (): CompiledCampaignPlan =>
   structuredClone(compiledDependencyModelFree);
 
-// A valid run artifact carries the exact planned selection for each level; the
-// modular example selection made this mandatory for level-1 fixtures.
-const plannedSelection = (attempt: CampaignAttemptPlan, level: number): MutableSelection =>
-  structuredClone(attempt.condition.requested.levels.find(item => item.level === level)!
-    .selection) as MutableSelection;
 const experimentIdentity = (plan: CompiledCampaignPlan) => ({ id: plan.id, version: plan.version,
   sha256: plan.contentSha256, state: plan.state });
 
-function writeFakePackageEvidence(output: string, level: MutableLevel,
-  status: 'passed' | 'failed' = 'passed'): void {
-  if (!level.selection) throw new Error('fake package evidence requires a selection');
-  const source = join(output, 'source');
-  mkdirSync(source, { recursive: true });
-  writeFileSync(join(source, 'app.js'), 'export const ready = true;\n');
-  const sourceHash = hashDirectory(source).sha256;
-  const checks = level.selection.scoredChecks ?? [];
-  const checkKeys = checks.map(check => check.stableKey);
-  writeArtifact(join(output, 'grading', 'bundle.json'), {
-    kind: 'grade_bundle', id: `fake-grade-${level.level}`, payload: {
-      observation: 'scored', source: { sha256: sourceHash }, suites: { fake: { features: [{
-        id: 'fake', setupEvidence: createCheckEvidence({ status: 'passed', code: 'completed',
-          phase: 'setup', startedAtMs: 1, completedAtMs: 2 }),
-        criteria: checks.map(check => ({ id: check.stableKey, stableKey: check.stableKey,
-          points: check.points, evidence: createCheckEvidence({ status,
-            code: status === 'passed' ? 'completed' : 'test_result', phase: 'assertion',
-            startedAtMs: 1, completedAtMs: 2 }) })),
-      }] } },
-      totals: { score: level.score, max: level.max },
-      selection: { sha256: level.selection.sha256, checks,
-        attemptedChecks: checkKeys, reportedChecks: checkKeys, notRun: [] },
-    },
+// A run that stopped before its first grade, with the progression state it leaves behind.
+function interruptedRun(output: string, plan: CompiledCampaignPlan, attempt: CampaignAttemptPlan,
+  record = (state: ReturnType<typeof progressionEngine.initialize>) => state) {
+  const progression = compileProgressionInput(dependencyRuntimeDefinition(
+    plan.featureCatalog!, plan.dependencyPolicy!));
+  const state = record(progressionEngine.initialize(progression.definition));
+  writeProgressionState(join(output, 'progression-state.json'), {
+    progression, featureCatalogIdentity: plan.featureCatalog!.identity,
+    dependencyPolicyIdentity: plan.dependencyPolicy!.identity,
+    owner: campaignProgressionOwner(plan, attempt, { workspace: true }), state,
   });
+  return { mode: attempt.mode, track: plan.definition.track, backend: attempt.stack,
+    model: attempt.model, pricing: attempt.pricing, guidance: attempt.guidance,
+    condition: attempt.condition, selectionRequest: plan.definition.selection,
+    featureCatalog: attempt.featureCatalog, dependencyPolicy: attempt.dependencyPolicy,
+    progressionOwner: campaignProgressionOwner(plan, attempt),
+    progressionStatus: liveProgressionStatus(state), skills: attempt.skills,
+    runtime: { buildImage: 'test-build-image' },
+    validation: { ladder: { policy: 'dependency-graph', requestedLevels: attempt.levels,
+      completedLevels: [], stoppedAfterLevel: null, blockedLevels: [] } },
+    levels: [] as MutableLevel[] };
+}
+
+function runEnvelope(plan: CompiledCampaignPlan, attempt: CampaignAttemptPlan): MutableRun['artifactEnvelope'] {
+  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
+  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
+  return { attempt: { parentId: attempt.id },
+    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
+      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) };
 }
 
 test('campaign failures prefer the last explicit error over stack and exit noise', () => {
@@ -222,7 +201,7 @@ test('attempt argv is derived completely from the compiled campaign plan', () =>
   assert.throws(() => attemptArgv(dependencyPlan, attempt, '/campaign/dependency', 0),
     /requires its compiled campaign plan path/);
   assert.throws(() => attemptArgv(dependencyPlan, { ...attempt,
-    mode: { id: 'sequential', version: '1.0.0' },
+    mode: { id: 'other' },
   }, '/campaign/dependency', 0, '/campaign/plan.json'),
   /mode and dependency policy do not match/);
 });
@@ -267,163 +246,136 @@ test('campaign retry budget subtracts every prior execution cost', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('campaign validation accepts only an explicit pass-before-next-level application gate', () => {
+test('campaign validation binds a run to its planned attempt', () => {
   const plan = examplePlan();
-  const attempt = plan.attempts.find(item => item.levels.length > 1) ?? { ...plan.attempts[0], levels: [1, 2] };
-  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const run: MutableRun = { artifactEnvelope: { attempt: { parentId: attempt.id },
-    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-  mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-  pricing: attempt.pricing,
-  guidance: attempt.guidance, condition: attempt.condition,
-  selectionRequest: plan.definition.selection, skills: attempt.skills,
-  runtime: { buildImage: 'test-build-image' }, totals: { costUsd: 0 },
-  levels: [{ level: 1, selection: plannedSelection(attempt, 1) }],
-  outcome: { kind: 'harness_failure', reason: 'provider-session-error' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  const waits = mkdtempSync(join(tmpdir(), 'grading-waits-'));
+  const attempt = plan.attempts[0];
+  const resultDir = mkdtempSync(join(tmpdir(), 'stack-bench-campaign-run-'));
   try {
-    writeFileSync(join(waits, 'grading-waits.json'), JSON.stringify([{ startedAt: 0, resumedAt: 2_000 }]));
-    const queued = { ...run, gradingWaitMs: 3_000, totals: { ...run.totals, gradingWaitSec: 3 } };
-    assert.throws(() => validateCampaignRun(plan, attempt, queued, { buildImage: 'test-build-image' }),
-      /requires a positive duration and evidence directory/);
-    assert.throws(() => validateCampaignRun(plan, attempt, queued, { buildImage: 'test-build-image', resultDir: waits }),
-      /exceeds its receipt/);
-    assert.throws(() => validateCampaignRun(plan, attempt, { ...queued, gradingWaitMs: 2_000 },
-      { buildImage: 'test-build-image', resultDir: waits }), /does not match its record/);
-  } finally { rmSync(waits, { recursive: true, force: true }); }
-  // A continuation that inherited the pause depth advances without pausing again.
-  const paused = { ...attempt, mode: { ...attempt.mode, pauseAfterDepth: 1 } };
-  const beyond = { ...run, mode: paused.mode, levels: [...run.levels, { level: 2 }] };
-  assert.throws(() => validateCampaignRun(plan, paused, beyond, { buildImage: 'test-build-image' }),
-    /beyond its planned boundary/);
-  // This fixture plans no level 2, so later level checks may still refuse the run.
-  try {
-    validateCampaignRun(plan, paused, { ...beyond, progressionResume: { inheritedLevels: [1] } } as typeof beyond,
-      { buildImage: 'test-build-image' });
-  } catch (error) { assert.doesNotMatch(String(error), /beyond its planned boundary/); }
-  assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
-    condition: { ...attempt.condition, productionQuality: !attempt.condition.productionQuality } },
-  { buildImage: 'test-build-image' }), /does not match.*condition/);
-  for (const changedSettings of [{ providerRoute: 'other' }, { maxOutputTokens: 1 }]) {
-    assert.throws(() => validateCampaignRun(plan, attempt, { ...run, ...changedSettings },
-      { buildImage: 'test-build-image' }), /does not match.*(?:providerRoute|maxOutputTokens)/);
-  }
-  // A run records the tool policy it used, which must be the plan's.
-  assert.deepEqual(attempt.tools, { webSearch: false, subagents: false });
-  const recorded = { ...run, setup: { tools: attempt.tools } };
-  assert.equal(validateCampaignRun(plan, attempt, recorded, { buildImage: 'test-build-image' }), recorded);
-  assert.throws(() => validateCampaignRun(plan, attempt, { ...run, setup: { tools: { webSearch: true, subagents: false } } },
-    { buildImage: 'test-build-image' }), /does not match.*tools/);
-  assert.throws(() => validateCampaignRun(plan, attempt,
-    { ...run, mode: { id: 'dependency', version: '3.2.0' } },
-    { buildImage: 'test-build-image' }), /does not match.*mode/);
-  assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
-    artifactEnvelope: { ...run.artifactEnvelope, identities: {
-      ...run.artifactEnvelope.identities,
-      experiment: { ...(run.artifactEnvelope.identities.experiment as UnknownRecord),
-        sha256: 'a'.repeat(64) },
-    } } }, { buildImage: 'test-build-image' }), /does not match.*identities\.experiment/);
-  assert.throws(() => validateCampaignRun(plan, attempt,
-    { ...run, levels: [{ level: 1 }] }, { buildImage: 'test-build-image' }), error => {
-    assert(error instanceof Error);
-    assert.match(error.message, /levels\.L1\.selection/);
-    assert.doesNotMatch(error.message, /canonical JSON data/);
-    return true;
-  });
-  assert.throws(() => validateCampaignRun(plan, attempt,
-    { ...run, outcome: { kind: 'app_failure' } }, { buildImage: 'test-build-image' }),
-  /does not match.*levels/);
-  const appFailure = { kind: 'app_failure', phase: 'grading', reason: null,
-    appFailures: ['restock-race/202/202a'], inconclusive: [], harnessFailures: [] };
-  const gated: MutableRun = { ...run,
-    validation: { ladder: { policy: 'pass-before-next-level', requestedLevels: [1, 2],
-      completedLevels: [1], stoppedAfterLevel: 1, blockedLevels: [2] } },
-    levels: [{ level: 1, selection: plannedSelection(attempt, 1),
-      graded: true, score: 56, max: 57, repairs: 3,
-      firstBuild: { score: 31, max: 57, outcome: appFailure },
-      repair: { status: 'budget-exhausted', limit: 3, used: 3,
-        stopReason: 'budget-exhausted' }, outcome: appFailure }],
-    outcome: { kind: 'app_failure', levels: { 1: appFailure } } };
-  assert.equal(validateCampaignRun(plan, attempt, gated,
-    { buildImage: 'test-build-image' }), gated);
-  assert.throws(() => validateCampaignRun(plan, attempt, { ...gated,
-    validation: { ladder: { ...gated.validation!.ladder, blockedLevels: [] } } },
-  { buildImage: 'test-build-image' }), /does not match.*levels/);
+    const run: MutableRun = { artifactEnvelope: runEnvelope(plan, attempt),
+      ...interruptedRun(resultDir, plan, attempt), totals: { costUsd: 0 },
+      outcome: { kind: 'harness_failure', reason: 'provider-session-error' } };
+    const options = { buildImage: 'test-build-image', resultDir };
+    assert.equal(validateCampaignRun(plan, attempt, run, options), run);
+    const waits = mkdtempSync(join(tmpdir(), 'grading-waits-'));
+    try {
+      writeFileSync(join(waits, 'grading-waits.json'), JSON.stringify([{ startedAt: 0, resumedAt: 2_000 }]));
+      const queued = { ...run, gradingWaitMs: 3_000, totals: { ...run.totals, gradingWaitSec: 3 } };
+      assert.throws(() => validateCampaignRun(plan, attempt, queued, { buildImage: 'test-build-image' }),
+        /requires a positive duration and evidence directory/);
+      assert.throws(() => validateCampaignRun(plan, attempt, queued, { buildImage: 'test-build-image', resultDir: waits }),
+        /exceeds its receipt/);
+      assert.throws(() => validateCampaignRun(plan, attempt, { ...queued, gradingWaitMs: 2_000 },
+        { buildImage: 'test-build-image', resultDir: waits }), /does not match its record/);
+    } finally { rmSync(waits, { recursive: true, force: true }); }
+    // A continuation that inherited the pause depth advances without pausing again.
+    const paused = { ...attempt, mode: { ...attempt.mode, pauseAfterDepth: 1 } };
+    const beyond = { ...run, mode: paused.mode, levels: [...run.levels, { level: 2 }] };
+    assert.throws(() => validateCampaignRun(plan, paused, beyond, options),
+      /beyond its planned boundary/);
+    // This fixture plans no level 2, so later level checks may still refuse the run.
+    try {
+      validateCampaignRun(plan, paused, { ...beyond, progressionResume: { inheritedLevels: [1] } } as typeof beyond,
+        options);
+    } catch (error) { assert.doesNotMatch(String(error), /beyond its planned boundary/); }
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
+      condition: { ...attempt.condition, productionQuality: !attempt.condition.productionQuality } },
+    options), /does not match.*condition/);
+    for (const changedSettings of [{ providerRoute: 'other' }, { maxOutputTokens: 1 }]) {
+      assert.throws(() => validateCampaignRun(plan, attempt, { ...run, ...changedSettings },
+        options), /does not match.*(?:providerRoute|maxOutputTokens)/);
+    }
+    // A run records the tool policy it used, which must be the plan's.
+    assert.deepEqual(attempt.tools, { webSearch: false, subagents: false });
+    const recorded = { ...run, setup: { tools: attempt.tools } };
+    assert.equal(validateCampaignRun(plan, attempt, recorded, options), recorded);
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run, setup: { tools: { webSearch: true, subagents: false } } },
+      options), /does not match.*tools/);
+    assert.throws(() => validateCampaignRun(plan, attempt,
+      { ...run, mode: { id: 'dependency', version: '3.2.0' } }, options), /does not match.*mode/);
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
+      artifactEnvelope: { ...run.artifactEnvelope, identities: {
+        ...run.artifactEnvelope.identities,
+        experiment: { ...(run.artifactEnvelope.identities.experiment as UnknownRecord),
+          sha256: 'a'.repeat(64) },
+      } } }, options), /does not match.*identities\.experiment/);
+    assert.throws(() => validateCampaignRun(plan, attempt,
+      { ...run, levels: [{ level: 1 }] }, options), error => {
+      assert(error instanceof Error);
+      assert.match(error.message, /levels\.L1\.progressionAttempt/);
+      assert.doesNotMatch(error.message, /canonical JSON data/);
+      return true;
+    });
+    assert.throws(() => validateCampaignRun(plan, attempt,
+      { ...run, outcome: { kind: 'app_failure' } }, options), /does not match.*levels/);
+  } finally { rmSync(resultDir, { recursive: true, force: true }); }
 });
 
 test('campaign validation accepts a zero-level interrupted run without invented cost totals', () => {
   const compiled = examplePlan();
   const plan = { ...compiled, definition: { ...compiled.definition,
     budgets: { ...compiled.definition.budgets, maxCostUsdPerAttempt: 100 } } };
-  const attempt = { ...plan.attempts[0], levels: [1, 2] };
-  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const run: MutableRun = { artifactEnvelope: { attempt: { parentId: attempt.id },
-    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-  mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-  pricing: attempt.pricing,
-  guidance: attempt.guidance, condition: attempt.condition,
-  selectionRequest: plan.definition.selection, skills: attempt.skills,
-  runtime: { buildImage: 'test-build-image' }, levels: [],
-  outcome: { kind: 'ungraded', reason: 'coding session did not run' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  assert.throws(() => validateCampaignRun(plan, attempt,
-    { ...run, outcome: { kind: 'app_failure' } }, { buildImage: 'test-build-image' }),
-  /does not match.*levels.*totals\.costUsd/);
-  assert.throws(() => validateCampaignRun(plan, attempt,
-    { ...run, backend: 'wrong' }, { buildImage: 'test-build-image' }),
-  /does not match.*backend/);
+  const attempt = plan.attempts[0];
+  const resultDir = mkdtempSync(join(tmpdir(), 'stack-bench-campaign-run-'));
+  try {
+    const run: MutableRun = { artifactEnvelope: runEnvelope(plan, attempt),
+      ...interruptedRun(resultDir, plan, attempt),
+      outcome: { kind: 'ungraded', reason: 'coding session did not run' } };
+    const options = { buildImage: 'test-build-image', resultDir };
+    assert.equal(validateCampaignRun(plan, attempt, run, options), run);
+    assert.throws(() => validateCampaignRun(plan, attempt,
+      { ...run, outcome: { kind: 'app_failure' } }, options),
+    /does not match.*levels.*totals\.costUsd/);
+    assert.throws(() => validateCampaignRun(plan, attempt,
+      { ...run, backend: 'wrong' }, options),
+    /does not match.*backend/);
+  } finally { rmSync(resultDir, { recursive: true, force: true }); }
 });
 
 test('paid campaign validation requires cost evidence unless the agent failed', () => {
   const plan = examplePlan();
-  const attempt = plan.attempts.find(item => item.levels.length > 1)
-    ?? { ...plan.attempts[0], levels: [1, 2] };
+  const attempt = plan.attempts[0];
   const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
   agent.costLimit = 'native';
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
   const receipt = { complete: true, reconciled: true, error: null, costUsd: 1.25 };
-  const run: MutableRun = {
-    artifactEnvelope: { attempt: { parentId: attempt.id },
-      identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-        experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-    mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-    pricing: attempt.pricing,
-    guidance: attempt.guidance, condition: attempt.condition,
-    selectionRequest: plan.definition.selection, skills: attempt.skills,
-    runtime: { buildImage: 'test-build-image' },
-    totals: { costUsd: 1.25, costComplete: true },
-    levels: [{ level: 1, selection: plannedSelection(attempt, 1),
-      buildSessions: [{ costUsd: 1.25, costComplete: true,
-        costReceipts: [{ invocation: 1, receipt }] }] }],
-    outcome: { kind: 'harness_failure', reason: 'provider-session-error' },
-  };
+  const resultDir = mkdtempSync(join(tmpdir(), 'stack-bench-campaign-run-'));
+  try {
+    const run: MutableRun = {
+      artifactEnvelope: runEnvelope(plan, attempt),
+      ...interruptedRun(resultDir, plan, attempt, state => progressionEngine.recordResult(state, {
+        attemptId: 'paid-failure', outcome: 'inconclusive',
+        category: 'harness_failure', reason: 'provider-session-error',
+      })),
+      totals: { costUsd: 1.25, costComplete: true },
+      levels: [{ level: 1, graded: false, score: null, max: null,
+        outcome: { kind: 'harness_failure', phase: 'coding-session', reason: 'provider-session-error' },
+        buildSessions: [{ costUsd: 1.25, costComplete: true,
+          costReceipts: [{ invocation: 1, receipt }] }] }],
+      outcome: { kind: 'harness_failure', reason: 'provider-session-error' },
+    };
+    const options = { buildImage: 'test-build-image', resultDir };
 
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  assert.doesNotThrow(() => validateCampaignRun(plan, attempt, {
-    ...run, totals: { ...run.totals, costComplete: false },
-  }, { buildImage: 'test-build-image' }));
-  assert.throws(() => validateCampaignRun(plan, attempt, {
-    ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
-    totals: { ...run.totals, costComplete: false },
-  }, { buildImage: 'test-build-image' }), /totals\.costComplete.*costEvidence/);
-  assert.throws(() => validateCampaignRun(plan, attempt, {
-    ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
-    levels: [{ ...run.levels[0]!, buildSessions: [{
-      ...run.levels[0]!.buildSessions?.[0], costReceipts: [],
-    }] }],
-  }, { buildImage: 'test-build-image' }), /costEvidence/);
-  assert.throws(() => validateCampaignRun(plan, attempt, {
-    ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
-    levels: [{ ...run.levels[0]!, buildSessions: [{
-      ...run.levels[0]!.buildSessions?.[0], costReceipts: [{ invocation: 1,
-        receipt: { ...receipt, reconciled: false, error: 'not reconciled' } }],
-    }] }],
-  }, { buildImage: 'test-build-image' }), /costEvidence/);
+    assert.equal(validateCampaignRun(plan, attempt, run, options), run);
+    assert.doesNotThrow(() => validateCampaignRun(plan, attempt, {
+      ...run, totals: { ...run.totals, costComplete: false },
+    }, options));
+    assert.throws(() => validateCampaignRun(plan, attempt, {
+      ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
+      totals: { ...run.totals, costComplete: false },
+    }, options), /totals\.costComplete.*costEvidence/);
+    assert.throws(() => validateCampaignRun(plan, attempt, {
+      ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
+      levels: [{ ...run.levels[0]!, buildSessions: [{
+        ...run.levels[0]!.buildSessions?.[0], costReceipts: [],
+      }] }],
+    }, options), /costEvidence/);
+    assert.throws(() => validateCampaignRun(plan, attempt, {
+      ...run, outcome: { kind: 'app_failure', reason: 'app is incomplete' },
+      levels: [{ ...run.levels[0]!, buildSessions: [{
+        ...run.levels[0]!.buildSessions?.[0], costReceipts: [{ invocation: 1,
+          receipt: { ...receipt, reconciled: false, error: 'not reconciled' } }],
+      }] }],
+    }, options), /costEvidence/);
+  } finally { rmSync(resultDir, { recursive: true, force: true }); }
 });
 
 test('dependency validation keeps a conclusive grade when its repair session is interrupted', () => {
@@ -554,208 +506,36 @@ test('dependency validation requires a matching pre-grade failure attempt', () =
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('campaign validation accepts an explicit repeated-findings pause but rejects an unexplained stop', () => {
+test('campaign validation requires package evidence, scores, and repairs that match the grade', () => {
   const plan = examplePlan();
   const attempt = plan.attempts[0];
-  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const run: MutableRun = { artifactEnvelope: { attempt: { parentId: attempt.id },
-    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-  mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-  pricing: attempt.pricing,
-  guidance: attempt.guidance, condition: attempt.condition,
-  selectionRequest: plan.definition.selection, skills: attempt.skills,
-  runtime: { buildImage: 'test-build-image' }, totals: { costUsd: 0 },
-  levels: [{ level: 1, selection: plannedSelection(attempt, 1), score: 0, max: 57, repairs: 1,
-    firstBuild: { score: 0, max: 57, outcome: { kind: 'app_failure' } },
-    repair: { status: 'incomplete', limit: 3, used: 1, stopReason: null },
-    outcome: { kind: 'app_failure' } }], outcome: { kind: 'app_failure' } };
-  assert.throws(() => validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }),
-    /levels\.L1\.repair/);
-  run.levels[0] = { ...run.levels[0]!,
-    repair: { status: 'incomplete', limit: 3, used: 1,
-      stopReason: 'repeated-findings' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  run.levels[0] = { ...run.levels[0]!,
-    repair: { status: 'incomplete', limit: 3, used: 1,
-      stopReason: 'no-source-change' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  run.levels[0] = { ...run.levels[0]!, repairs: 3,
-    repair: { status: 'incomplete', limit: 3, used: 3,
-      stopReason: 'no-source-change' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  run.levels[0] = { ...run.levels[0]!, repairs: 3,
-    repair: { status: 'budget-exhausted', limit: 3, used: 3, stopReason: null } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  run.levels[0] = { ...run.levels[0]!, score: 57 };
-  assert.throws(() => validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }),
-    /levels\.L1\.score/);
-  run.levels[0] = { ...run.levels[0]!, contractPass: false,
-    outcome: { kind: 'app_failure', appFailures: ['contract-lint'] } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run,
-    'a behaviorally perfect app may still fail the separately reported contract lint');
-  run.levels[0] = { ...run.levels[0]!, regression: { score: 0, max: 1 } };
-  assert.throws(() => validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }),
-    /levels\.L1\.regression/,
-    'L1 has no earlier level and cannot report an inherited regression');
-  run.levels[0] = { ...run.levels[0]!, regression: null, contractPass: null,
-    outcome: { kind: 'app_failure', appFailures: ['systems/diagnostic'] } };
-  assert.throws(() => validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }),
-    /levels\.L1\.score/,
-    'test-development evidence cannot turn a perfect scored result into an application failure');
-  run.levels[0] = { ...run.levels[0]!, score: 0, outcome: { kind: 'passed' },
-    repair: { status: 'corrected', limit: 3, used: 3, stopReason: null } };
-  assert.throws(() => validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }),
-    /outcome\.kind/);
-});
-
-test('campaign validation requires complete first-build and final measurement coverage', () => {
-  const plan = examplePlan();
-  const attempt = plan.attempts[0];
-  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const outcome = { kind: 'passed', inconclusive: [], harnessFailures: [] };
-  const run: MutableRun = { artifactEnvelope: { attempt: { parentId: attempt.id },
-    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-  mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-  pricing: attempt.pricing,
-  guidance: attempt.guidance, condition: attempt.condition,
-  selectionRequest: plan.definition.selection, skills: attempt.skills,
-  runtime: { buildImage: 'test-build-image' }, totals: { costUsd: 0 },
-  levels: [{ level: 1, graded: true, selection: plannedSelection(attempt, 1),
-    score: 57, max: 57, repairs: 0,
-    firstBuild: { score: 57, max: 57, outcome },
-    repair: { status: 'not-needed', limit: 3, used: 0, stopReason: null },
-    outcome }], outcome: { kind: 'passed' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  const missingPackage = mkdtempSync(join(tmpdir(), 'stack-bench-missing-package-'));
+  const root = mkdtempSync(join(tmpdir(), 'stack-bench-completed-run-'));
   try {
-    assert.throws(() => validateCampaignRun(plan, attempt, run, {
-      buildImage: 'test-build-image', resultDir: missingPackage,
-    }), /packageEvidence\.source.*packageEvidence\.grading/);
-  } finally { rmSync(missingPackage, { recursive: true, force: true }); }
+    const resultDir = join(root, 'result');
+    const { identities, payload } = completedRun(resultDir, plan, attempt);
+    const run = { artifactEnvelope: { attempt: { parentId: attempt.id }, identities }, ...payload };
+    assert.equal(validateCampaignRun(plan, attempt, run, { resultDir }), run);
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
+      totals: { ...run.totals, score: 0 } }, { resultDir }), /totals\.score/);
+    const level = run.levels[0]!;
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
+      levels: [{ ...level, repair: { ...level.repair, used: 1 } }] }, { resultDir }), /levels\.L1\.repair\.used/);
+    assert.throws(() => validateCampaignRun(plan, attempt, { ...run,
+      levels: [{ ...level, score: -1 }] }, { resultDir }), /levels\.L1\.score/);
 
-  const contradictoryPackage = mkdtempSync(join(tmpdir(), 'stack-bench-contradictory-package-'));
-  try {
-    writeFakePackageEvidence(contradictoryPackage, run.levels[0]!, 'failed');
-    assert.throws(() => validateCampaignRun(plan, attempt, run, {
-      buildImage: 'test-build-image', resultDir: contradictoryPackage,
-    }), /packageEvidence\.grading\.outcome/);
-  } finally { rmSync(contradictoryPackage, { recursive: true, force: true }); }
+    const bundlePath = join(resultDir, 'grading', 'bundle.json');
+    const bundle = readArtifact<{ suites: Record<string, { features: Array<{ criteria: UnknownRecord[] }> }> }>(bundlePath);
+    bundle.payload.suites.fixture!.features[0]!.criteria[0]!.evidence = createCheckEvidence({ status: 'failed',
+      code: 'test_result', phase: 'assertion', startedAtMs: 1, completedAtMs: 2 });
+    writeArtifact(bundlePath, bundle);
+    assert.throws(() => validateCampaignRun(plan, attempt, run, { resultDir }),
+      /packageEvidence\.grading\.outcome/);
 
-  const missingFirstBuildPoint = structuredClone(run);
-  missingFirstBuildPoint.levels[0]!.firstBuild!.score = 56;
-  missingFirstBuildPoint.levels[0]!.firstBuild!.max = 56;
-  assert.throws(() => validateCampaignRun(plan, attempt, missingFirstBuildPoint,
-    { buildImage: 'test-build-image' }), /firstBuild\.max/);
-
-  const missingFinalPoint = structuredClone(run);
-  missingFinalPoint.levels[0]!.max = 56;
-  missingFinalPoint.levels[0]!.score = 56;
-  assert.throws(() => validateCampaignRun(plan, attempt, missingFinalPoint,
-    { buildImage: 'test-build-image' }), /levels\.L1\.max/);
-
-  const inconclusiveFirstBuild = structuredClone(run);
-  inconclusiveFirstBuild.levels[0]!.firstBuild!.outcome = { kind: 'app_failure',
-    appFailures: ['feature/accounts'],
-    inconclusive: ['ecommerce.spec.concurrency-safety.duplicate-checkout.203b'] };
-  assert.throws(() => validateCampaignRun(plan, attempt, inconclusiveFirstBuild,
-    { buildImage: 'test-build-image' }), /firstBuild\.outcome\.inconclusive/);
-
-  const inconclusiveFinal = structuredClone(run);
-  inconclusiveFinal.levels[0]!.outcome = { kind: 'app_failure',
-    appFailures: ['feature/accounts'],
-    inconclusive: ['ecommerce.spec.concurrency-safety.duplicate-checkout.203b'] };
-  inconclusiveFinal.outcome = { kind: 'app_failure' };
-  inconclusiveFinal.levels[0]!.score = 56;
-  inconclusiveFinal.levels[0]!.repairs = 3;
-  inconclusiveFinal.levels[0]!.repair = { status: 'budget-exhausted', limit: 3,
-    used: 3, stopReason: null };
-  assert.throws(() => validateCampaignRun(plan, attempt, inconclusiveFinal,
-    { buildImage: 'test-build-image' }), /final\.outcome\.inconclusive/);
-});
-
-test('campaign validation binds observed-only evidence to its exact first-build selection', () => {
-  const compiled = examplePlan();
-  const sourceSha256 = 'a'.repeat(64);
-  const selectionSha256 = 'b'.repeat(64);
-  const scoredChecks = [
-    { stableKey: 'feature/accounts', points: 1, treatment: 'requested' as const },
-    { stableKey: 'authorization/session', points: 1, treatment: 'expected' as const },
-  ];
-  const observedChecks = [
-    { stableKey: 'durability/session', points: 1, treatment: 'observed' as const },
-  ];
-  const selectedObservedKeys = observedChecks.map(check => check.stableKey);
-  const specifications = { requested: [], expected: ['authorization'],
-    observed: ['durability'] };
-  const baseAttempt = compiled.attempts[0];
-  const baseLevel = baseAttempt.condition.requested.levels[0];
-  const requestedLevels: CampaignAttemptPlan['condition']['requested']['levels'] = [{
-    ...baseLevel, level: 1, selection: { ...baseLevel.selection, schemaVersion: 3,
-      sha256: selectionSha256, scoredPoints: 2, specifications, scoredChecks, observedChecks } }];
-  const condition = { ...baseAttempt.condition, requested: {
-    ...baseAttempt.condition.requested, levels: requestedLevels } };
-  const plan = { ...compiled, conditions: compiled.conditions.map(item =>
-    item.contentSha256 === condition.contentSha256 ? condition : item) } as CompiledCampaignPlan;
-  const attempt: CampaignAttemptPlan = { ...baseAttempt, condition };
-  const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
-  const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const run: MutableRun = { artifactEnvelope: { attempt: { parentId: attempt.id },
-    identities: emptyArtifactIdentities({ engine: plan.identities.engine,
-      experiment: experimentIdentity(plan), agentAdapter: agent.identity, stackAdapter: stack }) },
-  mode: attempt.mode, track: plan.definition.track, backend: attempt.stack, model: attempt.model,
-  pricing: attempt.pricing,
-  guidance: attempt.guidance, condition: attempt.condition,
-  selectionRequest: plan.definition.selection, skills: attempt.skills,
-  runtime: { buildImage: 'test-build-image' }, totals: { costUsd: 0 },
-  levels: [{ level: 1, score: 0, max: 2, repairs: 3,
-    selection: { schemaVersion: 3, sha256: selectionSha256, scoredPoints: 2,
-      specifications,
-      scoredChecks, observedChecks },
-    firstBuild: { score: 0, max: 2, outcome: { kind: 'app_failure' },
-      source: { sha256: sourceSha256, files: 1 }, observations: {
-      sourceSha256, selectionSha256, selectedChecks: selectedObservedKeys,
-      reportedChecks: selectedObservedKeys, passedPoints: 1, observedPoints: 1,
-      scoreContribution: false, repairVisible: false,
-      artifact: 'first-build-l1-observed/bundle.json', outcome: { kind: 'passed' },
-    } },
-    repair: { status: 'budget-exhausted', limit: 3, used: 3,
-      stopReason: null }, outcome: { kind: 'app_failure' } }],
-  outcome: { kind: 'app_failure' } };
-  assert.equal(validateCampaignRun(plan, attempt, run, { buildImage: 'test-build-image' }), run);
-  const wrongExpected = structuredClone(run);
-  wrongExpected.levels[0]!.selection!.specifications!.expected = [];
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongExpected,
-    { buildImage: 'test-build-image' }), /selection\.specifications/);
-  const visibleToRepair = structuredClone(run);
-  visibleToRepair.levels[0]!.firstBuild!.observations!.repairVisible = true;
-  assert.throws(() => validateCampaignRun(plan, attempt, visibleToRepair,
-    { buildImage: 'test-build-image' }), /firstBuild\.observations\.repairVisible/);
-  const wrongSource = structuredClone(run);
-  wrongSource.levels[0]!.firstBuild!.observations!.sourceSha256 = 'c'.repeat(64);
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongSource,
-    { buildImage: 'test-build-image' }), /firstBuild\.observations\.sourceSha256/);
-  const wrongDenominator = structuredClone(run);
-  wrongDenominator.levels[0]!.firstBuild!.observations!.observedPoints = 2;
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongDenominator,
-    { buildImage: 'test-build-image' }), /firstBuild\.observations\.observedPoints/);
-  const wrongWeight = structuredClone(run);
-  wrongWeight.levels[0]!.selection!.observedChecks![0]!.points = 2;
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongWeight,
-    { buildImage: 'test-build-image' }), /selection\.observedChecks/);
-  const wrongScoreDenominator = structuredClone(run);
-  wrongScoreDenominator.levels[0]!.max = 1;
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongScoreDenominator,
-    { buildImage: 'test-build-image' }), /levels\.L1\.max/);
-  const wrongPlannedSelection = structuredClone(run);
-  wrongPlannedSelection.levels[0]!.selection!.observedChecks![0]!.stableKey = 'durability/cart';
-  wrongPlannedSelection.levels[0]!.firstBuild!.observations!.selectedChecks = ['durability/cart'];
-  wrongPlannedSelection.levels[0]!.firstBuild!.observations!.reportedChecks = ['durability/cart'];
-  assert.throws(() => validateCampaignRun(plan, attempt, wrongPlannedSelection,
-    { buildImage: 'test-build-image' }), /selection\.observedChecks/);
+    rmSync(join(resultDir, 'source'), { recursive: true });
+    rmSync(join(resultDir, 'grading'), { recursive: true });
+    assert.throws(() => validateCampaignRun(plan, attempt, run, { resultDir }),
+      /packageEvidence\.source.*packageEvidence\.grading/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('ordinary campaign execution refuses draft plans', async () => {
@@ -868,14 +648,11 @@ test('model-free campaign execution checkpoints an authorized retry and every co
             identities: emptyArtifactIdentities({ experiment: experimentIdentity(planned),
               agentAdapter: agent.identity,
               stackAdapter: stack }),
-            mode: attempt.mode, track: planned.definition.track,
-            backend: attempt.stack, model: attempt.model, pricing: attempt.pricing,
-            guidance: attempt.guidance, condition: attempt.condition,
-            selectionRequest: planned.definition.selection,
-            skills: attempt.skills, runtime: { buildImage: options.env.STACK_BENCH_IMAGE },
+            ...interruptedRun(output, planned, attempt),
+            runtime: { buildImage: options.env.STACK_BENCH_IMAGE },
             backendLease: { runId: 'fake-provider-failure', backend: attempt.stack,
               state: 'released' },
-            levels: [], outcome: { kind: 'provider_failure', phase: 'coding-session',
+            outcome: { kind: 'provider_failure', phase: 'coding-session',
               reason: 'coding-session-failed', provider: { providerStatus: 503 } } });
           writeArtifact(join(output, 'recovery.json'), { kind: 'recovery',
             id: 'fake-provider-failure-recovery',
@@ -889,28 +666,10 @@ test('model-free campaign execution checkpoints an authorized retry and every co
               instructions: ['No recovery action is required.'] } });
           return { code: 3, timedOut: false };
         }
-        const levels = attempt.levels.map(level => {
-          const selection = plannedSelection(attempt, level);
-          const max = selection.scoredPoints;
-          const outcome = { kind: 'passed', inconclusive: [], harnessFailures: [] };
-          return { level, graded: true, selection, score: max, max, repairs: 0,
-            firstBuild: { score: max, max, outcome },
-            repair: { status: 'not-needed', limit: 3, used: 0, stopReason: null },
-            outcome };
-        });
-        writeFakePackageEvidence(output, levels.at(-1)!);
+        const { identities, payload } = completedRun(output, planned, attempt);
         writeRunJson(join(output, 'run.json'), { id: `fake-${calls.length}`,
-          parentAttemptId: parent, startedAt: completedAt, completedAt,
-          identities: emptyArtifactIdentities({ experiment: experimentIdentity(planned),
-            agentAdapter: agent.identity,
-            stackAdapter: stack }),
-          mode: attempt.mode, track: planned.definition.track,
-          backend: attempt.stack, model: attempt.model, pricing: attempt.pricing,
-          guidance: attempt.guidance, condition: attempt.condition,
-          selectionRequest: planned.definition.selection,
-          skills: attempt.skills, runtime: { buildImage: options.env.STACK_BENCH_IMAGE },
-          totals: { costUsd: 0 }, levels,
-          outcome: { kind: 'passed' } });
+          parentAttemptId: parent, startedAt: completedAt, completedAt, identities, ...payload,
+          runtime: { buildImage: options.env.STACK_BENCH_IMAGE } });
         return { code: 0, timedOut: false };
       } });
     assert.equal(state.status, 'completed');
@@ -1019,31 +778,11 @@ test('one campaign runs multiple attempts of the same stack concurrently in isol
         if (started.length === 3) releaseFirstWave?.();
         await firstWave;
         const attempt = planned.attempts.find(item => item.id === parent)!;
-        const agent = planned.agents.find(item => item.adapter === attempt.agentAdapter)!;
-        const stack = planned.stacks.find(item => item.id === attempt.stack)!;
         const completedAt = new Date().toISOString();
-        const { writeRunJson } = await import('../src/evidence/artifacts.js');
-        const levels = attempt.levels.map(level => {
-          const selection = plannedSelection(attempt, level);
-          const max = selection.scoredPoints;
-          const outcome = { kind: 'passed', inconclusive: [], harnessFailures: [] };
-          return { level, graded: true, selection, score: max, max, repairs: 0,
-            firstBuild: { score: max, max, outcome },
-            repair: { status: 'not-needed', limit: 3, used: 0, stopReason: null },
-            outcome };
-        });
-        writeFakePackageEvidence(output, levels.at(-1)!);
+        const { identities, payload } = completedRun(output, planned, attempt);
         writeRunJson(join(output, 'run.json'), { id: `parallel-${runIndex}`,
-          parentAttemptId: parent, startedAt: completedAt, completedAt,
-          identities: emptyArtifactIdentities({ experiment: experimentIdentity(planned),
-            agentAdapter: agent.identity,
-            stackAdapter: stack }),
-          mode: attempt.mode, track: planned.definition.track,
-          backend: attempt.stack, model: attempt.model, pricing: attempt.pricing,
-          guidance: attempt.guidance, condition: attempt.condition,
-          selectionRequest: planned.definition.selection, skills: attempt.skills,
-          runtime: { buildImage: options.env.STACK_BENCH_IMAGE }, totals: { costUsd: 0 },
-          levels, outcome: { kind: 'passed' } });
+          parentAttemptId: parent, startedAt: completedAt, completedAt, identities, ...payload,
+          runtime: { buildImage: options.env.STACK_BENCH_IMAGE } });
         active -= 1;
         return { code: 0, timedOut: false };
       } });
@@ -1250,28 +989,10 @@ test('reconciliation records a run that finished before the controller recorded 
   try {
     const { campaignPath, results, plan, attempt, execution, output } =
       await admittedPostgresAttempt(root, 'finished');
-    const agent = plan.agents.find(item => item.adapter === attempt.plan.agentAdapter)!;
-    const stack = plan.stacks.find(item => item.id === attempt.plan.stack)!;
-    const levels = attempt.plan.levels.map(level => {
-      const selection = plannedSelection(attempt.plan, level);
-      const max = selection.scoredPoints;
-      const outcome = { kind: 'passed', inconclusive: [], harnessFailures: [] };
-      return { level, graded: true, selection, score: max, max, repairs: 0,
-        firstBuild: { score: max, max, outcome },
-        repair: { status: 'not-needed', limit: 3, used: 0, stopReason: null },
-        outcome };
-    });
-    writeFakePackageEvidence(output, levels.at(-1)!);
     const completedAt = new Date().toISOString();
+    const { identities, payload } = completedRun(output, plan, attempt.plan);
     writeRunJson(join(output, 'run.json'), { id: 'finished-run',
-      parentAttemptId: attempt.plan.id, startedAt: completedAt, completedAt,
-      identities: emptyArtifactIdentities({ experiment: experimentIdentity(plan),
-        agentAdapter: agent.identity, stackAdapter: stack }),
-      mode: attempt.plan.mode, track: plan.definition.track,
-      backend: attempt.plan.stack, model: attempt.plan.model, pricing: attempt.plan.pricing,
-      guidance: attempt.plan.guidance, condition: attempt.plan.condition,
-      selectionRequest: plan.definition.selection, skills: attempt.plan.skills,
-      totals: { costUsd: 0 }, levels, outcome: { kind: 'passed' } });
+      parentAttemptId: attempt.plan.id, startedAt: completedAt, completedAt, identities, ...payload });
     writeArtifact(join(output, 'process.json'), { kind: 'campaign_process',
       id: `${execution.id}-process`,
       attempt: { id: execution.id, parentId: attempt.plan.id },
@@ -1355,7 +1076,7 @@ test('campaign admission covers every stack once per distinct agent adapter and 
       assert.equal(readArtifact(admission.path,
         { expectedKind: 'campaign_admission' }).payload.campaignSha256, examplePlan().contentSha256);
     } },
-    { plan: compileCampaignFile(productBrief), check: (_admission, call) => {
+    { plan: dependencyExamplePlan(), check: (_admission, call) => {
       assert.deepEqual(call.packIds, []);
       assert.deepEqual(call.checkKeys, []);
       const scope = call.requestedScopes[0] as { levels: Array<{

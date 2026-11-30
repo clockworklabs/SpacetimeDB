@@ -71,10 +71,8 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
   if (!request || !catalog.workloads.length) return head + '<p>No runnable workloads are configured. Run appliance setup to install the workload presets.</p>'
     + catalog.errors.map(error => `<p class="err">${esc(error)}</p>`).join('') + '</div>';
   const w = catalog.workloads.find(w => w.id === request.workload)!;
-  const delivery = w.mode === 'dependency'
-    ? ({ progressive: 'Progressive dependency graph', feature: 'One ready feature at a time',
-      'all-at-once': 'Full graph in one build' }[w.workSelection as string] ?? w.workSelection)
-    : 'Sequential levels';
+  const delivery = { progressive: 'Progressive dependency graph', feature: 'One ready feature at a time',
+    'all-at-once': 'Full graph in one build' }[w.workSelection as string] ?? w.workSelection;
   const splitGuidance = w.conditions.length === 4
     && new Set(w.conditions.map(c => `${c.sdkSkills}:${c.devWorkflow}`)).size === 4;
   const guidanceChoice = (key: 'sdkSkills' | 'devWorkflow', label: string) => {

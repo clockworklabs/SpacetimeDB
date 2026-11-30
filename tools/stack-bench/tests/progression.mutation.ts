@@ -161,17 +161,11 @@ for (const backend of ['mongodb', 'postgres', 'spacetime']) {
   });
 
   test(`${backend} fulfilment access mutation targets its current recipe scenario`, () => {
-    for (const [id, recipe] of [
-      ['customer-sees-fulfilment-navigation', 'ecommerce.sequential-l2'],
-      ['progression-customer-sees-fulfilment-content', 'ecommerce.progression-catalog'],
-    ]) {
-      const mutation = mutationManifest(backend).mutations.find(candidate => candidate.id === id);
-      assert(mutation);
-      assert(mutation.scenario);
-      const recipeBinding = resolveRecipeRelease(loadTrack('ecommerce'), 2, recipe);
-      assert.deepEqual(mutation.targets, releaseScenarioCheckKeys(recipeBinding.release, TRACK,
-        join(ROOT, mutation.scenario), mutation.targets));
-    }
+    const mutation = mutationManifest(backend).mutations.find(candidate =>
+      candidate.id === 'progression-customer-sees-fulfilment-content');
+    assert(mutation?.scenario);
+    assert.deepEqual(mutation.targets, releaseScenarioCheckKeys(binding.release, TRACK,
+      join(ROOT, mutation.scenario), mutation.targets));
   });
 }
 

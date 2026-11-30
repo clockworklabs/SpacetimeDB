@@ -82,7 +82,7 @@ test('SDK skills and dev guidance vary independently without changing product re
   const catalog = resolveFeatureCatalog('progression/ecommerce.json', track);
   for (const level of [1, 2, 3, 4, 5, 6] as const) {
     const binding = resolveRecipeRelease(track, level, 'ecommerce.progression-catalog');
-    const task = resolveProgressionRecipeLevelSelection(binding, catalog, level, { cumulative: true }).agent.request;
+    const task = resolveProgressionRecipeLevelSelection(binding, catalog, level).agent.request;
     for (const stack of STACKS) for (const repair of [false, true]) {
       const prompts = profiles.map(guidance => {
         const ids = guidance.skills[stack]!.ids;
@@ -171,8 +171,7 @@ test('neutral dependency prompts include only selected product and stack contrac
   let stockInterfaces = 0;
   for (const level of [1, 2, 3, 4, 5, 6] as const) {
     const binding = resolveRecipeRelease(track, level, 'ecommerce.progression-catalog');
-    const selected = resolveProgressionRecipeLevelSelection(binding, catalog, level,
-      { cumulative: true });
+    const selected = resolveProgressionRecipeLevelSelection(binding, catalog, level);
     assert.deepEqual(selected.agent.request.selection.requested.specifications, {
       requested: [],
       expected: [],
@@ -298,6 +297,10 @@ test('neutral dependency prompts include only selected product and stack contrac
 
 test('direct neutral guidance uses the current stack access documents', () => {
   const cases = [...STACKS.map(stack => ['neutral', stack] as const), ['prescribed', 'spacetime'] as const];
+  const track = loadTrack('ecommerce');
+  const task = resolveProgressionRecipeLevelSelection(
+    resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog'),
+    resolveFeatureCatalog('progression/ecommerce.json', track), 1).agent.request;
   for (const [guidance, stack] of cases) {
     const prompt = execFileSync(process.execPath, [AGENT,
       '--mode', 'build',
@@ -307,6 +310,7 @@ test('direct neutral guidance uses the current stack access documents', () => {
       '--run-index', '0',
       '--app', '/prompt-review/app',
       '--guidance', guidance,
+      '--recipe-task-json', JSON.stringify(task),
       '--print-prompt',
     ], {
       encoding: 'utf8',

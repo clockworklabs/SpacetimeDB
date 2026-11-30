@@ -134,10 +134,8 @@ export interface CompiledRecipePlan {
     id: string;
     title: string;
     track: string;
-    sequence: { level: number } | null;
     task: {
       mode: string;
-      baseRecipe: { id: string; path: string } | null;
       requirements: CompiledOwnedTaskFragment[];
       contracts: CompiledOwnedTaskFragment[];
       requirementText: string;
@@ -285,7 +283,6 @@ const TASK_FRAGMENT_FIELDS = new Set([
   'id', 'path', 'order', 'from', 'until', 'modes', 'requiresFeatures',
 ]);
 const TASK_MODES = new Set(['fresh', 'upgrade']);
-const RECIPE_TASK_MODES = new Set([...TASK_MODES, 'action']);
 
 type ValidatedTaskFragment = {
   id: string;
@@ -562,15 +559,14 @@ export function compileFixtureDefinition(input: unknown,
 
 const RECIPE_FIELDS = new Set([
   'schemaVersion', 'kind', 'id', 'title', 'track',
-  'fixture', 'task', 'packs', 'execution', 'scoring', 'sequence',
+  'fixture', 'task', 'packs', 'execution', 'scoring',
 ]);
 const FILE_REF_FIELDS = new Set(['path', 'id']);
-const TASK_FIELDS = new Set(['mode', 'baseRecipe', 'framing']);
+const TASK_FIELDS = new Set(['mode', 'framing']);
 const PACK_SELECTION_FIELDS = new Set(['path', 'id', 'includeRoles',
   'includeCheckGroups']);
 const EXECUTION_FIELDS = new Set(['id', 'source']);
 const SCORING_FIELDS = new Set(['mode', 'weights']);
-const SEQUENCE_FIELDS = new Set(['level']);
 
 type FileRef = { path: string; id: string };
 
@@ -581,14 +577,11 @@ type ValidatedRecipe = {
   title: string;
   track: string;
   fixture: FileRef;
-  task: ({ mode: 'upgrade'; baseRecipe: FileRef }
-    | { mode: 'fresh' | 'action'; baseRecipe?: undefined })
-    & { framing: ValidatedTaskFragmentSet };
+  task: { mode: 'action'; framing: ValidatedTaskFragmentSet };
   packs: Array<FileRef & { includeRoles: string[]; includeCheckGroups?: string[] }>;
   execution: 'all-selected-sources' | Array<{ id: string; source: string }>;
   scoring: { mode: 'explicit'; weights: Record<string, number> }
     | { mode: 'source-points'; weights?: undefined };
-  sequence?: { level: number };
 } & UnknownRecord;
 
 type FragmentKind = 'requirements' | 'contracts';
@@ -616,14 +609,7 @@ export function compileRecipeDefinition(input: unknown,
   validateFileRef(recipe.fixture, `${source}.fixture`);
   const task = recipe.task;
   strictObject(task, `${source}.task`, TASK_FIELDS);
-  if (!isMember(RECIPE_TASK_MODES, task.mode)) {
-    fail(`${source}.task.mode`, 'must be fresh, upgrade, or action');
-  }
-  if (task.mode === 'upgrade') {
-    validateFileRef(task.baseRecipe, `${source}.task.baseRecipe`);
-  } else if (task.baseRecipe !== undefined) {
-    fail(`${source}.task.baseRecipe`, 'is allowed only for upgrade recipes');
-  }
+  if (task.mode !== 'action') fail(`${source}.task.mode`, 'must be action');
   const scoring = recipe.scoring;
   const framing = taskFragmentSet(task.framing, `${source}.task.framing`);
   task.framing = framing;
@@ -683,36 +669,17 @@ export function compileRecipeDefinition(input: unknown,
   } else if (weights !== undefined) {
     fail(`${source}.scoring.weights`, 'is allowed only with explicit scoring');
   }
-  const sequence = recipe.sequence;
-  if (sequence !== undefined) {
-    strictObject(sequence, `${source}.sequence`, SEQUENCE_FIELDS);
-    if (!Number.isInteger(sequence.level) || Number(sequence.level) < 1) {
-      fail(`${source}.sequence.level`, 'must be a positive integer');
-    }
-    if (Number(sequence.level) === 1 && task.mode !== 'fresh') {
-      fail(`${source}.task.mode`, 'sequence level 1 must use fresh mode');
-    }
-    if (Number(sequence.level) > 1 && task.mode !== 'upgrade') {
-      fail(`${source}.task.mode`, 'sequence levels after 1 must use upgrade mode');
-    }
-  } else if (task.mode !== 'action') {
-    fail(`${source}.sequence`, 'is required for fresh and upgrade recipes');
-  }
   return recipe as ValidatedRecipe;
 }
 
 export function compileRecipeFile(recipePath: string,
-  { trackRoot, availableCapabilities = null, recipeStack = [] }:
-    { trackRoot?: string; availableCapabilities?: string[] | null; recipeStack?: string[] } = {}):
+  { trackRoot, availableCapabilities = null }:
+    { trackRoot?: string; availableCapabilities?: string[] | null } = {}):
   CompiledRecipePlan {
   const absoluteRecipe = realpathSync(resolve(recipePath));
   const root = resolve(trackRoot ?? dirname(dirname(dirname(absoluteRecipe))));
   const compositionRoot = resolve(root, 'composition');
   const recipeSource = relative(root, absoluteRecipe).replaceAll('\\', '/');
-  if (recipeStack.includes(absoluteRecipe)) {
-    fail(recipeSource, `recipe dependency cycle: ${[...recipeStack, absoluteRecipe]
-      .map(path => relative(root, path).replaceAll('\\', '/')).join(' -> ')}`);
-  }
   const recipe = compileRecipeDefinition(readDefinitionJson(absoluteRecipe, 'recipe'),
     { source: recipeSource });
   if (recipe.track !== root.split(sep).at(-1)) {
@@ -727,19 +694,6 @@ export function compileRecipeFile(recipePath: string,
   if (fixture.id !== recipe.fixture.id) {
     fail(`${recipeSource}.fixture`, `expected ${recipe.fixture.id}, found ${fixture.id}`);
   }
-  let baseRecipe: { id: string; path: string } | null = null;
-  if (recipe.task.mode === 'upgrade') {
-    const at = `${recipeSource}.task.baseRecipe`;
-    const base = recipe.task.baseRecipe;
-    const ref = contained(compositionRoot, dirname(absoluteRecipe), base.path, `${at}.path`);
-    const plan = compileRecipeFile(ref.absolute, { trackRoot: root, availableCapabilities,
-      recipeStack: [...recipeStack, absoluteRecipe] });
-    if (plan.recipe.id !== base.id) {
-      fail(at, `expected ${base.id}, found ${plan.recipe.id}`);
-    }
-    baseRecipe = { id: plan.recipe.id, path: ref.relative };
-  }
-
   const selectedPacks: SelectedPack[] = [];
   const selectedByRef = new Map<string, CompiledPackDefinition>();
   for (const [index, selection] of recipe.packs.entries()) {
@@ -812,7 +766,6 @@ export function compileRecipeFile(recipePath: string,
   const moduleTypeById = new Map<string, string | undefined>(
     selectedPacks.map(({ pack }) => [pack.id, pack.moduleType]));
   const addFragment = (kind: FragmentKind, fragment: ValidatedTaskFragment, owner: string): void => {
-    if (recipe.task.mode !== 'action' && !fragment.modes.includes(recipe.task.mode)) return;
     const at = `${owner}.task.${kind}.${fragment.id}`;
     const definition = resolveTaskFragment(fragment, { trackRoot: root, source: at,
       sourceCache: fragmentSources });
@@ -1043,10 +996,8 @@ export function compileRecipeFile(recipePath: string,
       id: recipe.id,
       title: recipe.title,
       track: recipe.track,
-      sequence: recipe.sequence ?? null,
       task: {
         mode: recipe.task.mode,
-        baseRecipe,
         requirements: taskRequirements,
         contracts: taskContracts,
         requirementText: taskRequirements.map(fragment => fragment.text).join(''),

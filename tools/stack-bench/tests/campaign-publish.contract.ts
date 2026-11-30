@@ -51,10 +51,10 @@ test('retained dependency evidence exports through the CLI and sends only valida
   definition.runtime.controllerImage = `sha256:${'c'.repeat(64)}`;
   definition.runtime.buildImage = buildImage;
   definition.repair.budget = { total: 0, perFeature: 0 };
-  definition.featureCatalog.nodes[1].dependencies = [
-    { id: 'accounts', reason: 'Catalog needs an account' },
-  ];
-  definition.selection.levels.push({ level: 2, recipe: 'ecommerce.sequential-l2' });
+  definition.stacks = [{ id: 'postgres', adapterVersion: '1.6.0' }];
+  definition.conditions[0].guidanceProfile = 'neutral';
+  definition.levels = [1, 2];
+  definition.selection.levels.push({ level: 2, recipe: 'ecommerce.progression-catalog' });
   definition.repetitions = 2;
   const manifest = join(root, 'fixture.json');
   writeFileSync(manifest, JSON.stringify(definition));
@@ -136,7 +136,7 @@ test('retained dependency evidence exports through the CLI and sends only valida
     })),
   });
   assert.equal(graded.phase, 'terminal');
-  assert.equal(graded.nodes.catalog!.status, 'blocked');
+  assert.equal(graded.nodes.purchasing!.status, 'blocked');
   writeProgressionState(join(output, 'progression-state.json'), {
     progression,
     featureCatalogIdentity: plan.featureCatalog.identity,
@@ -288,7 +288,7 @@ test('retained dependency evidence exports through the CLI and sends only valida
   assert.equal(payload.gradingStatus, 'pending');
   assert.deepEqual(
     [payload.attempts[0]!.featuresPassed, payload.attempts[0]!.featuresTotal],
-    [0, 2]
+    [0, plan.featureCatalog.definition.nodes.length]
   );
   assert.equal(payload.attempts[0]!.costUsd, null);
   assert.equal(payload.attempts[0]!.costStatus, 'unknown');

@@ -214,20 +214,20 @@ test('mutation grader selection survives CLI parsing and strict artifact validat
 test('campaign-bound mutation grading forwards the run level and exact recipe', () => {
   const manifest = join(STACK_BENCH_ROOT, 'grader', 'mutations', 'mongodb-ecommerce.json');
   const recipeTask = { schemaVersion: 3,
-    recipe: { id: 'ecommerce.sequential-l1' },
+    recipe: { id: 'ecommerce.progression-catalog' },
     selection: {}, task: {} };
   const args = { out: 'output', mutations: manifest, backend: 'mongodb',
     track: 'ecommerce', levelList: [1], runIndex: 0, parentAttemptId: 'campaign-attempt',
     recipe: null, recipeTasks: new Map([[1, { request: recipeTask }]]) };
   const argv = mutationControlArgv(args, 'app', 'http://localhost:5173',
     loadTrack('ecommerce'));
-  assert.equal(argv[argv.indexOf('--recipe') + 1], 'ecommerce.sequential-l1');
+  assert.equal(argv[argv.indexOf('--recipe') + 1], 'ecommerce.progression-catalog');
   assert.equal(argv[argv.indexOf('--level') + 1], '1');
   assert.deepEqual(JSON.parse(argv[argv.indexOf('--restart-spec') + 1] ?? ''), {
     backend: 'mongodb', app: 'app', port: 6723, probe: '',
   });
   assert.throws(() => mutationControlArgv({ ...args,
-    recipe: 'ecommerce.sequential-l2' }, 'app', 'http://localhost:5173',
+    recipe: 'ecommerce.other' }, 'app', 'http://localhost:5173',
     loadTrack('ecommerce')), /does not match bound task/);
 });
 
@@ -310,6 +310,7 @@ test('a mismatched mutation fixture fails before acquiring any backend resource'
       scenario: 'tracks/ecommerce/scenarios/01-contention.json', mutations: [] }));
     assert.throws(() => execFileSync(process.execPath, [compiledEntrypoint('commands', 'bench.js'),
       '--backend', 'mongodb', '--track', 'ecommerce', '--levels', '1',
+      '--feature-module', 'ecommerce.feature.accounts', '--task-mode', 'fresh',
       '--run-index', '19', '--app', root, '--out', output,
       '--agent-adapter', 'deterministic', '--mutations', manifest, '--no-media'],
     { encoding: 'utf8', stdio: 'pipe', timeout: 30_000 }), /targets fixture/);

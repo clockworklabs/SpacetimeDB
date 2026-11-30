@@ -221,7 +221,7 @@ test('live progression binds and persists one exact accepted action', () => {
     const progression = compileProgressionInput(definition());
     const split = splitIdentities(progression);
     const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-      'ecommerce.sequential-l1');
+      'ecommerce.progression-catalog');
     const owner = {
       schemaVersion: 1,
       campaign: { id: 'campaign', version: '1.0.0', sha256: 'a'.repeat(64) },
@@ -421,7 +421,7 @@ test('live progression records provider interruptions without consuming a repair
     const progression = compileProgressionInput(definition());
     const split = splitIdentities(progression);
     const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-      'ecommerce.sequential-l1');
+      'ecommerce.progression-catalog');
     const owner = { schemaVersion: 1,
       campaign: { id: 'campaign', version: '1.0.0', sha256: 'a'.repeat(64) },
       attempt: { id: 'campaign-r1', track: 'ecommerce', stack: 'postgres',
@@ -497,7 +497,7 @@ test('an interrupted execution restores the saved source and resumes the next gr
     const progression = compileProgressionInput(value);
     const split = splitIdentities(progression);
     const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-      'ecommerce.sequential-l1');
+      'ecommerce.progression-catalog');
     const owner = {
       schemaVersion: 1,
       campaign: { id: 'campaign', version: '1.0.0', sha256: 'a'.repeat(64) },
@@ -663,7 +663,7 @@ test('an interrupted repair resumes with its failed evidence and regression feed
     const progression = compileProgressionInput(input);
     const split = splitIdentities(progression);
     const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-      'ecommerce.sequential-l1');
+      'ecommerce.progression-catalog');
     const owner = { schemaVersion: 1,
       campaign: { id: 'campaign', version: '1.0.0', sha256: 'a'.repeat(64) },
       attempt: { id: 'campaign-r1', track: 'ecommerce', stack: 'postgres',

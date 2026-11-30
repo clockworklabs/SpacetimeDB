@@ -79,8 +79,8 @@ const passingPreflight = (request: CampaignAdmissionPreflightRequest) => ({
 test('campaign admission receives only the feature catalog levels in the compiled plan', { skip: process.platform !== 'linux' ? 'Kernel flock requires Linux' : false }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-scoped-admission-'));
   try {
-    const value = JSON.parse(readFileSync(join(STACK_BENCH_ROOT, 'appliance',
-      'campaign.ecommerce-progression-reference.json'), 'utf8'));
+    const value = JSON.parse(readFileSync(join(STACK_BENCH_ROOT, 'appliance', 'plans',
+      'ecommerce-progression.json'), 'utf8'));
     value.levels = [1, 2, 3];
     value.selection.levels = value.selection.levels.filter((entry: { level: number }) =>
       entry.level <= 3);
@@ -156,7 +156,7 @@ test('admission requires a distinct report for each provider route and rejects s
           request: { agentAdapter: adapter, providerRoute, maxOutputTokens, runIndex,
             backends: plan.stacks.map(stack => stack.id), track: plan.definition.track,
             levels: plan.definition.levels, parallelism: plan.summary.parallelism,
-            packs: plan.definition.selection.packs ?? [], checks: plan.definition.selection.checks ?? [],
+            packs: [], checks: [],
             smoke: false, image: plan.definition.runtime.buildImage, resultsDir: root },
         }))) };
     assert.deepEqual(validateCampaignAdmission(payload, plan, root), payload);

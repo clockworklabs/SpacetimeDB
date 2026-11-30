@@ -28,8 +28,7 @@ function inventory() {
   if (!binding) throw new Error('The ecommerce dependency recipe is unavailable.');
   const full = resolveFeatureCatalog('progression/ecommerce.json', track);
   const catalog = selectFeatureCatalogLevels(full, progressionLevels(full).filter(level => level <= 3));
-  const selected = new Set(resolveProgressionRecipeLevelSelection(binding, catalog, 3,
-    { cumulative: true }).grader.checkKeys);
+  const selected = new Set(resolveProgressionRecipeLevelSelection(binding, catalog, 3).grader.checkKeys);
   const mutationRoot = join(STACK_BENCH_ROOT, 'grader', 'mutations');
   const mutations = readdirSync(mutationRoot).filter(file => file.endsWith('-ecommerce.json')).flatMap(file => {
     const manifest = JSON.parse(readFileSync(join(mutationRoot, file), 'utf8')) as {

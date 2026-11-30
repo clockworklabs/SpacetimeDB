@@ -17,20 +17,12 @@ const TRACK = loadTrack('ecommerce');
 const CALIBRATIONS = join(TRACK.dir, 'composition', 'calibrations');
 const CALIBRATION = join(CALIBRATIONS, 'dependency-l3.json');
 const BACKENDS = ['mongodb', 'postgres', 'spacetime'];
-const PRECONDITION_CONTROLS = [
-  ['ecommerce.spec.concurrency-safety.restock-race.202-control', 'precondition'],
-  ['ecommerce.spec.external-data-sync.external-stock.901b', 'precondition'],
-];
 const EXPECTED_CALIBRATIONS: Record<string, { id: string; recipe: string; stacks: string[];
   controls: string[][] }> = {
   'dependency-l3.json': { id: 'ecommerce.dependency-l3-calibration', recipe: 'progression-catalog',
     stacks: ['convex', ...BACKENDS, 'supabase'], controls: [] },
   'dependency-l6.json': { id: 'ecommerce.dependency-l6-calibration', recipe: 'progression-catalog',
     stacks: BACKENDS, controls: [] },
-  'sequential-l1.json': { id: 'ecommerce.sequential-l1-calibration', recipe: 'sequential-l1',
-    stacks: BACKENDS, controls: PRECONDITION_CONTROLS },
-  'sequential-l2.json': { id: 'ecommerce.sequential-l2-calibration', recipe: 'sequential-l2',
-    stacks: BACKENDS, controls: PRECONDITION_CONTROLS },
 };
 
 function calibrationSource(): unknown {
@@ -214,12 +206,12 @@ test('calibration rejects unknown fields', () => {
 });
 
 test('current level points come from the selected recipe', () => {
-  const release = buildRecipeRelease(join(TRACK.dir, 'composition', 'recipes', 'sequential-l2.json'));
-  const base = buildRecipeRelease(join(TRACK.dir, 'composition', 'recipes', 'sequential-l1.json'));
-  assert.equal(currentLevelPoints(release, executionPlanForRelease(
-    join(TRACK.dir, 'composition', 'recipes', 'sequential-l2.json'),
-    { trackRoot: TRACK.dir, level: 2 },
-  )), release.scoring.points - base.scoring.points);
+  const recipe = join(TRACK.dir, 'composition', 'recipes', 'progression-catalog.json');
+  const release = buildRecipeRelease(recipe);
+  const execution = executionPlanForRelease(recipe, { trackRoot: TRACK.dir, level: 2 });
+  assert.equal(currentLevelPoints(release, execution), release.scoring.points);
+  assert.throws(() => currentLevelPoints(release, execution.slice(1)), /typed execution plan is missing/);
+  assert.throws(() => currentLevelPoints(release, [...execution, execution[0]!]), /invalid typed execution plan/);
   const currentRelease = requireRecipeRelease(TRACK, 3, 'ecommerce.progression-catalog').release;
   assert.equal(resolveCalibrationForRelease(currentRelease, {
     trackRoot: TRACK.dir,

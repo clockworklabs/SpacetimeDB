@@ -7,7 +7,7 @@ This directory defines the ecommerce work StackBench can request and grade.
 - `fixtures/`: exact starting data.
 - `recipes/`: which packs, fixture, prompts, execution, and scoring a campaign
   gets.
-- `sequential.json` and `dependency.json`: mode aliases to recipes.
+- `dependency.json`: level aliases to recipes.
 - `calibrations/`: a recipe bound to its reference apps, seeded bugs, empty-app
   controls, repetition policy, and qualification evidence.
 

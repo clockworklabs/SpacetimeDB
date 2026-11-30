@@ -366,7 +366,7 @@ export function summarizeCampaign(directory: string, {
     sha256: plan.contentSha256,
     title: plan.title,
     state: plan.state,
-    mode: plan.definition.mode?.id ?? 'sequential',
+    mode: plan.definition.mode.id,
     status: interrupted ? 'attention-required' : state.status,
     track: plan.definition.track,
     levels: plan.definition.levels,
@@ -425,7 +425,7 @@ export function discoverPlans(plansRoot: string): DashboardPlan[] {
       if (cached?.fingerprint === fingerprint) { plans.push(cached.plan); continue; }
       const plan = compileCampaignFile(path);
       plans.push({ id: plan.id, version: plan.version, title: plan.title, state: plan.state,
-        mode: plan.definition.mode?.id ?? 'sequential',
+        mode: plan.definition.mode.id,
         track: plan.definition.track, levels: plan.definition.levels,
         stacks: plan.stacks.map(stack => stack.id), attempts: plan.summary.attempts,
         parallelism: plan.summary.parallelism, budgets: plan.definition.budgets,

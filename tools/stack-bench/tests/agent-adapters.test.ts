@@ -88,7 +88,7 @@ turns:1,promptBytes:0,durationMs:1,usage:{input:0,output:0,cacheWrite:0,cacheRea
     const adapter = defineAgentAdapter({ ...AGENT_ADAPTER_REGISTRY.get('deterministic'),
       id: 'external-test', entrypoint });
     const binding = requireRecipeRelease(loadTrack('ecommerce'), 1);
-    const selected = createBoundRecipeTaskRequest(binding);
+    const selected = createBoundRecipeTaskRequest(binding, { taskMode: 'fresh' });
     const visible = createAgentVisibleTaskRequest(binding, selected);
     const args = { ...parseBenchArguments(['node','bench','--backend','postgres','--track','ecommerce',
       '--agent-adapter','deterministic']), model:'external model', maxBudgetUsd:1, spentBudgetUsd:0,
@@ -157,10 +157,10 @@ ${exitsEarly ? 'process.exit(0);' : 'setInterval(()=>{},1000);'}
 
 test('a campaign-bound task supplies the exact recipe when no explicit recipe exists', () => {
   const recipeTask = { schemaVersion: 3,
-    recipe: { id: 'ecommerce.sequential-l1' },
+    recipe: { id: 'ecommerce.progression-catalog' },
     selection: {}, task: {} };
-  assert.equal(agentRecipeIdentity(null, recipeTask), 'ecommerce.sequential-l1');
-  assert.throws(() => agentRecipeIdentity('ecommerce.sequential-l2', recipeTask),
+  assert.equal(agentRecipeIdentity(null, recipeTask), 'ecommerce.progression-catalog');
+  assert.throws(() => agentRecipeIdentity('ecommerce.other', recipeTask),
     /does not match bound task/);
 });
 

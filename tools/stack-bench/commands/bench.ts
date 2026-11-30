@@ -10,13 +10,13 @@ import { pathToFileURL } from 'node:url';
 import { loadTrack, resultsName, portsFor, workDirFor,
   moduleName, dbName, suitesFor } from '../src/composition/tracks.js';
 import { parseBenchArguments } from './bench-arguments.js';
-import type { BenchArguments } from './bench-arguments.js';
+import type { BenchArguments, SelectionRequest } from './bench-arguments.js';
 import { packageRegistry, packageRegistryEnvironment } from '../src/runtime/package-registry.js';
 import { runBounded } from '../src/runtime/bounded-process.js';
 import { formatRepairProgress } from '../src/evidence/scoring.js';
 import { ARTIFACT_FILE, emptyArtifactIdentities, readArtifact, readArtifactPayload,
   writeArtifact, writeRunJson, currentEngineIdentity } from '../src/evidence/artifacts.js';
-import { aggregateRunOutcome, classifyBundle, ladderMayAdvance, ladderMayContinue,
+import { aggregateRunOutcome, classifyBundle, ladderMayContinue,
   mutationControlEligible, runExitCode, runOutcomeKind } from '../src/evidence/outcomes.js';
 import { summarizeSessions } from '../src/evidence/session-metrics.js';
 import { hashDirectory, sha256 } from '../src/evidence/provenance.js';
@@ -73,7 +73,6 @@ import { resolveProgressionRecipeAction, resolveProgressionRecipeLevelSelection,
 import { createLiveProgressionExecution, clearTimeContinuationBoundary,
   commitTimeContinuationBoundary }
   from '../src/progression/live-progression.js';
-import type { CampaignSelection } from '../src/campaigns/campaign-compiler.js';
 import { gradingRunTimeoutMs, selectedGradingSourceCount }
   from '../src/runtime/grading-timeout.js';
 import { claudeRatesForModel } from '../src/evidence/claude-usage-cost.js';
@@ -176,14 +175,14 @@ function stringArray(value: unknown, at: string): string[] {
   return [...value];
 }
 
-function campaignSelection(value: unknown, at: string): CampaignSelection {
+function campaignSelection(value: unknown, at: string): SelectionRequest {
   if (!isRecord(value)) throw new Error(`${at} must be an object`);
   const optionalStrings = (field: 'packs' | 'checks'): string[] | undefined => {
     const entry = value[field];
     if (entry === undefined) return undefined;
     return stringArray(entry, `${at}.${field}`);
   };
-  let levels: CampaignSelection['levels'];
+  let levels: SelectionRequest['levels'];
   if (value.levels !== undefined) {
     if (!Array.isArray(value.levels)) throw new Error(`${at}.levels must be an array`);
     levels = value.levels.map((entry, index) => {
@@ -660,7 +659,6 @@ function checksForGrade(task: GradeRecipeTask | undefined, observation: GradeOpt
 type GradeArguments = Pick<BenchArgs, 'backend' | 'track' | 'runIndex' | 'media' | 'recipe'> & {
   agentAdapter?: BenchArgs['agentAdapter'];
   recipeTasks?: ReadonlyMap<number, GradeRecipeTask>;
-  progression?: { identity: { policy?: string } };
   condition?: { guidance?: { credentialAliases?: Record<string, unknown> } };
   gradingCredentialAliases?: Record<string, unknown>;
 };
@@ -697,11 +695,6 @@ export function gradeArgv(
       ? ['--retry-inconclusive'] : []),
     ...(applicationFailure
       ? ['--application-failure-json', JSON.stringify(applicationFailure)] : []),
-    ...(observation === 'scored' && args.recipeTasks && !args.progression
-      ? ['--regression-checks-json', JSON.stringify([...args.recipeTasks.entries()]
-        .filter(([priorLevel]) => priorLevel < level)
-        .flatMap(([, priorTask]) => checksForGrade(priorTask, 'scored')
-          .map(check => check.stableKey)))] : []),
     ...(args.media && observation === 'scored' ? [] : ['--no-media']),
     ...(!STACK_ADAPTER_REGISTRY.get(args.backend).runPolicy.resetEnabled
       ? ['--no-reset']
@@ -736,13 +729,8 @@ async function grade(
   rmSync(bundle, { force: true });
   const task = options.recipeTask ?? args.recipeTasks?.get(level);
   const currentChecks = checksForGrade(task, options.observation);
-  const regressionChecks = options.observation === 'observed' || args.progression
-    ? []
-    : [...(args.recipeTasks?.entries() ?? [])]
-      .filter(([priorLevel]) => priorLevel < level)
-      .flatMap(([, priorTask]) => checksForGrade(priorTask, 'scored'));
   const sourceCount = task
-    ? selectedGradingSourceCount(currentChecks, regressionChecks)
+    ? selectedGradingSourceCount(currentChecks)
     : suitesFor(track, level).length;
   // A current bundle may still explain a scored failure, so the process result is not consulted.
   // Suites wait for host grading slots inside the grader; those waits do not count against its time.
@@ -753,7 +741,7 @@ async function grade(
   try {
     await runBounded(process.execPath, argv, { stdio: 'inherit', startedAt, signal: cancellation.signal,
       timeoutMs: gradingRunTimeoutMs(sourceCount, args.recipeBindings.get(level)?.plan.packs ?? [],
-        [...currentChecks, ...regressionChecks]),
+        currentChecks),
       ...(receipt ? { pauseIntervals: () => readGradingWaits(receipt).filter(wait => wait.startedAt >= startedAt) } : {}) });
   } finally {
     if (activeProcessCancellation === cancellation) activeProcessCancellation = null;
@@ -823,8 +811,8 @@ export function inspectGradeSource(directory: string,
   // The saved store starts with the variable names its run was built with.
   adoptRecordedApplicationEnvironment(run.setup);
   if (!isRecord(run.mode)
-    || !['sequential', 'dependency'].includes(String(run.mode.id)) || run.contaminated) {
-    throw new Error('--grade-from requires an uncontaminated sequential or dependency run');
+    || !['direct', 'dependency'].includes(String(run.mode.id)) || run.contaminated) {
+    throw new Error('--grade-from requires an uncontaminated direct or dependency run');
   }
   const dependency = run.mode.id === 'dependency';
   if (!parent.timestamps.completedAt) {
@@ -845,7 +833,7 @@ export function inspectGradeSource(directory: string,
   }
   if (dependency && !options.checkKeys?.length) throw new Error('dependency --grade-from requires explicit --check keys');
   if (!dependency && (options.level !== undefined || run.levels.length !== 1)) {
-    throw new Error('sequential --grade-from requires a single level and does not accept --grade-level');
+    throw new Error('direct --grade-from requires a single level and does not accept --grade-level');
   }
   const levels = dependency ? run.levels.filter(item => item.level === options.level) : run.levels;
   if (levels.length !== 1 || (dependency && run.mode.workSelection === 'feature')) {
@@ -1130,8 +1118,7 @@ async function main() {
       }
       const requested = declared?.selection?.requested;
       const progressionSelection = args.featureCatalog
-        ? resolveProgressionRecipeLevelSelection(binding, args.featureCatalog, level,
-          { cumulative: Boolean(args.progression) }) : null;
+        ? resolveProgressionRecipeLevelSelection(binding, args.featureCatalog, level) : null;
       const resolved = progressionSelection === null
         ? createBoundRecipeTaskRequest(binding, requested?.features
           ? { featureIds: requested.features,
@@ -1229,7 +1216,6 @@ async function main() {
       recipe: args.recipe,
       ...(args.condition?.requested ? { requestedScopes: [args.condition.requested] } : {}),
       ...(args.featureCatalog ? { featureCatalog: args.featureCatalog } : {}),
-      ...(args.runMode ? { mode: args.runMode } : {}),
       agentSkills: args.skills ?? null,
       packIds: args.packIds, checkKeys: args.checkKeys, smoke,
       ...(process.env.STACK_BENCH_SUPERVISOR_STATE
@@ -1568,7 +1554,7 @@ async function main() {
       agentAdapter: agentAdapterIdentity(agentAdapter),
       stackAdapter: { id: stackAdapter.id, version: stackAdapter.version },
     }),
-    mode: args.runMode ?? { id: args.progression ? 'dependency' : 'sequential' },
+    mode: args.runMode ?? { id: 'direct' },
     track: args.track, backend: args.backend, model: args.model,
     ...(args.providerRoute ? { providerRoute: args.providerRoute } : {}),
     ...(args.maxOutputTokens ? { maxOutputTokens: args.maxOutputTokens } : {}),
@@ -1593,7 +1579,7 @@ async function main() {
     backendLease: publicBackendLease(readBackendLease(leasePath,
       { token: initialLease.ownershipToken, backend: args.backend, runId })),
     validation: {
-      ladder: { policy: args.progression ? args.progression.identity.policy : 'pass-before-next-level',
+      ladder: { policy: args.progression ? args.progression.identity.policy : 'single-level',
         requestedLevels: [...args.levelList],
         completedLevels: [], stoppedAfterLevel: null, blockedLevels: [] } }, levels: [] };
   activeRun = run;
@@ -3038,8 +3024,8 @@ async function main() {
     if (progressionState && runCostComplete) {
       commitTimeContinuationBoundary(outputDir, progressionState, level);
     }
-    const blockedLevels = args.levelList.filter(candidate => candidate > level);
     if (args.progression) {
+      const blockedLevels = args.levelList.filter(candidate => candidate > level);
       const progressionState = requireProgressionState(progressionExecution?.state ?? null);
       if (progressionState.phase === 'terminal') {
         if (blockedLevels.length) run.validation.ladder.stoppedAfterLevel = level;
@@ -3061,15 +3047,6 @@ async function main() {
         throw new Error(`dependency progression did not leave L${level} after its repair budget`);
       }
       continue;
-    }
-    if (blockedLevels.length && !ladderMayAdvance(finalBundleOutcome)) {
-      run.validation.ladder.stoppedAfterLevel = level;
-      run.validation.ladder.blockedLevels = blockedLevels;
-      persistRun(join(args.out, ARTIFACT_FILE.run), run);
-      console.log(`  ladder paused after L${level}: L${level} must pass before `
-        + `${blockedLevels.map(candidate => `L${candidate}`).join(', ')} can start`);
-      console.log('  inspect the failures, then explicitly grant more repairs or correct the benchmark');
-      break;
     }
   }
 

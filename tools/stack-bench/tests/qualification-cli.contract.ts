@@ -53,8 +53,7 @@ test('qualification status forwards the requested worker count and defaults to e
 test('qualification status rejects ambiguous or undeclared scope', () => {
   assert.deepEqual(parseQualificationArgs(['node', 'qualification-cli.mjs', 'status',
     '--track', 'ecommerce', '--level', '1']), { command: 'status', track: 'ecommerce', level: 1 });
-  assert.throws(() => qualificationReadiness('ecommerce', 3), /has no L3 calibration/);
-  const dependency = qualificationReadiness('ecommerce', 3, 'ecommerce.progression-catalog');
+  const dependency = qualificationReadiness('ecommerce', 3);
   assert.ok(dependency.commands.filter(command => command.startsWith('qualify-reference '))
     .every(command => command.includes('--feature-catalog progression/ecommerce.json')));
   assert.ok(dependency.commands.filter(command => command.startsWith('qualify-null '))
@@ -64,43 +63,8 @@ test('qualification status rejects ambiguous or undeclared scope', () => {
     '--track', 'ecommerce']), /usage/);
 });
 
-test('qualification resolves the pending sequential L1 release exactly and by default', () => {
-  const parsed = parseQualificationArgs(['node', 'qualification-cli.mjs', 'status',
-    '--track', 'ecommerce', '--level', '1', '--recipe', 'ecommerce.sequential-l1']);
-  assert.equal(parsed.command, 'status');
-  assert.equal(parsed.recipe, 'ecommerce.sequential-l1');
-  const track = parsed.track;
-  assert(track);
-  const level = parsed.level;
-  assert(level !== null);
-  const recipe = parsed.recipe;
-  assert(recipe);
-  const status = qualificationReadiness(track, level, recipe);
-  assert.equal(status.scope.recipe.id, 'ecommerce.sequential-l1');
-  assert.match(status.scope.calibration.contentSha256, /^[a-f0-9]{64}$/);
-  assert.equal(status.launch.ok, true);
-  assert.deepEqual(status.launch.blockers, []);
-  assert.equal(status.requiredEvidence.length, 7);
-  assert.equal(status.commands.length, 4);
-  assert.equal(status.budgetPreparation.required, false);
-  assert.deepEqual(status.budgetPreparation.commands, []);
-  assert.equal(status.qualification.ready, false);
-  assert.equal(status.qualification.blockers.filter(item => item.code === 'evidence_missing').length, 7);
-  assert(status.commands.every(command => command.includes('--recipe ecommerce.sequential-l1')));
-  const defaultStatus = qualificationReadiness('ecommerce', 1);
-  assert.equal(defaultStatus.scope.recipe.id, 'ecommerce.sequential-l1');
-  assert(defaultStatus.commands.every(command =>
-    command.includes('--recipe ecommerce.sequential-l1')));
-});
-
-test('pending modular L2 resolves only the current exact recipe', () => {
-  assert.equal(qualificationReadiness('ecommerce', 2,
-    'ecommerce.sequential-l2').scope.recipe.id, 'ecommerce.sequential-l2');
-  assert.equal(qualificationReadiness('ecommerce', 2).scope.recipe.id, 'ecommerce.sequential-l2');
-});
-
 test('cumulative L3 qualification shares its scope and readiness at earlier depths', () => {
-  const l1 = qualificationReadiness('ecommerce', 1, 'ecommerce.progression-catalog');
+  const l1 = qualificationReadiness('ecommerce', 1);
   const l2 = qualificationReadiness('ecommerce', 2, 'ecommerce.progression-catalog');
   const l3 = qualificationReadiness('ecommerce', 3, 'ecommerce.progression-catalog');
   assert.equal(l2.scope.level, 2);

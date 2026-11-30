@@ -72,12 +72,11 @@ test('source contracts reject unknown fields, malformed references, and duplicat
     schemaVersion: 1, kind: 'benchmark-recipe', id: 'example.recipe',
     title: 'Recipe', track: 'example',
     fixture: { path: '../fixtures/f.json', id: 'example.fixture' },
-    task: { mode: 'fresh', framing: { requirements: [
+    task: { mode: 'action', framing: { requirements: [
       { id: 'example.framing', path: 'prompt.md', order: 0 },
     ], contracts: [] } },
     packs: [{ path: '../packs/a.json', id: 'example.a', includeRoles: ['feature'] }],
     execution: [{ id: 'features', source: 'scenarios/01.json' }],
-    sequence: { level: 1 },
     scoring: { mode: 'source-points' },
   };
   assert.doesNotThrow(() => compileRecipeDefinition(recipe));
@@ -87,7 +86,13 @@ test('source contracts reject unknown fields, malformed references, and duplicat
     legacyLevel: 1,
   } }), /compatibility: unknown field/);
   assert.throws(() => compileRecipeDefinition({ ...recipe,
-    sequence: { level: 2 } }), /sequence levels after 1 must use upgrade mode/);
+    sequence: { level: 1 } }), /sequence: unknown field/);
+  assert.throws(() => compileRecipeDefinition({ ...recipe, task: { ...recipe.task,
+    baseRecipe: { path: 'base.json', id: 'example.base' } } }), /baseRecipe: unknown field/);
+  for (const mode of ['fresh', 'upgrade']) {
+    assert.throws(() => compileRecipeDefinition({ ...recipe, task: { ...recipe.task, mode } }),
+      /task\.mode.*must be action/);
+  }
 });
 
 test('task fragment markers are contained, unique, ordered, and non-empty', () => {
@@ -157,12 +162,10 @@ interface TestRecipe {
   id: string;
   title: string;
   track: string;
-  sequence: { level: number };
   fixture: { path: string; id: string };
   task: {
     mode: string;
     framing: { requirements: TestFragment[]; contracts: TestFragment[] };
-    baseRecipe?: { path: string; id: string };
   };
   packs: Array<{ path: string; id: string; includeRoles: string[];
     includeCheckGroups?: string[] }>;
@@ -217,9 +220,8 @@ function sandbox(): CompositionSandbox {
     scoring: TestScoring = { mode: 'source-points' }): TestRecipe => ({
     schemaVersion: 1, kind: 'benchmark-recipe', id: 'example.recipe',
     title: 'Recipe', track: 'example',
-    sequence: { level: 1 },
     fixture: { path: '../fixtures/fixture.json', id: 'example.fixture' },
-    task: { mode: 'fresh', framing: { requirements: [
+    task: { mode: 'action', framing: { requirements: [
       { id: 'example.framing', path: 'prompts/task.md', order: 0 },
     ], contracts: [{ id: 'example.contract', path: 'contracts/contract.json', order: 0 }] } },
     packs: packs.map(name => ({ path: `../packs/${name}.json`, id: `example.${name}`,
@@ -475,29 +477,5 @@ test('composition references cannot escape the track or composition roots', () =
     pack.path = '../../../outside.json';
     const path = box.writeRecipe(recipe);
     assert.throws(() => compileRecipeFile(path, { trackRoot: box.root }), /escapes/);
-  } finally { rmSync(box.temp, { recursive: true, force: true }); }
-});
-
-test('upgrade recipe references are exact, resolvable, and acyclic', () => {
-  const box = sandbox();
-  try {
-    box.writePack('a');
-    const a = box.makeRecipe(['a']);
-    a.id = 'example.recipe-a';
-    a.sequence = { level: 2 };
-    a.task = { ...a.task, mode: 'upgrade', baseRecipe: {
-      path: 'recipe-b.json', id: 'example.recipe-b',
-    } };
-    const b = box.makeRecipe(['a']);
-    b.id = 'example.recipe-b';
-    b.sequence = { level: 2 };
-    b.task = { ...b.task, mode: 'upgrade', baseRecipe: {
-      path: 'recipe-a.json', id: 'example.recipe-a',
-    } };
-    const aPath = join(box.root, 'composition', 'recipes', 'recipe-a.json');
-    const bPath = join(box.root, 'composition', 'recipes', 'recipe-b.json');
-    writeFileSync(aPath, JSON.stringify(a));
-    writeFileSync(bPath, JSON.stringify(b));
-    assert.throws(() => compileRecipeFile(aPath, { trackRoot: box.root }), /recipe dependency cycle/);
   } finally { rmSync(box.temp, { recursive: true, force: true }); }
 });

@@ -5,13 +5,10 @@ import { CAMPAIGN_MODE_REGISTRY }
   from '../src/campaigns/campaign-mode.js';
 
 test('the campaign mode registry requires an exact supported mode', () => {
-  assert.deepEqual(CAMPAIGN_MODE_REGISTRY.validate({ id: 'sequential' }), { id: 'sequential' });
+  assert.throws(() => CAMPAIGN_MODE_REGISTRY.validate({ id: 'other' }), /selects unknown other; available: dependency/);
   assert.throws(() => CAMPAIGN_MODE_REGISTRY.validate({
-    id: 'sequential', version: '1.0.0',
+    id: 'dependency', version: '1.0.0',
   }), /version is unknown/);
-  assert.throws(() => CAMPAIGN_MODE_REGISTRY.validate({
-    id: 'sequential', extra: true,
-  }), /extra is unknown/);
   assert.deepEqual(CAMPAIGN_MODE_REGISTRY.validate({
     id: 'dependency',
   }), { id: 'dependency', workSelection: 'progressive' });

@@ -157,7 +157,7 @@ test('a targeted dependency grant schedules one exact completed attempt for resu
   assert.equal(executionAt(resumed.state).status, 'completed');
   assert.equal(executionAt(resumed.state, 0, 1).status, 'running');
   const wrongMode = structuredClone(resumed.state);
-  attemptAt(wrongMode).plan.mode = { id: 'sequential', version: '1.0.0' };
+  attemptAt(wrongMode).plan.mode = { id: 'other' };
   assert.throws(() => validateCampaignState(wrongMode),
     /continuation requires a completed dependency execution/);
 });

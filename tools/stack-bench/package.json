@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bootstrap:browsers": "playwright install chromium",
     "precheck:scenarios": "pnpm --silent run build",
-    "check:scenarios": "node dist/commands/check-scenarios.js --track ecommerce --recipe sequential-l1.json && node dist/commands/check-scenarios.js --track ecommerce --recipe sequential-l2.json && node dist/commands/check-scenarios.js --track ecommerce --recipe sequential-l3.json && node dist/commands/check-scenarios.js --track ecommerce --recipe progression-catalog.json",
+    "check:scenarios": "node dist/commands/check-scenarios.js --track ecommerce --recipe progression-catalog.json",
     "precheck:mutations": "pnpm run build",
     "check:mutations": "node dist/commands/check-mutations.js",
     "precheck:definition-snapshots": "pnpm --silent run build",

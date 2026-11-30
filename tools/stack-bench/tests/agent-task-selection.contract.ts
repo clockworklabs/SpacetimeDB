@@ -11,7 +11,7 @@ import { agentVisibleContractText, contractInterfaceNames }
   from '../src/composition/agent-visible-contract.js';
 import { resolveGuidanceProfile } from '../src/campaigns/condition-compiler.js';
 import { createAgentVisibleTaskRequest, createBoundRecipeTaskRequest,
-  createRecipeTaskRequest, isModularRecipeTaskRequest } from '../src/composition/recipe-selection.js';
+  isModularRecipeTaskRequest, resolveRecipeSelection } from '../src/composition/recipe-selection.js';
 import { requireRecipeRelease as resolveRecipeRelease } from '../src/composition/recipe-release.js';
 import { loadTrack } from '../src/composition/tracks.js';
 
@@ -117,9 +117,9 @@ function printFixPrompt(app: string, request: unknown): string {
   });
 }
 
-function printStandalonePrompt(app: string, extraArgs: readonly string[] = []): string {
+function printStandalonePrompt(app: string): string {
   return execFileSync(process.execPath, [AGENT, '--mode', 'build', '--backend', 'postgres',
-    '--track', 'ecommerce', '--level', '1', '--app', app, ...extraArgs, '--print-prompt'], {
+    '--track', 'ecommerce', '--level', '1', '--app', app, '--print-prompt'], {
     encoding: 'utf8', stdio: 'pipe',
     env: { ...process.env, STACK_BENCH_IMAGE: 'prompt-review-does-not-use-docker' },
   });
@@ -129,7 +129,7 @@ test('pack selection changes the real model prompt and exact task identity', () 
   const app = mkdtempSync(join(tmpdir(), 'stack-bench-selected-task-'));
   try {
     const selected = createBoundRecipeTaskRequest(binding,
-      { featureIds: ['ecommerce.feature.accounts'] });
+      { featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh' });
     const visible = createAgentVisibleTaskRequest(binding, selected);
     const prompt = printPrompt(app, visible);
     assert.match(prompt, /## Accounts/);
@@ -153,7 +153,7 @@ test('repair prompts retain the selected feature request and public interface', 
   const app = mkdtempSync(join(tmpdir(), 'stack-bench-repair-task-'));
   try {
     const selected = createBoundRecipeTaskRequest(binding,
-      { featureIds: ['ecommerce.feature.accounts'] });
+      { featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh' });
     const prompt = printFixPrompt(app, createAgentVisibleTaskRequest(binding, selected));
     assert.match(prompt, /## Accounts/);
     assert.match(prompt, /## Application interface/);
@@ -164,7 +164,7 @@ test('repair prompts retain the selected feature request and public interface', 
 
 test('pack dependencies become requested task scope while checks only narrow measurement', () => {
   const cart = createBoundRecipeTaskRequest(binding,
-    { featureIds: ['ecommerce.feature.cart-checkout'] });
+    { featureIds: ['ecommerce.feature.cart-checkout'], taskMode: 'fresh' });
   assert.deepEqual(cart.selection.promptPacks, [
     'ecommerce.feature.accounts',
     'ecommerce.feature.cart',
@@ -178,47 +178,50 @@ test('pack dependencies become requested task scope while checks only narrow mea
   const oneKey = binding.release.checkCatalog.find(check =>
     check.packId === 'ecommerce.feature.accounts');
   assert(oneKey);
-  const full = createBoundRecipeTaskRequest(binding);
-  const checkOnly = createBoundRecipeTaskRequest(binding, { checkKeys: [oneKey.stableKey] });
+  const full = createBoundRecipeTaskRequest(binding, { taskMode: 'fresh' });
+  const checkOnly = createBoundRecipeTaskRequest(binding,
+    { checkKeys: [oneKey.stableKey], taskMode: 'fresh' });
   assert.deepEqual(checkOnly.selection.promptPacks, full.selection.promptPacks);
   assert.equal(checkOnly.selection.checks.length, 1);
   assert.equal(checkOnly.task.requirementText, full.task.requirementText);
 });
 
 test('ordinary runs select scored checks while test-development checks require exact selection', () => {
-  const ordinary = createRecipeTaskRequest(binding);
-  assert.equal(ordinary.selection.checks.length, 45);
-  assert.equal(ordinary.selection.checks.every(check => check.points > 0), true);
-  assert.equal(ordinary.selection.completeness, 'full');
+  const scored = binding.release.checkCatalog.filter(check => check.points > 0);
+  const ordinary = resolveRecipeSelection(binding.release);
+  assert.deepEqual(ordinary.checks.map(check => check.stableKey), scored.map(check => check.stableKey));
+  assert.equal(ordinary.completeness, 'full');
 
   const candidate = binding.release.checkCatalog.find(check => check.points === 0);
   assert(candidate);
-  const development = createRecipeTaskRequest(binding, { checkKeys: [candidate.stableKey] });
-  assert.deepEqual(development.selection.checks.map(check => check.stableKey), [candidate.stableKey]);
-  assert.equal(development.selection.scoredPoints, 0);
-  assert.equal(development.selection.completeness, 'subset');
+  const development = resolveRecipeSelection(binding.release, { checkKeys: [candidate.stableKey] });
+  assert.deepEqual(development.checks.map(check => check.stableKey), [candidate.stableKey]);
+  assert.equal(development.scoredPoints, 0);
+  assert.equal(development.completeness, 'subset');
 
   const featureIds = binding.release.components.packs
     .filter(pack => pack.moduleType === 'feature').map(pack => pack.id);
   const expectedSpecifications = binding.release.components.packs
     .filter(pack => pack.moduleType === 'specification').map(pack => pack.id);
-  const scoped = createBoundRecipeTaskRequest(binding, { featureIds, expectedSpecifications });
-  const exact = createBoundRecipeTaskRequest(binding, { featureIds, expectedSpecifications,
+  const scoped = createBoundRecipeTaskRequest(binding,
+    { featureIds, expectedSpecifications, taskMode: 'fresh' });
+  const exact = createBoundRecipeTaskRequest(binding, { featureIds, expectedSpecifications, taskMode: 'fresh',
     checkKeys: binding.release.checkCatalog.map(check => check.stableKey) });
-  assert.equal(exact.selection.checks.length, 47);
-  assert.equal(exact.selection.scoredPoints, 57);
-  assert.equal(exact.selection.checks.filter(check => check.points === 0).length, 2);
+  assert.equal(exact.selection.checks.length, binding.release.checkCatalog.length);
+  assert.equal(exact.selection.scoredPoints, binding.release.scoring.points);
+  assert.equal(exact.selection.checks.filter(check => check.points === 0).length,
+    binding.release.checkCatalog.length - scored.length);
   assert.deepEqual(exact.selection.promptPacks, scoped.selection.promptPacks);
 });
 
 test('selected pack prompts contain only their own framework-neutral named actions', () => {
   const candidate = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1');
+    'ecommerce.progression-catalog');
   const neutral = resolveGuidanceProfile('neutral', ['postgres']);
   const app = mkdtempSync(join(tmpdir(), 'stack-bench-candidate-task-'));
   try {
     const identity = createBoundRecipeTaskRequest(candidate,
-      { featureIds: ['ecommerce.feature.accounts'] });
+      { featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh' });
     const document = neutral.documents.postgres;
     const skills = neutral.skills.postgres;
     assert(document);
@@ -235,7 +238,7 @@ test('selected pack prompts contain only their own framework-neutral named actio
       /POST \/api\/checkout|POST \/api\/admin\/restock/);
 
   const cart = createBoundRecipeTaskRequest(candidate,
-      { featureIds: ['ecommerce.feature.cart-checkout'] });
+      { featureIds: ['ecommerce.feature.cart-checkout'], taskMode: 'fresh' });
     assert.match(cart.task.contractText, /POST \/api\/checkout/);
     assert.match(cart.task.contractText, /application's real authentication path/);
     assert.doesNotMatch(cart.task.contractText, /POST \/api\/admin\/restock/);
@@ -244,7 +247,7 @@ test('selected pack prompts contain only their own framework-neutral named actio
 
 test('the real unprescribed prompt withholds every expected quality specification', () => {
   const modular = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1');
+    'ecommerce.progression-catalog');
   const features = modular.release.components.packs
     .filter(pack => pack.moduleType === 'feature').map(pack => pack.id);
   const expectedSpecifications = modular.release.components.packs
@@ -253,6 +256,7 @@ test('the real unprescribed prompt withholds every expected quality specificatio
   const task = createBoundRecipeTaskRequest(modular, {
     featureIds: features,
     expectedSpecifications,
+    taskMode: 'fresh',
   });
   const app = mkdtempSync(join(tmpdir(), 'stack-bench-modular-task-'));
   try {
@@ -266,7 +270,7 @@ test('the real unprescribed prompt withholds every expected quality specificatio
     assert.doesNotMatch(prompt, /## Access control:|## State durability:|## Live state:|## Concurrency safety:|## Transactional integrity:/);
     assert.doesNotMatch(prompt, /server-enforced authority|survives a page reload|only one customer can receive the last unit|historical order prices do not change/);
     assert.doesNotMatch(JSON.stringify(visible), /ecommerce\.spec/);
-    assert.equal(task.selection.scoredPoints, 57);
+    assert.equal(task.selection.scoredPoints, modular.release.scoring.points);
     assert(task.selection.scoredChecks.some(check => check.treatment === 'expected'));
     assertVisibleTaskRequest(visible);
     assert.deepEqual(visible.selection.requested.checks, []);
@@ -275,7 +279,7 @@ test('the real unprescribed prompt withholds every expected quality specificatio
 
 test('agent provenance uses the exact recipe execution instead of level suites', () => {
   const track = loadTrack('ecommerce');
-  const modular = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const modular = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const paths = agentScenarioPaths(track, 1, modular);
 
   assert.deepEqual(paths.map(path => path.replaceAll('\\', '/').split('/scenarios/')[1]),
@@ -284,20 +288,15 @@ test('agent provenance uses the exact recipe execution instead of level suites',
   assert.equal(paths.some(path => path.endsWith('01-contention.json')), false);
 });
 
-test('a standalone recipe selects its exact prompt and cannot disagree with a bound task', () => {
+test('a standalone agent needs a bound task and cannot name another recipe', () => {
   const app = mkdtempSync(join(tmpdir(), 'stack-bench-standalone-recipe-'));
   try {
-    const promoted = printStandalonePrompt(app);
-    const candidate = printStandalonePrompt(app,
-      ['--recipe', 'ecommerce.sequential-l1']);
-    assert.equal(candidate, promoted);
-    assert.match(candidate, /data-buy-input/);
-    assert.match(promoted, /data-buy-input/);
-    assert.match(promoted, /POST \/api\/items\/:id\/buy/);
-
-    const request = createRecipeTaskRequest(binding).request;
+    assert.throws(() => printStandalonePrompt(app), error =>
+      /selected task mode must be fresh or upgrade/.test(commandStderr(error)));
+    const { request } = createBoundRecipeTaskRequest(binding,
+      { featureIds: ['ecommerce.feature.accounts'], taskMode: 'fresh' });
     assert.throws(() => printPrompt(app, request,
-      ['--recipe', 'ecommerce.sequential-l2']), error =>
+      ['--recipe', 'ecommerce.other']), error =>
       /does not match bound task/.test(commandStderr(error)));
   } finally { rmSync(app, { recursive: true, force: true }); }
 });

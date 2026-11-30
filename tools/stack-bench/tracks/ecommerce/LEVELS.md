@@ -6,9 +6,9 @@ numeric state, per-account state, access control, concurrency, and deferred
 work. What the checks observe is in [grading](../../docs/grading.md); packs,
 recipes, and calibrations are in [composition](composition/README.md).
 
-## Dependency mode
+## Feature graph
 
-The default mode follows the feature graph in `progression/ecommerce.json`
+A campaign follows the feature graph in `progression/ecommerce.json`
 (see **feature** in the [terms](../../docs/system-design.md#terms)). A
 feature's depth is how far down the graph it sits, and a campaign targets a
 depth:
@@ -27,9 +27,3 @@ The graph continues to depth 6 with price history, reservations, delivery,
 payments, promotions, bundles, subscriptions, store credit, returns, and
 split-tender refunds. Convex and Supabase have reference apps for depths 1 to
 3; Spacetime, PostgreSQL, and MongoDB through depth 6.
-
-## Sequential mode
-
-Sequential mode runs cumulative levels, L1 to L3, and a level must pass before
-the next starts. The recipes are `composition/recipes/sequential-l1.json` to
-`sequential-l3.json`.

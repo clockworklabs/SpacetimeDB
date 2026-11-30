@@ -17,10 +17,6 @@ import { PRICING_RATE_FIELDS, PRICING_UNIT, validatePricingRates }
 import type { PricingRates } from '../evidence/pricing-authority.js';
 import { resolveRecipeRelease } from '../composition/recipe-release.js';
 import type { RecipeRelease } from '../composition/recipe-release.js';
-import { createBoundRecipeTaskRequest, createRecipeTaskRequest,
-  isModularRecipeTaskRequest } from '../composition/recipe-selection.js';
-import type { BoundRecipeTaskRequestResult,
-  ModularRecipeTaskRequestResult } from '../composition/recipe-selection.js';
 import type { RecipeBinding } from '../composition/recipe-release.js';
 import { compileDependencyPolicyInput, compileFeatureCatalogInput, progressionLevels,
   selectFeatureCatalogLevels, validateDependencyPolicyInput, validateFeatureCatalogInput }
@@ -81,14 +77,10 @@ export interface CampaignAgentSelection {
 export interface CampaignLevelSelection {
   level: number;
   recipe: string;
-  features?: string[];
-  checks?: string[];
 }
 
 export interface CampaignSelection {
-  packs?: string[];
-  checks?: string[];
-  levels?: CampaignLevelSelection[];
+  levels: CampaignLevelSelection[];
 }
 
 export interface CampaignDefinition {
@@ -185,12 +177,9 @@ interface PublicBinding extends UnknownRecord {
 
 interface BindingRecord {
   level: number;
-  modular: CampaignLevelSelection | null;
   binding: RecipeBinding;
   calibration: ResolvedCalibration | null;
   publicBinding: PublicBinding;
-  // The checks a pack selection grades; a modular selection resolves them per condition.
-  checkKeys: string[] | null;
   qualificationStaleness: unknown[];
 }
 
@@ -226,8 +215,8 @@ interface CampaignResolvedInputs {
   stacks: ResolvedStackIdentity[];
   agents: ResolvedAgent[];
   conditions: ResolvedStudyCondition[];
-  featureCatalog: FeatureCatalogInput | null;
-  dependencyPolicy: DependencyPolicyInput | null;
+  featureCatalog: FeatureCatalogInput;
+  dependencyPolicy: DependencyPolicyInput;
 }
 
 export interface CampaignGradingQualification {
@@ -357,10 +346,8 @@ const ROOT_FIELDS = new Set(['schemaVersion', 'kind', 'id', 'version', 'state', 
   'track', 'mode', 'repair', 'levels', 'selection', 'stacks', 'agents', 'conditions', 'repetitions', 'ordering',
   'parallelism', 'budgets', 'attemptPolicy', 'pricing', 'analysis', 'featureCatalog', 'tools']);
 ROOT_FIELDS.add('runtime');
-const PACK_SELECTION_FIELDS = new Set(['packs', 'checks']);
-const MODULAR_SELECTION_FIELDS = new Set(['levels']);
-const MODULAR_LEVEL_FIELDS = new Set(['level', 'recipe', 'features', 'checks']);
-const PROGRESSION_LEVEL_FIELDS = new Set(['level', 'recipe']);
+const SELECTION_FIELDS = new Set(['levels']);
+const LEVEL_FIELDS = new Set(['level', 'recipe']);
 const STACK_FIELDS = new Set(['id', 'adapterVersion', 'repetitions']);
 const AGENT_FIELDS = new Set(['adapter', 'adapterVersion', 'model', 'effort', 'providerRoute', 'maxOutputTokens']);
 const ORDERING_FIELDS = new Set(['method', 'seed']);
@@ -462,39 +449,26 @@ export function validateCampaignDefinition(input: unknown,
   identifier(value.track, `${source}.track`);
   value.mode = validateCampaignMode(value.mode, { at: `${source}.mode` }) as CampaignMode;
   value.repair = validateRepairPlan(value.repair, `${source}.repair`);
-  if (value.mode.id === 'sequential'
-    && (value.repair.selection !== 'batch'
-      || Object.keys(value.repair.budget).some(key => key !== 'total'))) {
-    fail(`${source}.repair`, 'sequential mode requires batch selection and one total budget');
-  }
-  if (value.mode.id === 'sequential' && value.repair.order !== 'declared') {
-    fail(`${source}.repair.order`, 'sequential mode has no feature order to shuffle');
-  }
-  if (value.mode.id === 'dependency' && value.featureCatalog === undefined) {
+  if (value.featureCatalog === undefined) {
     fail(`${source}.featureCatalog`, 'is required for dependency mode');
   }
-  if (value.featureCatalog !== undefined) {
-    if (typeof value.featureCatalog === 'string') {
-      string(value.featureCatalog, `${source}.featureCatalog`);
-      value.levels = exactArray(value.levels, `${source}.levels`,
-        (level, at) => integer(level, at, { min: 1 }), { nonEmpty: true });
-    } else {
-      const featureCatalog = compileFeatureCatalogInput(value.featureCatalog);
-      value.featureCatalog = featureCatalog.definition;
-      const availableLevels = progressionLevels(featureCatalog);
-      value.levels ??= availableLevels;
-      value.levels = exactArray(value.levels, `${source}.levels`,
-        (level, at) => integer(level, at, { min: 1 }), { nonEmpty: true });
-      if (value.levels.some(level => !availableLevels.includes(level))) {
-        fail(`${source}.levels`, 'must exist in feature catalog');
-      }
-      if (value.levels.at(0) !== availableLevels.at(0)) {
-        fail(`${source}.levels`, 'must start at the first feature catalog level');
-      }
-    }
-  } else {
+  if (typeof value.featureCatalog === 'string') {
+    string(value.featureCatalog, `${source}.featureCatalog`);
     value.levels = exactArray(value.levels, `${source}.levels`,
       (level, at) => integer(level, at, { min: 1 }), { nonEmpty: true });
+  } else {
+    const featureCatalog = compileFeatureCatalogInput(value.featureCatalog);
+    value.featureCatalog = featureCatalog.definition;
+    const availableLevels = progressionLevels(featureCatalog);
+    value.levels ??= availableLevels;
+    value.levels = exactArray(value.levels, `${source}.levels`,
+      (level, at) => integer(level, at, { min: 1 }), { nonEmpty: true });
+    if (value.levels.some(level => !availableLevels.includes(level))) {
+      fail(`${source}.levels`, 'must exist in feature catalog');
+    }
+    if (value.levels.at(0) !== availableLevels.at(0)) {
+      fail(`${source}.levels`, 'must start at the first feature catalog level');
+    }
   }
   for (let index = 1; index < value.levels.length; index += 1) {
     if (value.levels[index] !== value.levels[index - 1]! + 1) {
@@ -507,35 +481,17 @@ export function validateCampaignDefinition(input: unknown,
     fail(`${source}.mode.pauseAfterDepth`, 'must precede a selected later depth');
   }
 
-  const modularSelection = isRecord(value.selection)
-    && Object.hasOwn(value.selection, 'levels');
-  if (value.featureCatalog && !modularSelection) {
-    fail(`${source}.selection`, 'feature catalog campaigns require recipe bindings by level');
-  }
-  strict(value.selection, `${source}.selection`,
-    modularSelection ? MODULAR_SELECTION_FIELDS : PACK_SELECTION_FIELDS);
-  if (modularSelection) {
-    value.selection.levels = exactArray(value.selection.levels, `${source}.selection.levels`,
-      (entry, at): CampaignLevelSelection => {
-        strict(entry, at, value.featureCatalog ? PROGRESSION_LEVEL_FIELDS : MODULAR_LEVEL_FIELDS);
-        integer(entry.level, `${at}.level`, { min: 1 });
-        identifier(entry.recipe, `${at}.recipe`);
-        if (!value.featureCatalog) {
-          entry.features = exactArray(entry.features, `${at}.features`, string,
-            { nonEmpty: true, sort: true });
-          entry.checks = exactArray(entry.checks, `${at}.checks`, string, { sort: true });
-        }
-        return entry as unknown as CampaignLevelSelection;
-      }, { nonEmpty: true });
-    if (canonicalDefinitionJson(value.selection.levels.map(entry => entry.level))
-      !== canonicalDefinitionJson(value.levels)) {
-      fail(`${source}.selection.levels`, 'must bind every requested level once and in order');
-    }
-  } else {
-    value.selection.packs = exactArray(value.selection.packs, `${source}.selection.packs`, string,
-      { sort: true });
-    value.selection.checks = exactArray(value.selection.checks, `${source}.selection.checks`, string,
-      { sort: true });
+  strict(value.selection, `${source}.selection`, SELECTION_FIELDS);
+  value.selection.levels = exactArray(value.selection.levels, `${source}.selection.levels`,
+    (entry, at): CampaignLevelSelection => {
+      strict(entry, at, LEVEL_FIELDS);
+      integer(entry.level, `${at}.level`, { min: 1 });
+      identifier(entry.recipe, `${at}.recipe`);
+      return entry as unknown as CampaignLevelSelection;
+    }, { nonEmpty: true });
+  if (canonicalDefinitionJson(value.selection.levels.map(entry => entry.level))
+    !== canonicalDefinitionJson(value.levels)) {
+    fail(`${source}.selection.levels`, 'must bind every requested level once and in order');
   }
 
   value.stacks = exactArray(value.stacks, `${source}.stacks`, (stack, at): CampaignStackSelection => {
@@ -732,12 +688,11 @@ function imageContentDigest(value: string | null): string | null {
 }
 
 function campaignIdentityDocument(definition: CampaignDefinition, engine: Identity,
-  featureCatalog: FeatureCatalogInput | null, dependencyPolicy: DependencyPolicyInput | null,
+  featureCatalog: FeatureCatalogInput, dependencyPolicy: DependencyPolicyInput,
   bindings: PublicBinding[], stacks: ResolvedStackIdentity[], agents: CompiledCampaignPlan['agents'],
   conditions: ResolvedStudyCondition[]): unknown {
   return canonicalizeDefinition({ campaignSchemaVersion: CAMPAIGN_SCHEMA_VERSION,
-    definition, engine, ...(featureCatalog ? { featureCatalog: featureCatalog.identity } : {}),
-    ...(dependencyPolicy ? { dependencyPolicy } : {}),
+    definition, engine, featureCatalog: featureCatalog.identity, dependencyPolicy,
     bindings, stacks, agents, conditions });
 }
 
@@ -790,8 +745,8 @@ function validatePublicBinding(input: unknown, expectedLevel: number, index: num
 }
 
 function expandAttempts(definition: CampaignDefinition, requestedLevels: number[],
-  featureCatalogIdentity: FeatureCatalogInput['identity'] | null,
-  dependencyPolicyIdentity: DependencyPolicyInput['identity'] | null,
+  featureCatalogIdentity: FeatureCatalogInput['identity'],
+  dependencyPolicyIdentity: DependencyPolicyInput['identity'],
   stacks: ResolvedStackIdentity[], agents: CompiledCampaignPlan['agents'],
   studyConditions: ResolvedStudyCondition[]): CampaignAttemptPlan[] {
   const repetitionsByStack = new Map(definition.stacks.map(stack =>
@@ -833,8 +788,8 @@ function expandAttempts(definition: CampaignDefinition, requestedLevels: number[
     skills: condition.guidance.skills[stack.id]!.ids,
     mode: definition.mode,
     levels: requestedLevels,
-    ...(featureCatalogIdentity ? { featureCatalog: featureCatalogIdentity } : {}),
-    ...(dependencyPolicyIdentity ? { dependencyPolicy: dependencyPolicyIdentity } : {}),
+    featureCatalog: featureCatalogIdentity,
+    dependencyPolicy: dependencyPolicyIdentity,
     parentAttemptId: definition.id,
   });
   // Plans repeat each condition in serialized attempts. Check actual engine storage
@@ -869,32 +824,24 @@ function resolveCampaignInputs(definition: CampaignDefinition, {
     fail('track', `is unknown; available tracks: ${listTracks({ includeInternal: true }).join(', ')}`);
   }
   const track = loadTrack(definition.track);
-  let resolvedFeatureCatalog = null;
+  let resolvedFeatureCatalog: FeatureCatalogInput;
   try {
-    resolvedFeatureCatalog = definition.featureCatalog
-      ? resolveFeatureCatalog(definition.featureCatalog, track) : null;
+    resolvedFeatureCatalog = resolveFeatureCatalog(definition.featureCatalog, track);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     fail('featureCatalog', message.replace(/^feature catalog /, ''));
   }
-  if (resolvedFeatureCatalog
-    && definition.levels.some(level => !progressionLevels(resolvedFeatureCatalog).includes(level))) {
+  const availableLevels = progressionLevels(resolvedFeatureCatalog);
+  if (definition.levels.some(level => !availableLevels.includes(level))) {
     fail('levels', 'must exist in feature catalog');
   }
-  if (resolvedFeatureCatalog
-    && definition.levels[0] !== progressionLevels(resolvedFeatureCatalog)[0]) {
+  if (definition.levels[0] !== availableLevels[0]) {
     fail('levels', 'must start at the first feature catalog level');
   }
-  const featureCatalog = resolvedFeatureCatalog
-    ? selectFeatureCatalogLevels(resolvedFeatureCatalog, definition.levels) : null;
-  const modularLevels = new Map<number, CampaignLevelSelection>((definition.selection.levels ?? [])
-    .map(selection => [selection.level, selection]));
-  const bindingRecords: BindingRecord[] = definition.levels.map(level => {
-    const modular = modularLevels.get(level) ?? null;
-    const binding = recipeResolver(track, level, modular?.recipe ?? null);
+  const featureCatalog = selectFeatureCatalogLevels(resolvedFeatureCatalog, definition.levels);
+  const bindingRecords: BindingRecord[] = definition.selection.levels.map(({ level, recipe }) => {
+    const binding = recipeResolver(track, level, recipe);
     if (!binding) fail('levels', `L${level} has no recipe release`);
-    const selectedTask = modular ? null : createRecipeTaskRequest(binding, {
-      packIds: definition.selection.packs, checkKeys: definition.selection.checks });
     const calibration = calibrationResolver(binding.release, {
       trackRoot: track.dir, stackBenchRoot: resolve(stackBenchRoot), alias: `L${level}`,
     });
@@ -909,52 +856,45 @@ function resolveCampaignInputs(definition: CampaignDefinition, {
       },
       fixture: { id: binding.release.components.fixture.id },
       calibration: calibrationIdentity(calibration),
-      selection: selectedTask ? {
-        schemaVersion: selectedTask.selection.schemaVersion,
-        sha256: selectedTask.selection.sha256,
-        completeness: selectedTask.selection.completeness,
-        scoredPoints: selectedTask.selection.scoredPoints,
-        taskPacks: selectedTask.selection.taskPacks,
-        requested: selectedTask.selection.requested,
-      } : null,
-      task: selectedTask ? {
-        sha256: selectedTask.task.sha256,
-        requirementSha256: selectedTask.task.requirementSha256,
-        contractSha256: selectedTask.task.contractSha256,
-        requirementIds: selectedTask.task.requirementIds,
-        contractIds: selectedTask.task.contractIds,
-      } : null,
+      selection: null,
+      task: null,
     };
-    return { level, modular, binding, calibration, publicBinding,
-      checkKeys: selectedTask ? selectedTask.selection.checks.map(check => check.stableKey) : null,
+    return { level, binding, calibration, publicBinding,
       qualificationStaleness: calibration?.qualificationStaleness ?? [] };
   });
   const bindings = bindingRecords.map(record => record.publicBinding);
-  if (featureCatalog) {
-    for (const record of bindingRecords) {
-      const qualifiedCatalog = record.calibration?.qualification.featureCatalog;
-      if (!qualifiedCatalog) continue;
-      const qualifiedLevel = Number(record.calibration!.selection.alias.slice(1));
-      const expectedCatalog = selectFeatureCatalogLevels(resolvedFeatureCatalog,
-        progressionLevels(resolvedFeatureCatalog).filter(level => level <= qualifiedLevel));
-      if (qualifiedCatalog.id !== expectedCatalog.identity.id
-        || qualifiedCatalog.contentSha256 !== expectedCatalog.identity.contentSha256) {
-        fail('featureCatalog', `L${record.level} calibration qualifies `
-          + `${qualifiedCatalog.id} at ${qualifiedCatalog.contentSha256}, not `
-          + `${expectedCatalog.identity.id} at ${expectedCatalog.identity.contentSha256}`);
-      }
+  const authoredCatalogs = new Map<string, FeatureCatalogInput>();
+  for (const record of bindingRecords) {
+    const qualifiedCatalog = record.calibration?.qualification.featureCatalog;
+    if (!qualifiedCatalog) continue;
+    const qualifiedLevel = Number(record.calibration!.selection.alias.slice(1));
+    const authored = authoredCatalogs.get(qualifiedCatalog.path)
+      ?? resolveFeatureCatalog(qualifiedCatalog.path, track);
+    authoredCatalogs.set(qualifiedCatalog.path, authored);
+    const authoredCut = selectFeatureCatalogLevels(authored,
+      progressionLevels(authored).filter(level => level <= qualifiedLevel));
+    if (qualifiedCatalog.id !== authoredCut.identity.id
+      || qualifiedCatalog.contentSha256 !== authoredCut.identity.contentSha256) {
+      fail('featureCatalog', `L${record.level} calibration qualifies `
+        + `${qualifiedCatalog.id} at ${qualifiedCatalog.contentSha256}, not `
+        + `${authoredCut.identity.id} at ${authoredCut.identity.contentSha256}`);
+    }
+    // A compiled campaign stores only the levels it plans, so compare those levels.
+    const levels = definition.levels.filter(level => level <= qualifiedLevel);
+    const qualified = selectFeatureCatalogLevels(authored, levels).identity;
+    const planned = selectFeatureCatalogLevels(resolvedFeatureCatalog, levels).identity;
+    if (canonicalDefinitionJson(qualified) !== canonicalDefinitionJson(planned)) {
+      fail('featureCatalog', `L${record.level} calibration qualifies `
+        + `${qualified.id} at ${qualified.contentSha256}, not `
+        + `${planned.id} at ${planned.contentSha256}`);
     }
   }
-  let progressionSelections: Map<number, ProgressionLevelSelection> | null = null;
-  if (featureCatalog) {
-    validateProgressionRecipeBindings(featureCatalog, bindingRecords, { levels: definition.levels });
-    progressionSelections = new Map(bindingRecords.map(record =>
-      [record.level, resolveProgressionRecipeLevelSelection(record.binding,
-        featureCatalog, record.level, { cumulative: definition.mode.id === 'dependency' })]));
-  }
+  validateProgressionRecipeBindings(featureCatalog, bindingRecords, { levels: definition.levels });
+  const progressionSelections = new Map<number, ProgressionLevelSelection>(bindingRecords.map(record =>
+    [record.level, resolveProgressionRecipeLevelSelection(record.binding, featureCatalog, record.level)]));
   const gradingLevels: CampaignGradingQualification['levels'] = bindingRecords.map(record => {
     const reasons: string[] = [];
-    const selected = progressionSelections?.get(record.level)?.grader.checkKeys ?? [];
+    const selected = progressionSelections.get(record.level)!.grader.checkKeys;
     const qualifiedChecks = new Set(record.calibration?.qualification.checks
       ?? record.binding.release.checkCatalog.map(check => check.stableKey));
     const missingChecks = selected.filter(check => !qualifiedChecks.has(check));
@@ -998,9 +938,6 @@ function resolveCampaignInputs(definition: CampaignDefinition, {
     fail('stacks', `L${level} selects checks a stack cannot measure: `
       + describeStackTestabilityProblems(problems).join('; '));
   };
-  for (const record of bindingRecords) {
-    if (record.checkKeys) measurable(record.level, record.binding.plan, record.checkKeys);
-  }
   const agents = definition.agents.map(selection => {
     const adapter = AGENT_ADAPTER_REGISTRY.get(selection.adapter);
     if (!adapter) fail('agents', `has unknown adapter ${selection.adapter}`);
@@ -1010,102 +947,53 @@ function resolveCampaignInputs(definition: CampaignDefinition, {
   if (definition.state === 'frozen' && agents.some(agent => agent.costLimit === 'unsupported')) {
     fail('state', 'cannot freeze an agent adapter that does not enforce maxCostUsdPerAttempt');
   }
-  const packRequested = modularLevels.size ? null : { track: definition.track, levels: bindings.map(binding => ({
-    level: binding.level,
-    recipe: binding.recipe,
-    selection: {
-      sha256: binding.selection!.sha256,
-      completeness: binding.selection!.completeness,
-      scoredPoints: binding.selection!.scoredPoints,
-      taskPacks: binding.selection!.taskPacks,
-      requested: binding.selection!.requested,
-    },
-    task: binding.task!,
-  })) };
-  const requestedForCondition = (ref: ConditionReference): unknown => {
-    if (!modularLevels.size) {
-      if (ref.specifications !== undefined) {
-        fail('conditions', 'pack selection cannot declare modular specifications');
-      }
-      return packRequested;
-    }
-    if (progressionSelections && ref.specifications !== undefined) {
-      fail('conditions', 'progression graph owns specification scope');
-    }
-    if (!progressionSelections && !ref.specifications) {
-      fail('conditions', 'modular selection requires specifications by level');
-    }
-    const declared = ref.specifications;
-    const specifications: Map<number, {
-      level: number; requested: string[]; expected: string[]; observed: string[];
-    }> | null = progressionSelections ? null
-      : new Map(declared!.levels.map(entry => [entry.level, entry]));
-    if (specifications && (specifications.size !== bindingRecords.length
-      || bindingRecords.some(record => !specifications.has(record.level)))) {
-      fail('conditions', 'specifications must bind every selected level exactly once');
-    }
-    return { track: definition.track, levels: bindingRecords.map(record => {
-      const declaredSpecifications = specifications?.get(record.level) ?? null;
-      const selected: BoundRecipeTaskRequestResult = progressionSelections?.get(record.level)?.grader
-        ?? createBoundRecipeTaskRequest(record.binding, {
-          featureIds: record.modular!.features,
-          checkKeys: record.modular!.checks,
-          requestedSpecifications: declaredSpecifications!.requested,
-          expectedSpecifications: declaredSpecifications!.expected,
-          observedSpecifications: declaredSpecifications!.observed,
-        });
-      // Every level here binds a modular recipe, so its task resolves per treatment.
-      if (!isModularRecipeTaskRequest(selected)) {
-        fail('levels', `L${record.level} did not resolve a modular recipe task`);
-      }
-      const modular: ModularRecipeTaskRequestResult = selected;
-      measurable(record.level, record.binding.plan,
-        [...modular.selection.scoredChecks, ...modular.selection.observedChecks]
-          .map(check => check.stableKey));
-      const taskMode = requestedTaskMode(modular.request);
-      return {
-        level: record.level,
-        recipe: record.publicBinding.recipe,
-        selection: {
-          schemaVersion: 3,
-          sha256: modular.selection.sha256,
-          scoredPoints: modular.selection.scoredPoints,
-          requested: modular.selection.requested,
-          promptPacks: modular.selection.promptPacks,
-          features: modular.selection.features,
-          specifications: modular.selection.specifications,
-          scoredChecks: modular.selection.scoredChecks.map(check => ({
-            stableKey: check.stableKey, points: check.points, treatment: check.treatment,
-          })),
-          observedChecks: modular.selection.observedChecks.map(check => ({
-            stableKey: check.stableKey, points: check.points, treatment: check.treatment,
-          })),
-        },
-        task: {
-          // The mode the request actually carries: only an action recipe
-          // records one, and this level reports what was requested.
-          ...(taskMode === undefined ? {} : { mode: taskMode }),
-          sha256: modular.task.sha256,
-          requirementSha256: modular.task.requirementSha256,
-          contractSha256: modular.task.contractSha256,
-          requirementIds: modular.task.requirementIds,
-          contractIds: modular.task.contractIds,
-        },
-      };
-    }) };
-  };
+  const requested = { track: definition.track, levels: bindingRecords.map(record => {
+    const modular = progressionSelections.get(record.level)!.grader;
+    measurable(record.level, record.binding.plan,
+      [...modular.selection.scoredChecks, ...modular.selection.observedChecks]
+        .map(check => check.stableKey));
+    const taskMode = requestedTaskMode(modular.request);
+    return {
+      level: record.level,
+      recipe: record.publicBinding.recipe,
+      selection: {
+        schemaVersion: 3,
+        sha256: modular.selection.sha256,
+        scoredPoints: modular.selection.scoredPoints,
+        requested: modular.selection.requested,
+        promptPacks: modular.selection.promptPacks,
+        features: modular.selection.features,
+        specifications: modular.selection.specifications,
+        scoredChecks: modular.selection.scoredChecks.map(check => ({
+          stableKey: check.stableKey, points: check.points, treatment: check.treatment,
+        })),
+        observedChecks: modular.selection.observedChecks.map(check => ({
+          stableKey: check.stableKey, points: check.points, treatment: check.treatment,
+        })),
+      },
+      task: {
+        // The mode the request actually carries: only an action recipe
+        // records one, and this level reports what was requested.
+        ...(taskMode === undefined ? {} : { mode: taskMode }),
+        sha256: modular.task.sha256,
+        requirementSha256: modular.task.requirementSha256,
+        contractSha256: modular.task.contractSha256,
+        requirementIds: modular.task.requirementIds,
+        contractIds: modular.task.contractIds,
+      },
+    };
+  }) };
   const conditions = resolveStudyConditions(definition.conditions, stacks.map(stack => stack.id), {
     stackBenchRoot: resolve(stackBenchRoot),
-    requested: requestedForCondition,
+    requested,
   });
-  const dependencyPolicy = definition.mode.id === 'dependency'
-    ? compileDependencyPolicyInput(definition.repair, featureCatalog!, {
-      selectedLevels: definition.levels,
-      workSelection: definition.mode.workSelection,
-      unchangedFailureLimit: definition.mode.unchangedFailureLimit,
-      ...(definition.repair.order === 'shuffled'
-        ? { nodeOrder: shuffledRepairOrder(featureCatalog!, definition.ordering.seed) } : {}),
-    }) : null;
+  const dependencyPolicy = compileDependencyPolicyInput(definition.repair, featureCatalog, {
+    selectedLevels: definition.levels,
+    workSelection: definition.mode.workSelection,
+    unchangedFailureLimit: definition.mode.unchangedFailureLimit,
+    ...(definition.repair.order === 'shuffled'
+      ? { nodeOrder: shuffledRepairOrder(featureCatalog, definition.ordering.seed) } : {}),
+  });
   return { bindings, grading, stacks, agents, conditions, featureCatalog, dependencyPolicy };
 }
 
@@ -1149,9 +1037,9 @@ export function campaignGradingQualification(plan: CompiledCampaignPlan,
     const current = resolveCampaignInputs(definition, options);
     if (canonicalDefinitionJson(plan.bindings) !== canonicalDefinitionJson(current.bindings)
       || canonicalDefinitionJson(plan.featureCatalog?.identity ?? null)
-        !== canonicalDefinitionJson(current.featureCatalog?.identity ?? null)
+        !== canonicalDefinitionJson(current.featureCatalog.identity)
       || canonicalDefinitionJson(plan.dependencyPolicy?.identity ?? null)
-        !== canonicalDefinitionJson(current.dependencyPolicy?.identity ?? null)) {
+        !== canonicalDefinitionJson(current.dependencyPolicy.identity)) {
       throw new Error('grading inputs differ from the campaign');
     }
     return current.grading;
@@ -1172,18 +1060,13 @@ export function compileCampaignFile(path: string, {
   const sourceDefinition = validateCampaignDefinition(loadJson(absolute), {
     source: relative(process.cwd(), absolute).replaceAll('\\', '/'),
   });
-  if (sourceDefinition.mode.id === 'dependency') {
-    sourceDefinition.mode.retainPriorContracts ??= true;
-  }
+  sourceDefinition.mode.retainPriorContracts ??= true;
   sourceDefinition.tools ??= { ...DEFAULT_TOOL_POLICY };
   const requestedLevels = sourceDefinition.levels;
   const { bindings, stacks, agents, conditions, featureCatalog, dependencyPolicy } =
     resolveCampaignInputs(sourceDefinition, { stackBenchRoot, calibrationResolver, recipeResolver });
-  const resolvedDefinition: CampaignDefinition = featureCatalog
-    ? { ...sourceDefinition, featureCatalog: featureCatalog.definition }
-    : sourceDefinition;
-  const definition = structuredClone(resolvedDefinition);
-  if (featureCatalog) delete definition.featureCatalog;
+  const definition = structuredClone(sourceDefinition);
+  delete definition.featureCatalog;
 
   const sourceSha256 = sha256(readFileSync(absolute));
   const engine = currentEngineIdentity();
@@ -1191,8 +1074,8 @@ export function compileCampaignFile(path: string, {
     dependencyPolicy,
     bindings, stacks, agents, conditions);
   const contentSha256 = sha256(canonicalDefinitionJson(identityDocument));
-  const attempts = expandAttempts(definition, requestedLevels, featureCatalog?.identity ?? null,
-    dependencyPolicy?.identity ?? null, stacks, agents, conditions);
+  const attempts = expandAttempts(definition, requestedLevels, featureCatalog.identity,
+    dependencyPolicy.identity, stacks, agents, conditions);
   const repetitionsByStack = Object.fromEntries(definition.stacks.map(stack =>
     [stack.id, stack.repetitions ?? definition.repetitions] as const).sort(([left], [right]) =>
     left.localeCompare(right)));
@@ -1231,18 +1114,12 @@ export function validateCompiledCampaignPlan(input: unknown, {
     'attempts', 'summary', 'featureCatalog', 'dependencyPolicy']);
   for (const key of Object.keys(plan)) if (!fields.has(key)) throw new Error(`compiled campaign plan.${key} is unknown`);
   if (plan.campaignSchemaVersion !== CAMPAIGN_SCHEMA_VERSION) throw new Error('compiled campaign schema is unsupported');
-  const featureCatalog = plan.featureCatalog === null || plan.featureCatalog === undefined
-    ? null : validateFeatureCatalogInput(plan.featureCatalog);
-  const dependencyPolicy = plan.dependencyPolicy === null || plan.dependencyPolicy === undefined
-    ? null : validateDependencyPolicyInput(plan.dependencyPolicy, featureCatalog);
+  const featureCatalog = validateFeatureCatalogInput(plan.featureCatalog);
+  const dependencyPolicy = validateDependencyPolicyInput(plan.dependencyPolicy, featureCatalog);
   const definition = validateCampaignDefinition({ ...plan.definition,
-    ...(featureCatalog ? { featureCatalog: featureCatalog.definition } : {}) },
-  { source: 'compiled campaign definition' });
-  if ((definition.mode.id === 'dependency') !== Boolean(dependencyPolicy)) {
-    throw new Error('compiled campaign dependency policy does not match its mode');
-  }
+    featureCatalog: featureCatalog.definition }, { source: 'compiled campaign definition' });
   const storedDefinition = structuredClone(definition);
-  if (featureCatalog) delete storedDefinition.featureCatalog;
+  delete storedDefinition.featureCatalog;
   if (canonicalDefinitionJson(storedDefinition) !== canonicalDefinitionJson(plan.definition)) {
     throw new Error('compiled campaign definition does not match its feature catalog');
   }
@@ -1275,8 +1152,8 @@ export function validateCompiledCampaignPlan(input: unknown, {
         throw new Error(`compiled campaign ${field} do not match current resolved inputs`);
       }
     }
-    if (canonicalDefinitionJson(featureCatalog?.identity ?? null)
-      !== canonicalDefinitionJson(resolved.featureCatalog?.identity ?? null)) {
+    if (canonicalDefinitionJson(featureCatalog.identity)
+      !== canonicalDefinitionJson(resolved.featureCatalog.identity)) {
       throw new Error('compiled campaign featureCatalog does not match current resolved inputs');
     }
   }
@@ -1286,7 +1163,7 @@ export function validateCompiledCampaignPlan(input: unknown, {
     plan.agents, plan.conditions)));
   if (plan.contentSha256 !== expectedSha256) throw new Error('compiled campaign content identity does not match its inputs');
   const expectedAttempts = expandAttempts(plan.definition, definition.levels,
-    featureCatalog?.identity ?? null, dependencyPolicy?.identity ?? null,
+    featureCatalog.identity, dependencyPolicy.identity,
     plan.stacks, plan.agents, plan.conditions);
   if (canonicalDefinitionJson(plan.attempts) !== canonicalDefinitionJson(expectedAttempts)) {
     throw new Error('compiled campaign attempt schedule does not match its inputs');

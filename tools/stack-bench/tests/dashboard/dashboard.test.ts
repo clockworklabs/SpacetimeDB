@@ -13,7 +13,7 @@ import { ARTIFACT_FILE, emptyArtifactIdentities, writeArtifact } from '../../src
 import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
 import type { CampaignAttemptPlan, CompiledCampaignPlan } from '../../src/campaigns/campaign-compiler.js';
 import { campaignComparisonKey } from '../../src/campaigns/campaign-report.js';
-import { claimNextAttempt, createCampaignState, finishCampaignExecution }
+import { claimNextAttempt, finishCampaignExecution }
   from '../../src/campaigns/campaign-scheduler.js';
 import { canonicalDefinitionJson } from '../../src/composition/definition-plan.js';
 import { attemptChecks, attemptPackage } from '../../dashboard/dashboard-attempt.js';
@@ -44,7 +44,7 @@ import { campaignsPage } from '../../dashboard/public/views/campaigns.js';
 import { plansPage, topbar } from '../../dashboard/public/views/plans.js';
 
 import { DEPENDENCY_CAMPAIGN, EXAMPLE_CAMPAIGN,
-  dependencyProgressionEvidence, writeCampaign, writeDependencyResults, writeFixtureResults,
+  dependencyProgressionEvidence, preparedState, writeCampaign, writeDependencyResults, writeFixtureResults,
   writePlanFixtures, writeRunEvidence } from '../fixtures/dashboard-fixture.js';
 
 // The two campaign plans compile in seconds; every test works on a clone of
@@ -223,7 +223,7 @@ test('dashboard marks a current-schema campaign as interrupted when its controll
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = examplePlan();
   const now = '2026-08-18T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   writeCampaign(root, plan, claimed.state);
@@ -236,7 +236,7 @@ test('dashboard marks a current-schema campaign as interrupted when its controll
   assert.equal(summary.status, 'running');
   const activeAttempt = summary.attempts[0];
   assert.ok(activeAttempt);
-  assert.equal(activeAttempt.progress.phase, 'Repairing L1 · round 1 of 3');
+  assert.equal(activeAttempt.progress.phase, 'Repairing depth 1 · round 1 of 3');
   assert.deepEqual(activeAttempt.progress.latestScore, { score: 31, max: 58 });
 
   const interrupted = summarizeCampaign(root, { controllerActive: () => false });
@@ -255,13 +255,15 @@ test('dashboard keeps frozen campaign evidence readable after the controller is 
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-dashboard-frozen-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const currentPlan = examplePlan();
-  const state = createCampaignState(currentPlan, { now: '2026-08-18T12:00:00.000Z' });
+  const state = preparedState(currentPlan, { now: '2026-08-18T12:00:00.000Z' });
   const frozenPlan = structuredClone(currentPlan);
   frozenPlan.identities.engine.sha256 = 'f'.repeat(64);
   frozenPlan.contentSha256 = sha256(canonicalDefinitionJson({
     campaignSchemaVersion: frozenPlan.campaignSchemaVersion,
     definition: frozenPlan.definition,
     engine: frozenPlan.identities.engine,
+    featureCatalog: frozenPlan.featureCatalog?.identity,
+    dependencyPolicy: frozenPlan.dependencyPolicy,
     bindings: frozenPlan.bindings,
     stacks: frozenPlan.stacks,
     agents: frozenPlan.agents,
@@ -284,7 +286,7 @@ test('dashboard rejects a run artifact that does not belong to its frozen attemp
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = examplePlan();
   const now = '2026-08-18T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   writeCampaign(root, plan, claimed.state);
@@ -317,7 +319,7 @@ test('inspection corrects historical incomplete counts while retaining recorded 
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-inspection-incomplete-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan), { admissionId: 'incomplete' });
+  const claimed = claimNextAttempt(preparedState(plan), { admissionId: 'incomplete' });
   assert.ok(claimed.claim);
   const state = finishCampaignExecution(claimed.state, claimed.claim.executionId,
     { exitCode: 0, run: { outcome: { kind: 'passed' } } });
@@ -346,7 +348,7 @@ test('dashboard overview defers historical evidence validation until the sheet i
   const key = 'historical-run';
   const campaign = join(resultsRoot, 'campaigns', key);
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: '2026-08-18T12:00:00.000Z' });
+  let state = preparedState(plan, { now: '2026-08-18T12:00:00.000Z' });
   let firstClaim = null;
   for (;;) {
     const claimed = claimNextAttempt(state,
@@ -386,7 +388,7 @@ test('the attempt package exposes the evidence but not arbitrary campaign files'
   const campaign = join(resultsRoot, 'campaigns', 'evidence-run');
   const plan = examplePlan();
   const now = '2026-08-18T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   const state = finishCampaignExecution(claimed.state, claimed.claim.executionId,
@@ -475,7 +477,7 @@ test('dashboard serves real state and protects campaign launch with same-origin 
     file: 'ecommerce-progression-reference.json' };
   const campaignDirectory = join(root, 'campaigns', 'prepared-run');
   const now = '2026-08-25T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(storedPlan, { now }),
+  const claimed = claimNextAttempt(preparedState(storedPlan, { now }),
     { now, admissionId: 'old' });
   assert.ok(claimed.claim);
   const storedState = finishCampaignExecution(claimed.state, claimed.claim.executionId, {
@@ -584,7 +586,7 @@ test('the overview stays a summary and the sheet stays one campaign at appliance
   assert.ok(warmMs < 150, `warm overview took ${warmMs.toFixed(1)}ms`);
 
   const sheet = campaignSheet(resultsRoot, 'fixture-run-0', { controllerActive });
-  assert.equal(sheet.mode, 'sequential');
+  assert.equal(sheet.mode, 'dependency');
   assert.equal(sheet.facts.timeLimitMinutes, 240);
   assert.equal(sheet.stacks.length, 3);
   const stack = sheet.stacks[0];
@@ -592,8 +594,8 @@ test('the overview stays a summary and the sheet stays one campaign at appliance
   assert.equal(stack.n, 3);
   assert.ok(stack.score !== null && stack.unaided !== null);
   assert.ok(stack.unaided < stack.score);
-  assert.deepEqual(stack.levels?.map(level => level.level), [1]);
-  assert.equal(stack.questlines, null);
+  assert.equal(stack.levels, null);
+  assert.ok(stack.questlines && stack.questlines.length > 0);
   assert.equal(stack.attempts.length, 3);
   assert.ok(stack.attempts.some(attempt => attempt.climb.length >= 2));
   const sheetBytes = Buffer.byteLength(JSON.stringify(sheet));
@@ -642,7 +644,7 @@ test('dashboard pause state validates the receipt and observes resume changes', 
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-dashboard-pause-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = dependencyPlan();
-  const claimed = claimNextAttempt(createCampaignState(plan), { admissionId: 'pause-test' });
+  const claimed = claimNextAttempt(preparedState(plan), { admissionId: 'pause-test' });
   assert.ok(claimed.claim);
   plan.definition.mode.pauseAfterDepth = 2;
   const attempt = claimed.state.attempts.find(item => item.plan.id === claimed.claim!.attempt.id)!;
@@ -675,7 +677,7 @@ test('the sheet reports dependency submodes and questlines in definition order',
   t.after(() => rmSync(resultsRoot, { recursive: true, force: true }));
   const plan = dependencyPlan();
   const now = '2026-08-25T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   const directory = join(resultsRoot, 'campaigns', 'dependency-run');
@@ -738,7 +740,7 @@ test('log-only refresh keeps the evidence sheet cached and returns live fields o
   t.after(() => rmSync(resultsRoot, { recursive: true, force: true }));
   const key = 'live-fields';
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan), { admissionId: 'test' });
+  const claimed = claimNextAttempt(preparedState(plan), { admissionId: 'test' });
   assert.ok(claimed.claim);
   const directory = join(resultsRoot, 'campaigns', key);
   writeCampaign(directory, plan, claimed.state);
@@ -769,7 +771,7 @@ test('log-only refresh keeps the evidence sheet cached and returns live fields o
 function writeSingleAttemptCampaign(resultsRoot: string, key: string): string {
   const plan = examplePlan();
   const now = '2026-08-18T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   const state = finishCampaignExecution(claimed.state, claimed.claim.executionId,
@@ -789,7 +791,7 @@ test('the sheet says a dependency campaign that stopped between executions can r
   t.after(() => rmSync(resultsRoot, { recursive: true, force: true }));
   const plan = dependencyPlan();
   const now = '2026-08-25T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }),
+  const claimed = claimNextAttempt(preparedState(plan, { now }),
     { now, admissionId: 'admission-1' });
   assert.ok(claimed.claim);
   const stopped = finishCampaignExecution(claimed.state, claimed.claim.executionId, {
@@ -803,8 +805,8 @@ test('the sheet says a dependency campaign that stopped between executions can r
   assert.equal(sheet.status, 'prepared');
   assert.equal(sheet.executions, 1);
   assert.equal(sheet.resumable, true);
-  // A campaign that has run nothing, and a sequential one, have nothing to resume.
-  writeCampaign(join(resultsRoot, 'campaigns', 'fresh-run'), plan, createCampaignState(plan, { now }));
+  // A campaign that has run nothing, and a completed one, have nothing to resume.
+  writeCampaign(join(resultsRoot, 'campaigns', 'fresh-run'), plan, preparedState(plan, { now }));
   assert.equal(campaignSheet(resultsRoot, 'fresh-run', { controllerActive: () => false })
     .resumable, false);
   assert.equal(campaignSheet(shared.completed, 'fixture-run-0', { controllerActive: () => false })
@@ -861,7 +863,7 @@ test('every view has a route, and a name that is not a campaign never reaches th
     assert.equal(await rest.text(), '');
     assert.equal(Number(rest.headers.get('x-stack-bench-log-offset')), offset);
 
-    assert.equal((await fetch(`${origin}/api/campaigns/route-run/progression`)).status, 404);
+    assert.equal((await fetch(`${origin}/api/campaigns/route-run/progression`)).status, 200);
     assert.equal((await fetch(`${origin}/api/campaigns/missing-run`)).status, 404);
     assert.equal((await fetch(`${origin}/api/campaigns/Route-Run`)).status, 400);
     assert.equal((await fetch(
@@ -948,7 +950,7 @@ test('the progression view replays the graph once per stack within its budget', 
   assert.ok(plan.featureCatalog && plan.dependencyPolicy);
   const now = '2026-08-25T12:00:00.000Z';
   const directory = join(resultsRoot, 'campaigns', 'progression-run');
-  let state = createCampaignState(plan, { now });
+  let state = preparedState(plan, { now });
   const claims = [];
   for (;;) {
     const claimed = claimNextAttempt(state, { now, admissionId: 'admission-1' });
@@ -1083,7 +1085,7 @@ test('Stop requires the browser token and cannot cancel a successor controller',
     const root = mkdtempSync(join(tmpdir(), 'stack-bench-dashboard-stop-'));
     const directory = join(root, 'campaigns', 'stop-run');
     const plan = examplePlan();
-    writeCampaign(directory, plan, createCampaignState(plan));
+    writeCampaign(directory, plan, preparedState(plan));
     let lock = acquireCampaignLock(directory, plan);
     const { server } = createDashboardServer({ resultsRoot: root, plansRoot: join(root, 'plans'),
       allowLaunch: true, token: 'stop-token' });
@@ -1109,11 +1111,11 @@ test('the client renders controls, evidence links, and every supported page', ()
   const resultsRoot = shared.completed;
   const controllerActive = (): boolean => true;
   const overview = overviewSummary(join(resultsRoot, 'campaigns'), { controllerActive });
-  const sequential = campaignSheet(resultsRoot, 'fixture-run-0', { controllerActive });
+  const completed = campaignSheet(resultsRoot, 'fixture-run-0', { controllerActive });
   const dependency = campaignSheet(resultsRoot, 'progression-run', { controllerActive });
   const progression = campaignProgression(resultsRoot, 'progression-run');
   assert.ok(progression);
-  const attempt = sequential.stacks[0]?.attempts[0];
+  const attempt = completed.stacks[0]?.attempts[0];
   assert.ok(attempt);
   const screenshotEvidence = attemptPackage(resultsRoot, 'fixture-run-0', attempt.id);
   screenshotEvidence.executions[0]?.visuals.push({ id: 'screenshot-id',
@@ -1124,8 +1126,8 @@ test('the client renders controls, evidence links, and every supported page', ()
     ['campaigns', campaignsPage({ campaigns: overview, filter: 'all' })],
     ['campaigns filtered',
       campaignsPage({ campaigns: overview, filter: 'completed' })],
-    ['campaign sequential',
-      campaignPage({ sheet: sequential, progression: null, view: 'grid', step: 0 })],
+    ['campaign completed',
+      campaignPage({ sheet: completed, progression: null, view: 'grid', step: 0 })],
     ['campaign grid', campaignPage({ sheet: dependency, progression, view: 'grid', step: 0 })],
     ['campaign graph', campaignPage({ sheet: dependency, progression, view: 'graph', step: 0 })],
     ['campaign replay', campaignPage({ sheet: dependency, progression, view: 'replay', step: 3 })],
@@ -1133,10 +1135,10 @@ test('the client renders controls, evidence links, and every supported page', ()
     ['topbar plans', topbar({ page: 'plans', key: '', canStart: true, resumable: false, error: '' })],
     ['topbar resume', topbar({ page: 'campaign', key: 'progression-run', canStart: true,
       resumable: true, error: 'Only an interrupted campaign that is ready can resume.' })],
-    ['attempt', attemptPage({ sheet: sequential, attemptId: attempt.id, tab: 'checks',
+    ['attempt', attemptPage({ sheet: completed, attemptId: attempt.id, tab: 'checks',
       checks: attemptChecks(resultsRoot, 'fixture-run-0', attempt.id),
       evidence: attemptPackage(resultsRoot, 'fixture-run-0', attempt.id), log: '' })],
-    ['attempt screenshots', attemptPage({ sheet: sequential, attemptId: attempt.id,
+    ['attempt screenshots', attemptPage({ sheet: completed, attemptId: attempt.id,
       tab: 'screenshots', checks: null, evidence: screenshotEvidence, log: '' })],
   ];
 
@@ -1197,7 +1199,7 @@ test('job endpoints authenticate writes, paginate reads, and queue without launc
 
 function writeStoppedDependencyCampaign(directory: string, plan: CompiledCampaignPlan): void {
   const now = '2026-08-25T12:00:00.000Z';
-  const claimed = claimNextAttempt(createCampaignState(plan, { now }), { now, admissionId: 'old' });
+  const claimed = claimNextAttempt(preparedState(plan, { now }), { now, admissionId: 'old' });
   assert.ok(claimed.claim);
   writeCampaign(directory, plan, finishCampaignExecution(claimed.state, claimed.claim.executionId, {
     exitCode: 1,
@@ -1264,7 +1266,7 @@ test('the sheet links a report only while it describes the current state', t => 
   const resultsRoot = mkdtempSync(join(tmpdir(), 'stack-bench-dashboard-report-'));
   t.after(() => rmSync(resultsRoot, { recursive: true, force: true }));
   const plan = examplePlan();
-  const state = createCampaignState(plan, { now: '2026-08-18T12:00:00.000Z' });
+  const state = preparedState(plan, { now: '2026-08-18T12:00:00.000Z' });
   const directory = join(resultsRoot, 'campaigns', 'report-run');
   writeCampaign(directory, plan, state);
   const options = { controllerActive: () => false };

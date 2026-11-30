@@ -13,10 +13,11 @@ import { declaredPackWaitMs } from '../src/composition/pack-budget.js';
 const trackRoot = join(STACK_BENCH_ROOT, 'tracks', 'ecommerce');
 const packRoot = join(trackRoot, 'composition', 'packs');
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
-const l3Recipe = recipePacks(readJson(join(trackRoot, 'composition', 'recipes', 'sequential-l3.json')));
-const packNames = l3Recipe
+// Returns score under the returns and pricing namespace.
+const packNames = recipePacks(readJson(join(trackRoot, 'composition', 'recipes', 'progression-catalog.json')))
   .map(pack => pack.path.split('/').at(-1))
-  .filter((name): name is string => name !== undefined && name.startsWith('l3-'))
+  .filter((name): name is string => name !== undefined
+    && name.startsWith('l3-') && name !== 'l3-order-returns-features.json')
   .sort();
 const packs = packNames.map(name => compilePackDefinition(readJson(join(packRoot, name)), { source: name }));
 const selected = packs.flatMap(pack => pack.checks.map(check => ({ pack, check })));
@@ -136,14 +137,6 @@ test('L3 feature requests and production specifications do not claim the same wo
     'a production check must not duplicate a product check byte for byte');
 });
 
-test('the sequential L3 brief agrees with cumulative L2 shipping behavior', () => {
-  const sequentialBrief = readFileSync(join(trackRoot, 'prompts', '03-scheduled.md'), 'utf8');
-  assert.match(sequentialBrief, /Shipping remains the immediate staff action introduced at level 2/);
-  assert.match(sequentialBrief, /shipped order moves to `delivered` \*\*60 seconds\*\* after shipping/);
-  assert.doesNotMatch(sequentialBrief, /pending.*moves to.*shipped/is);
-  assert.doesNotMatch(sequentialBrief, /time it actually ran/);
-});
-
 test('L3 capability and evidence declarations match the selected actions', () => {
   const knownCapabilities = new Set([
     'backend-lifecycle', 'browser', 'concurrency', 'concurrent-actors', 'database-observation',
@@ -252,14 +245,11 @@ test('L3 covers each declared product area and production behavior', () => {
   ]));
 });
 
-test('the cumulative L3 recipe adds every L3 check', () => {
+test('the recipe contains every L3 check', () => {
   const plan = compileRecipeFile(
-    join(trackRoot, 'composition', 'recipes', 'sequential-l3.json'),
+    join(trackRoot, 'composition', 'recipes', 'progression-catalog.json'),
     { trackRoot },
   );
-  assert.equal(plan.checks.length, 93);
-  assert.equal(plan.scoring.points, 170);
-
   const plannedKeys = new Set(plan.checks.map(check => check.stableKey));
   const expectedL3Keys = selected.flatMap(({ pack, check }) => {
     const feature = featureFor(check);

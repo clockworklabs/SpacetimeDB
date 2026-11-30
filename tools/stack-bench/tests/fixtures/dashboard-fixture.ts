@@ -6,25 +6,37 @@ import { ARTIFACT_FILE, emptyArtifactIdentities, writeArtifact } from '../../src
 import { claimNextAttempt, createCampaignState, finishCampaignExecution }
   from '../../src/campaigns/campaign-scheduler.js';
 import type { CampaignState } from '../../src/campaigns/campaign-scheduler.js';
-import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
+import { campaignProgressionOwner, compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
 import type { CampaignAttemptPlan, CompiledCampaignPlan }
   from '../../src/campaigns/campaign-compiler.js';
 import { compileProgressionInput, dependencyRuntimeDefinition }
   from '../../src/progression/progression-definition.js';
 import { createCheckEvidence } from '../../src/evidence/check-evidence.js';
 import { hashDirectory } from '../../src/evidence/provenance.js';
+import { dependencyLevelRepairRecords } from '../../src/progression/dependency-mode.js';
+import { liveProgressionStatus } from '../../src/progression/live-progression.js';
 import { progressionEngine } from '../../src/progression/progression-engine.js';
 import { writeProgressionState } from '../../src/progression/progression-state.js';
 import type { ProgressionState } from '../../src/progression/progression-state.js';
 import { STACK_BENCH_ROOT } from '../../src/package-root.js';
 
-// The results trees the dashboard tests and the screenshot script read: a
-// sequential week at appliance scale, and one dependency campaign whose
-// progression state carries builds, repairs and a failure.
+// The results trees the dashboard tests and the screenshot script read: a week
+// at appliance scale, and one campaign whose progression state carries builds,
+// repairs and a failure.
 
 export const EXAMPLE_CAMPAIGN = join(STACK_BENCH_ROOT, 'tests', 'fixtures', 'campaign.deterministic.json');
-export const DEPENDENCY_CAMPAIGN = join(STACK_BENCH_ROOT, 'appliance',
-  'campaign.ecommerce-progression-reference.json');
+export const DEPENDENCY_CAMPAIGN = join(STACK_BENCH_ROOT, 'appliance', 'plans',
+  'ecommerce-progression.json');
+
+const states = new Map<string, CampaignState>();
+
+// Checking a plan against its current inputs is the slow part, so do it once per plan.
+export function preparedState(plan: CompiledCampaignPlan,
+  { now = new Date().toISOString() }: { now?: string } = {}): CampaignState {
+  let state = states.get(plan.contentSha256);
+  if (!state) states.set(plan.contentSha256, state = createCampaignState(plan));
+  return { ...structuredClone(state), createdAt: now, updatedAt: now };
+}
 
 export function writeCampaign(root: string, plan: CompiledCampaignPlan, state: CampaignState): void {
   mkdirSync(root, { recursive: true });
@@ -38,40 +50,51 @@ export function writeCampaign(root: string, plan: CompiledCampaignPlan, state: C
 // attempts each, with the artifacts the views actually read.
 export const FIXTURE_CAMPAIGNS = 30;
 
-export function writeRunEvidence(output: string, plan: CompiledCampaignPlan,
-  attempt: CampaignAttemptPlan, deficit: number): void {
+/** Writes the evidence of a run that passed every planned check in one grade and returns its record. */
+export function completedRun(output: string, plan: CompiledCampaignPlan,
+  attempt: CampaignAttemptPlan) {
+  assert.ok(plan.featureCatalog && plan.dependencyPolicy);
   const agent = plan.agents.find(item => item.adapter === attempt.agentAdapter)!;
   const stack = plan.stacks.find(item => item.id === attempt.stack)!;
-  const selection = structuredClone(attempt.condition.requested.levels
-    .find(item => item.level === 1)!.selection) as { sha256: string;
-      scoredPoints: number; scoredChecks?: Array<{ stableKey: string; points: number }> };
-  const max = selection.scoredPoints;
-  const score = max;
-  const outcome = { kind: 'passed', inconclusive: [], harnessFailures: [] };
-  const firstOutcome = { kind: 'app_failure', phase: 'grading', reason: null,
-    appFailures: [], inconclusive: [], harnessFailures: [] };
-  const source = join(output, 'source');
-  mkdirSync(source, { recursive: true });
-  writeFileSync(join(source, 'app.js'), 'export const ready = true;\n');
-  const checks = selection.scoredChecks ?? [];
+  const progression = compileProgressionInput(dependencyRuntimeDefinition(
+    plan.featureCatalog, plan.dependencyPolicy));
+  const initial = progressionEngine.initialize(progression.definition);
+  const graded = progressionEngine.gradingSelection(initial);
+  const selectionSha256 = 'a'.repeat(64);
+  const state = progressionEngine.recordResult(initial, {
+    attemptId: `${attempt.id}-grade`, outcome: 'conclusive', selectionSha256,
+    nodes: graded.nodeIds.map(id => ({ id, checks: graded.checks.filter(check => check.nodeId === id)
+      .map(check => ({ id: check.id, outcome: 'pass' as const })) })),
+  });
+  assert.equal(state.phase, 'terminal');
+  mkdirSync(join(output, 'source'), { recursive: true });
+  writeFileSync(join(output, 'source', 'app.js'), 'export const ready = true;\n');
+  writeProgressionState(join(output, ARTIFACT_FILE.progressionState), {
+    progression,
+    featureCatalogIdentity: plan.featureCatalog.identity,
+    dependencyPolicyIdentity: plan.dependencyPolicy.identity,
+    owner: campaignProgressionOwner(plan, attempt, { workspace: true }),
+    state });
+  const checks = graded.checks.map(check => ({ stableKey: check.id, points: check.points }));
   const checkKeys = checks.map(check => check.stableKey);
+  const max = checks.reduce((total, check) => total + check.points, 0);
   const evidence = createCheckEvidence({ status: 'passed', code: 'completed',
     phase: 'assertion', startedAtMs: 1, completedAtMs: 2 });
   writeArtifact(join(output, 'grading', 'bundle.json'), {
     kind: 'grade_bundle', id: `${attempt.id}-grade-l1`, payload: {
-      observation: 'scored', source: { sha256: hashDirectory(source).sha256 },
+      observation: 'scored', source: { sha256: hashDirectory(join(output, 'source')).sha256 },
       suites: { fixture: { features: [{ id: 'fixture', name: 'Fixture',
         setupEvidence: createCheckEvidence({ status: 'passed', code: 'completed',
           phase: 'setup', startedAtMs: 1, completedAtMs: 2 }),
         criteria: checks.map(check => ({ id: check.stableKey, stableKey: check.stableKey,
           desc: check.stableKey, points: check.points, evidence })) }] } },
-      totals: { score, max },
-      selection: { sha256: selection.sha256, checks, attemptedChecks: checkKeys,
+      totals: { score: max, max },
+      selection: { sha256: selectionSha256, checks, attemptedChecks: checkKeys,
         reportedChecks: checkKeys, notRun: [] },
     },
   });
-  writeArtifact(join(output, 'run.json'), { kind: 'benchmark_run', id: `${attempt.id}-run`,
-    attempt: { id: `${attempt.id}-run`, parentId: attempt.id },
+  const points = liveProgressionStatus(state).score.uniqueChecks;
+  return {
     identities: emptyArtifactIdentities({ engine: plan.identities.engine,
       experiment: { id: plan.id, version: plan.version, sha256: plan.contentSha256,
         state: plan.state },
@@ -80,15 +103,40 @@ export function writeRunEvidence(output: string, plan: CompiledCampaignPlan,
       mode: attempt.mode, track: plan.definition.track, backend: attempt.stack,
       model: attempt.model, pricing: attempt.pricing, guidance: attempt.guidance,
       condition: attempt.condition, selectionRequest: plan.definition.selection,
-      featureCatalog: attempt.featureCatalog ?? null,
-      dependencyPolicy: attempt.dependencyPolicy ?? null, progressionOwner: null,
-      skills: attempt.skills, runtime: { buildImage: plan.definition.runtime.buildImage },
-      totals: { score, max, costUsd: 1.25, costComplete: true, durationSec: 900 },
-      levels: [{ level: 1, graded: true, selection, score, max, repairs: 3,
-        firstBuild: { score: score - deficit, max, outcome: firstOutcome },
-        repair: { status: 'corrected', limit: 3, used: 3, stopReason: null },
-        durationSec: 900, buildCostUsd: 1.25, outcome }],
+      featureCatalog: attempt.featureCatalog, dependencyPolicy: attempt.dependencyPolicy,
+      progressionOwner: campaignProgressionOwner(plan, attempt),
+      progressionStatus: liveProgressionStatus(state), skills: attempt.skills,
+      runtime: { buildImage: plan.definition.runtime.buildImage },
+      validation: { ladder: { policy: 'dependency-graph', requestedLevels: attempt.levels,
+        completedLevels: [1], stoppedAfterLevel: null, blockedLevels: [] } },
+      totals: { score: points.passedPoints, max: points.availablePoints, costUsd: 0, costComplete: true,
+        durationSec: 0 },
+      levels: [{ level: 1, graded: true, selection: { sha256: selectionSha256, checks },
+        score: max, max, repairs: 0, firstBuild: { score: max, max,
+          outcome: { kind: 'passed', inconclusive: [], harnessFailures: [] } },
+        repair: { status: 'not-needed', limit: 0, used: 0, stopReason: null,
+          nodeRepairs: dependencyLevelRepairRecords(state, 1) },
+        durationSec: 900, buildCostUsd: 0,
+        outcome: { kind: 'passed', inconclusive: [], harnessFailures: [] } }],
       outcome: { kind: 'passed' },
+    },
+  };
+}
+
+export function writeRunEvidence(output: string, plan: CompiledCampaignPlan,
+  attempt: CampaignAttemptPlan, deficit: number): void {
+  const { identities, payload } = completedRun(output, plan, attempt);
+  const level = payload.levels[0]!;
+  const { score, max } = level;
+  writeArtifact(join(output, 'run.json'), { kind: 'benchmark_run', id: `${attempt.id}-run`,
+    attempt: { id: `${attempt.id}-run`, parentId: attempt.id },
+    identities,
+    payload: {
+      ...payload,
+      totals: { ...payload.totals, costUsd: 1.25, durationSec: 900 },
+      levels: [{ ...level, buildCostUsd: 1.25, firstBuild: { score: score - deficit, max,
+        outcome: { kind: 'app_failure', phase: 'grading', reason: null,
+          appFailures: [], inconclusive: [], harnessFailures: [] } } }],
     } });
   writeFileSync(join(output, 'process.stdout.log'),
     `=== ${attempt.stack}-l1-first (${attempt.stack}) ===\n  TOTAL ... ${score - 1}/${max}\n`
@@ -103,7 +151,7 @@ export function writeFixtureResults(resultsRoot: string, { running = false }: {
   const now = '2026-08-18T12:00:00.000Z';
   for (let index = 0; index < FIXTURE_CAMPAIGNS; index += 1) {
     const directory = join(resultsRoot, 'campaigns', `fixture-run-${index}`);
-    let state = createCampaignState(plan, { now });
+    let state = preparedState(plan, { now });
     const claims = [];
     for (;;) {
       const claimed = claimNextAttempt(state, { now, admissionId: `admission-${index}` });
@@ -156,7 +204,7 @@ export function writeDependencyResults(resultsRoot: string, key: string): void {
   assert.ok(plan.featureCatalog && plan.dependencyPolicy);
   const now = '2026-08-25T12:00:00.000Z';
   const directory = join(resultsRoot, 'campaigns', key);
-  let state = createCampaignState(plan, { now });
+  let state = preparedState(plan, { now });
   const claims = [];
   for (;;) {
     const claimed = claimNextAttempt(state, { now, admissionId: 'admission-1' });
@@ -200,6 +248,6 @@ export function writePlanFixtures(plansRoot: string): void {
   frozen.runtime.buildImage = `stack-bench-build@${digest}`;
   writeFileSync(join(plansRoot, 'ecommerce-progression-reference.json'),
     JSON.stringify(frozen, null, 2));
-  writeFileSync(join(plansRoot, 'campaign.example.json'), readFileSync(EXAMPLE_CAMPAIGN));
+  writeFileSync(join(plansRoot, 'example.json'), readFileSync(EXAMPLE_CAMPAIGN));
   writeFileSync(join(plansRoot, 'broken.json'), '{');
 }

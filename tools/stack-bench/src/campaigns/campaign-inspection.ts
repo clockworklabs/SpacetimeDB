@@ -10,7 +10,7 @@ import { readProgressionState } from '../progression/progression-state.js';
 import { compileProgressionInput, dependencyRuntimeDefinition }
   from '../progression/progression-definition.js';
 import type { DependencyEvent, DependencyState } from '../progression/dependency-mode.js';
-import { campaignCohortKey, campaignComparisonKey, executionSpend, campaignFirstBuildRate, campaignUnreachedPoints,
+import { campaignCohortKey, campaignComparisonKey, executionSpend, campaignFirstBuildRate,
   campaignMeasuredRunCost, campaignMeasuredRunWork } from './campaign-report.js';
 import { canonicalDefinitionJson } from '../composition/definition-plan.js';
 import { recordedExecutionSpend, type RunCheckpoint } from '../evidence/run-checkpoints.js';
@@ -92,7 +92,6 @@ export interface CampaignRunLevelResult {
 
 export interface CampaignRunResult {
   firstBuildRate?: number | null;
-  unreachedPoints?: number;
   regressions?: number;
   measurementClassification?: ReturnType<typeof classifyCampaignExecution>;
   completion?: CheckCompletion | null;
@@ -157,8 +156,7 @@ function readCampaignRunResult(path: string, plan: CompiledCampaignPlan,
       costUsd: cost.status === 'exact' ? cost.costUsd : null,
       costComplete: cost.status !== 'unknown',
       durationSec: run.totals?.durationSec ?? null,
-      firstBuildRate: campaignFirstBuildRate(run, attempt.condition.requested.levels),
-      unreachedPoints: campaignUnreachedPoints(run, attempt.condition.requested.levels),
+      firstBuildRate: campaignFirstBuildRate(run),
       regressions: checkpointRegressions(run.checkpoints ?? []),
       cleanup: run.backendLease?.state ?? null,
       levels: (run.levels ?? []).map(level => {
@@ -194,7 +192,7 @@ function readCampaignRunResult(path: string, plan: CompiledCampaignPlan,
 export function campaignFacts(plan: CompiledCampaignPlan, options: CompilerOptions = {}) {
   const requested = plan.attempts[0]?.condition.requested.levels;
   return {
-    mode: plan.definition.mode?.id ?? 'sequential',
+    mode: plan.definition.mode.id,
     grading: campaignGradingQualification(plan, options),
     agents: plan.agents.map(agent => ({
       adapter: agent.adapter,
@@ -507,7 +505,7 @@ export function inspectCampaignSummary(directory: string) {
     sha256: plan.contentSha256,
     title: plan.title,
     state: plan.state,
-    mode: plan.definition.mode?.id ?? 'sequential',
+    mode: plan.definition.mode.id,
     status: state.status,
     track: plan.definition.track,
     levels: plan.definition.levels,

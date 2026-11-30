@@ -80,7 +80,7 @@ test('progression input freezes the compiled graph and rejects a rewritten ident
 
 test('the recipe boundary keeps agent work separate from exact grader checks', () => {
   const track = loadTrack('ecommerce');
-  const binding = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const input = compileProgressionInput(definition());
   validateProgressionRecipeBindings(input, [{ level: 1, binding }]);
   const state = progressionEngine.initialize(input.definition);
@@ -105,7 +105,7 @@ test('the recipe boundary keeps agent work separate from exact grader checks', (
 
 test('dependent feature actions validate graph ancestors without restating their prompts', () => {
   const track = loadTrack('ecommerce');
-  const binding = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const value = definition();
   value.nodes = [
     { id: 'accounts', title: 'Accounts', questline: 'account-purchase', dependencies: [],
@@ -143,13 +143,12 @@ test('dependent feature actions validate graph ancestors without restating their
   const selected = resolveWorkRecipeAction(binding, state);
   assert.deepEqual(selected.agent.selection.promptPacks, ['ecommerce.feature.purchasing']);
   assert.deepEqual(selected.agent.task.requirementIds, [
-    'ecommerce.sequential-l1.framing',
+    'ecommerce.progression.upgrade',
     'ecommerce.feature.purchasing.requirement',
   ]);
   assert.deepEqual(selected.agent.task.contractIds, [
-    'ecommerce.sequential-l1.interface',
+    'ecommerce.application-interface',
     'ecommerce.feature.purchasing.hooks',
-    'ecommerce.sequential-l1.purchase-action-input',
     'ecommerce.orders.data',
   ]);
 
@@ -168,7 +167,7 @@ test('dependent feature actions validate graph ancestors without restating their
 
 test('binding validation allows grading setup elsewhere in the feature graph', () => {
   const binding = resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1');
+    'ecommerce.progression-catalog');
   const value = definition();
   value.nodes[0]!.gradingChecks.push({
     id: 'ecommerce.spec.state-durability.account-state-recovery.105a', points: 1,
@@ -197,7 +196,7 @@ test('binding validation allows grading setup elsewhere in the feature graph', (
 
 test('expected specification dependencies stay in grader scope and out of the agent prompt', () => {
   const binding = structuredClone(resolveRecipeRelease(loadTrack('ecommerce'), 1,
-    'ecommerce.sequential-l1'));
+    'ecommerce.progression-catalog'));
   const durability = binding.release.components.packs.find(module =>
     module.id === 'ecommerce.spec.state-durability');
   assert(durability);
@@ -229,7 +228,7 @@ test('expected specification dependencies stay in grader scope and out of the ag
 
 test('the recipe boundary rejects stale module references, check points, and check owners', () => {
   const track = loadTrack('ecommerce');
-  const binding = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const stale = definition();
   stale.nodes[0]!.featureRefs = ['ecommerce.feature.missing'];
   assert.throws(() => validateProgressionRecipeBindings(compileProgressionInput(stale),

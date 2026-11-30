@@ -20,7 +20,7 @@ import { writeQualificationSnapshot } from '../src/composition/qualification-sli
 import { analyseNullReports } from '../src/evidence/null-control-analysis.js';
 import { resolveRecipeRelease } from '../src/composition/recipe-release.js';
 import { createBoundRecipeTaskRequest, resolveRecipeSelection } from '../src/composition/recipe-selection.js';
-import { isDeclaredLevel, listTracks, loadTrack, suitesFor } from '../src/composition/tracks.js';
+import { listTracks, loadTrack } from '../src/composition/tracks.js';
 import { controllerRunner } from '../src/runtime/runner-environment.js';
 import type { CalibrationPlan } from '../src/composition/calibration-compiler.js';
 import type { RecipeBinding } from '../src/composition/recipe-release.js';
@@ -32,7 +32,7 @@ const NULL_CONTROL_WORKERS = 4;
 
 interface NullControlArgs {
   tracks: string[];
-  level: number | null;
+  level: number;
   recipe?: string;
   out?: string;
   parentAttemptId?: string;
@@ -47,18 +47,16 @@ export function parseNullControlArgs(argv: string[]): NullControlArgs {
   } });
   const args: NullControlArgs = {
     tracks: values.track?.split(',').filter(Boolean) ?? listTracks(),
-    level: values.level === undefined ? null : Number(values.level),
+    level: Number(values.level),
     recipe: values.recipe, out: values.out, parentAttemptId: values['parent-attempt-id'],
     selectedChecks: values['selected-check'] ?? [],
   };
-  if (args.level !== null && (!Number.isInteger(args.level) || args.level < 1)) {
-    throw new Error('--level must be a positive integer');
+  if (!Number.isInteger(args.level) || args.level < 1) {
+    throw new Error('--level is required and must be a positive integer');
   }
-  if (args.level !== null && args.tracks.length !== 1) {
+  if (args.tracks.length !== 1) {
     throw new Error('--level requires exactly one --track');
   }
-  if (args.recipe && args.level === null) throw new Error('--recipe requires --level');
-  if (args.selectedChecks.length && args.level === null) throw new Error('--selected-check requires --level');
   return args;
 }
 
@@ -75,54 +73,33 @@ function runGrade(argv: string[], timeoutMs = 300_000): Promise<{ stdout: string
   });
 }
 
-export function nullControlSuites(track: Track, selectedLevel: number | null = null,
-  binding: RecipeBinding | null = null) {
-  if (binding) {
-    if (selectedLevel === null) throw new Error('recipe-bound null control requires one level');
-    if (!Array.isArray(binding.execution) || !binding.execution.length) {
-      throw new Error('recipe-bound null control requires a typed execution plan');
-    }
-    const executionIds = new Set();
-    const mappedKeys = new Set();
-    const suites = binding.execution.map(execution => {
-      if (executionIds.has(execution.id)) {
-        throw new Error(`recipe-bound null control repeats execution ${execution.id}`);
-      }
-      executionIds.add(execution.id);
-      const checks = binding.release.checkCatalog.filter(check => check.executionId === execution.id);
-      if (!checks.length) {
-        throw new Error(`recipe-bound null control execution ${execution.id} maps no checks`);
-      }
-      for (const check of checks) {
-        if (mappedKeys.has(check.stableKey)) {
-          throw new Error(`recipe-bound null control maps check ${check.stableKey} more than once`);
-        }
-        mappedKeys.add(check.stableKey);
-      }
-      return { id: execution.id, spec: resolve(track.dir, execution.source ?? ''),
-        level: selectedLevel, checks };
-    });
-    const missing = binding.release.checkCatalog
-      .filter(check => !mappedKeys.has(check.stableKey)).map(check => check.stableKey);
-    if (missing.length) {
-      throw new Error(`recipe-bound null control leaves checks unmapped: ${missing.join(', ')}`);
-    }
-    return suites;
+export function nullControlSuites(track: Track, level: number, binding: RecipeBinding) {
+  if (!Array.isArray(binding.execution) || !binding.execution.length) {
+    throw new Error('recipe-bound null control requires a typed execution plan');
   }
-  if (selectedLevel !== null && !isDeclaredLevel(track, selectedLevel)) {
-    throw new Error(`L${selectedLevel} is not declared for ${track.name}`);
-  }
-  const seen = new Set();
-  const suites = [];
-  const levels = selectedLevel === null
-    ? Array.from({ length: track.validatedThrough }, (_, index) => index + 1)
-    : [selectedLevel];
-  for (const level of levels) {
-    for (const suite of suitesFor(track, level)) {
-      if (seen.has(suite.spec)) continue;
-      seen.add(suite.spec);
-      suites.push({ ...suite, level });
+  const executionIds = new Set();
+  const mappedKeys = new Set();
+  const suites = binding.execution.map(execution => {
+    if (executionIds.has(execution.id)) {
+      throw new Error(`recipe-bound null control repeats execution ${execution.id}`);
     }
+    executionIds.add(execution.id);
+    const checks = binding.release.checkCatalog.filter(check => check.executionId === execution.id);
+    if (!checks.length) {
+      throw new Error(`recipe-bound null control execution ${execution.id} maps no checks`);
+    }
+    for (const check of checks) {
+      if (mappedKeys.has(check.stableKey)) {
+        throw new Error(`recipe-bound null control maps check ${check.stableKey} more than once`);
+      }
+      mappedKeys.add(check.stableKey);
+    }
+    return { id: execution.id, spec: resolve(track.dir, execution.source ?? ''), level, checks };
+  });
+  const missing = binding.release.checkCatalog
+    .filter(check => !mappedKeys.has(check.stableKey)).map(check => check.stableKey);
+  if (missing.length) {
+    throw new Error(`recipe-bound null control leaves checks unmapped: ${missing.join(', ')}`);
   }
   return suites;
 }
@@ -192,22 +169,15 @@ async function main() {
     const browserEndpoint = browserServer.wsEndpoint();
     for (const trackName of args.tracks) {
       const track = loadTrack(trackName);
-      let binding: RecipeBinding | null = null;
-      let recipeTask: ReturnType<typeof createBoundRecipeTaskRequest>['request'] | null = null;
-      if (args.level !== null) {
-        binding = resolveRecipeRelease(track, args.level, args.recipe);
-        if (!binding) throw new Error(`${trackName} L${args.level} has no recipe release`);
-        recipeTask = createBoundRecipeTaskRequest(binding, {
-          taskMode: binding.plan.recipe.task.mode === 'action' ? 'fresh' : undefined,
-        }).request;
-        const calibration = resolveCalibrationForRelease(binding.release,
-          { trackRoot: track.dir, stackBenchRoot: ROOT, alias: `L${args.level}` });
-        if (!calibration) throw new Error(`${trackName} L${args.level} has no calibration`);
-        qualification = createNullQualification(binding, calibration, args.selectedChecks);
-        binding = qualification.binding;
-      }
+      const resolved = resolveRecipeRelease(track, args.level, args.recipe);
+      if (!resolved) throw new Error(`${trackName} L${args.level} has no recipe release`);
+      const recipeTask = createBoundRecipeTaskRequest(resolved, { taskMode: 'fresh' }).request;
+      const calibration = resolveCalibrationForRelease(resolved.release,
+        { trackRoot: track.dir, stackBenchRoot: ROOT, alias: `L${args.level}` });
+      if (!calibration) throw new Error(`${trackName} L${args.level} has no calibration`);
+      const { binding, selectionSha256 } = qualification
+        = createNullQualification(resolved, calibration, args.selectedChecks);
       const selectedSuites = nullControlSuites(track, args.level, binding);
-      const resolvedRecipe = binding?.release.id ?? args.recipe;
       for (let index = 0; index < selectedSuites.length; index += NULL_CONTROL_WORKERS) {
         const reports = await Promise.all(selectedSuites
           .slice(index, index + NULL_CONTROL_WORKERS).map(async suite => {
@@ -219,12 +189,11 @@ async function main() {
               '--null-control',
               '--browser-ws-endpoint', browserEndpoint,
               '--parent-attempt-id', nullAttemptId,
-              ...(resolvedRecipe ? ['--recipe', resolvedRecipe] : []),
-              ...(binding ? ['--expected-recipe-sha256', binding.release.contentSha256] : []),
-              ...(recipeTask ? ['--recipe-task-json', JSON.stringify(recipeTask)] : []),
-              ...(qualification ? ['--selection-sha256', qualification.selectionSha256] : []),
-              ...(('checks' in suite ? suite.checks : []) ?? [])
-                .flatMap(check => ['--selected-check', check.stableKey])]);
+              '--recipe', binding.release.id,
+              '--expected-recipe-sha256', binding.release.contentSha256,
+              '--recipe-task-json', JSON.stringify(recipeTask),
+              '--selection-sha256', selectionSha256,
+              ...suite.checks.flatMap(check => ['--selected-check', check.stableKey])]);
             const report = readArtifactPayload(reportPath, { expectedKind: 'grade' });
             console.log(`${suite.id}: ${report.total}/${report.max}`);
             return { track: trackName, level: suite.level, id: suite.id,

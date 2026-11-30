@@ -153,20 +153,19 @@ test('mutation scenarios resolve from the package assets after TypeScript compil
 test('recipe-bound mutation grading selects only checks owned by the scenario', () => {
   const track = loadTrack('ecommerce');
   const release = buildRecipeRelease(join(track.dir, 'composition', 'recipes',
-    'sequential-l2.json'), { trackRoot: track.dir });
+    'progression-catalog.json'), { trackRoot: track.dir });
   const keys = releaseScenarioCheckKeys(release, track.dir,
-    join(track.dir, 'scenarios', '02-features.json'));
-  assert(keys.includes('ecommerce.operations-access.fulfilment-queue.1a'));
-  assert(!keys.includes('ecommerce.operations-access.fulfilment-queue.1b'),
-    '1b moved to a self-contained scenario and must not be graded from the legacy source');
-  assert(!keys.includes('ecommerce.inventory-operations.operational-views.5a'),
-    '5a moved to an isolated scenario and must not share state with the remaining views');
+    join(track.dir, 'scenarios', '02-strengthened.json'));
+  assert(keys.includes('ecommerce.inventory-operations.warehouse-transfer.2a'));
+  assert(!keys.includes('ecommerce.inventory-operations.operational-views.5e'),
+    'a check belongs to the scenario its pack names');
   assert.deepEqual(releaseScenarioCheckKeys(release, track.dir,
-    join(track.dir, 'scenarios', '02-low-stock.json')), [
-    'ecommerce.inventory-operations.operational-views.5a',
+    join(track.dir, 'scenarios', '02-low-stock.json')).sort(), [
+    'ecommerce.inventory-operations.operational-views.5e',
+    'ecommerce.spec.live-state.inventory-dashboard.5a',
   ]);
   assert.throws(() => releaseScenarioCheckKeys(release, track.dir,
-    join(track.dir, 'scenarios', '03-features.json')),
+    join(track.dir, 'scenarios', '02-features.json')),
   /has no checks/);
 });
 

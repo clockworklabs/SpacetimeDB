@@ -26,13 +26,3 @@ function checkScenarioArgs(args: readonly string[]): void {
 test('the progression scenarios use only their selected application interfaces', () => {
   checkScenarioArgs(['--track', 'ecommerce', '--recipe', 'progression-catalog.json']);
 });
-
-for (const recipe of [
-  'sequential-l1.json',
-  'sequential-l2.json',
-  'sequential-l3.json',
-]) {
-  test(`${recipe} scenarios match the product request and application interface`, () => {
-    checkScenarioArgs(['--track', 'ecommerce', '--recipe', recipe]);
-  });
-}

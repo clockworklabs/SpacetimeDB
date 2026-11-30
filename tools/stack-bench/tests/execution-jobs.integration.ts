@@ -7,7 +7,8 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cancelExecutionJob, readExecutionJob, submitExecutionJob, workExecutionJob } from '../src/campaigns/execution-jobs.js';
 import { readCampaignState } from '../src/campaigns/campaign-scheduler.js';
-import { compiledEntrypoint, STACK_BENCH_ROOT } from '../src/package-root.js';
+import { compiledEntrypoint } from '../src/package-root.js';
+import { writeSmallCatalogCampaign } from './helpers/small-catalog-campaign.js';
 
 test('the worker dispatches nine attempts, cancels a job, drains on SIGTERM, and resumes its queue', {
   skip: process.platform !== 'linux' ? 'Uses the isolated Linux model-free runner' : false,
@@ -16,6 +17,7 @@ test('the worker dispatches nine attempts, cancels a job, drains on SIGTERM, and
   const root = mkdtempSync(join(tmpdir(), 'execution-worker-live-'));
   const children: ChildProcess[] = [];
   let output = '';
+  let removeTrack = (): void => {};
   const waitFor = async (condition: () => boolean) => {
     const deadline = Date.now() + 120_000;
     while (!condition()) {
@@ -42,8 +44,9 @@ test('the worker dispatches nine attempts, cancels a job, drains on SIGTERM, and
   };
   try {
     mkdirSync(join(root, 'plans'));
-    const fixture = JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
-      'tests/fixtures/dependency-model-free-campaign.json'), 'utf8'));
+    const campaign = writeSmallCatalogCampaign(root);
+    removeTrack = campaign.remove;
+    const fixture = JSON.parse(readFileSync(campaign.path, 'utf8'));
     fixture.mode.retainPriorContracts = false;
     writeFileSync(join(root, 'plans/single.json'), JSON.stringify(fixture));
     fixture.repetitions = fixture.parallelism = 9;
@@ -101,6 +104,7 @@ test('the worker dispatches nine attempts, cancels a job, drains on SIGTERM, and
         catch (error) { assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH'); }
       }
     }
+    removeTrack();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -133,7 +133,7 @@ export function showRecipeFile(path: string, options: RecipeOptions): SelectedRe
 } {
   const compiled = validateRecipeFile(path, options);
   const selected = selectRecipeRelease(compiled.release, options);
-  const builderTask = composeSelectedRecipeTask(compiled.plan, selected.selection);
+  const builderTask = composeSelectedRecipeTask(compiled.plan, selected.selection, { taskMode: 'fresh' });
   return {
     ...selected,
     builderTask: {
@@ -163,7 +163,7 @@ function scoringView(release: RecipeRelease) {
 
 function metadataView(release: RecipeRelease) {
   return { id: release.id, title: release.title,
-    sequence: release.sequence, sourceManifestSha256: release.sourceManifestSha256 };
+    sourceManifestSha256: release.sourceManifestSha256 };
 }
 
 function matchingCalibrations(trackRoot: string, release: RecipeRelease): Array<{

@@ -184,7 +184,7 @@ test('a level checkpoint preserves only source and binds it to the parent run', 
     writeRunJson(join(output, 'run.json'), {
       id: 'run-parent', startedAt: '2026-09-05T12:00:00.000Z',
       completedAt: '2026-09-05T12:01:00.000Z',
-      track: 'ecommerce', backend: 'postgres', model: 'test', mode: { id: 'sequential' },
+      track: 'ecommerce', backend: 'postgres', model: 'test', mode: { id: 'direct' },
       identities: { agentAdapter: { id: 'claude-code' } },
       backendLease: { runIndex: 0 }, runtime: { buildImage: 'test-image' },
       condition: { guidance: { credentialAliases: { customer: 'saved-customer' } },

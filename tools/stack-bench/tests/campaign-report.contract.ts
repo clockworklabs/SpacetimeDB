@@ -20,10 +20,9 @@ import type { BenchmarkRun, RunSelection } from '../src/campaigns/campaign-repor
 import type { RunSessionRecord } from '../src/evidence/benchmark-run.js';
 import type { RunCheckpoint } from '../src/evidence/run-checkpoints.js';
 import { canonicalDefinitionJson } from '../src/composition/definition-plan.js';
-import { createCheckEvidence } from '../src/evidence/check-evidence.js';
-import { hashDirectory, sha256 } from '../src/evidence/provenance.js';
+import { sha256 } from '../src/evidence/provenance.js';
 import { readCampaignAdmission, validateCampaignAdmission } from '../src/campaigns/campaign-admission.js';
-import { claimNextAttempt, createCampaignState, finishCampaignExecution,
+import { claimNextAttempt, finishCampaignExecution,
   initializeCampaignDirectory, writeCampaignState } from '../src/campaigns/campaign-scheduler.js';
 import { assessStoppedProviderContinuation, providerWaitSummary } from '../src/agents/provider-continuation-audit.js';
 import { progressionEngine } from '../src/progression/progression-engine.js';
@@ -34,7 +33,7 @@ import type { ProgressionState } from '../src/progression/progression-state.js';
 import { scoreDependencyState } from '../src/progression/dependency-score.js';
 import type { DependencyState } from '../src/progression/dependency-mode.js';
 import { campaignProgression } from '../dashboard/dashboard-progression.js';
-import { DEPENDENCY_CAMPAIGN, writeCampaign } from './fixtures/dashboard-fixture.js';
+import { completedRun, DEPENDENCY_CAMPAIGN, preparedState, writeCampaign } from './fixtures/dashboard-fixture.js';
 
 const projectRoot = STACK_BENCH_ROOT;
 const example = join(projectRoot, 'tests', 'fixtures', 'campaign.deterministic.json');
@@ -72,32 +71,9 @@ function run(id: string, attempt: { id: string; condition?: CampaignAttemptPlan[
     totals: { score, max, costUsd: cost, costComplete: true, durationSec, repairs } };
 }
 
-function writeFakePackageEvidence(output: string, level: NonNullable<BenchmarkRun['levels']>[number]): void {
-  const source = join(output, 'source');
-  mkdirSync(source, { recursive: true });
-  writeFileSync(join(source, 'app.js'), 'export const ready = true;\n');
-  const sourceHash = hashDirectory(source).sha256;
-  const checks = level.selection?.scoredChecks ?? [];
-  const checkKeys = checks.map(check => check.stableKey);
-  writeArtifact(join(output, 'grading', 'bundle.json'), {
-    kind: 'grade_bundle', id: `fake-grade-${level.level}`, payload: {
-      observation: 'scored', source: { sha256: sourceHash }, suites: { fake: { features: [{
-        id: 'fake', setupEvidence: createCheckEvidence({ status: 'passed', code: 'completed',
-          phase: 'setup', startedAtMs: 1, completedAtMs: 2 }),
-        criteria: checks.map(check => ({ id: check.stableKey, stableKey: check.stableKey,
-          points: check.points, evidence: createCheckEvidence({ status: 'passed', code: 'completed',
-            phase: 'assertion', startedAtMs: 1, completedAtMs: 2 }) })),
-      }] } },
-      totals: { score: level.score, max: level.max },
-      selection: { sha256: level.selection?.sha256, checks,
-        attemptedChecks: checkKeys, reportedChecks: checkKeys, notRun: [] },
-    },
-  });
-}
-
 test('report read model keeps invalid evidence separate and computes declared dispersion', () => {
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: created });
+  let state = preparedState(plan, { now: created });
   const runs = new Map();
   const admissionId = 'admission-1';
   let claimed = claimNextAttempt(state, { now: '2026-08-12T00:01:00.000Z', admissionId });
@@ -161,7 +137,7 @@ test('report read model keeps invalid evidence separate and computes declared di
 
 test('target delivery keeps deadline stops in the assigned population', () => {
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: created });
+  let state = preparedState(plan, { now: created });
   const runs = new Map<string, BenchmarkRun>();
   // Keep one condition on one stack: one delivered app and two deadline stops.
   const chosen = state.attempts[0]!.plan.stack;
@@ -187,7 +163,7 @@ test('target delivery keeps deadline stops in the assigned population', () => {
 
 test('seeded campaign reports identify parent work excluded from continuation cost', () => {
   const plan = examplePlan();
-  const state = createCampaignState(plan, { now: created });
+  const state = preparedState(plan, { now: created });
   const attempt = state.attempts[0]!;
   attempt.extension = {
     fromDepth: 2, source: `.private/extensions/${attempt.plan.id}/source`,
@@ -208,20 +184,20 @@ test('seeded campaign reports identify parent work excluded from continuation co
 test('correction metrics separate successful cost from unresolved spend', () => {
   const corrected = campaignRunMetrics({ outcome: { kind: 'passed' },
     levels: [{ firstBuild: { score: 5, max: 10 }, repairCostUsd: 1.25,
-      repairSessions: [costSession(1.25)] }], totals: {} }, []);
+      repairSessions: [costSession(1.25)] }], totals: {} });
   assert.equal(corrected.correctionSuccessRate, 1);
   assert.equal(corrected.correctionCostUsd, 1.25);
   assert.equal(corrected.correctionSpendUsd, 1.25);
 
   const unresolved = campaignRunMetrics({ outcome: { kind: 'app_failure' },
     levels: [{ firstBuild: { score: 5, max: 10 }, repairCostUsd: 2,
-      repairSessions: [costSession(2)] }], totals: {} }, []);
+      repairSessions: [costSession(2)] }], totals: {} });
   assert.equal(unresolved.correctionSuccessRate, 0);
   assert.equal(unresolved.correctionCostUsd, null);
   assert.equal(unresolved.correctionSpendUsd, 2);
 
   const unaided = campaignRunMetrics({ outcome: { kind: 'passed' },
-    levels: [{ firstBuild: { score: 10, max: 10 }, repairCostUsd: 0 }], totals: {} }, []);
+    levels: [{ firstBuild: { score: 10, max: 10 }, repairCostUsd: 0 }], totals: {} });
   assert.equal(unaided.correctionSuccessRate, null);
   assert.equal(unaided.correctionCostUsd, null);
   assert.equal(unaided.correctionSpendUsd, null);
@@ -229,7 +205,7 @@ test('correction metrics separate successful cost from unresolved spend', () => 
 
 test('all-execution spend includes invalid work and never counts resumed inherited cost twice', () => {
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: created });
+  let state = preparedState(plan, { now: created });
   const first = claimNextAttempt(state, { now: created, admissionId: 'cost-admission' });
   assert(first.claim);
   const prior = run('prior', first.claim.attempt, { cost: 2 });
@@ -261,7 +237,7 @@ test('all-execution spend includes invalid work and never counts resumed inherit
 
 test('time grants retain one efficacy result and expose the changed allowance', () => {
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan, { now: created }),
+  const claimed = claimNextAttempt(preparedState(plan, { now: created }),
     { now: created, admissionId: 'time-admission' });
   assert(claimed.claim);
   const evidence = run('extended', claimed.claim.attempt);
@@ -287,7 +263,7 @@ test('time grants retain one efficacy result and expose the changed allowance', 
 
 test('bounded and unknown cost remain explicit through report validation and HTML', () => {
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan, { now: created }), { now: created, admissionId: 'cost-admission' });
+  const claimed = claimNextAttempt(preparedState(plan, { now: created }), { now: created, admissionId: 'cost-admission' });
   assert(claimed.claim);
   const bounded = run('bounded', claimed.claim.attempt, { cost: 3 });
   bounded.levels![0]!.buildSessions = [costSession(1.5, false)];
@@ -317,7 +293,7 @@ test('bounded and unknown cost remain explicit through report validation and HTM
 
 test('historical zero-usage actions remain ineligible and keep earlier bounded costs', () => {
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan, { now: created }),
+  const claimed = claimNextAttempt(preparedState(plan, { now: created }),
     { now: created, admissionId: 'provider-admission' });
   assert(claimed.claim);
   const evidence = run('provider-stopped', claimed.claim.attempt, { cost: 3 });
@@ -362,12 +338,12 @@ test('historical zero-usage actions remain ineligible and keep earlier bounded c
 
 test('campaign metrics do not treat incomplete cost as comparable evidence', () => {
   const incomplete = campaignRunMetrics({ outcome: { kind: 'passed' }, levels: [],
-    totals: { costUsd: 4.25, costComplete: false, durationSec: 30 } }, []);
+    totals: { costUsd: 4.25, costComplete: false, durationSec: 30 } });
   assert.equal(incomplete.totalCostUsd, null);
   assert.equal(incomplete.totalDurationMs, 30_000);
 
   const zero = campaignRunMetrics({ outcome: { kind: 'passed' }, levels: [],
-    totals: { costUsd: 0, costComplete: true } }, []);
+    totals: { costUsd: 0, costComplete: true } });
   assert.equal(zero.totalCostUsd, 0);
 });
 
@@ -377,7 +353,7 @@ test('dependency campaign final score is passed points over all points, with the
       uniqueChecks: { gradedPoints: 16, availablePoints: 20, percentage: 70 } } },
     levels: [{ firstBuild: { score: 4, max: 10 }, score: 10, max: 10 }],
     totals: { score: 30, max: 30 },
-  }, []);
+  });
   assert.equal(metrics.finalScoreRate, 0.7);
   assert.equal(metrics.questlineAverageRate, 0.625);
   assert.equal(metrics.finalCoverageRate, 0.8);
@@ -387,7 +363,7 @@ test('dependency campaign final score is passed points over all points, with the
       uniqueChecks: { gradedPoints: 16, availablePoints: 20, percentage: null } } },
     levels: [{ firstBuild: { score: 4, max: 10 }, score: 10, max: 10 }],
     totals: { score: 30, max: 30 },
-  }, []);
+  });
   assert.equal(active.finalScoreRate, null);
   assert.equal(active.questlineAverageRate, null);
   assert.equal(active.finalCoverageRate, null);
@@ -395,7 +371,7 @@ test('dependency campaign final score is passed points over all points, with the
 
 test('completed process with inconclusive dependency grading has no final completion metric', () => {
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan), { admissionId: 'active-grade' });
+  const claimed = claimNextAttempt(preparedState(plan), { admissionId: 'active-grade' });
   assert.ok(claimed.claim);
   const incomplete = run('active-grade', claimed.claim.attempt, { cost: 5.059995 });
   incomplete.levels!.push({ level: 2, graded: false,
@@ -446,7 +422,7 @@ test('score rates keep inconclusive points separate from measurement coverage', 
   const metrics = campaignRunMetrics({ outcome: inconclusive, levels: [{
     firstBuild: { score: 8, max: 9, outcome: inconclusive },
     score: 9, max: 9, selection, outcome: inconclusive, repairCostUsd: 1,
-  }], totals: { score: 9, max: 9 } }, []);
+  }], totals: { score: 9, max: 9 } });
   assert.equal(metrics.firstBuildScoreRate, 0.888889);
   assert.equal(metrics.finalScoreRate, 1);
   assert.equal(metrics.firstBuildCoverageRate, 0.9);
@@ -455,7 +431,7 @@ test('score rates keep inconclusive points separate from measurement coverage', 
   const unmapped = campaignRunMetrics({ outcome: inconclusive, levels: [{
     firstBuild: { score: 8, max: 9, outcome: inconclusive },
     score: 9, max: 9, selection: { checks: [] }, outcome: inconclusive,
-  }], totals: { score: 9, max: 9 } }, []);
+  }], totals: { score: 9, max: 9 } });
   assert.equal(unmapped.firstBuildCoverageRate, null);
   assert.equal(unmapped.finalCoverageRate, null);
 });
@@ -488,7 +464,7 @@ test('observed-only first-build behavior remains separate from scored results an
     outcome: { kind: 'app_failure' },
   };
 
-  const scored = campaignRunMetrics(evidence, []);
+  const scored = campaignRunMetrics(evidence);
   const observed = campaignRunFirstBuildObservations(evidence);
   assert.ok(observed);
   assert.equal(scored.firstBuildScoreRate, 1);
@@ -507,7 +483,7 @@ test('observed-only first-build behavior remains separate from scored results an
 
 test('campaign HTML labels observed-only behavior as zero-score first-build observations', () => {
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: created });
+  let state = preparedState(plan, { now: created });
   const claimed = claimNextAttempt(state, { now: created, admissionId: 'probe-admission' });
   assert.ok(claimed.claim);
   const claim = claimed.claim;
@@ -537,9 +513,8 @@ test('campaign HTML labels observed-only behavior as zero-score first-build obse
 });
 
 test('campaign HTML states the build and evaluation setup in plain language', () => {
-  const plan = compileCampaignFile(join(projectRoot, 'appliance',
-    'campaign.product-brief-reference.json'));
-  const state = createCampaignState(plan, { now: created });
+  const plan = compileCampaignFile(DEPENDENCY_CAMPAIGN);
+  const state = preparedState(plan, { now: created });
   const report = buildCampaignReport(plan, state, () => {
     throw new Error('a pending campaign must not read run evidence');
   });
@@ -547,7 +522,7 @@ test('campaign HTML states the build and evaluation setup in plain language', ()
     item.includes('Reference-fixture attempts use hand-written apps and make no model calls')
     && item.includes('do not measure model implementation ability or comparative token efficiency')));
   const html = renderCampaignHtml(report);
-  assert.match(html, /product-brief-quality/);
+  assert.match(html, /reference-pilot/);
   assert.match(html, /ecommerce\.spec\.access-control/);
   assert.match(html, /ecommerce\.spec\.transactional-integrity/);
 });
@@ -570,8 +545,8 @@ test('report generation is byte-for-byte reproducible and links immutable raw ev
           schemaVersion: 1, generatedAt: created, ok: true,
           request: { backends: plan.stacks.map(stack => stack.id), track: plan.definition.track,
             levels: plan.definition.levels, runIndex, parallelism: plan.summary.parallelism,
-            agentAdapter: agent.adapter, packs: plan.definition.selection.packs ?? [],
-            checks: plan.definition.selection.checks ?? [], image: plan.definition.runtime.buildImage ?? 'test-image',
+            agentAdapter: agent.adapter, packs: [],
+            checks: [], image: plan.definition.runtime.buildImage ?? 'test-image',
             resultsDir: '/var/lib/docker/volumes/original/results/campaign', smoke: false },
           summary: { passed: 0, failed: 0, warnings: 0 }, checks: [],
         }))),
@@ -590,26 +565,13 @@ test('report generation is byte-for-byte reproducible and links immutable raw ev
     const claim = claimed.claim;
     const output = join(root, claim.output);
     mkdirSync(output, { recursive: true });
-    const evidence = run('run-1', claim.attempt,
-      { score: 57, max: 57, first: 57, cost: 2, durationSec: 30 });
     const timestamp = '2026-08-12T00:01:30.000Z';
-    const agent = plan.agents.find(item => item.adapter === claim.attempt.agentAdapter);
-    const stack = plan.stacks.find(item => item.id === claim.attempt.stack);
-    assert.ok(agent);
-    assert.ok(stack);
-    const level = evidence.levels?.[0];
-    assert.ok(level);
-    writeFakePackageEvidence(output, level);
-    writeRunJson(join(output, 'run.json'), { ...evidence, startedAt: timestamp, completedAt: timestamp,
-      track: plan.definition.track, backend: claim.attempt.stack,
-      model: claim.attempt.model, guidance: claim.attempt.guidance,
-      condition: claim.attempt.condition, mode: claim.attempt.mode, pricing: claim.attempt.pricing,
-      skills: claim.attempt.skills, selectionRequest: plan.definition.selection,
-      runtime: { buildImage: null }, identities: emptyArtifactIdentities({
-        engine: plan.identities.engine, experiment: { id: plan.id, version: plan.version,
-          sha256: plan.contentSha256, state: plan.state },
-        agentAdapter: agent.identity, stackAdapter: stack,
-      }) });
+    const { identities, payload } = completedRun(output, plan, claim.attempt);
+    const evidence = { ...payload,
+      totals: { ...payload.totals, costUsd: 2, durationSec: 30 },
+      levels: [{ ...payload.levels[0]!, buildSessions: [costSession(2)] }] };
+    writeRunJson(join(output, 'run.json'), { id: 'run-1', parentAttemptId: claim.attempt.id,
+      startedAt: timestamp, completedAt: timestamp, identities, ...evidence });
     const state = finishCampaignExecution(claimed.state, claim.executionId,
       { exitCode: 0, run: evidence }, { now: '2026-08-12T00:02:00.000Z' });
     writeCampaignState(initialized.paths.state, plan, state);
@@ -677,8 +639,7 @@ test('report generation is byte-for-byte reproducible and links immutable raw ev
 
 test('dependency HTML distinguishes accepted completion from raw grade outcomes', () => {
   const plan = examplePlan();
-  const state = createCampaignState(plan);
-  for (const attempt of state.attempts) attempt.plan.mode = { ...attempt.plan.mode, id: 'dependency' };
+  const state = preparedState(plan);
   const built = buildCampaignReport(plan, state, () => { throw new Error('pending'); });
   const { contentSha256: _built, ...body } = built;
   body.attempts[0]!.completion = { selected: 9, passed: 2, failed: 3, blocked: 1, unmeasured: 3, rate: 0.222222 };
@@ -693,7 +654,7 @@ test('dependency HTML distinguishes accepted completion from raw grade outcomes'
 
 test('CSV preserves blank unknowns, zero costs, denominators and inert spreadsheet labels', () => {
   const plan = examplePlan();
-  const report = buildCampaignReport(plan, createCampaignState(plan), () => { throw new Error('pending'); });
+  const report = buildCampaignReport(plan, preparedState(plan), () => { throw new Error('pending'); });
   const attempt = report.attempts[0]!;
   attempt.id = '=SUM(1,2)';
   attempt.completion = { selected: 9, passed: 2, failed: 3, blocked: 1, unmeasured: 3, rate: 2 / 9 };
@@ -719,7 +680,7 @@ test('CSV preserves blank unknowns, zero costs, denominators and inert spreadshe
 
 test('HTML escapes caller-controlled labels and reports exact scope', () => {
   const plan = examplePlan();
-  const state = createCampaignState(plan, { now: created });
+  const state = preparedState(plan, { now: created });
   const report = buildCampaignReport({ ...plan, title: '<script>' }, state, () => {
     throw new Error('a pending campaign must not read run evidence');
   });
@@ -742,7 +703,7 @@ test('a spread needs three completed attempts', () => {
   // any receives its (k+1)-th, so completing two rounds leaves each group at
   // n=2 and the third round takes each to n=3.
   const plan = examplePlan();
-  let state = createCampaignState(plan, { now: created });
+  let state = preparedState(plan, { now: created });
   const evidence = new Map<string, ReturnType<typeof run>>();
   const completions = new Map<string, number>();
   const groups = plan.stacks.length * plan.conditions.length;
@@ -780,7 +741,7 @@ test('a spread needs three completed attempts', () => {
 
 test('variant cohorts stay separate even when their stack and condition match', () => {
   const plan = examplePlan();
-  const state = createCampaignState(plan, { now: created });
+  const state = preparedState(plan, { now: created });
   const baseline = buildCampaignReport(plan, state, () => { throw new Error('pending'); });
   const first = state.attempts[0]!;
   const repeat = state.attempts.find(attempt => attempt.plan.id !== first.plan.id
@@ -837,17 +798,9 @@ test('a continued attempt measures time and tokens across its execution chain, l
   assert.equal(campaignMeasuredRunWork(idle, [prior, idle]).tokens, 1_000, 'measured zero stays zero');
 });
 
-test('a sequential attempt that stops early is scored against every planned level', () => {
-  const stopped = { outcome: { kind: 'app_failure' }, totals: { score: 9, max: 10 },
-    levels: [{ level: 1, score: 9, max: 10, firstBuild: { score: 6, max: 10 } }] } as BenchmarkRun;
-  const metrics = campaignRunMetrics(stopped, [1, 2, 3].map(level => ({ level, selection: { scoredPoints: 10 } })));
-  assert.equal(metrics.finalScoreRate, 0.3);
-  assert.equal(metrics.firstBuildScoreRate, 0.2);
-});
-
 test('dependency curve points use progression scoring, or say they are raw', () => {
   const plan = examplePlan();
-  const claimed = claimNextAttempt(createCampaignState(plan, { now: created }), { now: created, admissionId: 'curve' });
+  const claimed = claimNextAttempt(preparedState(plan, { now: created }), { now: created, admissionId: 'curve' });
   assert(claimed.claim);
   const graded = run('graded', claimed.claim.attempt);
   const raw = { selected: 2, passed: 2, failed: 0, blocked: 0, unmeasured: 0, rate: 1 };
@@ -859,7 +812,6 @@ test('dependency curve points use progression scoring, or say they are raw', () 
   graded.checkpoints.push({ ...graded.checkpoints[0]!, sequence: 2,
     evidence: { path: 'checkpoints/2.json', sha256: 'd'.repeat(64) } });
   const state = finishCampaignExecution(claimed.state, claimed.claim.executionId, { exitCode: 0, run: graded }, { now: created });
-  for (const attempt of state.attempts) attempt.plan.mode = { ...attempt.plan.mode, id: 'dependency' };
   // A raw pass can be a blocked descendant under the dependency rules.
   const scored = { selected: 2, passed: 1, failed: 0, blocked: 1, unmeasured: 0, rate: 0.5 };
   const attemptFor = (score: Parameters<typeof buildCampaignReport>[4]) => {
@@ -886,7 +838,7 @@ test('a rejected repair keeps the dependency curve on progression scoring, as th
   const resultsRoot = mkdtempSync(join(tmpdir(), 'stack-bench-report-rejected-repair-'));
   t.after(() => rmSync(resultsRoot, { recursive: true, force: true }));
   const directory = join(resultsRoot, 'campaigns', 'rejected-repair');
-  const claimed = claimNextAttempt(createCampaignState(plan, { now: created }), { now: created, admissionId: 'curve' });
+  const claimed = claimNextAttempt(preparedState(plan, { now: created }), { now: created, admissionId: 'curve' });
   assert(claimed.claim);
   const claim = claimed.claim;
   writeCampaign(directory, plan, claimed.state);

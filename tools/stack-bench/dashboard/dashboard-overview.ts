@@ -61,7 +61,7 @@ function overviewCampaign(directory: string): {
       id: plan.id,
       title: plan.title,
       status: state.status,
-      mode: plan.definition.mode?.id ?? 'sequential',
+      mode: plan.definition.mode.id,
       levels: plan.definition.levels,
       repetitions: plan.definition.repetitions,
       // Current qualification is checked on the campaign sheet. Listing old

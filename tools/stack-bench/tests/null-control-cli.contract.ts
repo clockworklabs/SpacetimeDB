@@ -35,18 +35,15 @@ test('null qualification can select one exact track and level', () => {
   assert.throws(() => parseNullControlArgs(['node', 'null-control.js',
     '--track', 'ecommerce', '--level', '0']), /positive integer/);
   assert.equal(parseNullControlArgs(['node', 'null-control.js', '--track', 'ecommerce',
-    '--level', '1', '--recipe', 'ecommerce.sequential-l1']).recipe,
-  'ecommerce.sequential-l1');
+    '--level', '1', '--recipe', 'ecommerce.progression-catalog']).recipe,
+  'ecommerce.progression-catalog');
   assert.throws(() => parseNullControlArgs(['node', 'null-control.js', '--track', 'ecommerce',
-    '--recipe', 'ecommerce.sequential-l1']), /requires --level/);
-  const track = loadTrack('ecommerce');
-  assert.deepEqual(nullControlSuites(track, 2).map(suite => suite.level), [2, 2, 2, 2, 2]);
-  assert.throws(() => nullControlSuites(track, 4), /not declared/);
+    '--recipe', 'ecommerce.progression-catalog']), /--level is required/);
 });
 
 test('targeted null selection keeps only calibrated checks and their execution', () => {
   const track = loadTrack('ecommerce');
-  const binding = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const calibration = resolveCalibrationForRelease(binding.release,
     { trackRoot: track.dir, stackBenchRoot: STACK_BENCH_ROOT, alias: 'L1' })!;
   const key = binding.release.checkCatalog[0]!.stableKey;
@@ -56,10 +53,10 @@ test('targeted null selection keeps only calibrated checks and their execution',
   assert.deepEqual(selected.binding.release.checkCatalog.map(check => check.stableKey), [key]);
   assert.equal(selected.binding.execution.length, 1);
   assert.throws(() => createNullQualification(binding, calibration, ['unknown']), /unknown checks/);
-  assert.throws(() => parseNullControlArgs(['node', 'null-control.js', '--selected-check', key]), /requires --level/);
+  assert.throws(() => parseNullControlArgs(['node', 'null-control.js', '--selected-check', key]), /--level is required/);
 });
 
-test('bound recipes can qualify levels outside legacy suites without widening legacy selection', () => {
+test('a bound recipe can qualify a level that declares no suites', () => {
   const track = loadTrack('ecommerce');
   const binding = resolveRecipeRelease(track, 6, 'ecommerce.progression-catalog');
   const calibration = resolveCalibrationForRelease(binding.release,
@@ -69,12 +66,11 @@ test('bound recipes can qualify levels outside legacy suites without widening le
   const suites = nullControlSuites(track, 6, selected.binding);
   assert(suites.every(suite => suite.level === 6));
   assert.deepEqual(suites.filter(hasChecks).flatMap(suite => suite.checks.map(check => check.stableKey)), [key]);
-  assert.throws(() => nullControlSuites(track, 6), /not declared/);
 });
 
 test('recipe-bound null qualification grades the exact modular execution and checks', () => {
   const track = loadTrack('ecommerce');
-  const binding = resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1');
+  const binding = resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog');
   const suites = nullControlSuites(track, 1, binding);
   assert(suites.every(hasChecks));
   const recipeSuites = suites.filter(hasChecks);
@@ -87,7 +83,7 @@ test('recipe-bound null qualification grades the exact modular execution and che
 
   const selectedByExecution = new Map(recipeSuites.map(suite => {
     const scenario = compileScenarioDefinition(readJson(suite.spec),
-      { source: suite.spec, expectedLevel: 1 });
+      { source: suite.spec });
     const selected = selectScenarioChecks(scenario, { checks: binding.release.checkCatalog },
       suite.checks.map(check => check.stableKey));
     const selectedKeys = selected.features.flatMap(feature => feature.criteria
@@ -108,7 +104,7 @@ test('recipe-bound null qualification grades the exact modular execution and che
 
 test('recipe-bound null qualification rejects an execution with no mapped checks', () => {
   const track = loadTrack('ecommerce');
-  const binding = structuredClone(resolveRecipeRelease(track, 1, 'ecommerce.sequential-l1'));
+  const binding = structuredClone(resolveRecipeRelease(track, 1, 'ecommerce.progression-catalog'));
   const firstExecution = binding.execution[0];
   assert(firstExecution);
   binding.execution.push({ id: 'empty-execution', source: firstExecution.source,

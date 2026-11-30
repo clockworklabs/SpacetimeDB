@@ -37,7 +37,7 @@ function parentFixture(root: string, overrides: FixtureOverrides = {}) {
   const outcome = overrides.outcome ?? { kind: 'app_failure', phase: 'grading', reason: null,
     appFailures: ['feature/failure'], inconclusive: [], harnessFailures: [] };
   const selection = overrides.selection ?? { sha256: 'c'.repeat(64), scoredPoints: 2,
-    recipe: { id: 'ecommerce.sequential-l1' } };
+    recipe: { id: 'ecommerce.progression-catalog' } };
   const identities = overrides.identities ?? emptyArtifactIdentities({
     agentAdapter: { id: 'deterministic', version: '1.0.0', sha256: 'b'.repeat(64) },
     stackAdapter: { id: 'stub', version: '1.0.0' },
@@ -82,7 +82,7 @@ test('a finite grant is derived only from the exact exhausted parent checkpoint'
       assert.equal(resolved.grant.cumulativeRepairsBefore, 3);
       assert.equal(resolved.grant.cumulativeRepairsAfter, 3);
       assert.equal(resolved.configuration.agentAdapter, 'deterministic');
-      assert.equal(resolved.configuration.recipe, 'ecommerce.sequential-l1');
+      assert.equal(resolved.configuration.recipe, 'ecommerce.progression-catalog');
       assert.equal(resolved.configuration.runIndex, 0);
       assert.equal(resolved.configuration.url, 'http://localhost:1234');
       assert.equal(resolved.configuration.productionQuality, productionQuality);

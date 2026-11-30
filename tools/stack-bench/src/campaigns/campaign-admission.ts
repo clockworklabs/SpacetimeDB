@@ -82,7 +82,6 @@ export interface CampaignAdmissionPreflightRequest extends UnknownRecord {
   checkKeys: string[];
   requestedScopes: RequestedScope[];
   featureCatalog: CompiledCampaignPlan['featureCatalog'];
-  mode: CompiledCampaignPlan['definition']['mode'];
   smoke: boolean;
   image: string;
   resultsDir: string;
@@ -103,7 +102,6 @@ interface CampaignAdmissionPlan {
     runtime: { buildImage: string | null };
     track: string;
     levels: unknown;
-    selection: { packs?: unknown; checks?: unknown };
   };
   agents: Array<{ adapter: string; model: string; providerRoute?: string; maxOutputTokens?: number; identity: unknown }>;
   conditions: unknown;
@@ -223,10 +221,8 @@ export function validateCampaignAdmission(
         || canonicalDefinitionJson(request.levels) !== canonicalDefinitionJson(plan.definition.levels)
         || request.runIndex !== runIndex
         || request.parallelism !== plan.summary.parallelism
-        || canonicalDefinitionJson(request.packs)
-          !== canonicalDefinitionJson(plan.definition.selection.packs ?? [])
-        || canonicalDefinitionJson(request.checks)
-          !== canonicalDefinitionJson(plan.definition.selection.checks ?? [])
+        || canonicalDefinitionJson(request.packs) !== canonicalDefinitionJson([])
+        || canonicalDefinitionJson(request.checks) !== canonicalDefinitionJson([])
         || request.smoke !== false
         || (plan.definition.runtime.buildImage !== null
           && request.image !== plan.definition.runtime.buildImage)
@@ -578,11 +574,10 @@ export async function runCampaignAdmission(plan: CompiledCampaignPlan, directory
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
         guidance: guidanceModes.length === 1 ? guidanceModes[0]! : 'mixed',
         agentSkills,
-        packIds: plan.definition.selection.packs ?? [],
-        checkKeys: plan.definition.selection.checks ?? [],
+        packIds: [],
+        checkKeys: [],
         requestedScopes: scoped.conditions.map(condition => condition.requested),
         featureCatalog: plan.featureCatalog,
-        mode: plan.definition.mode,
         smoke: false,
         image: plan.definition.runtime.buildImage ?? executionEnv.STACK_BENCH_IMAGE
           ?? DEFAULT_BUILD_IMAGE,

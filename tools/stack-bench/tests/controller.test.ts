@@ -153,7 +153,7 @@ test('dashboard runtime launch uses the existing Compose controller with exact o
 
 test('the delivered model-free plan uses a runtime adapter that survives removal of test fixtures', () => {
   const plan = validateCampaignDefinition(JSON.parse(readFileSync(
-    join(STACK_BENCH_ROOT, 'appliance', 'campaign.example.json'), 'utf8')));
+    join(STACK_BENCH_ROOT, 'appliance', 'plans', 'reference-check.json'), 'utf8')));
   assert(plan.agents.length > 0);
   for (const selection of plan.agents) {
     const adapter = AGENT_ADAPTER_REGISTRY.get(selection.adapter);

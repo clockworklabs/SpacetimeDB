@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 
 import { generateCampaignReport } from '../src/campaigns/campaign-report-files.js';
 import { validateCampaignRun } from '../src/campaigns/campaign-run-validation.js';
@@ -25,10 +25,18 @@ import { replayDependencyMode } from '../src/progression/dependency-mode.js';
 import { dependencyRuntimeDefinition } from '../src/progression/progression-definition.js';
 import type { ProgressionStatePayload } from '../src/progression/progression-state.js';
 import { STACK_BENCH_ROOT, compiledEntrypoint } from '../src/package-root.js';
+import { writeSmallCatalogCampaign } from './helpers/small-catalog-campaign.js';
 
-const CAMPAIGN = join(STACK_BENCH_ROOT, 'tests', 'fixtures',
-  'dependency-model-free-campaign.json');
+const FIXTURE = mkdtempSync(join(tmpdir(), 'stack-bench-small-catalog-'));
+const CAMPAIGN = join(FIXTURE, 'small-catalog.json');
 const CLI = compiledEntrypoint('commands', 'campaign-cli.js');
+
+let removeTrack = (): void => {};
+before(() => { removeTrack = writeSmallCatalogCampaign(FIXTURE).remove; });
+after(() => {
+  removeTrack();
+  rmSync(FIXTURE, { recursive: true, force: true });
+});
 
 test('dependency campaign scope must match the graph-derived scope', () => {
   const plan = compileCampaignFile(CAMPAIGN);
@@ -311,7 +319,7 @@ test('repairing an earlier feature keeps the current execution grade, checkpoint
     delete campaign.pricing.models['deterministic-stall'];
     campaign.repair.budget = { total: 3, perFeature: 2 };
     campaign.featureCatalog.nodes[1].dependencies = [{ id: 'accounts', reason: 'Catalog requires an account' }];
-    campaign.selection.levels.push({ level: 2, recipe: 'ecommerce.sequential-l2' });
+    campaign.selection.levels.push({ level: 2, recipe: 'ecommerce.progression-catalog' });
     const campaignPath = join(root, 'campaign.json');
     const output = join(root, 'results');
     writeFileSync(campaignPath, `${JSON.stringify(campaign, null, 2)}\n`);

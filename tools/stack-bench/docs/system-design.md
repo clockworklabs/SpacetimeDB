@@ -49,8 +49,7 @@ One word per thing. The CLI, dashboard, and artifacts use these.
 - **session**: one conversation with the coding agent: a build session or a
   repair session.
 - **stack**: the technology under test. Flags still spell it `--backend`.
-- **level**: one rung of a sequential campaign. **depth**: how far down the
-  feature graph a dependency campaign has reached. Same field, different meaning.
+- **level** or **depth**: how far down the feature graph a campaign has reached.
 - **feature**: one node of the graph, the unit the agent builds and the grader
   scores. It opens when its parents pass.
 - **questline**: a named path of features through the graph, such as

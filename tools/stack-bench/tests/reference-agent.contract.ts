@@ -34,11 +34,11 @@ test('the shared adapter request forwards the exact recipe into reference select
     const command = agentRequestArgv(adapter, {
       mode, backend: 'mongodb', level: 1, app: '/work/reference',
       track: 'ecommerce', runIndex: 0, model: 'reference-fixture',
-      guidance: 'prescribed', recipe: 'ecommerce.sequential-l1',
+      guidance: 'prescribed', recipe: 'ecommerce.progression-catalog',
     });
     const parsed = parseReferenceAgentArgs(['node', ...command]);
     assert.equal(parsed.mode, mode);
-    assert.equal(parsed.recipe, 'ecommerce.sequential-l1');
+    assert.equal(parsed.recipe, 'ecommerce.progression-catalog');
   }
 });
 
@@ -201,25 +201,25 @@ test('an unknown recipe-specific reference cannot be launched', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-reference-agent-unknown-'));
   try {
     const args = { backend: 'mongodb', track: 'ecommerce', level: 1,
-      recipe: 'ecommerce.sequential-l1-missing', app: join(root, 'app') };
+      recipe: 'ecommerce.missing', app: join(root, 'app') };
     assert.throws(() => prepareReferenceSource(args),
       /L1 requires exactly one selected recipe; found 0/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('the L1 and cumulative L2 recipes prepare the registered fixture with its seven action inputs for every backend', () => {
+test('levels 1 and 2 prepare the registered fixture with its seven action inputs for every backend', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-reference-agent-l2-shared-'));
   const registry = loadReferenceRegistry();
   try {
     for (const backend of ['mongodb', 'postgres', 'spacetime']) {
       const app = join(root, backend);
       const fixture = selectReferenceFixture(registry, { backend, track: 'ecommerce', level: 2,
-        recipe: 'ecommerce.sequential-l2' });
+        recipe: 'ecommerce.progression-catalog' });
       assert.equal(fixture.id, `ecommerce-reference-${backend}`);
       assert.equal(prepareReferenceFixtureSource(fixture, app).sha256,
         fixture.imported?.sourceSha256);
       const l1 = prepareReferenceSource({ backend, track: 'ecommerce', level: 1,
-        recipe: 'ecommerce.sequential-l1', app: join(root, `${backend}-l1`) });
+        recipe: 'ecommerce.progression-catalog', app: join(root, `${backend}-l1`) });
       assert.equal(l1.fixture.id, fixture.id);
       assert.equal(l1.sourceSha256, fixture.imported?.sourceSha256);
       const files = backend === 'spacetime'

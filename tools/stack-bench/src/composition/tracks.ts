@@ -154,7 +154,7 @@ export function workRoot(): string {
 }
 
 // A stamped directory isolates each run while allowing its levels to share the
-// same application source for sequential upgrades.
+// same application source.
 export const workDirFor = (track: TrackDefinition, backend: string, runIndex: number,
   stamp?: string): string =>
   join(workRoot(), resultsName(track, backend, runIndex) + (stamp ? `-${stamp}` : ''));

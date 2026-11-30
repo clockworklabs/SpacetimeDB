@@ -6,25 +6,13 @@
   "state": "draft",
   "title": "Ecommerce L1 model-free example",
   "track": "ecommerce",
-  "mode": { "id": "sequential" },
-  "repair": { "selection": "batch", "budget": { "total": 3 } },
+  "mode": { "id": "dependency", "workSelection": "progressive" },
+  "repair": { "selection": "feature", "budget": { "total": 3 } },
   "levels": [1],
+  "featureCatalog": "progression/ecommerce.json",
   "selection": {
     "levels": [
-      {
-        "level": 1,
-        "recipe": "ecommerce.sequential-l1",
-        "features": [
-          "ecommerce.feature.accounts",
-          "ecommerce.feature.cart-checkout",
-          "ecommerce.feature.catalog-items",
-          "ecommerce.feature.catalog-discovery",
-          "ecommerce.feature.purchasing",
-          "ecommerce.feature.reviews",
-          "ecommerce.feature.warehouse-admin"
-        ],
-        "checks": []
-      }
+      { "level": 1, "recipe": "ecommerce.progression-catalog" }
     ]
   },
   "stacks": [
@@ -43,24 +31,7 @@
     {
       "id": "prescribed",
       "guidanceProfile": "prescribed",
-      "repairPolicy": "scored-only",
-      "specifications": {
-        "levels": [
-          {
-            "level": 1,
-            "requested": [
-              "ecommerce.spec.access-control",
-              "ecommerce.spec.concurrency-safety",
-              "ecommerce.spec.external-data-sync",
-              "ecommerce.spec.live-state",
-              "ecommerce.spec.state-durability",
-              "ecommerce.spec.transactional-integrity"
-            ],
-            "expected": [],
-            "observed": []
-          }
-        ]
-      }
+      "repairPolicy": "scored-only"
     }
   ],
   "repetitions": 3,

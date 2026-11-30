@@ -15,9 +15,6 @@
         6
       ],
       "recipes": [
-        "ecommerce.sequential-l1",
-        "ecommerce.sequential-l2",
-        "ecommerce.sequential-l3",
         "ecommerce.progression-catalog"
       ],
       "targetPath": "reference-apps/ecommerce/mongodb",
@@ -47,9 +44,6 @@
         6
       ],
       "recipes": [
-        "ecommerce.sequential-l1",
-        "ecommerce.sequential-l2",
-        "ecommerce.sequential-l3",
         "ecommerce.progression-catalog"
       ],
       "targetPath": "reference-apps/ecommerce/postgres",
@@ -79,9 +73,6 @@
         6
       ],
       "recipes": [
-        "ecommerce.sequential-l1",
-        "ecommerce.sequential-l2",
-        "ecommerce.sequential-l3",
         "ecommerce.progression-catalog"
       ],
       "targetPath": "reference-apps/ecommerce/spacetime",

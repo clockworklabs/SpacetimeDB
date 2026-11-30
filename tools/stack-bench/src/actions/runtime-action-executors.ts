@@ -32,13 +32,6 @@ type Exec = TextCommandExecutor;
 
 declare const navigator: { readonly onLine: boolean };
 
-interface CapturedWrite {
-  readonly body?: unknown;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly method: string;
-  readonly url: string;
-}
-
 interface Locator {
   click(options?: unknown): Promise<void>;
   count(): Promise<number>;
@@ -48,8 +41,6 @@ interface Locator {
 
 interface Actor {
   readonly actionCall?: ActionCall;
-  readonly lastWrite?: CapturedWrite | null;
-  readonly lastWrites?: Readonly<Record<string, CapturedWrite | undefined>>;
   readonly page: {
     readonly request: {
       fetch(url: string, options: UnknownRecord): Promise<{ status(): number }>;
@@ -59,7 +50,6 @@ interface Actor {
     evaluate<Result>(callback: () => Result): Promise<Result>;
     url(): string;
   };
-  readonly writes?: readonly CapturedWrite[];
   readonly networkInterruption?: NetworkInterruption;
   loc(testid: string, options?: unknown): Locator;
 }

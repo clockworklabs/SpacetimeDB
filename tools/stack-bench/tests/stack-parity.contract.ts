@@ -8,7 +8,7 @@ import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import type { CompiledCampaignPlan } from '../src/campaigns/campaign-compiler.js';
 
-const reference = join(STACK_BENCH_ROOT, 'appliance', 'campaign.ecommerce-progression-reference.json');
+const reference = join(STACK_BENCH_ROOT, 'appliance', 'plans', 'ecommerce-progression.json');
 
 // Every level's scored checks, with their points, in a stable order.
 function gradedChecks(plan: CompiledCampaignPlan): string[] {

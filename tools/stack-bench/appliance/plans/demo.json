@@ -1,16 +1,19 @@
 {
   "schemaVersion": 8,
   "kind": "campaign-manifest",
-  "id": "ecommerce-l1-reference-check",
+  "id": "demo",
   "version": "2.0.0",
   "state": "draft",
-  "title": "Ecommerce L1 model-free appliance check",
+  "title": "Model-free demo: level 1 on five stacks",
   "track": "ecommerce",
   "mode": {
-    "id": "sequential"
+    "id": "dependency",
+    "workSelection": "progressive",
+    "retainPriorContracts": true,
+    "unchangedFailureLimit": 7
   },
   "repair": {
-    "selection": "batch",
+    "selection": "feature",
     "budget": {
       "total": 0
     }
@@ -18,21 +21,12 @@
   "levels": [
     1
   ],
+  "featureCatalog": "progression/ecommerce.json",
   "selection": {
     "levels": [
       {
         "level": 1,
-        "recipe": "ecommerce.sequential-l1",
-        "features": [
-          "ecommerce.feature.accounts",
-          "ecommerce.feature.cart-checkout",
-          "ecommerce.feature.catalog-items",
-          "ecommerce.feature.catalog-discovery",
-          "ecommerce.feature.purchasing",
-          "ecommerce.feature.reviews",
-          "ecommerce.feature.warehouse-admin"
-        ],
-        "checks": []
+        "recipe": "ecommerce.progression-catalog"
       }
     ]
   },
@@ -40,6 +34,14 @@
     {
       "id": "spacetime",
       "adapterVersion": "1.4.0"
+    },
+    {
+      "id": "convex",
+      "adapterVersion": "1.0.0"
+    },
+    {
+      "id": "supabase",
+      "adapterVersion": "1.0.0"
     },
     {
       "id": "postgres",
@@ -61,47 +63,29 @@
     {
       "id": "product-request",
       "productionQuality": true,
-      "guidanceProfile": "neutral",
-      "repairPolicy": "scored-only",
-      "specifications": {
-        "levels": [
-          {
-            "level": 1,
-            "requested": [],
-            "expected": [
-              "ecommerce.spec.access-control",
-              "ecommerce.spec.concurrency-safety",
-              "ecommerce.spec.external-data-sync",
-              "ecommerce.spec.live-state",
-              "ecommerce.spec.state-durability",
-              "ecommerce.spec.transactional-integrity"
-            ],
-            "observed": []
-          }
-        ]
-      }
+      "guidanceProfile": "neutral-dev",
+      "repairPolicy": "scored-only"
     }
   ],
   "repetitions": 1,
-  "parallelism": 1,
+  "parallelism": 5,
   "ordering": {
     "method": "balanced-rotation",
-    "seed": "replace-before-measurement"
+    "seed": "demo-v2"
   },
   "budgets": {
-    "attemptTimeoutMinutes": 240,
+    "attemptTimeoutMinutes": 60,
     "maxCostUsdPerAttempt": null
   },
   "attemptPolicy": {
-    "retries": 1,
-    "retryOn": [
-      "provider_failure"
-    ],
+    "retries": 0,
+    "retryOn": [],
     "excludeFromAnalysis": [
       "contaminated",
       "harness_failure",
       "inconclusive",
-      "ungraded"
+      "ungraded",
+      "provider_failure"
     ]
   },
   "runtime": {
@@ -113,7 +97,7 @@
   "pricing": {
     "currency": "USD",
     "unit": "USD-per-million-tokens",
-    "capturedAt": "2026-08-12T00:00:00.000Z",
+    "capturedAt": "2026-08-12T00:00:00Z",
     "source": "reference fixture adapter makes no billable provider calls",
     "models": {
       "reference-fixture": {
@@ -126,10 +110,11 @@
     }
   },
   "analysis": {
-    "primaryMetric": "firstBuildScoreRate",
+    "primaryMetric": "checkCompletionRate",
     "secondaryMetrics": [
-      "finalScoreRate",
       "totalCostUsd",
+      "totalTokens",
+      "firstBuildScoreRate",
       "totalDurationMs",
       "invalidAttemptRate"
     ],

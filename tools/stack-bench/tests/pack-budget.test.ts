@@ -218,9 +218,9 @@ test('budget CLI parsing requires explicit unique evidence and output', () => {
   assert.equal(parsed.command, 'recommend');
   assert.equal(parsed.evidence.length, 1);
   assert.equal(parsePackBudgetArgs(['node', 'pack-budget.js', 'recommend', '--track', 'ecommerce',
-    '--level', '1', '--recipe', 'ecommerce.sequential-l1',
+    '--level', '1', '--recipe', 'ecommerce.progression-catalog',
     '--evidence', 'mongo.json', '--out', 'budgets.json']).recipe,
-  'ecommerce.sequential-l1');
+  'ecommerce.progression-catalog');
   assert.throws(() => parsePackBudgetArgs(['node', 'pack-budget.js', 'recommend',
     '--track', 'ecommerce', '--level', '1']), /usage/);
 });

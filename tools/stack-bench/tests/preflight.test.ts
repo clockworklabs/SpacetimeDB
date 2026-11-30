@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -14,8 +14,7 @@ import { AGENT_ADAPTER_REGISTRY } from '../src/agents/agent-adapters.js';
 import type { PreflightCheck, PreflightReport } from '../src/runtime/preflight.js';
 import { isExactImageReference } from '../src/runtime/container-image.js';
 import { createArtifact, validateArtifact } from '../src/evidence/artifacts.js';
-import { compileCampaignFile, validateCampaignDefinition }
-  from '../src/campaigns/campaign-compiler.js';
+import { compileCampaignFile } from '../src/campaigns/campaign-compiler.js';
 import { PREFLIGHT_RESOURCE_FLOORS } from '../src/composition/product-config.js';
 import { createBackendLease, writeBackendLease } from '../src/runtime/backend-lease.js';
 import { SUPERVISOR_STATE_VERSION } from '../src/runtime/recovery.js';
@@ -94,8 +93,8 @@ test('container smoke keeps safe transport causes without error bodies', async (
     fetch: async () => { throw Object.assign(new Error('private'), { name: 'TimeoutError' }); },
   }), /TimeoutError/);
 });
-const progressionCampaign = join(STACK_BENCH_ROOT, 'appliance',
-  'campaign.ecommerce-progression-reference.json');
+const progressionCampaign = join(STACK_BENCH_ROOT, 'appliance', 'plans',
+  'ecommerce-progression.json');
 let progressionPlanCache: ReturnType<typeof compileCampaignFile> | null = null;
 const progressionPlan = (): ReturnType<typeof compileCampaignFile> =>
   structuredClone(progressionPlanCache ??= compileCampaignFile(progressionCampaign));
@@ -341,43 +340,29 @@ test('pure preflight creates no containers and does not claim smoke evidence', (
 test('preflight validates campaign-owned dependency selections through the progression graph', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-preflight-progression-'));
   try {
-    const manifest = validateCampaignDefinition(
-      JSON.parse(readFileSync(progressionCampaign, 'utf8')),
-      { source: progressionCampaign },
-    );
-    manifest.id = 'sequential-preflight-proof';
-    manifest.mode = { id: 'sequential' };
-    manifest.repair = { selection: 'batch', budget: { total: 0 }, order: 'declared' };
-    manifest.levels = [1, 2];
-    assert.ok(manifest.selection.levels, 'campaign must select progression levels');
-    manifest.selection.levels = manifest.selection.levels.slice(0, 2);
-    const path = join(root, 'campaign.json');
-    writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
-    for (const plan of [progressionPlan(), compileCampaignFile(path)]) {
-      const report = runPreflight({
-        backends: ['mongodb'],
-        track: plan.definition.track,
-        levelList: plan.definition.levels,
-        runIndex: 0,
-        agentAdapter: 'reference-fixture',
-        guidance: plan.conditions[0].guidance.mode,
-        packIds: [],
-        checkKeys: [],
-        requestedScopes: plan.conditions.map(condition => condition.requested),
-        featureCatalog: plan.featureCatalog,
-        mode: plan.definition.mode,
-        smoke: false,
-        image: 'unavailable-in-focused-test',
-        resultsDir: root,
-      }, {
-        run: () => { throw new Error('Docker unavailable in this focused test'); },
-        env: {}, home: root,
-        statfs: () => ({ bavail: 20n, bsize: 1024n ** 3n }),
-        pidsOnPort: () => [], probePort: () => ({ free: true }),
-      });
-      const scope = requiredCheck(report, 'request.scope');
-      assert.equal(scope.status, 'pass', scope.summary);
-    }
+    const plan = progressionPlan();
+    const report = runPreflight({
+      backends: ['mongodb'],
+      track: plan.definition.track,
+      levelList: plan.definition.levels,
+      runIndex: 0,
+      agentAdapter: 'reference-fixture',
+      guidance: plan.conditions[0].guidance.mode,
+      packIds: [],
+      checkKeys: [],
+      requestedScopes: plan.conditions.map(condition => condition.requested),
+      featureCatalog: plan.featureCatalog,
+      smoke: false,
+      image: 'unavailable-in-focused-test',
+      resultsDir: root,
+    }, {
+      run: () => { throw new Error('Docker unavailable in this focused test'); },
+      env: {}, home: root,
+      statfs: () => ({ bavail: 20n, bsize: 1024n ** 3n }),
+      pidsOnPort: () => [], probePort: () => ({ free: true }),
+    });
+    const scope = requiredCheck(report, 'request.scope');
+    assert.equal(scope.status, 'pass', scope.summary);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -625,10 +610,10 @@ test('preflight argument parsing rejects ambiguous ranges and missing backends',
   assert.throws(() => parsePreflightArgs(['node', 'preflight.js', '--backend', 'spacetime',
     '--parallelism', '']), /--parallelism/);
   assert.equal(parsePreflightArgs(['node', 'preflight.js', '--backend', 'postgres',
-    '--track', 'ecommerce', '--levels', '1', '--recipe', 'ecommerce.sequential-l1'])
-    .recipe, 'ecommerce.sequential-l1');
+    '--track', 'ecommerce', '--levels', '1', '--recipe', 'ecommerce.progression-catalog'])
+    .recipe, 'ecommerce.progression-catalog');
   assert.throws(() => parsePreflightArgs(['node', 'preflight.js', '--backend', 'postgres',
-    '--track', 'ecommerce', '--levels', '1-2', '--recipe', 'ecommerce.sequential-l1']),
+    '--track', 'ecommerce', '--levels', '1-2', '--recipe', 'ecommerce.progression-catalog']),
   /exactly one/);
   const resultsDir = resolve(tmpdir(), 'stack-bench-appliance-results');
   const parsed = parsePreflightArgs(['node', 'preflight.js', '--backend', 'postgres'], {

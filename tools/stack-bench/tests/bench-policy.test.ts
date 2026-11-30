@@ -284,6 +284,14 @@ test('direct runs default to ten repairs while an explicit budget still wins', (
     '--repairs', '4']).repairs, 4);
 });
 
+test('a direct run takes exactly one level', () => {
+  const argv = ['node', 'bench', '--backend', 'postgres', '--levels'];
+  assert.deepEqual(parseBenchArguments([...argv, '2']).levelList, [2]);
+  for (const levels of ['1-2', '0', '1.5']) {
+    assert.throws(() => parseBenchArguments([...argv, levels]), /one positive level/);
+  }
+});
+
 test('bench arguments reject partial and out-of-range run indexes', () => {
   assert.throws(() => parseBenchArguments(['node', 'bench', '--backend', 'postgres',
     '--run-index', '1junk']), /--run-index must be an integer/);
@@ -545,29 +553,6 @@ test('grading records a materialization defect through the complete grading path
   const index = argv.indexOf('--application-failure-json');
   assert(index > 0);
   assert.deepEqual(JSON.parse(argv[index + 1] ?? ''), applicationFailure);
-});
-
-test('later-level grading receives prior selected checks as regression scope', () => {
-  const track = loadTrack('ecommerce');
-  const args = { backend: 'postgres', track: 'ecommerce', runIndex: 0, media: false,
-    recipeTasks: new Map([
-      [1, { request: { schemaVersion: 3 }, selection: { scoredChecks: [
-        { stableKey: 'prior/a' }, { stableKey: 'prior/b' },
-      ] } }],
-      [2, { request: { schemaVersion: 3 }, selection: { scoredChecks: [
-        { stableKey: 'current/c' },
-      ] } }],
-    ]) };
-  const argv = gradeArgv(args, '/app', 'http://localhost:6573', 'postgres-l2', 2,
-    track, 'attempt');
-  const index = argv.indexOf('--regression-checks-json');
-  assert(index > 0);
-  const regressionChecks = argv[index + 1];
-  assert(regressionChecks);
-  assert.deepEqual(JSON.parse(regressionChecks), ['prior/a', 'prior/b']);
-  const dependency = { ...args, progression: { identity: { policy: 'dependency-graph' } } };
-  assert.equal(gradeArgv(dependency, '/app', 'http://localhost:6573', 'postgres-l2', 2,
-    track, 'attempt').includes('--regression-checks-json'), false);
 });
 
 test('level summary names early stopping without claiming budget exhaustion', () => {

@@ -37,8 +37,6 @@ import { hashAppSource } from '../src/runtime/source-snapshot.js';
 import { GENERATED_APP_LAYOUT_EXIT_CODE, GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE } from '../src/stacks/backend-reset.js';
 import { acquireGradingSlot, readBackendLease } from '../src/runtime/backend-lease.js';
 import { redactCredentials } from '../src/evidence/diagnostic-sanitizer.js';
-import { canonicalDefinitionJson } from '../src/composition/definition-plan.js';
-import { sha256 } from '../src/evidence/provenance.js';
 import { GRADER_SOURCE_TIMEOUT_MS, GRADER_TIME_LIMIT_RESERVE_MS, gradingSourceTimeoutMs } from '../src/runtime/grading-timeout.js';
 import type { BackendLease, BackendLeaseExpectation } from '../src/runtime/backend-lease.js';
 import type { CheckEvidence } from '../src/evidence/check-evidence.js';
@@ -63,9 +61,6 @@ type Selection = {
   scoredPoints: number;
   observedChecks?: Array<RecipeCheck & { treatment: string }>;
   observedPoints?: number;
-  evaluationSha256?: string;
-  regressionChecks?: Array<RecipeCheck & { treatment: string }>;
-  regressionPoints?: number;
   observation?: Observation;
 };
 type DeclaredSuite = TrackSuite;
@@ -89,7 +84,6 @@ type RunArguments = {
   recipe?: string;
   recipeTask?: RecipeTaskArgument;
   credentialAliases?: unknown;
-  regressionChecks: string[];
   sourceSha256?: string;
   restartSpec?: RuntimeControlSpec;
   applicationFailure?: ApplicationFailure;
@@ -155,9 +149,6 @@ export function suitesForRecipe(track: Track, binding: RecipeBinding): DeclaredS
   return binding.execution.map(entry => ({
     id: entry.id,
     spec: resolve(track.dir, entry.source ?? ''),
-    ...(entry.ownership.kind === 'inherited'
-      ? { inherited: true, fromLevel: entry.ownership.fromLevel }
-      : {}),
   }));
 }
 
@@ -189,21 +180,14 @@ export function resetFailureOutcome(error: unknown): ResetOutcome {
     : { kind: 'harness_failure', phase: 'database-reset' };
 }
 
-// Passes measured before an app abort keep their points; inherited regression guards stay unscored.
+// Passes measured before an app abort keep their points.
 export function applicationFailureTotals(selection: ApplicationFailureSelection | null | undefined,
-  declaredSuites: Array<Pick<DeclaredSuite, 'id' | 'inherited'>>,
   passed: ReadonlySet<string>): Record<string, unknown> {
   if (!selection?.checks?.length) return {};
-  const inherited = new Set(declaredSuites.filter(suite => suite.inherited).map(suite => suite.id));
-  const currentMax = selection.checks.filter(check => !inherited.has(check.executionId))
+  const max = selection.checks.reduce((total, check) => total + Number(check.points ?? 0), 0);
+  const score = selection.checks.filter(check => check.stableKey !== undefined && passed.has(check.stableKey))
     .reduce((total, check) => total + Number(check.points ?? 0), 0);
-  const regressionMax = selection.checks.filter(check => inherited.has(check.executionId))
-    .reduce((total, check) => total + Number(check.points ?? 0), 0);
-  const score = selection.checks.filter(check => !inherited.has(check.executionId)
-    && check.stableKey !== undefined && passed.has(check.stableKey))
-    .reduce((total, check) => total + Number(check.points ?? 0), 0);
-  return { score, max: currentMax, dirty: false, contractPass: null,
-    regression: regressionMax ? { score: 0, max: regressionMax } : null };
+  return { score, max, dirty: false, contractPass: null, regression: null };
 }
 
 export function clearPreviousGradeOutputs(output: string): void {
@@ -291,7 +275,7 @@ function parseArgs(argv: string[]): RunArguments {
     app: { type: 'string' }, url: { type: 'string' }, backend: { type: 'string' },
     label: { type: 'string' }, out: { type: 'string' }, level: { type: 'string' },
     recipe: { type: 'string' }, 'recipe-task-json': { type: 'string' },
-    'credential-aliases-json': { type: 'string' }, 'regression-checks-json': { type: 'string' },
+    'credential-aliases-json': { type: 'string' },
     observation: { type: 'string' }, 'source-sha256': { type: 'string' },
     'no-media': { type: 'boolean' }, track: { type: 'string' },
     'restart-spec': { type: 'string' }, 'application-failure-json': { type: 'string' },
@@ -310,8 +294,6 @@ function parseArgs(argv: string[]): RunArguments {
     recipeTask: values['recipe-task-json'] === undefined ? undefined : JSON.parse(values['recipe-task-json']),
     credentialAliases: values['credential-aliases-json'] === undefined
       ? undefined : JSON.parse(values['credential-aliases-json']),
-    regressionChecks: values['regression-checks-json'] === undefined
-      ? [] : JSON.parse(values['regression-checks-json']),
     sourceSha256: values['source-sha256'],
     restartSpec: values['restart-spec'] === undefined
       ? undefined : parseRuntimeControlSpec(JSON.parse(values['restart-spec'])),
@@ -341,10 +323,6 @@ function parseArgs(argv: string[]): RunArguments {
     throw new Error('--application-failure-json must describe an application failure');
   }
   a.out = privateGradingDirectory(a.app, a.out);
-  if (!Array.isArray(a.regressionChecks)
-    || a.regressionChecks.some(key => typeof key !== 'string' || !key)) {
-    throw new Error('--regression-checks-json must contain stable check keys');
-  }
   return a;
 }
 
@@ -363,39 +341,6 @@ export function selectObservationScope(selectedTask: BoundRecipeTaskRequestResul
     checks: selection.observedChecks,
     scoredPoints: 0,
     observedPoints: selection.observedChecks.reduce((total, check) => total + check.points, 0),
-  };
-}
-
-export function attachRegressionScope(selection: Selection | null, recipeBinding: RecipeBinding | null,
-  declaredSuites: DeclaredSuite[], stableKeys: string[] = []): Selection | null {
-  if (!stableKeys.length) return selection;
-  if (!selection || !recipeBinding?.release?.checkCatalog) {
-    throw new Error('regression checks require a recipe-bound scored selection');
-  }
-  const uniqueKeys = [...new Set(stableKeys)];
-  if (uniqueKeys.length !== stableKeys.length) throw new Error('regression checks contain duplicates');
-  const currentKeys = new Set(selection.checks.map(check => check.stableKey));
-  const catalog = new Map(recipeBinding.release.checkCatalog
-    .map(check => [check.stableKey, check]));
-  const inheritedSuites = new Set(declaredSuites.filter(suite => suite.inherited)
-    .map(suite => suite.id));
-  const regressionChecks = uniqueKeys.map(key => {
-    if (currentKeys.has(key)) throw new Error(`regression check ${key} is already in the current score`);
-    const check = catalog.get(key);
-    if (!check) throw new Error(`regression check ${key} is absent from the cumulative recipe`);
-    if (!inheritedSuites.has(check.executionId)) {
-      throw new Error(`regression check ${key} does not belong to an inherited execution`);
-    }
-    return { ...check, treatment: check.treatment ?? 'regression' };
-  });
-  const evaluationDocument = { schemaVersion: 1, selectionSha256: selection.sha256,
-    regressionChecks: uniqueKeys.slice().sort() };
-  return {
-    ...selection,
-    checks: [...selection.checks, ...regressionChecks],
-    regressionChecks: regressionChecks.map(check => ({ ...check, treatment: check.treatment ?? 'regression' })),
-    regressionPoints: regressionChecks.reduce((total, check) => total + check.points, 0),
-    evaluationSha256: sha256(Buffer.from(canonicalDefinitionJson(evaluationDocument))),
   };
 }
 
@@ -719,7 +664,7 @@ async function gradeSuite(args: RunArguments, suite: DeclaredSuite, track: Track
     argv.push('--credential-aliases-json', JSON.stringify(args.credentialAliases));
   }
   if (recordSelection && args.selection?.sha256) {
-    argv.push('--selection-sha256', args.selection.evaluationSha256 ?? args.selection.sha256);
+    argv.push('--selection-sha256', args.selection.sha256);
   }
   argv.push('--parent-attempt-id', bundleArtifactId);
   // The out-of-band write goes straight to this run's database, with no
@@ -812,7 +757,7 @@ async function main() {
         ? resolveBoundRecipeTaskRequest(recipeBinding, args.recipeTask)
         : createBoundRecipeTaskRequest(recipeBinding))
     : null;
-  let selection = selectObservationScope(selectedTask, args.observation);
+  const selection = selectObservationScope(selectedTask, args.observation);
   if (args.sourceSha256) {
     const source = hashAppSource(args.app);
     if (source.sha256 !== args.sourceSha256) {
@@ -822,12 +767,6 @@ async function main() {
   const declaredSuites = recipeBinding
     ? suitesForRecipe(track, recipeBinding)
     : suitesFor(track, Number(args.level));
-  if (args.observation === 'scored') {
-    selection = attachRegressionScope(selection, recipeBinding, declaredSuites,
-      args.regressionChecks);
-  } else if (args.regressionChecks.length) {
-    throw new Error('observed grading cannot include regression checks');
-  }
   args.selection = selection;
   if (selection) {
     const suiteIds = new Set(declaredSuites.map(suite => suite.id));
@@ -909,7 +848,7 @@ async function main() {
     const passed = new Set(Object.values(bundle.suites ?? {}).flatMap(suite =>
       (isGradePayload(suite) ? suite.features : []).flatMap(feature => feature.criteria ?? [])
         .flatMap(criterion => criterion.evidence?.status === 'passed' && criterion.stableKey ? [criterion.stableKey] : [])));
-    bundle.totals = applicationFailureTotals(selection, declaredSuites, passed);
+    bundle.totals = applicationFailureTotals(selection, passed);
   };
   const freshenFailureMessage = () => {
     const detail = lastResetFailure ? `: ${lastResetFailure}` : '';
@@ -1137,8 +1076,7 @@ async function main() {
     setupSlot.release();
   }
 
-  // Keep current-level score separate from earlier guarantee regressions.
-  let total = 0, max = 0, regTotal = 0, regMax = 0;
+  let total = 0, max = 0;
   const dirty = false;
   let browserServer: BrowserServer | null = null;
   let suiteSlot: { release(): void } | null = null;
@@ -1227,8 +1165,8 @@ async function main() {
             .join(', ')} [recorded; grading continues]`);
         }
       }
-      if (suite.inherited) { regTotal += r.total; regMax += r.max; }
-      else { total += r.total; max += r.max; }
+      total += r.total;
+      max += r.max;
     }
   } finally {
     suiteSlot?.release();
@@ -1239,16 +1177,11 @@ async function main() {
   bundle.totals = {
     score: total, max, dirty, contractPass: isGradePayload(bundle.suites.lint)
       ? null : bundle.suites.lint?.pass ?? null,
-    // null rather than 0/0 at L1, where there is nothing earlier to regress.
-    regression: regMax ? { score: regTotal, max: regMax } : null,
+    regression: null,
   };
   writeBundle();
 
   console.log(`  ${'TOTAL'.padEnd(10)} ... ${total}/${max}${dirty ? '  [DIRTY]' : ''}`);
-  if (regMax) {
-    const kept = regTotal === regMax ? 'all earlier guarantees still hold' : `${regMax - regTotal} EARLIER GUARANTEE(S) LOST`;
-    console.log(`  ${'REGRESSION'.padEnd(10)} ... ${regTotal}/${regMax}  — ${kept}`);
-  }
   console.log(`  bundle: ${join(args.out, ARTIFACT_FILE.gradeBundle)}`);
 }
 

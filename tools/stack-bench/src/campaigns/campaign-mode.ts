@@ -42,17 +42,6 @@ function createCampaignModeRegistry(modes: CampaignModeDefinition[]): CampaignMo
   });
 }
 
-const sequentialMode = {
-  id: 'sequential',
-  validate(value: CampaignModeInput, { at }: { at: string }): CampaignModeInput {
-    const fields = new Set(['id']);
-    for (const key of Object.keys(value)) {
-      if (!fields.has(key)) fail(`${at}.${key} is unknown for sequential mode`);
-    }
-    return { id: value.id };
-  },
-};
-
 const dependencyMode = {
   id: 'dependency',
   validate(value: CampaignModeInput, { at }: { at: string }): CampaignModeInput {
@@ -86,7 +75,6 @@ const dependencyMode = {
 
 export const CAMPAIGN_MODE_REGISTRY = createCampaignModeRegistry([
   dependencyMode,
-  sequentialMode,
 ]);
 
 export function validateCampaignMode(value: unknown, options?: { at?: string }): CampaignModeInput {

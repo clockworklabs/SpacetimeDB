@@ -24,34 +24,10 @@ interface ScenarioScope {
   requirementText: string;
 }
 
-interface RecipeSource {
-  baseRecipe: string | null;
-  isolatesSelectedSources: boolean;
-}
-
 type HooksByLevel = Map<string, Set<string>>;
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8')) as unknown;
-}
-
-function readRecipeSource(path: string): RecipeSource {
-  const source = readJson(path);
-  if (!isRecord(source)) throw new Error(`${path}: recipe must be an object`);
-  const task = source.task;
-  if (!isRecord(task)) throw new Error(`${path}: recipe task must be an object`);
-  const baseRecipe = task.baseRecipe;
-  let baseRecipePath: string | null = null;
-  if (baseRecipe !== undefined) {
-    if (!isRecord(baseRecipe) || typeof baseRecipe.path !== 'string') {
-      throw new Error(`${path}: task.baseRecipe.path must be a string`);
-    }
-    baseRecipePath = baseRecipe.path;
-  }
-  return {
-    baseRecipe: baseRecipePath,
-    isolatesSelectedSources: source.execution === 'all-selected-sources',
-  };
 }
 
 function contractHookIds(path: string): string[] {
@@ -91,30 +67,12 @@ function ownedFragment(
 }
 
 function recipeScenarioScopes(track: Track, recipeFile: string): Map<string, ScenarioScope> {
-  const recipeDir = join(track.dir, 'composition', 'recipes');
-  const chain: CompiledRecipeRelease[] = [];
-  const seen = new Set<string>();
-  let currentFile: string | null = recipeFile;
-  let isolatesSelectedSources = false;
-  while (currentFile !== null) {
-    if (seen.has(currentFile)) throw new Error(`recipe base cycle at ${currentFile}`);
-    seen.add(currentFile);
-    const path = join(recipeDir, currentFile);
-    chain.push(compileRecipeFile(path, { trackRoot: track.dir }));
-    const source = readRecipeSource(path);
-    if (chain.length === 1) isolatesSelectedSources = source.isolatesSelectedSources;
-    currentFile = source.baseRecipe;
-  }
-
-  const recipe = chain[0];
-  if (recipe === undefined) throw new Error(`recipe chain is empty for ${recipeFile}`);
+  const path = join(track.dir, 'composition', 'recipes', recipeFile);
+  const recipe = compileRecipeFile(path, { trackRoot: track.dir });
+  const source = readJson(path);
+  const isolatesSelectedSources = isRecord(source) && source.execution === 'all-selected-sources';
   const packs = new Map(recipe.packs.map(pack => [pack.id, pack]));
-  const contracts = isolatesSelectedSources
-    ? recipe.recipe.task.contracts
-    : chain.flatMap(release => release.recipe.task.contracts);
-  const requirements = isolatesSelectedSources
-    ? recipe.recipe.task.requirements
-    : chain.flatMap(release => release.recipe.task.requirements);
+  const { contracts, requirements } = recipe.recipe.task;
   const scopes = new Map<string, ScenarioScope>();
 
   const ownersFor = (check: CompiledRecipeRelease['checks'][number]): Set<string> => {

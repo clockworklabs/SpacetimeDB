@@ -85,3 +85,15 @@ test('campaign paging filters the full population but inspects only visible evid
   assert.equal(empty.total, 0);
   assert.deepEqual(empty.campaigns, []);
 });
+
+test('a campaign with an unknown mode is listed as unreadable', t => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'dashboard-unknown-mode-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const plan = compileCampaignFile(EXAMPLE_CAMPAIGN);
+  writeCampaign(join(root, 'unknown-mode'), { ...plan,
+    definition: { ...plan.definition, mode: { id: 'other' } } }, createCampaignState(plan));
+  const [campaign] = overviewPage(root, 1, 'all', { controllerActive: () => true }).campaigns;
+  assert.equal(campaign?.status, 'unreadable');
+  assert.match(campaign && 'error' in campaign ? campaign.error : '', /selects unknown other/);
+  assert.match(campaignsPage({ campaigns: [campaign!], filter: 'all' }), /unreadable/i);
+});

@@ -11,8 +11,8 @@ itself.
   with its status and per-stack score.
 - **Campaign** (`/c/:key`): plan facts, completion, scores, repairs, time,
   spend, and attempts. `?chart=completion|cost|distribution` picks the chart and
-  `&unit=features|checks` the counting unit. Dependency campaigns add the
-  feature graph (`?questlines=grid|graph|replay`).
+  `&unit=features|checks` the counting unit. The page also shows
+  the feature graph (`?questlines=grid|graph|replay`).
 - **Attempt** (`/c/:key/a/:attemptId`): the attempt's figures and
   `?tab=checks|transcript|screenshots|files|log`. Checks shows each check's
   recorded status, expected value, and observation. Transcript shows the

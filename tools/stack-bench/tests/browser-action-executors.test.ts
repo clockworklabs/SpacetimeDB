@@ -21,7 +21,7 @@ function services(actor: unknown, overrides: ServiceOverrides = {}): ProvidedSer
   const recorded = new Map<string, number>();
   const browser = {
     defaultWithin: 5000,
-    expand: (value: string | undefined) => value === '{room:test}' ? 'test-scoped' : value,
+    expand: (value: string | undefined) => value === '{user:test}' ? 'test-scoped' : value,
     recorded: {
       get: (key: string) => recorded.get(key),
       set: (key: string, value: number) => recorded.set(key, value),
@@ -313,7 +313,7 @@ test('interaction scopes expand scoped values and can match separate text fragme
     return { click: async (options: unknown) => { clickOptions = options; } };
   } };
   const expanded = await run({ do: 'click', actor: 'a', testid: 'open',
-    contains: '{room:test}', in: { testid: 'row', contains: '{room:test}' }, settleMs: 5 }, services(actor));
+    contains: '{user:test}', in: { testid: 'row', contains: '{user:test}' }, settleMs: 5 }, services(actor));
   assert.equal(expanded.status, 'passed');
   assert.deepEqual(received, [{ contains: 'test-scoped', scope: { testid: 'row', contains: 'test-scoped' } }]);
   assert.deepEqual(clickOptions, { timeout: 5000 });

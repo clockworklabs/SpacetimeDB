@@ -18,14 +18,13 @@ import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import { loadTrack, type Track } from '../src/composition/tracks.js';
 
 const ECOMMERCE = join(STACK_BENCH_ROOT, 'tracks', 'ecommerce');
-const L1_RECIPE = join(ECOMMERCE, 'composition', 'recipes', 'sequential-l1.json');
-const L2_RECIPE = join(ECOMMERCE, 'composition', 'recipes', 'sequential-l2.json');
+const RECIPE = join(ECOMMERCE, 'composition', 'recipes', 'progression-catalog.json');
 
 function copyTrack(): { temp: string; root: string; recipe: string } {
   const temp = mkdtempSync(join(tmpdir(), 'stack-bench-release-'));
   const root = join(temp, 'ecommerce');
   cpSync(ECOMMERCE, root, { recursive: true });
-  return { temp, root, recipe: join(root, 'composition', 'recipes', 'sequential-l1.json') };
+  return { temp, root, recipe: join(root, 'composition', 'recipes', 'progression-catalog.json') };
 }
 
 function copiedTrack(track: Track, root: string): Track {
@@ -34,17 +33,14 @@ function copiedTrack(track: Track, root: string): Track {
   return { ...track, dir: root, suites: compiled.suites };
 }
 
-test('recipe releases are deterministic and L2 binds the exact L1 content', () => {
-  const l1a = buildRecipeRelease(L1_RECIPE, { trackRoot: ECOMMERCE });
-  const l1b = buildRecipeRelease(L1_RECIPE, { trackRoot: ECOMMERCE });
-  const l2 = buildRecipeRelease(L2_RECIPE, { trackRoot: ECOMMERCE });
+test('recipe releases are deterministic', () => {
+  const first = buildRecipeRelease(RECIPE, { trackRoot: ECOMMERCE });
+  const second = buildRecipeRelease(RECIPE, { trackRoot: ECOMMERCE });
 
-  assert.deepEqual(l1a, l1b);
-  assert.match(l1a.contentSha256, /^[a-f0-9]{64}$/);
-  assert.equal(new Set(l1a.checkCatalog.map(check => check.stableKey)).size,
-    l1a.checkCatalog.length);
-  assert(l2.task.baseRecipe);
-  assert.equal(l2.task.baseRecipe.contentSha256, l1a.contentSha256);
+  assert.deepEqual(first, second);
+  assert.match(first.contentSha256, /^[a-f0-9]{64}$/);
+  assert.equal(new Set(first.checkCatalog.map(check => check.stableKey)).size,
+    first.checkCatalog.length);
 });
 
 test('level selection uses stable IDs and may pin the compiled content', () => {
@@ -55,7 +51,7 @@ test('level selection uses stable IDs and may pin the compiled content', () => {
     contentSha256: selected.release.contentSha256,
   });
 
-  assert.equal(selected.release.id, 'ecommerce.sequential-l1');
+  assert.equal(selected.release.id, 'ecommerce.progression-catalog');
   assert.equal(pinned.release.contentSha256, selected.release.contentSha256);
   assert.throws(() => requireRecipeRelease(track, 1, {
     id: selected.release.id,
@@ -87,7 +83,7 @@ test('level selection uses stable IDs and may pin the compiled content', () => {
 
 test('repeated depth aliases resolve the same release as direct compilation', () => {
   const track = loadTrack('ecommerce');
-  const selected = requireRecipeRelease(track, 3, 'ecommerce.progression-catalog');
+  const selected = requireRecipeRelease(track, 3);
   assert.deepEqual(selected.release,
     buildRecipeRelease(selected.recipePath, { trackRoot: track.dir }));
 });
@@ -95,7 +91,7 @@ test('repeated depth aliases resolve the same release as direct compilation', ()
 test('a recipe binding emits only its selected grade artifact', () => {
   const track = loadTrack('ecommerce');
   const binding = requireRecipeRelease(track, 2);
-  const execution = binding.execution.find(item => item.source === 'scenarios/02-features.json');
+  const execution = binding.execution.find(item => item.source === 'scenarios/02-strengthened.json');
   assert(execution);
 
   const grade = gradeRecipeRelease(binding, execution.id);
@@ -103,7 +99,7 @@ test('a recipe binding emits only its selected grade artifact', () => {
   assert(grade.checks.length > 0);
   assert(grade.checks.every(check => check.executionId === execution.id));
   const artifact = resolveGradeRecipeArtifactBinding(track, 2,
-    join(track.dir, 'scenarios', '02-features.json'));
+    join(track.dir, 'scenarios', '02-strengthened.json'));
   assert(artifact);
   assert.deepEqual(artifact.release, grade);
   const bundled = bundleRecipeRelease(binding);

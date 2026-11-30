@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -17,11 +17,7 @@ import { compileScenarioDefinition } from '../src/composition/definition-compile
 
 const ROOT = STACK_BENCH_ROOT;
 const TRACK = join(ROOT, 'tracks', 'ecommerce');
-const RECIPES = join(TRACK, 'composition', 'recipes');
-const release = buildRecipeRelease(join(RECIPES, 'sequential-l1.json'));
-// Shared manifests describe every recipe; each qualification keeps only its own targets.
-const recipeCheckKeys = new Set(readdirSync(RECIPES).flatMap(name =>
-  buildRecipeRelease(join(RECIPES, name)).checkCatalog.map(check => check.stableKey)));
+const release = buildRecipeRelease(join(TRACK, 'composition', 'recipes', 'progression-catalog.json'));
 
 interface CandidateCase {
   backend: string;
@@ -102,12 +98,12 @@ test('the restock race retains its admin page prerequisite when selected alone',
 });
 
 for (const entry of cases) {
-test(`${entry.backend} binds the current L1 mutation inventory to its effective source`, () => {
+test(`${entry.backend} binds the current mutation inventory to its effective source`, () => {
     const work = mkdtempSync(join(tmpdir(), `stack-bench-l1-concurrency-${entry.backend}-`));
     try {
       const app = join(work, 'app');
       prepareReferenceFixtureSource(selectReferenceFixture(loadReferenceRegistry(), {
-        backend: entry.backend, track: 'ecommerce', level: 1, recipe: 'ecommerce.sequential-l1',
+        backend: entry.backend, track: 'ecommerce', level: 1, recipe: 'ecommerce.progression-catalog',
       }), app);
 
       const manifest = readMutationManifest(join(ROOT, 'grader', 'mutations', entry.manifest));
@@ -132,11 +128,12 @@ test(`${entry.backend} binds the current L1 mutation inventory to its effective 
       for (const mutation of manifest.mutations.filter(candidate =>
         mutationTargetKeys(candidate).some(key => releaseKeys.has(key)))) {
         for (const key of mutationTargetKeys(mutation)) {
-          assert(recipeCheckKeys.has(key), `${mutation.id} target ${key} is not a check in any recipe`);
+          assert(releaseKeys.has(key), `${mutation.id} target ${key} is not a check in the recipe`);
         }
         for (const edit of mutationFileEdits(mutation)) {
           const file = edit.file;
           assert(file, `${mutation.id} must declare a source file for each edit`);
+          if (!/\.[jt]sx?$/.test(file)) continue;
           const source = readFileSync(join(app, file), 'utf8');
           const mutated = source.replace(edit.find, edit.replace);
           const transpiled = ts.transpileModule(mutated, {

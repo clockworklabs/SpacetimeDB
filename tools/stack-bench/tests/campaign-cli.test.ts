@@ -72,7 +72,7 @@ test('campaign CLI resumes only an existing matching dependency campaign', () =>
   assert.throws(() => validateResumeCampaignState({ contentSha256: 'b'.repeat(64) }, existing),
     /exact campaign plan/);
   assert.throws(() => validateResumeCampaignState(requested, {
-    ...existing, plan: { ...existing.plan, definition: { mode: { id: 'sequential' } } },
+    ...existing, plan: { ...existing.plan, definition: { mode: { id: 'other' } } },
   }), /only for dependency/);
   assert.throws(() => validateResumeCampaignState(requested, {
     ...existing, state: { status: 'prepared', attempts: [{ executions: [] }] },
