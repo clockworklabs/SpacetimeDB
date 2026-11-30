@@ -93,5 +93,5 @@ test('a calibration refuses a feature catalog it does not qualify', () => {
   /feature catalog identity does not match/);
   assert.throws(() => validateCompiledCampaignPlan({ ...plan,
     featureCatalog: compileFeatureCatalogInput(changed(3)) }),
-  /calibration qualifies ecommerce\.questlines|dependency policy/);
+  /calibration qualifies ecommerce\.questlines/);
 });

@@ -339,10 +339,12 @@ export function referenceQualificationContext(fixture: ReferenceFixture,
   const declaredCatalog = calibration.qualification.featureCatalog;
   const catalogRef = featureCatalog ?? (declaredCatalog?.path ?? null);
   const fullCatalog = catalogRef ? resolveFeatureCatalog(catalogRef, track) : null;
-  const catalog = fullCatalog ? selectFeatureCatalogLevels(fullCatalog,
-    progressionLevels(fullCatalog).filter(candidate => candidate <= level)) : null;
-  if (declaredCatalog && (catalog?.identity.id !== declaredCatalog.id
-      || catalog.identity.contentSha256 !== declaredCatalog.contentSha256)) {
+  const through = (last: number) => fullCatalog ? selectFeatureCatalogLevels(fullCatalog,
+    progressionLevels(fullCatalog).filter(candidate => candidate <= last)) : null;
+  const catalog = through(level);
+  const qualified = through(Number(calibration.selection.alias.slice(1)));
+  if (declaredCatalog && (qualified?.identity.id !== declaredCatalog.id
+      || qualified.identity.contentSha256 !== declaredCatalog.contentSha256)) {
     throw new Error(`${calibration.id} feature catalog identity does not match`);
   }
   const progressionSelection = catalog

@@ -450,7 +450,7 @@ export function validateCampaignDefinition(input: unknown,
   value.mode = validateCampaignMode(value.mode, { at: `${source}.mode` }) as CampaignMode;
   value.repair = validateRepairPlan(value.repair, `${source}.repair`);
   if (value.featureCatalog === undefined) {
-    fail(`${source}.featureCatalog`, 'is required for dependency mode');
+    fail(`${source}.featureCatalog`, 'is required');
   }
   if (typeof value.featureCatalog === 'string') {
     string(value.featureCatalog, `${source}.featureCatalog`);

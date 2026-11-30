@@ -4,4 +4,5 @@ dist/
 .loop-test/
 results/
 tracks/*/overview.html
+tracks/small-catalog-*/
 operator.env

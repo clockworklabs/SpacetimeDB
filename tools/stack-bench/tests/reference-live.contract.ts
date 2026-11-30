@@ -478,6 +478,13 @@ test('reference qualification resolves the exact executable calibration identity
   const explicit = referenceQualificationContext({ ...current, level: 3 }, 'ecommerce.progression-catalog');
   assert.equal(explicit.binding.release.id, 'ecommerce.progression-catalog');
   assert.equal(explicit.calibration.id, 'ecommerce.dependency-l3-calibration');
+  // A lower depth qualifies against the same calibration and selects only its own checks.
+  for (const level of [1, 2]) {
+    const lower = referenceQualificationContext({ ...current, level });
+    assert.equal(lower.calibration.id, 'ecommerce.dependency-l3-calibration');
+    assert(required(lower.selectedCheckKeys, `L${level} checks`).length
+      < required(context.selectedCheckKeys, 'L3 checks').length);
+  }
 });
 
 test('modular reference qualification selects every exact check without prescribing specifications', () => {

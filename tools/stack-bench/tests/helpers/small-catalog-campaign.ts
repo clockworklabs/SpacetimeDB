@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { STACK_BENCH_ROOT } from '../../src/package-root.js';
@@ -14,6 +14,11 @@ export function writeSmallCatalogCampaign(directory: string): { path: string; re
   const remove = (): void => {
     for (const path of [root, walk]) rmSync(path, { recursive: true, force: true });
   };
+  // A killed earlier run can leave its copy behind; every other track iterator would see it.
+  for (const stale of readdirSync(TRACKS_DIR).filter(entry => entry.startsWith('small-catalog-'))) {
+    rmSync(join(TRACKS_DIR, stale), { recursive: true, force: true });
+    rmSync(join(STACK_BENCH_ROOT, 'dist', 'tracks', stale), { recursive: true, force: true });
+  }
   try {
     mkdirSync(root);
     for (const part of ['track.json', 'composition', 'contracts', 'prompts', 'scenarios']) {

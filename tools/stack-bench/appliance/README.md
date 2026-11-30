@@ -35,7 +35,9 @@ or the file is written as UTF-16.
 `setup` creates the volume, pins the two local images by content ID, pulls the
 database images, installs the prepared plans, and keeps existing credentials.
 `setup` refreshes the three draft plans and never replaces `plans/paid-l1.json`
-or a preset, so after an upgrade delete ones it can no longer compile.
+or a preset. After upgrading from a version with sequential plans, delete
+`plans/paid-l1.json` and `run-presets/ecommerce-sequential.json` from the
+volume's `results` folder and run `setup` again.
 `operator.env` is ignored by Git.
 
 `controller` below means this Compose prefix:
