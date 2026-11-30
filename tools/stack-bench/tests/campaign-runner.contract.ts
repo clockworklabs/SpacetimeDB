@@ -1076,7 +1076,8 @@ test('campaign admission covers every stack once per distinct agent adapter and 
       assert.equal(readArtifact(admission.path,
         { expectedKind: 'campaign_admission' }).payload.campaignSha256, examplePlan().contentSha256);
     } },
-    { plan: dependencyExamplePlan(), check: (_admission, call) => {
+    // The reference fixture uses real stacks, so admission runs preflight for them.
+    { plan: compileCampaignFile(join(STACK_BENCH_ROOT, 'appliance', 'plans', 'reference-check.json')), check: (_admission, call) => {
       assert.deepEqual(call.packIds, []);
       assert.deepEqual(call.checkKeys, []);
       const scope = call.requestedScopes[0] as { levels: Array<{
