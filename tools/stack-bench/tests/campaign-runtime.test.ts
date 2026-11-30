@@ -10,7 +10,6 @@ import { currentEngineIdentity } from '../src/evidence/artifacts.js';
 import { sha256 } from '../src/evidence/provenance.js';
 import { CONVEX_BACKEND_IMAGE } from '../src/stacks/backends/convex-identity.js';
 import { SUPABASE_IMAGES } from '../src/stacks/backends/supabase-identity.js';
-import { STACK_ADAPTER_REGISTRY } from '../src/stacks/stack-adapters.js';
 
 function frozenRuntime(root: string) {
   const digests = {
@@ -168,9 +167,7 @@ test('a Supabase release-backed campaign requires every pinned platform image', 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('parallel Supabase slots receive distinct gateway ports', {
-  skip: !STACK_ADAPTER_REGISTRY.ids.includes('supabase') && 'the Supabase adapter is not registered yet',
-}, () => {
+test('parallel Supabase slots receive distinct gateway ports', () => {
   assert.equal(campaignSlotEnvironment({}, 'supabase', 0).STACK_BENCH_SUPABASE_URI, 'http://127.0.0.1:13410');
   assert.equal(campaignSlotEnvironment({}, 'supabase', 7).STACK_BENCH_SUPABASE_URI, 'http://127.0.0.1:13417');
   assert.equal(campaignSlotEnvironment({ STACK_BENCH_SUPABASE_URI: 'http://127.0.0.1:14000' }, 'supabase', 3)

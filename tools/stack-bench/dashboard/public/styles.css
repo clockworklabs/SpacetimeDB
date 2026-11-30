@@ -1,4 +1,4 @@
-/* Stack Bench dashboard: compact tables, sentence-case labels, and consistent spacing.
+/* StackBench dashboard: compact tables, sentence-case labels, and consistent spacing.
  * Brand colors identify stacks in charts. Status: pulsing green active, static green checks passed,
  * red failed, yellow warning, gray pending. Completion alone is not success. */
 
@@ -233,8 +233,7 @@ table.plans td.name { color: var(--n1); font-weight: 600; min-width: 240px; max-
 /* Local scrolling keeps labels readable without widening the page. */
 .crumbs, .title h2, .files-list a { overflow-wrap: anywhere; }
 .sheet-scroll, .chart-scroll, .graph-scroll { max-width: 100%; overflow-x: auto; }
-.chart-empty, .summary-note, .chart-caption { color: var(--n3); font: 12px/1.5 var(--sans); }
-.chart-caption { margin: 0 0 16px; }
+.chart-empty, .summary-note { color: var(--n3); font: 12px/1.5 var(--sans); }
 .graph-key { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px; font-size: 12px; }
 .graph-key span { display: inline-flex; align-items: center; gap: 6px; }
 .graph-key p { flex-basis: 100%; margin: 0; }
@@ -251,7 +250,7 @@ table.plans td.name { color: var(--n1); font-weight: 600; min-width: 240px; max-
   .tools { flex-wrap: wrap; margin-left: 0; }
   .page { padding: 18px 16px 32px; }
   .lane { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .lane-identity, .lane .phase { grid-column: 1 / -1; }
+  .lane .phase { grid-column: 1 / -1; }
   .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .title h2 { font-size: 22px; }
   .tabs { flex-wrap: wrap; }
