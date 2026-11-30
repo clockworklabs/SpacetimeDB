@@ -14,11 +14,19 @@ internal record MigrationDeclaration
 
     public readonly bool IsValid;
 
+    private readonly Scope scope;
+
+    /// <summary>Whether the migration and its Dropped class are static partial, so they can be extended.</summary>
+    private readonly bool canExtend;
+
+    private readonly Accessibility droppedAccessibility;
+
     public MigrationDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
         var migration = (INamedTypeSymbol)context.TargetSymbol;
         FullName = SymbolToName(migration);
         IsValid = true;
+        scope = new Scope((MemberDeclarationSyntax)context.TargetNode);
 
         var attr = context.Attributes.Single();
         var hash = attr.ParseAs<MigrationAttribute>().Hash;
@@ -41,6 +49,11 @@ internal record MigrationDeclaration
             diag.Report(ErrorDescriptor.MigrationDroppedNotStaticPartial, (migration, dropped));
             IsValid = false;
         }
+        else
+        {
+            canExtend = IsStaticPartialClass(migration);
+            droppedAccessibility = dropped.DeclaredAccessibility;
+        }
 
         var migrate = migration.GetMembers("Migrate").OfType<IMethodSymbol>().ToArray();
         if (migrate is not [var method] || !IsMigrate(method))
@@ -53,7 +66,51 @@ internal record MigrationDeclaration
         }
     }
 
-    public static bool IsInDropped(ISymbol symbol)
+    /// <summary>
+    /// Generates <c>MigrationContext</c> and the <c>Dropped.Local</c> class that dropped tables add
+    /// their handles to. Nothing is generated if the classes can't be extended, which is reported.
+    /// </summary>
+    public IEnumerable<Scope.Extensions> ToExtensions()
+    {
+        if (!canExtend)
+        {
+            yield break;
+        }
+        // A public property can't expose an internal Dropped class.
+        var droppedVisibility =
+            droppedAccessibility == Accessibility.Public ? "public" : "internal";
+        var extensions = new Scope.Extensions(scope, FullName);
+        extensions.Contents.Append(
+            $$"""
+            /// <summary>What a migration's <c>Migrate</c> method can access.</summary>
+            public sealed class MigrationContext
+            {
+                /// <summary>The new schema's tables, to copy the old rows into.</summary>
+                public global::SpacetimeDB.Local Db { get; } = new();
+
+                /// <summary>The old schema's tables that this migration drops. They're read-only.</summary>
+                {{droppedVisibility}} global::{{FullName}}.Dropped.Local Dropped { get; } = new();
+
+                internal MigrationContext() { }
+            }
+
+            static partial class Dropped
+            {
+                /// <summary>Read-only handles for the old schema's tables.</summary>
+                public sealed partial class Local
+                {
+                    internal Local() { }
+                }
+            }
+            """
+        );
+        yield return extensions;
+    }
+
+    public static bool IsInDropped(ISymbol symbol) => GetDropped(symbol) is not null;
+
+    /// <summary>The migration's Dropped class that contains <paramref name="symbol"/>, if any.</summary>
+    public static INamedTypeSymbol? GetDropped(ISymbol symbol)
     {
         for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
         {
@@ -63,6 +120,43 @@ internal record MigrationDeclaration
                     .Any(a => a.AttributeClass?.ToString() == typeof(MigrationAttribute).FullName)
                     == true
             )
+            {
+                return type;
+            }
+        }
+        return null;
+    }
+
+    // This is used to throw ErrorDescriptor.DroppedColumnTypeOutsideDropped
+    public static ITypeSymbol? FindTypeOutsideDropped(ITypeSymbol type, INamedTypeSymbol dropped)
+    {
+        switch (type)
+        {
+            case IArrayTypeSymbol array:
+                return FindTypeOutsideDropped(array.ElementType, dropped);
+            case INamedTypeSymbol named:
+                if (
+                    SymbolEqualityComparer.Default.Equals(
+                        named.ContainingAssembly,
+                        dropped.ContainingAssembly
+                    ) && !IsDeclaredIn(named, dropped)
+                )
+                {
+                    return named;
+                }
+                return named
+                    .TypeArguments.Select(arg => FindTypeOutsideDropped(arg, dropped))
+                    .FirstOrDefault(found => found is not null);
+            default:
+                return null;
+        }
+    }
+
+    private static bool IsDeclaredIn(INamedTypeSymbol type, INamedTypeSymbol container)
+    {
+        for (var outer = type.ContainingType; outer is not null; outer = outer.ContainingType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(outer, container))
             {
                 return true;
             }

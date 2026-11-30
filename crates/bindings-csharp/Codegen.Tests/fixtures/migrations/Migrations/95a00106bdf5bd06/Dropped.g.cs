@@ -11,14 +11,18 @@ public static partial class Migration_95a00106bdf5bd06
 {
     internal static partial class Dropped
     {
-        [SpacetimeDB.Table(Accessor = "User", Public = true)]
+        // Accessors and fields use the old canonical names, which the host looks dropped tables
+        // and their indexes up by.
+        [SpacetimeDB.Table(Accessor = "user", Public = true)]
         internal partial struct User
         {
             [SpacetimeDB.PrimaryKey]
-            public ulong Id;
-            public string Name;
-            public string Email;
-            public UserKind Kind;
+            public ulong id;
+
+            [SpacetimeDB.Index.BTree]
+            public string name;
+            public string email;
+            public UserKind kind;
         }
 
         [SpacetimeDB.Type]
