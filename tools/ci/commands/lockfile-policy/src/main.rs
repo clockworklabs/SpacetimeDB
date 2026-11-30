@@ -11,7 +11,7 @@ use duct::cmd;
 #[derive(Parser)]
 struct Cli {}
 
-/// StackBench installs its reference apps with `npm ci` in a sandbox that has only npm, so
+/// StackBench installs its reference apps with `npm ci` in a sandbox that has no pnpm, so
 /// these lockfiles are read. Dependabot still reports what they pin.
 fn is_stack_bench_reference_app(path: &str) -> bool {
     path.starts_with("tools/stack-bench/reference-apps/")

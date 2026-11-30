@@ -186,7 +186,7 @@ fn check_pnpm_release_age_policy() -> Result<()> {
         if is_template_path(&package_json_path) {
             continue;
         }
-        // StackBench copies these apps into its sandbox, which has only npm, and installs them there.
+        // StackBench copies these apps into its sandbox, which has no pnpm, and installs them there.
         if is_stack_bench_reference_app_path(&package_json_path) {
             continue;
         }
