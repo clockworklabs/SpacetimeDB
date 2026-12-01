@@ -166,10 +166,18 @@ type ModuleFunctions<
               >;
         }[keyof ModuleEntries<Module> & string];
 
-type TableAliases<T, A extends Record<string, string>> = {
+// Alias entries for targets in T. `Rewrite` re-labels each table's accessorName
+// with the alias (connection tables); otherwise the target is reused as is.
+type TableAliases<
+  T,
+  A extends Record<string, string>,
+  Rewrite extends boolean = true,
+> = {
   /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
   readonly [K in Exclude<keyof A, keyof T>]: A[K] extends keyof T
-    ? Omit<T[A[K]], 'accessorName'> & { readonly accessorName: K }
+    ? Rewrite extends true
+      ? Omit<T[A[K]], 'accessorName'> & { readonly accessorName: K }
+      : T[A[K]]
     : never;
 };
 
@@ -189,12 +197,8 @@ type AccessorMap<T extends { accessorName: string }> = NestAccessors<
   ConvertToAccessorMap<readonly T[]>
 >;
 
-type WithAliases<T, A extends Record<string, string>> = T & {
-  /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
-  readonly [K in Exclude<keyof A, keyof T>]: A[K] extends keyof T
-    ? T[A[K]]
-    : never;
-};
+type WithAliases<T, A extends Record<string, string>> = T &
+  TableAliases<T, A, false>;
 export type ClientConnection<
   Module,
   A extends Record<string, string> = {},
