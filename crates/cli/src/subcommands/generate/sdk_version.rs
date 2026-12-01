@@ -8,19 +8,21 @@ use std::path::{Path, PathBuf};
 const CSHARP_MINIMUM: Version = Version::new(2, 17, 0);
 const UNITY_PACKAGE: &str = "com.clockworklabs.spacetimedbsdk";
 
-pub(super) fn warn_if_incompatible(language: Language, output: &Path) {
-    let warning = match language {
-        Language::Csharp => csharp_warning(output, &CSHARP_MINIMUM),
-        _ => None,
-    };
-    if let Some(warning) = warning {
-        eprintln!(
-            "\n{}\n{warning}\n",
-            "WARNING: Check your client SDK before using these bindings"
-                .yellow()
-                .bold()
-        );
+/// Reject a known-old SDK. Return a warning when the version could not be verified.
+pub(super) fn check(language: Language, output: &Path) -> anyhow::Result<Option<String>> {
+    match language {
+        Language::Csharp => check_csharp(output, &CSHARP_MINIMUM),
+        _ => Ok(None),
     }
+}
+
+pub(super) fn print_warning(message: &str) {
+    eprintln!(
+        "\n{}\n{message}\n",
+        "WARNING: Check your client SDK before using these bindings"
+            .yellow()
+            .bold()
+    );
 }
 
 struct ClientProject {
@@ -127,14 +129,14 @@ fn nuget_project(path: &Path) -> Option<ClientProject> {
     None
 }
 
-fn csharp_warning(output: &Path, minimum: &Version) -> Option<String> {
-    let output = std::env::current_dir().ok()?.join(output);
+fn check_csharp(output: &Path, minimum: &Version) -> anyhow::Result<Option<String>> {
+    let output = std::path::absolute(output)?;
     for dir in output.ancestors().filter(|p| p.is_dir()) {
         let projects: Vec<_> = if let Some(unity) = unity_project(dir) {
             vec![unity]
         } else {
-            let mut paths: Vec<_> = std::fs::read_dir(dir)
-                .ok()?
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            let mut paths: Vec<_> = entries
                 .flatten()
                 .map(|p| p.path())
                 .filter(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("csproj")))
@@ -145,42 +147,65 @@ fn csharp_warning(output: &Path, minimum: &Version) -> Option<String> {
         if projects.is_empty() {
             continue;
         }
-        let warnings: Vec<_> = projects.into_iter().filter(|p| p.version.as_ref().is_none_or(|v| v < minimum)).map(|p| {
-            let project = p.path.display();
-            let detected = p.version.map_or_else(|| "unknown".to_owned(), |v| v.to_string());
-            let action = if p.unity {
-                format!("Update {} in '{}' to an SDK release at {minimum} or later", p.sdk, project)
-            } else {
-                format!("Run `dotnet add \"{project}\" package {} --version {minimum}`", p.sdk)
-            };
-            format!("C# bindings require SDK {minimum} or later. Detected version in '{project}': {detected}.\n{action}, then rerun `spacetime generate`.")
-        }).collect();
-        return (!warnings.is_empty()).then(|| warnings.join("\n"));
+        let mut errors = Vec::new();
+        let mut warnings = Vec::new();
+        for project in projects {
+            let path = project.path.display();
+            match project.version {
+                Some(version) if version < *minimum => {
+                    let action = if project.unity {
+                        format!("Update {} in '{path}' to {minimum} or later", project.sdk)
+                    } else {
+                        format!(
+                            "Run `dotnet add \"{path}\" package {} --version {minimum}`",
+                            project.sdk
+                        )
+                    };
+                    errors.push(format!("Detected {} {version} in '{path}'. {action}.", project.sdk));
+                }
+                None => {
+                    let inspect = if project.unity {
+                        format!("Check {} in Unity's Package Manager", project.sdk)
+                    } else {
+                        format!("Run `dotnet list \"{path}\" package` to check {}", project.sdk)
+                    };
+                    warnings.push(format!("Could not determine the SDK version in '{path}'. {inspect} and upgrade to {minimum} or later before using these bindings."));
+                }
+                Some(_) => {}
+            }
+        }
+        if !errors.is_empty() {
+            anyhow::bail!("Bindings generation stopped: C# SDK {minimum} or later is required.\n{}\nThen re-run the same generate command. Existing bindings have not been changed.", errors.join("\n"));
+        }
+        return Ok((!warnings.is_empty()).then(|| warnings.join("\n")));
     }
-    Some(format!("C# bindings require SDK {minimum} or later. Could not find the client SDK for '{}'. Check the SpacetimeDB SDK reference in the client .csproj or Unity Packages/manifest.json, then rerun `spacetime generate`.", output.display()))
+    Ok(Some(format!("C# bindings require SDK {minimum} or later. Could not find the client SDK for '{}'. Check the SpacetimeDB SDK reference in the client .csproj or Unity Packages/manifest.json before using these bindings.", output.display())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn warns_for_old_nuget_and_recognizes_restored_version_for_a_range() {
+    fn rejects_old_nuget_and_recognizes_restored_version_for_a_range() {
         let root = tempfile::tempdir().unwrap();
         let csproj = root.path().join("Game.csproj");
         let output = root.path().join("not-yet-created/bindings");
         std::fs::write(&csproj, r#"<Project><ItemGroup><PackageReference Include="SpacetimeDB.ClientSDK.Godot" Version="2.16.0"/></ItemGroup></Project>"#).unwrap();
-        let warning = csharp_warning(&output, &CSHARP_MINIMUM).unwrap();
+        let warning = check_csharp(&output, &CSHARP_MINIMUM).unwrap_err().to_string();
         assert!(
             warning.contains("2.16.0")
                 && warning.contains("dotnet add")
                 && warning.contains("package SpacetimeDB.ClientSDK.Godot")
         );
         std::fs::write(&csproj, r#"<Project><ItemGroup><PackageReference Include="SpacetimeDB.ClientSDK.Godot" Version="2.17.*"/></ItemGroup></Project>"#).unwrap();
-        assert!(csharp_warning(&output, &CSHARP_MINIMUM).unwrap().contains("unknown"));
+        assert!(check_csharp(&output, &CSHARP_MINIMUM)
+            .unwrap()
+            .unwrap()
+            .contains("dotnet list"));
         std::fs::create_dir(root.path().join("obj")).unwrap();
         let assets = serde_json::json!({"project":{"restore":{"projectPath":csproj}}, "libraries":{"SpacetimeDB.ClientSDK.Godot/2.17.1":{}}});
         std::fs::write(root.path().join("obj/project.assets.json"), assets.to_string()).unwrap();
-        assert!(csharp_warning(&output, &CSHARP_MINIMUM).is_none());
+        assert!(check_csharp(&output, &CSHARP_MINIMUM).unwrap().is_none());
     }
     #[test]
     fn finds_the_sdk_in_the_unity_manifest() {
@@ -189,7 +214,9 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let manifest = serde_json::json!({"dependencies": { (UNITY_PACKAGE): "2.16.0" }});
         std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
-        let warning = csharp_warning(&root.path().join("Assets/Scripts/Bindings"), &CSHARP_MINIMUM).unwrap();
+        let warning = check_csharp(&root.path().join("Assets/Scripts/Bindings"), &CSHARP_MINIMUM)
+            .unwrap_err()
+            .to_string();
         assert!(warning.contains("manifest.json") && warning.contains(UNITY_PACKAGE) && warning.contains("2.16.0"));
     }
 }
