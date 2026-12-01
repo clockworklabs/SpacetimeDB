@@ -1378,6 +1378,6 @@ To adapt it to your app:
 - **Other S3-compatible services.** With Cloudflare R2, set the host to `<account-id>.r2.cloudflarestorage.com`, the bucket path to `/your-bucket`, and the region to `auto`.
 - **Public files.** To serve files that anyone can see, such as avatars, make their part of the bucket public, or put a CDN in front of it, and store the public URL in `uploaded_file` instead of signing download URLs.
 
-To learn more about the features used here, see [Procedures](../../00200-core-concepts/00200-functions/00400-procedures.md), [Environment Variables](../../00200-core-concepts/00100-databases/00700-environment-variables.md) and [File Storage](../../00200-core-concepts/00300-tables/00210-file-storage.md).
+To learn more about the features used here, see [Procedures](../../00200-core-concepts/00200-functions/00400-procedures.md), [Environment Variables](../../00200-core-concepts/00100-databases/00700-environment-variables.md) and [File Storage](../../00200-core-concepts/00350-file-storage.md).
 
 Next, you can [keep usernames unique and block offensive ones](../01100-social/00100-unique-usernames.md).

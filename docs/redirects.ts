@@ -159,6 +159,7 @@ const legacyRedirects: Redirect[] = [
   { from: '/procedures', to: '/functions/procedures' },
   { from: '/tables/scheduled-tables', to: '/tables/schedule-tables' },
   { from: '/tables/columns', to: '/tables/column-types' },
+  { from: '/tables/file-storage', to: '/file-storage' },
   { from: '/databases/sql', to: '/reference/sql' },
   { from: '/databases/sql/pg-wire', to: '/how-to/pg-wire' },
   { from: '/how-to/migrating-to-2-0', to: '/upgrade' },
