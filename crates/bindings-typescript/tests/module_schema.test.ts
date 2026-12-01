@@ -1,10 +1,10 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, expectTypeOf, test, vi } from 'vitest';
 import BinaryReader from '../src/lib/binary_reader';
 import BinaryWriter from '../src/lib/binary_writer';
 import { Timestamp } from '../src/lib/timestamp';
 import { ServerMessage } from '../src/sdk/client_api/types';
 import { makeQuerySetUpdate } from './utils';
-import { schema, table, t } from '../src/schema/module';
+import { CaseConversionPolicy, schema, table, t } from '../src/schema/module';
 import { createClient } from '../src/sdk/create_client';
 import { INTERNAL_REMOTE_MODULE } from '../src/sdk/internal';
 import WebsocketTestAdapter from '../src/sdk/websocket_test_adapter';
@@ -122,6 +122,27 @@ describe('module schemas', () => {
     );
     await call;
     conn.disconnect();
+  });
+
+  test('type-level and runtime names agree under each case policy', () => {
+    const none = schema(
+      {},
+      { CASE_CONVERSION_POLICY: CaseConversionPolicy.None }
+    );
+    const noneClient = createClient({
+      default: none,
+      fooBar: none.reducer({}),
+    });
+    expect(noneClient.reducers.fooBar.name).toBe('fooBar');
+    expectTypeOf(noneClient.reducers.fooBar.name).toEqualTypeOf<'fooBar'>();
+
+    const snake = schema({});
+    const snakeClient = createClient({
+      default: snake,
+      fooBar: snake.reducer({}),
+    });
+    expect(snakeClient.reducers.fooBar.name).toBe('foo_bar');
+    expectTypeOf(snakeClient.reducers.fooBar.name).toEqualTypeOf<'foo_bar'>();
   });
 
   test('rejects functions exported from a different schema', () => {

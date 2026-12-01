@@ -63,10 +63,13 @@ export class FunctionGroup<
   ) {}
 }
 
-export class Schema<Entries extends SchemaEntries> {
+export class Schema<
+  Entries extends SchemaEntries,
+  Options extends SchemaOptions = SchemaOptions,
+> {
   constructor(
     readonly entries: Entries,
-    readonly options: SchemaOptions = {}
+    readonly options: Options = {} as Options
   ) {}
 
   exportGroup<
@@ -175,9 +178,9 @@ export class Schema<Entries extends SchemaEntries> {
   }
 }
 
-export function schema<const E extends SchemaEntries>(
-  entries: E,
-  options?: SchemaOptions
-): Schema<E> {
+export function schema<
+  const E extends SchemaEntries,
+  const O extends SchemaOptions = {},
+>(entries: E, options?: O): Schema<E, O> {
   return new Schema(entries, options);
 }

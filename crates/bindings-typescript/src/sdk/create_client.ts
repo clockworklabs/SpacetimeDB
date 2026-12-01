@@ -40,7 +40,7 @@ import type { RemoteModule, UntypedRemoteModule } from './spacetime_module.ts';
 
 // The SDK consumes the same module schema at runtime and at the type level.
 type AnyFunction = FunctionSchema<any, any, any, any>;
-type ModuleEntries<Module> = Module extends { default: Schema<infer E> }
+type ModuleEntries<Module> = Module extends { default: Schema<infer E, any> }
   ? E
   : never;
 type ChildModule<E> = E extends { module: infer Module } ? Module : E;
@@ -107,18 +107,34 @@ type ModuleTables<
         FunctionEntries<Module>[K]
       >;
     };
+// True when the module's schema opts out of snake_case conversion.
+type KeepsAccessorCase<Module> = Module extends {
+  default: Schema<any, infer O>;
+}
+  ? O extends { CASE_CONVERSION_POLICY: { tag: 'None' } }
+    ? true
+    : false
+  : false;
 // Wire/namespace name rule: an explicit `name` option wins, otherwise the
-// snake_case of the accessor key. Mirrors the runtime naming in schema conversion.
-type ExplicitOrSnakeName<Named, K extends string> = Named extends {
+// accessor key, snake_cased unless the schema's policy is `None`. Mirrors the
+// runtime `canonical()` in `collect()`.
+type ExplicitOrDefaultName<Named, K extends string, Module> = Named extends {
   name: infer N extends string;
 }
   ? N
-  : SnakeCase<K>;
-type WireName<K extends string, D extends AnyFunction> = ExplicitOrSnakeName<
-  D['options'],
-  K
+  : KeepsAccessorCase<Module> extends true
+    ? K
+    : SnakeCase<K>;
+type WireName<
+  K extends string,
+  D extends AnyFunction,
+  Module,
+> = ExplicitOrDefaultName<D['options'], K, Module>;
+type NamespaceName<E, K extends string, Module> = ExplicitOrDefaultName<
+  E,
+  K,
+  Module
 >;
-type NamespaceName<E, K extends string> = ExplicitOrSnakeName<E, K>;
 // Use the same descriptor types as runtime schema conversion.
 type FunctionDescriptor<
   Kind extends 'reducer' | 'procedure',
@@ -152,7 +168,7 @@ type ModuleFunctions<
           >
             ? FunctionDescriptor<
                 Kind,
-                `${WirePrefix}${WireName<K, FunctionEntries<Module>[K]>}`,
+                `${WirePrefix}${WireName<K, FunctionEntries<Module>[K], Module>}`,
                 Args,
                 Ret,
                 `${AccessorPrefix}${K}`
@@ -167,7 +183,7 @@ type ModuleFunctions<
                 ChildModule<ModuleEntries<Module>[K]>,
                 Kind,
                 `${AccessorPrefix}${K}.`,
-                `${WirePrefix}${NamespaceName<ModuleEntries<Module>[K], K>}.`
+                `${WirePrefix}${NamespaceName<ModuleEntries<Module>[K], K, Module>}.`
               >;
         }[keyof ModuleEntries<Module> & string];
 
