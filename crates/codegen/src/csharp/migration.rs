@@ -42,10 +42,9 @@ pub struct MigrationFile {
 /// Generates the two files of a C# migration that reads `dropped`:
 /// `Dropped.g.cs` (generated) and `Migrate.cs` (user-owned), in that order.
 ///
-/// Both declare the migration class in the global namespace. The module's own types then resolve
-/// by their short names in `Migrate` when the module is in the global namespace too, as the
-/// templates' modules are. A module in its own namespace adds a `using` to `Migrate.cs`.
-pub fn generate_migration_files(dropped: &DroppedSchema) -> Vec<MigrationFile> {
+/// Both declare the migration class in `namespace`, by default the project's
+/// `<RootNamespace>.Migrations`.
+pub fn generate_migration_files(dropped: &DroppedSchema, namespace: &str) -> Vec<MigrationFile> {
     let hash = dropped.hash.to_hex();
     let short_hash = &hash[..16];
     let class_name = format!("Migration_{short_hash}");
@@ -56,14 +55,14 @@ pub fn generate_migration_files(dropped: &DroppedSchema) -> Vec<MigrationFile> {
         MigrationFile {
             file: OutputFile {
                 filename: format!("{folder}/Dropped.g.cs"),
-                code: generate_dropped(dropped, &hash, &class_name, &tables),
+                code: generate_dropped(dropped, namespace, &hash, &class_name, &tables),
             },
             user_owned: false,
         },
         MigrationFile {
             file: OutputFile {
                 filename: format!("{folder}/Migrate.cs"),
-                code: generate_migrate(&hash, &class_name, &tables, &dropped.removed),
+                code: generate_migrate(namespace, &hash, &class_name, &tables, &dropped.removed),
             },
             user_owned: true,
         },
@@ -71,23 +70,24 @@ pub fn generate_migration_files(dropped: &DroppedSchema) -> Vec<MigrationFile> {
 }
 
 /// Names each dropped table's row struct.
-///
-/// Tables are declared with their old *canonical* names as accessors, and their columns' canonical
-/// names as fields, not their accessors: the host moves a dropped table to `dropped.<canonical name>`,
-/// and the C# bindings look dropped tables and their indexes up by accessor and field names.
-/// (Rust's dropped handles have the same limitation.)
 fn name_tables<'a>(dropped: &'a DroppedSchema) -> Vec<(&'a TableDef, String)> {
     let mut tables = name_row_structs(dropped.old, &dropped.tables);
     for (table, struct_name) in &mut tables {
         // A field can't have the name of the struct it's in.
-        if table.columns.iter().any(|c| *c.name == **struct_name) {
+        if table.columns.iter().any(|c| *c.accessor_name == **struct_name) {
             struct_name.push_str("Row");
         }
     }
     tables
 }
 
-fn generate_dropped(dropped: &DroppedSchema, hash: &str, class_name: &str, tables: &[(&TableDef, String)]) -> String {
+fn generate_dropped(
+    dropped: &DroppedSchema,
+    namespace: &str,
+    hash: &str,
+    class_name: &str,
+    tables: &[(&TableDef, String)],
+) -> String {
     let module = dropped.old;
     let row_types: HashSet<_> = dropped.tables.iter().map(|t| t.product_type_ref).collect();
 
@@ -124,6 +124,8 @@ fn generate_dropped(dropped: &DroppedSchema, hash: &str, class_name: &str, table
     writeln!(out, "#nullable enable");
     writeln!(out);
     writeln!(out, "using SpacetimeDB;");
+    writeln!(out);
+    writeln!(out, "namespace {namespace};");
     writeln!(out);
     writeln!(out, "[SpacetimeDB.Migration(Hash = \"0x{hash}\")]");
     block(out, &format!("public static partial class {class_name}"), |out| {
@@ -192,7 +194,7 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
             }
             continue;
         }
-        let col_names = cols.iter().map(|col| &*table.columns[col.idx()].name);
+        let col_names = cols.iter().map(|col| &*table.columns[col.idx()].accessor_name);
         let accessor = index
             .accessor_name
             .as_deref()
@@ -203,7 +205,10 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
         ));
     }
 
-    let mut args = vec![format!("Accessor = \"{}\"", &*table.name)];
+    let mut args = vec![format!("Accessor = \"{}\"", &*table.accessor_name)];
+    if table.name != table.accessor_name {
+        args.push(format!("Name = \"{}\"", &*table.name));
+    }
     if table.table_access == TableAccess::Public {
         args.push("Public = true".into());
     }
@@ -235,7 +240,7 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
                 out,
                 "public {} {};",
                 ty_fmt(module, &column.ty_for_generate),
-                ident(&column.name)
+                ident(&column.accessor_name)
             );
         }
     });
@@ -274,7 +279,13 @@ fn define_type(module: &ModuleDef, out: &mut Indenter, name: &str, r: AlgebraicT
     }
 }
 
-fn generate_migrate(hash: &str, class_name: &str, tables: &[(&TableDef, String)], removed: &[Identifier]) -> String {
+fn generate_migrate(
+    namespace: &str,
+    hash: &str,
+    class_name: &str,
+    tables: &[(&TableDef, String)],
+    removed: &[Identifier],
+) -> String {
     let mut output = CodeIndenter::new(String::new(), INDENT);
     let out = &mut output;
 
@@ -291,11 +302,10 @@ fn generate_migrate(hash: &str, class_name: &str, tables: &[(&TableDef, String)]
 // publish is aborted and the database is unchanged.
 //
 // Dropped.g.cs declares the old schema of those tables. `spacetime migrate generate` rewrites it,
-// but never changes this file.
-//
-// This class is in the global namespace. If your module's types are in a namespace, add a `using`
-// for it, so `Migrate` can name them."
+// but never changes this file."
     );
+    writeln!(out);
+    writeln!(out, "namespace {namespace};");
     writeln!(out);
     block(out, &format!("public static partial class {class_name}"), |out| {
         writeln!(
@@ -324,7 +334,7 @@ fn generate_migrate(hash: &str, class_name: &str, tables: &[(&TableDef, String)]
 //         ctx.Db.<new table>.Insert(new <new row type> {{ … }});
 //     }}
 //",
-                    ident(&example.name)
+                    ident(&example.accessor_name)
                 );
             }
             writeln!(out, "// Until then, refuse to delete any rows.");
@@ -332,14 +342,17 @@ fn generate_migrate(hash: &str, class_name: &str, tables: &[(&TableDef, String)]
                 let message = if removed.contains(&table.name) {
                     format!(
                         "the new schema removes the `{}` table; delete this check to discard its rows",
-                        &*table.name
+                        &*table.accessor_name
                     )
                 } else {
-                    format!("rows of the old `{}` table have not been migrated", &*table.name)
+                    format!(
+                        "rows of the old `{}` table have not been migrated",
+                        &*table.accessor_name
+                    )
                 };
                 block(
                     out,
-                    &format!("if (ctx.Dropped.{}.Count != 0)", ident(&table.name)),
+                    &format!("if (ctx.Dropped.{}.Count != 0)", ident(&table.accessor_name)),
                     |out| writeln!(out, "throw new System.InvalidOperationException(\"{message}\");"),
                 );
             }

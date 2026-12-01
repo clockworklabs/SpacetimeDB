@@ -5,6 +5,7 @@ use crate::common_args;
 use crate::config::Config;
 use crate::spacetime_config::find_and_load_with_env;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
+use crate::subcommands::init::find_first_csproj;
 use crate::subcommands::publish::default_publish_module_path;
 use crate::subcommands::{build, generate};
 use crate::util::{database_identity, detect_module_language, get_auth_header, ModuleLanguage, YesOrNo};
@@ -78,6 +79,10 @@ fn generate_cli() -> clap::Command {
                      `Migrations/<hash>` in the module",
                 ),
         )
+        .arg(Arg::new("namespace").long("namespace").help(
+            "The C# namespace of the migration (C# modules only). Defaults to `migrations-namespace` \
+                     in spacetime.json, else `<RootNamespace>.Migrations`, else `Migrations`",
+        ))
         .arg(common_args::anonymous())
         .arg(common_args::yes())
         .arg(
@@ -120,6 +125,19 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
              If this is not the right module, pass --module-path.",
             module_path.display()
         );
+    }
+    // A C# migration's namespace, if chosen explicitly. Checked now, before the slow steps.
+    let mut namespace = args.get_one::<String>("namespace").cloned();
+    if namespace.is_some() && language == ModuleLanguage::Rust {
+        anyhow::bail!("--namespace is only supported for C# modules");
+    }
+    if namespace.is_none() && language == ModuleLanguage::Csharp {
+        namespace = configured_field(&resolved.database, no_config, "migrations-namespace")?.map(|(_, ns)| ns);
+    }
+    if let Some(namespace) = &namespace
+        && !is_csharp_namespace(namespace)
+    {
+        anyhow::bail!("`{namespace}` is not a valid C# namespace");
     }
 
     // The schema the database is running now...
@@ -183,7 +201,10 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         // TODO: C# generates several files, which `Lang::generate_migration` can't return yet.
         // Once it can, generate through `Lang` for every language and drop this special case.
         // See `spacetimedb_codegen::csharp::generate_migration_files`.
-        let files = generate_migration_files(&dropped);
+        let namespace = namespace
+            .or_else(|| Some(format!("{}.Migrations", csharp_root_namespace(&module_path)?)))
+            .unwrap_or_else(|| "Migrations".to_owned());
+        let files = generate_migration_files(&dropped, &namespace);
         let folder = match args.get_one::<PathBuf>("out") {
             Some(folder) => folder.clone(),
             // `Migrations/<16 hex digits of the hash>`, where the files' names put them.
@@ -213,6 +234,28 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
          then publish the module to run it."
     );
     Ok(())
+}
+
+/// The module project's `RootNamespace`, as MSBuild evaluates it, if it's a valid C# namespace.
+/// It defaults to the project's name, which may not be one (`sdk-test-cs`).
+fn csharp_root_namespace(module_path: &Path) -> Option<String> {
+    let csproj = find_first_csproj(module_path).ok()??;
+    let output = duct::cmd!("dotnet", "msbuild", csproj, "-getProperty:RootNamespace")
+        // `dotnet` picks its SDK from the `global.json` nearest the working directory.
+        .dir(module_path)
+        .stderr_null()
+        .read()
+        .ok()?;
+    let root = output.trim();
+    is_csharp_namespace(root).then(|| root.to_owned())
+}
+
+/// Whether `name` is dot-separated C# identifiers.
+fn is_csharp_namespace(name: &str) -> bool {
+    name.split('.').all(|identifier| {
+        let mut chars = identifier.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
+    })
 }
 
 /// What [`write_csharp_migration`] did.
@@ -303,18 +346,27 @@ fn module_path(args: &ArgMatches, database: &str, no_config: bool) -> anyhow::Re
     if let Some(path) = args.get_one::<PathBuf>("module_path") {
         return Ok(path.clone());
     }
-    if !no_config && let Some(loaded) = find_and_load_with_env(None)? {
-        let configured = loaded
-            .config
-            .collect_all_targets_with_inheritance()
-            .into_iter()
-            .filter(|target| target.fields.get("database").and_then(|v| v.as_str()) == Some(database))
-            .find_map(|target| Some(target.fields.get("module-path")?.as_str()?.to_owned()));
-        if let Some(path) = configured {
-            return Ok(loaded.config_dir.join(path));
-        }
+    if let Some((config_dir, path)) = configured_field(database, no_config, "module-path")? {
+        return Ok(config_dir.join(path));
     }
     Ok(default_publish_module_path(&std::env::current_dir()?))
+}
+
+/// The string `field` of `database`'s target in `spacetime.json`, with the config's directory.
+fn configured_field(database: &str, no_config: bool, field: &str) -> anyhow::Result<Option<(PathBuf, String)>> {
+    if no_config {
+        return Ok(None);
+    }
+    let Some(loaded) = find_and_load_with_env(None)? else {
+        return Ok(None);
+    };
+    let value = loaded
+        .config
+        .collect_all_targets_with_inheritance()
+        .into_iter()
+        .filter(|target| target.fields.get("database").and_then(|v| v.as_str()) == Some(database))
+        .find_map(|target| Some(target.fields.get(field)?.as_str()?.to_owned()));
+    Ok(value.map(|value| (loaded.config_dir, value)))
 }
 
 /// Where to write the migration: `--out`, else what the user enters, defaulting to `default_path`.
@@ -417,5 +469,15 @@ mod tests {
         );
         assert_eq!(second.added_tables, ["plums"]);
         assert_eq!(second.removed_tables, ["pears"]);
+    }
+
+    /// `RootNamespace` defaults to the project's name, which isn't always a valid namespace.
+    #[test]
+    fn csharp_root_namespaces() {
+        assert!(is_csharp_namespace("StdbModule"));
+        assert!(is_csharp_namespace("My.Module_2"));
+        assert!(!is_csharp_namespace("sdk-test-cs"));
+        assert!(!is_csharp_namespace("2Module"));
+        assert!(!is_csharp_namespace(""));
     }
 }
