@@ -1,3 +1,5 @@
+namespace Migrations;
+
 public static partial class Migration_ffffffffffffffff
 {
     public static void Migrate(MigrationContext ctx)

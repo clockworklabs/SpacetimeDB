@@ -12,6 +12,8 @@
 
 using SpacetimeDB;
 
+namespace Migrations;
+
 [SpacetimeDB.Migration(Hash = "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")]
 public static partial class Migration_ffffffffffffffff
 {

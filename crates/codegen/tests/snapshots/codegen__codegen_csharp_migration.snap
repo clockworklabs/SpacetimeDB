@@ -14,6 +14,8 @@ expression: code
 
 using SpacetimeDB;
 
+namespace MyModule.Migrations;
+
 [SpacetimeDB.Migration(Hash = "0xHASH")]
 public static partial class Migration_SHORT_HASH
 {
@@ -219,9 +221,8 @@ public static partial class Migration_SHORT_HASH
 //
 // Dropped.g.cs declares the old schema of those tables. `spacetime migrate generate` rewrites it,
 // but never changes this file.
-//
-// This class is in the global namespace. If your module's types are in a namespace, add a `using`
-// for it, so `Migrate` can name them.
+
+namespace MyModule.Migrations;
 
 public static partial class Migration_SHORT_HASH
 {

@@ -41,6 +41,7 @@ These fields can appear at any level (root or child):
 | `anonymous` | boolean | Yes | Use anonymous identity |
 | `organization` | string | Yes | Organization name or identity |
 | `parent` | string | Yes | Name or identity of an existing database to make this database's parent when it's created |
+| `migrations-namespace` | string | Yes | C# namespace of the migrations `spacetime migrate generate` writes for a C# module; defaults to the project's `<RootNamespace>.Migrations` (see [Manual Migrations](../../00200-core-concepts/00100-databases/00500-migrations/00250-manual-migrations.md)) |
 | `dependencies` | array | No | Receiver binding inputs for this sending database (see [Receiver dependencies](#receiver-dependencies)) |
 | `generate` | array | No | Generate targets (see [Generate configuration](#generate-configuration)) |
 | `children` | array | No | Child database entities (see [Children and inheritance](#children-and-inheritance)) |

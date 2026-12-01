@@ -347,7 +347,7 @@ fn test_codegen_migration_distinguishes_removed_tables() {
     );
 
     // C#'s `Migrate.cs` follows the same rules.
-    let files = generate_migration_files(&DroppedSchema::new(&old, &new).unwrap());
+    let files = generate_migration_files(&DroppedSchema::new(&old, &new).unwrap(), "Migrations");
     let code = &files[1].file.code;
     assert!(
         code.contains("//     foreach (var row in ctx.Dropped.apples.Iter())"),
@@ -369,7 +369,7 @@ fn test_codegen_migration_distinguishes_removed_tables() {
 fn test_codegen_csharp_migration() {
     let old = compiled_module();
     let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
-    let files = generate_migration_files(&DroppedSchema::new(old, &new).unwrap());
+    let files = generate_migration_files(&DroppedSchema::new(old, &new).unwrap(), "MyModule.Migrations");
     // The hash changes whenever `module-test` does, which shouldn't churn the snapshot.
     let hash = hash_value(old).to_hex();
     let code = files
