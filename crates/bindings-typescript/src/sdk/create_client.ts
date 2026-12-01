@@ -69,6 +69,10 @@ type ViewTable<K extends string, D> = TableToSchema<
   TableSchema<CoerceRow<ViewRow<D>>, readonly []>
 >;
 // Collect tables and views using dotted accessor paths, including submodules.
+// `string extends keyof ModuleEntries<Module>` is true only when the entries
+// have a wide `string` index signature, i.e. the schema type was not inferred
+// precisely (e.g. a plain ModuleSchemaExports). That yields `never`, which
+// createClient rejects instead of producing an untyped client.
 type ModuleTables<
   Module,
   AccessorPrefix extends string = '',
@@ -129,6 +133,7 @@ type FunctionDescriptor<
     >['reducers'][number];
 
 // Collect function descriptors; client accessor and server wire prefixes can differ.
+// Uses the same wide-index-signature check as ModuleTables.
 type ModuleFunctions<
   Module,
   Kind extends 'reducer' | 'procedure',
@@ -264,6 +269,9 @@ export function createClient<
   const M extends ModuleSchemaExports,
   const A extends Record<string, string> = {},
 >(
+  // `[X] extends [never]` (tuple-wrapped to avoid distributing over `never`)
+  // detects an imprecise schema; intersecting with `never` makes the argument
+  // unassignable, giving a compile error instead of a loosely typed client.
   moduleSchema: M & ([ModuleTables<M>] extends [never] ? never : unknown),
   options: { cliVersion?: string; tableAliases?: A } = {}
 ): Client<M, A> {
