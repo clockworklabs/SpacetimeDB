@@ -81,7 +81,8 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 
 // Moves what the board draws, whenever what it draws changes. It compares
 // the board with the one drawn before, and from the difference alone it:
-// - glides ships and cards that changed place, so nothing jumps,
+// - glides the cards in your hand that changed place, so they do not jump,
+// - jolts the lane a ship lands in,
 // - deals a card you draw into your hand from the deck,
 // - leaves a wreck where a ship was destroyed,
 // - and shows a number on whatever lost or gained hull.
@@ -95,7 +96,7 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 // just been destroyed.
 export function useBoardMotion(
   board: RefObject<HTMLElement>,
-  { me, enemy, myShips, enemyShips, activeSeat }: View,
+  { me, enemy, myShips, enemyShips }: View,
   hand: Types.HandCard[],
   strike: Strike | undefined
 ) {
@@ -125,15 +126,6 @@ export function useBoardMotion(
     // An attack has already arrived when its damage shows. Anything else,
     // a spell, is still on its way.
     const delay = strike?.landed ? 0 : IMPACT_MS;
-    // While a ship is being destroyed on the enemy's turn, its neighbours
-    // wait before they close the gap it leaves. On your own turn they close
-    // it at once, so that nothing you might aim at moves late.
-    const lost =
-      activeSeat !== me.seatIndex &&
-      [...was.myShips, ...was.enemyShips].some(
-        ship => ![...myShips, ...enemyShips].some(row => row.id === ship.id)
-      );
-
     // Measure everything, and move what has changed place.
     const now = new Map<string, Place>();
     let dealt = 0;
@@ -147,12 +139,9 @@ export function useBoardMotion(
       now.set(key, place);
       const old = before.get(key);
       if (old) {
-        glide(
-          element,
-          place.x - old.x,
-          place.y - old.y,
-          lost ? delay + 600 : 0
-        );
+        // A ship keeps its slot for as long as it lives. Only the cards in
+        // your hand change place.
+        glide(element, place.x - old.x, place.y - old.y);
       } else if (opening) {
         continue;
       } else if (key.startsWith('card:')) {
@@ -225,7 +214,7 @@ export function useBoardMotion(
     // `strike` is left out on purpose: this compares boards, and must not
     // run again just because the attack being shown moved on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, me, enemy, myShips, enemyShips, activeSeat, hand, later]);
+  }, [board, me, enemy, myShips, enemyShips, hand, later]);
 
   // The attack being shown. When it starts, the attacker sets off. When it
   // lands, what it hit is knocked back and both lanes shake.

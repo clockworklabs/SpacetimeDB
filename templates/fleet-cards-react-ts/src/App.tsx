@@ -220,7 +220,7 @@ function App() {
         attacks={
           combatReady ? combat.filter(row => row.gameId === game.id) : undefined
         }
-        onPlayCard={cardId => run(() => playCard({ cardId }))}
+        onPlayCard={(cardId, slot) => run(() => playCard({ cardId, slot }))}
         onCastSpell={(cardId, targetShipId) =>
           run(() => castSpell({ cardId, targetShipId }))
         }

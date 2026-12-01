@@ -30,9 +30,6 @@ export type Showing = {
   resolved: boolean;
   // The board as it was just before the card was played.
   before: View;
-  // For your own cards: this is the nth card you have played since the
-  // board opened, counting from 0.
-  nth?: number;
 };
 
 // An attack that is being shown.
@@ -48,6 +45,7 @@ type Step = {
   before: View;
   after: View;
   mine: boolean;
+  // The cards the enemy played in this move, which are held up first.
   plays: Types.Played[];
   attack?: Types.Combat;
   // The board now draws `after`.
@@ -56,9 +54,10 @@ type Step = {
 
 // How long a step waits before the board is let through, and how long it
 // then keeps the queue to itself. Your own attack gives the queue up as soon
-// as it lands, so your next move is never kept waiting.
-function waitOf({ plays, attack, mine, released }: Step) {
-  if (attack) return released ? (mine ? 0 : AFTER_MS) : STRIKE_MS;
+// as it lands, so your next move is never kept waiting, unless it ended the
+// game: then the blow is given its moment before the result is shown.
+function waitOf({ plays, attack, mine, released }: Step, over: boolean) {
+  if (attack) return released ? (mine && !over ? 0 : AFTER_MS) : STRIKE_MS;
   if (plays.length === 0) return 0;
   return released ? LINGER_MS : SHOW_MS;
 }
@@ -92,29 +91,31 @@ const idsOf = (rows: { id: bigint }[] | undefined) =>
 //
 // Your own cards are not held back: you see what they did at once, and the
 // card is drawn travelling over the result. Your own attacks are, for the
-// moment it takes your ship to get there.
+// moment it takes your ship to get there; a card you play in that moment
+// makes the attack land at once. The board lags behind the truth only in
+// what it draws: what you may do next is always worked out from `live`.
 //
 // `plays` and `attacks` are undefined until their tables have loaded.
 // `myTurn` drops whatever the enemy still had waiting, so your turn starts
-// on an up-to-date board. `busy` says there is still something to watch.
+// on an up-to-date board. `over` says the game has ended. `busy` says there
+// is still something to watch.
 export function usePlays(
   plays: Types.Played[] | undefined,
   attacks: Types.Combat[] | undefined,
   live: View,
-  myTurn: boolean
+  myTurn: boolean,
+  over: boolean
 ) {
   const [steps, setSteps] = useState<Step[]>([]);
   const [mine, setMine] = useState<Showing[]>([]);
-  // What the last render was given: the board, the rows already dealt with,
-  // and how many cards of your own have been shown. The rows that are there
-  // when a table first loads are history, which a reload must not show
-  // again.
+  // What the last render was given: the board, and the rows already dealt
+  // with. The rows that are there when a table first loads are history,
+  // which a reload must not show again.
   const [last, setLast] = useState({
     live,
     text: textOf(live),
     plays: idsOf(plays),
     attacks: idsOf(attacks),
-    owned: 0,
   });
 
   // When a render is given something new, the state is brought up to date
@@ -134,26 +135,22 @@ export function usePlays(
       row.seatIndex === live.me.seatIndex;
     const own = freshPlays.filter(isMine);
     const theirs = freshPlays.filter(play => !isMine(play));
-    setLast({
-      live,
-      text,
-      plays: idsOf(plays),
-      attacks: idsOf(attacks),
-      owned: last.owned + own.length,
-    });
+    setLast({ live, text, plays: idsOf(plays), attacks: idsOf(attacks) });
     if (own.length > 0) {
-      const shown = own.map((play, index) => ({
+      // Your own card is shown at once, on the real board. If an attack of
+      // yours was still on its way, it lands now, so that the board never
+      // has to hold your card back.
+      const shown = own.map(play => ({
         play,
         mine: true,
         resolved: true,
         before: last.live,
-        nth: last.owned + index,
       }));
       setMine(all => [...all, ...shown]);
-    }
-    // A move joins the queue if it is an attack, if the enemy played a
-    // card, or if there are moves ahead of it.
-    if (attack || theirs.length > 0 || steps.length > 0) {
+      setSteps([]);
+    } else if (attack || theirs.length > 0 || steps.length > 0) {
+      // A move joins the queue if it is an attack, if the enemy played a
+      // card, or if there are moves ahead of it.
       const step = {
         before: last.live,
         after: live,
@@ -183,10 +180,10 @@ export function usePlays(
               ? all.slice(1)
               : [{ ...head, released: true }, ...all.slice(1)]
         ),
-      waitOf(head)
+      waitOf(head, over)
     );
     return () => window.clearTimeout(timer);
-  }, [head]);
+  }, [head, over]);
 
   // Each of your own cards is shown while it flies, then forgotten.
   useEffect(() => {

@@ -271,7 +271,8 @@
   justify-items: center;
   padding: 1rem;
   position: fixed;
-  z-index: 10;
+  /* Over everything on the board, the damage numbers included. */
+  z-index: 50;
 }
 
 .result .mothership-art {

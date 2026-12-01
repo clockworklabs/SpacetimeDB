@@ -28,7 +28,7 @@ Each player commands a mothership with 20 hull. The first mothership to reach 0 
 - You start with 3 cards and draw 1 at the start of each turn. You can hold at most 7.
 - If your deck is empty, each draw damages your mothership instead: 1 hull the first time, then 2, then 3.
 - Your energy goes up by 1 each turn, to a maximum of 8. Spend it to play cards.
-- Ship cards stay in play, in the slot of your row you drop them on. You can have at most 5 ships in play.
+- Ship cards stay in play, in the slot of your row you drop them on. Drag a ship card onto an empty slot, or click the card and then the slot. You can have at most 5 ships in play.
 - About one card in ten is a rare holographic edition. It looks different and plays the same.
 - Spell cards take effect once: Repair Drones repairs one of your ships or your mothership, Missile Strike hits one enemy ship or the enemy mothership, and Flak Burst hits every enemy ship.
 - A ship can't attack on the turn it is played. After that, each ship attacks once per turn.

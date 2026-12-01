@@ -98,6 +98,7 @@ function Stat({
 export function ShipUnit({
   ship,
   target,
+  ready,
   selected,
   targetable,
   aimed,
@@ -107,6 +108,8 @@ export function ShipUnit({
   ship: Types.Ship;
   // The name a drop finds this ship by (see targeting.ts).
   target: string;
+  // One of your ships that can attack this turn.
+  ready?: boolean;
   selected?: boolean;
   targetable?: boolean;
   // A drag is over this ship and may be dropped on it.
@@ -122,7 +125,7 @@ export function ShipUnit({
     selected && 'selected',
     targetable && 'targetable',
     aimed && 'aimed',
-    onClick && !targetable && 'can-attack',
+    ready && !targetable && 'can-attack',
   ]
     .filter(Boolean)
     .join(' ');
@@ -134,9 +137,9 @@ export function ShipUnit({
         { attack: ship.attack, hull: ship.hull, maxHull: ship.maxHull },
         ship.shield,
         ship.holo,
-        Boolean(onClick) && !targetable
+        Boolean(ready) && !targetable
       )}
-      aria-pressed={onClick && !targetable ? Boolean(selected) : undefined}
+      aria-pressed={ready && !targetable ? Boolean(selected) : undefined}
       // Not `disabled`, so keyboard users can still reach the ship and hear
       // its stats when it cannot act.
       aria-disabled={!onClick}
@@ -322,8 +325,8 @@ function lookOf(card: CardLook) {
   ];
 }
 
-// A card in your hand. A click plays a ship. A click arms a spell instead,
-// and `onCast` adds the button that casts an armed spell with no target.
+// A card in your hand. A click picks it up, and `onCast` adds the button
+// that casts a picked-up spell with no target.
 export function HandCard({
   card,
   playable,
@@ -359,7 +362,7 @@ export function HandCard({
             ? `${card.name}, cost ${card.cost}, ${effect}${card.holo ? ', holographic' : ''}`
             : describe(card.name, card, card.shield, card.holo)
         }
-        aria-pressed={effect ? armed : undefined}
+        aria-pressed={armed}
         className={classes}
         disabled={!playable}
         onClick={onClick}

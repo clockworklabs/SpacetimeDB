@@ -680,14 +680,23 @@
   width: 114px;
 }
 
-/* An empty slot is a thin ring with a tick on each side. */
+/* An empty slot is a thin ring with a tick on each side. In your own lane
+   it is a button, which you can drop a ship card on. */
 .slot {
   --ring: color-mix(in srgb, var(--side) 24%, transparent);
 
+  background: none;
+  border: 0;
   flex: none;
   height: var(--ship);
+  padding: 0;
   position: relative;
   width: 132px;
+}
+
+.slot:disabled {
+  cursor: default;
+  opacity: 1;
 }
 
 .slot::before {
@@ -857,9 +866,10 @@
   }
 }
 
-/* A lane a card will act on lights up: yours for a ship, the enemy's for a
-   spell that hits every ship in it. */
-.board:not(.harm) .zone.targetable::before,
+/* A lane a card will act on lights up: yours while you hold a ship card,
+   which can land in any of its empty slots, and the enemy's for a spell
+   that hits every ship in it. */
+.zone.ally:has(.slot.targetable)::before,
 .zone.enemy.targetable::before {
   --side: var(--aim);
 
@@ -870,17 +880,21 @@
   filter: brightness(1.5) saturate(1.4);
 }
 
-/* The empty rings light up too when the card is a ship that will land on
-   one. */
-.board:not(.harm) .zone.targetable .slot {
+/* The empty slots a ship card can land in light up, and the one under the
+   pointer lights up fully. A finger never hovers, so a drag marks its slot
+   with `.aimed` as well. */
+.slot.targetable {
   --ring: color-mix(in srgb, var(--aim) 60%, transparent);
 }
 
-.board:not(.harm) .zone.aimed .slot {
+.slot.targetable:hover,
+.slot.aimed {
   --ring: var(--aim);
 }
 
-.board:not(.harm) .zone.aimed .slot::before {
+.slot.targetable:hover::before,
+.slot.aimed::before {
+  background: color-mix(in srgb, var(--aim) 10%, transparent);
   box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
 }
 

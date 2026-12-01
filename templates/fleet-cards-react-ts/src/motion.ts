@@ -49,18 +49,12 @@ export function drawnAt(at: Box, as: Box) {
 }
 
 // Something that has moved by `dx`, `dy` in the page glides there from
-// where it was, instead of jumping. It can stay where it was for `delay`
-// milliseconds first.
-export function glide(element: HTMLElement, dx: number, dy: number, delay = 0) {
+// where it was, instead of jumping.
+export function glide(element: HTMLElement, dx: number, dy: number) {
   if (calm() || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return;
   element.animate(
     [{ transform: `translate(${-dx}px, ${-dy}px)` }, { transform: 'none' }],
-    {
-      delay,
-      duration: 200,
-      easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)',
-      fill: 'backwards',
-    }
+    { duration: 200, easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)' }
   );
 }
 

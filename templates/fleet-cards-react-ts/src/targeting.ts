@@ -10,11 +10,22 @@ export const MY_MOTHERSHIP = 'mothership:ally';
 export const ENEMY_ZONE = 'zone:enemy';
 export const MY_ZONE = 'zone:ally';
 export const shipTarget = (id: bigint) => `ship:${id}`;
+// One of the five slots in your own lane, counted from 0 at the left.
+export const slotTarget = (slot: number) => `slot:${slot}`;
+// How many slots a lane has. It matches MAX_SHIPS_IN_PLAY in
+// spacetimedb/src/index.ts.
+export const SLOTS = 5;
 
-// The ship a target names. A mothership or a zone names none.
+// The ship a target names. A mothership, a zone or a slot names none.
 export function targetShipId(target: string) {
   const [kind, id] = target.split(':');
   return kind === 'ship' ? BigInt(id!) : undefined;
+}
+
+// The slot a target names, if it names one.
+export function targetSlot(target: string) {
+  const [kind, slot] = target.split(':');
+  return kind === 'slot' ? Number(slot) : undefined;
 }
 
 export type Fleets = {
@@ -55,8 +66,17 @@ export function aimOf(
 
   // Spells ignore Shield.
   switch (hand.find(row => row.id === source.id)?.kind.tag) {
-    case 'Ship':
-      return { targets: new Set([MY_ZONE]), harm: false, arrow: false };
+    case 'Ship': {
+      // A ship lands in the empty slot of your lane that you pick.
+      const free = Array.from({ length: SLOTS }, (_, slot) => slot).filter(
+        slot => !myShips.some(ship => ship.slot === slot)
+      );
+      return {
+        targets: new Set(free.map(slotTarget)),
+        harm: false,
+        arrow: false,
+      };
+    }
     case 'Damage':
       return {
         targets: new Set([...enemies, ENEMY_MOTHERSHIP]),
@@ -82,7 +102,7 @@ export function aimOf(
 }
 
 // The valid target at an element, or at the nearest element around it: a
-// ship card dropped on one of your ships lands in the zone the ship is in.
+// spell that hits a whole lane can be dropped on a ship in that lane.
 export function targetAt(element: Element | null, targets: Set<string>) {
   let holder = element?.closest('[data-target]');
   while (holder) {

@@ -15,8 +15,11 @@ import {
   MY_MOTHERSHIP,
   MY_ZONE,
   shipTarget,
+  SLOTS,
+  slotTarget,
   targetAt,
   targetShipId,
+  targetSlot,
   type Source,
 } from './targeting';
 import { useBoardMotion } from './useBoardMotion';
@@ -24,11 +27,11 @@ import { useDrag } from './useDrag';
 import { usePlays, type Showing } from './usePlays';
 import { useTimeLeft } from './useTimeLeft';
 
-// These match the constants at the top of spacetimedb/src/index.ts.
+// This matches the constant at the top of spacetimedb/src/index.ts.
 const TURN_SECONDS = 45;
-const MAX_SHIPS_IN_PLAY = 5;
-// How long one of your own cards takes to fly to its result and fade.
-const SEND_OFF_MS = 500;
+// How long one of your own cards is given to fly to its result and fade,
+// counting a moment it may have to wait for an attack of yours to land.
+const SEND_OFF_MS = 1000;
 
 // The turn clock: a line that drains, and the seconds left.
 function TurnTimer({ deadline }: { deadline: Timestamp }) {
@@ -48,12 +51,57 @@ function TurnTimer({ deadline }: { deadline: Timestamp }) {
   );
 }
 
-// Empty rings for the ships a fleet still has room for.
-function EmptySlots({ used }: { used: number }) {
-  const free = Math.max(0, MAX_SHIPS_IN_PLAY - used);
-  return Array.from({ length: free }, (_, index) => (
-    <span className="slot" key={`slot-${index}`} />
-  ));
+// A lane has five slots. A ship keeps its slot for as long as it lives, so
+// nothing in a lane ever changes place: a slot holds its ship, or an empty
+// ring drawn by `empty`.
+function Lane({
+  ships,
+  ship,
+  empty,
+}: {
+  ships: Types.Ship[];
+  ship: (ship: Types.Ship) => ReactNode;
+  empty: (slot: number) => ReactNode;
+}) {
+  return (
+    <div className="lane">
+      {Array.from({ length: SLOTS }, (_, slot) => {
+        const here = ships.find(row => row.slot === slot);
+        return here ? ship(here) : empty(slot);
+      })}
+    </div>
+  );
+}
+
+// An empty slot in your own lane. While you hold a ship card it is a
+// target: drop the card on it, or click it, and the ship lands there.
+function EmptySlot({
+  slot,
+  targetable,
+  aimed,
+  onClick,
+}: {
+  slot: number;
+  targetable: boolean;
+  // A drag is over this slot and may be dropped on it.
+  aimed: boolean;
+  onClick: () => void;
+}) {
+  const classes = ['slot', targetable && 'targetable', aimed && 'aimed']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <button
+      // Only named, and only reachable, while it is a target.
+      aria-hidden={!targetable}
+      aria-label={`Empty slot ${slot + 1}`}
+      className={classes}
+      data-target={slotTarget(slot)}
+      disabled={!targetable}
+      onClick={onClick}
+      type="button"
+    />
+  );
 }
 
 type Point = { x: number; y: number };
@@ -98,7 +146,7 @@ type BoardProps = {
   plays: Types.Played[] | undefined;
   attacks: Types.Combat[] | undefined;
   // These resolve to whether the server accepted the move.
-  onPlayCard: (cardId: bigint) => Promise<boolean>;
+  onPlayCard: (cardId: bigint, slot: number) => Promise<boolean>;
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<boolean>;
   onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<boolean>;
   onEndTurn: () => void;
@@ -120,6 +168,7 @@ export function Board({
 }: BoardProps) {
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === live.me.seatIndex;
+  const finished = game.phase.tag === 'Finished';
 
   // What the board draws. While an enemy card is being held up, or an
   // attacker is on its way, that is the board as it was before the move:
@@ -134,10 +183,14 @@ export function Board({
       enemyShips: live.enemyShips,
       activeSeat: game.activeSeat,
     },
-    myTurn
+    myTurn,
+    finished
   );
   const { me, enemy, myShips, enemyShips } = view;
-  const fleets = { myShips, enemyShips, hand };
+  // What you may aim at and what you may play are worked out from the real
+  // board, not the one being drawn: a ship that your attack has already
+  // destroyed is no longer a target, even before the blow is shown landing.
+  const fleets = { myShips: live.myShips, enemyShips: live.enemyShips, hand };
   const board = useRef<HTMLElement>(null);
   const { wrecks, pops, locate } = useBoardMotion(board, view, hand, strike);
 
@@ -147,14 +200,10 @@ export function Board({
   const [armed, setArmed] = useState<Source>();
   // The cards you have played that are still to be seen off, and where on
   // the screen each was when you played it. A card stays out of the hand
-  // from the moment you play it, and is drawn where it was instead. Once
-  // the server has accepted it, `nth` says it was the nth card it accepted
-  // from you, counting from 0, which is how its row in `played` is found:
-  // the row does not say which card in your hand it was.
+  // from the moment you play it, and is drawn where it was instead.
   const [sent, setSent] = useState<
-    { card: Types.HandCard; from: Box; nth?: number }[]
+    { card: Types.HandCard; from: Box; accepted: boolean }[]
   >([]);
-  const accepted = useRef(0);
   const later = useLater();
 
   const act = (source: Source, target: string) => {
@@ -166,10 +215,11 @@ export function Board({
     }
     const card = hand.find(row => row.id === source.id);
     if (!card) return;
-    // A spell that hits every enemy ship takes no target.
+    // A ship goes to the slot it was aimed at. A spell that hits every
+    // enemy ship takes no target.
     const answer =
       card.kind.tag === 'Ship'
-        ? onPlayCard(card.id)
+        ? onPlayCard(card.id, targetSlot(target) ?? 0)
         : card.kind.tag === 'DamageAll'
           ? onCastSpell(card.id)
           : onCastSpell(card.id, shipId);
@@ -179,17 +229,15 @@ export function Board({
       board.current?.querySelector(`[data-slide="card:${card.id}"] .hand-card`)
     )?.getBoundingClientRect();
     if (!from) return;
-    setSent(all => [...all, { card, from }]);
+    setSent(all => [...all, { card, from, accepted: false }]);
     const forget = () =>
       setSent(all => all.filter(entry => entry.card.id !== card.id));
     void answer.then(ok => {
       // A card the server refused goes back into the hand.
       if (!ok) return forget();
-      // The server answers in the order the cards were sent.
-      const nth = accepted.current++;
       setSent(all =>
         all.map(entry =>
-          entry.card.id === card.id ? { ...entry, nth } : entry
+          entry.card.id === card.id ? { ...entry, accepted: true } : entry
         )
       );
       // The card needs a moment more to fly to its result.
@@ -256,6 +304,23 @@ export function Board({
     return targets.flatMap(target => locate(target) ?? []);
   };
 
+  // The row in `played` for one of the cards you sent. A row does not say
+  // which card in your hand it was, but the server answers in the order
+  // the cards were sent. So the cards it has accepted and your rows being
+  // shown are paired off from the newest back: the last with the last.
+  // Nothing is counted, so a row from elsewhere, such as a second tab, can
+  // put the pairing out for a moment but never for good.
+  const playOf = (card: Types.HandCard) => {
+    const mine = showing.filter(entry => entry.mine);
+    const acceptedCards = sent.filter(entry => entry.accepted);
+    const fromEnd =
+      acceptedCards.length -
+      acceptedCards.findIndex(entry => entry.card.id === card.id);
+    return fromEnd > acceptedCards.length
+      ? undefined
+      : mine[mine.length - fromEnd];
+  };
+
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
     wrecks
@@ -320,8 +385,10 @@ export function Board({
         className={zoneClasses('enemy', ENEMY_ZONE)}
         data-target={ENEMY_ZONE}
       >
-        <div className="lane">
-          {enemyShips.map(ship => {
+        <Lane
+          ships={enemyShips}
+          empty={slot => <span className="slot" key={`slot-${slot}`} />}
+          ship={ship => {
             const target = shipTarget(ship.id);
             return (
               <ShipUnit
@@ -337,9 +404,8 @@ export function Board({
                 }
               />
             );
-          })}
-          <EmptySlots used={enemyShips.length} />
-        </div>
+          }}
+        />
         {wrecksOf(true)}
       </div>
 
@@ -368,16 +434,35 @@ export function Board({
       </div>
 
       <div className={zoneClasses('ally', MY_ZONE)} data-target={MY_ZONE}>
-        <div className="lane">
-          {myShips.map(ship => {
+        <Lane
+          ships={myShips}
+          empty={slot => {
+            const target = slotTarget(slot);
+            return (
+              <EmptySlot
+                key={`slot-${slot}`}
+                slot={slot}
+                targetable={canTarget(target)}
+                aimed={over === target}
+                onClick={() => source && act(source, target)}
+              />
+            );
+          }}
+          ship={ship => {
             const target = shipTarget(ship.id);
             const attacker: Source = { kind: 'ship', id: ship.id };
-            const canAttack = myTurn && ship.ready;
+            // By the real board: a ship whose attack is still being shown
+            // has already made it. It is still drawn as ready until the
+            // attack lands.
+            const canAttack =
+              myTurn &&
+              live.myShips.some(row => row.id === ship.id && row.ready);
             return (
               <ShipUnit
                 key={ship.id.toString()}
                 ship={ship}
                 target={target}
+                ready={myTurn && ship.ready}
                 selected={aimingWith('ship', ship.id)}
                 targetable={canTarget(target)}
                 aimed={over === target}
@@ -393,9 +478,8 @@ export function Board({
                 onPointerDown={canAttack ? press(attacker) : undefined}
               />
             );
-          })}
-          <EmptySlots used={myShips.length} />
-        </div>
+          }}
+        />
         {wrecksOf(false)}
       </div>
 
@@ -421,8 +505,8 @@ export function Board({
             const aimingWithCard = aimingWith('card', card.id);
             const playable =
               myTurn &&
-              card.cost <= me.energy &&
-              (!isShip || myShips.length < MAX_SHIPS_IN_PLAY);
+              card.cost <= live.me.energy &&
+              (!isShip || live.myShips.length < SLOTS);
             return (
               <HandCard
                 key={card.id.toString()}
@@ -433,15 +517,15 @@ export function Board({
                   sent.some(entry => entry.card.id === card.id) ||
                   card === carried
                 }
-                // A click plays a ship at once. It only arms a spell: a
-                // click on a target then casts it, or the Cast button does
-                // when the spell takes no target.
-                onClick={() => (isShip ? act(play, MY_ZONE) : toggle(play))}
+                // A click picks the card up. A click on a target then plays
+                // it: an empty slot for a ship, a ship or a mothership for
+                // a spell. A spell with no target has the Cast button.
+                onClick={() => toggle(play)}
                 // A disabled button still gets pointer events, so a card
                 // you cannot play must not start a drag.
                 onPointerDown={playable ? press(play) : undefined}
                 onCast={
-                  aimingWithCard && !dragging && aim && !aim.arrow
+                  aimingWithCard && !isShip && !dragging && aim && !aim.arrow
                     ? () => act(play, ENEMY_ZONE)
                     : undefined
                 }
@@ -471,8 +555,8 @@ export function Board({
 
       {/* Each card you played waits where you let go of it until the
           server has answered, then goes to its result. */}
-      {sent.map(({ card, from, nth }) => {
-        const play = showing.find(entry => entry.mine && entry.nth === nth);
+      {sent.map(({ card, from }) => {
+        const play = playOf(card);
         return (
           <PlayedCard
             aim={() => (play ? boxesHitBy(play) : [])}
@@ -480,7 +564,7 @@ export function Board({
             card={card}
             key={card.id.toString()}
             mine
-            resolved={play !== undefined}
+            resolved={play?.resolved === true}
           />
         );
       })}
