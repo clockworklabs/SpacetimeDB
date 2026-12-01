@@ -30,21 +30,20 @@ fn requirement(language: Language) -> Option<SdkRequirement> {
 }
 
 pub(super) fn ensure_compatible(language: Language, output: &Path) -> anyhow::Result<()> {
-    if let Some(requirement) = requirement(language) {
-        if let Ok(detected) = (requirement.detect)(output) {
-            if detected.version.as_ref().is_some_and(|v| v < &requirement.minimum) {
-                let absolute = std::path::absolute(output)?;
-                let project = absolute
-                    .ancestors()
-                    .find(|dir| dir.join("package.json").is_file())
-                    .unwrap_or(&absolute);
-                anyhow::bail!(
-                    "Bindings generation stopped: {} SDK {} or later is required.\nDetected SDK: {}.\nUpgrade spacetimedb to ^{} in '{}', then install dependencies with this project's package manager.\nFor npm: npm install 'spacetimedb@^{}' (run in that project directory).\nThen re-run the same generate command. Existing bindings have not been changed.",
-                    requirement.name, requirement.minimum, detected.detail, requirement.minimum,
-                    project.display(), requirement.minimum
-                );
-            }
-        }
+    if let Some(requirement) = requirement(language)
+        && let Ok(detected) = (requirement.detect)(output)
+        && detected.version.as_ref().is_some_and(|v| v < &requirement.minimum)
+    {
+        let absolute = std::path::absolute(output)?;
+        let project = absolute
+            .ancestors()
+            .find(|dir| dir.join("package.json").is_file())
+            .unwrap_or(&absolute);
+        anyhow::bail!(
+            "Bindings generation stopped: {} SDK {} or later is required.\nDetected SDK: {}.\nUpgrade spacetimedb to ^{} in '{}', then install dependencies with this project's package manager.\nFor npm: npm install 'spacetimedb@^{}' (run in that project directory).\nThen re-run the same generate command. Existing bindings have not been changed.",
+            requirement.name, requirement.minimum, detected.detail, requirement.minimum,
+            project.display(), requirement.minimum
+        );
     }
     Ok(())
 }
