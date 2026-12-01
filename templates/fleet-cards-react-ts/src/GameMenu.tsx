@@ -13,6 +13,11 @@ export function GameMenu({
   const menu = useRef<HTMLDivElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
 
+  // The end of the game closes the menu.
+  useEffect(() => {
+    if (!canConcede) setOpen(false);
+  }, [canConcede]);
+
   // A press anywhere else, or Escape, closes the menu. Escape puts the
   // focus back on the gear.
   useEffect(() => {

@@ -14,7 +14,8 @@ const RETURN_MS = 180;
 
 export type Drag<Source> = {
   source: Source;
-  // Where the pressed element was when the drag began.
+  // The pressed element, and where it was when the drag began.
+  element: HTMLElement;
   box: DOMRect;
   // The pointer, and how far it has moved since the press.
   x: number;
@@ -61,7 +62,8 @@ export function useDrag<Source>(
     current.current?.release();
     // Only this pointer moves or drops the drag, not a second finger.
     const pointerId = event.pointerId;
-    const box = event.currentTarget.getBoundingClientRect();
+    const element = event.currentTarget;
+    const box = element.getBoundingClientRect();
     const startX = event.clientX;
     const startY = event.clientY;
     let dragging = false;
@@ -87,6 +89,7 @@ export function useDrag<Source>(
       dragging = true;
       setDrag({
         source,
+        element,
         box,
         x: moved.clientX,
         y: moved.clientY,

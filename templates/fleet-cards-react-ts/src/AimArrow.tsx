@@ -54,7 +54,7 @@ type Curve = ReturnType<typeof bowedCurve>;
 // SVG path numbers, to a tenth of a pixel.
 const fixed = (value: number) => value.toFixed(1);
 
-// The points `offset(u)` to the left of the curve from `start` to `end`,
+// The points `offset(u)` across the curve from `start` to `end`,
 // where `u` runs from 0 to 1.
 function offsetPoints(
   curve: Curve,
@@ -70,17 +70,18 @@ function offsetPoints(
   });
 }
 
-// The shape between two offsets from the curve.
+// The shape between two offsets from the curve: out along one edge, and
+// back along the other.
 function band(
   curve: Curve,
   start: number,
   end: number,
-  left: (u: number) => number,
-  right: (u: number) => number
+  edge: (u: number) => number,
+  otherEdge: (u: number) => number
 ) {
-  const leftEdge = offsetPoints(curve, start, end, left);
-  const rightEdge = offsetPoints(curve, start, end, right).reverse();
-  return `M${[...leftEdge, ...rightEdge].join('L')}Z`;
+  const out = offsetPoints(curve, start, end, edge);
+  const back = offsetPoints(curve, start, end, otherEdge).reverse();
+  return `M${[...out, ...back].join('L')}Z`;
 }
 
 function arc(centre: Point, radius: number, fromDeg: number, toDeg: number) {
@@ -137,9 +138,11 @@ export function AimArrow({
   const end = curve.length - (ringRadius === undefined ? 0 : ringRadius + gap);
   // Where the arrow comes out from under its source. It tapers from there.
   let exit = 0;
+  // Walked in 4px steps, which is finer than the eye can tell.
   while (exit < end && inside(curve.along(exit))) exit += 4;
   // Too little shows to draw a head on.
   if (end - exit < 24) return null;
+  // The body starts a little under the edge, so its blunt end stays hidden.
   const start = Math.max(0, exit - 6);
   // A short arrow gets a smaller head. At full size the head is 36px long
   // and the body runs 25px into it.

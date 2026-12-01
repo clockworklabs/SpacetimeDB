@@ -51,6 +51,15 @@ function EmptySlots({ used }: { used: number }) {
 
 type Point = { x: number; y: number };
 
+// Where the aim arrow starts: under the card you aim with, or under the
+// landing ring of the ship. It is measured on every frame, because a card
+// you pick up rises out of the hand.
+function aimStart(pressed: HTMLElement) {
+  return (
+    pressed.querySelector('.unit-ring') ?? pressed
+  ).getBoundingClientRect();
+}
+
 // Where the aim arrow ends. Over a target framed by a square of brackets
 // (a ship's drawing, or a mothership's core on a wide screen), the arrow
 // snaps to the middle of that square, wherever on the target the pointer
@@ -315,18 +324,8 @@ export function Board({
       </div>
 
       {dragging && aim?.arrow && (
-        // The arrow comes out from under the card you aim with, or from
-        // under the landing ring of the ship.
         <AimArrow
-          from={
-            dragging.source.kind === 'card'
-              ? dragging.box
-              : (document
-                  .querySelector(
-                    `[data-target="${shipTarget(dragging.source.id)}"] .unit-ring`
-                  )
-                  ?.getBoundingClientRect() ?? dragging.box)
-          }
+          from={aimStart(dragging.element)}
           round={dragging.source.kind === 'ship'}
           locked={over !== undefined}
           {...aimEnd(
