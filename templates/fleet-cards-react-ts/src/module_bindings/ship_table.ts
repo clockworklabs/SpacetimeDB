@@ -16,7 +16,6 @@ export default __t.row({
   seatIndex: __t.u8().name('seat_index'),
   slot: __t.u8(),
   name: __t.string(),
-  cost: __t.u8(),
   attack: __t.u8(),
   hull: __t.u8(),
   maxHull: __t.u8().name('max_hull'),
