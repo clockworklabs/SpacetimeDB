@@ -881,8 +881,10 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
             );
         } else {
             // Each template's own `build` script, which type-checks where the
-            // framework's tooling does (tsc, vue-tsc, svelte-check, ...).
-            run_pnpm(&["run", "--if-present", "build"], project_path)
+            // framework's tooling does (tsc, vue-tsc, svelte-check, ...). Not
+            // `--if-present`: a template without one would pass having compiled
+            // nothing, so it belongs on the known-failures list instead.
+            run_pnpm(&["run", "build"], project_path)
                 .with_context(|| format!("Client build failed for template {}", template.id))?;
         }
     }
@@ -891,10 +893,13 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
 
 /// TypeScript templates whose client `build` script currently fails, and why.
 /// Remove an entry as soon as its template is fixed, so the build is checked again.
-const TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES: &[(&str, &str)] = &[(
-    "bun-ts",
-    "pnpm doesn't run the `bun` package's postinstall, so `bun build` can't start",
-)];
+const TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES: &[(&str, &str)] = &[
+    (
+        "bun-ts",
+        "pnpm doesn't run the `bun` package's postinstall, so `bun build` can't start",
+    ),
+    ("deno-ts", "no `build` script, so nothing compiles its client"),
+];
 
 fn typescript_client_build_known_failure(template_id: &str) -> Option<&'static str> {
     TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES
@@ -916,6 +921,36 @@ fn test_typescript_client_build_known_failures_name_real_templates() {
             "known-failure entry {id} is not a TypeScript template; remove it"
         );
     }
+}
+
+/// Every TypeScript template with a client must have a `build` script for the
+/// smoketest to run, unless it's a known failure. Checked here too, so a new
+/// template without one fails without needing a server.
+#[test]
+fn test_typescript_clients_have_build_script() {
+    let missing: Vec<String> = get_templates()
+        .into_iter()
+        .filter(|template| template.server_lang.as_deref() == Some("typescript"))
+        .filter(|template| typescript_client_build_known_failure(&template.id).is_none())
+        .filter(|template| {
+            let package_json = workspace_root()
+                .join("templates")
+                .join(&template.id)
+                .join("package.json");
+            let Ok(content) = fs::read_to_string(&package_json) else {
+                return false; // No client.
+            };
+            let data: Value =
+                serde_json::from_str(&content).unwrap_or_else(|e| panic!("Failed to parse {package_json:?}: {e}"));
+            data["scripts"]["build"].as_str().is_none()
+        })
+        .map(|template| template.id)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "TypeScript templates without a client `build` script: {missing:?}. \
+         Add one, or list the template in TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES with a reason."
+    );
 }
 
 /// Publishes a C# server module and verifies the C# client builds.
