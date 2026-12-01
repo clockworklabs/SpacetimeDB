@@ -147,7 +147,12 @@ impl ResidentPages {
                 Some(index) => index,
                 None => {
                     let index = self.pages.next_page_index().map_err(|_| PageError::TooManyPages)?;
-                    let reservation = manager.reserve_resident(fixed_row_size, memory_limit_exempt)?;
+                    // Make room in other tables even though this table's pages cannot be evicted.
+                    let reservation = manager.with_eviction_retry(|| {
+                        manager
+                            .reserve_resident(fixed_row_size, memory_limit_exempt)
+                            .map_err(PageError::from)
+                    })?;
                     let (page, permit) = reservation;
                     self.install_owned(index, page, permit);
                     index
@@ -1045,15 +1050,11 @@ impl PageSet {
     }
 
     fn reserve_page(&self, fixed_row_size: Size) -> Result<ReservedPage, PageError> {
-        let reserve = || {
+        self.manager.with_eviction_retry(|| {
             self.manager
                 .reserve_with_memory_limit_exemption(fixed_row_size, self.memory_limit_exempt)
                 .map_err(PageError::from)
-        };
-        match &self.storage {
-            PageStorage::Resident(_) => reserve(),
-            PageStorage::Tiered(_) => self.manager.with_eviction_retry(reserve),
-        }
+        })
     }
 }
 
@@ -1493,6 +1494,20 @@ mod tests {
     fn assert_fixed_row(pages: &PageSet, index: PageIndex, offset: PageOffset, value: u64) {
         let pin = pages.get_page(index).unwrap().unwrap();
         assert_eq!(pin.read().get_row_data(offset, Size(8)), &value.to_le_bytes());
+    }
+
+    #[test]
+    fn in_memory_table_allocations_evict_other_tables() {
+        for reserve_for_commit in [false, true] {
+            let (manager, _blobs) = shared_page_and_blob_cache(1);
+            let mut disk = PageSet::new(manager.clone(), EvictionPolicy::Disk, Size(8));
+            let index = disk.allocate_new_page(Size(8)).unwrap();
+            let mut memory = PageSet::new(manager, EvictionPolicy::Never, Size(8));
+
+            let reservation = reserve_for_commit.then(|| (PageIndex(0), memory.reserve_page(Size(8)).unwrap()));
+            memory.with_page_to_insert_row(Size(8), 0, reservation, |_| ()).unwrap();
+            assert!(!disk.storage.tiered().slots[index.idx()].is_resident());
+        }
     }
 
     proptest::proptest! {
