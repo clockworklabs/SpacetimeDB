@@ -1,31 +1,38 @@
 use spacetimedb_smoketests::{random_string, require_dotnet, ModuleLanguage, Smoketest};
 use std::fs;
 
-/// A module with one table. v1's `Points` is a `uint`, and v2 widens it to a `ulong`, which the
+/// A module with one table. v1's `points` is a `uint`, and v2 widens it to a `ulong`, which the
 /// automatic migration can't do.
+///
+/// The accessor and field names are the canonical names: the host moves the old table to
+/// `dropped.<canonical name>`, and the dropped handles look it up by accessor.
+// TODO: Use C#-style accessors once the host keeps a dropped table's accessor names.
 fn csharp_module(points_type: &str) -> String {
     format!(
         r#"
-[SpacetimeDB.Table(Accessor = "Score", Public = true)]
+[SpacetimeDB.Table(Accessor = "score", Public = true)]
 public partial struct Score
 {{
     [SpacetimeDB.PrimaryKey]
-    public uint Id;
-    public {points_type} Points;
+    public uint id;
+    public {points_type} points;
 }}
 "#
     )
 }
 
 /// A `Migrate` that copies the old rows, with values only the new column type can hold.
+/// `NAMESPACE` and `MIGRATION_CLASS` are replaced with the generated migration's.
 const CSHARP_MIGRATE: &str = r#"
+namespace NAMESPACE;
+
 public static partial class MIGRATION_CLASS
 {
     public static void Migrate(MigrationContext ctx)
     {
         foreach (var old in ctx.Dropped.score.Iter())
         {
-            ctx.Db.Score.Insert(new Score { Id = old.id, Points = old.points * 1_000_000_000_000UL });
+            ctx.Db.score.Insert(new Score { id = old.id, points = old.points * 1_000_000_000_000UL });
         }
     }
 }
@@ -89,11 +96,19 @@ fn csharp_manual_migration() {
     );
     assert_eq!(points(&test), "10");
 
-    // A filled-in `Migrate` copies the rows into the new table.
+    // A filled-in `Migrate` copies the rows into the new table. `spacetime init` names the project
+    // `StdbModule`, so the migration is in its root namespace's `Migrations`.
+    let namespace = "StdbModule.Migrations";
+    let migrate = folder.join("Migrate.cs");
+    assert!(fs::read_to_string(&migrate)
+        .unwrap()
+        .contains(&format!("namespace {namespace};")));
     let class_name = format!("Migration_{}", folder.file_name().unwrap().to_str().unwrap());
     fs::write(
-        folder.join("Migrate.cs"),
-        CSHARP_MIGRATE.replace("MIGRATION_CLASS", &class_name),
+        &migrate,
+        CSHARP_MIGRATE
+            .replace("NAMESPACE", namespace)
+            .replace("MIGRATION_CLASS", &class_name),
     )
     .unwrap();
     publish_v2(&mut test).unwrap();

@@ -457,6 +457,7 @@ Run the command again after changing the module's schema further: it replaces th
 
   Default value: ``
 * `-o`, `--out <OUT>` — Where to write the migration, instead of asking. For a Rust module, the file declaring its tables, defaulting to `src/migration/migration_<hash>.rs` in the module; the `migrate` function goes in `migrate.rs`, in the directory of the same name. For a C# module, a folder, defaulting to `Migrations/<hash>` in the module
+* `--namespace <NAMESPACE>` — The C# namespace of the migration (C# modules only). Defaults to `migrations-namespace` in spacetime.json, else `<RootNamespace>.Migrations`, else `Migrations`
 * `--anonymous` — Perform this action with an anonymous identity
 * `-y`, `--yes` — Run non-interactively wherever possible. This will answer "yes" to almost all prompts, but will sometimes answer "no" to preserve non-interactivity (e.g. when prompting whether to log in with spacetimedb.com).
 * `--no-config` — Ignore spacetime.json configuration
