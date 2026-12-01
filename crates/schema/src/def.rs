@@ -314,6 +314,11 @@ impl ModuleDef {
         self.accessor_path = accessor_path.clone();
         for table in self.tables.values_mut() {
             table.namespace = path.clone();
+            // A local receiver is a reducer of this module, so it moves with the module;
+            // a remote receiver names another module and is left as it is.
+            if let Some(outbox) = table.outbox.as_mut().filter(|outbox| outbox.local_receiver) {
+                outbox.remote_reducer = ReducerName::new(path.join(outbox.remote_reducer.local().clone()));
+            }
             for index in table.indexes.values_mut() {
                 index.namespace = path.clone();
             }
@@ -1470,6 +1475,11 @@ pub struct OutboxDef {
     pub on_result_reducer: Option<ReducerName>,
     /// Hash of the receiver reducer signature as seen by sender bindings.
     pub signature_hash: SpacetimeHash,
+    /// Whether the receiver is a reducer of this module, declared as a local outbox.
+    ///
+    /// Mounting the module under a namespace qualifies a local receiver with that path,
+    /// so a target database must mount the module at the same path.
+    pub local_receiver: bool,
 }
 
 impl TableDef {
