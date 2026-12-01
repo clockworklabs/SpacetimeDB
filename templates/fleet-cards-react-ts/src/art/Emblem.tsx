@@ -18,13 +18,17 @@ const at = (radius: number, degrees: number) => {
   ).toFixed(2)}`;
 };
 
+// The path of an arc. `sweep` continues a path along the arc from wherever
+// the path has got to; `arc` starts a new one at the arc's first point.
+const sweep = (radius: number, from: number, to: number) =>
+  `A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${at(radius, to)}`;
 const arc = (radius: number, from: number, to: number) =>
-  `M${at(radius, from)}A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${at(radius, to)}`;
+  `M${at(radius, from)}${sweep(radius, from, to)}`;
 
 // The glyph ring: a mark every five degrees, picked from a few strokes by a
 // random number. The same seed always gives the same ring, so a ship keeps
 // its glyphs from the card to the board.
-function glyphs(seed: string) {
+function drawGlyphs(seed: string) {
   let state = [...seed].reduce((sum, letter) => sum + letter.charCodeAt(0), 7);
   const random = () => {
     state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
@@ -47,20 +51,34 @@ function glyphs(seed: string) {
     } else if (roll < 0.92) {
       // A hook.
       path += `M${at(GLYPHS + 2.4, degrees)}L${at(GLYPHS - 1, degrees)}`;
-      path += arc(GLYPHS - 1, degrees, degrees + 3).replace('M', 'L');
+      path += sweep(GLYPHS - 1, degrees, degrees + 3);
     } else {
       // A bracket.
       path += `M${at(GLYPHS - 1.4, degrees)}L${at(GLYPHS + 2, degrees)}`;
-      path += arc(GLYPHS + 2, degrees, degrees + 3).replace('M', 'L');
+      path += sweep(GLYPHS + 2, degrees, degrees + 3);
       path += `L${at(GLYPHS - 1.4, degrees + 3)}`;
     }
   }
   return path;
 }
 
+// Every emblem is drawn again whenever the board is, which while you drag
+// is on every move of the pointer. A ring is only worked out once for each
+// seed, and kept.
+const rings = new Map<string, string>();
+function glyphs(seed: string) {
+  let ring = rings.get(seed);
+  if (ring === undefined) {
+    ring = drawGlyphs(seed);
+    rings.set(seed, ring);
+  }
+  return ring;
+}
+
 // A ship's grey ring is its hull: one segment for each point, clockwise
 // from the top. A lost point leaves a red outline.
 function HullRing({ hull, maxHull }: { hull: number; maxHull: number }) {
+  // The degrees left open between two segments.
   const gap = maxHull === 1 ? 0 : maxHull > 5 ? 4 : 5;
   const step = 360 / maxHull;
   return Array.from({ length: maxHull }, (_, index) => {
@@ -75,7 +93,7 @@ function HullRing({ hull, maxHull }: { hull: number; maxHull: number }) {
     ) : (
       <g key={index}>
         <path className="emblem-ring lost" d={segment} />
-        <path className="emblem-ring gap" d={segment} />
+        <path className="emblem-ring hollow" d={segment} />
       </g>
     );
   });
@@ -145,7 +163,6 @@ export function Emblem({
         ) : (
           <circle className="emblem-ring" cx={CENTRE} cy={CENTRE} r={RING} />
         )}
-        <circle className="emblem-disc" cx={CENTRE} cy={CENTRE} r="35.5" />
       </svg>
       <span className="emblem-mark">{children}</span>
     </span>

@@ -10,6 +10,7 @@
   height: 100dvh;
   margin: 0 auto;
   max-width: 1480px;
+  /* The least height the board needs. Below it, the page scrolls. */
   min-height: 826px;
   /* A card is drawn from below the window; it must not make the page
      scroll while it rises. */
@@ -906,7 +907,7 @@
 }
 
 .aim-contact-ink {
-  stroke: var(--ink);
+  stroke: var(--disc);
   stroke-width: 10;
 }
 
@@ -1303,15 +1304,21 @@
   touch-action: pan-x;
 }
 
-/* A card you cannot play yet keeps its glass, but its lines and its art go
-   dim. */
+/* A card you cannot play yet keeps its glass, but its lines, its art and
+   the shapes beside its numbers go dim. Its words and numbers only go from
+   white to grey, so they stay easy to read: that is every card in your hand
+   while the enemy plays. */
 .hand-card:disabled {
   cursor: default;
   opacity: 1;
 }
 
-.hand-card:disabled .card > * {
+.hand-card:disabled :is(.card-frame, .card-art, .stat .icon) {
   opacity: 0.42;
+}
+
+.hand-card:disabled :is(.card-name, .card-text, .stat-value) {
+  color: var(--n3);
 }
 
 /* A holographic card stops shimmering, and its foil goes dim too. */
@@ -1450,32 +1457,35 @@
   width: 116px;
 }
 
-/* The back is the same either way up, so its emblem sits in the middle. */
-.card-back .card-art {
-  top: 54px;
-}
-
-/* The name, on its plate. */
+/* The name, on its plate. One letter of this type, with its spacing, is
+   about 0.65 of the font size wide, and the plate has room for 110px of
+   letters: so a name of `--letters` letters fits on one line at 169px
+   divided by that many. A very long name stops shrinking at 8px and wraps
+   onto a second line instead. */
 .card-name {
+  align-content: center;
+  display: grid;
   font-family: var(--mono);
-  font-size: 0.625rem;
+  font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
   font-weight: 700;
-  inset: 174px 0 auto;
+  height: 22px;
+  inset: 174px 20px auto;
   letter-spacing: 0.05em;
-  line-height: 22px;
+  line-height: 1.1;
   position: absolute;
   text-align: center;
   text-transform: uppercase;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
-/* The foot: a ship's attack and hull, or what a spell does. */
+/* The foot: a ship's attack and hull, or what a spell does. It lies between
+   the two ticks of the frame. */
 .card-foot {
   align-items: center;
   display: flex;
   gap: 12px;
   height: 20px;
-  inset: 197px 24px auto;
+  inset: 197px 23px auto;
   justify-content: center;
   position: absolute;
 }
@@ -1484,27 +1494,40 @@
   font-size: 0.8125rem;
 }
 
+/* With a keyword there are three things in the foot, so they sit closer. */
+.card-foot:has(.card-keyword) {
+  gap: 7px;
+}
+
+.card-foot:has(.card-keyword) .stat {
+  gap: 4px;
+}
+
 .card-keyword {
   color: var(--teal);
   font-family: var(--mono);
-  font-size: 0.5rem;
+  font-size: 0.5625rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-/* A long effect wraps onto a second line, which starts a little higher so
-   both lines clear the frame. */
+/* What a spell does, on up to two lines. Two lines hold 124px of letters
+   each, so by the sum on `.card-name` an effect of `--letters` letters fits
+   at about 360px divided by that many. The box starts a little higher than
+   a ship's numbers, so that both lines clear the frame. */
 .card-text {
+  align-content: center;
   color: var(--n1);
   display: grid;
   font-family: var(--mono);
-  font-size: 0.53125rem;
+  font-size: clamp(0.4375rem, 360px / var(--letters), 0.59375rem);
   font-weight: 700;
+  height: 22px;
   inset-block-start: 195px;
-  inset-inline: 12px;
+  inset-inline: 13px;
   letter-spacing: 0.05em;
-  line-height: 1.05;
+  line-height: 1.1;
   text-align: center;
   text-transform: uppercase;
   text-wrap: balance;
@@ -1611,6 +1634,12 @@
    ships get smaller and the enemy plate spans the width below the top
    bar. */
 @media (max-width: 1180px) {
+  /* The enemy plate no longer hangs from the top bar, so the board needs
+     that much more height. */
+  .app {
+    min-height: 868px;
+  }
+
   .deck {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1640,12 +1669,23 @@
   }
 }
 
+/* A narrower window still: the ships stand closer, and their names are set
+   tighter so that neighbours do not touch. */
 @media (max-width: 960px) {
   .unit,
   .slot {
     width: 92px;
   }
 
+  .unit-name {
+    font-size: 0.59375rem;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* Smaller ships: in that narrower window, and in a narrow window that is
+   also too low for the full board. */
+@media (max-width: 960px), (max-width: 1180px) and (max-height: 867px) {
   .unit-art {
     width: 84px;
   }
@@ -1674,6 +1714,47 @@
 
   .unit-stats {
     width: 84px;
+  }
+}
+
+/* A narrow window that is also low, such as 1024 by 768: everything but the
+   cards closes up, so the whole board still fits with nothing cut off. */
+@media (min-width: 861px) and (max-width: 1180px) and (max-height: 867px) {
+  .app {
+    gap: 4px;
+    min-height: 760px;
+    padding-top: 6px;
+  }
+
+  .board {
+    gap: 4px;
+    grid-template-rows: auto minmax(146px, 1fr) auto minmax(146px, 1fr) auto;
+  }
+
+  .zone {
+    padding-block: 4px;
+  }
+
+  .mothership.enemy {
+    height: 72px;
+    padding-block: 4px calc(var(--prow) + 8px);
+  }
+
+  .mothership.ally {
+    padding-top: calc(var(--prow) + 4px);
+  }
+
+  .mothership-data {
+    height: 36px;
+  }
+
+  .turn-bar {
+    padding-block: 0;
+  }
+
+  .hand {
+    min-height: 234px;
+    padding-block: 6px 4px;
   }
 }
 

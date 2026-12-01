@@ -6,9 +6,8 @@
   /* The mark, and the dark disc it sits on and is cut with. */
   --mark: #f4f6fc;
   --disc: #090a0c;
-  /* The grey ring of an emblem, and the outline under a shape. */
+  /* The grey ring of an emblem. */
   --ring-grey: #8d929b;
-  --ink: #0a0b10;
 }
 
 .ship-art,
@@ -96,8 +95,7 @@
   overflow: hidden;
 }
 
-/* The glow is on the drawing alone, so the moving band never makes the
-   browser draw it again. */
+/* The glow is on the drawing alone, not on the band that moves over it. */
 .emblem.holo .ship-art {
   filter: drop-shadow(
     0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
@@ -127,7 +125,7 @@
 }
 
 /* The band waits above the disc, then crosses it. Only its transform is
-   animated, which costs next to nothing. */
+   animated. */
 .emblem.holo .emblem-mark::after {
   animation: hologram-sweep 7s linear infinite;
   background: linear-gradient(
@@ -150,17 +148,17 @@
   }
 }
 
-/* Its glyphs are lit as well. */
-.emblem.holo .emblem-glyphs {
-  filter: drop-shadow(0 0 2px var(--glyph, var(--green)));
-  opacity: 1;
-}
-
 .emblem-glyphs {
   fill: none;
   opacity: 0.8;
   stroke: var(--glyph, var(--green));
   stroke-width: 0.9;
+}
+
+/* The glyphs of a holographic edition are lit as well. */
+.emblem.holo .emblem-glyphs {
+  filter: drop-shadow(0 0 2px var(--glyph, var(--green)));
+  opacity: 1;
 }
 
 .emblem-disc {
@@ -186,7 +184,7 @@
   stroke: color-mix(in srgb, var(--red) 75%, transparent);
 }
 
-.emblem-ring.gap {
+.emblem-ring.hollow {
   stroke: #120b0c;
   stroke-width: 4.3;
 }

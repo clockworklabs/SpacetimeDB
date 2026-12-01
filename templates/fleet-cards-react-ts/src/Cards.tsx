@@ -1,4 +1,4 @@
-import type { PointerEventHandler } from 'react';
+import type { CSSProperties, PointerEventHandler } from 'react';
 import { CardFrame } from './art/CardFrame';
 import { Emblem } from './art/Emblem';
 import { AttackMark, EnergyCrystal, HullPlate } from './art/Icons';
@@ -155,13 +155,17 @@ export function ShipUnit({
   );
 }
 
-// The face of a card. A ship card is a blueprint with the ship's numbers
-// down a rail. A spell card has its own frame: four cut corners, the art in
-// a round scope, and its effect written out instead of attack and hull.
+// The name and the effect sit in boxes of a fixed size on the card. CSS
+// cannot size type to its box, so each is told how many letters it holds,
+// and its rule in Board.css shrinks a long one until it fits.
+const lettersOf = (text: string) =>
+  ({ '--letters': text.length }) as CSSProperties;
+
 // The face of a card, top to bottom: the cost in its tab, the emblem, the
 // name, and at the foot a ship's numbers or what a spell does.
 function CardFace({ card }: { card: Types.HandCard }) {
   const ship = card.kind.tag === 'Ship';
+  const effect = effectOf(card) ?? '';
   return (
     <span className="card">
       <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
@@ -185,7 +189,9 @@ function CardFace({ card }: { card: Types.HandCard }) {
           </Emblem>
         )}
       </span>
-      <span className="card-name">{card.name}</span>
+      <span className="card-name" style={lettersOf(card.name)}>
+        {card.name}
+      </span>
       {ship ? (
         <span className="card-foot">
           <Stat kind="attack" value={card.attack} />
@@ -193,7 +199,9 @@ function CardFace({ card }: { card: Types.HandCard }) {
           {card.shield && <span className="card-keyword">Shield</span>}
         </span>
       ) : (
-        <span className="card-foot card-text">{effectOf(card)}</span>
+        <span className="card-foot card-text" style={lettersOf(effect)}>
+          {effect}
+        </span>
       )}
     </span>
   );
@@ -218,7 +226,7 @@ function CardBack() {
 // high, and thins out as the deck runs down.
 export function DeckPile({ count }: { count: number }) {
   return (
-    <span className="deck-pile" aria-hidden="true">
+    <span className="deck-pile">
       {Array.from({ length: Math.min(3, count) }, (_, index) => (
         <CardBack key={index} />
       ))}

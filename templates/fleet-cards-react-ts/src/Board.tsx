@@ -328,7 +328,7 @@ export function Board({
             );
           })}
         </div>
-        <span className="bay">
+        <span className="bay" aria-hidden="true">
           <DeckPile count={me.deckCount} />
         </span>
       </div>
