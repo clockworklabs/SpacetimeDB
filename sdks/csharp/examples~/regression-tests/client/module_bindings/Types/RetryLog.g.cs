@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class RetryLog
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "attempts")]
+        [DataMember(Name = "Attempts")]
         public uint Attempts;
     }
 }

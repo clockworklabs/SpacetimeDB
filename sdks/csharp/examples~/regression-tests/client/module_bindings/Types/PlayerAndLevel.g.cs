@@ -12,13 +12,13 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class PlayerAndLevel
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "identity")]
+        [DataMember(Name = "Identity")]
         public SpacetimeDB.Identity Identity;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-        [DataMember(Name = "level")]
+        [DataMember(Name = "Level")]
         public ulong Level;
     }
 }

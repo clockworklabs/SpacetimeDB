@@ -12,7 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Person
     {
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

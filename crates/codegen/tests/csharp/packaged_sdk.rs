@@ -1,5 +1,8 @@
 use super::{compiled_typescript_module, module_artifact};
 use spacetimedb_codegen::{generate, CodegenOptions, Csharp};
+use spacetimedb_lib::db::raw_def::v10::{CaseConversionPolicy, RawModuleDefV10Builder};
+use spacetimedb_lib::db::raw_def::v9::TableAccess;
+use spacetimedb_lib::{AlgebraicType, ProductType};
 use spacetimedb_paths::{RootDir, SpacetimePaths};
 use spacetimedb_schema::def::ModuleDef;
 use std::{path::Path, process::Command};
@@ -106,7 +109,30 @@ fn packaged_sdk_builds_the_same_client_after_regeneration() {
 
     fs_err::remove_dir_all(&bindings).unwrap();
     write_bindings(&bindings, compiled_typescript_module());
-    fs_err::write(program, include_str!("Submodule.cs")).unwrap();
+    fs_err::write(&program, include_str!("Submodule.cs")).unwrap();
+    run(&mut run_client);
+
+    // A child namespace named Module must coexist with the root's reducer container.
+    let mut child = RawModuleDefV10Builder::new();
+    child.add_reducer("child_ping", ProductType::unit());
+    let mut root = RawModuleDefV10Builder::new();
+    root.add_reducer("root_ping", ProductType::unit());
+    root.build_table_with_new_type("module_connection_base", ProductType::unit(), true)
+        .with_access(TableAccess::Public)
+        .finish();
+    let row = ProductType::from([("DisplayName", AlgebraicType::String)]);
+    root.build_table_with_new_type("Person", row.clone(), true)
+        .with_access(TableAccess::Public)
+        .finish();
+    child.set_case_conversion_policy(CaseConversionPolicy::None);
+    child
+        .build_table_with_new_type("Person", row, true)
+        .with_access(TableAccess::Public)
+        .finish();
+    root.add_submodule("Module", child.finish());
+    fs_err::remove_dir_all(&bindings).unwrap();
+    write_bindings(&bindings, &root.finish().try_into().unwrap());
+    fs_err::write(program, include_str!("NamedModule.cs")).unwrap();
     run(&mut run_client);
 }
 

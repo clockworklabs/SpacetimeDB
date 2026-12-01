@@ -72,6 +72,7 @@ public sealed class ClientModule : IIncrementalGenerator
         bool UseCliLayout,
         string Namespace,
         string Name,
+        string BaseName,
         Location Location
     );
 
@@ -102,6 +103,7 @@ public sealed class ClientModule : IIncrementalGenerator
                         folder == null,
                         symbol.ContainingNamespace.ToDisplayString(),
                         symbol.Name,
+                        symbol.BaseType?.Name ?? "ModuleConnectionBase",
                         attr.TargetNode.GetLocation()
                     );
                 }
@@ -266,7 +268,7 @@ public sealed class ClientModule : IIncrementalGenerator
             foreach (var function in scope.Functions)
                 source.AppendLine(ClientFunctions.Emit(scope, function, diag));
             if (scope.Parent == null)
-                source.AppendLine(ClientConnectionEmitter.Emit(root));
+                source.AppendLine(ClientConnectionEmitter.Emit(root, wrapper.BaseName));
             source.AppendLine("}");
         }
         return source.ToString();

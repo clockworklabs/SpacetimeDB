@@ -154,7 +154,11 @@ fn identifier(name: &str) -> Cow<'_, str> {
 }
 
 fn module_class(module: &ModuleDef) -> String {
-    let mut name = String::from("Module");
+    available_class_name(module, "Module")
+}
+
+fn available_class_name(module: &ModuleDef, preferred: &str) -> String {
+    let mut name = String::from(preferred);
     while module
         .types()
         .any(|ty| collect_case(Case::Pascal, ty.accessor_name.name_segments()) == name)
@@ -167,6 +171,10 @@ fn module_class(module: &ModuleDef) -> String {
         || module
             .views()
             .any(|v| v.accessor_name.deref().to_case(Case::Pascal) == name)
+        || module
+            .submodules()
+            .values()
+            .any(|child| child.mount_accessor_name().unwrap().deref() == name)
     {
         name.push('_');
     }
@@ -221,13 +229,12 @@ fn write_product_fields(
                 writeln!(out, "[SpacetimeDB.Default({default})]");
             }
             let wire = wire_product.elements[i].name.as_deref().expect("named product field");
-            writeln!(out, "[DataMember(Name = \"{wire}\")]");
-            writeln!(
-                out,
-                "public {} {};",
-                ty_fmt(module, ty),
-                field.deref().to_case(Case::Pascal)
-            );
+            let member = field.deref().to_case(Case::Pascal);
+            if wire != member.to_case(Case::Snake) {
+                writeln!(out, "[SpacetimeDB.ClientColumnName(\"{wire}\")]");
+            }
+            writeln!(out, "[DataMember(Name = \"{field}\")]");
+            writeln!(out, "public {} {member};", ty_fmt(module, ty));
         }
     });
 }
@@ -424,7 +431,8 @@ impl Lang for Csharp<'_> {
     fn generate_global_files(&self, module: &ModuleDef, options: &CodegenOptions) -> Vec<OutputFile> {
         let mut out = CsharpAutogen::new(self.namespace, &[], true);
         writeln!(out, "[SpacetimeDB.ClientConnection]");
-        writeln!(out, "public sealed class DbConnection : ModuleConnectionBase {{ }}");
+        let base = available_class_name(module, "ModuleConnectionBase");
+        writeln!(out, "public sealed class DbConnection : {base} {{ }}");
         let mut files = vec![OutputFile {
             filename: "SpacetimeDBClient.g.cs".into(),
             code: out.into_inner(),

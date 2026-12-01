@@ -12,7 +12,7 @@ namespace SpacetimeDB.Types.MyAuth
     [DataContract]
     public sealed partial class Notice
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
     }
 }

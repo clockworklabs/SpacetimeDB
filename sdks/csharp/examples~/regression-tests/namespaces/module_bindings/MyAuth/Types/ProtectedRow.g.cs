@@ -13,11 +13,11 @@ namespace SpacetimeDB.Types.MyAuth
     public sealed partial class ProtectedRow
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "owner")]
+        [DataMember(Name = "Owner")]
         public SpacetimeDB.Identity Owner;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public uint Value;
     }
 }

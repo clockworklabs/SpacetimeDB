@@ -13,11 +13,11 @@ namespace SpacetimeDB.Types
     public sealed partial class WhereTest
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public uint Value;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

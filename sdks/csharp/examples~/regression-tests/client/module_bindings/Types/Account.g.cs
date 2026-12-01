@@ -14,12 +14,12 @@ namespace SpacetimeDB.Types
     {
         [SpacetimeDB.PrimaryKey]
         [SpacetimeDB.AutoInc]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
         [SpacetimeDB.Unique]
-        [DataMember(Name = "identity")]
+        [DataMember(Name = "Identity")]
         public SpacetimeDB.Identity Identity;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

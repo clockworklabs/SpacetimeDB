@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class NullableVec
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "pos")]
+        [DataMember(Name = "Pos")]
         public DbVector2? Pos;
     }
 }

@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
     public sealed partial class EqualityProduct
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-        [DataMember(Name = "price")]
+        [DataMember(Name = "Price")]
         public int Price;
-        [DataMember(Name = "quantity")]
+        [DataMember(Name = "Quantity")]
         public int Quantity;
     }
 }

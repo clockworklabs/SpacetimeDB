@@ -12,9 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class RefUser
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public int Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public int Value;
     }
 }

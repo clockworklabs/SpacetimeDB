@@ -19,6 +19,15 @@ namespace SpacetimeDB
         }
     }
 
+    /// <summary>Specifies the SQL column name when it differs from the field's snake_case name.</summary>
+    [AttributeUsage(AttributeTargets.Field)]
+    public sealed class ClientColumnNameAttribute : Attribute
+    {
+        public string Name { get; }
+
+        public ClientColumnNameAttribute(string name) => Name = name;
+    }
+
     /// <summary>Describes an index or unique constraint with no equivalent C# module attribute.</summary>
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class ClientIndexAttribute : Attribute

@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class PlayerAction
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "action")]
+        [DataMember(Name = "Action")]
         public GameAction Action;
     }
 }

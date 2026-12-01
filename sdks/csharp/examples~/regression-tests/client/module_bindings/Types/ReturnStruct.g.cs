@@ -12,9 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ReturnStruct
     {
-        [DataMember(Name = "a")]
+        [DataMember(Name = "A")]
         public uint A;
-        [DataMember(Name = "b")]
+        [DataMember(Name = "B")]
         public string B;
     }
 }

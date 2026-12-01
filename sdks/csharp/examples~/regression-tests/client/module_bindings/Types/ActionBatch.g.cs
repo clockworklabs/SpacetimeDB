@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class ActionBatch
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "actions")]
+        [DataMember(Name = "Actions")]
         public System.Collections.Generic.List<GameAction?> Actions;
     }
 }

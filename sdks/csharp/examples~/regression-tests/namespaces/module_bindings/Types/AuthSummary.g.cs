@@ -12,7 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class AuthSummary
     {
-        [DataMember(Name = "score")]
+        [DataMember(Name = "Score")]
         public uint Score;
     }
 }

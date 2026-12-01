@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class ExampleData
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "indexed")]
+        [DataMember(Name = "Indexed")]
         public uint Indexed;
     }
 }

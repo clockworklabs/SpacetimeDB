@@ -13,11 +13,11 @@ namespace SpacetimeDB.Types
     public sealed partial class EqualityOrder
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "customer_name")]
+        [DataMember(Name = "CustomerName")]
         public string? CustomerName;
-        [DataMember(Name = "items")]
+        [DataMember(Name = "Items")]
         public System.Collections.Generic.List<ProductItem>? Items;
     }
 }

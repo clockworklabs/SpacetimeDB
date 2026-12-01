@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types.@class.Branch.Leaf
     public sealed partial class RefUser
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public int Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public int Value;
     }
 }

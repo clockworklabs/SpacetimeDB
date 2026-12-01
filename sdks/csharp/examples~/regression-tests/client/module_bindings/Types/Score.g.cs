@@ -12,11 +12,11 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Score
     {
-        [DataMember(Name = "player_id")]
+        [DataMember(Name = "PlayerId")]
         public uint PlayerId;
-        [DataMember(Name = "level")]
+        [DataMember(Name = "Level")]
         public uint Level;
-        [DataMember(Name = "points")]
+        [DataMember(Name = "Points")]
         public long Points;
     }
 }

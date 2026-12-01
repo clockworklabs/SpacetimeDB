@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types.MyAuth
     public sealed partial class User
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "score")]
+        [DataMember(Name = "Score")]
         public uint Score;
     }
 }

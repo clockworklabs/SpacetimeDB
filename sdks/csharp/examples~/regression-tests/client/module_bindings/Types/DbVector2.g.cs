@@ -12,9 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class DbVector2
     {
-        [DataMember(Name = "x")]
+        [DataMember(Name = "X")]
         public int X;
-        [DataMember(Name = "y")]
+        [DataMember(Name = "Y")]
         public int Y;
     }
 }

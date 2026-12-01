@@ -13,15 +13,15 @@ namespace SpacetimeDB.Types.@class
     public sealed partial class ScheduleResult
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "job_id")]
+        [DataMember(Name = "JobId")]
         public uint JobId;
-        [DataMember(Name = "payload")]
+        [DataMember(Name = "Payload")]
         public uint Payload;
-        [DataMember(Name = "kind")]
+        [DataMember(Name = "Kind")]
         public string Kind;
-        [DataMember(Name = "executions")]
+        [DataMember(Name = "Executions")]
         public uint Executions;
-        [DataMember(Name = "scheduled_id")]
+        [DataMember(Name = "ScheduledId")]
         public ulong ScheduledId;
     }
 }

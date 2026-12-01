@@ -15,7 +15,7 @@ internal static class ClientConnectionEmitter
         return reader.ReadToEnd();
     }
 
-    internal static string Emit(ClientScope root)
+    internal static string Emit(ClientScope root, string baseName)
     {
         var queries = new StringBuilder();
         var dispatch = new StringBuilder();
@@ -38,6 +38,7 @@ internal static class ClientConnectionEmitter
             }
         }
         return Template
+            .Replace("ModuleConnectionBase", baseName)
             .Replace("            /* all table queries */", queries.ToString().TrimEnd())
             .Replace("                /* reducer dispatch */", dispatch.ToString().TrimEnd());
     }

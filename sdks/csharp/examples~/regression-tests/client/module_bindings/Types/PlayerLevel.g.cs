@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class PlayerLevel
     {
         [SpacetimeDB.Unique]
-        [DataMember(Name = "player_id")]
+        [DataMember(Name = "PlayerId")]
         public ulong PlayerId;
-        [DataMember(Name = "level")]
+        [DataMember(Name = "Level")]
         public ulong Level;
     }
 }

@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class ViewPkMembershipSecondary
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "player_id")]
+        [DataMember(Name = "PlayerId")]
         public ulong PlayerId;
     }
 }

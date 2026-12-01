@@ -12,9 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class LogEntry
     {
-        [DataMember(Name = "message")]
+        [DataMember(Name = "Message")]
         public string Message;
-        [DataMember(Name = "timestamp")]
+        [DataMember(Name = "Timestamp")]
         public ulong Timestamp;
     }
 }

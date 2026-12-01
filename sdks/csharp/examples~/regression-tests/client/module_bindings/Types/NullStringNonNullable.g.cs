@@ -14,9 +14,9 @@ namespace SpacetimeDB.Types
     {
         [SpacetimeDB.PrimaryKey]
         [SpacetimeDB.AutoInc]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

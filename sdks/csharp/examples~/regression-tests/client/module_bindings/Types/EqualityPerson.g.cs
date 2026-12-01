@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types
     public sealed partial class EqualityPerson
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

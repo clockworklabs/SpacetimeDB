@@ -135,13 +135,11 @@ internal static class ClientTables
         field
             .GetAttributes()
             .FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString()
-                == "System.Runtime.Serialization.DataMemberAttribute"
+                a.AttributeClass?.ToDisplayString() == "SpacetimeDB.ClientColumnNameAttribute"
             )
-            is { } attr
-        && Option(attr, "Name") is { } wire
-            ? wire
-            : SnakeCase(field.Name);
+            ?.ConstructorArguments[0]
+            .Value as string
+        ?? SnakeCase(field.Name);
 
     internal static string TableName(ClientScope scope, ClientTable table) =>
         scope.Parent == null

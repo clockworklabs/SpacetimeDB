@@ -13,55 +13,55 @@ namespace SpacetimeDB.Types
     public sealed partial class ExampleData
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "primary")]
+        [DataMember(Name = "Primary")]
         public uint Primary;
-        [DataMember(Name = "test_pass")]
+        [DataMember(Name = "TestPass")]
         public uint TestPass;
         [SpacetimeDB.Default("This is a default string")]
-        [DataMember(Name = "default_string")]
+        [DataMember(Name = "DefaultString")]
         public string DefaultString;
         [SpacetimeDB.Default(true)]
-        [DataMember(Name = "default_bool")]
+        [DataMember(Name = "DefaultBool")]
         public bool DefaultBool;
         [SpacetimeDB.Default((sbyte)2)]
-        [DataMember(Name = "default_i_8")]
+        [DataMember(Name = "DefaultI8")]
         public sbyte DefaultI8;
         [SpacetimeDB.Default((byte)2)]
-        [DataMember(Name = "default_u_8")]
+        [DataMember(Name = "DefaultU8")]
         public byte DefaultU8;
         [SpacetimeDB.Default((short)2)]
-        [DataMember(Name = "default_i_16")]
+        [DataMember(Name = "DefaultI16")]
         public short DefaultI16;
         [SpacetimeDB.Default((ushort)2)]
-        [DataMember(Name = "default_u_16")]
+        [DataMember(Name = "DefaultU16")]
         public ushort DefaultU16;
         [SpacetimeDB.Default(2)]
-        [DataMember(Name = "default_i_32")]
+        [DataMember(Name = "DefaultI32")]
         public int DefaultI32;
         [SpacetimeDB.Default(2U)]
-        [DataMember(Name = "default_u_32")]
+        [DataMember(Name = "DefaultU32")]
         public uint DefaultU32;
         [SpacetimeDB.Default(2L)]
-        [DataMember(Name = "default_i_64")]
+        [DataMember(Name = "DefaultI64")]
         public long DefaultI64;
         [SpacetimeDB.Default(2UL)]
-        [DataMember(Name = "default_u_64")]
+        [DataMember(Name = "DefaultU64")]
         public ulong DefaultU64;
         [SpacetimeDB.Default(2)]
-        [DataMember(Name = "default_hex")]
+        [DataMember(Name = "DefaultHex")]
         public int DefaultHex;
         [SpacetimeDB.Default(2)]
-        [DataMember(Name = "default_bin")]
+        [DataMember(Name = "DefaultBin")]
         public int DefaultBin;
         [SpacetimeDB.Default(2F)]
-        [DataMember(Name = "default_f_32")]
+        [DataMember(Name = "DefaultF32")]
         public float DefaultF32;
         [SpacetimeDB.Default(2D)]
-        [DataMember(Name = "default_f_64")]
+        [DataMember(Name = "DefaultF64")]
         public double DefaultF64;
-        [DataMember(Name = "default_enum")]
+        [DataMember(Name = "DefaultEnum")]
         public MyEnum DefaultEnum;
-        [DataMember(Name = "default_null")]
+        [DataMember(Name = "DefaultNull")]
         public MyStruct? DefaultNull;
     }
 }

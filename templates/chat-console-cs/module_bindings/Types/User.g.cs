@@ -13,11 +13,11 @@ namespace SpacetimeDB.Types
     public sealed partial class User
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "identity")]
+        [DataMember(Name = "Identity")]
         public SpacetimeDB.Identity Identity;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string? Name;
-        [DataMember(Name = "online")]
+        [DataMember(Name = "Online")]
         public bool Online;
     }
 }

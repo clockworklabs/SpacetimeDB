@@ -12,9 +12,9 @@ namespace SpacetimeDB.Types.@class.Branch
     [DataContract]
     public sealed partial class User
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public int Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public int Value;
     }
 }

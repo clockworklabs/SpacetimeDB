@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
     public sealed partial class User
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public SpacetimeDB.Uuid Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-        [DataMember(Name = "is_admin")]
+        [DataMember(Name = "IsAdmin")]
         public bool IsAdmin;
-        [DataMember(Name = "age")]
+        [DataMember(Name = "Age")]
         public byte Age;
     }
 }

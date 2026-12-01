@@ -13,9 +13,9 @@ namespace SpacetimeDB.Types.@class
     public sealed partial class User
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "message")]
+        [DataMember(Name = "Message")]
         public string Message;
     }
 }

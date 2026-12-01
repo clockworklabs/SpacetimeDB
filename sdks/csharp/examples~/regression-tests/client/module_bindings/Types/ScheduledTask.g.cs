@@ -12,11 +12,11 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ScheduledTask
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "task_name")]
+        [DataMember(Name = "TaskName")]
         public string TaskName;
-        [DataMember(Name = "scheduled_at")]
+        [DataMember(Name = "ScheduledAt")]
         public SpacetimeDB.ScheduleAt ScheduledAt;
     }
 }

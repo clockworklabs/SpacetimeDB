@@ -12,7 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class MyTable
     {
-        [DataMember(Name = "field")]
+        [DataMember(Name = "Field")]
         public ReturnStruct Field;
     }
 }

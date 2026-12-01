@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types
     public sealed partial class ExtraRow
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
     }
 }

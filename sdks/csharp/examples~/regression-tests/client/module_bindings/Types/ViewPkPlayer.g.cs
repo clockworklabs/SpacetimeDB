@@ -13,11 +13,11 @@ namespace SpacetimeDB.Types
     public sealed partial class ViewPkPlayer
     {
         [SpacetimeDB.PrimaryKey]
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "sender")]
+        [DataMember(Name = "Sender")]
         public SpacetimeDB.Identity Sender;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
     }
 }

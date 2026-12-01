@@ -12,13 +12,13 @@ namespace SpacetimeDB.Types.MyAuth
     [DataContract]
     public sealed partial class ReducerJob
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "job_id")]
+        [DataMember(Name = "JobId")]
         public uint JobId;
-        [DataMember(Name = "due")]
+        [DataMember(Name = "Due")]
         public SpacetimeDB.ScheduleAt Due;
-        [DataMember(Name = "payload")]
+        [DataMember(Name = "Payload")]
         public uint Payload;
     }
 }

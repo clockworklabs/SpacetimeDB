@@ -12,7 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class NestedResult
     {
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public int Value;
     }
 }
