@@ -117,6 +117,10 @@
   --channel: #0b0c0e;
   /* The soft light around bright lines and type. */
   --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+  /* How long a played card, a missile or an attacker takes to arrive. The
+     landing of a ship and the flash of a hit wait this long, so they happen
+     when it gets there. It matches IMPACT_MS in motion.ts. */
+  --impact: 0.28s;
 
   display: grid;
   gap: 6px;
@@ -553,7 +557,7 @@
 /* Ships in play */
 
 .unit {
-  animation: warp-in 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+  animation: land 0.42s var(--impact) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   background: none;
   border: 0;
   color: inherit;
@@ -575,18 +579,37 @@
   opacity: 1;
 }
 
-/* A new ship jumps in from its own side of the board. */
-@keyframes warp-in {
+/* A new ship lands: it stays unseen while its card flies to its place,
+   then drops in from above the board, too large and too bright. */
+@keyframes land {
   from {
     filter: brightness(3);
     opacity: 0;
-    scale: 0.5 1.7;
-    translate: 0 var(--warp-from, 50px);
+    scale: 1.5;
   }
 }
 
-.zone.enemy .unit {
-  --warp-from: -50px;
+/* As it lands, a ring in its side's colour spreads out from it. */
+.unit-ring::after {
+  animation: ring-pulse 0.5s calc(var(--impact) + 0.1s) ease-out backwards;
+  border: 2px solid var(--side);
+  border-radius: 50%;
+  content: '';
+  inset: -2px;
+  opacity: 0;
+  position: absolute;
+}
+
+@keyframes ring-pulse {
+  from {
+    opacity: 0.9;
+    scale: 0.7;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1.55;
+  }
 }
 
 /* The ship's emblem. */
@@ -934,23 +957,116 @@
   }
 }
 
-/* Hit: the ship flashes white and shakes when its hull drops. */
+/* Hit: the ship flashes white and shakes when its hull drops. The flash
+   waits for whatever caused it to arrive. */
 .hit {
-  animation: hit 0.55s ease-out;
+  animation: hit 0.55s var(--impact) ease-out;
 }
 
 /* Mend: it glows green when its hull comes back. */
 .mend {
-  animation: mend 0.7s ease-out;
+  animation: mend 0.7s var(--impact) ease-out;
 }
 
 /* A hull plate only flashes, since it is fixed to the screen edge. */
 .hull-plate.hit {
-  animation: hull-hit 0.55s ease-out;
+  animation: hull-hit 0.55s var(--impact) ease-out;
 }
 
 .hull-plate.mend {
-  animation: hull-mend 0.7s ease-out;
+  animation: hull-mend 0.7s var(--impact) ease-out;
+}
+
+/* The number that rises from whatever lost or gained hull. */
+.pop {
+  animation: pop-rise 0.95s var(--impact) ease-out both;
+  color: var(--green);
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  font-weight: 700;
+  pointer-events: none;
+  position: fixed;
+  text-shadow:
+    0 0 3px var(--space),
+    0 0 10px currentcolor;
+  translate: -50% -50%;
+  z-index: 32;
+}
+
+.pop.harm {
+  color: var(--red);
+}
+
+@keyframes pop-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.6);
+  }
+
+  18% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.2);
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+
+/* A destroyed ship: the two halves of its emblem drift apart and fade,
+   once what destroyed it has arrived. */
+.wreck {
+  aspect-ratio: 1;
+  pointer-events: none;
+  position: fixed;
+  z-index: 3;
+}
+
+.wreck-half {
+  animation: wreck-part 0.7s var(--impact) ease-in both;
+  clip-path: inset(0 50% 0 0);
+  inset: 0;
+  position: absolute;
+}
+
+.wreck-half + .wreck-half {
+  --drift: 1;
+
+  clip-path: inset(0 0 0 50%);
+}
+
+@keyframes wreck-part {
+  12% {
+    filter: brightness(3);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--drift, -1) * 20px), 12px)
+      rotate(calc(var(--drift, -1) * 16deg));
+  }
+}
+
+/* A streak of light from a spell to what it hits, in the colour `--tone`.
+   motion.ts places its head and turns it along its path. */
+.bolt {
+  background: linear-gradient(90deg, transparent, var(--tone));
+  border-radius: 2px;
+  box-shadow: 0 0 10px var(--tone);
+  height: 4px;
+  left: 0;
+  margin: -2px 0 0 -64px;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  transform-origin: 100% 50%;
+  width: 64px;
+  z-index: 31;
 }
 
 @keyframes mend {
@@ -1174,6 +1290,9 @@
 
 /* Hand */
 
+/* The cards lie side by side while there is room. In a narrower window a
+   full hand closes up: each card but the last gives up some of its width
+   and is overlapped by the next. */
 .hand {
   display: flex;
   gap: 10px;
@@ -1199,10 +1318,14 @@
 
 /* Each card has a slot in the hand, which also holds the Cast button. */
 .hand-slot {
-  flex: none;
+  flex: 0 1 150px;
   height: 224px;
+  min-width: 64px;
   position: relative;
-  width: 150px;
+}
+
+.hand-slot:last-child {
+  flex-shrink: 0;
 }
 
 /* `--tint` is the one colour of a card: the faint colour of its glass and
@@ -1211,7 +1334,6 @@
   --tint: var(--n4);
   --glyph: var(--green);
 
-  animation: draw 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   background: none;
   border: 0;
   color: inherit;
@@ -1223,10 +1345,12 @@
   position: relative;
   text-align: left;
   text-transform: none;
+  transform-origin: 50% 100%;
   transition:
     translate 0.18s,
+    scale 0.18s,
     filter 0.18s;
-  width: 100%;
+  width: 150px;
 }
 
 /* A spell's tint says what it does: red harms, green mends. Its glyphs
@@ -1291,13 +1415,6 @@
   color: color-mix(in srgb, var(--glyph) 40%, #fff);
 }
 
-@keyframes draw {
-  from {
-    opacity: 0;
-    translate: 0 40px;
-  }
-}
-
 /* On a card you can play, a finger moving sideways scrolls the hand; any
    other way, it drags the card. */
 .hand-card:not(:disabled) {
@@ -1334,12 +1451,21 @@
   box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 22%, transparent);
 }
 
+/* The card under the pointer rises above its neighbours and grows a
+   little, so it can be read even when the hand is closed up. That goes for
+   a card you cannot play too. */
+.hand-card:hover,
+.hand-card.armed {
+  scale: 1.08;
+  translate: 0 -10px;
+  z-index: 2;
+}
+
 .hand-card:hover:not(:disabled),
 .hand-card.armed {
   filter: drop-shadow(
     0 0 12px color-mix(in srgb, var(--tint) 55%, transparent)
   );
-  translate: 0 -10px;
 }
 
 /* An armed spell stays lifted, and glows brighter than a hovered card. */
@@ -1537,16 +1663,16 @@
 /* The button that casts an armed spell with no target. It sits on the card,
    where the hand cannot clip it. */
 .cast {
-  left: 50%;
+  /* The middle of the card, which may be wider than its slot. */
+  left: 75px;
   position: absolute;
   top: 48px;
   translate: -50% 0;
-  z-index: 1;
+  z-index: 3;
 }
 
 /* The card you are carrying, drawn over the page at the pointer. */
 .dragged-card {
-  animation: none;
   filter: drop-shadow(
     0 0 18px color-mix(in srgb, var(--tint) 70%, transparent)
   );
@@ -1555,8 +1681,68 @@
   position: fixed;
   scale: 1.05;
   transition: none;
-  width: 150px;
   z-index: 30;
+}
+
+/* A card that has just been played, shown over the board (see
+   PlayedCard.tsx, which moves it). */
+.played-card {
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--tint) 60%, transparent)
+  );
+  height: 224px;
+  pointer-events: none;
+  position: fixed;
+  transition: none;
+  z-index: 30;
+}
+
+/* An enemy card is held up large beside the enemy's lane, clear of the
+   ships in a wide window. */
+.played-card.enemy {
+  left: max(20px, 50% - 690px);
+  top: 124px;
+  transform: scale(1.25);
+}
+
+/* Your own card stays where you let go of it: `left` and `top` are its
+   middle. */
+.played-card.ally {
+  margin: -112px 0 0 -75px;
+}
+
+/* The enemy's hand: a fan of small card backs in the enemy's plate. Each is
+   turned and lowered by how far it is from the middle, `--turn`. A new one
+   arrives large, from the deck count beside it. */
+.hand-fan {
+  align-items: center;
+  display: flex;
+  height: 24px;
+  padding-left: 8px;
+}
+
+.mini-back {
+  animation: fan-in 0.45s ease-out backwards;
+  background:
+    radial-gradient(circle, var(--ring-grey) 0 2px, transparent 2.6px), #0d0f12;
+  border: 1px solid var(--rail);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 0 0 2px #0d0f12,
+    inset 0 0 0 3px color-mix(in srgb, var(--rail) 40%, transparent);
+  height: 22px;
+  margin-left: -8px;
+  rotate: calc(var(--turn) * 5deg);
+  translate: 0 calc(var(--turn) * var(--turn) * 0.45px);
+  width: 15px;
+}
+
+@keyframes fan-in {
+  from {
+    opacity: 0;
+    scale: 1.9;
+    translate: 40px 4px;
+  }
 }
 
 /* A cancelled drag springs back to the hand. */
@@ -1651,7 +1837,6 @@
   }
 
   .hand {
-    overflow-x: auto;
     padding-inline: 4px;
   }
 
@@ -1944,13 +2129,34 @@
     padding: 0.6rem 0.8rem;
   }
 
+  /* On a phone the hand scrolls sideways instead of closing up, since a
+     finger cannot hover over a card to read it. */
   .hand {
     margin: 0 -10px;
     min-height: 240px;
+    overflow-x: auto;
     padding: 12px 10px 4px;
+  }
+
+  .hand-slot {
+    flex-shrink: 0;
+  }
+
+  /* There is no room in the slim bar for the fan, or beside the lane for a
+     card held up, so the enemy's card is shown over the middle. */
+  .hand-fan {
+    display: none;
+  }
+
+  .played-card.enemy {
+    left: calc(50% - 75px);
+    top: 96px;
+    transform: none;
   }
 }
 
+/* Less motion: nothing travels, shakes or pulses. The movement that
+   motion.ts adds is switched off there. A number and a wreck only fade. */
 @media (prefers-reduced-motion: reduce) {
   .hull-plate.hit,
   .hull-plate.mend,
@@ -1958,15 +2164,27 @@
   .aim-arrow,
   .aim-contact,
   .unit,
+  .unit-ring::after,
   .emblem-glyphs,
   .unit-art::after,
   .hull-core::after,
   .hit,
   .turn-label,
-  .hand-card,
+  .mini-back,
   .meter.critical .cell,
   .timer.urgent .timer-value {
     animation: none !important;
+  }
+
+  .pop,
+  .wreck-half {
+    animation-name: fade-away;
+  }
+
+  @keyframes fade-away {
+    to {
+      opacity: 0;
+    }
   }
 
   .unit,

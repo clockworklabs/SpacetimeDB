@@ -56,6 +56,10 @@ my-spacetime-app/
 │   ├── targeting.ts      # Which ships and motherships a card or ship can aim at
 │   ├── useDrag.ts        # Dragging cards and ships to their targets
 │   ├── AimArrow.tsx      # The arrow drawn while you aim
+│   ├── usePlays.ts       # Shows each card as it is played, from the `played` table
+│   ├── PlayedCard.tsx    # A played card, held up and then sent to what it hits
+│   ├── useBoardMotion.ts # Slides, draws, lunges, damage numbers, and wrecks
+│   ├── motion.ts         # The small animation helpers those two use
 │   ├── GameMenu.tsx      # The gear menu that holds Concede
 │   ├── Mothership.tsx    # A mothership with its hull and energy meters
 │   ├── Cards.tsx         # Ships in play and cards in hand

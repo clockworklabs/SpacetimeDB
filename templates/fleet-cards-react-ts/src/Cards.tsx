@@ -1,4 +1,8 @@
-import type { CSSProperties, PointerEventHandler } from 'react';
+import {
+  forwardRef,
+  type CSSProperties,
+  type PointerEventHandler,
+} from 'react';
 import { CardFrame } from './art/CardFrame';
 import { Emblem } from './art/Emblem';
 import { AttackMark, EnergyCrystal, HullPlate } from './art/Icons';
@@ -6,6 +10,7 @@ import { FleetMark } from './art/Motherships';
 import { ShipArt } from './art/Ships';
 import { SpellArt } from './art/Spells';
 import type * as Types from './module_bindings/types';
+import type { Box } from './motion';
 import type { Drag } from './useDrag';
 import { useHullChange } from './useHullChange';
 
@@ -40,9 +45,17 @@ function describe(
   return parts.join(', ');
 }
 
+// What it takes to draw a card's face. A card in your hand has it, and so
+// does a row of the `played` table, which is how a card the enemy played
+// can be shown.
+export type CardLook = Pick<
+  Types.HandCard,
+  'name' | 'cost' | 'kind' | 'attack' | 'hull' | 'shield' | 'amount' | 'holo'
+>;
+
 // A spell's card text, built from what the server says the spell does. A
 // ship card has none.
-function effectOf(card: Types.HandCard) {
+function effectOf(card: CardLook) {
   switch (card.kind.tag) {
     case 'Damage':
       return `Deal ${card.amount} damage`;
@@ -128,6 +141,8 @@ export function ShipUnit({
       // its stats when it cannot act.
       aria-disabled={!onClick}
       className={classes}
+      // `data-slide` marks what useBoardMotion moves.
+      data-slide={target}
       data-target={target}
       onClick={onClick}
       onPointerDown={onPointerDown}
@@ -163,7 +178,7 @@ const lettersOf = (text: string) =>
 
 // The face of a card, top to bottom: the cost in its tab, the emblem, the
 // name, and at the foot a ship's numbers or what a spell does.
-function CardFace({ card }: { card: Types.HandCard }) {
+function CardFace({ card }: { card: CardLook }) {
   const ship = card.kind.tag === 'Ship';
   const effect = effectOf(card) ?? '';
   return (
@@ -207,6 +222,27 @@ function CardFace({ card }: { card: Types.HandCard }) {
   );
 }
 
+// A ship that has just been destroyed, drawn where it stood: its emblem in
+// two halves that drift apart and fade. It is not a `.unit`, so nothing
+// can aim at it.
+export function Wreck({ ship, box }: { ship: Types.Ship; box: Box }) {
+  const emblem = (
+    <Emblem seed={ship.name} hull={0} maxHull={ship.maxHull} holo={ship.holo}>
+      <ShipArt name={ship.name} />
+    </Emblem>
+  );
+  return (
+    <span
+      aria-hidden="true"
+      className="wreck"
+      style={{ left: box.left, top: box.top, width: box.width }}
+    >
+      <span className="wreck-half">{emblem}</span>
+      <span className="wreck-half">{emblem}</span>
+    </span>
+  );
+}
+
 // The back of a card: the same glass and frame as the face, around the
 // emblem of your fleet.
 function CardBack() {
@@ -237,7 +273,7 @@ export function DeckPile({ count }: { count: number }) {
 // The classes that set a card's look (see `.hand-card` in Board.css). A
 // spell card is tinted by what it does, and a ship card is plain glass. A
 // rare holographic edition of either is foil.
-function lookOf(card: Types.HandCard) {
+function lookOf(card: CardLook) {
   return [
     card.kind.tag !== 'Ship' && `spell spell-${card.kind.tag.toLowerCase()}`,
     card.holo && 'holo',
@@ -274,7 +310,7 @@ export function HandCard({
     .filter(Boolean)
     .join(' ');
   return (
-    <span className="hand-slot">
+    <span className="hand-slot" data-slide={`card:${card.id}`}>
       <button
         aria-label={
           effect
@@ -299,6 +335,20 @@ export function HandCard({
   );
 }
 
+// A card on its own over the page, not in the hand: the one you are
+// carrying, or one that has just been played.
+export const LooseCard = forwardRef<
+  HTMLSpanElement,
+  { card: CardLook; className: string; style?: CSSProperties }
+>(function LooseCard({ card, className, style }, ref) {
+  const classes = ['hand-card', className, ...lookOf(card)].filter(Boolean);
+  return (
+    <span className={classes.join(' ')} ref={ref} style={style}>
+      <CardFace card={card} />
+    </span>
+  );
+});
+
 // The card you are carrying out of your hand. It is drawn over the page
 // instead of moving the card in the hand, because the hand clips whatever
 // leaves it once it scrolls.
@@ -309,22 +359,15 @@ export function DraggedCard({
   card: Types.HandCard;
   drag: Drag<unknown>;
 }) {
-  const classes = [
-    'hand-card',
-    'dragged-card',
-    ...lookOf(card),
-    drag.returning && 'returning',
-  ].filter(Boolean);
   return (
-    <span
-      className={classes.join(' ')}
+    <LooseCard
+      card={card}
+      className={drag.returning ? 'dragged-card returning' : 'dragged-card'}
       style={{
         left: drag.box.left,
         top: drag.box.top,
         translate: `${drag.dx}px ${drag.dy}px`,
       }}
-    >
-      <CardFace card={card} />
-    </span>
+    />
   );
 }

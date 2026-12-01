@@ -44,6 +44,7 @@ function App() {
   const [seats, seatsReady] = useTable(tables.seat);
   const [ships] = useTable(tables.ship);
   const [hand] = useTable(tables.myHand);
+  const [played, playedReady] = useTable(tables.played);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
   const playCard = useReducer(reducers.playCard);
@@ -171,6 +172,11 @@ function App() {
         myShips={gameShips.filter(row => row.seatIndex === mySeat.seatIndex)}
         enemyShips={gameShips.filter(row => row.seatIndex === enemy.seatIndex)}
         hand={hand.filter(row => row.gameId === game.id)}
+        // Left out until the table has loaded, so the board can tell the
+        // cards played before it opened from the ones played after.
+        plays={
+          playedReady ? played.filter(row => row.gameId === game.id) : undefined
+        }
         onPlayCard={cardId => run(() => playCard({ cardId }))}
         onCastSpell={(cardId, targetShipId) =>
           run(() => castSpell({ cardId, targetShipId }))

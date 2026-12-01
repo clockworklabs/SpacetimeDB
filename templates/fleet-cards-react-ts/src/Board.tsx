@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
 import { MothershipArt } from './art/Motherships';
-import { DeckPile, DraggedCard, HandCard, ShipUnit } from './Cards';
+import { DeckPile, DraggedCard, HandCard, ShipUnit, Wreck } from './Cards';
 import { Mothership } from './Mothership';
+import type { Box } from './motion';
+import { PlayedCard } from './PlayedCard';
 import type * as Types from './module_bindings/types';
 import {
   aimOf,
@@ -17,7 +19,9 @@ import {
   targetShipId,
   type Source,
 } from './targeting';
+import { useBoardMotion } from './useBoardMotion';
 import { useDrag } from './useDrag';
+import { usePlays, type Showing } from './usePlays';
 import { useTimeLeft } from './useTimeLeft';
 
 // These match the constants at the top of spacetimedb/src/index.ts.
@@ -87,6 +91,8 @@ type BoardProps = {
   myShips: Types.Ship[];
   enemyShips: Types.Ship[];
   hand: Types.HandCard[];
+  // Every card played in this game, or undefined until they have loaded.
+  plays: Types.Played[] | undefined;
   onPlayCard: (cardId: bigint) => Promise<void>;
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<void>;
   onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<void>;
@@ -95,27 +101,47 @@ type BoardProps = {
 
 export function Board({
   game,
-  me,
-  enemy,
-  myShips,
-  enemyShips,
   hand,
+  plays,
   onPlayCard,
   onCastSpell,
   onAttack,
   onEndTurn,
+  ...live
 }: BoardProps) {
   const playing = game.phase.tag === 'Playing';
-  const myTurn = playing && game.activeSeat === me.seatIndex;
+  const myTurn = playing && game.activeSeat === live.me.seatIndex;
+
+  // What the board draws. While one of the enemy's cards is being shown,
+  // that is the board as it was before the card: see usePlays. It is never
+  // held back on your own turn.
+  const { view, showing } = usePlays(
+    plays,
+    {
+      me: live.me,
+      enemy: live.enemy,
+      myShips: live.myShips,
+      enemyShips: live.enemyShips,
+      activeSeat: game.activeSeat,
+    },
+    playing && !myTurn
+  );
+  const { me, enemy, myShips, enemyShips } = view;
   const fleets = { myShips, enemyShips, hand };
+  const board = useRef<HTMLElement>(null);
+  const { wrecks, pops, locate } = useBoardMotion(board, view, hand);
 
   // All the targeting state. You aim with the ship or spell card you armed
   // with a click, or with whatever you are dragging. Either way the move
   // ends in `act`: by a click on a target, or by a drop on one.
   const [armed, setArmed] = useState<Source>();
-  // The card whose play is on its way to the server. It stays out of the
-  // hand until the server has answered.
-  const [sentCardId, setSentCardId] = useState<bigint>();
+  // The card whose play is on its way to the server, and where on the
+  // screen it was when you played it. It stays out of the hand until the
+  // server has answered, and is drawn where it was instead.
+  const [sent, setSent] = useState<{ card: Types.HandCard; from: Box }>();
+  // Where the last card you played was. The server's answer does not say
+  // which card in your hand it was, so its flight starts from here.
+  const lastFrom = useRef<Box>();
 
   const act = (source: Source, target: string) => {
     setArmed(undefined);
@@ -127,16 +153,22 @@ export function Board({
     const card = hand.find(row => row.id === source.id);
     if (!card) return;
     // A spell that hits every enemy ship takes no target.
-    const sent =
+    const answer =
       card.kind.tag === 'Ship'
         ? onPlayCard(card.id)
         : card.kind.tag === 'DamageAll'
           ? onCastSpell(card.id)
           : onCastSpell(card.id, shipId);
-    setSentCardId(card.id);
+    // The card you were carrying, or else the card in your hand.
+    const from = (
+      board.current?.querySelector('.dragged-card') ??
+      board.current?.querySelector(`[data-slide="card:${card.id}"] .hand-card`)
+    )?.getBoundingClientRect();
+    lastFrom.current = from;
+    if (from) setSent({ card, from });
     // Only clear it if no other card has been sent since.
-    void sent.then(() =>
-      setSentCardId(now => (now === card.id ? undefined : now))
+    void answer.then(() =>
+      setSent(now => (now?.card.id === card.id ? undefined : now))
     );
   };
 
@@ -183,6 +215,37 @@ export function Board({
     return () => window.removeEventListener('keydown', disarm);
   }, [armed]);
 
+  // Where on the screen a played card lands: the ship it became, or
+  // whatever a spell hit. A spell with no target ship hits a mothership,
+  // and Flak hits every ship the other side had.
+  const boxesHitBy = ({ play, mine, before }: Showing) => {
+    const kind = play.kind.tag;
+    const targets =
+      kind === 'DamageAll'
+        ? (mine ? before.enemyShips : before.myShips).map(ship =>
+            shipTarget(ship.id)
+          )
+        : play.targetShipId !== undefined
+          ? [shipTarget(play.targetShipId)]
+          : [(kind === 'Repair') === mine ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP];
+    return targets.flatMap(target => locate(target) ?? []);
+  };
+  // Where each of your own cards started from, kept from the moment it is
+  // first shown.
+  const origins = useRef(new Map<bigint, Box | undefined>());
+  const originOf = ({ play }: Showing) => {
+    if (!origins.current.has(play.id)) {
+      origins.current.set(play.id, lastFrom.current);
+    }
+    return origins.current.get(play.id);
+  };
+
+  // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
+  const wrecksOf = (enemySide: boolean) =>
+    wrecks
+      .filter(wreck => wreck.enemy === enemySide)
+      .map(wreck => <Wreck key={wreck.ship.id.toString()} {...wreck} />);
+
   const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
   const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
     .filter(Boolean)
@@ -199,10 +262,15 @@ export function Board({
       .join(' ');
 
   return (
-    <section className={boardClasses}>
+    <section className={boardClasses} ref={board}>
       <Mothership
         seat={enemy}
         enemy
+        // A card that is being shown has already left the hand.
+        fan={
+          enemy.handCount -
+          showing.filter(entry => !entry.mine && !entry.resolved).length
+        }
         active={turnOwner === 'enemy'}
         target={ENEMY_MOTHERSHIP}
         targetable={canTarget(ENEMY_MOTHERSHIP)}
@@ -233,6 +301,7 @@ export function Board({
           })}
           <EmptySlots used={enemyShips.length} />
         </div>
+        {wrecksOf(true)}
       </div>
 
       <div className={`turn-bar turn-${turnOwner}`}>
@@ -279,6 +348,7 @@ export function Board({
           })}
           <EmptySlots used={myShips.length} />
         </div>
+        {wrecksOf(false)}
       </div>
 
       <div className="deck">
@@ -311,7 +381,7 @@ export function Board({
                 card={card}
                 playable={playable}
                 armed={aimingWithCard}
-                away={card.id === sentCardId || card === carried}
+                away={card.id === sent?.card.id || card === carried}
                 // A click plays a ship at once. It only arms a spell: a
                 // click on a target then casts it, or the Cast button does
                 // when the spell takes no target.
@@ -347,6 +417,37 @@ export function Board({
         />
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}
+
+      {/* The card you just played, until the server answers. */}
+      {sent && !showing.some(entry => entry.mine) && (
+        <PlayedCard
+          aim={() => []}
+          at={sent.from}
+          card={sent.card}
+          mine
+          resolved={false}
+        />
+      )}
+      {showing.map(entry => (
+        <PlayedCard
+          aim={() => boxesHitBy(entry)}
+          at={entry.mine ? originOf(entry) : undefined}
+          card={entry.play}
+          key={entry.play.id.toString()}
+          mine={entry.mine}
+          resolved={entry.resolved}
+        />
+      ))}
+      {pops.map(({ key, x, y, amount }) => (
+        <span
+          aria-hidden="true"
+          className={amount < 0 ? 'pop harm' : 'pop'}
+          key={key}
+          style={{ left: x, top: y }}
+        >
+          {amount > 0 ? `+${amount}` : amount}
+        </span>
+      ))}
     </section>
   );
 }

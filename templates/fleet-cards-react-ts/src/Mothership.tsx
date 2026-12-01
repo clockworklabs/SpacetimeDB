@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Emblem } from './art/Emblem';
 import { EnergyCrystal } from './art/Icons';
 import { FleetMark } from './art/Motherships';
@@ -45,9 +46,27 @@ function EnergyMeter({ energy, max }: { energy: number; max: number }) {
   );
 }
 
+// The enemy's hand, face down: a fan of small card backs, one for each
+// card, so you can see a card being drawn and a card being played.
+function HandFan({ count }: { count: number }) {
+  return (
+    <span className="hand-fan">
+      {Array.from({ length: count }, (_, index) => (
+        <span
+          className="mini-back"
+          key={index}
+          // How far from the middle of the fan this card is.
+          style={{ '--turn': index - (count - 1) / 2 } as CSSProperties}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function Mothership({
   seat,
   enemy,
+  fan,
   active,
   target,
   targetable,
@@ -56,6 +75,9 @@ export function Mothership({
 }: {
   seat: Types.Seat;
   enemy?: boolean;
+  // How many card backs to draw in the enemy's hand. Your own mothership
+  // has none: your hand is on the table.
+  fan?: number;
   active: boolean;
   // The name a drop finds this mothership by (see targeting.ts).
   target: string;
@@ -107,6 +129,7 @@ export function Mothership({
           <span className="counts">
             <span className="count">
               <span className="label">Hand</span>
+              {fan !== undefined && <HandFan count={fan} />}
               <span className="value">{seat.handCount}</span>
             </span>
             <span className="count">
