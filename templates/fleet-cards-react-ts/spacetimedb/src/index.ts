@@ -16,7 +16,9 @@ const MAX_MISSED_TURNS = 2;
 const TURN_SECONDS = 45;
 const BOT_JOIN_SECONDS = 5;
 const BOT_THINK_SECONDS = 1.2;
-// The pause between the computer's moves, so each one can be seen.
+// The pause between the computer's moves, so each one can be seen. The
+// client holds each card up for a little less than this (`SHOW_MS` and
+// `LINGER_MS` in src/usePlays.ts), so the computer's cards never queue.
 const BOT_MOVE_SECONDS = 1.6;
 const CLEANUP_SECONDS = 60;
 
@@ -655,11 +657,16 @@ function botSpellAim(
 
 // The computer opponent makes one move at a time, a little apart, so the
 // other player can watch each one. It plays the most expensive card it has a
-// use for, then attacks with each ready ship, Shield ships first, then ends
-// its turn.
+// use for, then attacks with each ready ship, at a Shield ship while there is
+// one, then ends its turn.
 function playBotMove(ctx: Ctx, gameRow: Game) {
   const seatIndex = gameRow.active_seat;
-  const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
+  // Like a player's move, each of the computer's moves resets its missed
+  // turns, so a long turn cut short by the timer never forfeits the game.
+  const me = ctx.db.seat.id.update({
+    ...seatsOf(ctx, gameRow.id)[seatIndex]!,
+    missed_turns: 0,
+  });
   const nextMove = () =>
     schedule(ctx, gameRow.id, gameRow.turn, 'BotTurn', BOT_MOVE_SECONDS);
 
