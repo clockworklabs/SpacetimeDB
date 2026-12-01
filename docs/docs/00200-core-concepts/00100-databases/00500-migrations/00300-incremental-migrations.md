@@ -3,10 +3,13 @@ title: Incremental Migrations
 slug: /databases/incremental-migrations
 ---
 
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
-SpacetimeDB does not provide built-in support for general schema-modifying migrations. It does, however, allow adding new tables, and changing reducers' definitions in arbitrary ways. It's possible to run general migrations using an external tool, but this is tedious, necessitates downtime, and imposes the requirement that you update all your clients at the same time as publishing your new module version.
 
-Our friends at [Lightfox Games](https://www.lightfoxgames.com/) taught us a pattern they call "incremental migrations," which mitigates all these problems, and works perfectly with SpacetimeDB's capabilities. The short version is that, instead of altering an existing table, you add a new table with the desired new schema. Whenever your module wants to access a row from that table, it first checks the new table. If the row is present in the new table, then you've already migrated, so do whatever you want to do. If the new table doesn't have the row, instead look it up in the old table, compute and insert a row for the new table, and use that. (If the row isn't present in either the old or new table, it's just not present.) If possible, you should also update the row in the old table to match any mutations that happen in the new table, so that outdated clients can still function.
+For schema changes that [automatic migration](./00200-automatic-migrations.md) can't make, a [manual migration](./00250-manual-migrations.md) copies your data into the new schema in a single publish. Incremental migrations are an alternative that keeps the old tables around, so clients built against the old schema keep working while you roll out updated ones.
+
+Our friends at [Lightfox Games](https://www.lightfoxgames.com/) taught us a pattern they call "incremental migrations," which works perfectly with SpacetimeDB's capabilities. The short version is that, instead of altering an existing table, you add a new table with the desired new schema. Whenever your module wants to access a row from that table, it first checks the new table. If the row is present in the new table, then you've already migrated, so do whatever you want to do. If the new table doesn't have the row, instead look it up in the old table, compute and insert a row for the new table, and use that. (If the row isn't present in either the old or new table, it's just not present.) If possible, you should also update the row in the old table to match any mutations that happen in the new table, so that outdated clients can still function.
 
 This has several advantages:
 
@@ -16,7 +19,32 @@ This has several advantages:
 
 For example, imagine we have a table `player` which stores information about our players:
 
-<!-- TODO: switchable language widget with C# version of below code. -->
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Table(Accessor = "Character", Public = true)]
+public partial struct Character
+{
+    [PrimaryKey]
+    public Identity PlayerId;
+    [Unique]
+    public string Nickname;
+    public uint Level;
+    public Class Class;
+}
+
+[SpacetimeDB.Type]
+public enum Class
+{
+    Fighter,
+    Caster,
+    Medic,
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::table(accessor = character, public)]
@@ -37,7 +65,54 @@ pub enum Class {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 We'll write a few helper functions and some simple reducers:
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Reducer]
+public static void CreateCharacter(ReducerContext ctx, Class @class, string nickname)
+{
+    Log.Info($"Creating new level 1 {@class} named {nickname}");
+    ctx.Db.Character.Insert(new Character
+    {
+        PlayerId = ctx.Sender,
+        Nickname = nickname,
+        Level = 1,
+        Class = @class,
+    });
+}
+
+private static Character FindCharacterForPlayer(ReducerContext ctx) =>
+    ctx.Db.Character.PlayerId.Find(ctx.Sender)
+    ?? throw new Exception("Player has not created a character");
+
+private static void UpdateCharacter(ReducerContext ctx, Character character) =>
+    ctx.Db.Character.PlayerId.Update(character);
+
+[Reducer]
+public static void RenameCharacter(ReducerContext ctx, string newName)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Renaming {character.Nickname} to {newName}");
+    UpdateCharacter(ctx, character with { Nickname = newName });
+}
+
+[Reducer]
+public static void LevelUpCharacter(ReducerContext ctx)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Leveling up {character.Nickname} from {character.Level} to {character.Level + 1}");
+    UpdateCharacter(ctx, character with { Level = character.Level + 1 });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::reducer]
@@ -101,6 +176,9 @@ fn level_up_character(ctx: &ReducerContext) {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 We'll play around a bit with `spacetime call` to set up a character:
 
 ```sh
@@ -128,6 +206,41 @@ $ spacetime sql incr-migration-demo 'SELECT * FROM character'
 See [the SATS JSON reference](../../../00300-resources/00300-internals/00200-sats-json.md) for more on the encoding of arguments to `spacetime call`.
 
 Now we want to add a new feature: each player should be able to align themselves with the forces of good or evil, so we can get some healthy competition going between our players. We'll start each character off with `Alliance::Neutral`, and then offer them a reducer `choose_alliance` to set it to either `Alliance::Good` or `Alliance::Evil`. Our first attempt will be to add a new column to the type `Character`:
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Table(Accessor = "Character", Public = true)]
+public partial struct Character
+{
+    [PrimaryKey]
+    public Identity PlayerId;
+    public string Nickname;
+    public uint Level;
+    public Class Class;
+    public Alliance Alliance;
+}
+
+[SpacetimeDB.Type]
+public enum Alliance
+{
+    Good,
+    Neutral,
+    Evil,
+}
+
+[Reducer]
+public static void ChooseAlliance(ReducerContext ctx, Alliance alliance)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Setting {character.Nickname}'s alliance to {alliance} for player {ctx.Sender}");
+    UpdateCharacter(ctx, character with { Alliance = alliance });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::table(accessor = character, public)]
@@ -166,6 +279,9 @@ fn choose_alliance(ctx: &ReducerContext, alliance: Alliance) {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 But that will fail, since SpacetimeDB doesn't know how to update our existing `character` rows with the new column:
 
 ```
@@ -174,6 +290,25 @@ Adding a column alliance to table character requires a manual migration
 ```
 
 Instead, we'll add a new table, `character_v2`, which will coexist with our original `character` table:
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Table(Accessor = "CharacterV2", Public = true)]
+public partial struct CharacterV2
+{
+    [PrimaryKey]
+    public Identity PlayerId;
+    public string Nickname;
+    public uint Level;
+    public Class Class;
+    public Alliance Alliance;
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::table(accessor = character_v2, public)]
@@ -187,7 +322,41 @@ struct CharacterV2 {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 When a new player creates a character, we'll make rows in both tables for them. This way, any old clients that are still subscribing to the original `character` table will continue to work, though of course they won't know about the character's alliance.
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Reducer]
+public static void CreateCharacter(ReducerContext ctx, Class @class, string nickname)
+{
+    Log.Info($"Creating new level 1 {@class} named {nickname} for player {ctx.Sender}");
+
+    ctx.Db.Character.Insert(new Character
+    {
+        PlayerId = ctx.Sender,
+        Nickname = nickname,
+        Level = 1,
+        Class = @class,
+    });
+
+    ctx.Db.CharacterV2.Insert(new CharacterV2
+    {
+        PlayerId = ctx.Sender,
+        Nickname = nickname,
+        Level = 1,
+        Class = @class,
+        Alliance = Alliance.Neutral,
+    });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::reducer]
@@ -214,7 +383,41 @@ fn create_character(ctx: &ReducerContext, class: Class, nickname: String) {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 We'll update our helper functions so that they operate on `character_v2` rows. In `find_character_for_player`, if we don't see the player's row in `character_v2`, we'll migrate it from `character` on the fly. In this case, we'll make the player neutral, since they haven't chosen an alliance yet.
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+private static CharacterV2 FindCharacterForPlayer(ReducerContext ctx)
+{
+    if (ctx.Db.CharacterV2.PlayerId.Find(ctx.Sender) is CharacterV2 character)
+    {
+        // Already migrated; just return the new player.
+        return character;
+    }
+
+    // Not yet migrated; look up an old character and update it.
+    var oldCharacter =
+        ctx.Db.Character.PlayerId.Find(ctx.Sender)
+        ?? throw new Exception("Player has not created a character");
+
+    return ctx.Db.CharacterV2.Insert(new CharacterV2
+    {
+        PlayerId = oldCharacter.PlayerId,
+        Nickname = oldCharacter.Nickname,
+        Level = oldCharacter.Level,
+        Class = oldCharacter.Class,
+        Alliance = Alliance.Neutral,
+    });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 fn find_character_for_player(ctx: &ReducerContext) -> CharacterV2 {
@@ -241,7 +444,30 @@ fn find_character_for_player(ctx: &ReducerContext) -> CharacterV2 {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Just like when creating a new character, when we update a `character_v2` row, we'll also update the old `character` row, so that outdated clients can continue to function. It's very important that we perform the same translation between `character` and `character_v2` rows here as in `create_character` and `find_character_for_player`.
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+private static void UpdateCharacter(ReducerContext ctx, CharacterV2 character)
+{
+    ctx.Db.Character.PlayerId.Update(new Character
+    {
+        PlayerId = character.PlayerId,
+        Nickname = character.Nickname,
+        Level = character.Level,
+        Class = character.Class,
+    });
+    ctx.Db.CharacterV2.PlayerId.Update(character);
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 fn update_character(ctx: &ReducerContext, character: CharacterV2) {
@@ -255,7 +481,34 @@ fn update_character(ctx: &ReducerContext, character: CharacterV2) {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Then we can make trivial modifications to the callers of `update_character` so that they pass in `CharacterV2` instances:
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Reducer]
+public static void RenameCharacter(ReducerContext ctx, string newName)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Renaming {character.Nickname} to {newName}");
+    UpdateCharacter(ctx, character with { Nickname = newName });
+}
+
+[Reducer]
+public static void LevelUpCharacter(ReducerContext ctx)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Leveling up {character.Nickname} from {character.Level} to {character.Level + 1}");
+    UpdateCharacter(ctx, character with { Level = character.Level + 1 });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::reducer]
@@ -294,7 +547,26 @@ fn level_up_character(ctx: &ReducerContext) {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 And finally, we can define our new `choose_alliance` reducer:
+
+<Tabs groupId="syntax" queryString>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[Reducer]
+public static void ChooseAlliance(ReducerContext ctx, Alliance alliance)
+{
+    var character = FindCharacterForPlayer(ctx);
+    Log.Info($"Setting alliance of {character.Nickname} to {alliance}");
+    UpdateCharacter(ctx, character with { Alliance = alliance });
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
 #[spacetimedb::reducer]
@@ -314,6 +586,9 @@ fn choose_alliance(ctx: &ReducerContext, alliance: Alliance) {
     );
 }
 ```
+
+</TabItem>
+</Tabs>
 
 A bit more playing around with the CLI will show us that everything works as intended:
 
