@@ -758,7 +758,8 @@ pub async fn run_prepared_generate_configs(
     namespace_from_cli: bool,
 ) -> anyhow::Result<()> {
     // Preflight every target before building or changing any generated files.
-    for run in &run_configs {
+    // Only client bindings depend on the new client SDK; module (receiver) bindings import from `spacetimedb/server`.
+    for run in run_configs.iter().filter(|run| run.bindings == BindingKind::Client) {
         sdk_version::ensure_compatible(run.lang, &run.out_dir)?;
     }
     for run in &run_configs {
@@ -939,7 +940,7 @@ pub async fn run_prepared_generate_configs(
         println!("Generate finished successfully.");
     }
 
-    for run in run_configs {
+    for run in run_configs.iter().filter(|run| run.bindings == BindingKind::Client) {
         sdk_version::warn_if_incompatible(run.lang, &run.out_dir);
     }
 

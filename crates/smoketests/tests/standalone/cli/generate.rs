@@ -86,6 +86,57 @@ fn cli_generate_requires_sdk_upgrade_before_changing_bindings() {
     assert!(!output_dir.join("obsolete.ts").exists());
 }
 
+/// Module (receiver) bindings do not use the client SDK, so an old SDK must not block them.
+#[test]
+fn cli_generate_module_bindings_ignore_old_sdk() {
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
+    use spacetimedb_lib::sats::serde::SerdeWrapper;
+    use spacetimedb_lib::RawModuleDef;
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project.path().join("spacetimedb")).unwrap();
+    let output_dir = project.path().join("src/remote_bindings");
+    let installed_sdk = project.path().join("node_modules/spacetimedb/package.json");
+    std::fs::create_dir_all(installed_sdk.parent().unwrap()).unwrap();
+    std::fs::write(
+        project.path().join("package.json"),
+        r#"{"dependencies":{"spacetimedb":"^2.15.0"}}"#,
+    )
+    .unwrap();
+    std::fs::write(&installed_sdk, r#"{"name":"spacetimedb","version":"2.15.0"}"#).unwrap();
+    let module_def = project.path().join("module.json");
+    std::fs::write(
+        &module_def,
+        serde_json::to_vec(&SerdeWrapper(RawModuleDef::V10(RawModuleDefV10::default()))).unwrap(),
+    )
+    .unwrap();
+
+    let generated = cli_cmd()
+        .args([
+            "generate",
+            "--lang",
+            "typescript",
+            "--bindings",
+            "module",
+            "--no-config",
+            "--yes",
+            "--module-def",
+        ])
+        .arg(&module_def)
+        .arg("--out-dir")
+        .arg(&output_dir)
+        .current_dir(project.path())
+        .output()
+        .expect("failed to execute generate");
+    assert!(
+        generated.status.success(),
+        "module bindings generation should ignore the old SDK: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    assert!(output_dir.join("index.ts").is_file());
+    assert!(!String::from_utf8_lossy(&generated.stderr).contains("WARNING"));
+}
+
 /// Standalone-only: this builds a local module and generates bindings without contacting a server.
 #[test]
 fn cli_generate_with_config_but_no_match_uses_cli_args() {
