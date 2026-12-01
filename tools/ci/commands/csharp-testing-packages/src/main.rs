@@ -93,6 +93,12 @@ const PLATFORMS: &[Platform] = &[
         runner: "windows-2022",
         library: "spacetimedb_test_datastore_ffi.dll",
     },
+    Platform {
+        rid: "win-arm64",
+        target: "aarch64-pc-windows-msvc",
+        runner: "windows-11-arm",
+        library: "spacetimedb_test_datastore_ffi.dll",
+    },
 ];
 
 /// The newest glibc symbol version the Linux bridge may require: Ubuntu 22.04's.
@@ -493,6 +499,6 @@ mod tests {
     #[test]
     fn release_platform_order_matches_testing_csproj() {
         let rids = PLATFORMS.iter().map(|platform| platform.rid).collect::<Vec<_>>();
-        assert_eq!(rids.join(";"), "linux-x64;linux-arm64;win-x64");
+        assert_eq!(rids.join(";"), "linux-x64;linux-arm64;win-x64;win-arm64");
     }
 }

@@ -41,11 +41,13 @@ jobs:
           download "spacetime-aarch64-apple-darwin.tar.gz"
           download "spacetime-aarch64-unknown-linux-gnu.tar.gz"
           download "spacetime-x86_64-apple-darwin.tar.gz"
+          download "spacetime-aarch64-pc-windows-msvc.zip"
           download "spacetime-x86_64-pc-windows-msvc.zip"
           download "spacetime-x86_64-unknown-linux-gnu.tar.gz"
           download "spacetimedb-update-aarch64-apple-darwin"
           download "spacetimedb-update-aarch64-unknown-linux-gnu"
           download "spacetimedb-update-x86_64-apple-darwin"
+          download "spacetimedb-update-aarch64-pc-windows-msvc.exe"
           download "spacetimedb-update-x86_64-pc-windows-msvc.exe"
           download "spacetimedb-update-x86_64-unknown-linux-gnu"
 
