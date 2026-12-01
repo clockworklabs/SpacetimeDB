@@ -43,6 +43,15 @@ public static partial class TestMigrationDroppedNotStaticPartial
     public static void Migrate(MigrationContext ctx) { }
 }
 
+// Invalid: Dropped is private, which `MigrationContext` can't expose.
+[SpacetimeDB.Migration(Hash = "0x000000000000000000000000000000000000000000000000000000000000000a")]
+public static partial class TestMigrationDroppedPrivate
+{
+    static partial class Dropped { }
+
+    public static void Migrate(MigrationContext ctx) { }
+}
+
 // Invalid: no Migrate method.
 [SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000005")]
 public static partial class TestMigrationWithoutMigrate

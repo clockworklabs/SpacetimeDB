@@ -457,9 +457,9 @@ internal static class ErrorDescriptor
     )> MigrationDroppedNotStaticPartial =
         new(
             group,
-            "Migrations must declare a static partial Dropped class",
+            "Migrations must declare an internal or public static partial Dropped class",
             ctx =>
-                $"Migration {ctx.migration.Name} must declare the tables it reads in a nested static partial class Dropped.",
+                $"Migration {ctx.migration.Name} must declare the tables it reads in a nested internal or public static partial class Dropped.",
             ctx => (ISymbol?)ctx.dropped ?? ctx.migration
         );
 

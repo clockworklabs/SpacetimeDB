@@ -369,19 +369,48 @@ fn pascal_ident(name: &str) -> String {
 ///
 /// Names are identifiers already, so string literals of them need no escaping either.
 fn ident(name: &str) -> String {
-    #[rustfmt::skip]
-    const KEYWORDS: &[&str] = &[
-        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
-        "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern",
-        "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
-        "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override",
-        "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
-        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof",
-        "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
-    ];
     if KEYWORDS.contains(&name) {
         format!("@{name}")
     } else {
         name.to_owned()
+    }
+}
+
+/// Whether `name` is a C# namespace a migration can be declared in: dot-separated identifiers,
+/// none of them a keyword.
+pub fn is_csharp_namespace(name: &str) -> bool {
+    name.split('.').all(|identifier| {
+        let mut chars = identifier.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && chars.all(|c| c.is_alphanumeric() || c == '_')
+            && !KEYWORDS.contains(&identifier)
+    })
+}
+
+/// C#'s reserved keywords, which can only be identifiers with `@`.
+#[rustfmt::skip]
+const KEYWORDS: &[&str] = &[
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
+    "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern",
+    "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
+    "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override",
+    "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+    "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof",
+    "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::is_csharp_namespace;
+
+    /// `RootNamespace` defaults to the project's name, which isn't always a valid namespace.
+    #[test]
+    fn csharp_namespaces() {
+        assert!(is_csharp_namespace("StdbModule"));
+        assert!(is_csharp_namespace("My.Module_2"));
+        assert!(!is_csharp_namespace("sdk-test-cs"));
+        assert!(!is_csharp_namespace("2Module"));
+        assert!(!is_csharp_namespace("My.class"));
+        assert!(!is_csharp_namespace(""));
     }
 }

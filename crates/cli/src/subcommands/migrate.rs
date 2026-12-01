@@ -12,7 +12,7 @@ use crate::util::{database_identity, detect_module_language, get_auth_header, Mo
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
-use spacetimedb_codegen::csharp::{generate_migration_files, MigrationFile};
+use spacetimedb_codegen::csharp::{generate_migration_files, is_csharp_namespace, MigrationFile};
 use spacetimedb_codegen::{DroppedSchema, Lang, Rust};
 use spacetimedb_schema::def::ModuleDef;
 use std::collections::BTreeSet;
@@ -250,14 +250,6 @@ fn csharp_root_namespace(module_path: &Path) -> Option<String> {
     is_csharp_namespace(root).then(|| root.to_owned())
 }
 
-/// Whether `name` is dot-separated C# identifiers.
-fn is_csharp_namespace(name: &str) -> bool {
-    name.split('.').all(|identifier| {
-        let mut chars = identifier.chars();
-        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
-    })
-}
-
 /// What [`write_csharp_migration`] did.
 struct WrittenCsharpMigration {
     /// The files that were written.
@@ -469,15 +461,5 @@ mod tests {
         );
         assert_eq!(second.added_tables, ["plums"]);
         assert_eq!(second.removed_tables, ["pears"]);
-    }
-
-    /// `RootNamespace` defaults to the project's name, which isn't always a valid namespace.
-    #[test]
-    fn csharp_root_namespaces() {
-        assert!(is_csharp_namespace("StdbModule"));
-        assert!(is_csharp_namespace("My.Module_2"));
-        assert!(!is_csharp_namespace("sdk-test-cs"));
-        assert!(!is_csharp_namespace("2Module"));
-        assert!(!is_csharp_namespace(""));
     }
 }

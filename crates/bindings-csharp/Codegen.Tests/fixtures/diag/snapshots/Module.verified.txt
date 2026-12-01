@@ -758,12 +758,12 @@ public static partial class TestMigrationWithoutDropped
                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 {
 */
-      Message: Migration TestMigrationWithoutDropped must declare the tables it reads in a nested static partial class Dropped.,
+      Message: Migration TestMigrationWithoutDropped must declare the tables it reads in a nested internal or public static partial class Dropped.,
       Severity: Error,
       Descriptor: {
         Id: STDB0049,
-        Title: Migrations must declare a static partial Dropped class,
-        MessageFormat: Migration {0} must declare the tables it reads in a nested static partial class Dropped.,
+        Title: Migrations must declare an internal or public static partial Dropped class,
+        MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
         Category: SpacetimeDB,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -775,12 +775,29 @@ public static partial class TestMigrationWithoutDropped
                    ^^^^^^^
 
 */
-      Message: Migration TestMigrationDroppedNotStaticPartial must declare the tables it reads in a nested static partial class Dropped.,
+      Message: Migration TestMigrationDroppedNotStaticPartial must declare the tables it reads in a nested internal or public static partial class Dropped.,
       Severity: Error,
       Descriptor: {
         Id: STDB0049,
-        Title: Migrations must declare a static partial Dropped class,
-        MessageFormat: Migration {0} must declare the tables it reads in a nested static partial class Dropped.,
+        Title: Migrations must declare an internal or public static partial Dropped class,
+        MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+{
+    static partial class Dropped { }
+                         ^^^^^^^
+
+*/
+      Message: Migration TestMigrationDroppedPrivate must declare the tables it reads in a nested internal or public static partial class Dropped.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0049,
+        Title: Migrations must declare an internal or public static partial Dropped class,
+        MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
         Category: SpacetimeDB,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
