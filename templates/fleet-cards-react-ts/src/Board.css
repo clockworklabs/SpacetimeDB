@@ -329,7 +329,7 @@
 /* Your mothership's plate, with your hand on it between two bays. */
 .deck {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  grid-template-columns: var(--bay) minmax(0, 1fr) var(--bay);
   position: relative;
 }
 
@@ -1432,18 +1432,6 @@
   position: relative;
 }
 
-/* A line around the hand: up one side, across under the meters and down
-   the other. */
-.hand::before {
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  content: '';
-  inset: 0;
-  opacity: 0.6;
-  pointer-events: none;
-  position: absolute;
-}
-
 /* Each card has a slot in the hand, which also holds the Cast button. */
 .hand-slot {
   flex: 0 1 150px;
@@ -1894,52 +1882,23 @@
     scale 0.18s ease-out;
 }
 
-/* The bays on either side of your hand: your mothership in outline, and
-   your deck. A bay takes whatever room the hand leaves, and is left empty
-   when that is too little. */
-.bay {
-  align-items: center;
-  container-type: inline-size;
-  display: grid;
-  min-width: 0;
-  pointer-events: none;
-  position: relative;
+/* The bays on either side of your hand have one fixed width, so nothing in
+   them moves or comes and goes as the hand changes: your deck face down on
+   the right, and on the left an empty bay that keeps the hand centred. A
+   hand too wide for the room between them closes up instead. */
+.deck {
+  --bay: 170px;
 }
 
-/* What is in a bay is fixed to the outer end of it, and has one size. The
-   hand grows and shrinks at the bay's other end, and moves nothing here. */
-.bay .mothership-art {
-  justify-self: start;
-  margin-left: 40px;
-  width: 216px;
+.bay {
+  align-items: center;
+  display: grid;
+  pointer-events: none;
 }
 
 .bay .deck-pile {
   justify-self: end;
   margin-right: 34px;
-}
-
-.bay .mothership-art * {
-  fill: none;
-  stroke: var(--ring-grey);
-  stroke-width: 1.1;
-}
-
-.bay .mothership-art .lamp {
-  fill: var(--green);
-  stroke: none;
-}
-
-@container (max-width: 270px) {
-  .bay .mothership-art {
-    display: none;
-  }
-}
-
-@container (max-width: 120px) {
-  .bay .deck-pile {
-    display: none;
-  }
 }
 
 /* The deck: card backs at half size, each a step up and to the right of
@@ -1981,8 +1940,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .bay,
-  .hand::before {
+  .bay {
     display: none;
   }
 

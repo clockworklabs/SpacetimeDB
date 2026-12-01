@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
-import { MothershipArt } from './art/Motherships';
 import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
 import { Mothership } from './Mothership';
 import { useLater, type Box } from './motion';
@@ -536,12 +535,10 @@ export function Board({
           aimed={over === MY_MOTHERSHIP}
           onClick={() => source && act(source, MY_MOTHERSHIP)}
         />
-        {/* The bays beside your hand: your mothership itself, and your deck
-            face down. They are decoration, so nothing can be dropped on
+        {/* The bays beside your hand: an empty one that keeps the hand
+            centred, and your deck face down. Nothing can be dropped on
             them. */}
-        <span className="bay" aria-hidden="true">
-          <MothershipArt />
-        </span>
+        <span className="bay" aria-hidden="true" />
         <div className="hand">
           {hand.map(card => {
             const isShip = card.kind.tag === 'Ship';
