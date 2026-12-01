@@ -36,8 +36,8 @@
 /* The plate is built from layers of one shape, `--hull`, each a little
    smaller than the last: a line, the dark channel, a second line, and the
    glass. That gives the double frame, which a border cannot draw around cut
-   corners. Every filter here starts with brightness() so the hit flash can
-   fade back into it. */
+   corners. Every filter on the plate, here and in Board.css, starts with
+   brightness() so the hit flash can fade back into it. */
 .hull-plate {
   filter: brightness(1)
     drop-shadow(0 0 10px color-mix(in srgb, var(--side) 10%, transparent));

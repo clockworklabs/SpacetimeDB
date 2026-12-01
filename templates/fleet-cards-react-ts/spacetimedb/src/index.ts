@@ -18,7 +18,8 @@ const BOT_JOIN_SECONDS = 5;
 const BOT_THINK_SECONDS = 1.2;
 // The pause between the computer's moves, so each one can be seen. The
 // client holds each card up for a little less than this (`SHOW_MS` and
-// `LINGER_MS` in src/usePlays.ts), so the computer's cards never queue.
+// `LINGER_MS` in src/motion/usePlays.ts), so the computer's cards never
+// queue.
 const BOT_MOVE_SECONDS = 1.6;
 const CLEANUP_SECONDS = 60;
 
