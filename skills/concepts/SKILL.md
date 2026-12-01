@@ -179,7 +179,7 @@ Deliveries can be pipelined. Receiving calls and `on_result` callbacks each reta
 
 Outbox rows are insert-only for module code. The host removes them after delivery and the optional result callback; do not update or delete pending rows yourself.
 
-Use it to split an application into databases that scale and deploy independently, such as a lobby that sends players to separate game world databases. Rust, TypeScript, and C# modules can declare outbox tables. See the language-specific server skills for syntax.
+Use it to split an application into databases that scale and deploy independently, such as a lobby that sends players to separate game world databases. Rust, TypeScript, C#, and C++ modules can declare outbox tables. See the language-specific server skills for syntax.
 
 ## Identity
 

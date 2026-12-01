@@ -52,17 +52,23 @@ spacetime generate --lang typescript|csharp|rust --out-dir ./bindings --module-p
 spacetime generate --lang unrealcpp --uproject-dir ./MyGame --module-path ./server --unreal-module-name MyGame
 ```
 
+### Regenerating Bindings in Scaffolded TypeScript Projects
+
+From the scaffolded project root, use `spacetime generate` with the project's configuration, or `npm run spacetime:generate` when that script is present in `package.json`. Do not assume `npm run generate` exists: `spacetime init` removes monorepo-only scripts containing `gen-bindings`. That Cargo tool is for maintaining templates inside the SpacetimeDB repository, not for scaffolded applications.
+
 ### TypeScript Import Extensions
 
 For TypeScript client bindings, `spacetime generate --lang typescript --import-extension none|js|ts` selects the relative import suffix: `none` is the bundler-friendly default, `js` suits `moduleResolution: "nodenext"`, and `ts` suits runtimes executing TypeScript source directly. Set `"import-extension"` per `generate` entry in `spacetime.json` to persist it. This setting changes imports inside generated files, not application imports; NodeNext applications should import an explicit file such as `./module_bindings/index.js`. See https://spacetimedb.com/docs/clients/typescript#import-extensions for direct-TypeScript typecheck settings.
 
 ### Client and Module Bindings
 
-`spacetime generate --bindings client` (default) generates bindings for clients connecting to a database. `--bindings module` generates receiver bindings used inside a **sending database module** to call reducers in another **receiving database** through asynchronous IDC. Rust, TypeScript, and C# module bindings are supported; C++ module bindings are not implemented yet. `unrealcpp` is client-only; `cpp` is accepted only in module mode.
+`spacetime generate --bindings client` (default) generates bindings for clients connecting to a database. `--bindings module` generates receiver bindings used inside a **sending database module** to call reducers in another **receiving database** through asynchronous IDC. Rust, TypeScript, C#, and C++ module bindings are supported. `unrealcpp` is client-only; `cpp` is accepted only in module mode.
 
 In `spacetime.json`, each sending database's non-inherited `dependencies` array requires its own `module-path` and dependency `name` plus receiving-module `module-path` or `database`. A `database` reference resolves another target's local source/build settings in the same config; it does not fetch a running database's schema. A direct receiving module source takes precedence. Dependencies do not themselves publish receiving databases or inherit the sending module's build settings. `generate <sending-database>` processes both its regular `generate` entries (client bindings by default) and `dependencies` (module bindings automatically); no `--bindings` flag or second `generate` entry is needed for a dependency. For dependencies, module binding language defaults to the sending module's language and Rust/TypeScript output defaults to `<sending module-path>/src/remote_bindings`. Explicit config `out-dir` is config-relative. A regular `generate` entry can select `"bindings": "module"`, but does not use dependency language or output defaults. The CLI `--bindings` override is allowed only when a single generation entry is selected.
 
 C# dependency output defaults to `<sending module-path>/remote_bindings/<dependency name>`, with namespace `RemoteBindings.<PascalCase dependency name>`. Set `namespace` on that dependency to override it. Direct `--bindings module --lang csharp` generation without a dependency name defaults to `RemoteBindings`; client bindings still default to `SpacetimeDB.Types`. `--namespace` overrides the C# namespace. In a module-bindings namespace, later segments cannot be `System`, `SpacetimeDB`, or the first segment: for example, `RemoteBindings.System` is rejected.
+
+C++ dependency output defaults to `<sending module-path>/remote_bindings/<dependency name>/bindings.h`, in a namespace named after the dependency (escaped if needed for C++). Include `<dependency_name/bindings.h>` and add `remote_bindings` to the include path, as the `basic-cpp` template does. Direct `--bindings module --lang cpp` generation without a dependency name writes `bindings.h` in the selected output directory and uses namespace `remote_module`. See the C++ server skill for outbox declarations.
 
 `dev` generates only root dependencies before building the sending module, and watches their source paths. Child targets are available for source lookup, not recursive dependency generation. `--skip-generate` skips receiver/client generation and receiver-only watching; `--skip-publish` does not. See https://spacetimedb.com/docs/cli-reference/spacetime-json#receiver-dependencies for examples.
 
@@ -268,4 +274,4 @@ rustup target add wasm32-unknown-unknown
 
 **Server-side (modules):** Rust, C#, TypeScript, C++
 **Client SDKs:** TypeScript, C#, Rust, Unreal Engine
-**CLI `generate` targets:** TypeScript, C#, Rust, Unreal C++
+**CLI `generate` targets:** TypeScript, C#, Rust, Unreal C++ (client-only), C++ (module-only)
