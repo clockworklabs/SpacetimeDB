@@ -6,20 +6,35 @@ import {
   glide,
   IMPACT_MS,
   jolt,
-  lunge,
+  recoil,
+  shake,
+  strike as strikeAt,
   useLater,
   type Box,
 } from './motion';
 import { ENEMY_MOTHERSHIP, MY_MOTHERSHIP, shipTarget } from './targeting';
-import type { View } from './usePlays';
+import type { Strike, View } from './usePlays';
 
-// A ship that was destroyed, whose side it was on, and where it stood.
-export type Destroyed = { ship: Types.Ship; enemy: boolean; box: Box };
-// A number that rises from whatever lost or gained hull.
-export type Pop = { key: number; x: number; y: number; amount: number };
+// A ship that was destroyed, whose side it was on, and where it was. Like a
+// number, it waits `delay` milliseconds for whatever destroyed it to
+// arrive.
+export type Destroyed = {
+  ship: Types.Ship;
+  enemy: boolean;
+  box: Box;
+  delay: number;
+};
+// A number that bursts out of whatever lost or gained hull.
+export type Pop = {
+  key: number;
+  x: number;
+  y: number;
+  amount: number;
+  delay: number;
+};
 
 // How long a wreck or a number stays before it is taken away.
-const LEFTOVER_MS = 1100;
+const LEFTOVER_MS = 1300;
 
 // Where a ship or a card lay the last time the board was drawn: its place
 // in its row, which no hover or animation moves, and the box of its art on
@@ -69,8 +84,11 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 // - glides ships and cards that changed place, so nothing jumps,
 // - deals a card you draw into your hand from the deck,
 // - leaves a wreck where a ship was destroyed,
-// - raises a number from whatever lost or gained hull,
-// - and makes a ship that attacked lunge at what it hit.
+// - and shows a number on whatever lost or gained hull.
+//
+// It also plays out `strike`, the attack that usePlays is showing: the
+// attacker drives into its target, and when it lands the target is knocked
+// back and the lanes shake.
 //
 // Everything that moves is marked with `data-slide` in the page. `locate`
 // gives the box of a target on the screen, or where it last was if it has
@@ -78,10 +96,13 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 export function useBoardMotion(
   board: RefObject<HTMLElement>,
   { me, enemy, myShips, enemyShips, activeSeat }: View,
-  hand: Types.HandCard[]
+  hand: Types.HandCard[],
+  strike: Strike | undefined
 ) {
   const places = useRef(new Map<string, Place>());
-  const drawn = useRef({ me, enemy, myShips, enemyShips, activeSeat });
+  const drawn = useRef({ me, enemy, myShips, enemyShips });
+  // How far the attacker of the attack being shown travels to its target.
+  const reach = useRef({ x: 0, y: 0 });
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
   const nextKey = useRef(0);
@@ -101,6 +122,18 @@ export function useBoardMotion(
     // not cards being drawn and ships landing.
     const opening = before.size === 0;
 
+    // An attack has already arrived when its damage shows. Anything else,
+    // a spell, is still on its way.
+    const delay = strike?.landed ? 0 : IMPACT_MS;
+    // While a ship is being destroyed on the enemy's turn, its neighbours
+    // wait before they close the gap it leaves. On your own turn they close
+    // it at once, so that nothing you might aim at moves late.
+    const lost =
+      activeSeat !== me.seatIndex &&
+      [...was.myShips, ...was.enemyShips].some(
+        ship => ![...myShips, ...enemyShips].some(row => row.id === ship.id)
+      );
+
     // Measure everything, and move what has changed place.
     const now = new Map<string, Place>();
     let dealt = 0;
@@ -114,7 +147,12 @@ export function useBoardMotion(
       now.set(key, place);
       const old = before.get(key);
       if (old) {
-        glide(element, place.x - old.x, place.y - old.y);
+        glide(
+          element,
+          place.x - old.x,
+          place.y - old.y,
+          lost ? delay + 600 : 0
+        );
       } else if (opening) {
         continue;
       } else if (key.startsWith('card:')) {
@@ -143,8 +181,16 @@ export function useBoardMotion(
         x: box.left + box.width / 2,
         y: box.top + box.height / 2,
         amount,
+        delay,
       });
     };
+    // An attacker that dies does so out at its target, not back at home.
+    const outAtTarget = (box: Box) => ({
+      left: box.left + reach.current.x,
+      top: box.top + reach.current.y,
+      width: box.width,
+      height: box.height,
+    });
     const fleets = [
       { old: was.myShips, ships: myShips, enemy: false },
       { old: was.enemyShips, ships: enemyShips, enemy: true },
@@ -152,54 +198,79 @@ export function useBoardMotion(
     for (const fleet of fleets) {
       for (const ship of fleet.old) {
         const target = shipTarget(ship.id);
-        const box = before.get(target)?.art;
+        const home = before.get(target)?.art;
         const still = fleet.ships.find(row => row.id === ship.id);
+        const died =
+          !still && strike?.landed && ship.id === strike.attack.attackerShipId;
+        const box = home && died ? outAtTarget(home) : home;
         pop(box, (still?.hull ?? 0) - ship.hull);
-        if (!still && box) newWrecks.push({ ship, enemy: fleet.enemy, box });
+        if (!still && box) {
+          newWrecks.push({ ship, enemy: fleet.enemy, box, delay });
+        }
       }
     }
     pop(now.get(MY_MOTHERSHIP)?.art, me.hull - was.me.hull);
     pop(now.get(ENEMY_MOTHERSHIP)?.art, enemy.hull - was.enemy.hull);
 
-    // An attack is the only thing that takes a ship's readiness away. So if
-    // exactly one ship of the side to move was ready and now is not, it
-    // attacked: it lunges at whatever on the other side lost hull.
-    if (was.activeSeat === activeSeat) {
-      const myMove = activeSeat === me.seatIndex;
-      const [movers, others] = myMove ? fleets : [fleets[1]!, fleets[0]!];
-      const attackers = movers.old.filter(
-        ship =>
-          ship.ready &&
-          movers.ships.find(row => row.id === ship.id)?.ready === false
-      );
-      const hurt = others.old.find(ship => {
-        const still = others.ships.find(row => row.id === ship.id);
-        return !still || still.hull < ship.hull;
-      });
-      const struck = hurt
-        ? shipTarget(hurt.id)
-        : myMove
-          ? enemy.hull < was.enemy.hull && ENEMY_MOTHERSHIP
-          : me.hull < was.me.hull && MY_MOTHERSHIP;
-      const from = attackers.length === 1 && shipTarget(attackers[0]!.id);
-      const fromBox = from && now.get(from)?.art;
-      const toBox = struck && (now.get(struck) ?? before.get(struck))?.art;
-      const attacker =
-        from && root.querySelector<HTMLElement>(`[data-target="${from}"]`);
-      if (attacker && fromBox && toBox) lunge(attacker, fromBox, toBox);
-    }
-
     places.current = now;
-    drawn.current = { me, enemy, myShips, enemyShips, activeSeat };
+    drawn.current = { me, enemy, myShips, enemyShips };
     if (newWrecks.length > 0 || newPops.length > 0) {
       setWrecks(all => [...all, ...newWrecks]);
       setPops(all => [...all, ...newPops]);
       later(() => {
         setWrecks(all => all.filter(wreck => !newWrecks.includes(wreck)));
         setPops(all => all.filter(entry => !newPops.includes(entry)));
-      }, LEFTOVER_MS + IMPACT_MS);
+      }, LEFTOVER_MS + delay);
     }
+    // `strike` is left out on purpose: this compares boards, and must not
+    // run again just because the attack being shown moved on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, me, enemy, myShips, enemyShips, activeSeat, hand, later]);
+
+  // The attack being shown. When it starts, the attacker sets off. When it
+  // lands, what it hit is knocked back and both lanes shake.
+  const attack = strike?.attack;
+  const landed = strike?.landed;
+  useLayoutEffect(() => {
+    const root = board.current;
+    if (!root || !attack) return;
+    const find = (target: string) =>
+      root.querySelector<HTMLElement>(`[data-target="${target}"]`);
+    const targetId =
+      attack.targetShipId !== undefined
+        ? shipTarget(attack.targetShipId)
+        : attack.seatIndex === me.seatIndex
+          ? ENEMY_MOTHERSHIP
+          : MY_MOTHERSHIP;
+    const target = find(targetId);
+    if (!landed) {
+      const attacker = find(shipTarget(attack.attackerShipId));
+      if (!attacker || !target) return;
+      const from = artOf(attacker);
+      const to = artOf(target);
+      // It stops with its edge a little way into the target's.
+      const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+      const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+      const length = Math.hypot(dx, dy) || 1;
+      const short = Math.min(length, (from.width + to.width) / 2 - 18);
+      reach.current = {
+        x: dx * (1 - short / length),
+        y: dy * (1 - short / length),
+      };
+      strikeAt(attacker, reach.current);
+    } else {
+      // A ship that was destroyed has no element left to knock back.
+      const struck = target?.querySelector<HTMLElement>(
+        '.unit-art, .hull-core'
+      );
+      if (struck) recoil(struck, reach.current);
+      for (const lane of root.querySelectorAll<HTMLElement>('.lane')) {
+        shake(lane, Math.max(attack.dealt, attack.taken));
+      }
+    }
+    // The seat does not change during a game.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, attack, landed]);
 
   return { wrecks, pops, locate };
 }

@@ -222,23 +222,65 @@ function CardFace({ card }: { card: CardLook }) {
   );
 }
 
-// A ship that has just been destroyed, drawn where it stood: its emblem in
-// two halves that drift apart and fade. It is not a `.unit`, so nothing
-// can aim at it.
-export function ShipWreck({ ship, box }: { ship: Types.Ship; box: Box }) {
-  const emblem = (
-    <Emblem seed={ship.name} hull={0} maxHull={ship.maxHull} holo={ship.holo}>
-      <ShipArt name={ship.name} />
-    </Emblem>
-  );
+// The pieces a destroyed ship throws off: which way each flies, as a part
+// of the wreck's width, and how far it turns.
+const FRAGMENTS = [
+  { x: -0.9, y: -0.5, turn: -160 },
+  { x: -0.3, y: -1.0, turn: 120 },
+  { x: 0.5, y: -0.9, turn: 200 },
+  { x: 1.0, y: -0.2, turn: -90 },
+  { x: 0.8, y: 0.7, turn: 150 },
+  { x: 0.1, y: 1.0, turn: -200 },
+  { x: -0.7, y: 0.8, turn: 110 },
+  { x: -1.0, y: 0.1, turn: -130 },
+];
+
+// A ship that has just been destroyed, drawn where it was. Its emblem
+// flares and is gone, a ring in its side's colour bursts out of it, and
+// pieces of it fly off. It waits `delay` milliseconds for whatever
+// destroyed it to arrive. It is not a `.unit`, so nothing can aim at it.
+export function ShipWreck({
+  ship,
+  box,
+  delay,
+}: {
+  ship: Types.Ship;
+  box: Box;
+  delay: number;
+}) {
   return (
     <span
       aria-hidden="true"
       className="wreck"
-      style={{ left: box.left, top: box.top, width: box.width }}
+      style={
+        {
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          '--delay': `${delay}ms`,
+        } as CSSProperties
+      }
     >
-      <span className="wreck-half">{emblem}</span>
-      <span className="wreck-half">{emblem}</span>
+      <span className="wreck-ship">
+        <Emblem
+          seed={ship.name}
+          hull={0}
+          maxHull={ship.maxHull}
+          holo={ship.holo}
+        >
+          <ShipArt name={ship.name} />
+        </Emblem>
+      </span>
+      <span className="wreck-burst" />
+      {FRAGMENTS.map(({ x, y, turn }, index) => (
+        <span
+          className="wreck-piece"
+          key={index}
+          style={
+            { '--x': x, '--y': y, '--turn': `${turn}deg` } as CSSProperties
+          }
+        />
+      ))}
     </span>
   );
 }

@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import type * as Types from './module_bindings/types';
+import { STRIKE_MS } from './motion';
 
 // An enemy card is held up for SHOW_MS before it takes effect, so you can
 // read it, and stays LINGER_MS more while its effect lands. Together they
 // are a little shorter than the pause the computer leaves between its moves
 // (`BOT_MOVE_SECONDS` in spacetimedb/src/index.ts), so the computer's cards
-// never queue up. A move with no card, an attack, is given ATTACK_MS.
+// never queue up. An attack takes STRIKE_MS to reach its target, and the
+// enemy's is given AFTER_MS more for the damage to be seen.
 const SHOW_MS = 1100;
 const LINGER_MS = 450;
-const ATTACK_MS = 450;
+const AFTER_MS = 700;
 
 // Everything on the board that a move can change.
 export type View = {
@@ -28,17 +30,38 @@ export type Showing = {
   resolved: boolean;
   // The board as it was just before the card was played.
   before: View;
+  // For your own cards: this is the nth card you have played since the
+  // board opened, counting from 0.
+  nth?: number;
 };
 
-// One move by the enemy that the board has not finished showing: the board
-// before it and after it, and the card it played, if it played one.
+// An attack that is being shown.
+export type Strike = {
+  attack: Types.Combat;
+  // The attacker has reached its target, and the board shows the damage.
+  landed: boolean;
+};
+
+// One move that the board has not finished showing: the board before it
+// and after it, and the card it played or the attack it made, if any.
 type Step = {
   before: View;
   after: View;
+  mine: boolean;
   plays: Types.Played[];
+  attack?: Types.Combat;
   // The board now draws `after`.
   released: boolean;
 };
+
+// How long a step waits before the board is let through, and how long it
+// then keeps the queue to itself. Your own attack gives the queue up as soon
+// as it lands, so your next move is never kept waiting.
+function waitOf({ plays, attack, mine, released }: Step) {
+  if (attack) return released ? (mine ? 0 : AFTER_MS) : STRIKE_MS;
+  if (plays.length === 0) return 0;
+  return released ? LINGER_MS : SHOW_MS;
+}
 
 // Two boards with the same text here look the same.
 const textOf = ({ me, enemy, myShips, enemyShips, activeSeat }: View) =>
@@ -52,35 +75,46 @@ const textOf = ({ me, enemy, myShips, enemyShips, activeSeat }: View) =>
     ),
   ].join(' ');
 
-// Shows each card as it is played, from the public `played` table.
+const idsOf = (rows: { id: bigint }[] | undefined) =>
+  rows && new Set(rows.map(row => row.id));
+
+// Shows each card as it is played and each attack as it is made, from the
+// public `played` and `combat` tables.
 //
-// The server sends a move whole: the row in `played` arrives in the same
-// update as the new ship, or as the damage already done, and React draws
-// each update in one go. To show the enemy's card first and its effect
-// after, this hook decides what the board draws. Each of the enemy's moves
-// becomes a step. While a step waits, `view` is the board from before it,
-// and steps are let through one at a time, so the board never shows two
-// moves at once.
+// The server sends a move whole: the row in `played` or `combat` arrives in
+// the same update as the new ship, or as the damage already done and the
+// ships already destroyed, and React draws each update in one go. To show
+// the enemy's card first and its effect after, and to let an attacker
+// reach its target before the damage shows, this hook decides what the
+// board draws. Such a move becomes a step. While a step waits, `view` is
+// the board from before it, and steps are let through one at a time, so the
+// board never shows two moves at once.
 //
-// Your own moves are never held back: you see them at once, and your card
-// is drawn travelling over the result.
+// Your own cards are not held back: you see what they did at once, and the
+// card is drawn travelling over the result. Your own attacks are, for the
+// moment it takes your ship to get there.
 //
-// `rows` is undefined until the table has loaded. `hold` is false whenever
-// the board must be up to date: on your turn, and once the game is over.
+// `plays` and `attacks` are undefined until their tables have loaded.
+// `myTurn` drops whatever the enemy still had waiting, so your turn starts
+// on an up-to-date board. `busy` says there is still something to watch.
 export function usePlays(
-  rows: Types.Played[] | undefined,
+  plays: Types.Played[] | undefined,
+  attacks: Types.Combat[] | undefined,
   live: View,
-  hold: boolean
+  myTurn: boolean
 ) {
   const [steps, setSteps] = useState<Step[]>([]);
   const [mine, setMine] = useState<Showing[]>([]);
-  // What the last render was given: the board, and the rows already dealt
-  // with. The rows that are there when the table first loads are history,
-  // which a reload must not show again.
+  // What the last render was given: the board, the rows already dealt with,
+  // and how many cards of your own have been shown. The rows that are there
+  // when a table first loads are history, which a reload must not show
+  // again.
   const [last, setLast] = useState({
     live,
     text: textOf(live),
-    ids: rows && new Set(rows.map(row => row.id)),
+    plays: idsOf(plays),
+    attacks: idsOf(attacks),
+    owned: 0,
   });
 
   // When a render is given something new, the state is brought up to date
@@ -88,42 +122,58 @@ export function usePlays(
   // anything. See "Storing information from previous renders" in the React
   // documentation for `useState`.
   const text = textOf(live);
-  const fresh = (rows ?? [])
-    .filter(row => last.ids && !last.ids.has(row.id))
+  const loaded = (plays && !last.plays) || (attacks && !last.attacks);
+  const freshPlays = (plays ?? [])
+    .filter(row => last.plays && !last.plays.has(row.id))
     .sort((a, b) => Number(a.id - b.id));
-  if (text !== last.text || fresh.length > 0 || (rows && !last.ids)) {
-    setLast({ live, text, ids: rows && new Set(rows.map(row => row.id)) });
-    const own = fresh.filter(play => play.seatIndex === live.me.seatIndex);
+  const attack = (attacks ?? []).find(
+    row => last.attacks && !last.attacks.has(row.id)
+  );
+  if (text !== last.text || loaded || freshPlays.length > 0 || attack) {
+    const isMine = (row: { seatIndex: number }) =>
+      row.seatIndex === live.me.seatIndex;
+    const own = freshPlays.filter(isMine);
+    const theirs = freshPlays.filter(play => !isMine(play));
+    setLast({
+      live,
+      text,
+      plays: idsOf(plays),
+      attacks: idsOf(attacks),
+      owned: last.owned + own.length,
+    });
     if (own.length > 0) {
-      const shown = own.map(play => ({
+      const shown = own.map((play, index) => ({
         play,
         mine: true,
         resolved: true,
         before: last.live,
+        nth: last.owned + index,
       }));
       setMine(all => [...all, ...shown]);
     }
-    // A move joins the queue if it played a card, or if there are moves
-    // ahead of it.
-    if (hold && (fresh.length > own.length || steps.length > 0)) {
+    // A move joins the queue if it is an attack, if the enemy played a
+    // card, or if there are moves ahead of it.
+    if (attack || theirs.length > 0 || steps.length > 0) {
       const step = {
         before: last.live,
         after: live,
-        plays: fresh.filter(play => !own.includes(play)),
+        mine: attack ? isMine(attack) : theirs.length === 0 && myTurn,
+        plays: theirs,
+        attack,
         released: false,
       };
       setSteps(all => [...all, step]);
     }
   }
-  // Once the board must be up to date, whatever is still waiting is dropped.
-  if (!hold && steps.length > 0) setSteps([]);
+  if (myTurn && steps.some(step => !step.mine)) {
+    setSteps(steps.filter(step => step.mine));
+  }
 
-  // The step at the head of the queue moves on by the clock: its card is
-  // held up, then the board is let through, then the next step has its go.
+  // The step at the head of the queue moves on by the clock: it waits, then
+  // the board is let through, then the next step has its go.
   const head = steps[0];
   useEffect(() => {
     if (!head) return;
-    const carded = head.plays.length > 0;
     const timer = window.setTimeout(
       () =>
         setSteps(all =>
@@ -133,7 +183,7 @@ export function usePlays(
               ? all.slice(1)
               : [{ ...head, released: true }, ...all.slice(1)]
         ),
-      head.released ? (carded ? LINGER_MS : ATTACK_MS) : carded ? SHOW_MS : 0
+      waitOf(head)
     );
     return () => window.clearTimeout(timer);
   }, [head]);
@@ -154,8 +204,14 @@ export function usePlays(
     resolved: head!.released,
     before: head!.before,
   }));
+  const strike: Strike | undefined = head?.attack && {
+    attack: head.attack,
+    landed: head.released,
+  };
   return {
     view: !head ? live : head.released ? head.after : head.before,
     showing: [...theirs, ...mine],
+    strike,
+    busy: steps.length > 0 || mine.length > 0,
   };
 }

@@ -5,11 +5,14 @@ import { useCallback, useEffect, useRef } from 'react';
 // and never changes it. Anyone who asks their system for less motion gets
 // quick fades in place of travel.
 
-// How long anything takes to reach what it strikes: a played card flying to
-// its ship, a missile to its target, an attacker to its victim. The flash
-// of a hit waits this long, so it lands when the thing does. It matches
-// `--impact` in Board.css.
+// How long a played card takes to fly to its ship, or a missile to its
+// target. The flash of the hit waits this long, so it lands when the thing
+// does. It matches `--impact` in Board.css.
 export const IMPACT_MS = 280;
+// How long an attacking ship takes to reach its target, and how far through
+// its whole movement that is: the rest is its way home.
+export const STRIKE_MS = 430;
+const STRIKE_HIT = 0.62;
 
 export type Box = { left: number; top: number; width: number; height: number };
 
@@ -46,12 +49,18 @@ export function drawnAt(at: Box, as: Box) {
 }
 
 // Something that has moved by `dx`, `dy` in the page glides there from
-// where it was, instead of jumping.
-export function glide(element: HTMLElement, dx: number, dy: number) {
+// where it was, instead of jumping. It can stay where it was for `delay`
+// milliseconds first.
+export function glide(element: HTMLElement, dx: number, dy: number, delay = 0) {
   if (calm() || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return;
   element.animate(
     [{ transform: `translate(${-dx}px, ${-dy}px)` }, { transform: 'none' }],
-    { duration: 200, easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)' }
+    {
+      delay,
+      duration: 200,
+      easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)',
+      fill: 'backwards',
+    }
   );
 }
 
@@ -75,20 +84,68 @@ export function fireBolt(layer: HTMLElement, from: Box, to: Box, tone: string) {
   }).onfinish = () => bolt.remove();
 }
 
-// An attacking ship lunges most of the way to its target and comes back.
-// It reaches the target after IMPACT_MS.
-export function lunge(attacker: HTMLElement, from: Box, to: Box) {
+// An attack. The ship lifts off the board, draws back a little, then
+// drives into its target, reaching it STRIKE_MS after it set off, and goes
+// home again. `reach` is how far it travels: from its own middle to just
+// short of the target's.
+export function strike(attacker: HTMLElement, reach: { x: number; y: number }) {
   if (calm()) return;
-  const start = centreOf(from);
-  const end = centreOf(to);
-  const reach = `translate(${(end.x - start.x) * 0.7}px, ${(end.y - start.y) * 0.7}px) scale(1.08)`;
+  const at = (part: number, scale: number) =>
+    `translate(${reach.x * part}px, ${reach.y * part}px) scale(${scale})`;
   attacker.animate(
     [
-      { transform: 'none', zIndex: 5 },
-      { transform: reach, zIndex: 5, offset: 0.45, easing: 'ease-out' },
-      { transform: 'none', zIndex: 5 },
+      { transform: 'none', zIndex: 6, easing: 'ease-out' },
+      // Lifted towards you.
+      { transform: at(0, 1.22), zIndex: 6, offset: 0.26 },
+      // Drawn back.
+      { transform: at(-0.14, 1.22), zIndex: 6, offset: STRIKE_HIT - 0.16 },
+      // The slam. It speeds up all the way in.
+      {
+        transform: at(-0.14, 1.22),
+        zIndex: 6,
+        offset: STRIKE_HIT - 0.15,
+        easing: 'cubic-bezier(0.7, 0, 1, 0.5)',
+      },
+      { transform: at(1, 1.05), zIndex: 6, offset: STRIKE_HIT },
+      // Thrown back off the target, then home.
+      { transform: at(0.78, 1.05), zIndex: 6, offset: STRIKE_HIT + 0.08 },
+      { transform: 'none', zIndex: 6 },
     ],
-    { duration: IMPACT_MS / 0.45, easing: 'cubic-bezier(0.6, 0, 0.9, 0.4)' }
+    { duration: STRIKE_MS / STRIKE_HIT }
+  );
+}
+
+// What is struck is knocked along the line of the blow, and springs back.
+export function recoil(target: HTMLElement, reach: { x: number; y: number }) {
+  if (calm()) return;
+  const length = Math.hypot(reach.x, reach.y) || 1;
+  const push = `translate(${(reach.x / length) * 14}px, ${(reach.y / length) * 14}px)`;
+  target.animate(
+    [
+      { transform: 'none' },
+      { transform: push, offset: 0.2 },
+      { transform: 'none' },
+    ],
+    { duration: 320, easing: 'ease-out' }
+  );
+}
+
+// A blow shakes the lanes, harder the more damage it did.
+export function shake(element: HTMLElement, damage: number) {
+  if (calm()) return;
+  const size = Math.min(14, 2 + damage * 2);
+  const at = (x: number, y: number) =>
+    `translate(${x * size}px, ${y * size}px)`;
+  element.animate(
+    [
+      { transform: 'none' },
+      { transform: at(-1, 0.6) },
+      { transform: at(0.8, -0.5) },
+      { transform: at(-0.5, 0.3) },
+      { transform: at(0.3, -0.1) },
+      { transform: 'none' },
+    ],
+    { duration: 280 }
   );
 }
 

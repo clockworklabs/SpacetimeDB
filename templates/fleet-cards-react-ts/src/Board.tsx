@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
@@ -93,32 +93,40 @@ type BoardProps = {
   myShips: Types.Ship[];
   enemyShips: Types.Ship[];
   hand: Types.HandCard[];
-  // Every card played in this game, or undefined until they have loaded.
+  // Every card played and every attack made in this game, or undefined
+  // until they have loaded.
   plays: Types.Played[] | undefined;
-  onPlayCard: (cardId: bigint) => Promise<void>;
-  onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<void>;
-  onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<void>;
+  attacks: Types.Combat[] | undefined;
+  // These resolve to whether the server accepted the move.
+  onPlayCard: (cardId: bigint) => Promise<boolean>;
+  onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<boolean>;
+  onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<boolean>;
   onEndTurn: () => void;
+  // The result screen, once the game is over.
+  result: ReactNode;
 };
 
 export function Board({
   game,
   hand,
   plays,
+  attacks,
   onPlayCard,
   onCastSpell,
   onAttack,
   onEndTurn,
+  result,
   ...live
 }: BoardProps) {
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === live.me.seatIndex;
 
-  // What the board draws. While one of the enemy's cards is being shown,
-  // that is the board as it was before the card: see usePlays. It is never
-  // held back on your own turn.
-  const { view, showing } = usePlays(
+  // What the board draws. While an enemy card is being held up, or an
+  // attacker is on its way, that is the board as it was before the move:
+  // see usePlays.
+  const { view, showing, strike, busy } = usePlays(
     plays,
+    attacks,
     {
       me: live.me,
       enemy: live.enemy,
@@ -126,12 +134,12 @@ export function Board({
       enemyShips: live.enemyShips,
       activeSeat: game.activeSeat,
     },
-    playing && !myTurn
+    myTurn
   );
   const { me, enemy, myShips, enemyShips } = view;
   const fleets = { myShips, enemyShips, hand };
   const board = useRef<HTMLElement>(null);
-  const { wrecks, pops, locate } = useBoardMotion(board, view, hand);
+  const { wrecks, pops, locate } = useBoardMotion(board, view, hand, strike);
 
   // All the targeting state. You aim with the ship or spell card you armed
   // with a click, or with whatever you are dragging. Either way the move
@@ -139,8 +147,14 @@ export function Board({
   const [armed, setArmed] = useState<Source>();
   // The cards you have played that are still to be seen off, and where on
   // the screen each was when you played it. A card stays out of the hand
-  // from the moment you play it, and is drawn where it was instead.
-  const [sent, setSent] = useState<{ card: Types.HandCard; from: Box }[]>([]);
+  // from the moment you play it, and is drawn where it was instead. Once
+  // the server has accepted it, `nth` says it was the nth card it accepted
+  // from you, counting from 0, which is how its row in `played` is found:
+  // the row does not say which card in your hand it was.
+  const [sent, setSent] = useState<
+    { card: Types.HandCard; from: Box; nth?: number }[]
+  >([]);
+  const accepted = useRef(0);
   const later = useLater();
 
   const act = (source: Source, target: string) => {
@@ -166,11 +180,21 @@ export function Board({
     )?.getBoundingClientRect();
     if (!from) return;
     setSent(all => [...all, { card, from }]);
-    // Once the server has answered, the card needs a moment more to fly to
-    // its result. If the server refused, it goes back into the hand.
     const forget = () =>
       setSent(all => all.filter(entry => entry.card.id !== card.id));
-    void answer.then(() => later(forget, SEND_OFF_MS), forget);
+    void answer.then(ok => {
+      // A card the server refused goes back into the hand.
+      if (!ok) return forget();
+      // The server answers in the order the cards were sent.
+      const nth = accepted.current++;
+      setSent(all =>
+        all.map(entry =>
+          entry.card.id === card.id ? { ...entry, nth } : entry
+        )
+      );
+      // The card needs a moment more to fly to its result.
+      later(forget, SEND_OFF_MS);
+    });
   };
 
   const { drag, press, cancel } = useDrag<Source>((source, element) => {
@@ -231,31 +255,38 @@ export function Board({
           : [(kind === 'Repair') === mine ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP];
     return targets.flatMap(target => locate(target) ?? []);
   };
-  // The row in `played` for one of the cards you sent. A row does not say
-  // which card in your hand it was, so they are matched up by name: the
-  // first card of that name you sent goes with the first row of that name.
-  const playOf = (card: Types.HandCard) => {
-    const ofName = <Entry,>(all: Entry[], nameOf: (entry: Entry) => string) =>
-      all.filter(entry => nameOf(entry) === card.name);
-    const nth = ofName(sent, entry => entry.card.name).findIndex(
-      entry => entry.card.id === card.id
-    );
-    return ofName(
-      showing.filter(entry => entry.mine),
-      entry => entry.play.name
-    )[nth];
-  };
 
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
     wrecks
       .filter(wreck => wreck.enemy === enemySide)
-      .map(({ ship, box }) => (
-        <ShipWreck box={box} key={ship.id.toString()} ship={ship} />
+      .map(({ ship, box, delay }) => (
+        <ShipWreck
+          box={box}
+          delay={delay}
+          key={ship.id.toString()}
+          ship={ship}
+        />
       ));
 
+  // An attack has already arrived when its damage shows, so the flash of
+  // its hit must not wait. The board is marked for as long as that flash
+  // can last, which is a little longer than the attack is being shown.
+  const [striking, setStriking] = useState(false);
+  const attacking = strike !== undefined;
+  useEffect(() => {
+    if (attacking) return setStriking(true);
+    const timer = window.setTimeout(() => setStriking(false), 700);
+    return () => window.clearTimeout(timer);
+  }, [attacking]);
+
   const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
-  const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
+  const boardClasses = [
+    'board',
+    aim?.harm && 'harm',
+    dragging && 'dragging',
+    striking && 'striking',
+  ]
     .filter(Boolean)
     .join(' ');
   const zoneClasses = (side: 'ally' | 'enemy', target: string) =>
@@ -321,7 +352,16 @@ export function Board({
               : `${enemy.name}'s turn`
             : 'Game over'}
         </span>
-        {playing ? <TurnTimer deadline={game.deadline} /> : <span />}
+        {playing ? (
+          <TurnTimer deadline={game.deadline} />
+        ) : (
+          // The stopped clock keeps the clock's room, so nothing beside it
+          // moves when the game ends.
+          <span className="timer">
+            <span className="timer-track" />
+            <span className="timer-value">&nbsp;</span>
+          </span>
+        )}
         <button disabled={!myTurn} onClick={onEndTurn} type="button">
           End turn
         </button>
@@ -431,8 +471,8 @@ export function Board({
 
       {/* Each card you played waits where you let go of it until the
           server has answered, then goes to its result. */}
-      {sent.map(({ card, from }) => {
-        const play = playOf(card);
+      {sent.map(({ card, from, nth }) => {
+        const play = showing.find(entry => entry.mine && entry.nth === nth);
         return (
           <PlayedCard
             aim={() => (play ? boxesHitBy(play) : [])}
@@ -455,16 +495,17 @@ export function Board({
             resolved={entry.resolved}
           />
         ))}
-      {pops.map(({ key, x, y, amount }) => (
+      {pops.map(({ key, x, y, amount, delay }) => (
         <span
           aria-hidden="true"
           className={amount < 0 ? 'pop harm' : 'pop'}
           key={key}
-          style={{ left: x, top: y }}
+          style={{ left: x, top: y, animationDelay: `${delay}ms` }}
         >
           {amount > 0 ? `+${amount}` : amount}
         </span>
       ))}
+      {!busy && result}
     </section>
   );
 }

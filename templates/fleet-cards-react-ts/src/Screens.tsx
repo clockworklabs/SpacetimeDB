@@ -3,10 +3,11 @@ import { MothershipArt } from './art/Motherships';
 import { ShipArt } from './art/Ships';
 import { useTimeLeft } from './useTimeLeft';
 
-// The game's title, under your mothership and four of its escorts.
-export function Lockup() {
+// The game's title, under your mothership and four of its escorts. When
+// `hidden`, it is not shown but still takes up its room.
+export function Lockup({ hidden }: { hidden?: boolean }) {
   return (
-    <div className="lockup">
+    <div className={hidden ? 'lockup hidden' : 'lockup'}>
       <div className="lockup-fleet" aria-hidden="true">
         <span className="escort outer left">
           <ShipArt name="Laser Scout" />

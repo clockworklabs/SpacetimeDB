@@ -40,6 +40,13 @@
   gap: 0.6rem;
 }
 
+/* Room for two digits, so the label does not move when the turn reaches
+   ten. */
+.turn-count .value {
+  min-width: 2ch;
+  text-align: right;
+}
+
 /* The game menu: a gear that opens a list of the moves you rarely make. */
 .game-menu {
   position: relative;
@@ -178,7 +185,11 @@
   opacity: 0.8;
 }
 
+/* A ship and an empty slot are the same height, `--ship`, so the lane does
+   not shift when a ship lands in it or leaves it. */
 .lane {
+  --ship: 155px;
+
   align-items: center;
   display: flex;
   gap: 10px;
@@ -499,6 +510,12 @@
   gap: 7px;
 }
 
+/* Room for two digits, so nothing beside a count moves when it changes. */
+.count .value {
+  min-width: 2ch;
+  text-align: right;
+}
+
 /* Numbers: a small shape, then the number. The crystal is solid; the burst
    and the armour plate are outlines. */
 
@@ -567,6 +584,7 @@
   gap: 5px;
   justify-items: center;
   letter-spacing: 0;
+  height: var(--ship);
   padding: 0 0 2px;
   position: relative;
   text-transform: none;
@@ -667,7 +685,7 @@
   --ring: color-mix(in srgb, var(--side) 24%, transparent);
 
   flex: none;
-  height: 150px;
+  height: var(--ship);
   position: relative;
   width: 132px;
 }
@@ -977,49 +995,87 @@
   animation: hull-mend 0.7s var(--impact) ease-out;
 }
 
-/* The number that rises from whatever lost or gained hull. */
+/* An attack has already arrived when its damage shows, so nothing waits. */
+.board.striking {
+  --impact: 0s;
+}
+
+/* The number on whatever lost or gained hull: it bursts out, holds, and
+   fades. Damage is a white number on a red burst; a repair is green. */
 .pop {
-  animation: pop-rise 0.95s var(--impact) ease-out both;
+  animation: pop-out 1.15s ease-out both;
   color: var(--green);
+  display: grid;
   font-family: var(--mono);
-  font-size: 1.5rem;
+  font-size: 1.75rem;
   font-weight: 700;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  place-items: center;
   pointer-events: none;
   position: fixed;
   text-shadow:
     0 0 3px var(--space),
     0 0 10px currentcolor;
-  translate: -50% -50%;
+  width: 64px;
   z-index: 32;
 }
 
 .pop.harm {
-  color: var(--red);
+  color: var(--text);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
 }
 
-@keyframes pop-rise {
+.pop.harm::before {
+  background: var(--red);
+  clip-path: polygon(
+    50% 0,
+    64% 24%,
+    96% 20%,
+    80% 50%,
+    96% 80%,
+    64% 76%,
+    50% 100%,
+    36% 76%,
+    4% 80%,
+    20% 50%,
+    4% 20%,
+    36% 24%
+  );
+  content: '';
+  inset: 0;
+  position: absolute;
+  z-index: -1;
+}
+
+@keyframes pop-out {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.6);
+    transform: scale(0.3);
   }
 
-  18% {
+  12% {
     opacity: 1;
-    transform: translateY(-8px) scale(1.2);
+    transform: scale(1.35);
   }
 
-  70% {
+  22% {
+    transform: scale(1);
+  }
+
+  75% {
     opacity: 1;
+    transform: scale(1);
   }
 
   to {
     opacity: 0;
-    transform: translateY(-34px);
+    transform: translateY(-12px) scale(0.9);
   }
 }
 
-/* A destroyed ship: the two halves of its emblem drift apart and fade,
-   once what destroyed it has arrived. */
+/* A destroyed ship. After `--delay`, its emblem flares and is gone, a ring
+   in its side's colour bursts out, and its pieces fly off. */
 .wreck {
   aspect-ratio: 1;
   pointer-events: none;
@@ -1027,28 +1083,81 @@
   z-index: 3;
 }
 
-.wreck-half {
-  animation: wreck-part 0.7s var(--impact) ease-in both;
-  clip-path: inset(0 50% 0 0);
+.wreck-ship {
+  animation: wreck-flare 0.3s var(--delay) ease-in both;
   inset: 0;
   position: absolute;
 }
 
-.wreck-half + .wreck-half {
-  --drift: 1;
+@keyframes wreck-flare {
+  40% {
+    filter: brightness(4);
+    opacity: 1;
+    scale: 1.12;
+  }
 
-  clip-path: inset(0 0 0 50%);
+  to {
+    filter: brightness(6);
+    opacity: 0;
+    scale: 0.6;
+  }
 }
 
-@keyframes wreck-part {
-  12% {
-    filter: brightness(3);
+.wreck-burst {
+  animation: wreck-burst 0.55s calc(var(--delay) + 0.12s) ease-out both;
+  border: 3px solid var(--side);
+  border-radius: 50%;
+  box-shadow:
+    0 0 18px var(--side),
+    inset 0 0 14px var(--side);
+  inset: 12%;
+  position: absolute;
+}
+
+@keyframes wreck-burst {
+  from {
+    opacity: 1;
+    scale: 0.2;
   }
 
   to {
     opacity: 0;
-    transform: translate(calc(var(--drift, -1) * 20px), 12px)
-      rotate(calc(var(--drift, -1) * 16deg));
+    scale: 1.7;
+  }
+}
+
+/* A piece flies `--x`, `--y` of the wreck's width, turning as it goes. */
+.wreck-piece {
+  animation: wreck-piece 0.75s calc(var(--delay) + 0.12s)
+    cubic-bezier(0.1, 0.7, 0.3, 1) both;
+  background: var(--ring-grey);
+  clip-path: polygon(0 20%, 70% 0, 100% 60%, 30% 100%);
+  height: 12%;
+  left: 44%;
+  position: absolute;
+  top: 44%;
+  width: 12%;
+}
+
+.wreck-piece:nth-child(odd) {
+  background: var(--mark);
+  height: 9%;
+  width: 9%;
+}
+
+@keyframes wreck-piece {
+  from {
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--x) * 900%), calc(var(--y) * 900%))
+      rotate(var(--turn));
   }
 }
 
@@ -1188,7 +1297,9 @@
   align-items: center;
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(190px, auto) 1fr auto;
+  /* The label's column is wide enough for the longest name, so the clock
+     beside it starts in the same place on every turn. */
+  grid-template-columns: 300px 1fr auto;
   padding: 4px 16px;
 }
 
@@ -1209,7 +1320,10 @@
   font-size: 0.875rem;
   font-weight: 700;
   gap: 10px;
+  /* One height whichever way the arrow points. */
+  height: 20px;
   letter-spacing: 0.14em;
+  overflow: hidden;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1707,7 +1821,7 @@
 }
 
 /* A narrower window has less room beside the lanes. */
-@media (max-width: 1180px) {
+@media (max-width: 1260px) {
   .played-card.enemy {
     left: max(20px, 50% - 690px);
     transform: scale(1.25);
@@ -1727,7 +1841,11 @@
   align-items: center;
   display: flex;
   height: 24px;
+  justify-content: center;
   padding-left: 8px;
+  /* Room for a full hand of seven, so the numbers on either side stay put
+     as the hand grows and shrinks. */
+  width: 66px;
 }
 
 .mini-back {
@@ -1766,16 +1884,25 @@
    your deck. A bay takes whatever room the hand leaves, and is left empty
    when that is too little. */
 .bay {
+  align-items: center;
   container-type: inline-size;
   display: grid;
   min-width: 0;
-  place-items: center;
   pointer-events: none;
   position: relative;
 }
 
+/* What is in a bay is fixed to the outer end of it, and has one size. The
+   hand grows and shrinks at the bay's other end, and moves nothing here. */
 .bay .mothership-art {
-  width: min(216px, 100% - 44px);
+  justify-self: start;
+  margin-left: 40px;
+  width: 216px;
+}
+
+.bay .deck-pile {
+  justify-self: end;
+  margin-right: 34px;
 }
 
 .bay .mothership-art * {
@@ -1789,13 +1916,13 @@
   stroke: none;
 }
 
-@container (max-width: 150px) {
+@container (max-width: 270px) {
   .bay .mothership-art {
     display: none;
   }
 }
 
-@container (max-width: 100px) {
+@container (max-width: 120px) {
   .bay .deck-pile {
     display: none;
   }
@@ -1891,8 +2018,8 @@
     width: 92px;
   }
 
-  .slot {
-    height: 130px;
+  .lane {
+    --ship: 135px;
   }
 
   .slot::before {
@@ -2072,6 +2199,10 @@
     height: auto;
   }
 
+  .unit {
+    height: auto;
+  }
+
   .slot::before {
     height: auto;
     inset: 12.5%;
@@ -2193,8 +2324,13 @@
   }
 
   .pop,
-  .wreck-half {
+  .wreck-ship {
     animation-name: fade-away;
+  }
+
+  .wreck-burst,
+  .wreck-piece {
+    display: none;
   }
 
   @keyframes fade-away {

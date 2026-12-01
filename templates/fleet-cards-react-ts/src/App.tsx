@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
@@ -11,6 +11,8 @@ function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
 }
 
+// The form that takes your commander name. Its label goes on the line above
+// it in the lobby, so it is passed in from there by `id`.
 function NameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
   const [name, setName] = useState('');
   const submit = (event: FormEvent) => {
@@ -19,21 +21,48 @@ function NameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
   };
   return (
     <form className="name-form" onSubmit={submit}>
-      <label className="label" htmlFor="name">
-        Commander name
-      </label>
-      <div>
-        <input
-          id="name"
-          maxLength={20}
-          onChange={event => setName(event.target.value)}
-          value={name}
-        />
-        <button disabled={name.trim().length === 0} type="submit">
-          Enter
-        </button>
-      </div>
+      <input
+        id="name"
+        maxLength={20}
+        onChange={event => setName(event.target.value)}
+        value={name}
+      />
+      <button disabled={name.trim().length === 0} type="submit">
+        Enter
+      </button>
     </form>
+  );
+}
+
+// Every screen before the game has the same layout, so nothing moves when
+// you go from one to the next, when you type, or when an error comes and
+// goes. From the top: a stage for the title or the radar, one line of
+// text, one control, and a line kept free for an error. Each has its place
+// and its size whatever is in it.
+function Lobby({
+  radar,
+  line,
+  control,
+  error,
+}: {
+  radar?: ReactNode;
+  line: ReactNode;
+  control?: ReactNode;
+  error?: string;
+}) {
+  return (
+    <main className="screen">
+      <div className="stage">
+        {/* The title keeps its room while the radar is shown over it. */}
+        <Lockup hidden={Boolean(radar)} />
+        {radar}
+      </div>
+      <div className="lobby-line">{line}</div>
+      <div className="lobby-control">{control}</div>
+      <p className="error" role={error ? 'alert' : undefined}>
+        {error}
+      </p>
+    </main>
   );
 }
 
@@ -45,6 +74,7 @@ function App() {
   const [ships] = useTable(tables.ship);
   const [hand] = useTable(tables.myHand);
   const [played, playedReady] = useTable(tables.played);
+  const [combat, combatReady] = useTable(tables.combat);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
   const playCard = useReducer(reducers.playCard);
@@ -61,38 +91,35 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [error]);
 
+  // Makes a move, and says whether the server accepted it.
   const run = async (action: () => Promise<void>) => {
     setError('');
     try {
       await action();
+      return true;
     } catch (caught) {
       setError(messageFor(caught));
+      return false;
     }
   };
 
   if (!connected || !identity || !playersReady || !gamesReady || !seatsReady) {
-    return (
-      <main className="screen">
-        <Lockup />
-        <p className="status">Connecting</p>
-      </main>
-    );
+    return <Lobby line={<p className="status">Connecting</p>} />;
   }
 
   const player = players.find(row => identity.isEqual(row.identity));
-  const errorBox = error && (
-    <p className="error" role="alert">
-      {error}
-    </p>
-  );
 
   if (!player) {
     return (
-      <main className="screen">
-        <Lockup />
-        {errorBox}
-        <NameForm onSubmit={name => run(() => setName({ name }))} />
-      </main>
+      <Lobby
+        line={
+          <label className="label" htmlFor="name">
+            Commander name
+          </label>
+        }
+        control={<NameForm onSubmit={name => run(() => setName({ name }))} />}
+        error={error}
+      />
     );
   }
 
@@ -104,38 +131,43 @@ function App() {
 
   if (!game || !mySeat) {
     return (
-      <main className="screen">
-        <Lockup />
-        <p className="commander">
-          <span className="label">Commander</span>
-          <span className="value">{player.name}</span>
-        </p>
-        {errorBox}
-        <button
-          className="large"
-          onClick={() => run(() => findGame())}
-          type="button"
-        >
-          Find a game
-        </button>
-      </main>
+      <Lobby
+        line={
+          <p className="commander">
+            <span className="label">Commander</span>
+            <span className="value">{player.name}</span>
+          </p>
+        }
+        control={
+          <button
+            className="large"
+            onClick={() => run(() => findGame())}
+            type="button"
+          >
+            Find a game
+          </button>
+        }
+        error={error}
+      />
     );
   }
 
   if (game.phase.tag === 'Waiting') {
     return (
-      <main className="screen">
-        <Radar deadline={game.deadline} />
-        <p className="status">Searching</p>
-        {errorBox}
-        <button
-          className="secondary"
-          onClick={() => run(() => concede())}
-          type="button"
-        >
-          Cancel
-        </button>
-      </main>
+      <Lobby
+        radar={<Radar deadline={game.deadline} />}
+        line={<p className="status">Searching</p>}
+        control={
+          <button
+            className="secondary"
+            onClick={() => run(() => concede())}
+            type="button"
+          >
+            Cancel
+          </button>
+        }
+        error={error}
+      />
     );
   }
 
@@ -164,7 +196,12 @@ function App() {
           />
         </div>
       </header>
-      {errorBox}
+      {/* In the game an error floats over the board, and pushes nothing. */}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <Board
         // A new game starts with a new board, so nothing is animated from
         // the last game's ships to this one's.
@@ -175,10 +212,13 @@ function App() {
         myShips={gameShips.filter(row => row.seatIndex === mySeat.seatIndex)}
         enemyShips={gameShips.filter(row => row.seatIndex === enemy.seatIndex)}
         hand={hand.filter(row => row.gameId === game.id)}
-        // Left out until the table has loaded, so the board can tell the
-        // cards played before it opened from the ones played after.
+        // Left out until the tables have loaded, so the board can tell the
+        // cards and attacks from before it opened from the ones after.
         plays={
           playedReady ? played.filter(row => row.gameId === game.id) : undefined
+        }
+        attacks={
+          combatReady ? combat.filter(row => row.gameId === game.id) : undefined
         }
         onPlayCard={cardId => run(() => playCard({ cardId }))}
         onCastSpell={(cardId, targetShipId) =>
@@ -188,20 +228,24 @@ function App() {
           run(() => attack({ shipId, targetShipId }))
         }
         onEndTurn={() => run(() => endTurn())}
+        // The board shows this once it has shown the move that ended the
+        // game.
+        result={
+          finished && (
+            <section className={won ? 'result ally' : 'result enemy'}>
+              <MothershipArt enemy={!won} />
+              <h2>{won ? 'Victory' : 'Defeat'}</h2>
+              <button
+                className="large"
+                onClick={() => run(() => findGame())}
+                type="button"
+              >
+                Play again
+              </button>
+            </section>
+          )
+        }
       />
-      {finished && (
-        <section className={won ? 'result ally' : 'result enemy'}>
-          <MothershipArt enemy={!won} />
-          <h2>{won ? 'Victory' : 'Defeat'}</h2>
-          <button
-            className="large"
-            onClick={() => run(() => findGame())}
-            type="button"
-          >
-            Play again
-          </button>
-        </section>
-      )}
     </main>
   );
 }

@@ -1,14 +1,63 @@
 /* The screens around the game: name, lobby, searching and result. The board
    itself is styled in Board.css. */
 
+/* Every screen before the game is the same column of four boxes: the stage,
+   a line, a control and an error line. Each box has a fixed height, so the
+   column is the same size whatever is in the boxes, and nothing in it moves
+   when its contents change. */
 .screen {
   align-items: center;
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
+  gap: 1rem;
   justify-content: center;
   min-height: 100vh;
   padding: 2rem 1rem;
+}
+
+/* The stage holds the title, and the radar over the title's place. It is
+   never smaller than the radar. */
+.stage {
+  display: grid;
+  margin-bottom: 0.75rem;
+  min-height: min(280px, 70vw);
+  place-items: center;
+}
+
+.stage > * {
+  grid-area: 1 / 1;
+}
+
+.lockup.hidden {
+  visibility: hidden;
+}
+
+.lobby-line,
+.lobby-control {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.lobby-line {
+  height: 1.5rem;
+}
+
+/* As tall as the largest button it holds. */
+.lobby-control {
+  height: 3.5rem;
+}
+
+/* The error line is always there, empty or not. A long message runs on
+   below it, where there is nothing to push. */
+.screen .error {
+  height: 1.875rem;
+  width: min(380px, 100%);
+}
+
+.screen .error:empty {
+  visibility: hidden;
 }
 
 /* Title */
@@ -104,15 +153,10 @@
 }
 
 .name-form {
-  display: grid;
+  display: flex;
   gap: 0.5rem;
   max-width: 380px;
   width: 100%;
-}
-
-.name-form div {
-  display: flex;
-  gap: 0.5rem;
 }
 
 .name-form input {
