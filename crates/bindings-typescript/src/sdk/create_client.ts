@@ -201,13 +201,9 @@ export type ClientConnection<
 > = DbConnectionImpl<RemoteModuleOfSchema<Module, A>>;
 
 export interface Client<Module, A extends Record<string, string> = {}> {
-  DbConnection: {
-    new (
-      config: DbConnectionConfig<RemoteModuleOfSchema<Module, A>>
-    ): ClientConnection<Module, A>;
+  DbConnection: typeof DbConnectionImpl<RemoteModuleOfSchema<Module, A>> & {
     /** Creates a new connection builder to configure and connect to the remote SpacetimeDB instance. */
     builder(): Builder<ClientConnection<Module, A>>;
-    prototype: ClientConnection<Module, A>;
   };
   DbConnectionBuilder: typeof Builder<ClientConnection<Module, A>>;
   SubscriptionBuilder: typeof SubscriptionBuilderImpl<
