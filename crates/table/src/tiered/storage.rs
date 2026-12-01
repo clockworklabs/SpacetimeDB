@@ -835,13 +835,15 @@ impl TieredStorage {
         }
 
         // Release capacity only after successful object store removal.
-        let bytes_freed = state
-            .object
-            .take()
-            .filter(|object| object.permit.is_some())
-            .map_or(0, |object| object.size);
+        let mut bytes_freed = 0;
+        if let Some(object) = state.object.take()
+            && object.permit.is_some()
+        {
+            bytes_freed = object.size;
+            drop(object);
+            self.metrics().reclaimed(candidate.key.metric_type(), bytes_freed);
+        }
         catalog.remove(&candidate.key);
-        self.metrics().reclaimed(candidate.key.metric_type(), bytes_freed);
 
         Ok(ReclamationAttempt::Done(bytes_freed))
     }
