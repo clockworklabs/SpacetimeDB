@@ -1,0 +1,65 @@
+import { useEffect, useRef, useState } from 'react';
+
+// The gear in the top right corner. It opens a menu that holds the moves
+// you rarely make, so they sit away from the turn controls.
+export function GameMenu({
+  canConcede,
+  onConcede,
+}: {
+  canConcede: boolean;
+  onConcede: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+
+  // A press anywhere else, or Escape, closes the menu.
+  useEffect(() => {
+    if (!open) return;
+    const pressed = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', pressed);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointerdown', pressed);
+      window.removeEventListener('keydown', key);
+    };
+  }, [open]);
+
+  return (
+    <div className="game-menu" ref={menu}>
+      <button
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="Game menu"
+        className="gear"
+        onClick={() => setOpen(!open)}
+        type="button"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 1.5h4l.7 3 2.2 1.3 3-.9 2 3.4-2.3 2.2v2.6l2.3 2.2-2 3.4-3-.9-2.2 1.3-.7 3h-4l-.7-3-2.2-1.3-3 .9-2-3.4 2.3-2.2v-2.6L1.1 8.3l2-3.4 3 .9 2.2-1.3z" />
+          <circle cx="12" cy="12" r="3.4" />
+        </svg>
+      </button>
+      {open && (
+        <div className="game-menu-list" role="menu">
+          <button
+            className="danger"
+            disabled={!canConcede}
+            onClick={() => {
+              setOpen(false);
+              onConcede();
+            }}
+            role="menuitem"
+            type="button"
+          >
+            Concede
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

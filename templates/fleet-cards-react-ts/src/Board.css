@@ -27,10 +27,77 @@
   font-size: 1.25rem;
 }
 
+.topbar-end {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+}
+
 .turn-count {
   align-items: baseline;
   display: flex;
   gap: 0.6rem;
+}
+
+/* The game menu: a gear that opens a list of the moves you rarely make. */
+.game-menu {
+  position: relative;
+}
+
+.gear {
+  background: none;
+  color: var(--n4);
+  display: grid;
+  height: 28px;
+  padding: 4px;
+  place-items: center;
+  transition: color 0.15s;
+  width: 28px;
+}
+
+.gear svg {
+  fill: none;
+  height: 100%;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  transition: rotate 0.3s ease-out;
+  width: 100%;
+}
+
+.gear:hover:not(:disabled),
+.gear[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.gear[aria-expanded='true'] svg {
+  rotate: 60deg;
+}
+
+.game-menu-list {
+  background: var(--surface);
+  border: 1px solid var(--n5);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  display: grid;
+  min-width: 160px;
+  padding: 6px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+}
+
+.game-menu-list button {
+  background: none;
+  color: var(--n1);
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+}
+
+.game-menu-list button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
 }
 
 .app > .error {
@@ -981,7 +1048,7 @@
   box-shadow: inset 0 0 0 1px var(--red);
 }
 
-/* Turn bar: whose turn it is, the clock and the turn controls. */
+/* Turn bar: whose turn it is, the clock and End turn. */
 
 .turn-bar {
   --side: var(--n4);
@@ -989,7 +1056,7 @@
   align-items: center;
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(190px, auto) 1fr auto auto;
+  grid-template-columns: minmax(190px, auto) 1fr auto;
   padding: 4px 16px;
 }
 
@@ -1613,7 +1680,7 @@
 
   .turn-bar {
     gap: 8px 10px;
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: 1fr auto;
     padding: 4px 0;
   }
 
@@ -1654,7 +1721,8 @@
   }
 
   .unit,
-  .hand-card {
+  .hand-card,
+  .gear svg {
     transition: none;
   }
 }

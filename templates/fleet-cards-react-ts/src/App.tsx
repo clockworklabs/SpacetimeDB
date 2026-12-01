@@ -3,6 +3,7 @@ import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
 import { Board } from './Board';
+import { GameMenu } from './GameMenu';
 import { reducers, tables } from './module_bindings';
 import { Lockup, Radar } from './Screens';
 
@@ -151,10 +152,16 @@ function App() {
         <h1 className="title">
           Fleet <span>Cards</span>
         </h1>
-        <p className="turn-count">
-          <span className="label">Turn</span>
-          <span className="value">{game.turn}</span>
-        </p>
+        <div className="topbar-end">
+          <p className="turn-count">
+            <span className="label">Turn</span>
+            <span className="value">{game.turn}</span>
+          </p>
+          <GameMenu
+            canConcede={!finished}
+            onConcede={() => run(() => concede())}
+          />
+        </div>
       </header>
       {errorBox}
       <Board
@@ -172,7 +179,6 @@ function App() {
           run(() => attack({ shipId, targetShipId }))
         }
         onEndTurn={() => run(() => endTurn())}
-        onConcede={() => run(() => concede())}
       />
       {finished && (
         <section className={won ? 'result ally' : 'result enemy'}>

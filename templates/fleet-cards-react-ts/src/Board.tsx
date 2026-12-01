@@ -77,7 +77,6 @@ type BoardProps = {
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<void>;
   onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<void>;
   onEndTurn: () => void;
-  onConcede: () => void;
 };
 
 export function Board({
@@ -91,7 +90,6 @@ export function Board({
   onCastSpell,
   onAttack,
   onEndTurn,
-  onConcede,
 }: BoardProps) {
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === me.seatIndex;
@@ -233,14 +231,6 @@ export function Board({
             : 'Game over'}
         </span>
         {playing ? <TurnTimer deadline={game.deadline} /> : <span />}
-        <button
-          className="secondary"
-          disabled={!playing}
-          onClick={onConcede}
-          type="button"
-        >
-          Concede
-        </button>
         <button disabled={!myTurn} onClick={onEndTurn} type="button">
           End turn
         </button>
