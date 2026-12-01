@@ -1,19 +1,11 @@
 import type { ReactNode } from 'react';
 import './art.css';
+import { Mirrored } from './Ships';
 
 // Spells are drawn on the same 120 x 120 grid as the ships in Ships.tsx and
 // with the same classes, and two more:
 //   heat    the hot centre of a blast or a weld
 //   shock   a blast's shock wave
-
-function Mirrored({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <g>{children}</g>
-      <g transform="matrix(-1 0 0 1 120 0)">{children}</g>
-    </>
-  );
-}
 
 function MissileStrike() {
   return (

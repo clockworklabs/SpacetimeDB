@@ -42,31 +42,32 @@ If nobody else joins within 5 seconds, the computer takes the other seat. To pla
 
 Your project contains both server and client code.
 
-Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface.
+Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface. The client talks to Spacetime in `App.tsx`, which subscribes to the tables and calls the reducers, and `Board.tsx`, which turns your clicks and drags into moves. Everything in `src/motion/` only animates what the tables already say.
 
 ```
 my-spacetime-app/
-├── spacetimedb/          # Your Spacetime module
+├── spacetimedb/              # Your Spacetime module
 │   └── src/
-│       └── index.ts      # Cards, tables, reducers, and timers
-├── src/                  # React frontend
-│   ├── App.tsx           # Name, matchmaking, and results screens
-│   ├── Screens.tsx       # The title and the matchmaking radar
-│   ├── Board.tsx         # The game board, turns, and playing cards
-│   ├── targeting.ts      # Which ships and motherships a card or ship can aim at
-│   ├── useDrag.ts        # Dragging cards and ships to their targets
-│   ├── AimArrow.tsx      # The arrow drawn while you aim
-│   ├── usePlays.ts       # Shows each card and attack one move at a time, from `played` and `combat`
-│   ├── PlayedCard.tsx    # A played card, held up and then sent to what it hits
-│   ├── useBoardMotion.ts # Slides, draws, attacks, damage numbers, and wrecks
-│   ├── motion.ts         # The small animation helpers those two use
-│   ├── GameMenu.tsx      # The gear menu that holds Concede
-│   ├── Mothership.tsx    # A mothership with its hull and energy meters
-│   ├── Cards.tsx         # Ships in play and cards in hand
-│   ├── useHullChange.ts  # Tells a hit from a repair, for the animations
-│   ├── useTimeLeft.ts    # The turn countdown
-│   ├── art/              # Ship, spell, mothership, emblem, card frame, and icon drawings
-│   └── module_bindings/  # Auto-generated types
+│       └── index.ts          # Cards, tables, reducers, and timers
+├── src/                      # React frontend
+│   ├── App.tsx               # Subscriptions, reducer calls, and the screens around the game
+│   ├── Screens.tsx           # The title and the matchmaking radar
+│   ├── Board.tsx             # The game board, turns, and playing cards
+│   ├── targeting.ts          # Which ships and motherships a card or ship can aim at
+│   ├── useDrag.ts            # Dragging cards and ships to their targets
+│   ├── AimArrow.tsx          # The arrow drawn while you aim
+│   ├── GameMenu.tsx          # The gear menu that holds Concede
+│   ├── Mothership.tsx        # A mothership with its hull and energy meters
+│   ├── Cards.tsx             # Ships in play and cards in hand
+│   ├── useTimeLeft.ts        # The turn countdown
+│   ├── motion/               # Animation only
+│   │   ├── usePlays.ts       # Shows each card and attack one move at a time, from `played` and `combat`
+│   │   ├── useSentCards.ts   # Your own played cards, until they reach what they hit
+│   │   ├── PlayedCard.tsx    # A played card, held up and then sent to what it hits
+│   │   ├── useBoardMotion.ts # Slides, draws, attacks, hits, and wrecks
+│   │   └── animate.ts        # The small animation helpers they use
+│   ├── art/                  # Ship, spell, mothership, emblem, card frame, and icon drawings
+│   └── module_bindings/      # Auto-generated types
 └── package.json
 ```
 

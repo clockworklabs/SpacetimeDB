@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type * as Types from './module_bindings/types';
+import type * as Types from '../module_bindings/types';
 import {
   calm,
   drawnAt,
+  flash,
   glide,
   IMPACT_MS,
   STRIKE_MS,
@@ -12,21 +13,21 @@ import {
   strike as strikeAt,
   useLater,
   type Box,
-} from './motion';
-import { ENEMY_MOTHERSHIP, MY_MOTHERSHIP, shipTarget } from './targeting';
+} from './animate';
+import { ENEMY_MOTHERSHIP, MY_MOTHERSHIP, shipTarget } from '../targeting';
 import type { Strike, View } from './usePlays';
 
 // A ship that was destroyed, whose side it was on, and where it was. Like a
 // number, it waits `delay` milliseconds for whatever destroyed it to
 // arrive.
-export type Destroyed = {
+type Destroyed = {
   ship: Types.Ship;
   enemy: boolean;
   box: Box;
   delay: number;
 };
 // A number that bursts out of whatever lost or gained hull.
-export type Pop = {
+type Pop = {
   key: number;
   x: number;
   y: number;
@@ -86,7 +87,7 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 // - jolts the lane a ship lands in,
 // - deals a card you draw into your hand from the deck,
 // - leaves a wreck where a ship was destroyed,
-// - and shows a number on whatever lost or gained hull.
+// - and flashes whatever lost or gained hull, with a number on it.
 //
 // It also plays out `strike`, the attack that usePlays is showing: the
 // attacker drives into its target, and when it lands the target is knocked
@@ -166,7 +167,7 @@ export function useBoardMotion(
     // Compare each fleet with the one drawn before.
     const newWrecks: Destroyed[] = [];
     const newPops: Pop[] = [];
-    const pop = (box: Box | undefined, amount: number) => {
+    const changed = (target: string, box: Box | undefined, amount: number) => {
       if (!box || amount === 0) return;
       newPops.push({
         key: nextKey.current++,
@@ -175,6 +176,11 @@ export function useBoardMotion(
         amount,
         delay,
       });
+      // A ship that was destroyed has nothing left to flash.
+      const part = root.querySelector<HTMLElement>(
+        `[data-target="${target}"] :is(.unit-art, .hull-plate)`
+      );
+      if (part) flash(part, amount, delay, part.matches('.unit-art'));
     };
     // An attacker that dies does so out at its target, not back at home.
     const outAtTarget = (box: Box) => ({
@@ -195,14 +201,16 @@ export function useBoardMotion(
         const died =
           !still && strike?.landed && ship.id === strike.attack.attackerShipId;
         const box = home && died ? outAtTarget(home) : home;
-        pop(box, (still?.hull ?? 0) - ship.hull);
+        changed(target, box, (still?.hull ?? 0) - ship.hull);
         if (!still && box) {
           newWrecks.push({ ship, enemy: fleet.enemy, box, delay });
         }
       }
     }
-    pop(now.get(MY_MOTHERSHIP)?.art, me.hull - was.me.hull);
-    pop(now.get(ENEMY_MOTHERSHIP)?.art, enemy.hull - was.enemy.hull);
+    const mothership = (target: string, hull: number, old: number) =>
+      changed(target, now.get(target)?.art, hull - old);
+    mothership(MY_MOTHERSHIP, me.hull, was.me.hull);
+    mothership(ENEMY_MOTHERSHIP, enemy.hull, was.enemy.hull);
 
     places.current = now;
     drawn.current = { me, enemy, myShips, enemyShips };

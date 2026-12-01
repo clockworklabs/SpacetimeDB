@@ -124,10 +124,6 @@
   --channel: #0b0c0e;
   /* The soft light around bright lines and type. */
   --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
-  /* How long a played card, a missile or an attacker takes to arrive. The
-     landing of a ship and the flash of a hit wait this long, so they happen
-     when it gets there. It matches IMPACT_MS in motion.ts. */
-  --impact: 0.28s;
 
   display: grid;
   gap: 6px;
@@ -989,31 +985,6 @@
   }
 }
 
-/* Hit: the ship flashes white and shakes when its hull drops. The flash
-   waits for whatever caused it to arrive. */
-.hit {
-  animation: hit 0.55s var(--impact) ease-out;
-}
-
-/* Mend: it glows green when its hull comes back. */
-.mend {
-  animation: mend 0.7s var(--impact) ease-out;
-}
-
-/* A hull plate only flashes, since it is fixed to the screen edge. */
-.hull-plate.hit {
-  animation: hull-hit 0.55s var(--impact) ease-out;
-}
-
-.hull-plate.mend {
-  animation: hull-mend 0.7s var(--impact) ease-out;
-}
-
-/* An attack has already arrived when its damage shows, so nothing waits. */
-.board.striking {
-  --impact: 0s;
-}
-
 /* The number on whatever lost or gained hull: it bursts out, holds, and
    fades. Damage is a white number on a red burst; a repair is green. */
 .pop {
@@ -1176,7 +1147,7 @@
 }
 
 /* A streak of light from a spell to what it hits, in the colour `--tone`.
-   motion.ts places its head and turns it along its path. */
+   motion/animate.ts places its head and turns it along its path. */
 .bolt {
   background: linear-gradient(90deg, transparent, var(--tone));
   border-radius: 2px;
@@ -1190,60 +1161,6 @@
   transform-origin: 100% 50%;
   width: 64px;
   z-index: 31;
-}
-
-@keyframes mend {
-  0% {
-    filter: brightness(2.2) drop-shadow(0 0 18px var(--green));
-  }
-
-  50% {
-    filter: brightness(1.3) drop-shadow(0 0 12px var(--green));
-  }
-}
-
-@keyframes hull-mend {
-  0% {
-    filter: brightness(2.6) drop-shadow(0 0 18px var(--green));
-  }
-
-  50% {
-    filter: brightness(1.4) drop-shadow(0 0 12px var(--green));
-  }
-}
-
-@keyframes hull-hit {
-  0% {
-    filter: brightness(4) drop-shadow(0 0 18px var(--red));
-  }
-
-  40% {
-    filter: brightness(1.6) drop-shadow(0 0 12px var(--red));
-  }
-}
-
-@keyframes hit {
-  0% {
-    filter: brightness(4) drop-shadow(0 0 18px var(--red));
-    translate: -7px 0;
-  }
-
-  20% {
-    translate: 6px 2px;
-  }
-
-  40% {
-    filter: brightness(1.6) drop-shadow(0 0 12px var(--red));
-    translate: -4px -1px;
-  }
-
-  60% {
-    translate: 3px 0;
-  }
-
-  80% {
-    translate: -1px 0;
-  }
 }
 
 .unit-name {
@@ -2275,11 +2192,8 @@
 }
 
 /* Less motion: nothing travels, shakes or pulses. The movement that
-   motion.ts adds is switched off there. A number and a wreck only fade. */
+   motion/animate.ts adds is switched off there. A number and a wreck only fade. */
 @media (prefers-reduced-motion: reduce) {
-  .hull-plate.hit,
-  .hull-plate.mend,
-  .mend,
   .aim-arrow,
   .aim-contact,
   .unit,
@@ -2287,7 +2201,6 @@
   .emblem-glyphs,
   .unit-art::after,
   .hull-core::after,
-  .hit,
   .turn-label,
   .mini-back,
   .meter.critical .cell,

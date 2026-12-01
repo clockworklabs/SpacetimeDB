@@ -95,28 +95,47 @@ function arc(centre: Point, radius: number, fromDeg: number, toDeg: number) {
 // The head, pointing right with its tip at 0,0.
 const HEAD = 'M0 0L-36 -19L-27 -8.5L-27 8.5L-36 19Z';
 
-type Box = { left: number; top: number; width: number; height: number };
+// Where the arrow ends. Over a target framed by a square of brackets (a
+// ship's drawing, or a mothership's core on a wide screen), the arrow snaps
+// to the middle of that square, wherever on the target the pointer is, and
+// stops at its edge. Otherwise it ends at the pointer.
+function aimEnd(target: Element | null | undefined, pointer: Point) {
+  const box = target
+    ?.querySelector('.unit-art, .hull-core')
+    ?.getBoundingClientRect();
+  // A narrow screen hides your mothership's core, and stretches the
+  // enemy's across its whole hull, so neither frames a square there.
+  if (!box || box.width === 0 || box.width > box.height * 1.5) {
+    return { to: pointer };
+  }
+  return {
+    to: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+    ringRadius: box.width / 2,
+  };
+}
 
-// The arrow drawn from an attacking ship or a spell card while you drag.
-// It covers the window and lets every pointer event through. It leaves from
-// under `from`, the card or the ship's ring you aim with (a circle when
-// `round`), so the source stays on top. Free, it runs to the pointer as an
-// empty lance. Locked on a target, it fills with the aim colour. Given
-// `ringRadius`, `to` is the centre of the target's ring: the lance stops
-// just outside it and lights the part of the ring it strikes.
+// The arrow drawn from an attacking ship or a spell card while you drag
+// `source`. It covers the window and lets every pointer event through. It
+// leaves from under the card, or under the ship's ring, so the source stays
+// on top. Free, it runs to `pointer` as an empty lance. Locked on `target`,
+// it fills with the aim colour, stops just outside the target's ring and
+// lights the part of the ring it strikes.
+//
+// It is measured on every render, because a card you pick up rises out of
+// the hand.
 export function AimArrow({
-  from,
-  round,
-  to,
-  locked,
-  ringRadius,
+  source,
+  target,
+  pointer,
 }: {
-  from: Box;
-  round: boolean;
-  to: Point;
-  locked: boolean;
-  ringRadius?: number;
+  source: HTMLElement;
+  target: Element | null | undefined;
+  pointer: Point;
 }) {
+  const ring = source.querySelector('.unit-ring');
+  const round = ring !== null;
+  const from = (ring ?? source).getBoundingClientRect();
+  const { to, ringRadius } = aimEnd(target, pointer);
   const mask = `aim-cover-${useId().replace(/:/g, '')}`;
   const centre = {
     x: from.left + from.width / 2,
@@ -162,7 +181,7 @@ export function AimArrow({
 
   return (
     <svg
-      className={locked ? 'aim-arrow locked' : 'aim-arrow'}
+      className={target ? 'aim-arrow locked' : 'aim-arrow'}
       aria-hidden="true"
     >
       {/* Everything but the source, which the arrow passes under. */}

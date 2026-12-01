@@ -1,24 +1,15 @@
-import type { ReactNode } from 'react';
 import './art.css';
+import { Mirrored } from './Ships';
 
 // The two motherships are different ships, not one ship in two colours:
 // yours is a broad carrier, the enemy's is a forked dreadnought. Both are
 // drawn nose up on a 240 x 150 grid and use the same classes as the ships in
 // Ships.tsx.
 
-function Mirrored({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <g>{children}</g>
-      <g transform="matrix(-1 0 0 1 240 0)">{children}</g>
-    </>
-  );
-}
-
 function Carrier() {
   return (
     <>
-      <Mirrored>
+      <Mirrored width={240}>
         {/* Hangar arm with a lit flight deck */}
         <polygon
           className="p2"
@@ -61,7 +52,7 @@ function Carrier() {
 function Dreadnought() {
   return (
     <>
-      <Mirrored>
+      <Mirrored width={240}>
         {/* Swept blade wing */}
         <polygon
           className="p3"

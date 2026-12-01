@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 // How long a played card takes to fly to its ship, or a missile to its
 // target. The flash of the hit waits this long, so it lands when the thing
-// does. It matches `--impact` in Board.css.
+// does. Board.css has it as `--impact`.
 export const IMPACT_MS = 280;
 // How long an attacking ship takes to reach its target, and how far through
 // its whole movement that is: the rest is its way home.
@@ -141,6 +141,48 @@ export function shake(element: HTMLElement, damage: number) {
       { transform: 'none' },
     ],
     { duration: 280 }
+  );
+}
+
+// Something whose hull changed flashes, after `delay` milliseconds: red
+// when the hull dropped, green when it came back. A ship that is hit also
+// shakes. A mothership's plate is fixed to the screen edge, so it only
+// flashes, a little brighter since it is larger.
+export function flash(
+  element: HTMLElement,
+  amount: number,
+  delay: number,
+  ship: boolean
+) {
+  if (calm()) return;
+  const glow = (brightness: number, blur: number) =>
+    `brightness(${brightness}) drop-shadow(0 0 ${blur}px var(${amount < 0 ? '--red' : '--green'}))`;
+  // Each step eases out, as in a CSS animation.
+  const steps = (frames: Keyframe[]) =>
+    frames.map(frame => ({ easing: 'ease-out', ...frame }));
+  if (amount > 0) {
+    element.animate(
+      steps([
+        { filter: ship ? glow(2.2, 18) : glow(2.6, 18) },
+        { filter: ship ? glow(1.3, 12) : glow(1.4, 12) },
+        {},
+      ]),
+      { delay, duration: 700 }
+    );
+    return;
+  }
+  const shake = (x: number, y: number) =>
+    ship ? { translate: `${x}px ${y}px` } : {};
+  element.animate(
+    steps([
+      { filter: glow(4, 18), ...shake(-7, 0) },
+      { ...shake(6, 2), offset: 0.2 },
+      { filter: glow(1.6, 12), ...shake(-4, -1), offset: 0.4 },
+      { ...shake(3, 0), offset: 0.6 },
+      { ...shake(-1, 0), offset: 0.8 },
+      {},
+    ]),
+    { delay, duration: 550 }
   );
 }
 

@@ -28,13 +28,13 @@ export function targetSlot(target: string) {
   return kind === 'slot' ? Number(slot) : undefined;
 }
 
-export type Fleets = {
+type Fleets = {
   myShips: Types.Ship[];
   enemyShips: Types.Ship[];
   hand: Types.HandCard[];
 };
 
-export type Aim = {
+type Aim = {
   targets: Set<string>;
   // Red for an attack or a damage spell, green for everything else.
   harm: boolean;

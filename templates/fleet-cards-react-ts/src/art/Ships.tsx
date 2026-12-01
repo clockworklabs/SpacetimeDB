@@ -13,13 +13,20 @@ import './art.css';
 //   field   shield emitters
 //   seam    panel lines
 
-// Draws its children twice: once as given and once flipped left to right,
-// so each ship only needs its left half spelled out.
-function Mirrored({ children }: { children: ReactNode }) {
+// Draws its children twice: once as given and once flipped left to right
+// across a grid `width` wide, so each ship only needs its left half spelled
+// out.
+export function Mirrored({
+  children,
+  width = 120,
+}: {
+  children: ReactNode;
+  width?: number;
+}) {
   return (
     <>
       <g>{children}</g>
-      <g transform="matrix(-1 0 0 1 120 0)">{children}</g>
+      <g transform={`matrix(-1 0 0 1 ${width} 0)`}>{children}</g>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { LooseCard, type CardLook } from './Cards';
+import { LooseCard, type CardLook } from '../Cards';
 import {
   calm,
   centreOf,
@@ -7,7 +7,7 @@ import {
   fireBolt,
   IMPACT_MS,
   type Box,
-} from './motion';
+} from './animate';
 
 // A card that has just been played, drawn over the board so that both
 // players see what it was and where it went.

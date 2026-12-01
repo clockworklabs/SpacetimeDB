@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
 import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
 import { Mothership } from './Mothership';
-import { useLater, type Box } from './motion';
-import { PlayedCard } from './PlayedCard';
+import { IMPACT_MS } from './motion/animate';
+import { PlayedCard } from './motion/PlayedCard';
 import type * as Types from './module_bindings/types';
 import {
   aimOf,
@@ -21,16 +27,14 @@ import {
   targetSlot,
   type Source,
 } from './targeting';
-import { useBoardMotion } from './useBoardMotion';
+import { useBoardMotion } from './motion/useBoardMotion';
 import { useDrag } from './useDrag';
-import { usePlays, type Showing } from './usePlays';
+import { usePlays, type Showing } from './motion/usePlays';
+import { useSentCards } from './motion/useSentCards';
 import { useTimeLeft } from './useTimeLeft';
 
 // This matches the constant at the top of spacetimedb/src/index.ts.
 const TURN_SECONDS = 45;
-// How long one of your own cards is given to fly to its result and fade,
-// counting a moment it may have to wait for an attack of yours to land.
-const SEND_OFF_MS = 1000;
 
 // The turn clock: a line that drains, and the seconds left.
 function TurnTimer({ deadline }: { deadline: Timestamp }) {
@@ -103,36 +107,6 @@ function EmptySlot({
   );
 }
 
-type Point = { x: number; y: number };
-
-// Where the aim arrow starts: under the card you aim with, or under the
-// ring of the ship. It is measured on every frame, because a card
-// you pick up rises out of the hand.
-function aimStart(pressed: HTMLElement) {
-  return (
-    pressed.querySelector('.unit-ring') ?? pressed
-  ).getBoundingClientRect();
-}
-
-// Where the aim arrow ends. Over a target framed by a square of brackets
-// (a ship's drawing, or a mothership's core on a wide screen), the arrow
-// snaps to the middle of that square, wherever on the target the pointer
-// is, and stops at its edge. Otherwise it ends at the pointer.
-function aimEnd(target: Element | null | undefined, pointer: Point) {
-  const box = target
-    ?.querySelector('.unit-art, .hull-core')
-    ?.getBoundingClientRect();
-  // A narrow screen hides your mothership's core, and stretches the
-  // enemy's across its whole hull, so neither frames a square there.
-  if (!box || box.width === 0 || box.width > box.height * 1.5) {
-    return { to: pointer };
-  }
-  return {
-    to: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
-    ringRadius: box.width / 2,
-  };
-}
-
 type BoardProps = {
   game: Types.Game;
   me: Types.Seat;
@@ -197,13 +171,7 @@ export function Board({
   // with a click, or with whatever you are dragging. Either way the move
   // ends in `act`: by a click on a target, or by a drop on one.
   const [armed, setArmed] = useState<Source>();
-  // The cards you have played that are still to be seen off, and where on
-  // the screen each was when you played it. A card stays out of the hand
-  // from the moment you play it, and is drawn where it was instead.
-  const [sent, setSent] = useState<
-    { card: Types.HandCard; from: Box; accepted: boolean }[]
-  >([]);
-  const later = useLater();
+  const { sent, send, playOf } = useSentCards(board, showing);
   // The slot you last played a ship into, until the ship has arrived.
   const placing = useRef<number>();
 
@@ -222,32 +190,14 @@ export function Board({
     if (card.kind.tag === 'Ship' && slot === undefined) return;
     if (slot !== undefined) placing.current = slot;
     // A spell that hits every enemy ship takes no target.
-    const answer =
+    send(
+      card,
       slot !== undefined
         ? onPlayCard(card.id, slot)
         : card.kind.tag === 'DamageAll'
           ? onCastSpell(card.id)
-          : onCastSpell(card.id, shipId);
-    // The card you were carrying, or else the card in your hand.
-    const from = (
-      board.current?.querySelector('.dragged-card') ??
-      board.current?.querySelector(`[data-slide="card:${card.id}"] .hand-card`)
-    )?.getBoundingClientRect();
-    if (!from) return;
-    setSent(all => [...all, { card, from, accepted: false }]);
-    const forget = () =>
-      setSent(all => all.filter(entry => entry.card.id !== card.id));
-    void answer.then(ok => {
-      // A card the server refused goes back into the hand.
-      if (!ok) return forget();
-      setSent(all =>
-        all.map(entry =>
-          entry.card.id === card.id ? { ...entry, accepted: true } : entry
-        )
-      );
-      // The card needs a moment more to fly to its result.
-      later(forget, SEND_OFF_MS);
-    });
+          : onCastSpell(card.id, shipId)
+    );
   };
 
   // The target at an element. A ship card anywhere over your lane, between
@@ -347,23 +297,6 @@ export function Board({
     return targets.flatMap(target => locate(target) ?? []);
   };
 
-  // The row in `played` for one of the cards you sent. A row does not say
-  // which card in your hand it was, but the server answers in the order
-  // the cards were sent. So the cards it has accepted and your rows being
-  // shown are paired off from the newest back: the last with the last.
-  // Nothing is counted, so a row from elsewhere, such as a second tab, can
-  // put the pairing out for a moment but never for good.
-  const playOf = (card: Types.HandCard) => {
-    const mine = showing.filter(entry => entry.mine);
-    const acceptedCards = sent.filter(entry => entry.accepted);
-    const fromEnd =
-      acceptedCards.length -
-      acceptedCards.findIndex(entry => entry.card.id === card.id);
-    return fromEnd > acceptedCards.length
-      ? undefined
-      : mine[mine.length - fromEnd];
-  };
-
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
     wrecks
@@ -377,24 +310,8 @@ export function Board({
         />
       ));
 
-  // An attack has already arrived when its damage shows, so the flash of
-  // its hit must not wait. The board is marked for as long as that flash
-  // can last, which is a little longer than the attack is being shown.
-  const [striking, setStriking] = useState(false);
-  const attacking = strike !== undefined;
-  useEffect(() => {
-    if (attacking) return setStriking(true);
-    const timer = window.setTimeout(() => setStriking(false), 700);
-    return () => window.clearTimeout(timer);
-  }, [attacking]);
-
   const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
-  const boardClasses = [
-    'board',
-    aim?.harm && 'harm',
-    dragging && 'dragging',
-    striking && 'striking',
-  ]
+  const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
     .filter(Boolean)
     .join(' ');
   const zoneClasses = (side: 'ally' | 'enemy', target: string) =>
@@ -409,7 +326,12 @@ export function Board({
       .join(' ');
 
   return (
-    <section className={boardClasses} ref={board}>
+    <section
+      className={boardClasses}
+      ref={board}
+      // A ship that is played lands when its card reaches its slot.
+      style={{ '--impact': `${IMPACT_MS}ms` } as CSSProperties}
+    >
       <Mothership
         seat={enemy}
         enemy
@@ -581,15 +503,11 @@ export function Board({
 
       {dragging && aim?.arrow && (
         <AimArrow
-          from={aimStart(dragging.element)}
-          round={dragging.source.kind === 'ship'}
-          locked={over !== undefined}
-          {...aimEnd(
-            over
-              ? dragging.over?.closest(`[data-target="${over}"]`)
-              : undefined,
-            { x: dragging.x, y: dragging.y }
-          )}
+          source={dragging.element}
+          target={
+            over ? dragging.over?.closest(`[data-target="${over}"]`) : undefined
+          }
+          pointer={{ x: dragging.x, y: dragging.y }}
         />
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}

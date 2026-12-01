@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type * as Types from './module_bindings/types';
-import { STRIKE_MS } from './motion';
+import type * as Types from '../module_bindings/types';
+import { STRIKE_MS } from './animate';
 
 // An enemy card is held up for SHOW_MS before it takes effect, so you can
 // read it, and stays LINGER_MS more while its effect lands. Together they

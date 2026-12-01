@@ -10,9 +10,8 @@ import { FleetMark } from './art/Motherships';
 import { ShipArt } from './art/Ships';
 import { SpellArt } from './art/Spells';
 import type * as Types from './module_bindings/types';
-import type { Box } from './motion';
+import type { Box } from './motion/animate';
 import type { Drag } from './useDrag';
-import { useHullChange } from './useHullChange';
 
 // Cards are grouped into three weight classes by cost. The class picks the
 // number of bars in the notches on the card's sides.
@@ -118,7 +117,6 @@ export function ShipUnit({
   onPointerDown?: PointerEventHandler<HTMLElement>;
 }) {
   const damaged = ship.hull < ship.maxHull;
-  const change = useHullChange(ship.hull);
   const classes = [
     'unit',
     !ship.ready && 'idle',
@@ -152,8 +150,7 @@ export function ShipUnit({
       type="button"
     >
       <span className="unit-ring" />
-      {/* The key restarts the animation every time the hull changes. */}
-      <span className={`unit-art ${change ?? ''}`} key={ship.hull}>
+      <span className="unit-art">
         <Emblem
           seed={ship.name}
           hull={ship.hull}
