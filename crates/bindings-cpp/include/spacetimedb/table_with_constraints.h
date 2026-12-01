@@ -8,6 +8,7 @@
 #include "error_handling.h" // For DatabaseResult, DatabaseError, UpsertResult
 #include "index_iterator.h" // For IndexIterator
 #include "range_queries.h"  // For Range types and is_range_v
+#include "idc.h"            // For is_remote_identity_v
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -98,7 +99,8 @@ struct TableTag {
     using type = T;
     static constexpr const char* name = nullptr;
     static constexpr bool __is_event_internal = false;
-    
+    static constexpr bool __is_outbox_internal = false;
+
     static std::vector<FieldConstraintInfo> get_constraints() {
         return {};
     }
@@ -169,7 +171,7 @@ struct TableTag {
 // Field Tag System
 // =============================================================================
 
-template<typename TableType, typename FieldType, SpacetimeDB::FieldConstraint Constraint, bool IsEventTable = false>
+template<typename TableType, typename FieldType, SpacetimeDB::FieldConstraint Constraint, bool IsEventTable = false, bool IsOutboxTable = false>
 struct FieldTag {
     const char* field_name;
     const char* table_name;
@@ -183,20 +185,20 @@ struct FieldTag {
         : field_name(field), table_name(table), member_ptr(ptr) {}
 };
 
-template<typename TableType, typename FieldType, bool IsEventTable = false>
-using PrimaryKeyFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::PrimaryKey, IsEventTable>;
+template<typename TableType, typename FieldType, bool IsEventTable = false, bool IsOutboxTable = false>
+using PrimaryKeyFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::PrimaryKey, IsEventTable, IsOutboxTable>;
 
-template<typename TableType, typename FieldType, bool IsEventTable = false>  
-using UniqueFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::Unique, IsEventTable>;
+template<typename TableType, typename FieldType, bool IsEventTable = false, bool IsOutboxTable = false>
+using UniqueFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::Unique, IsEventTable, IsOutboxTable>;
 
-template<typename TableType, typename FieldType, bool IsEventTable = false>
-using IndexedFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::Indexed, IsEventTable>;
+template<typename TableType, typename FieldType, bool IsEventTable = false, bool IsOutboxTable = false>
+using IndexedFieldTag = FieldTag<TableType, FieldType, SpacetimeDB::FieldConstraint::Indexed, IsEventTable, IsOutboxTable>;
 
 // =============================================================================
 // Multi-Column Index Tag System
 // =============================================================================
 
-template<typename TableType>
+template<typename TableType, bool IsOutboxTable = false>
 struct MultiColumnIndexTag {
     const char* table_name;
     const char* index_name;
@@ -224,6 +226,7 @@ concept FilterableValue =
     std::same_as<T, SpacetimeDB::U256> ||
     std::same_as<T, SpacetimeDB::i256> ||
     std::same_as<T, SpacetimeDB::u256> ||
+    SpacetimeDB::is_remote_identity_v<T> ||
     std::is_enum_v<T>;
 
 template<typename T>
@@ -681,6 +684,26 @@ public:
     }
 };
 
+// Multi-column index access to an outbox table: filter only, since outbox rows
+// can't be updated or deleted.
+template<typename TableType>
+class ReadOnlyMultiColumnIndexAccessor {
+public:
+    ReadOnlyMultiColumnIndexAccessor(const char* table_name, const char* index_name, const char* column_list)
+        : index_(table_name, index_name, column_list) {}
+
+    template<typename Arg>
+    IndexIteratorRange<TableType> filter(const Arg& arg) const { return index_.filter(arg); }
+
+    TableType insert(const TableType&) const = delete;
+    TableType update(const TableType&) const = delete;
+    bool delete_by_value(const TableType&) const = delete;
+    uint64_t clear() const = delete;
+
+private:
+    TypedMultiColumnIndexAccessor<TableType> index_;
+};
+
 // =============================================================================
 // Auto-Increment Integration Helper
 // =============================================================================
@@ -711,7 +734,8 @@ public:
 #define FIELD_PrimaryKey(table_name, field_name) \
     static constexpr SpacetimeDB::PrimaryKeyFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                       decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -726,13 +750,14 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(FilterableValue<FieldType>, \
+        static_assert(::SpacetimeDB::FilterableValue<FieldType>, \
             "Field '" #field_name "' cannot have Unique constraint - type is not filterable."); \
         return true; \
     }(), "Constraint validation for " #table_name "." #field_name); \
     static constexpr SpacetimeDB::UniqueFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                   decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -747,13 +772,14 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(FilterableValue<FieldType>, \
+        static_assert(::SpacetimeDB::FilterableValue<FieldType>, \
             "Field '" #field_name "' cannot have Index constraint - type is not filterable."); \
         return true; \
     }(), "Constraint validation for " #table_name "." #field_name); \
     static constexpr SpacetimeDB::IndexedFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                    decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -768,13 +794,14 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(AutoIncrementable<FieldType>, \
+        static_assert(::SpacetimeDB::AutoIncrementable<FieldType>, \
             "Field '" #field_name "' cannot have AutoIncrement constraint - type is not auto-incrementable."); \
         return true; \
     }(), "AutoIncrement validation for " #table_name "." #field_name); \
     static constexpr SpacetimeDB::PrimaryKeyFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                       decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                      SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -791,15 +818,16 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(FilterableValue<FieldType>, \
+        static_assert(::SpacetimeDB::FilterableValue<FieldType>, \
             "Field '" #field_name "' cannot have Unique constraint - type is not filterable."); \
-        static_assert(AutoIncrementable<FieldType>, \
+        static_assert(::SpacetimeDB::AutoIncrementable<FieldType>, \
             "Field '" #field_name "' cannot have AutoIncrement constraint - type is not auto-incrementable."); \
         return true; \
     }(), "Constraint validation for " #table_name "." #field_name); \
     static constexpr SpacetimeDB::UniqueFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                   decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                  SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -816,15 +844,16 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(FilterableValue<FieldType>, \
+        static_assert(::SpacetimeDB::FilterableValue<FieldType>, \
             "Field '" #field_name "' cannot have Index constraint - type is not filterable."); \
-        static_assert(AutoIncrementable<FieldType>, \
+        static_assert(::SpacetimeDB::AutoIncrementable<FieldType>, \
             "Field '" #field_name "' cannot have AutoIncrement constraint - type is not auto-incrementable."); \
         return true; \
     }(), "Constraint validation for " #table_name "." #field_name); \
     static constexpr SpacetimeDB::IndexedFieldTag<typename std::remove_cv_t<decltype(table_name)>::type, \
                                                    decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal> \
+                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_event_internal, \
+                                                   SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal> \
     table_name##_##field_name { #table_name, #field_name, &std::remove_cv_t<decltype(table_name)>::type::field_name }; \
     inline std::true_type indexed_member_lookup(::SpacetimeDB::query_builder::member_tag< \
         typename std::remove_cv_t<decltype(table_name)>::type, \
@@ -840,7 +869,7 @@ public:
     static_assert([]() constexpr { \
         using TableType = typename std::remove_cv_t<decltype(table_name)>::type; \
         using FieldType = decltype(std::declval<TableType>().field_name); \
-        static_assert(AutoIncrementable<FieldType>, \
+        static_assert(::SpacetimeDB::AutoIncrementable<FieldType>, \
             "Field '" #field_name "' cannot have AutoIncrement constraint - type is not auto-incrementable."); \
         return true; \
     }(), "AutoIncrement validation for " #table_name "." #field_name); \
@@ -897,7 +926,8 @@ public:
 // Multi-column index registration macro (unnamed canonical mapping)
 #define FIELD_MultiColumnIndex(table_name, index_name, ...) \
     static constexpr auto table_name##_##index_name = SpacetimeDB::MultiColumnIndexTag< \
-        typename std::remove_cv_t<decltype(table_name)>::type \
+        typename std::remove_cv_t<decltype(table_name)>::type, \
+        SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal \
     >{#table_name, #index_name, SPACETIMEDB_JOIN_FIELDS(__VA_ARGS__)}; \
     extern "C" __attribute__((export_name("__preinit__21_field_multi_index_" #table_name "_" #index_name "_line_" SPACETIMEDB_STRINGIFY(__LINE__)))) \
     void SPACETIMEDB_PASTE(__preinit__21_field_multi_index_, SPACETIMEDB_PASTE(table_name, SPACETIMEDB_PASTE(_, SPACETIMEDB_PASTE(index_name, SPACETIMEDB_PASTE(_line_, __LINE__)))))() { \
@@ -907,7 +937,8 @@ public:
 
 #define FIELD_MultiColumnIndex_NAMED(table_name, index_name, canonical_name, ...) \
     static constexpr auto table_name##_##index_name = SpacetimeDB::MultiColumnIndexTag< \
-        typename std::remove_cv_t<decltype(table_name)>::type \
+        typename std::remove_cv_t<decltype(table_name)>::type, \
+        SPACETIMEDB_PASTE(table_name, _tag_type)::__is_outbox_internal \
     >{#table_name, #index_name, SPACETIMEDB_JOIN_FIELDS(__VA_ARGS__)}; \
     extern "C" __attribute__((export_name("__preinit__21_field_multi_index_" #table_name "_" #index_name "_line_" SPACETIMEDB_STRINGIFY(__LINE__)))) \
     void SPACETIMEDB_PASTE(__preinit__21_field_multi_index_, SPACETIMEDB_PASTE(table_name, SPACETIMEDB_PASTE(_, SPACETIMEDB_PASTE(index_name, SPACETIMEDB_PASTE(_line_, __LINE__)))))() { \
