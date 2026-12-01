@@ -103,16 +103,18 @@ type ModuleTables<
         FunctionEntries<Module>[K]
       >;
     };
-type WireName<K extends string, D extends AnyFunction> = D['options'] extends {
+// Wire/namespace name rule: an explicit `name` option wins, otherwise the
+// snake_case of the accessor key. Mirrors the runtime naming in schema conversion.
+type ExplicitOrSnakeName<Named, K extends string> = Named extends {
   name: infer N extends string;
 }
   ? N
   : SnakeCase<K>;
-type NamespaceName<E, K extends string> = E extends {
-  name: infer N extends string;
-}
-  ? N
-  : SnakeCase<K>;
+type WireName<K extends string, D extends AnyFunction> = ExplicitOrSnakeName<
+  D['options'],
+  K
+>;
+type NamespaceName<E, K extends string> = ExplicitOrSnakeName<E, K>;
 // Use the same descriptor types as runtime schema conversion.
 type FunctionDescriptor<
   Kind extends 'reducer' | 'procedure',
