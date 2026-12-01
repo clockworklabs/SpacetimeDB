@@ -40,7 +40,7 @@ pub(super) fn ensure_compatible(language: Language, output: &Path) -> anyhow::Re
             .find(|dir| dir.join("package.json").is_file())
             .unwrap_or(&absolute);
         anyhow::bail!(
-            "Bindings generation stopped: {} SDK {} or later is required.\nDetected SDK: {}.\nUpgrade spacetimedb to ^{} in '{}', then install dependencies with this project's package manager.\nFor npm: npm install 'spacetimedb@^{}' (run in that project directory).\nThen re-run the same generate command. Existing bindings have not been changed.",
+            "Bindings generation stopped: {} SDK {} or later is required.\nDetected SDK: {}.\nUpgrade spacetimedb to ^{} in '{}' by editing its package.json dependency, then install dependencies with this project's package manager.\nFor npm, run this in that project directory: npm install spacetimedb@{}\nThen re-run the command that produced this error (`spacetime generate ...` or `spacetime dev`). Existing bindings have not been changed.",
             requirement.name, requirement.minimum, detected.detail, requirement.minimum,
             project.display(), requirement.minimum
         );
@@ -133,6 +133,23 @@ fn typescript_sdk(output: &Path) -> anyhow::Result<DetectedSdk> {
             return package_version(&read_package(&path)?, &path);
         }
     }
+    // Without node_modules (e.g. a fresh clone), an npm lockfile still pins the
+    // resolved version. Yarn, pnpm and bun lockfiles are not parsed.
+    for dir in manifest.parent().unwrap().ancestors() {
+        let path = dir.join("package-lock.json");
+        if let Ok(lock) = read_package(&path)
+            && let Some(raw) = lock["packages"]["node_modules/spacetimedb"]["version"].as_str()
+            && let Ok(version) = Version::parse(raw)
+        {
+            return Ok(DetectedSdk {
+                version: Some(version),
+                detail: format!(
+                    "found {raw} pinned in '{}', with no installed SDK found",
+                    path.display()
+                ),
+            });
+        }
+    }
     let declared = [
         "dependencies",
         "devDependencies",
@@ -185,8 +202,8 @@ mod tests {
             assert_eq!(result.is_err(), warns, "{version}");
             if let Err(error) = result {
                 let error = error.to_string();
-                assert!(error.contains("npm install"));
-                assert!(error.contains("re-run the same generate command"));
+                assert!(error.contains("npm install spacetimedb@2"));
+                assert!(!error.contains("'spacetimedb@") && !error.contains("@^"));
                 assert!(error.contains(&target.display().to_string()));
             }
             assert!(!output.exists());
@@ -204,6 +221,33 @@ mod tests {
             serde_json::json!({"version":"2.15.0"}),
         );
         assert!(warning(Language::TypeScript, &target.join("src/bindings")).is_some());
+    }
+
+    #[test]
+    fn reads_npm_lockfile_when_not_installed() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("client");
+        write(
+            &target.join("package.json"),
+            serde_json::json!({"dependencies":{"spacetimedb":"^2.15.0"}}),
+        );
+        let lock = root.path().join("package-lock.json");
+        for (version, warns) in [("2.15.0", true), ("2.16.0", false)] {
+            write(
+                &lock,
+                serde_json::json!({"packages":{"node_modules/spacetimedb":{"version":version}}}),
+            );
+            assert_eq!(
+                ensure_compatible(Language::TypeScript, &target).is_err(),
+                warns,
+                "{version}"
+            );
+        }
+        // A lockfile without the package or in bad shape falls back to the manifest.
+        write(&lock, serde_json::json!({"packages":{}}));
+        assert!(ensure_compatible(Language::TypeScript, &target).is_ok());
+        std::fs::write(&lock, "not json").unwrap();
+        assert!(ensure_compatible(Language::TypeScript, &target).is_ok());
     }
 
     #[test]
