@@ -165,6 +165,9 @@ else
         "error_generated_outbox_update"
         "ok_shared_outbox_row"
         "error_shared_outbox_row_update"
+        "ok_local_outbox"
+        "error_local_outbox_target_wrong_type"
+        "error_local_outbox_update"
     )
 
     CASE_EXPECTATION["ok_receiver_bindings"]="success"
@@ -198,7 +201,7 @@ else
     CASE_SOURCE["error_outbox_update_by_key"]="$SCRIPT_DIR/cases/idc/error_outbox_update_by_key.cpp"
 
     CASE_EXPECTATION["error_outbox_target_wrong_type"]="failure"
-    CASE_MARKER["error_outbox_target_wrong_type"]="The outbox target column 'target' must have the receiver bindings' Identity type."
+    CASE_MARKER["error_outbox_target_wrong_type"]="The outbox target column 'target' must have the receiver bindings' Identity type (SpacetimeDB::Identity for a local outbox)."
     CASE_SOURCE["error_outbox_target_wrong_type"]="$SCRIPT_DIR/cases/idc/error_outbox_target_wrong_type.cpp"
 
     CASE_EXPECTATION["error_outbox_target_on_regular_table"]="failure"
@@ -242,6 +245,17 @@ else
     CASE_EXPECTATION["error_shared_outbox_row_update"]="failure"
     CASE_MARKER["error_shared_outbox_row_update"]="attempt to use a deleted function"
     CASE_SOURCE["error_shared_outbox_row_update"]="$SCRIPT_DIR/cases/idc/error_shared_outbox_row_update.cpp"
+
+    CASE_EXPECTATION["ok_local_outbox"]="success"
+    CASE_SOURCE["ok_local_outbox"]="$SCRIPT_DIR/cases/idc/ok_local_outbox.cpp"
+
+    CASE_EXPECTATION["error_local_outbox_target_wrong_type"]="failure"
+    CASE_MARKER["error_local_outbox_target_wrong_type"]="The outbox target column 'target' must have the receiver bindings' Identity type (SpacetimeDB::Identity for a local outbox)."
+    CASE_SOURCE["error_local_outbox_target_wrong_type"]="$SCRIPT_DIR/cases/idc/error_local_outbox_target_wrong_type.cpp"
+
+    CASE_EXPECTATION["error_local_outbox_update"]="failure"
+    CASE_MARKER["error_local_outbox_update"]="attempt to use a deleted function"
+    CASE_SOURCE["error_local_outbox_update"]="$SCRIPT_DIR/cases/idc/error_local_outbox_update.cpp"
 fi
 
 FAILURES=0
