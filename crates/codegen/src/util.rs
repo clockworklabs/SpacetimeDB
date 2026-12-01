@@ -1,7 +1,7 @@
 //! Various utility functions that the generate modules have in common.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::{Display, Formatter, Result},
     ops::Deref,
 };
@@ -82,6 +82,68 @@ pub(super) fn print_auto_generated_version_comment(output: &mut Indenter) {
 pub(super) fn type_ref_name(module: &ModuleDef, typeref: AlgebraicTypeRef) -> String {
     let (name, _def) = module.type_def_from_ref(typeref).unwrap();
     collect_case(Case::Pascal, name.name_segments())
+}
+
+/// Names the row struct of each of a migration's dropped tables.
+///
+/// A struct in a migration can only be the row type of one table,
+/// so when tables share a row type, the one whose accessor matches the type's name keeps it,
+/// and the rest are named after their accessors.
+pub(super) fn name_row_structs<'a>(module: &ModuleDef, tables: &'a [TableDef]) -> Vec<(&'a TableDef, String)> {
+    let pascal = |table: &TableDef| table.accessor_name.deref().to_case(Case::Pascal);
+    let mut claimed = HashSet::new();
+    // Tables whose accessor matches their row type's name claim it first.
+    let (matching, rest): (Vec<&TableDef>, Vec<_>) = tables
+        .iter()
+        .partition(|t| pascal(t) == type_ref_name(module, t.product_type_ref));
+    let mut names: BTreeMap<_, _> = matching
+        .into_iter()
+        .chain(rest)
+        .map(|table| {
+            let name = if claimed.insert(table.product_type_ref) {
+                type_ref_name(module, table.product_type_ref)
+            } else {
+                pascal(table)
+            };
+            (&table.name, name)
+        })
+        .collect();
+    tables
+        .iter()
+        .map(|table| (table, names.remove(&table.name).unwrap()))
+        .collect()
+}
+
+/// Adds every type that `ty` refers to, directly or transitively, to `refs`.
+///
+/// A migration declares these in their old shape, along with its dropped tables.
+pub(super) fn collect_type_refs(module: &ModuleDef, ty: &AlgebraicTypeUse, refs: &mut BTreeSet<AlgebraicTypeRef>) {
+    match ty {
+        AlgebraicTypeUse::Ref(r) => {
+            if !refs.insert(*r) {
+                return;
+            }
+            match &module.typespace_for_generate()[*r] {
+                AlgebraicTypeDef::Product(product) => {
+                    for (_, ty) in product.elements.iter() {
+                        collect_type_refs(module, ty, refs);
+                    }
+                }
+                AlgebraicTypeDef::Sum(sum) => {
+                    for (_, ty) in sum.variants.iter() {
+                        collect_type_refs(module, ty, refs);
+                    }
+                }
+                AlgebraicTypeDef::PlainEnum(_) => {}
+            }
+        }
+        AlgebraicTypeUse::Array(elem) | AlgebraicTypeUse::Option(elem) => collect_type_refs(module, elem, refs),
+        AlgebraicTypeUse::Result { ok_ty, err_ty } => {
+            collect_type_refs(module, ok_ty, refs);
+            collect_type_refs(module, err_ty, refs);
+        }
+        _ => {}
+    }
 }
 
 /// The name a receiver type registers under in a sender, scoped by its dependency.

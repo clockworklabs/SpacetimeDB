@@ -1,5 +1,6 @@
+use spacetimedb_codegen::csharp::generate_migration_files;
 use spacetimedb_codegen::{
-    generate, generate_migration, generate_receiver_bindings, CodegenOptions, Csharp, ImportExtension,
+    generate, generate_migration, generate_receiver_bindings, CodegenOptions, Csharp, DroppedSchema, ImportExtension,
     ReceiverLanguage, Rust, TypeScript,
 };
 use spacetimedb_data_structures::map::HashMap;
@@ -345,7 +346,7 @@ fn migration_hash_survives_schema_endpoint_round_trip() {
 /// Only a changed table has a new version to copy rows into, so the example in `migrate` uses one,
 /// and the check on a removed table says how to discard its rows instead.
 #[test]
-fn test_codegen_rust_migration_distinguishes_removed_tables() {
+fn test_codegen_migration_distinguishes_removed_tables() {
     use spacetimedb_lib::{AlgebraicType, ProductType};
     fn def(tables: &[(&'static str, AlgebraicType)]) -> ModuleDef {
         let mut builder = RawModuleDefV10Builder::new();
@@ -371,6 +372,44 @@ fn test_codegen_rust_migration_distinguishes_removed_tables() {
         code.contains("\"rows of the old `apples` table have not been migrated\""),
         "{code}"
     );
+
+    // C#'s `Migrate.cs` follows the same rules.
+    let files = generate_migration_files(&DroppedSchema::new(&old, &new).unwrap());
+    let code = &files[1].file.code;
+    assert!(
+        code.contains("//     foreach (var row in ctx.Dropped.apples.Iter())"),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"the new schema removes the `pears` table; delete this check to discard its rows\""),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"rows of the old `apples` table have not been migrated\""),
+        "{code}"
+    );
+}
+
+/// The C# migration for `module-test` migrated to an empty schema: `Dropped.g.cs` declares every
+/// table and the types they use, and `Migrate.cs` has a check for each.
+#[test]
+fn test_codegen_csharp_migration() {
+    let old = compiled_module();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let files = generate_migration_files(&DroppedSchema::new(old, &new).unwrap());
+    // The hash changes whenever `module-test` does, which shouldn't churn the snapshot.
+    let hash = hash_value(old).to_hex();
+    let code = files
+        .iter()
+        .map(|f| {
+            let owner = if f.user_owned { "user-owned" } else { "generated" };
+            format!("//// {} ({owner})\n{}", f.file.filename, f.file.code)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(&*hash, "HASH")
+        .replace(&hash[..16], "SHORT_HASH");
+    insta::assert_snapshot!(code);
 }
 
 /// The server continues a changed table's sequence only in a new sequence of the same name,

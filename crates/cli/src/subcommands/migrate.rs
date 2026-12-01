@@ -7,12 +7,14 @@ use crate::spacetime_config::find_and_load_with_env;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
 use crate::subcommands::publish::default_publish_module_path;
 use crate::subcommands::{build, generate};
-use crate::util::{database_identity, get_auth_header, YesOrNo};
+use crate::util::{database_identity, detect_module_language, get_auth_header, ModuleLanguage, YesOrNo};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
+use spacetimedb_codegen::csharp::{generate_migration_files, MigrationFile};
 use spacetimedb_codegen::{DroppedSchema, Lang, Rust};
 use spacetimedb_schema::def::ModuleDef;
+use std::collections::BTreeSet;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -31,9 +33,12 @@ fn generate_cli() -> clap::Command {
         .long_about(
             "Generate a manual migration from a database's current schema to the module's schema.\n\n\
              Builds the module, compares its schema to the one the database is running, and writes \
-             a Rust file declaring the tables the new schema removes or changes incompatibly, along \
-             with a `migrate` function to fill in. Add the file to your module and publish it to \
-             migrate the database's data to the new schema.",
+             code declaring the tables the new schema removes or changes incompatibly, along with a \
+             function to fill in that migrates their rows. Publish the module with it to migrate the \
+             database's data to the new schema.\n\n\
+             For a Rust module, this is one file to add to the module. For a C# module, it's a \
+             folder: `Dropped.g.cs` is rewritten every time, and `Migrate.cs` is only written if \
+             it doesn't exist yet.",
         )
         .arg(
             Arg::new("database")
@@ -45,7 +50,7 @@ fn generate_cli() -> clap::Command {
             Arg::new("module_path")
                 .long("module-path")
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("Path to the Rust module project. Defaults to the project's configured module path"),
+                .help("Path to the Rust or C# module project. Defaults to the project's configured module path"),
         )
         .arg(
             Arg::new("wasm_file")
@@ -67,7 +72,11 @@ fn generate_cli() -> clap::Command {
                 .long("out")
                 .short('o')
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("Where to write the migration, instead of asking. Defaults to `src/migration_<hash>.rs` in the module"),
+                .help(
+                    "Where to write the migration, instead of asking. For a Rust module, a file, defaulting to \
+                     `src/migration_<hash>.rs` in the module. For a C# module, a folder, defaulting to \
+                     `Migrations/<hash>` in the module",
+                ),
         )
         .arg(common_args::anonymous())
         .arg(common_args::yes())
@@ -104,9 +113,10 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         .or(resolved.server.as_deref());
 
     let module_path = module_path(args, &resolved.database, no_config)?;
-    if !module_path.join("Cargo.toml").is_file() {
+    let language = detect_module_language(&module_path)?;
+    if !matches!(language, ModuleLanguage::Rust | ModuleLanguage::Csharp) {
         anyhow::bail!(
-            "`{}` is not a Rust module. Generating migrations is only supported for Rust modules. \
+            "`{}` is not a Rust or C# module. Generating migrations is only supported for Rust and C# modules. \
              If this is not the right module, pass --module-path.",
             module_path.display()
         );
@@ -169,6 +179,21 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
              new rows may be given values that are already in use."
         );
     }
+    if let ModuleLanguage::Csharp = language {
+        // TODO: C# generates several files, which `Lang::generate_migration` can't return yet.
+        // Once it can, generate through `Lang` for every language and drop this special case.
+        // See `spacetimedb_codegen::csharp::generate_migration_files`.
+        let files = generate_migration_files(&dropped);
+        let folder = match args.get_one::<PathBuf>("out") {
+            Some(folder) => folder.clone(),
+            // `Migrations/<16 hex digits of the hash>`, where the files' names put them.
+            None => module_path.join(Path::new(&files[0].file.filename).parent().unwrap()),
+        };
+        let written = write_csharp_migration(&folder, files)?;
+        print_csharp_migration(&written);
+        return Ok(());
+    }
+
     let file = Rust.generate_migration(&dropped)?;
 
     let default_path = module_path.join("src").join(&file.filename);
@@ -188,6 +213,88 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
          then publish the module to run it."
     );
     Ok(())
+}
+
+/// What [`write_csharp_migration`] did.
+struct WrittenCsharpMigration {
+    /// The files that were written.
+    written: Vec<PathBuf>,
+    /// The user-owned files that already existed, and were left alone.
+    kept: Vec<PathBuf>,
+    /// Tables that the regenerated `Dropped.g.cs` declares and the previous one didn't.
+    added_tables: Vec<String>,
+    /// Tables that the previous `Dropped.g.cs` declared and the regenerated one doesn't.
+    removed_tables: Vec<String>,
+}
+
+/// Writes a C# migration's files into `folder`.
+///
+/// Generated files are always overwritten, and user-owned files are only written if they don't exist,
+/// since the user may have filled them in. Neither asks, so the command can run unattended.
+fn write_csharp_migration(folder: &Path, files: Vec<MigrationFile>) -> anyhow::Result<WrittenCsharpMigration> {
+    std::fs::create_dir_all(folder).with_context(|| format!("could not create {}", folder.display()))?;
+    let mut written = WrittenCsharpMigration {
+        written: vec![],
+        kept: vec![],
+        added_tables: vec![],
+        removed_tables: vec![],
+    };
+    for MigrationFile { file, user_owned } in files {
+        let name = Path::new(&file.filename)
+            .file_name()
+            .expect("a C# migration's files have names");
+        let path = folder.join(name);
+        if user_owned && path.exists() {
+            written.kept.push(path);
+            continue;
+        }
+        if !user_owned && let Ok(previous) = std::fs::read_to_string(&path) {
+            let (old, new) = (declared_tables(&previous), declared_tables(&file.code));
+            written.added_tables = new.difference(&old).cloned().collect();
+            written.removed_tables = old.difference(&new).cloned().collect();
+        }
+        std::fs::write(&path, file.code).with_context(|| format!("could not write {}", path.display()))?;
+        written.written.push(path);
+    }
+    Ok(written)
+}
+
+/// The accessors of the tables a generated `Dropped.g.cs` declares, read from its
+/// `[SpacetimeDB.Table(Accessor = "…"` lines.
+fn declared_tables(dropped: &str) -> BTreeSet<String> {
+    dropped
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("[SpacetimeDB.Table(Accessor = \""))
+        .filter_map(|rest| Some(rest.split_once('"')?.0.to_owned()))
+        .collect()
+}
+
+fn print_csharp_migration(written: &WrittenCsharpMigration) {
+    for path in &written.written {
+        println!("Wrote {}.", path.display());
+    }
+    for path in &written.kept {
+        println!("Kept {}, which already exists.", path.display());
+    }
+    // A kept `Migrate.cs` was written for the previous set of dropped tables.
+    if !written.kept.is_empty() {
+        if !written.added_tables.is_empty() {
+            println!(
+                "The migration now also drops these tables. `Migrate` must copy their rows, or they're lost: {}",
+                written.added_tables.join(", ")
+            );
+        }
+        if !written.removed_tables.is_empty() {
+            println!(
+                "The migration no longer drops these tables. Remove them from `Migrate`: {}",
+                written.removed_tables.join(", ")
+            );
+        }
+    }
+    println!(
+        "The module compiles the migration with the rest of its code. Fill in `Migrate`, \
+         then publish the module to run it."
+    );
 }
 
 /// The module to build: `--module-path`, else the configured module path of `database`,
@@ -254,4 +361,61 @@ fn display_relative(path: &Path) -> String {
         .unwrap_or(path)
         .display()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacetimedb_codegen::OutputFile;
+
+    /// A C# migration whose `Dropped.g.cs` declares `tables`, as the generator writes them.
+    fn migration(tables: &[&str]) -> Vec<MigrationFile> {
+        let dropped = tables
+            .iter()
+            .map(|table| format!("        [SpacetimeDB.Table(Accessor = \"{table}\")]\n"))
+            .collect();
+        vec![
+            MigrationFile {
+                file: OutputFile {
+                    filename: "Migrations/0123456789abcdef/Dropped.g.cs".into(),
+                    code: dropped,
+                },
+                user_owned: false,
+            },
+            MigrationFile {
+                file: OutputFile {
+                    filename: "Migrations/0123456789abcdef/Migrate.cs".into(),
+                    code: "// stub".into(),
+                },
+                user_owned: true,
+            },
+        ]
+    }
+
+    /// Regenerating rewrites `Dropped.g.cs`, keeps the user's `Migrate.cs`, and reports the tables
+    /// that `Migrate` now has to handle or no longer can.
+    #[test]
+    fn regenerating_a_csharp_migration_keeps_migrate_cs() {
+        let module = tempfile::tempdir().unwrap();
+        let folder = module.path().join("Migrations/0123456789abcdef");
+        let dropped = folder.join("Dropped.g.cs");
+        let migrate = folder.join("Migrate.cs");
+
+        let first = write_csharp_migration(&folder, migration(&["apples", "pears"])).unwrap();
+        assert_eq!(first.written, [dropped.clone(), migrate.clone()]);
+        assert!(first.kept.is_empty());
+        assert_eq!(std::fs::read_to_string(&migrate).unwrap(), "// stub");
+
+        std::fs::write(&migrate, "// filled in").unwrap();
+        let second = write_csharp_migration(&folder, migration(&["apples", "plums"])).unwrap();
+        assert_eq!(second.written, [dropped.as_path()]);
+        assert_eq!(second.kept, [migrate.as_path()]);
+        assert_eq!(std::fs::read_to_string(&migrate).unwrap(), "// filled in");
+        assert_eq!(
+            declared_tables(&std::fs::read_to_string(&dropped).unwrap()),
+            BTreeSet::from(["apples".to_owned(), "plums".to_owned()])
+        );
+        assert_eq!(second.added_tables, ["plums"]);
+        assert_eq!(second.removed_tables, ["pears"]);
+    }
 }
