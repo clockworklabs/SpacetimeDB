@@ -20,6 +20,15 @@ export const Card = __t.object('Card', {
 });
 export type Card = __Infer<typeof Card>;
 
+// The tagged union or sum type for the algebraic type `CardKind`.
+export const CardKind = __t.enum('CardKind', {
+  Ship: __t.unit(),
+  Damage: __t.unit(),
+  DamageAll: __t.unit(),
+  Repair: __t.unit(),
+});
+export type CardKind = __Infer<typeof CardKind>;
+
 export const Game = __t.object('Game', {
   id: __t.u64(),
   get phase() {
@@ -56,9 +65,13 @@ export const HandCard = __t.object('HandCard', {
   gameId: __t.u64(),
   name: __t.string(),
   cost: __t.u8(),
+  get kind() {
+    return CardKind;
+  },
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
+  amount: __t.u8(),
 });
 export type HandCard = __Infer<typeof HandCard>;
 
@@ -83,6 +96,7 @@ export const Seat = __t.object('Seat', {
   maxEnergy: __t.u8(),
   handCount: __t.u8(),
   deckCount: __t.u8(),
+  fatigue: __t.u8(),
   missedTurns: __t.u8(),
 });
 export type Seat = __Infer<typeof Seat>;

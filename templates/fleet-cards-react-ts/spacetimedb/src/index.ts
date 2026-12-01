@@ -18,24 +18,58 @@ const BOT_JOIN_SECONDS = 5;
 const BOT_THINK_SECONDS = 1.2;
 const CLEANUP_SECONDS = 60;
 
+// A card is either a ship, which stays in play, or a spell, which takes
+// effect once and is gone:
+// - Damage deals `amount` damage to one enemy ship or the enemy mothership.
+// - DamageAll deals `amount` damage to every enemy ship.
+// - Repair restores up to `amount` hull to one of your ships or your
+//   mothership.
+// Spells ignore Shield.
+const CardKind = t.enum('CardKind', ['Ship', 'Damage', 'DamageAll', 'Repair']);
+type CardKindTag = Infer<typeof CardKind>['tag'];
+
 type CardDef = {
   name: string;
   cost: number;
+  kind: CardKindTag;
   attack: number;
   hull: number;
   shield: boolean;
+  amount: number;
 };
+
+function shipCard(
+  name: string,
+  cost: number,
+  attack: number,
+  hull: number,
+  shield = false
+): CardDef {
+  return { name, cost, kind: 'Ship', attack, hull, shield, amount: 0 };
+}
+
+function spellCard(
+  name: string,
+  cost: number,
+  kind: CardKindTag,
+  amount: number
+): CardDef {
+  return { name, cost, kind, attack: 0, hull: 0, shield: false, amount };
+}
 
 // Every player gets two copies of each card.
 const CARDS: readonly CardDef[] = [
-  { name: 'Scrap Drone', cost: 1, attack: 1, hull: 2, shield: false },
-  { name: 'Laser Scout', cost: 1, attack: 2, hull: 1, shield: false },
-  { name: 'Shotgun Corvette', cost: 2, attack: 2, hull: 3, shield: false },
-  { name: 'Shield Tender', cost: 2, attack: 1, hull: 4, shield: true },
-  { name: 'Missile Frigate', cost: 3, attack: 3, hull: 3, shield: false },
-  { name: 'Sniper', cost: 4, attack: 5, hull: 2, shield: false },
-  { name: 'Armored Cruiser', cost: 5, attack: 3, hull: 7, shield: true },
-  { name: 'Bomber', cost: 6, attack: 6, hull: 5, shield: false },
+  shipCard('Scrap Drone', 1, 1, 2),
+  shipCard('Laser Scout', 1, 2, 1),
+  shipCard('Shotgun Corvette', 2, 2, 3),
+  shipCard('Shield Tender', 2, 1, 4, true),
+  shipCard('Missile Frigate', 3, 3, 3),
+  shipCard('Sniper', 4, 5, 2),
+  shipCard('Armored Cruiser', 5, 3, 7, true),
+  shipCard('Bomber', 6, 6, 5),
+  spellCard('Repair Drones', 1, 'Repair', 4),
+  spellCard('Missile Strike', 2, 'Damage', 3),
+  spellCard('Flak Burst', 4, 'DamageAll', 2),
 ];
 const COPIES_PER_CARD = 2;
 
@@ -70,7 +104,8 @@ const game = table(
 );
 
 // Each player's mothership and resources. Hand and deck sizes are public;
-// the cards themselves are not.
+// the cards themselves are not. `fatigue` counts the draws a player has
+// tried with an empty deck; each one costs that much hull.
 const seat = table(
   { name: 'seat', public: true },
   {
@@ -85,6 +120,7 @@ const seat = table(
     max_energy: t.u8(),
     hand_count: t.u8(),
     deck_count: t.u8(),
+    fatigue: t.u8(),
     missed_turns: t.u8(),
   }
 );
@@ -144,9 +180,11 @@ const handCardRow = t.row('HandCard', {
   game_id: t.u64(),
   name: t.string(),
   cost: t.u8(),
+  kind: CardKind,
   attack: t.u8(),
   hull: t.u8(),
   shield: t.bool(),
+  amount: t.u8(),
 });
 
 export const my_hand = spacetimedb.view(
@@ -162,9 +200,11 @@ export const my_hand = spacetimedb.view(
           game_id: row.game_id,
           name: def.name,
           cost: def.cost,
+          kind: { tag: def.kind },
           attack: def.attack,
           hull: def.hull,
           shield: def.shield,
+          amount: def.amount,
         };
       })
 );
@@ -225,6 +265,7 @@ function addSeat(
     max_energy: 0,
     hand_count: 0,
     deck_count: CARDS.length * COPIES_PER_CARD,
+    fatigue: 0,
     missed_turns: 0,
   });
   CARDS.forEach((_def, cardIndex) => {
@@ -242,13 +283,22 @@ function addSeat(
 }
 
 // Decks are never stored in order: each draw picks a random card left in the
-// deck, so there is no hidden order for anyone to read.
+// deck, so there is no hidden order for anyone to read. Drawing from an empty
+// deck damages your mothership instead, a little more each time, so every
+// game ends. A full hand skips the draw but not the damage.
 function drawCard(ctx: Ctx, seatRow: Seat) {
-  if (seatRow.hand_count >= MAX_HAND) return seatRow;
   const deck = [...ctx.db.card.game_id.filter(seatRow.game_id)].filter(
     row => row.seat_index === seatRow.seat_index && !row.in_hand
   );
-  if (deck.length === 0) return seatRow;
+  if (deck.length === 0) {
+    const fatigue = seatRow.fatigue + 1;
+    return ctx.db.seat.id.update({
+      ...seatRow,
+      fatigue,
+      hull: Math.max(0, seatRow.hull - fatigue),
+    });
+  }
+  if (seatRow.hand_count >= MAX_HAND) return seatRow;
   const drawn = deck[ctx.random.integerInRange(0, deck.length - 1)]!;
   ctx.db.card.id.update({ ...drawn, in_hand: true });
   return ctx.db.seat.id.update({
@@ -274,18 +324,22 @@ function startTurn(ctx: Ctx, gameRow: Game, seatIndex: number, turn: number) {
     max_energy: maxEnergy,
     energy: maxEnergy,
   });
-  drawCard(ctx, active);
+  active = drawCard(ctx, active);
   for (const row of shipsOf(ctx, gameRow.id, seatIndex)) {
     ctx.db.ship.id.update({ ...row, ready: true });
   }
 
-  ctx.db.game.id.update({
+  const started = ctx.db.game.id.update({
     ...gameRow,
     phase: { tag: 'Playing' },
     active_seat: seatIndex,
     turn,
     deadline: secondsFromNow(ctx, TURN_SECONDS),
   });
+  if (active.hull === 0) {
+    finishGame(ctx, started, 1 - seatIndex);
+    return;
+  }
   schedule(ctx, gameRow.id, turn, 'TurnTimeout', TURN_SECONDS);
   if (active.is_bot) {
     schedule(ctx, gameRow.id, turn, 'BotTurn', BOT_THINK_SECONDS);
@@ -334,7 +388,8 @@ function startMove(ctx: Ctx) {
   throw new SenderError('You are not in a game');
 }
 
-function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
+// Finds a card in the player's hand that they can pay for.
+function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   const row = ctx.db.card.id.find(cardId);
   if (!row || !row.owner.isEqual(me.identity) || row.game_id !== me.game_id) {
     throw new SenderError('That card is not yours');
@@ -342,6 +397,12 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
   if (!row.in_hand) throw new SenderError('That card is not in your hand');
   const def = CARDS[row.card_index]!;
   if (def.cost > me.energy) throw new SenderError('Not enough energy');
+  return { row, def };
+}
+
+function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
+  const { row, def } = cardInHand(ctx, me, cardId);
+  if (def.kind !== 'Ship') throw new SenderError('Cast spells with cast_spell');
   if (shipsOf(ctx, me.game_id, me.seat_index).length >= MAX_SHIPS_IN_PLAY) {
     throw new SenderError(`You can have at most ${MAX_SHIPS_IN_PLAY} ships`);
   }
@@ -364,6 +425,84 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
     energy: me.energy - def.cost,
     hand_count: me.hand_count - 1,
   });
+}
+
+function damageShip(
+  ctx: Ctx,
+  target: Infer<typeof ship.rowType>,
+  amount: number
+) {
+  const hull = Math.max(0, target.hull - amount);
+  if (hull === 0) ctx.db.ship.id.delete(target.id);
+  else ctx.db.ship.id.update({ ...target, hull });
+}
+
+// Casts a spell from the player's hand. A spell that needs a target takes an
+// enemy ship (Damage) or one of your ships (Repair); leave out
+// `targetShipId` to aim it at a mothership instead.
+function castSpell(
+  ctx: Ctx,
+  gameRow: Game,
+  me: Seat,
+  cardId: bigint,
+  targetShipId: bigint | undefined
+) {
+  const { row, def } = cardInHand(ctx, me, cardId);
+  if (def.kind === 'Ship') throw new SenderError('Play ships with play_card');
+  const enemySeat = 1 - me.seat_index;
+
+  let target: Infer<typeof ship.rowType> | undefined;
+  if (targetShipId !== undefined) {
+    if (def.kind === 'DamageAll') {
+      throw new SenderError(`${def.name} does not take a target`);
+    }
+    target = ctx.db.ship.id.find(targetShipId) ?? undefined;
+    const wanted = def.kind === 'Damage' ? enemySeat : me.seat_index;
+    if (
+      !target ||
+      target.game_id !== gameRow.id ||
+      target.seat_index !== wanted
+    ) {
+      throw new SenderError(
+        def.kind === 'Damage' ? 'Pick an enemy ship' : 'Pick one of your ships'
+      );
+    }
+  }
+
+  ctx.db.card.id.delete(row.id);
+  me = ctx.db.seat.id.update({
+    ...me,
+    energy: me.energy - def.cost,
+    hand_count: me.hand_count - 1,
+  });
+
+  switch (def.kind) {
+    case 'Damage': {
+      if (target) {
+        damageShip(ctx, target, def.amount);
+        return;
+      }
+      const enemy = seatsOf(ctx, gameRow.id)[enemySeat]!;
+      const hull = Math.max(0, enemy.hull - def.amount);
+      ctx.db.seat.id.update({ ...enemy, hull });
+      if (hull === 0) finishGame(ctx, gameRow, me.seat_index);
+      return;
+    }
+    case 'DamageAll':
+      for (const enemyShip of shipsOf(ctx, gameRow.id, enemySeat)) {
+        damageShip(ctx, enemyShip, def.amount);
+      }
+      return;
+    case 'Repair':
+      if (target) {
+        const hull = Math.min(target.max_hull, target.hull + def.amount);
+        ctx.db.ship.id.update({ ...target, hull });
+      } else {
+        const hull = Math.min(MOTHERSHIP_HULL, me.hull + def.amount);
+        ctx.db.seat.id.update({ ...me, hull });
+      }
+      return;
+  }
 }
 
 function resolveAttack(
@@ -409,27 +548,60 @@ function resolveAttack(
   }
 
   // Ships trade damage. A ship at 0 hull is destroyed.
-  const targetHull = Math.max(0, target.hull - attacker.attack);
-  const attackerHull = Math.max(0, attacker.hull - target.attack);
-  if (targetHull === 0) ctx.db.ship.id.delete(target.id);
-  else ctx.db.ship.id.update({ ...target, hull: targetHull });
-  if (attackerHull === 0) ctx.db.ship.id.delete(attacker.id);
-  else ctx.db.ship.id.update({ ...attacker, hull: attackerHull, ready: false });
+  damageShip(ctx, target, attacker.attack);
+  damageShip(ctx, { ...attacker, ready: false }, target.attack);
+}
+
+const isFinished = (ctx: Ctx, gameId: bigint) =>
+  ctx.db.game.id.find(gameId)?.phase.tag === 'Finished';
+
+// How the computer casts a spell: a strike destroys the strongest enemy ship
+// it can, or hits the mothership; flak waits for two targets; repairs go to
+// its own mothership once it has lost enough hull. Otherwise it holds the
+// card.
+function botCastSpell(ctx: Ctx, gameRow: Game, me: Seat, cardId: bigint) {
+  const def = CARDS[ctx.db.card.id.find(cardId)!.card_index]!;
+  const enemyShips = shipsOf(ctx, gameRow.id, 1 - me.seat_index);
+  switch (def.kind) {
+    case 'Damage': {
+      const kill = enemyShips
+        .filter(row => row.hull <= def.amount)
+        .sort((a, b) => b.attack - a.attack)[0];
+      castSpell(ctx, gameRow, me, cardId, kill?.id);
+      return;
+    }
+    case 'DamageAll':
+      if (enemyShips.length >= 2) {
+        castSpell(ctx, gameRow, me, cardId, undefined);
+      }
+      return;
+    case 'Repair':
+      if (me.hull <= MOTHERSHIP_HULL - def.amount) {
+        castSpell(ctx, gameRow, me, cardId, undefined);
+      }
+      return;
+  }
 }
 
 // The computer opponent: play the most expensive cards it can afford, then
 // attack with every ready ship, Shield ships first.
 function playBotTurn(ctx: Ctx, gameRow: Game) {
-  let me = seatsOf(ctx, gameRow.id)[gameRow.active_seat]!;
+  const seatIndex = gameRow.active_seat;
   const hand = [...ctx.db.card.game_id.filter(gameRow.id)]
-    .filter(row => row.seat_index === me.seat_index && row.in_hand)
+    .filter(row => row.seat_index === seatIndex && row.in_hand)
     .sort((a, b) => CARDS[b.card_index]!.cost - CARDS[a.card_index]!.cost);
   for (const row of hand) {
-    const fits =
-      CARDS[row.card_index]!.cost <= me.energy &&
-      shipsOf(ctx, gameRow.id, me.seat_index).length < MAX_SHIPS_IN_PLAY;
-    if (fits) me = playCard(ctx, me, row.id);
+    const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
+    const def = CARDS[row.card_index]!;
+    if (def.cost > me.energy) continue;
+    if (def.kind !== 'Ship') {
+      botCastSpell(ctx, gameRow, me, row.id);
+      if (isFinished(ctx, gameRow.id)) return;
+    } else if (shipsOf(ctx, gameRow.id, seatIndex).length < MAX_SHIPS_IN_PLAY) {
+      playCard(ctx, me, row.id);
+    }
   }
+  const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
 
   for (const attacker of shipsOf(ctx, gameRow.id, me.seat_index)) {
     if (!attacker.ready) continue;
@@ -437,8 +609,7 @@ function playBotTurn(ctx: Ctx, gameRow: Game) {
       row => row.shield
     );
     resolveAttack(ctx, gameRow, me, attacker.id, shield?.id);
-    const current = ctx.db.game.id.find(gameRow.id)!;
-    if (current.phase.tag === 'Finished') return;
+    if (isFinished(ctx, gameRow.id)) return;
   }
   endTurn(ctx, gameRow);
 }
@@ -495,6 +666,16 @@ export const play_card = spacetimedb.reducer(
   (ctx, { card_id }) => {
     const { me } = startMove(ctx);
     playCard(ctx, me, card_id);
+  }
+);
+
+// Leave out `target_ship_id` to aim the spell at a mothership: the enemy's
+// for Missile Strike, yours for Repair Drones. Flak Burst takes no target.
+export const cast_spell = spacetimedb.reducer(
+  { card_id: t.u64(), target_ship_id: t.u64().optional() },
+  (ctx, { card_id, target_ship_id }) => {
+    const { gameRow, me } = startMove(ctx);
+    castSpell(ctx, gameRow, me, card_id, target_ship_id);
   }
 );
 

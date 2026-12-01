@@ -26,10 +26,13 @@ Navigate to [http://localhost:5173](http://localhost:5173) to play.
 Each player commands a mothership with 20 hull. The first mothership to reach 0 hull loses.
 
 - You start with 3 cards and draw 1 at the start of each turn. You can hold at most 7.
-- Your energy goes up by 1 each turn, to a maximum of 8. Spend it to put ships into play. You can have at most 5 ships in play.
+- If your deck is empty, each draw damages your mothership instead: 1 hull the first time, then 2, then 3.
+- Your energy goes up by 1 each turn, to a maximum of 8. Spend it to play cards.
+- Ship cards stay in play. You can have at most 5 ships in play.
+- Spell cards take effect once: Repair Drones repairs one of your ships or your mothership, Missile Strike hits one enemy ship or the enemy mothership, and Flak Burst hits every enemy ship.
 - A ship can't attack on the turn it is played. After that, each ship attacks once per turn.
-- Click one of your ready ships, then an enemy ship or the enemy mothership. Two ships deal damage to each other. A mothership doesn't hit back.
-- While the enemy has a Shield ship in play, you must attack a Shield ship.
+- Drag one of your ready ships onto an enemy ship or the enemy mothership, or click one and then the other. Two ships deal damage to each other. A mothership doesn't hit back.
+- While the enemy has a Shield ship in play, your ships must attack a Shield ship. Spells ignore Shield.
 - You have 45 seconds per turn. Miss two turns in a row and you lose.
 
 If nobody else joins within 5 seconds, the computer takes the other seat. To play another person on the same computer, open the second player in a private window, so each player gets their own identity.
@@ -48,11 +51,15 @@ my-spacetime-app/
 ├── src/                  # React frontend
 │   ├── App.tsx           # Name, matchmaking, and results screens
 │   ├── Screens.tsx       # The title and the matchmaking radar
-│   ├── Board.tsx         # The game board, turns, and targeting
+│   ├── Board.tsx         # The game board, turns, and playing cards
+│   ├── targeting.ts      # Which ships and motherships a card or ship can aim at
+│   ├── useDrag.ts        # Dragging cards and ships to their targets
+│   ├── AimArrow.tsx      # The arrow drawn while you aim
 │   ├── Mothership.tsx    # A mothership with its hull and energy meters
 │   ├── Cards.tsx         # Ships in play and cards in hand
+│   ├── useHullChange.ts  # Tells a hit from a repair, for the animations
 │   ├── useTimeLeft.ts    # The turn countdown
-│   ├── art/              # Ship, mothership, and icon drawings
+│   ├── art/              # Ship, spell, mothership, and icon drawings
 │   └── module_bindings/  # Auto-generated types
 └── package.json
 ```
@@ -66,6 +73,7 @@ The template has one reducer for each move a player makes:
 - `set_name` picks your commander name.
 - `find_game` joins a waiting player or starts waiting for one.
 - `play_card` puts a ship from your hand into play.
+- `cast_spell` casts a spell from your hand, at a ship or, when `target_ship_id` is left out, at a mothership.
 - `attack` sends one of your ships against an enemy ship, or against the enemy mothership when `target_ship_id` is left out.
 - `end_turn` passes the turn.
 - `concede` gives up the game.
@@ -111,11 +119,11 @@ A card game needs information that only one player can see. The module keeps it 
 
 ## Customize the game
 
-The card list and the game's numbers are at the top of `spacetimedb/src/index.ts`. Add cards, change costs and stats, or change the mothership's hull, the energy cap, or the turn length there.
+The card list and the game's numbers are at the top of `spacetimedb/src/index.ts`. Add ships or spells, change costs and stats, or change the mothership's hull, the energy cap, or the turn length there. A new kind of spell needs a new `CardKind`, a case in `castSpell`, regenerated bindings, and a case in the client's `aimOf` (`src/targeting.ts`) and `effectOf` (`src/Cards.tsx`).
 
-The computer player is `playBotTurn` in the same file. It plays its most expensive cards first, then attacks with every ready ship.
+The computer player is `playBotTurn` in the same file. It plays its most expensive cards first, casting a spell only when `botCastSpell` finds a use for it, then attacks with every ready ship.
 
-Each ship is an SVG drawing in `src/art/Ships.tsx`, looked up by the card's name. A new card needs a drawing there, or it gets a plain placeholder ship. The colours of both fleets are in `src/art/art.css`, and the board's layout and animations are in `src/Board.css`.
+Each ship is an SVG drawing in `src/art/Ships.tsx`, and each spell one in `src/art/Spells.tsx`, looked up by the card's name. A new card needs a drawing there, or it gets a plain placeholder. The colours of both fleets are in `src/art/art.css`, and the board's layout and animations are in `src/Board.css`.
 
 `src/Board.tsx` and `src/Mothership.tsx` repeat four numbers from the module so they know how much to draw: the turn length, the ship limit, the mothership's hull, and the energy cap. Change them there when you change them on the server.
 

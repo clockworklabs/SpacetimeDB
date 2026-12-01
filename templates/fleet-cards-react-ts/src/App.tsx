@@ -46,6 +46,7 @@ function App() {
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
   const playCard = useReducer(reducers.playCard);
+  const castSpell = useReducer(reducers.castSpell);
   const attack = useReducer(reducers.attack);
   const endTurn = useReducer(reducers.endTurn);
   const concede = useReducer(reducers.concede);
@@ -164,6 +165,9 @@ function App() {
         enemyShips={gameShips.filter(row => row.seatIndex === enemy.seatIndex)}
         hand={hand.filter(row => row.gameId === game.id)}
         onPlayCard={cardId => run(() => playCard({ cardId }))}
+        onCastSpell={(cardId, targetShipId) =>
+          run(() => castSpell({ cardId, targetShipId }))
+        }
         onAttack={(shipId, targetShipId) =>
           run(() => attack({ shipId, targetShipId }))
         }

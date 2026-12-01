@@ -11,6 +11,9 @@
   margin: 0 auto;
   max-width: 1480px;
   min-height: 826px;
+  /* A card is drawn from below the window; it must not make the page
+     scroll while it rises. */
+  overflow-y: clip;
   padding: 10px 24px 0;
 }
 
@@ -622,30 +625,61 @@
   }
 }
 
-/* While you pick a target, enemies you cannot hit fade back. */
-.board.targeting .zone.enemy .unit:not(.targetable),
-.board.targeting .mothership.enemy:not(.targetable) {
+/* Aiming. `--aim` is the colour of what you aim with: red for an attack or a
+   damage spell, green for a repair or a ship on its way to the board. */
+
+.board {
+  --aim: var(--green);
+}
+
+.board.harm {
+  --aim: var(--red);
+}
+
+/* A drag must not select text or scroll the page under a finger. */
+.board.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.unit.can-attack,
+.unit.selected {
+  touch-action: none;
+}
+
+/* While you pick something to hit, enemies you cannot hit fade back. */
+.board.harm .zone.enemy .unit:not(.targetable),
+.board.harm .mothership.enemy:not(.targetable) {
   opacity: 0.38;
 }
 
-/* Valid target: red brackets close in on it. */
+/* Valid target: brackets close in on it. */
 .targetable {
   cursor: crosshair;
 }
 
 .unit.targetable .unit-ring {
-  border-color: var(--red);
-  box-shadow: 0 0 16px rgb(255 76 76 / 55%);
+  border-color: var(--aim);
+  border-style: solid;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--aim) 55%, transparent);
+  opacity: 1;
 }
 
-/* A targetable mothership: the whole hull edge turns red, and the brackets
-   lock onto its core. */
+/* A targetable mothership: the whole hull edge takes the aim colour, and the
+   brackets lock onto its core. */
 .mothership.targetable {
-  --trim: var(--red);
+  --trim: var(--aim);
 }
 
 .mothership.targetable .hull-plate {
-  filter: brightness(1) drop-shadow(0 0 14px rgb(255 76 76 / 60%));
+  filter: brightness(1)
+    drop-shadow(0 0 14px color-mix(in srgb, var(--aim) 60%, transparent));
+}
+
+.mothership.targetable:hover .hull-plate,
+.mothership.aimed .hull-plate {
+  filter: brightness(1.35)
+    drop-shadow(0 0 20px color-mix(in srgb, var(--aim) 80%, transparent));
 }
 
 .unit.targetable .unit-art::after,
@@ -664,15 +698,19 @@
     linear-gradient(var(--bracket), var(--bracket)) bottom right / 2px 16px;
   background-repeat: no-repeat;
   content: '';
-  filter: drop-shadow(0 0 4px var(--red));
+  filter: drop-shadow(0 0 4px var(--aim));
   inset: -6px;
   pointer-events: none;
   position: absolute;
 }
 
+/* The target under the pointer: the brackets lock. A finger never hovers,
+   so a drag marks its target with `.aimed` as well. */
 .targetable:hover .unit-art::after,
-.mothership.targetable:hover .hull-core::after {
-  --bracket: var(--red);
+.targetable.aimed .unit-art::after,
+.mothership.targetable:hover .hull-core::after,
+.mothership.targetable.aimed .hull-core::after {
+  --bracket: var(--aim);
 
   animation: none;
   inset: 0;
@@ -688,14 +726,104 @@
   }
 }
 
+/* A lane a card will act on lights up: yours for a ship, the enemy's for a
+   spell that hits every ship in it. */
+.board:not(.harm) .zone.targetable::before,
+.zone.enemy.targetable::before {
+  --side: var(--aim);
+
+  opacity: 1;
+}
+
+.zone.aimed::before {
+  filter: brightness(1.5) saturate(1.4);
+}
+
+/* The empty rings light up too when the card is a ship that will land on
+   one. */
+.board:not(.harm) .zone.targetable .slot::before {
+  border-color: color-mix(in srgb, var(--aim) 60%, transparent);
+}
+
+.board:not(.harm) .zone.aimed .slot::before {
+  border-color: var(--aim);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
+}
+
+/* The arrow from an attacker or a spell card to the pointer. */
+.aim-arrow {
+  filter: drop-shadow(0 0 6px var(--aim));
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  position: fixed;
+  width: 100%;
+  z-index: 30;
+}
+
+.aim-line {
+  animation: aim-march 0.45s linear infinite;
+  fill: none;
+  stroke: var(--aim);
+  stroke-dasharray: 14 10;
+  stroke-width: 7;
+}
+
+.aim-head {
+  fill: var(--aim);
+}
+
+.aim-arrow.locked .aim-line {
+  stroke-dasharray: none;
+}
+
+.aim-arrow.locked .aim-head {
+  fill: var(--text);
+}
+
+@keyframes aim-march {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
 /* Hit: the ship flashes white and shakes when its hull drops. */
 .hit {
   animation: hit 0.55s ease-out;
 }
 
+/* Mend: it glows green when its hull comes back. */
+.mend {
+  animation: mend 0.7s ease-out;
+}
+
 /* A hull plate only flashes, since it is fixed to the screen edge. */
 .hull-plate.hit {
   animation: hull-hit 0.55s ease-out;
+}
+
+.hull-plate.mend {
+  animation: hull-mend 0.7s ease-out;
+}
+
+@keyframes mend {
+  0% {
+    filter: brightness(2.2) drop-shadow(0 0 18px var(--green));
+  }
+
+  50% {
+    filter: brightness(1.3) drop-shadow(0 0 12px var(--green));
+  }
+}
+
+@keyframes hull-mend {
+  0% {
+    filter: brightness(2.6) drop-shadow(0 0 18px var(--green));
+  }
+
+  50% {
+    filter: brightness(1.4) drop-shadow(0 0 12px var(--green));
+  }
 }
 
 @keyframes hull-hit {
@@ -880,6 +1008,14 @@
   position: relative;
 }
 
+/* Each card has a slot in the hand, which also holds the Cast button. */
+.hand-slot {
+  flex: none;
+  height: 210px;
+  position: relative;
+  width: 150px;
+}
+
 .hand-card {
   --trim: var(--blue);
 
@@ -887,9 +1023,9 @@
   background: none;
   border: 0;
   color: inherit;
-  flex: none;
+  display: block;
   font: inherit;
-  height: 210px;
+  height: 100%;
   letter-spacing: 0;
   padding: 0;
   position: relative;
@@ -898,7 +1034,7 @@
   transition:
     translate 0.18s,
     filter 0.18s;
-  width: 150px;
+  width: 100%;
 }
 
 .hand-card.weight-2 {
@@ -909,11 +1045,36 @@
   --trim: var(--yellow);
 }
 
+/* A spell's trim says what it does: red harms, green mends. */
+.hand-card.spell {
+  --trim: var(--red);
+  --frame: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.hand-card.spell-repair {
+  --trim: var(--green);
+}
+
 @keyframes draw {
   from {
     opacity: 0;
     translate: 0 40px;
   }
+}
+
+/* On a card you can play, a finger moving sideways scrolls the hand; any
+   other way, it drags the card. */
+.hand-card:not(:disabled) {
+  touch-action: pan-x;
 }
 
 /* A card you cannot play yet is dark. */
@@ -925,18 +1086,32 @@
   opacity: 1;
 }
 
-.hand-card:hover:not(:disabled) {
+.hand-card:hover:not(:disabled),
+.hand-card.armed {
   filter: drop-shadow(
     0 0 14px color-mix(in srgb, var(--trim) 60%, transparent)
   );
   translate: 0 -10px;
 }
 
+/* An armed spell stays lifted, and glows brighter than a hovered card. */
+.hand-card.armed {
+  filter: brightness(1.15) drop-shadow(0 0 6px var(--trim))
+    drop-shadow(0 0 22px var(--trim));
+}
+
+/* A card that is being carried, or is on its way to the server, leaves a
+   gap in the hand. */
+.hand-card.away {
+  visibility: hidden;
+}
+
 /* The card frame. The cut corners clip the border too, so the border is a
-   layer of trim colour with the card face laid over it. */
+   layer of trim colour with the card face laid over it. `--frame` is the
+   outline of a spell card. */
 .card {
   background: var(--trim);
-  clip-path: var(--cut-corners);
+  clip-path: var(--frame, var(--cut-corners));
   display: grid;
   grid-template-columns: 36px 1fr;
   grid-template-rows: 1fr auto;
@@ -946,7 +1121,7 @@
 
 .card::before {
   background: linear-gradient(160deg, #1b1d25, #0c0d10 70%);
-  clip-path: var(--cut-corners);
+  clip-path: var(--frame, var(--cut-corners));
   content: '';
   inset: 1px;
   position: absolute;
@@ -1043,6 +1218,118 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* Spell cards. A spell must never read as a ship, so it has its own frame:
+   all four corners are cut, the art sits in a round scope, a hazard stripe
+   runs under it, and the effect is written where a ship has its numbers. */
+
+.spell .card {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+}
+
+.spell .card::after {
+  display: none;
+}
+
+.spell .card-art {
+  aspect-ratio: 1;
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--trim) 28%, transparent),
+      color-mix(in srgb, var(--trim) 28%, transparent)
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--trim) 28%, transparent),
+      color-mix(in srgb, var(--trim) 28%, transparent)
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--trim) 26%, transparent),
+      transparent 70%
+    );
+  background-repeat: no-repeat;
+  background-size:
+    1px 100%,
+    100% 1px,
+    100% 100%;
+  border: 1px solid var(--trim);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 5px #0c0d10,
+    inset 0 0 0 6px color-mix(in srgb, var(--trim) 40%, transparent);
+  margin: 10px 16px 0;
+}
+
+.spell .card-art .ship-art {
+  width: 86%;
+}
+
+.card-cost {
+  left: 7px;
+  position: absolute;
+  top: 7px;
+}
+
+.spell .card-title {
+  align-content: start;
+  gap: 3px;
+  margin-top: 8px;
+  min-height: 0;
+  padding: 12px 9px 0;
+  text-align: center;
+}
+
+.spell .card-title::before {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--trim) 0 5px,
+    transparent 5px 10px
+  );
+  content: '';
+  height: 5px;
+  inset: 0 10px auto;
+  position: absolute;
+}
+
+.card-text {
+  color: var(--n3);
+  font-size: 0.6875rem;
+  line-height: 1.25;
+}
+
+/* The button that casts an armed spell with no target. It sits on the card,
+   where the hand cannot clip it. */
+.cast {
+  left: 50%;
+  position: absolute;
+  top: 48px;
+  translate: -50% 0;
+  z-index: 1;
+}
+
+/* The card you are carrying, drawn over the page at the pointer. */
+.dragged-card {
+  animation: none;
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--trim) 70%, transparent)
+  );
+  height: 210px;
+  pointer-events: none;
+  position: fixed;
+  scale: 1.05;
+  transition: none;
+  width: 150px;
+  z-index: 30;
+}
+
+/* A cancelled drag springs back to the hand. */
+.dragged-card.returning {
+  scale: 1;
+  transition:
+    translate 0.18s ease-out,
+    scale 0.18s ease-out;
 }
 
 /* Narrow windows: the hand scrolls sideways, the ships get smaller and the
@@ -1260,6 +1547,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hull-plate.hit,
+  .hull-plate.mend,
+  .mend,
+  .aim-line,
   .shield-field,
   .unit,
   .unit-ring,

@@ -1,6 +1,7 @@
 import { EnergyCrystal } from './art/Icons';
 import { MothershipCore } from './art/Motherships';
 import type * as Types from './module_bindings/types';
+import { useHullChange } from './useHullChange';
 
 // These match the constants at the top of spacetimedb/src/index.ts. The
 // meters need them to know how many segments to draw.
@@ -47,34 +48,48 @@ export function Mothership({
   seat,
   enemy,
   active,
+  target,
   targetable,
+  aimed,
   onClick,
 }: {
   seat: Types.Seat;
   enemy?: boolean;
   active: boolean;
-  targetable?: boolean;
-  onClick?: () => void;
+  // The name a drop finds this mothership by (see targeting.ts).
+  target: string;
+  targetable: boolean;
+  // A drag is over this mothership and may be dropped on it.
+  aimed: boolean;
+  onClick: () => void;
 }) {
   const classes = [
     'mothership',
     enemy ? 'enemy' : 'ally',
     active && 'active',
     targetable && 'targetable',
+    aimed && 'aimed',
   ]
     .filter(Boolean)
     .join(' ');
-  const damaged = seat.hull < MOTHERSHIP_HULL;
+  const change = useHullChange(seat.hull);
   // The mothership is drawn as a hull plate along the screen edge: the
   // enemy's hangs from the top and yours runs along the bottom under your
   // hand. The numbers sit on either side of the prow in the middle.
-  const content = (
-    <>
-      {/* The key restarts the hit flash every time the hull changes. */}
-      <span
-        className={damaged ? 'hull-plate hit' : 'hull-plate'}
-        key={seat.hull}
-      />
+  //
+  // It is a button because it can be a target: the enemy's for an attack or
+  // a damage spell, yours for a repair.
+  return (
+    <button
+      aria-label={`${seat.name}'s mothership, hull ${seat.hull}, energy ${seat.energy}, hand ${seat.handCount}, deck ${seat.deckCount}`}
+      className={classes}
+      data-target={target}
+      disabled={!targetable}
+      onClick={onClick}
+      type="button"
+    >
+      {/* The key restarts the flash every time the hull changes. */}
+      <span className={`hull-plate ${change ?? ''}`} key={seat.hull} />
       <span className="mothership-data">
         <span className="mothership-port">
           <span className="mothership-name">{seat.name}</span>
@@ -98,20 +113,6 @@ export function Mothership({
       <span className="hull-core">
         <MothershipCore enemy={enemy} />
       </span>
-    </>
-  );
-
-  // Only the enemy mothership can be clicked, as an attack target.
-  if (!onClick) return <div className={classes}>{content}</div>;
-  return (
-    <button
-      aria-label={`${seat.name}'s mothership, hull ${seat.hull}, energy ${seat.energy}, hand ${seat.handCount}, deck ${seat.deckCount}`}
-      className={classes}
-      disabled={!targetable}
-      onClick={onClick}
-      type="button"
-    >
-      {content}
     </button>
   );
 }

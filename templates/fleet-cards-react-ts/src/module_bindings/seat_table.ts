@@ -22,5 +22,6 @@ export default __t.row({
   maxEnergy: __t.u8().name('max_energy'),
   handCount: __t.u8().name('hand_count'),
   deckCount: __t.u8().name('deck_count'),
+  fatigue: __t.u8(),
   missedTurns: __t.u8().name('missed_turns'),
 });

@@ -112,6 +112,24 @@
   stroke-width: 6.4;
 }
 
+/* Spell art takes the card's trim colour for its lamps and exhaust. */
+.spell-art {
+  --lamp: var(--trim);
+  --exhaust: var(--trim);
+}
+
+.heat {
+  fill: var(--yellow);
+}
+
+.shock {
+  fill: none;
+  opacity: 0.5;
+  stroke: var(--lamp);
+  stroke-dasharray: 3 7;
+  stroke-width: 1.4;
+}
+
 /* Engine exhaust: a soft plume with no outline. */
 .burn {
   fill: var(--exhaust);

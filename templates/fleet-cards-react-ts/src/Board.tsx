@@ -1,9 +1,22 @@
 import { useEffect, useState } from 'react';
 import type { Timestamp } from 'spacetimedb';
+import { AimArrow } from './AimArrow';
 import './Board.css';
-import { HandCard, ShipUnit } from './Cards';
+import { DraggedCard, HandCard, ShipUnit } from './Cards';
 import { Mothership } from './Mothership';
 import type * as Types from './module_bindings/types';
+import {
+  aimOf,
+  ENEMY_MOTHERSHIP,
+  ENEMY_ZONE,
+  MY_MOTHERSHIP,
+  MY_ZONE,
+  shipTarget,
+  targetAt,
+  targetShipId,
+  type Source,
+} from './targeting';
+import { useDrag } from './useDrag';
 import { useTimeLeft } from './useTimeLeft';
 
 // These match the constants at the top of spacetimedb/src/index.ts.
@@ -43,8 +56,9 @@ type BoardProps = {
   myShips: Types.Ship[];
   enemyShips: Types.Ship[];
   hand: Types.HandCard[];
-  onPlayCard: (cardId: bigint) => void;
-  onAttack: (shipId: bigint, targetShipId?: bigint) => void;
+  onPlayCard: (cardId: bigint) => Promise<void>;
+  onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<void>;
+  onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<void>;
   onEndTurn: () => void;
   onConcede: () => void;
 };
@@ -57,49 +71,134 @@ export function Board({
   enemyShips,
   hand,
   onPlayCard,
+  onCastSpell,
   onAttack,
   onEndTurn,
   onConcede,
 }: BoardProps) {
-  // The only targeting state: which of your ships is about to attack.
-  const [selectedShipId, setSelectedShipId] = useState<bigint>();
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === me.seatIndex;
-  const selected = myShips.find(ship => ship.id === selectedShipId);
-  const attacking = myTurn && selected?.ready;
-  const shieldUp = enemyShips.some(ship => ship.shield);
+  const fleets = { myShips, enemyShips, hand };
 
-  useEffect(() => {
-    if (!myTurn) setSelectedShipId(undefined);
-  }, [myTurn]);
+  // All the targeting state. You aim with the ship or spell card you armed
+  // with a click, or with whatever you are dragging. Either way the move
+  // ends in `act`: by a click on a target, or by a drop on one.
+  const [armed, setArmed] = useState<Source>();
+  // The card whose play is on its way to the server. It stays out of the
+  // hand until the server has answered.
+  const [sentCardId, setSentCardId] = useState<bigint>();
 
-  const attackTarget = (targetShipId?: bigint) => {
-    if (!selected) return;
-    onAttack(selected.id, targetShipId);
-    setSelectedShipId(undefined);
+  const act = (source: Source, target: string) => {
+    setArmed(undefined);
+    const shipId = targetShipId(target);
+    if (source.kind === 'ship') {
+      void onAttack(source.id, shipId);
+      return;
+    }
+    const card = hand.find(row => row.id === source.id);
+    if (!card) return;
+    // A spell that hits every enemy ship takes no target.
+    const sent =
+      card.kind.tag === 'Ship'
+        ? onPlayCard(card.id)
+        : card.kind.tag === 'DamageAll'
+          ? onCastSpell(card.id)
+          : onCastSpell(card.id, shipId);
+    setSentCardId(card.id);
+    // Only clear it if no other card has been sent since.
+    void sent.then(() =>
+      setSentCardId(now => (now === card.id ? undefined : now))
+    );
   };
 
+  const { drag, press, cancel } = useDrag<Source>((source, element) => {
+    if (!myTurn) return false;
+    const target = targetAt(element, aimOf(source, fleets).targets);
+    if (target) act(source, target);
+    return target !== undefined;
+  });
+  // A cancelled drag that is gliding home no longer aims at anything.
+  const dragging = drag && !drag.returning ? drag : undefined;
+  const source = myTurn ? (dragging?.source ?? armed) : undefined;
+  const aim = source && aimOf(source, fleets);
+  const canTarget = (target: string) => Boolean(aim?.targets.has(target));
+  // The valid target the drag is over.
+  const over = dragging && aim && targetAt(dragging.over, aim.targets);
+  const aimingWith = (kind: Source['kind'], id: bigint) =>
+    source?.kind === kind && source.id === id;
+  const toggle = (next: Source) =>
+    setArmed(
+      armed?.kind === next.kind && armed.id === next.id ? undefined : next
+    );
+  // A card with no single target is carried out of the hand, not aimed
+  // with an arrow.
+  const carried =
+    drag?.source.kind === 'card' && !aimOf(drag.source, fleets).arrow
+      ? hand.find(card => card.id === drag.source.id)
+      : undefined;
+
+  // The end of your turn drops whatever you were aiming.
+  useEffect(() => {
+    if (myTurn) return;
+    setArmed(undefined);
+    cancel();
+  }, [myTurn, cancel]);
+
+  // Escape disarms. A drag listens for Escape itself.
+  useEffect(() => {
+    if (!armed) return;
+    const disarm = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setArmed(undefined);
+    };
+    window.addEventListener('keydown', disarm);
+    return () => window.removeEventListener('keydown', disarm);
+  }, [armed]);
+
   const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
+  const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
+    .filter(Boolean)
+    .join(' ');
+  const zoneClasses = (side: 'ally' | 'enemy', target: string) =>
+    [
+      'zone',
+      side,
+      turnOwner === side && 'active',
+      canTarget(target) && 'targetable',
+      over === target && 'aimed',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
   return (
-    <section className={attacking ? 'board targeting' : 'board'}>
+    <section className={boardClasses}>
       <Mothership
         seat={enemy}
         enemy
         active={turnOwner === 'enemy'}
-        targetable={attacking && !shieldUp}
-        onClick={() => attackTarget()}
+        target={ENEMY_MOTHERSHIP}
+        targetable={canTarget(ENEMY_MOTHERSHIP)}
+        aimed={over === ENEMY_MOTHERSHIP}
+        onClick={() => source && act(source, ENEMY_MOTHERSHIP)}
       />
-      <div className={`zone enemy${turnOwner === 'enemy' ? ' active' : ''}`}>
+      <div
+        className={zoneClasses('enemy', ENEMY_ZONE)}
+        data-target={ENEMY_ZONE}
+      >
         <div className="lane">
           {enemyShips.map(ship => {
-            const targetable = attacking && (!shieldUp || ship.shield);
+            const target = shipTarget(ship.id);
             return (
               <ShipUnit
                 key={ship.id.toString()}
                 ship={ship}
-                targetable={targetable}
-                onClick={targetable ? () => attackTarget(ship.id) : undefined}
+                target={target}
+                targetable={canTarget(target)}
+                aimed={over === target}
+                onClick={
+                  source && canTarget(target)
+                    ? () => act(source, target)
+                    : undefined
+                }
               />
             );
           })}
@@ -130,23 +229,30 @@ export function Board({
         </button>
       </div>
 
-      <div className={`zone ally${turnOwner === 'ally' ? ' active' : ''}`}>
+      <div className={zoneClasses('ally', MY_ZONE)} data-target={MY_ZONE}>
         <div className="lane">
           {myShips.map(ship => {
-            const canSelect = myTurn && ship.ready;
+            const target = shipTarget(ship.id);
+            const attacker: Source = { kind: 'ship', id: ship.id };
+            const canAttack = myTurn && ship.ready;
             return (
               <ShipUnit
                 key={ship.id.toString()}
                 ship={ship}
-                selected={ship.id === selectedShipId}
+                target={target}
+                selected={aimingWith('ship', ship.id)}
+                targetable={canTarget(target)}
+                aimed={over === target}
+                // While you aim a repair, your ship is a target for it.
+                // Otherwise a click arms the ship to attack.
                 onClick={
-                  canSelect
-                    ? () =>
-                        setSelectedShipId(
-                          ship.id === selectedShipId ? undefined : ship.id
-                        )
-                    : undefined
+                  source && canTarget(target)
+                    ? () => act(source, target)
+                    : canAttack
+                      ? () => toggle(attacker)
+                      : undefined
                 }
+                onPointerDown={canAttack ? press(attacker) : undefined}
               />
             );
           })}
@@ -155,22 +261,63 @@ export function Board({
       </div>
 
       <div className="deck">
-        <Mothership seat={me} active={turnOwner === 'ally'} />
+        <Mothership
+          seat={me}
+          active={turnOwner === 'ally'}
+          target={MY_MOTHERSHIP}
+          targetable={canTarget(MY_MOTHERSHIP)}
+          aimed={over === MY_MOTHERSHIP}
+          onClick={() => source && act(source, MY_MOTHERSHIP)}
+        />
         <div className="hand">
-          {hand.map(card => (
-            <HandCard
-              key={card.id.toString()}
-              card={card}
-              playable={
-                myTurn &&
-                card.cost <= me.energy &&
-                myShips.length < MAX_SHIPS_IN_PLAY
-              }
-              onPlay={() => onPlayCard(card.id)}
-            />
-          ))}
+          {hand.map(card => {
+            const isShip = card.kind.tag === 'Ship';
+            const play: Source = { kind: 'card', id: card.id };
+            const aimingWithCard = aimingWith('card', card.id);
+            const playable =
+              myTurn &&
+              card.cost <= me.energy &&
+              (!isShip || myShips.length < MAX_SHIPS_IN_PLAY);
+            return (
+              <HandCard
+                key={card.id.toString()}
+                card={card}
+                playable={playable}
+                armed={aimingWithCard}
+                away={card.id === sentCardId || card === carried}
+                // A click plays a ship at once. It only arms a spell: a
+                // click on a target then casts it, or the Cast button does
+                // when the spell takes no target.
+                onClick={() => (isShip ? act(play, MY_ZONE) : toggle(play))}
+                // A disabled button still gets pointer events, so a card
+                // you cannot play must not start a drag.
+                onPointerDown={playable ? press(play) : undefined}
+                onCast={
+                  aimingWithCard && !dragging && aim && !aim.arrow
+                    ? () => act(play, ENEMY_ZONE)
+                    : undefined
+                }
+              />
+            );
+          })}
         </div>
       </div>
+
+      {dragging && aim?.arrow && (
+        // The arrow leaves a card from its top edge, and a ship from the
+        // middle of its drawing.
+        <AimArrow
+          from={{
+            x: dragging.box.left + dragging.box.width / 2,
+            y:
+              dragging.box.top +
+              (dragging.source.kind === 'card' ? 0 : dragging.box.height * 0.4),
+          }}
+          to={dragging}
+          locked={Boolean(over)}
+        />
+      )}
+      {drag && carried && <DraggedCard card={carried} drag={drag} />}
     </section>
   );
 }

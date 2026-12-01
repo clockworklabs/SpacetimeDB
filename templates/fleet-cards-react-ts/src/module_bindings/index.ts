@@ -35,6 +35,7 @@ import {
 
 // Import all reducer arg schemas
 import AttackReducer from './attack_reducer';
+import CastSpellReducer from './cast_spell_reducer';
 import ConcedeReducer from './concede_reducer';
 import EndTurnReducer from './end_turn_reducer';
 import FindGameReducer from './find_game_reducer';
@@ -157,6 +158,7 @@ const tablesSchema = __schema({
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
   __reducerSchema('attack', AttackReducer),
+  __reducerSchema('cast_spell', CastSpellReducer),
   __reducerSchema('concede', ConcedeReducer),
   __reducerSchema('end_turn', EndTurnReducer),
   __reducerSchema('find_game', FindGameReducer),

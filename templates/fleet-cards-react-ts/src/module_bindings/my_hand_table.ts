@@ -9,13 +9,18 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from 'spacetimedb';
+import { CardKind } from './types';
 
 export default __t.row({
   id: __t.u64(),
   gameId: __t.u64().name('game_id'),
   name: __t.string(),
   cost: __t.u8(),
+  get kind() {
+    return CardKind;
+  },
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
+  amount: __t.u8(),
 });
