@@ -1588,15 +1588,12 @@ mod tests {
                 result.unwrap();
                 let identity = fs::read_to_string(out_dir.join("receiver/Identity.g.cs")).unwrap();
                 assert!(identity.contains("namespace RemoteBindings.Receiver"));
+            } else if lang == Language::Cpp {
+                result.unwrap();
+                let header = fs::read_to_string(out_dir.join("receiver/bindings.h")).unwrap();
+                assert!(header.contains("namespace receiver {"));
             } else {
-                assert_eq!(
-                    result.unwrap_err().to_string(),
-                    format!(
-                        "{} receiver binding generation is not implemented yet",
-                        lang.display_name()
-                    )
-                );
-                assert!(!out_dir.exists(), "unimplemented generation must not write output");
+                unreachable!("no receiver bindings test for {}", lang.display_name());
             }
         }
     }
