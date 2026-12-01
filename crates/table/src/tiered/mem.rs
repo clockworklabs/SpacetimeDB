@@ -629,7 +629,10 @@ struct Eviction {
 
 impl Eviction {
     fn register(&self, source: EvictionSource) {
-        self.sources.lock().push(source)
+        let mut sources = self.sources.lock();
+        // Transactions leave expired sources even when no eviction is needed.
+        sources.retain(EvictionSource::is_alive);
+        sources.push(source)
     }
 
     fn evict(&self, target: u64) -> Result<u64, EvictionError> {
