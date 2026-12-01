@@ -42,14 +42,13 @@ impl Csharp<'_> {
     }
 
     fn schema_file(&self, module: &ModuleDef, filename: String, code: String) -> OutputFile {
-        let mut directory = String::from("schema");
-        for segment in module.accessor_path().segments() {
-            write!(directory, "/{segment}").unwrap();
-        }
-        OutputFile {
-            filename: format!("{directory}/{filename}.g.cs"),
-            code,
-        }
+        let path = module.accessor_path();
+        let filename = if path.is_empty() {
+            filename
+        } else {
+            format!("{}/{filename}", path.join_segments("/"))
+        };
+        OutputFile { filename, code }
     }
 
     fn function(
@@ -61,11 +60,11 @@ impl Csharp<'_> {
         params: &ProductTypeDef,
         result: String,
     ) -> OutputFile {
-        let (kind, context) = match kind {
-            FunctionKind::Reducer => ("Reducer", "ReducerContext"),
-            FunctionKind::Procedure => ("Procedure", "ProcedureContext"),
-            FunctionKind::View { anonymous: true } => ("View", "AnonymousViewContext"),
-            FunctionKind::View { anonymous: false } => ("View", "ViewContext"),
+        let (directory, context) = match kind {
+            FunctionKind::Reducer => ("Reducers", "ReducerContext"),
+            FunctionKind::Procedure => ("Procedures", "ProcedureContext"),
+            FunctionKind::View { anonymous: true } => ("Tables", "AnonymousViewContext"),
+            FunctionKind::View { anonymous: false } => ("Tables", "ViewContext"),
         };
         let method = accessor.to_case(Case::Pascal);
         let mut output = CsharpAutogen::new(&self.namespace(module), &[], false);
@@ -86,7 +85,7 @@ impl Csharp<'_> {
             }
             writeln!(out, ");");
         });
-        self.schema_file(module, format!("{method}.{kind}"), output.into_inner())
+        self.schema_file(module, format!("{directory}/{method}.g.cs"), output.into_inner())
     }
 
     fn scope_files(&self, module: &ModuleDef, visibility: CodegenVisibility, files: &mut Vec<OutputFile>) {
@@ -103,20 +102,16 @@ impl Csharp<'_> {
                         .copied()
                         .filter(|t| t.product_type_ref == typ.ty)
                         .collect::<Vec<_>>();
-                    // A row belonging to one table is emitted inline with its table attribute.
-                    if tables.len() == 1 && !has_shared_row(module, tables[0]) {
-                        continue;
-                    }
                     let mut out = CsharpAutogen::new(&namespace, &["System.Runtime.Serialization"], false);
                     writeln!(out, "[SpacetimeDB.Type]");
                     write_product_fields(module, &mut out, &name, typ.ty, &tables);
                     out.into_inner()
                 }
             };
-            files.push(self.schema_file(module, format!("{name}.Type"), code));
+            files.push(self.schema_file(module, format!("Types/{name}.g.cs"), code));
         }
 
-        // The common client traversal omits Init, since it cannot be invoked by clients.
+        // Init has a schema declaration under --include-private but no client-callable API.
         if module.path().is_empty()
             && visibility == CodegenVisibility::IncludePrivate
             && let Some((_, init)) = module.lifecycle_reducer(Lifecycle::Init)
@@ -124,45 +119,21 @@ impl Csharp<'_> {
             files.push(self.generate_reducer_file(module, init));
         }
 
-        // Reference an existing declaration wherever possible. An empty submodule still
-        // needs a marker so the SDK can identify the directory and its descendants.
-        let needs_marker = !module.path().is_empty() && scope_marker(module).is_none();
-        if !module.submodules().is_empty() || needs_marker {
+        for (canonical, child) in module.submodules() {
+            let accessor = child.mount_accessor_name().unwrap();
+            let namespace = self.namespace(child);
+            let marker = module_class(child);
             let mut out = CodeIndenter::new(String::new(), INDENT);
             print_auto_generated_file_comment(&mut out);
-            for (canonical, child) in module.submodules() {
-                let accessor = child.mount_accessor_name().unwrap();
-                let marker = scope_marker(child).unwrap_or_else(|| module_class(child));
-                writeln!(out, "[assembly: SpacetimeDB.Namespace(typeof(global::{}.{marker}), Accessor = \"{accessor}\", Name = \"{canonical}\")]", self.namespace(child));
-            }
-            if needs_marker {
-                writeln!(
-                    out,
-                    "namespace {} {{ public static partial class {} {{ }} }}",
-                    self.namespace(module),
-                    module_class(module)
-                );
-            }
-            files.push(self.schema_file(module, "Module".into(), out.into_inner()));
-        }
-
-        for child in module.submodules().values() {
+            writeln!(out, "[assembly: SpacetimeDB.Namespace(typeof(global::{namespace}.{marker}), Accessor = \"{accessor}\", Name = \"{canonical}\")]");
+            writeln!(
+                out,
+                "namespace {namespace} {{ public static partial class {marker} {{ }} }}"
+            );
+            files.push(self.schema_file(child, "Namespace.g.cs".into(), out.into_inner()));
             self.scope_files(child, CodegenVisibility::OnlyPublic, files);
         }
     }
-}
-
-fn scope_marker(module: &ModuleDef) -> Option<String> {
-    module
-        .types()
-        .map(|ty| collect_case(Case::Pascal, ty.accessor_name.name_segments()))
-        .min()
-        .or_else(|| {
-            let has_functions = module.reducers().any(|r| !r.visibility.is_private())
-                || module.procedures().any(|p| !p.visibility.is_private())
-                || module.views().next().is_some();
-            has_functions.then(|| module_class(module))
-        })
 }
 
 // Namespace accessors and parameter names retain their original casing and can be C# keywords.
@@ -283,7 +254,7 @@ fn default_literal(value: &AlgebraicValue) -> Option<String> {
 impl Lang for Csharp<'_> {
     fn generate_table_file_from_schema(&self, module: &ModuleDef, table: &TableDef, schema: TableSchema) -> OutputFile {
         let namespace = self.namespace(module);
-        let mut out = CsharpAutogen::new(&namespace, &["System.Runtime.Serialization"], false);
+        let mut out = CsharpAutogen::new(&namespace, &[], false);
         let accessor = table.accessor_name.deref().to_case(Case::Pascal);
         let row = type_ref_name(module, table.product_type_ref);
         let product = module.typespace_for_generate()[table.product_type_ref]
@@ -366,12 +337,8 @@ impl Lang for Csharp<'_> {
                 );
             }
         }
-        if shared {
-            writeln!(out, "public sealed partial class {row} {{ }}");
-        } else {
-            write_product_fields(module, &mut out, &row, table.product_type_ref, &[table]);
-        }
-        self.schema_file(module, format!("{accessor}.Table"), out.into_inner())
+        writeln!(out, "public sealed partial class {row} {{ }}");
+        self.schema_file(module, format!("Tables/{accessor}.g.cs"), out.into_inner())
     }
 
     fn generate_type_files(&self, _: &ModuleDef, _: &TypeDef) -> Vec<OutputFile> {
@@ -456,7 +423,7 @@ impl Lang for Csharp<'_> {
 
     fn generate_global_files(&self, module: &ModuleDef, options: &CodegenOptions) -> Vec<OutputFile> {
         let mut out = CsharpAutogen::new(self.namespace, &[], true);
-        writeln!(out, "[SpacetimeDB.ClientConnection(\"schema\")]");
+        writeln!(out, "[SpacetimeDB.ClientConnection]");
         writeln!(out, "public sealed class DbConnection : ModuleConnectionBase {{ }}");
         let mut files = vec![OutputFile {
             filename: "SpacetimeDBClient.g.cs".into(),

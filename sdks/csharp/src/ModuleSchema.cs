@@ -2,11 +2,16 @@ using System;
 
 namespace SpacetimeDB
 {
-    /// <summary>Selects the schema directory for this generated client connection, relative to its source file.</summary>
+    /// <summary>Selects the module declarations for this client connection.</summary>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public sealed class ClientConnectionAttribute : Attribute
     {
-        public string SchemaPath { get; }
+        public string? SchemaPath { get; }
+
+        /// <summary>Uses the CLI's Types, Tables, Reducers, and Procedures directories beside the connection.</summary>
+        public ClientConnectionAttribute() { }
+
+        /// <summary>Uses declarations in a schema directory relative to the connection source file.</summary>
 
         public ClientConnectionAttribute(string schemaPath)
         {

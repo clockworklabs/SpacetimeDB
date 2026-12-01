@@ -73,8 +73,8 @@ fn packaged_sdk_builds_the_same_client_after_regeneration() {
         .arg(&config_arg)
         .arg("-p:TreatWarningsAsErrors=true");
 
-    let old_bindings = bindings.join("OldBindings.cs");
-    fs_err::write(&old_bindings, include_str!("OldBindings.cs")).unwrap();
+    let explicit_includes = client.join("Directory.Build.targets");
+    install_old_bindings(&bindings, &explicit_includes);
     run(&mut run_client);
     let cli = SpacetimePaths::from_root_dir(&RootDir(root.join("spacetime")));
     let mut generate = vec![
@@ -91,14 +91,12 @@ fn packaged_sdk_builds_the_same_client_after_regeneration() {
         "-y",
     ];
     spacetimedb_testing::invoke_cli(&cli, &generate);
-    assert!(
-        !old_bindings.exists(),
-        "regeneration left obsolete bindings in the project"
-    );
     run(&mut run_client);
 
     check_invalid_arguments(&client, &cache_arg);
 
+    // The remaining cases generate different sets of files.
+    fs_err::remove_file(explicit_includes).unwrap();
     generate.push("--include-private");
     spacetimedb_testing::invoke_cli(&cli, &generate);
     let private_client = client.join("PrivateTableClient.cs");
@@ -110,6 +108,21 @@ fn packaged_sdk_builds_the_same_client_after_regeneration() {
     write_bindings(&bindings, compiled_typescript_module());
     fs_err::write(program, include_str!("Submodule.cs")).unwrap();
     run(&mut run_client);
+}
+
+/// Install the frozen bindings and configure MSBuild to compile exactly those paths.
+fn install_old_bindings(bindings: &Path, explicit_includes: &Path) {
+    let (header, files) = include_str!("OldBindings.cs").split_once("\n// File: ").unwrap();
+    let mut project = String::from("<Project><ItemGroup>\n  <Compile Remove=\"module_bindings/**/*.cs\" />\n");
+    for file in files.split("\n// File: ") {
+        let (name, body) = file.split_once('\n').unwrap();
+        let path = bindings.join(name);
+        fs_err::create_dir_all(path.parent().unwrap()).unwrap();
+        fs_err::write(path, format!("{header}\n{body}")).unwrap();
+        project.push_str(&format!("  <Compile Include=\"module_bindings/{name}\" />\n"));
+    }
+    project.push_str("</ItemGroup></Project>\n");
+    fs_err::write(explicit_includes, project).unwrap();
 }
 
 fn check_invalid_arguments(client: &Path, cache_arg: &str) {

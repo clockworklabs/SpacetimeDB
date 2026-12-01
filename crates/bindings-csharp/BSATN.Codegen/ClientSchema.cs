@@ -69,6 +69,7 @@ public sealed class ClientModule : IIncrementalGenerator
 {
     private sealed record Wrapper(
         string Directory,
+        bool UseCliLayout,
         string Namespace,
         string Name,
         Location Location
@@ -93,10 +94,12 @@ public sealed class ClientModule : IIncrementalGenerator
                 static (attr, _) =>
                 {
                     var file = attr.TargetNode.SyntaxTree.FilePath;
-                    var folder = (string)attr.Attributes[0].ConstructorArguments[0].Value!;
+                    var args = attr.Attributes[0].ConstructorArguments;
+                    var folder = args.Length == 0 ? null : (string?)args[0].Value;
                     var symbol = (INamedTypeSymbol)attr.TargetSymbol;
                     return new Wrapper(
-                        FullPath(Path.Combine(Path.GetDirectoryName(file) ?? "", folder)),
+                        FullPath(Path.Combine(Path.GetDirectoryName(file) ?? "", folder ?? ".")),
+                        folder == null,
                         symbol.ContainingNamespace.ToDisplayString(),
                         symbol.Name,
                         attr.TargetNode.GetLocation()
@@ -115,8 +118,15 @@ public sealed class ClientModule : IIncrementalGenerator
                         roots.Any(other =>
                             other != wrapper
                             && (
-                                Contains(wrapper.Directory, other.Directory)
-                                || Contains(other.Directory, wrapper.Directory)
+                                wrapper.Directory == other.Directory
+                                || (
+                                    !wrapper.UseCliLayout
+                                    && Contains(wrapper.Directory, other.Directory)
+                                )
+                                || (
+                                    !other.UseCliLayout
+                                    && Contains(other.Directory, wrapper.Directory)
+                                )
                             )
                         )
                     )
@@ -132,7 +142,7 @@ public sealed class ClientModule : IIncrementalGenerator
                     }
                     var result = DiagReporter.With(
                         wrapper.Location,
-                        diag => Generate(ctx, compilation, wrapper, diag)
+                        diag => Generate(ctx, compilation, wrapper, roots, diag)
                     );
                     foreach (var diagnostic in result.Diag)
                         ctx.ReportDiagnostic(diagnostic);
@@ -159,21 +169,44 @@ public sealed class ClientModule : IIncrementalGenerator
             || path.StartsWith(directory + Path.DirectorySeparatorChar, comparison);
     }
 
+    // CLI output uses one directory per module, with each declaration in a directory for its kind.
+    private static bool OwnsCliFile(ClientScope scope, Wrapper wrapper, SyntaxTree tree)
+    {
+        if (tree == wrapper.Location.SourceTree)
+            return scope.Parent == null;
+        var path = FullPath(tree.FilePath);
+        var directory = Path.GetDirectoryName(path)!;
+        if (scope.Directory == directory && Path.GetFileName(path) == "Namespace.g.cs")
+            return true;
+        if (
+            path.EndsWith(".g.cs", StringComparison.Ordinal)
+            && Path.GetFileName(directory) is "Types" or "Tables" or "Reducers" or "Procedures"
+        )
+            return scope.Directory == Path.GetDirectoryName(directory);
+        return false;
+    }
+
     private static string Generate(
         SourceProductionContext ctx,
         Compilation compilation,
         Wrapper wrapper,
+        IEnumerable<Wrapper> connections,
         DiagReporter diag
     )
     {
         var root = new ClientScope(wrapper.Directory, wrapper.Namespace, wrapper.Name);
+        var nested = connections
+            .Where(other => other != wrapper && Contains(wrapper.Directory, other.Directory))
+            .ToArray();
         var trees = compilation
             .SyntaxTrees.Where(t =>
-                t.FilePath.Length > 0 && Contains(wrapper.Directory, FullPath(t.FilePath))
+                t.FilePath.Length > 0
+                && Contains(wrapper.Directory, FullPath(t.FilePath))
+                && !nested.Any(other => Contains(other.Directory, FullPath(t.FilePath)))
             )
             .OrderBy(t => t.FilePath, StringComparer.Ordinal)
             .ToArray();
-        ResolveMounts(ctx, root, compilation, trees);
+        ResolveMounts(ctx, root, compilation, trees, wrapper);
 
         var scopes = root.DescendantsAndSelf().OrderByDescending(s => s.Directory.Length).ToArray();
         var seenTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -192,7 +225,11 @@ public sealed class ClientModule : IIncrementalGenerator
         foreach (var tree in trees)
         {
             ctx.CancellationToken.ThrowIfCancellationRequested();
-            var scope = scopes.First(s => Contains(s.Directory, FullPath(tree.FilePath)));
+            var scope = wrapper.UseCliLayout
+                ? scopes.FirstOrDefault(s => OwnsCliFile(s, wrapper, tree))
+                : scopes.First(s => Contains(s.Directory, FullPath(tree.FilePath)));
+            if (scope == null)
+                continue;
             var model = compilation.GetSemanticModel(tree);
             foreach (
                 var node in tree.GetRoot(ctx.CancellationToken)
@@ -239,7 +276,8 @@ public sealed class ClientModule : IIncrementalGenerator
         SourceProductionContext ctx,
         ClientScope root,
         Compilation compilation,
-        SyntaxTree[] schemaTrees
+        SyntaxTree[] schemaTrees,
+        Wrapper wrapper
     )
     {
         var mounts = compilation
@@ -248,30 +286,36 @@ public sealed class ClientModule : IIncrementalGenerator
                 attr.AttributeClass?.ToDisplayString() == "SpacetimeDB.NamespaceAttribute"
                 && attr.ApplicationSyntaxReference is { } syntax
                 && schemaTrees.Contains(syntax.SyntaxTree)
+                && (
+                    !wrapper.UseCliLayout
+                    || Path.GetFileName(syntax.SyntaxTree.FilePath) == "Namespace.g.cs"
+                )
             )
             .ToList();
 
-        // Mount ownership comes from the source of the assembly attribute and its marker, independently of CLR namespaces.
+        // CLI Namespace.g.cs declares the mount in the child's directory. In a server-shaped
+        // schema the parent declares the mount, and the marker locates the child.
+        string? ParentDirectory(AttributeData mount)
+        {
+            var file = mount.ApplicationSyntaxReference!.SyntaxTree.FilePath;
+            var directory = Path.GetDirectoryName(FullPath(file));
+            return wrapper.UseCliLayout ? Path.GetDirectoryName(directory) : directory;
+        }
+
         void ReadChildren(ClientScope parent)
         {
             foreach (
-                var mount in mounts
-                    .Where(m =>
-                        FullPath(
-                            Path.GetDirectoryName(
-                                m.ApplicationSyntaxReference!.SyntaxTree.FilePath
-                            )!
-                        ) == parent.Directory
-                    )
-                    .ToArray()
+                var mount in mounts.Where(m => ParentDirectory(m) == parent.Directory).ToArray()
             )
             {
                 mounts.Remove(mount);
                 var marker = mount.ConstructorArguments[0].Value as INamedTypeSymbol;
                 var directory = marker
-                    ?.DeclaringSyntaxReferences.Select(r =>
-                        Path.GetDirectoryName(r.SyntaxTree.FilePath)
+                    ?.DeclaringSyntaxReferences.Where(r =>
+                        !wrapper.UseCliLayout
+                        || r.SyntaxTree == mount.ApplicationSyntaxReference!.SyntaxTree
                     )
+                    .Select(r => Path.GetDirectoryName(r.SyntaxTree.FilePath))
                     .FirstOrDefault(d => d != null && Contains(root.Directory, FullPath(d)));
                 var accessor = Option(mount, "Accessor") ?? "";
                 if (
@@ -304,6 +348,10 @@ public sealed class ClientModule : IIncrementalGenerator
         }
         ReadChildren(root);
 
+        // A project may also contain independently generated bindings under this output directory.
+        // Only the mounts reached from this wrapper belong to its module.
+        if (wrapper.UseCliLayout)
+            return;
         foreach (var mount in mounts)
             ctx.ReportDiagnostic(
                 Diagnostic.Create(
