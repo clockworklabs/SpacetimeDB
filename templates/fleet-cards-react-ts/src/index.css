@@ -25,17 +25,6 @@
   --sans: Inter, 'Segoe UI', Arial, sans-serif;
   --mono: 'Source Code Pro', ui-monospace, Consolas, monospace;
 
-  /* Corners are cut at 45 degrees instead of rounded. */
-  --cut: 10px;
-  --cut-corners: polygon(
-    0 0,
-    calc(100% - var(--cut)) 0,
-    100% var(--cut),
-    100% 100%,
-    var(--cut) 100%,
-    0 calc(100% - var(--cut))
-  );
-
   color-scheme: dark;
   font-family: var(--sans);
   color: var(--text);

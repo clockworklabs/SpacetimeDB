@@ -92,19 +92,16 @@ function arc(centre: Point, radius: number, fromDeg: number, toDeg: number) {
   return `M${at(fromDeg)}A${radius} ${radius} 0 0 1 ${at(toDeg)}`;
 }
 
-// The head, pointing right with its tip at 0,0. It has a lit upper half
-// and a shaded lower half, like the ships.
+// The head, pointing right with its tip at 0,0.
 const HEAD = 'M0 0L-36 -19L-27 -8.5L-27 8.5L-36 19Z';
-const HEAD_LIT = 'M0 0L-36 -19L-27 -8.5L-27 0Z';
-const HEAD_SHADED = 'M0 0L-27 0L-27 8.5L-36 19Z';
 
 type Box = { left: number; top: number; width: number; height: number };
 
 // The arrow drawn from an attacking ship or a spell card while you drag.
 // It covers the window and lets every pointer event through. It leaves from
 // under `from`, the card or the ship's ring you aim with (a circle when
-// `round`), so the source stays on top. Free, it runs to the pointer as a
-// hollow lance. Locked on a target, it fills with the aim colour. Given
+// `round`), so the source stays on top. Free, it runs to the pointer as an
+// empty lance. Locked on a target, it fills with the aim colour. Given
 // `ringRadius`, `to` is the centre of the target's ring: the lance stops
 // just outside it and lights the part of the ring it strikes.
 export function AimArrow({
@@ -151,7 +148,6 @@ export function AimArrow({
   // The body widens toward the head.
   const halfWidth = (u: number) => 2.2 + (8.5 * headScale - 2.2) * u ** 1.25;
   const body = band(curve, start, bodyEnd, u => -halfWidth(u), halfWidth);
-  const shade = band(curve, start, bodyEnd, () => 0.6, halfWidth);
   const core = `M${offsetPoints(curve, start, bodyEnd, () => 0).join('L')}`;
 
   const tip = curve.along(end);
@@ -185,9 +181,9 @@ export function AimArrow({
         )}
       </mask>
       <g mask={`url(#${mask})`}>
-        {/* A dark outline goes under everything, as on the ships. */}
-        <path className="aim-ink" d={body} />
-        <path className="aim-ink" d={HEAD} transform={head} />
+        {/* The light outline goes under everything. */}
+        <path className="aim-rail" d={body} />
+        <path className="aim-rail" d={HEAD} transform={head} />
         {ringRadius !== undefined && (
           <>
             <path className="aim-contact-ink" d={contactArc(34)} />
@@ -196,12 +192,8 @@ export function AimArrow({
           </>
         )}
         <path className="aim-body" d={body} />
-        <path className="aim-shade" d={shade} />
+        <path className="aim-body" d={HEAD} transform={head} />
         <path className="aim-core" d={core} />
-        <g transform={head}>
-          <path className="aim-head-lit" d={HEAD_LIT} />
-          <path className="aim-head-shaded" d={HEAD_SHADED} />
-        </g>
       </g>
     </svg>
   );

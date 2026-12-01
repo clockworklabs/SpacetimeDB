@@ -1,5 +1,6 @@
+import { Emblem } from './art/Emblem';
 import { EnergyCrystal } from './art/Icons';
-import { MothershipCore } from './art/Motherships';
+import { FleetMark } from './art/Motherships';
 import type * as Types from './module_bindings/types';
 import { useHullChange } from './useHullChange';
 
@@ -73,7 +74,7 @@ export function Mothership({
     .filter(Boolean)
     .join(' ');
   const change = useHullChange(seat.hull);
-  // The mothership is drawn as a hull plate along the screen edge: the
+  // The mothership is drawn as a plate of glass along the screen edge: the
   // enemy's hangs from the top and yours runs along the bottom under your
   // hand. The numbers sit on either side of the prow in the middle.
   //
@@ -89,7 +90,12 @@ export function Mothership({
       type="button"
     >
       {/* The key restarts the flash every time the hull changes. */}
-      <span className={`hull-plate ${change ?? ''}`} key={seat.hull} />
+      <span className={`hull-plate ${change ?? ''}`} key={seat.hull}>
+        {/* The glass, inside the plate's double frame, and a faint line
+            inside the glass. */}
+        <span className="hull-glass" />
+        <span className="hull-trace" />
+      </span>
       <span className="mothership-data">
         <span className="mothership-port">
           <span className="mothership-name">{seat.name}</span>
@@ -111,7 +117,9 @@ export function Mothership({
         </span>
       </span>
       <span className="hull-core">
-        <MothershipCore enemy={enemy} />
+        <Emblem seed="core">
+          <FleetMark enemy={enemy} />
+        </Emblem>
       </span>
     </button>
   );

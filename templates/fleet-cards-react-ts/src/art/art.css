@@ -1,26 +1,14 @@
-/* Colours for the ship drawings. A drawing never names a colour itself: it
-   uses the classes below, and the side it belongs to sets the variables. */
-
-:root,
-.ally {
-  --plate-1: #e3e8f2;
-  --plate-2: #a7b1c4;
-  --plate-3: #68728a;
-  --plate-4: #2a2f3d;
-  --gun-metal: #4a5266;
-  --lamp: var(--green);
-  --exhaust: var(--teal);
+/* Colours for the drawings. A drawing never names a colour itself: it uses
+   the classes below. Every ship and spell is a flat white mark with its
+   details cut out of the white, so the two fleets share one set of colours
+   and differ by the colour of the glyphs around them. */
+:root {
+  /* The mark, and the dark disc it sits on and is cut with. */
+  --mark: #f4f6fc;
+  --disc: #090a0c;
+  /* The grey ring of an emblem, and the outline under a shape. */
+  --ring-grey: #8d929b;
   --ink: #0a0b10;
-}
-
-.enemy {
-  --plate-1: #9d94a6;
-  --plate-2: #6b6377;
-  --plate-3: #453f52;
-  --plate-4: #1c1924;
-  --gun-metal: #2f2a3a;
-  --lamp: var(--red);
-  --exhaust: var(--orange);
 }
 
 .ship-art,
@@ -35,126 +23,186 @@
   transform: rotate(180deg);
 }
 
+/* A thin cut around every shape keeps neighbouring plates apart. */
 .ship-art *,
 .mothership-art * {
-  stroke: var(--ink);
+  stroke: var(--disc);
   stroke-linejoin: round;
-  stroke-width: 1.1;
+  stroke-width: 1.5;
 }
 
-.p1 {
-  fill: var(--plate-1);
+.p1,
+.p2,
+.p3,
+.gun,
+.lamp,
+.field,
+.heat {
+  fill: var(--mark);
 }
 
-.p2 {
-  fill: var(--plate-2);
-}
-
-.p3 {
-  fill: var(--plate-3);
-}
-
-.p4 {
-  fill: var(--plate-4);
-}
-
-.gun {
-  fill: var(--gun-metal);
-}
-
+.p4,
 .glass {
-  fill: #12283a;
-  stroke: var(--blue);
-  stroke-width: 0.9;
+  fill: var(--disc);
 }
 
-.lamp {
-  fill: var(--lamp);
-}
-
-.field {
-  fill: var(--teal);
-}
-
-.glint {
-  fill: #fff;
-  stroke: none;
-}
-
-.rivet {
-  fill: var(--ink);
-  opacity: 0.55;
-  stroke: none;
-}
-
-.seam {
-  fill: none;
-  opacity: 0.6;
-  stroke-linecap: round;
-  stroke-width: 0.9;
-}
-
+.seam,
 .charge {
   fill: none;
-  stroke: var(--lamp);
   stroke-linecap: round;
-  stroke-width: 1.4;
+  stroke-width: 1.7;
 }
 
-.ring {
+/* The Shield Tender's emitter ring and a blast's shock wave are lines, not
+   plates. */
+.ship-art .ring,
+.ship-art .shock {
   fill: none;
-  stroke: var(--plate-2);
-  stroke-width: 4.2;
+  stroke: var(--mark);
 }
 
-.ring-edge {
+.ship-art .ring {
+  stroke-width: 3.2;
+}
+
+.ship-art .shock {
+  stroke-width: 1.8;
+}
+
+/* Emblems: the glyph ring, the grey ring and the disc around a mark. The
+   glyphs take the colour of whoever the emblem belongs to. */
+.emblem {
+  aspect-ratio: 1;
+  display: block;
+  position: relative;
+}
+
+.emblem > svg {
+  display: block;
+  overflow: visible;
+}
+
+/* The mark is a hologram, projected up from the disc. It glows in the colour
+   of its glyphs, a pool of that light lies at its foot, fine scanlines cut
+   across it, and now and then a band of light passes down it. The round
+   edge of the disc clips all of it. */
+.emblem-mark {
+  border-radius: 50%;
+  inset: 20%;
+  overflow: hidden;
+  position: absolute;
+}
+
+/* The glow is on the drawing alone, so the moving band never makes the
+   browser draw it again. */
+.emblem-mark .ship-art {
+  filter: drop-shadow(
+    0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
+  );
+}
+
+.emblem-mark::before,
+.emblem-mark::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.emblem-mark::before {
+  background:
+    repeating-linear-gradient(
+      transparent 0 2px,
+      color-mix(in srgb, var(--disc) 45%, transparent) 2px 3px
+    ),
+    radial-gradient(
+      circle at 50% 88%,
+      color-mix(in srgb, var(--glyph, var(--green)) 24%, transparent),
+      transparent 60%
+    );
+  inset: 0;
+}
+
+/* The band waits above the disc, then crosses it. Only its transform is
+   animated, which costs next to nothing however many emblems are out. */
+.emblem-mark::after {
+  animation: hologram-sweep 7s linear infinite;
+  background: linear-gradient(
+    transparent,
+    rgb(255 255 255 / 30%) 50%,
+    transparent
+  );
+  height: 36%;
+  inset: auto 0 100%;
+}
+
+@keyframes hologram-sweep {
+  0%,
+  72% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateY(380%);
+  }
+}
+
+.emblem-glyphs {
   fill: none;
-  stroke-width: 6.4;
+  opacity: 0.8;
+  stroke: var(--glyph, var(--green));
+  stroke-width: 0.9;
 }
 
-/* Spell art takes the card's trim colour for its lamps and exhaust. */
-.spell-art {
-  --lamp: var(--trim);
-  --exhaust: var(--trim);
+.emblem-disc {
+  fill: var(--disc);
 }
 
-.heat {
-  fill: var(--yellow);
-}
-
-.shock {
+.emblem-ring {
   fill: none;
-  opacity: 0.5;
-  stroke: var(--lamp);
-  stroke-dasharray: 3 7;
-  stroke-width: 1.4;
+  stroke: var(--ring-grey);
+  stroke-width: 6.5;
 }
 
-/* Engine exhaust: a soft plume with no outline. */
-.burn {
-  fill: var(--exhaust);
-  opacity: 0.85;
-  stroke: none;
-  filter: drop-shadow(0 0 3px var(--exhaust));
-  transform-box: fill-box;
-  transform-origin: 50% 0;
-  animation: burn 1.6s ease-in-out infinite alternate;
+.emblem-ring.thin {
+  stroke-width: 1.2;
 }
 
-@keyframes burn {
+.emblem-ring.block {
+  stroke-width: 4;
+}
+
+/* A lost hull point is a red outline where its segment was. */
+.emblem-ring.lost {
+  stroke: color-mix(in srgb, var(--red) 75%, transparent);
+}
+
+.emblem-ring.gap {
+  stroke: #120b0c;
+  stroke-width: 4.3;
+}
+
+/* Shield: a hexagonal field around the whole emblem. */
+.emblem-shield {
+  animation: shield-hum 2.6s ease-in-out infinite alternate;
+  fill: rgb(0 204 180 / 5%);
+  stroke: var(--teal);
+  stroke-width: 1.3;
+}
+
+@keyframes shield-hum {
   from {
-    opacity: 0.6;
-    transform: scaleY(0.82);
+    opacity: 0.7;
   }
 
   to {
-    opacity: 0.95;
-    transform: scaleY(1.08);
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .burn {
+  .emblem-shield,
+  .emblem-mark::after {
     animation: none;
   }
 }

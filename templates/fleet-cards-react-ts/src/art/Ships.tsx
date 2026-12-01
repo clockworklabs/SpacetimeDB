@@ -2,13 +2,14 @@ import type { ReactNode } from 'react';
 import './art.css';
 
 // Every ship is drawn top-down on a 120 x 120 grid with its nose pointing up.
-// Shapes take their colours from CSS classes (see art.css), so the same
-// drawing serves both sides:
-//   p1..p4  hull plates, lightest to darkest
+// A ship is a flat white mark, like the mark in the middle of an emblem (see
+// Emblem.tsx). Its shapes name the part they draw, and art.css decides which
+// parts are white and which are cut out of the white:
+//   p1..p3  hull plates
+//   p4      a recess in the hull
 //   gun     weapon metal
 //   glass   cockpit glass
-//   lamp    running lights, in the side's colour
-//   burn    engine exhaust
+//   lamp    running lights
 //   field   shield emitters
 //   seam    panel lines
 
@@ -26,7 +27,6 @@ function Mirrored({ children }: { children: ReactNode }) {
 function ScrapDrone() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="97" rx="6" ry="11" />
       <Mirrored>
         {/* Grabber arm */}
         <polygon
@@ -43,15 +43,11 @@ function ScrapDrone() {
       {/* A patch plate welded over the hull */}
       <polygon className="p2" points="60,44 70,44 80,54 80,66 60,66" />
       <path className="seam" d="M40 66H60M60 66V84M47 77H55" />
-      <circle className="rivet" cx="65" cy="49" r="1.1" />
-      <circle className="rivet" cx="75" cy="60" r="1.1" />
-      <circle className="rivet" cx="65" cy="61" r="1.1" />
       <polygon className="p4" points="53,84 67,84 65,92 55,92" />
       <path className="seam" d="M72 47L81 33" />
       <circle className="lamp" cx="81" cy="33" r="2.2" />
       <circle className="p4" cx="55" cy="57" r="7.5" />
       <circle className="lamp" cx="55" cy="57" r="4.2" />
-      <circle className="glint" cx="53.6" cy="55.6" r="1.3" />
     </>
   );
 }
@@ -59,7 +55,6 @@ function ScrapDrone() {
 function LaserScout() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="104" rx="4" ry="12" />
       <Mirrored>
         <polygon className="p2" points="55,60 31,86 31,95 43,90 55,84" />
         <polygon className="lamp" points="31,86 27,82 27,97 31,95" />
@@ -69,7 +64,6 @@ function LaserScout() {
       {/* Laser emitter */}
       <rect className="gun" x="58.4" y="6" width="3.2" height="14" />
       <circle className="lamp" cx="60" cy="6" r="3" />
-      <circle className="glint" cx="60" cy="6" r="1.2" />
       <polygon
         className="p1"
         points="60,16 64.5,32 67,62 67,90 63,98 57,98 53,90 53,62 55.5,32"
@@ -88,7 +82,6 @@ function ShotgunCorvette() {
   return (
     <>
       <Mirrored>
-        <ellipse className="burn" cx="48" cy="103" rx="5" ry="9" />
         {/* Outer barrel, splayed outwards */}
         <polygon className="gun" points="43,44 30,19 36,16 50,42" />
         <polygon className="p4" points="28,20 37,15 35,10 26,15" />
@@ -111,9 +104,7 @@ function ShotgunCorvette() {
 function ShieldTender() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="102" rx="7" ry="9" />
       {/* Shield emitter ring */}
-      <circle className="ring-edge" cx="60" cy="56" r="35" />
       <circle className="ring" cx="60" cy="56" r="35" />
       <Mirrored>
         <polygon className="p3" points="48,50 27,42 25,49 48,60" />
@@ -131,7 +122,6 @@ function ShieldTender() {
       <path className="seam" d="M47 74H73M60 74V94" />
       <circle className="p4" cx="60" cy="56" r="11" />
       <circle className="field" cx="60" cy="56" r="7.5" />
-      <circle className="glint" cx="60" cy="56" r="3" />
       <polygon className="p4" points="54,94 66,94 64,100 56,100" />
     </>
   );
@@ -141,7 +131,6 @@ function MissileFrigate() {
   return (
     <>
       <Mirrored>
-        <ellipse className="burn" cx="54" cy="108" rx="4" ry="9" />
         {/* Missile pod with two warheads showing */}
         <polygon className="lamp" points="22.5,41 26.5,29 30.5,41" />
         <polygon className="lamp" points="31.5,41 35.5,29 39.5,41" />
@@ -166,7 +155,6 @@ function MissileFrigate() {
 function Sniper() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="113" rx="4" ry="7" />
       <Mirrored>
         <polygon className="p2" points="52,86 29,102 29,109 52,100" />
         <rect className="lamp" x="26" y="101" width="3" height="9" />
@@ -186,7 +174,6 @@ function Sniper() {
       <path className="seam" d="M50 90H70" />
       <circle className="p4" cx="60" cy="77" r="6.2" />
       <circle className="glass" cx="60" cy="77" r="4" />
-      <circle className="glint" cx="58.8" cy="75.8" r="1.1" />
     </>
   );
 }
@@ -194,14 +181,10 @@ function Sniper() {
 function ArmoredCruiser() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="113" rx="7" ry="7" />
       <Mirrored>
-        <ellipse className="burn" cx="42" cy="110" rx="5" ry="7" />
         {/* Side armour slab */}
         <polygon className="p2" points="35,28 16,44 11,84 21,101 37,101" />
         <polygon className="p3" points="30,41 21,50 18,80 30,87" />
-        <circle className="rivet" cx="24" cy="54" r="1.1" />
-        <circle className="rivet" cx="22" cy="76" r="1.1" />
         <rect className="lamp" x="12.5" y="60" width="3" height="14" />
       </Mirrored>
       <polygon
@@ -228,8 +211,6 @@ function Bomber() {
   return (
     <>
       <Mirrored>
-        <ellipse className="burn" cx="41" cy="102" rx="5" ry="9" />
-        <ellipse className="burn" cx="27" cy="97" rx="4" ry="7" />
         {/* Wing */}
         <polygon className="p2" points="56,30 20,62 4,66 4,81 24,91 56,93" />
         <polygon className="p1" points="56,30 20,62 24,69 56,43" />
@@ -271,7 +252,6 @@ const SHIPS: Record<string, () => ReactNode> = {
 function UnknownShip() {
   return (
     <>
-      <ellipse className="burn" cx="60" cy="100" rx="5" ry="10" />
       <polygon className="p1" points="60,18 78,84 60,94 42,84" />
       <polygon className="glass" points="60,40 65,56 55,56" />
     </>

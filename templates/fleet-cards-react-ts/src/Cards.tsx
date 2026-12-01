@@ -1,5 +1,8 @@
 import type { PointerEventHandler } from 'react';
-import { AttackMark, EnergyCrystal, HullPlate, ShieldField } from './art/Icons';
+import { CardFrame } from './art/CardFrame';
+import { Emblem } from './art/Emblem';
+import { AttackMark, EnergyCrystal, HullPlate } from './art/Icons';
+import { FleetMark } from './art/Motherships';
 import { ShipArt } from './art/Ships';
 import { SpellArt } from './art/Spells';
 import type * as Types from './module_bindings/types';
@@ -7,7 +10,7 @@ import type { Drag } from './useDrag';
 import { useHullChange } from './useHullChange';
 
 // Cards are grouped into three weight classes by cost. The class picks the
-// trim colour and the number of chevrons on the card.
+// number of bars in the notches on the card's sides.
 function weightClass(cost: number) {
   if (cost <= 2) return 1;
   if (cost <= 4) return 2;
@@ -50,7 +53,7 @@ function effectOf(card: Types.HandCard) {
   }
 }
 
-// One number on its shape: a crystal for cost, a burst for attack, an
+// One number beside its shape: a crystal for cost, a burst for attack, an
 // armour plate for hull.
 function Stat({
   kind,
@@ -75,8 +78,8 @@ function Stat({
   );
 }
 
-// A ship in play. It is drawn as the ship itself on a landing ring, not as
-// a small card.
+// A ship in play. It is drawn as its emblem, not as a small card: the grey
+// ring around the ship is its hull, one segment for each point.
 export function ShipUnit({
   ship,
   target,
@@ -130,21 +133,19 @@ export function ShipUnit({
       <span className="unit-ring" />
       {/* The key restarts the animation every time the hull changes. */}
       <span className={`unit-art ${change ?? ''}`} key={ship.hull}>
-        <ShipArt name={ship.name} />
-        {ship.shield && <ShieldField />}
+        <Emblem
+          seed={ship.name}
+          hull={ship.hull}
+          maxHull={ship.maxHull}
+          shield={ship.shield}
+        >
+          <ShipArt name={ship.name} />
+        </Emblem>
       </span>
       <span className="unit-name">{ship.name}</span>
       <span className="unit-stats">
         <Stat kind="attack" value={ship.attack} />
         <Stat kind="hull" value={ship.hull} damaged={damaged} />
-      </span>
-      <span className="hull-pips">
-        {Array.from({ length: ship.maxHull }, (_, index) => (
-          <span
-            className={index < ship.hull ? 'pip' : 'pip lost'}
-            key={index}
-          />
-        ))}
       </span>
     </button>
   );
@@ -153,52 +154,78 @@ export function ShipUnit({
 // The face of a card. A ship card is a blueprint with the ship's numbers
 // down a rail. A spell card has its own frame: four cut corners, the art in
 // a round scope, and its effect written out instead of attack and hull.
+// The face of a card, top to bottom: the cost in its tab, the emblem, the
+// name, and at the foot a ship's numbers or what a spell does.
 function CardFace({ card }: { card: Types.HandCard }) {
-  if (card.kind.tag !== 'Ship') {
-    return (
-      <span className="card">
-        <span className="card-art">
-          <SpellArt name={card.name} />
-        </span>
-        <span className="card-cost">
-          <Stat kind="cost" value={card.cost} />
-        </span>
-        <span className="card-title">
-          <span className="card-name">{card.name}</span>
-          <span className="card-text">{effectOf(card)}</span>
-        </span>
-      </span>
-    );
-  }
-  const weight = weightClass(card.cost);
+  const ship = card.kind.tag === 'Ship';
   return (
     <span className="card">
-      <span className="card-rail">
+      <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
+      <span className="card-cost">
         <Stat kind="cost" value={card.cost} />
-        <span className="card-chevrons">
-          {Array.from({ length: weight }, (_, index) => (
-            <span key={index} />
-          ))}
-        </span>
-        <Stat kind="attack" value={card.attack} />
-        <Stat kind="hull" value={card.hull} />
       </span>
       <span className="card-art">
-        <ShipArt name={card.name} />
-        {card.shield && <ShieldField />}
+        {ship ? (
+          <Emblem
+            seed={card.name}
+            hull={card.hull}
+            maxHull={card.hull}
+            shield={card.shield}
+          >
+            <ShipArt name={card.name} />
+          </Emblem>
+        ) : (
+          <Emblem seed={card.name} spell>
+            <SpellArt name={card.name} />
+          </Emblem>
+        )}
       </span>
-      <span className="card-title">
-        <span className="card-name">{card.name}</span>
-        {card.shield && <span className="card-keyword">Shield</span>}
+      <span className="card-name">{card.name}</span>
+      {ship ? (
+        <span className="card-foot">
+          <Stat kind="attack" value={card.attack} />
+          <Stat kind="hull" value={card.hull} />
+          {card.shield && <span className="card-keyword">Shield</span>}
+        </span>
+      ) : (
+        <span className="card-foot card-text">{effectOf(card)}</span>
+      )}
+    </span>
+  );
+}
+
+// The back of a card: the same glass and frame as the face, around the
+// emblem of your fleet.
+function CardBack() {
+  return (
+    <span className="card card-back">
+      <CardFrame back />
+      <span className="card-art">
+        <Emblem seed="fleet">
+          <FleetMark />
+        </Emblem>
       </span>
     </span>
   );
 }
 
-// The classes that pick a card's frame and trim colour.
-function frameOf(card: Types.HandCard) {
+// Your deck, face down beside your hand. The pile is at most three cards
+// high, and thins out as the deck runs down.
+export function DeckPile({ count }: { count: number }) {
+  return (
+    <span className="deck-pile" aria-hidden="true">
+      {Array.from({ length: Math.min(3, count) }, (_, index) => (
+        <CardBack key={index} />
+      ))}
+    </span>
+  );
+}
+
+// A spell card is tinted by what it does (see `.hand-card.spell` in
+// Board.css). A ship card is plain glass.
+function tintOf(card: Types.HandCard) {
   return card.kind.tag === 'Ship'
-    ? `weight-${weightClass(card.cost)}`
+    ? undefined
     : `spell spell-${card.kind.tag.toLowerCase()}`;
 }
 
@@ -223,7 +250,7 @@ export function HandCard({
   onCast?: () => void;
 }) {
   const effect = effectOf(card);
-  const classes = ['hand-card', frameOf(card), armed && 'armed', away && 'away']
+  const classes = ['hand-card', tintOf(card), armed && 'armed', away && 'away']
     .filter(Boolean)
     .join(' ');
   return (
@@ -262,8 +289,12 @@ export function DraggedCard({
   card: Types.HandCard;
   drag: Drag<unknown>;
 }) {
-  const classes = ['hand-card', 'dragged-card', frameOf(card)];
-  if (drag.returning) classes.push('returning');
+  const classes = [
+    'hand-card',
+    'dragged-card',
+    tintOf(card),
+    drag.returning && 'returning',
+  ].filter(Boolean);
   return (
     <span
       className={classes.join(' ')}

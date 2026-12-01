@@ -107,18 +107,29 @@
   z-index: 20;
 }
 
+/* The board is drawn like a glass card: dark glass, and thin light lines
+   on it. `--line` is a single line. A frame is a double line: `--rail`
+   twice, with `--channel` between. */
 .board {
+  --line: rgb(213 216 222 / 55%);
+  --rail: #b9bec6;
+  --channel: #0b0c0e;
+  /* The soft light around bright lines and type. */
+  --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+
   display: grid;
   gap: 6px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(178px, 1fr) auto minmax(178px, 1fr) auto;
+  grid-template-rows: auto minmax(170px, 1fr) auto minmax(170px, 1fr) auto;
   min-height: 0;
 }
 
-/* Zones: one lane of ships for each fleet. */
+/* Zones: one lane of ships for each fleet. The glyphs around a ship take
+   its side's colour. */
 
 .zone {
   --side: var(--green);
+  --glyph: var(--side);
 
   align-items: center;
   display: grid;
@@ -135,7 +146,7 @@
 .zone::before {
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--side) 9%, transparent),
+    color-mix(in srgb, var(--side) 7%, transparent),
     transparent 75%
   );
   border-bottom: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
@@ -148,7 +159,7 @@
     #000 88%,
     transparent
   );
-  opacity: 0.45;
+  opacity: 0.3;
   pointer-events: none;
   position: absolute;
   transition: opacity 0.4s;
@@ -159,7 +170,7 @@
 }
 
 .zone.active::before {
-  opacity: 1;
+  opacity: 0.8;
 }
 
 .lane {
@@ -171,13 +182,14 @@
   position: relative;
 }
 
-/* Motherships: a hull plate along the screen edge, with a prow in the middle
-   pointing at the other fleet. The enemy's hangs from the top; yours runs
-   along the bottom and your hand lies on it. */
+/* Motherships: a plate of glass along the screen edge, with a prow in the
+   middle pointing at the other fleet. The enemy's hangs from the top; yours
+   runs along the bottom and your hand lies on it. */
 
 .mothership {
   --side: var(--green);
-  --trim: color-mix(in srgb, var(--side) 34%, var(--n5));
+  --glyph: var(--side);
+  --trim: var(--rail);
   --prow: 20px;
   --prow-w: 132px;
 
@@ -198,21 +210,19 @@
   --side: var(--red);
 }
 
-.mothership.active {
-  --trim: var(--side);
-}
-
 .mothership:disabled {
   cursor: default;
   opacity: 1;
 }
 
-/* The plate is a trim-coloured shape with a dark face laid over it, the way
-   a card draws its border. Every filter here starts with brightness() so
-   the hit flash can fade back into it. */
+/* The plate is built from layers of one shape, `--hull`, each a little
+   smaller than the last: a line, the dark channel, a second line, and the
+   glass. That gives the double frame, which a border cannot draw around cut
+   corners. Every filter here starts with brightness() so the hit flash can
+   fade back into it. */
 .hull-plate {
   filter: brightness(1)
-    drop-shadow(0 0 10px color-mix(in srgb, var(--side) 14%, transparent));
+    drop-shadow(0 0 10px color-mix(in srgb, var(--side) 10%, transparent));
   inset: 0;
   pointer-events: none;
   position: absolute;
@@ -221,34 +231,59 @@
 
 .mothership.active .hull-plate {
   filter: brightness(1)
-    drop-shadow(0 0 16px color-mix(in srgb, var(--side) 40%, transparent));
+    drop-shadow(0 0 16px color-mix(in srgb, var(--side) 32%, transparent));
 }
 
 .hull-plate::before,
-.hull-plate::after {
+.hull-glass,
+.hull-glass::before,
+.hull-glass::after,
+.hull-trace,
+.hull-trace::after {
   clip-path: var(--hull);
   content: '';
   position: absolute;
 }
 
-.hull-plate::before {
+.hull-plate::before,
+.hull-glass::before {
   background: var(--trim);
-  inset: 0;
   transition: background 0.4s;
 }
 
-.hull-plate::after {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 79px,
-      rgb(255 255 255 / 4%) 79px 80px
-    ),
-    linear-gradient(
-      var(--hull-shade),
-      color-mix(in srgb, var(--side) 7%, #14151b),
-      #0b0c10 78%
-    );
+.hull-plate::before {
+  inset: 0;
+}
+
+.hull-glass {
+  background: var(--channel);
+  inset: 1px;
+}
+
+.hull-glass::before {
+  inset: 2px;
+}
+
+.hull-glass::after,
+.hull-trace::after {
+  background: linear-gradient(
+    var(--hull-shade),
+    color-mix(in srgb, var(--side) 8%, #131417),
+    #090a0b 78%
+  );
+}
+
+.hull-glass::after {
+  inset: 3px;
+}
+
+/* A fainter single line further in. */
+.hull-trace {
+  background: color-mix(in srgb, var(--trim) 32%, transparent);
+  inset: 10px;
+}
+
+.hull-trace::after {
   inset: 1px;
 }
 
@@ -269,15 +304,16 @@
 
   height: 100px;
   justify-self: center;
-  /* Pulled up past the top bar, so the hull hangs from the screen edge. */
+  /* Pulled up past the top bar, so the plate hangs from the screen edge. */
   margin-top: calc(-1 * (var(--topbar) + 16px));
   padding: 12px 34px calc(var(--prow) + 14px);
   width: min(940px, 100% - 300px);
 }
 
+/* Your mothership's plate, with your hand on it between two bays. */
 .deck {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
   position: relative;
 }
 
@@ -296,6 +332,7 @@
     0 calc(var(--prow) + 26px)
   );
 
+  grid-column: 1 / -1;
   padding: calc(var(--prow) + 10px) 34px 0;
   /* Static, so the plate fills the whole deck, under the hand too. */
   position: static;
@@ -346,7 +383,8 @@
   min-width: 150px;
 }
 
-/* The glowing core in the prow. */
+/* The core in the prow: the emblem of the fleet. The box is what the target
+   brackets close on; the emblem is drawn a little larger than it. */
 .hull-core {
   display: block;
   height: 52px;
@@ -354,6 +392,10 @@
   position: absolute;
   translate: -50% 0;
   width: 52px;
+}
+
+.hull-core .emblem {
+  margin: -4px;
 }
 
 .mothership.enemy .hull-core {
@@ -364,27 +406,11 @@
   top: 6px;
 }
 
-.hull-core svg {
-  display: block;
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--side) 55%, transparent));
-  overflow: visible;
-}
-
-.hull-core svg * {
-  stroke: var(--ink);
-  stroke-linejoin: round;
-  stroke-width: 1.1;
-}
-
-.hull-core svg .glint {
-  stroke: none;
-}
-
 /* A meter is a label, a bar and one number. */
 .meter {
   align-items: center;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   grid-template-columns: auto 1fr 22px;
 }
 
@@ -393,24 +419,39 @@
   text-align: right;
 }
 
+/* One cell for each point of hull, held in a bracket. A lost point is a
+   red outline. */
 .hull-bar {
   display: flex;
-  gap: 2px;
+  filter: var(--bloom);
+  gap: 3px;
+  position: relative;
+}
+
+.hull-bar::after {
+  border: 1px solid var(--line);
+  border-top: 0;
+  content: '';
+  height: 4px;
+  inset: auto -4px -5px;
+  opacity: 0.7;
+  position: absolute;
 }
 
 .hull-bar .cell {
-  background: var(--green);
+  background: var(--n1);
   flex: 1;
   height: 12px;
-  transform: skewX(-18deg);
 }
 
 .hull-bar .cell.lost {
-  background: var(--n6);
+  background: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent);
 }
 
 .meter.critical .cell:not(.lost) {
   animation: pulse-dim 0.8s ease-in-out infinite alternate;
+  background: var(--red);
 }
 
 .energy-bar {
@@ -423,16 +464,23 @@
   width: 13px;
 }
 
-.crystal.full {
-  filter: drop-shadow(0 0 3px rgb(2 190 250 / 70%));
+/* A crystal you have spent, or not unlocked yet, is an outline. */
+.crystal:not(.full) .icon-body {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+}
+
+.crystal:not(.full) .icon-facets {
+  display: none;
 }
 
 .crystal.spent {
-  opacity: 0.28;
+  opacity: 0.45;
 }
 
 .crystal.locked {
-  color: var(--n6);
+  color: var(--n5);
 }
 
 .counts {
@@ -446,7 +494,8 @@
   gap: 7px;
 }
 
-/* Number shapes: crystal, burst and armour plate. */
+/* Numbers: a small shape, then the number. The crystal is solid; the burst
+   and the armour plate are outlines. */
 
 .icon {
   display: block;
@@ -457,93 +506,47 @@
   fill: currentcolor;
 }
 
-.icon-shade {
-  fill: rgb(0 0 0 / 20%);
+.icon-facets {
+  fill: none;
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 1.6;
 }
 
-.icon-line {
+.icon-outline {
   fill: none;
-  stroke: rgb(0 0 0 / 30%);
-  stroke-width: 1;
-}
-
-.icon-crack {
-  fill: none;
-  stroke: var(--space);
+  stroke: currentcolor;
   stroke-linejoin: round;
-  stroke-width: 1.5;
+  stroke-width: 2.2;
 }
 
 .stat {
-  display: grid;
-  height: 28px;
-  place-items: center;
-  position: relative;
-  width: 28px;
+  align-items: center;
+  color: var(--n3);
+  display: flex;
+  gap: 6px;
+  justify-content: center;
 }
 
 .stat .icon {
-  inset: 0;
-  position: absolute;
+  flex: none;
+  width: 11px;
 }
 
 .stat-cost {
   color: var(--blue);
 }
 
-.stat-attack {
-  color: var(--yellow);
-}
-
-.stat-hull {
-  color: var(--green);
-}
-
-.stat-hull.damaged {
-  color: var(--red);
-}
-
 .stat-value {
-  color: var(--space);
+  color: var(--text);
   font-family: var(--mono);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 700;
   line-height: 1;
-  position: relative;
 }
 
-/* Shield: a hexagonal field around the ship. */
-
-.shield-field {
-  animation: shield-hum 2.6s ease-in-out infinite alternate;
-  filter: drop-shadow(0 0 6px rgb(0 204 180 / 60%));
-  inset: -7%;
-  overflow: visible;
-  pointer-events: none;
-  position: absolute;
-}
-
-.shield-wall {
-  fill: rgb(0 204 180 / 9%);
-  stroke: var(--teal);
-  stroke-linejoin: round;
-  stroke-width: 1.6;
-}
-
-.shield-cells {
-  fill: none;
-  stroke: rgb(0 204 180 / 38%);
-  stroke-width: 0.8;
-}
-
-@keyframes shield-hum {
-  from {
-    opacity: 0.7;
-  }
-
-  to {
-    opacity: 1;
-  }
+.stat-hull.damaged,
+.stat-hull.damaged .stat-value {
+  color: var(--red);
 }
 
 /* Ships in play */
@@ -556,7 +559,7 @@
   display: grid;
   flex: none;
   font: inherit;
-  gap: 4px;
+  gap: 5px;
   justify-items: center;
   letter-spacing: 0;
   padding: 0 0 2px;
@@ -585,77 +588,118 @@
   --warp-from: -50px;
 }
 
+/* The ship's emblem. */
 .unit-art {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 3px;
   position: relative;
-  width: 96px;
-}
-
-/* One of your ships that cannot attack this turn powers down. */
-.zone.ally .unit.idle .ship-art {
-  filter: saturate(0.35) brightness(0.62);
-}
-
-/* The landing ring under the ship. */
-.unit-ring {
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--side) 14%, transparent),
-    transparent 68%
-  );
-  border: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
-  border-radius: 50%;
-  height: 104px;
-  left: 50%;
-  position: absolute;
-  top: -4px;
-  translate: -50% 0;
   width: 104px;
 }
 
-.zone.ally .unit.idle .unit-ring {
-  border-style: dashed;
-  opacity: 0.5;
+/* One of your ships that cannot attack this turn powers down. */
+.zone.ally .unit.idle {
+  --mark: #aab1bd;
 }
 
-/* An empty slot is a ring with no ship on it. */
+.zone.ally .unit.idle .emblem-glyphs {
+  opacity: 0.3;
+}
+
+/* Its hologram loses its glow and its band of light. */
+.zone.ally .unit.idle .emblem-mark .ship-art {
+  filter: none;
+}
+
+.zone.ally .unit.idle .emblem-mark::after {
+  display: none;
+}
+
+/* Neighbours do not shimmer in step: every third ship or card in a row
+   starts its band of light at a different moment. */
+:is(.unit, .hand-slot):nth-child(3n + 2) .emblem-mark::after {
+  animation-delay: -2.3s;
+}
+
+:is(.unit, .hand-slot):nth-child(3n) .emblem-mark::after {
+  animation-delay: -4.6s;
+}
+
+.zone.ally .unit.idle .unit-name {
+  color: var(--n4);
+}
+
+.zone.ally .unit.idle .unit-stats {
+  opacity: 0.6;
+}
+
+/* A ring just outside the emblem. It is only drawn around a ship you aim
+   with or can aim at. */
+.unit-ring {
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  height: 114px;
+  left: 50%;
+  position: absolute;
+  top: -5px;
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+  translate: -50% 0;
+  width: 114px;
+}
+
+/* An empty slot is a thin ring with a tick on each side. */
 .slot {
+  --ring: color-mix(in srgb, var(--side) 24%, transparent);
+
   flex: none;
-  height: 162px;
+  height: 150px;
   position: relative;
   width: 132px;
 }
 
 .slot::before {
-  border: 1px dashed color-mix(in srgb, var(--side) 22%, transparent);
+  border: 1px solid var(--ring);
   border-radius: 50%;
   content: '';
-  height: 104px;
+  height: 78px;
   left: 50%;
   position: absolute;
-  top: -4px;
+  top: 13px;
   translate: -50% 0;
-  width: 104px;
+  width: 78px;
 }
 
-/* Ready to attack: the ring glows and breathes. */
-.unit.can-attack .unit-ring {
-  animation: ring-ready 1.4s ease-in-out infinite alternate;
-  border-color: var(--side);
+.slot::after {
+  background:
+    linear-gradient(var(--ring), var(--ring)) top / 1px 6px,
+    linear-gradient(var(--ring), var(--ring)) bottom / 1px 6px,
+    linear-gradient(var(--ring), var(--ring)) left / 6px 1px,
+    linear-gradient(var(--ring), var(--ring)) right / 6px 1px;
+  background-repeat: no-repeat;
+  content: '';
+  height: 100px;
+  left: 50%;
+  position: absolute;
+  top: 2px;
+  translate: -50% 0;
+  width: 100px;
 }
 
-@keyframes ring-ready {
+/* Ready to attack: the glyphs around the ship glow and breathe. */
+.unit.can-attack .emblem-glyphs {
+  animation: glyphs-ready 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes glyphs-ready {
   from {
-    box-shadow:
-      0 0 6px color-mix(in srgb, var(--side) 50%, transparent),
-      inset 0 0 10px color-mix(in srgb, var(--side) 20%, transparent);
+    filter: drop-shadow(0 0 0 var(--side));
+    opacity: 0.55;
   }
 
   to {
-    box-shadow:
-      0 0 20px color-mix(in srgb, var(--side) 85%, transparent),
-      inset 0 0 18px color-mix(in srgb, var(--side) 40%, transparent);
+    filter: drop-shadow(0 0 3px var(--side));
+    opacity: 1;
   }
 }
 
@@ -663,32 +707,22 @@
   translate: 0 -4px;
 }
 
-/* Selected attacker: lifted towards the enemy inside a spinning ring. */
+/* Selected attacker: lifted towards the enemy inside a white ring, with
+   white glyphs. */
 .unit.selected {
+  --glyph: var(--text);
+
   translate: 0 -12px;
 }
 
 .unit.selected .unit-ring {
+  border-color: var(--text);
+  box-shadow: 0 0 10px rgb(255 255 255 / 45%);
+}
+
+.unit.selected .emblem-glyphs {
   animation: none;
-  border: 2px solid var(--text);
-  box-shadow:
-    0 0 24px var(--side),
-    inset 0 0 20px color-mix(in srgb, var(--side) 55%, transparent);
-}
-
-.unit.selected .unit-ring::after {
-  animation: spin 6s linear infinite;
-  border: 2px dashed var(--side);
-  border-radius: 50%;
-  content: '';
-  inset: -9px;
-  position: absolute;
-}
-
-@keyframes spin {
-  to {
-    rotate: 360deg;
-  }
+  opacity: 1;
 }
 
 /* Aiming. `--aim` is the colour of what you aim with: red for an attack or a
@@ -719,19 +753,18 @@
   opacity: 0.38;
 }
 
-/* Valid target: brackets close in on it. */
+/* Valid target: its ring takes the aim colour, and brackets close in on
+   it. */
 .targetable {
   cursor: crosshair;
 }
 
 .unit.targetable .unit-ring {
   border-color: var(--aim);
-  border-style: solid;
-  box-shadow: 0 0 16px color-mix(in srgb, var(--aim) 55%, transparent);
-  opacity: 1;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--aim) 55%, transparent);
 }
 
-/* A targetable mothership: the whole hull edge takes the aim colour, and the
+/* A targetable mothership: the whole frame takes the aim colour, and the
    brackets lock onto its core. */
 .mothership.targetable {
   --trim: var(--aim);
@@ -807,25 +840,25 @@
 
 /* The empty rings light up too when the card is a ship that will land on
    one. */
-.board:not(.harm) .zone.targetable .slot::before {
-  border-color: color-mix(in srgb, var(--aim) 60%, transparent);
+.board:not(.harm) .zone.targetable .slot {
+  --ring: color-mix(in srgb, var(--aim) 60%, transparent);
+}
+
+.board:not(.harm) .zone.aimed .slot {
+  --ring: var(--aim);
 }
 
 .board:not(.harm) .zone.aimed .slot::before {
-  border-color: var(--aim);
   box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
 }
 
-/* The arrow from an attacker or a spell card to the pointer. Free, it is a
-   dim hollow lance. Locked on a target, it fills with the aim colour and a
-   white-hot core. */
+/* The arrow from an attacker or a spell card to the pointer. Free, it is an
+   empty lance outlined in the double line of the frames. Locked on a
+   target, it fills solid with the aim colour around a white core. */
 .aim-arrow {
   --aim-glow: color-mix(in srgb, var(--aim) 75%, transparent);
-  --aim-lit: color-mix(in srgb, var(--aim) 55%, #fff);
-  --aim-shaded: color-mix(in srgb, var(--aim) 62%, var(--ink));
-  --aim-dim: color-mix(in srgb, var(--aim) 26%, var(--ink));
 
-  filter: brightness(1) drop-shadow(0 0 7px var(--aim-glow));
+  filter: brightness(1) drop-shadow(0 0 2px rgb(255 255 255 / 40%));
   height: 100%;
   inset: 0;
   overflow: visible;
@@ -837,54 +870,42 @@
 
 .aim-arrow.locked {
   animation: aim-lock 0.12s ease-out;
+  filter: brightness(1) drop-shadow(0 0 6px var(--aim-glow));
 }
 
-.aim-ink {
-  fill: var(--ink);
-  stroke: var(--ink);
+/* The light line goes under the dark one, which leaves a line of light on
+   each side of the edge. */
+.aim-rail {
+  fill: var(--disc);
+  stroke: var(--rail);
   stroke-linejoin: round;
-  stroke-width: 5;
+  stroke-width: 3.6;
   vector-effect: non-scaling-stroke;
 }
 
-.aim-body,
-.aim-head-lit,
-.aim-head-shaded {
-  fill: var(--aim-dim);
-  stroke: var(--aim);
+.aim-body {
+  fill: var(--disc);
+  stroke: var(--disc);
   stroke-linejoin: round;
-  stroke-width: 1.6;
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
-}
-
-.aim-shade {
-  fill: none;
 }
 
 .aim-core {
+  display: none;
   fill: none;
-  opacity: 0.6;
-  stroke: var(--aim);
-  stroke-width: 2;
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-width: 1.8;
 }
 
-.aim-arrow.locked :is(.aim-body, .aim-head-shaded) {
+.aim-arrow.locked :is(.aim-rail, .aim-body) {
   fill: var(--aim);
-  stroke: none;
-}
-
-.aim-arrow.locked .aim-head-lit {
-  fill: var(--aim-lit);
-  stroke: none;
-}
-
-.aim-arrow.locked .aim-shade {
-  fill: var(--aim-shaded);
+  stroke: var(--aim);
 }
 
 .aim-arrow.locked .aim-core {
-  opacity: 0.95;
-  stroke: var(--text);
+  display: inline;
 }
 
 /* Where the lance strikes the target's ring. */
@@ -1000,33 +1021,56 @@
   font-family: var(--mono);
   font-size: 0.625rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.1em;
   line-height: 1.2;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
+/* Attack and hull, side by side on a small plate with cut corners. The
+   plate is a line-coloured shape with a dark face laid over it, since a
+   border cannot follow the cuts. */
 .unit-stats {
-  display: flex;
-  gap: 14px;
+  --plate: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 24px;
+  isolation: isolate;
+  position: relative;
+  width: 92px;
 }
 
-/* One pip per point of hull; lost points stay as red outlines. */
-.hull-pips {
-  display: flex;
-  gap: 2px;
+.unit-stats::before,
+.unit-stats::after {
+  clip-path: var(--plate);
+  content: '';
+  position: absolute;
+  z-index: -1;
 }
 
-.pip {
-  background: var(--green);
-  height: 4px;
-  transform: skewX(-18deg);
-  width: 9px;
+.unit-stats::before {
+  background: var(--line);
+  inset: 0;
+  opacity: 0.7;
 }
 
-.pip.lost {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--red);
+.unit-stats::after {
+  background: #0a0b0d;
+  inset: 1px;
+}
+
+.unit-stats .stat + .stat {
+  border-left: 1px solid color-mix(in srgb, var(--n1) 22%, transparent);
 }
 
 /* Turn bar: whose turn it is, the clock and End turn. */
@@ -1094,9 +1138,14 @@
   grid-template-columns: 1fr 2.2ch;
 }
 
+/* The clock's track, between two end stops. */
 .timer-track {
   background: var(--n6);
+  background-clip: content-box;
+  border-inline: 1px solid var(--line);
+  box-sizing: content-box;
   height: 2px;
+  padding-block: 5px;
 }
 
 .timer-fill {
@@ -1138,21 +1187,38 @@
   display: flex;
   gap: 10px;
   justify-content: safe center;
-  min-height: 222px;
-  padding: 12px 4px 8px;
+  min-height: 244px;
+  /* An empty hand keeps the width of one card. */
+  min-width: 182px;
+  padding: 12px 10px 8px;
   position: relative;
+}
+
+/* A line around the hand: up one side, across under the meters and down
+   the other. */
+.hand::before {
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  content: '';
+  inset: 0;
+  opacity: 0.6;
+  pointer-events: none;
+  position: absolute;
 }
 
 /* Each card has a slot in the hand, which also holds the Cast button. */
 .hand-slot {
   flex: none;
-  height: 210px;
+  height: 224px;
   position: relative;
   width: 150px;
 }
 
+/* `--tint` is the one colour of a card: the faint colour of its glass and
+   of its glow. A ship card is plain smoked glass with green glyphs. */
 .hand-card {
-  --trim: var(--blue);
+  --tint: var(--n4);
+  --glyph: var(--green);
 
   animation: draw 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   background: none;
@@ -1172,31 +1238,15 @@
   width: 100%;
 }
 
-.hand-card.weight-2 {
-  --trim: var(--purple);
-}
-
-.hand-card.weight-3 {
-  --trim: var(--yellow);
-}
-
-/* A spell's trim says what it does: red harms, green mends. */
+/* A spell's tint says what it does: red harms, green mends. Its glyphs
+   take the same colour. */
 .hand-card.spell {
-  --trim: var(--red);
-  --frame: polygon(
-    14px 0,
-    calc(100% - 14px) 0,
-    100% 14px,
-    100% calc(100% - 14px),
-    calc(100% - 14px) 100%,
-    14px 100%,
-    0 calc(100% - 14px),
-    0 14px
-  );
+  --tint: var(--red);
+  --glyph: var(--tint);
 }
 
 .hand-card.spell-repair {
-  --trim: var(--green);
+  --tint: var(--green);
 }
 
 @keyframes draw {
@@ -1212,27 +1262,33 @@
   touch-action: pan-x;
 }
 
-/* A card you cannot play yet is dark. */
+/* A card you cannot play yet keeps its glass, but its lines and its art go
+   dim. */
 .hand-card:disabled {
-  --trim: var(--n5);
-
   cursor: default;
-  filter: saturate(0.45) brightness(0.68);
   opacity: 1;
+}
+
+.hand-card:disabled .card > * {
+  opacity: 0.42;
+}
+
+.hand-card:disabled .emblem-mark::after {
+  display: none;
 }
 
 .hand-card:hover:not(:disabled),
 .hand-card.armed {
   filter: drop-shadow(
-    0 0 14px color-mix(in srgb, var(--trim) 60%, transparent)
+    0 0 12px color-mix(in srgb, var(--tint) 55%, transparent)
   );
   translate: 0 -10px;
 }
 
 /* An armed spell stays lifted, and glows brighter than a hovered card. */
 .hand-card.armed {
-  filter: brightness(1.15) drop-shadow(0 0 6px var(--trim))
-    drop-shadow(0 0 22px var(--trim));
+  filter: brightness(1.15) drop-shadow(0 0 6px var(--tint))
+    drop-shadow(0 0 20px var(--tint));
 }
 
 /* A card that is being carried, or is on its way to the server, leaves a
@@ -1241,197 +1297,167 @@
   visibility: hidden;
 }
 
-/* The card frame. The cut corners clip the border too, so the border is a
-   layer of trim colour with the card face laid over it. `--frame` is the
-   outline of a spell card. */
+/* A card is 150 by 224: a plate of dark glass with cut corners. The glass
+   is one dark colour, lit a little by the tint, under two faint streaks of
+   reflection. The lines on it are drawn by CardFrame, and everything else
+   is placed by hand over those lines. The face and the back share all of
+   this. */
 .card {
-  background: var(--trim);
-  clip-path: var(--frame, var(--cut-corners));
-  display: grid;
-  grid-template-columns: 36px 1fr;
-  grid-template-rows: 1fr auto;
+  background:
+    linear-gradient(
+      110deg,
+      transparent 14%,
+      rgb(255 255 255 / 3.5%) 14% 40%,
+      transparent 40% 58%,
+      rgb(255 255 255 / 2.5%) 58% 64%,
+      transparent 64%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--tint, var(--n4)) 12%, transparent),
+      transparent 46%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--tint, var(--n4)) 9%, #121418),
+      #08090b
+    );
+  box-shadow: inset 0 0 12px
+    color-mix(in srgb, var(--tint, var(--n4)) 32%, transparent);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
   inset: 0;
   position: absolute;
 }
 
-.card::before {
-  background: linear-gradient(160deg, #1b1d25, #0c0d10 70%);
-  clip-path: var(--frame, var(--cut-corners));
-  content: '';
-  inset: 1px;
+.card-frame {
+  filter: var(--bloom);
+  inset: 0;
   position: absolute;
 }
 
-.card > * {
-  position: relative;
+.card-frame * {
+  fill: none;
 }
 
-/* A stripe of trim along the cut corner. */
-.card::after {
-  background: var(--trim);
-  clip-path: polygon(0 0, 28% 0, 100% 72%, 100% 100%);
-  content: '';
-  height: 14px;
-  position: absolute;
-  right: 5px;
-  top: 5px;
-  width: 14px;
+.frame-edge {
+  stroke: #7d838d;
 }
 
-/* The rail down the left side holds the three numbers. */
-.card-rail {
-  align-items: center;
-  border-right: 1px solid var(--n6);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  grid-row: 1 / -1;
-  padding: 10px 0 20px;
+.frame-rail {
+  stroke: var(--rail);
+  stroke-width: 3.4;
 }
 
-/* One to three chevrons: the card's weight class. */
-.card-chevrons {
-  align-content: center;
+.frame-channel {
+  stroke: var(--channel);
+  stroke-width: 1.6;
+}
+
+.frame-line {
+  stroke: var(--line);
+}
+
+.frame-line.bars {
+  stroke: var(--n1);
+  stroke-width: 1.4;
+}
+
+/* The cost, in the tab at the top. */
+.card-cost {
   display: grid;
-  flex: 1;
-  gap: 3px;
-}
-
-.card-chevrons span {
-  background: var(--trim);
-  clip-path: polygon(0 40%, 50% 0, 100% 40%, 100% 100%, 50% 60%, 0 100%);
-  height: 7px;
-  width: 12px;
-}
-
-/* The ship on a blueprint grid. */
-.card-art {
-  background-image:
-    linear-gradient(rgb(255 255 255 / 5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 5%) 1px, transparent 1px),
-    radial-gradient(
-      circle,
-      color-mix(in srgb, var(--trim) 20%, transparent),
-      transparent 70%
-    );
-  background-position: center;
-  background-size:
-    14px 14px,
-    14px 14px,
-    100% 100%;
-  display: grid;
-  margin: 8px 8px 0;
+  filter: var(--bloom);
+  height: 30px;
+  inset: 16px 0 auto;
   place-items: center;
+  position: absolute;
 }
 
-.card-art .ship-art {
-  width: 100%;
+.card-cost .stat {
+  gap: 8px;
 }
 
-.card-art .shield-field {
-  inset: 2%;
+.card-cost .icon {
+  width: 16px;
 }
 
-.card-title {
-  display: grid;
-  gap: 2px;
-  min-height: 52px;
-  padding: 8px 10px 10px;
+.card-cost .stat-value {
+  font-size: 1.4375rem;
 }
 
+/* The emblem. The back of a card holds it in the same place as the face. */
+.card-art {
+  left: 17px;
+  position: absolute;
+  top: 53px;
+  width: 116px;
+}
+
+/* The back is the same either way up, so its emblem sits in the middle. */
+.card-back .card-art {
+  top: 54px;
+}
+
+/* The name, on its plate. */
 .card-name {
-  font-size: 0.875rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 1.15;
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  inset: 174px 0 auto;
+  letter-spacing: 0.05em;
+  line-height: 22px;
+  position: absolute;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The foot: a ship's attack and hull, or what a spell does. */
+.card-foot {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  height: 20px;
+  inset: 197px 24px auto;
+  justify-content: center;
+  position: absolute;
+}
+
+.card-foot .stat-value {
+  font-size: 0.8125rem;
 }
 
 .card-keyword {
   color: var(--teal);
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: 0.5rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-/* Spell cards. A spell must never read as a ship, so it has its own frame:
-   all four corners are cut, the art sits in a round scope, a hazard stripe
-   runs under it, and the effect is written where a ship has its numbers. */
-
-.spell .card {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-}
-
-.spell .card::after {
-  display: none;
-}
-
-.spell .card-art {
-  aspect-ratio: 1;
-  background-image:
-    linear-gradient(
-      color-mix(in srgb, var(--trim) 28%, transparent),
-      color-mix(in srgb, var(--trim) 28%, transparent)
-    ),
-    linear-gradient(
-      color-mix(in srgb, var(--trim) 28%, transparent),
-      color-mix(in srgb, var(--trim) 28%, transparent)
-    ),
-    radial-gradient(
-      circle,
-      color-mix(in srgb, var(--trim) 26%, transparent),
-      transparent 70%
-    );
-  background-repeat: no-repeat;
-  background-size:
-    1px 100%,
-    100% 1px,
-    100% 100%;
-  border: 1px solid var(--trim);
-  border-radius: 50%;
-  box-shadow:
-    inset 0 0 0 5px #0c0d10,
-    inset 0 0 0 6px color-mix(in srgb, var(--trim) 40%, transparent);
-  margin: 10px 16px 0;
-}
-
-.spell .card-art .ship-art {
-  width: 86%;
-}
-
-.card-cost {
-  left: 7px;
-  position: absolute;
-  top: 7px;
-}
-
-.spell .card-title {
-  align-content: start;
-  gap: 3px;
-  margin-top: 8px;
-  min-height: 0;
-  padding: 12px 9px 0;
-  text-align: center;
-}
-
-.spell .card-title::before {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--trim) 0 5px,
-    transparent 5px 10px
-  );
-  content: '';
-  height: 5px;
-  inset: 0 10px auto;
-  position: absolute;
-}
-
+/* A long effect wraps onto a second line, which starts a little higher so
+   both lines clear the frame. */
 .card-text {
-  color: var(--n3);
-  font-size: 0.6875rem;
-  line-height: 1.25;
+  color: var(--n1);
+  display: grid;
+  font-family: var(--mono);
+  font-size: 0.53125rem;
+  font-weight: 700;
+  inset-block-start: 195px;
+  inset-inline: 12px;
+  letter-spacing: 0.05em;
+  line-height: 1.05;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
 }
 
 /* The button that casts an armed spell with no target. It sits on the card,
@@ -1448,9 +1474,9 @@
 .dragged-card {
   animation: none;
   filter: drop-shadow(
-    0 0 18px color-mix(in srgb, var(--trim) 70%, transparent)
+    0 0 18px color-mix(in srgb, var(--tint) 70%, transparent)
   );
-  height: 210px;
+  height: 224px;
   pointer-events: none;
   position: fixed;
   scale: 1.05;
@@ -1467,11 +1493,91 @@
     scale 0.18s ease-out;
 }
 
-/* Narrow windows: the hand scrolls sideways, the ships get smaller and the
-   enemy hull spans the width below the top bar. */
+/* The bays on either side of your hand: your mothership in outline, and
+   your deck. A bay takes whatever room the hand leaves, and is left empty
+   when that is too little. */
+.bay {
+  container-type: inline-size;
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  pointer-events: none;
+  position: relative;
+}
+
+.bay .mothership-art {
+  width: min(216px, 100% - 44px);
+}
+
+.bay .mothership-art * {
+  fill: none;
+  stroke: var(--ring-grey);
+  stroke-width: 1.1;
+}
+
+.bay .mothership-art .lamp {
+  fill: var(--green);
+  stroke: none;
+}
+
+@container (max-width: 150px) {
+  .bay .mothership-art {
+    display: none;
+  }
+}
+
+@container (max-width: 100px) {
+  .bay .deck-pile {
+    display: none;
+  }
+}
+
+/* The deck: card backs at half size, each a step up and to the right of
+   the one under it. */
+.deck-pile {
+  display: block;
+  height: 112px;
+  position: relative;
+  width: 75px;
+}
+
+.deck-pile .card {
+  height: 224px;
+  inset: auto auto 0 0;
+  scale: 0.5;
+  transform-origin: bottom left;
+  width: 150px;
+}
+
+/* Only the top card shows, so only its hologram moves. */
+.deck-pile .card:not(:last-child) .emblem-mark::after {
+  display: none;
+}
+
+.deck-pile .card:nth-child(2) {
+  translate: 5px -5px;
+}
+
+.deck-pile .card:nth-child(3) {
+  translate: 10px -10px;
+}
+
+/* Narrow windows: the hand scrolls sideways across the whole plate, the
+   ships get smaller and the enemy plate spans the width below the top
+   bar. */
 @media (max-width: 1180px) {
+  .deck {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bay,
+  .hand::before {
+    display: none;
+  }
+
   .hand {
     overflow-x: auto;
+    padding-inline: 4px;
   }
 
   .mothership.enemy {
@@ -1496,17 +1602,33 @@
   }
 
   .unit-art {
-    width: 80px;
+    width: 84px;
   }
 
-  .unit-ring,
-  .slot::before {
-    height: 88px;
-    width: 88px;
+  .unit-ring {
+    height: 92px;
+    top: -4px;
+    width: 92px;
   }
 
   .slot {
-    height: 146px;
+    height: 130px;
+  }
+
+  .slot::before {
+    height: 64px;
+    top: 10px;
+    width: 64px;
+  }
+
+  .slot::after {
+    height: 82px;
+    top: 1px;
+    width: 82px;
+  }
+
+  .unit-stats {
+    width: 84px;
   }
 }
 
@@ -1517,6 +1639,11 @@
     height: auto;
     min-height: 100dvh;
     padding: 8px 10px 0;
+  }
+
+  /* The ships are smaller here, so the lanes can be lower. */
+  .board {
+    grid-template-rows: auto minmax(160px, 1fr) auto minmax(160px, 1fr) auto;
   }
 
   .zone {
@@ -1538,7 +1665,7 @@
     );
 
     height: auto;
-    padding: 8px 12px;
+    padding: 9px 13px;
   }
 
   .mothership.ally {
@@ -1551,7 +1678,12 @@
       0 100%
     );
 
-    padding: 8px 12px 0;
+    padding: 9px 13px 0;
+  }
+
+  /* The bar is too slim for the line inside the glass. */
+  .hull-trace {
+    display: none;
   }
 
   .app > .error {
@@ -1560,7 +1692,7 @@
 
   /* No core is drawn, but it stays as the frame for the target brackets,
      stretched over the whole bar. */
-  .hull-core svg {
+  .hull-core .emblem {
     display: none;
   }
 
@@ -1576,7 +1708,7 @@
   }
 
   .mothership-data {
-    gap: 4px 12px;
+    gap: 6px 12px;
     grid-template-columns: 1fr;
     height: auto;
   }
@@ -1596,6 +1728,10 @@
     max-width: 110px;
   }
 
+  .hull-bar {
+    gap: 2px;
+  }
+
   .lane {
     align-items: flex-start;
     gap: 2px;
@@ -1609,6 +1745,7 @@
     width: auto;
   }
 
+  /* An empty slot is as tall as the emblem of a ship beside it. */
   .slot {
     aspect-ratio: 1;
     height: auto;
@@ -1616,10 +1753,16 @@
 
   .slot::before {
     height: auto;
-    inset: -2px 0 auto;
-    aspect-ratio: 1;
+    inset: 12.5%;
     translate: none;
-    width: 100%;
+    width: auto;
+  }
+
+  .slot::after {
+    height: auto;
+    inset: 2%;
+    translate: none;
+    width: auto;
   }
 
   .unit-art {
@@ -1629,8 +1772,8 @@
   .unit-ring {
     aspect-ratio: 1;
     height: auto;
-    top: -2px;
-    width: 100%;
+    top: -3px;
+    width: calc(100% + 6px);
   }
 
   /* The name stays for screen readers; the drawing identifies the ship. */
@@ -1643,20 +1786,20 @@
   }
 
   .unit-stats {
-    gap: 6px;
+    height: 20px;
+    width: calc(100% - 6px);
   }
 
   .unit .stat {
-    height: 22px;
-    width: 22px;
+    gap: 3px;
+  }
+
+  .unit .stat .icon {
+    width: 9px;
   }
 
   .unit .stat-value {
     font-size: 0.75rem;
-  }
-
-  .pip {
-    width: 6px;
   }
 
   .turn-bar {
@@ -1676,6 +1819,7 @@
 
   .hand {
     margin: 0 -10px;
+    min-height: 240px;
     padding: 12px 10px 4px;
   }
 }
@@ -1686,10 +1830,8 @@
   .mend,
   .aim-arrow,
   .aim-contact,
-  .shield-field,
   .unit,
-  .unit-ring,
-  .unit-ring::after,
+  .emblem-glyphs,
   .unit-art::after,
   .hull-core::after,
   .hit,
@@ -1701,6 +1843,7 @@
   }
 
   .unit,
+  .unit-ring,
   .hand-card,
   .gear,
   .gear svg {

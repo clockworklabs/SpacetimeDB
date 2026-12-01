@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
-import { DraggedCard, HandCard, ShipUnit } from './Cards';
+import { MothershipArt } from './art/Motherships';
+import { DeckPile, DraggedCard, HandCard, ShipUnit } from './Cards';
 import { Mothership } from './Mothership';
 import type * as Types from './module_bindings/types';
 import {
@@ -41,7 +42,7 @@ function TurnTimer({ deadline }: { deadline: Timestamp }) {
   );
 }
 
-// Empty landing rings for the ships a fleet still has room for.
+// Empty rings for the ships a fleet still has room for.
 function EmptySlots({ used }: { used: number }) {
   const free = Math.max(0, MAX_SHIPS_IN_PLAY - used);
   return Array.from({ length: free }, (_, index) => (
@@ -52,7 +53,7 @@ function EmptySlots({ used }: { used: number }) {
 type Point = { x: number; y: number };
 
 // Where the aim arrow starts: under the card you aim with, or under the
-// landing ring of the ship. It is measured on every frame, because a card
+// ring of the ship. It is measured on every frame, because a card
 // you pick up rises out of the hand.
 function aimStart(pressed: HTMLElement) {
   return (
@@ -289,6 +290,12 @@ export function Board({
           aimed={over === MY_MOTHERSHIP}
           onClick={() => source && act(source, MY_MOTHERSHIP)}
         />
+        {/* The bays beside your hand: your mothership itself, and your deck
+            face down. They are decoration, so nothing can be dropped on
+            them. */}
+        <span className="bay" aria-hidden="true">
+          <MothershipArt />
+        </span>
         <div className="hand">
           {hand.map(card => {
             const isShip = card.kind.tag === 'Ship';
@@ -321,6 +328,9 @@ export function Board({
             );
           })}
         </div>
+        <span className="bay">
+          <DeckPile count={me.deckCount} />
+        </span>
       </div>
 
       {dragging && aim?.arrow && (

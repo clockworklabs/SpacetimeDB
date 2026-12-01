@@ -60,7 +60,7 @@ my-spacetime-app/
 │   ├── Cards.tsx         # Ships in play and cards in hand
 │   ├── useHullChange.ts  # Tells a hit from a repair, for the animations
 │   ├── useTimeLeft.ts    # The turn countdown
-│   ├── art/              # Ship, spell, mothership, and icon drawings
+│   ├── art/              # Ship, spell, mothership, emblem, card frame, and icon drawings
 │   └── module_bindings/  # Auto-generated types
 └── package.json
 ```
@@ -124,7 +124,7 @@ The card list and the game's numbers are at the top of `spacetimedb/src/index.ts
 
 The computer player is `playBotTurn` in the same file. It plays its most expensive cards first, casting a spell only when `botCastSpell` finds a use for it, then attacks with every ready ship.
 
-Each ship is an SVG drawing in `src/art/Ships.tsx`, and each spell one in `src/art/Spells.tsx`, looked up by the card's name. A new card needs a drawing there, or it gets a plain placeholder. The colours of both fleets are in `src/art/art.css`, and the board's layout and animations are in `src/Board.css`.
+Each ship is an SVG drawing in `src/art/Ships.tsx`, and each spell one in `src/art/Spells.tsx`, looked up by the card's name. A new card needs a drawing there, or it gets a plain placeholder. Every drawing is a flat white mark, shown inside the emblem in `src/art/Emblem.tsx`: a ring of glyphs and a grey ring, which is a ship's hull. The lines on a card, front and back, are in `src/art/CardFrame.tsx`. The colours of the drawings are in `src/art/art.css`, and the board's layout and animations are in `src/Board.css`.
 
 `src/Board.tsx` and `src/Mothership.tsx` repeat four numbers from the module so they know how much to draw: the turn length, the ship limit, the mothership's hull, and the energy cap. Change them there when you change them on the server.
 

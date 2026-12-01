@@ -216,6 +216,8 @@
 /* Result: shown over the finished board. */
 
 .result {
+  --side: var(--green);
+
   align-content: center;
   animation: fade-in 0.4s ease-out;
   background: rgb(6 6 6 / 84%);
@@ -231,14 +233,14 @@
 .result .mothership-art {
   animation: arrive 0.9s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   filter: drop-shadow(
-    0 0 36px color-mix(in srgb, var(--lamp) 45%, transparent)
+    0 0 36px color-mix(in srgb, var(--side) 45%, transparent)
   );
   width: min(360px, 70vw);
 }
 
 .result h2 {
   animation: headline 0.7s cubic-bezier(0.2, 0.9, 0.2, 1) 0.15s backwards;
-  color: var(--green);
+  color: var(--side);
   font-size: clamp(4rem, 16vw, 9rem);
   font-weight: 500;
   letter-spacing: -0.04em;
@@ -246,8 +248,8 @@
   padding: 0 0.06em 0.08em;
 }
 
-.result.enemy h2 {
-  color: var(--red);
+.result.enemy {
+  --side: var(--red);
 }
 
 .result button {
