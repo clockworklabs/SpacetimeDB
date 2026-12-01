@@ -122,7 +122,7 @@ test('controller takes Spacetime from a pinned release unless a local build asks
   assert.match(dockerfile, /^ARG SPACETIME_DEPS=release$/m);
   assert.match(dockerfile, /^FROM spacetime-\$\{SPACETIME_DEPS\} AS stack-bench-build$/m);
   assert.match(dockerfile, /ADD --checksum=sha256:[a-f0-9]{64} \\\n {4}https:\/\/github\.com\/clockworklabs\/SpacetimeDB\/releases\/download\/v2\.16\.3\//);
-  assert.match(dockerfile, /ADD --checksum=sha256:[a-f0-9]{64} \\\n {4}https:\/\/registry\.npmjs\.org\/spacetimedb\/-\/spacetimedb-2\.16\.3\.tgz/);
+  assert.match(dockerfile, /ADD --chmod=0644 --checksum=sha256:[a-f0-9]{64} \\\n {4}https:\/\/registry\.npmjs\.org\/spacetimedb\/-\/spacetimedb-2\.16\.3\.tgz/);
   assert.match(dockerfile, /record-release \\\n\s+--root \/workspace\/tools\/stack-bench --version 2\.16\.3/);
   assert.match(dockerfile, /COPY --from=binary-build \/binaries\//);
   assert.match(dockerfile, /binary-provenance\.js record-checkout/);

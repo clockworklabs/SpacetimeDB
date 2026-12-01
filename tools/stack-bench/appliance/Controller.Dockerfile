@@ -71,7 +71,8 @@ FROM source AS spacetime-release
 ADD --checksum=sha256:e2731e956a339d01a75500b164e7922fa3dd02a7315aecd35ed22d61a13fb338 \
     https://github.com/clockworklabs/SpacetimeDB/releases/download/v2.16.3/spacetime-x86_64-unknown-linux-gnu.tar.gz \
     /tmp/spacetime.tar.gz
-ADD --checksum=sha256:fc2c23efa37234cd2e054e0457286293fce0300db1c1714cbac451ffd0d84230 \
+# A downloaded file is root-only by default; the agent's sandbox user must read the SDK.
+ADD --chmod=0644 --checksum=sha256:fc2c23efa37234cd2e054e0457286293fce0300db1c1714cbac451ffd0d84230 \
     https://registry.npmjs.org/spacetimedb/-/spacetimedb-2.16.3.tgz /workspace/spacetimedb.tgz
 RUN mkdir -p container/bin \
     && tar -xzf /tmp/spacetime.tar.gz -C container/bin spacetimedb-cli spacetimedb-standalone \
