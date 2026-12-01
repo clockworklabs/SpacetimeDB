@@ -5851,7 +5851,8 @@ fn add_includes_for_type_name(type_name: &str, includes: &mut Vec<String>, modul
             // Basic types, no extra includes needed
         }
         _ if type_name.starts_with("Vec") => {
-            // Array types - no extra include needed for TArray itself
+            // TArray itself needs no include, but its element may (a struct, an enum, an optional)
+            add_includes_for_type_name(&type_name[3..], includes, module_name);
         }
         _ if type_name.starts_with("Optional") => {
             // Nested optional, need its header
@@ -7238,4 +7239,25 @@ fn generate_module_h_content(_module_name: &str) -> String {
 #include "CoreMinimal.h"
 "#
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::add_includes_for_type_name;
+
+    #[test]
+    fn an_array_includes_the_header_of_its_element() {
+        let includes_of = |type_name: &str| {
+            let mut includes = vec![];
+            add_includes_for_type_name(type_name, &mut includes, "test_module");
+            includes
+        };
+        assert_eq!(includes_of("VecTestC"), ["ModuleBindings/Types/TestCType.g.h"]);
+        assert_eq!(
+            includes_of("VecOptionalTestC"),
+            ["ModuleBindings/Optionals/TestModuleOptionalTestC.g.h"]
+        );
+        assert_eq!(includes_of("VecTimestamp"), ["Types/Builtins.h"]);
+        assert!(includes_of("VecString").is_empty());
+    }
 }
