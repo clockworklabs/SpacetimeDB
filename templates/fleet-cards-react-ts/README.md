@@ -28,7 +28,7 @@ Each player commands a mothership with 20 hull. The first mothership to reach 0 
 - You start with 3 cards and draw 1 at the start of each turn. You can hold at most 7.
 - If your deck is empty, each draw damages your mothership instead: 1 hull the first time, then 2, then 3.
 - Your energy goes up by 1 each turn, to a maximum of 8. Spend it to play cards.
-- Ship cards stay in play. You can have at most 5 ships in play.
+- Ship cards stay in play, in the slot of your row you drop them on. You can have at most 5 ships in play.
 - About one card in ten is a rare holographic edition. It looks different and plays the same.
 - Spell cards take effect once: Repair Drones repairs one of your ships or your mothership, Missile Strike hits one enemy ship or the enemy mothership, and Flak Burst hits every enemy ship.
 - A ship can't attack on the turn it is played. After that, each ship attacks once per turn.
@@ -78,7 +78,7 @@ The template has one reducer for each move a player makes:
 
 - `set_name` picks your commander name.
 - `find_game` joins a waiting player or starts waiting for one.
-- `play_card` puts a ship from your hand into play.
+- `play_card` puts a ship from your hand into the slot you pick in your row.
 - `cast_spell` casts a spell from your hand, at a ship or, when `target_ship_id` is left out, at a mothership.
 - `attack` sends one of your ships against an enemy ship, or against the enemy mothership when `target_ship_id` is left out.
 - `end_turn` passes the turn.
@@ -88,10 +88,10 @@ Every rule is checked on the server. A reducer that rejects a move throws a `Sen
 
 ```typescript
 export const play_card = spacetimedb.reducer(
-  { card_id: t.u64() },
-  (ctx, { card_id }) => {
+  { card_id: t.u64(), slot: t.u8() },
+  (ctx, { card_id, slot }) => {
     const { me } = startMove(ctx);
-    playCard(ctx, me, card_id);
+    playCard(ctx, me, card_id, slot);
   }
 );
 ```

@@ -12,4 +12,5 @@ import {
 
 export default {
   cardId: __t.u64(),
+  slot: __t.u8(),
 };

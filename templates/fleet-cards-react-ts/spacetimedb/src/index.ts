@@ -132,9 +132,9 @@ const seat = table(
   }
 );
 
-// Ships in play are public, so both players see the board. Each ship keeps
-// its `slot` in its fleet's row (0 to MAX_SHIPS_IN_PLAY - 1) until it is
-// destroyed, so no ship moves when another one dies.
+// Ships in play are public, so both players see the board. Each ship sits
+// in the `slot` of its fleet's row (0 to MAX_SHIPS_IN_PLAY - 1) that its
+// player chose, and stays there until it is destroyed.
 const ship = table(
   { name: 'ship', public: true },
   {
@@ -494,16 +494,17 @@ function announce(
   });
 }
 
-function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
+function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   const { row, def } = cardInHand(ctx, me, cardId);
   if (def.kind !== 'Ship') throw new SenderError('Cast spells with cast_spell');
+  if (slot >= MAX_SHIPS_IN_PLAY) throw new SenderError('There is no such slot');
   const fleet = shipsOf(ctx, me.game_id, me.seat_index);
   if (fleet.length >= MAX_SHIPS_IN_PLAY) {
     throw new SenderError(`You can have at most ${MAX_SHIPS_IN_PLAY} ships`);
   }
-  // A new ship takes the leftmost free slot.
-  let slot = 0;
-  while (fleet.some(row => row.slot === slot)) slot++;
+  if (fleet.some(ship => ship.slot === slot)) {
+    throw new SenderError('That slot is taken');
+  }
 
   ctx.db.card.id.delete(row.id);
   const arrived = ctx.db.ship.insert({
@@ -702,6 +703,15 @@ function botSpellAim(
   }
 }
 
+// Where the computer puts a new ship: the free slot nearest the middle.
+function botSlot(ctx: Ctx, gameRow: Game, seatIndex: number) {
+  const taken = shipsOf(ctx, gameRow.id, seatIndex).map(ship => ship.slot);
+  const middle = (MAX_SHIPS_IN_PLAY - 1) / 2;
+  return Array.from({ length: MAX_SHIPS_IN_PLAY }, (_, slot) => slot)
+    .filter(slot => !taken.includes(slot))
+    .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0]!;
+}
+
 // The computer opponent makes one move at a time, a little apart, so the
 // other player can watch each one. It plays the most expensive card it has a
 // use for, then attacks with each ready ship, at a Shield ship while there is
@@ -727,7 +737,7 @@ function playBotMove(ctx: Ctx, gameRow: Game) {
       if (shipsOf(ctx, gameRow.id, seatIndex).length >= MAX_SHIPS_IN_PLAY) {
         continue;
       }
-      playCard(ctx, me, row.id);
+      playCard(ctx, me, row.id, botSlot(ctx, gameRow, seatIndex));
     } else {
       const aim = botSpellAim(ctx, gameRow, me, def);
       if (!aim) continue;
@@ -796,11 +806,12 @@ export const find_game = spacetimedb.reducer(ctx => {
   schedule(ctx, created.id, 0, 'BotJoin', BOT_JOIN_SECONDS);
 });
 
+// `slot` is where the ship goes in your row, from 0 on the left.
 export const play_card = spacetimedb.reducer(
-  { card_id: t.u64() },
-  (ctx, { card_id }) => {
+  { card_id: t.u64(), slot: t.u8() },
+  (ctx, { card_id, slot }) => {
     const { me } = startMove(ctx);
-    playCard(ctx, me, card_id);
+    playCard(ctx, me, card_id, slot);
   }
 );
 
