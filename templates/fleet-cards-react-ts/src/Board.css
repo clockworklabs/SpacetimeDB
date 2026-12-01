@@ -1697,12 +1697,21 @@
   z-index: 30;
 }
 
-/* An enemy card is held up large beside the enemy's lane, clear of the
-   ships in a wide window. */
+/* An enemy card is held up large at the left of the board, level with the
+   turn bar, clear of the ships in a wide window. It is scaled about its
+   middle, so `left` and `top` place the unscaled card. */
 .played-card.enemy {
-  left: max(20px, 50% - 690px);
-  top: 124px;
-  transform: scale(1.25);
+  left: max(73px, 50% - 635px);
+  top: calc(38vh - 112px);
+  transform: scale(1.6);
+}
+
+/* A narrower window has less room beside the lanes. */
+@media (max-width: 1180px) {
+  .played-card.enemy {
+    left: max(20px, 50% - 690px);
+    transform: scale(1.25);
+  }
 }
 
 /* Your own card stays where you let go of it: `left` and `top` are its
