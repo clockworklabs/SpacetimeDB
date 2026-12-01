@@ -672,7 +672,7 @@ impl<'a> PublishBuilder<'a> {
                     ];
                 }
                 ModuleLanguage::CSharp => {
-                    let module_path = smoketest.prepare_csharp_module_source_internal(
+                    let module_path = smoketest.prepare_csharp_module_source(
                         &source.project_dir_name,
                         module_name,
                         &source.module_source,
@@ -1311,15 +1311,6 @@ impl Smoketest {
     /// The project is created the first time; later calls, and publishing it with
     /// [`PublishBuilder::source`], reuse it, keeping any other files written into it.
     pub fn prepare_csharp_module_source(
-        &mut self,
-        project_dir_name: &str,
-        module_name: &str,
-        module_source: &str,
-    ) -> Result<PathBuf> {
-        self.prepare_csharp_module_source_internal(project_dir_name, module_name, module_source)
-    }
-
-    fn prepare_csharp_module_source_internal(
         &mut self,
         project_dir_name: &str,
         module_name: &str,
