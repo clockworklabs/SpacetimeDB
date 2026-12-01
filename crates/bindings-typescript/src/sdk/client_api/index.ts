@@ -47,5 +47,3 @@ export type ErrorContext = ErrorContextInterface<RemoteModule>;
 /** The subscription handle type to manage active subscriptions created from a {@link SubscriptionBuilder}. */
 export type SubscriptionHandle = SubscriptionHandleImpl<RemoteModule>;
 /** Type-only namespace exports for generated type groups. */
-export type * as Reducers from './types/reducers.ts';
-export type * as Procedures from './types/procedures.ts';

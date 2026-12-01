@@ -1785,10 +1785,10 @@ fn entry_point(module: &ModuleDef, options: &CodegenOptions, dir: &str, ext: &st
         "/** The subscription handle type to manage active subscriptions created from a {{@link SubscriptionBuilder}}. */\nexport type SubscriptionHandle = SubscriptionHandleImpl<RemoteModule>;"
     )
     .unwrap();
-    // Preserve the existing reducer/procedure type namespaces.
+    // Master emits this comment with no exports after it; keep output identical.
     writeln!(
         code,
-        "/** Type-only namespace exports for generated type groups. */\nexport type * as Reducers from './types/reducers{ext}';\nexport type * as Procedures from './types/procedures{ext}';"
+        "/** Type-only namespace exports for generated type groups. */"
     )
     .unwrap();
     OutputFile {
