@@ -48,7 +48,8 @@ partial class TestMigrationDroppedContents
                     DoIter();
             }
 
-            public DroppedDefaultReadOnly DroppedDefault => new();
+            private DroppedDefaultReadOnly? __DroppedDefault;
+            public DroppedDefaultReadOnly DroppedDefault => __DroppedDefault ??= new();
         }
     } // Dropped
 } // TestMigrationDroppedContents

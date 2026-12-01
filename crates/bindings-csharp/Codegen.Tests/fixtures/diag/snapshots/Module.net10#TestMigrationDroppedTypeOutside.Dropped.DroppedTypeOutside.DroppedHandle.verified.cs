@@ -48,7 +48,8 @@ partial class TestMigrationDroppedTypeOutside
                     DoIter();
             }
 
-            public DroppedTypeOutsideReadOnly DroppedTypeOutside => new();
+            private DroppedTypeOutsideReadOnly? __DroppedTypeOutside;
+            public DroppedTypeOutsideReadOnly DroppedTypeOutside => __DroppedTypeOutside ??= new();
         }
     } // Dropped
 } // TestMigrationDroppedTypeOutside
