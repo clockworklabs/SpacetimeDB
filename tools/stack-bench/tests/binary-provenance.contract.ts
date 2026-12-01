@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { assertBinarySourceUnchanged, createBinaryProvenance, RUST_BUILDER_IMAGE,
-  verifyBinaryProvenance } from '../container/binary-provenance.js';
+import { assertBinarySourceUnchanged, checkoutOrigin, createBinaryProvenance, releaseOrigin,
+  RUST_BUILDER_IMAGE, verifyBinaryProvenance } from '../container/binary-provenance.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import { binarySourceIdentity, SOURCE_IDENTITY_SCHEME }
   from '../src/releases/release-source.js';
@@ -23,50 +23,50 @@ function fixture(): string {
   return root;
 }
 
-function record(root: string) {
-  const manifest = createBinaryProvenance(root, SOURCE);
+function write(root: string, manifest: unknown): void {
   writeFileSync(join(root, 'container', 'spacetimedb-binaries.json'),
     `${JSON.stringify(manifest, null, 2)}\n`);
-  return manifest;
 }
 
-test('binary provenance verifies both exact Linux binaries and their source identity', () => {
+test('binary provenance verifies both exact Linux binaries and their release', () => {
   const root = fixture();
   try {
-    const manifest = record(root);
-    assert.equal(manifest.builderImage, RUST_BUILDER_IMAGE);
-    assert.deepEqual(verifyBinaryProvenance(root, { sourceSha256: SOURCE.sha256 }), manifest);
+    const manifest = createBinaryProvenance(root, releaseOrigin('2.16.3'));
+    write(root, manifest);
+    assert.deepEqual(manifest.origin, { kind: 'release', version: '2.16.3' });
+    assert.deepEqual(verifyBinaryProvenance(root), manifest);
 
     writeFileSync(join(root, 'container', 'bin', 'spacetimedb-cli'),
       Buffer.from([0x7f, 0x45, 0x4c, 0x46, 3]));
-    assert.throws(() => verifyBinaryProvenance(root, { sourceSha256: SOURCE.sha256 }),
+    assert.throws(() => verifyBinaryProvenance(root),
       /spacetimedb-cli checksum does not match provenance/);
 
     writeFileSync(join(root, 'container', 'bin', 'spacetimedb-cli'),
       Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1]));
     writeFileSync(join(root, 'container', 'bin', 'spacetimedb-standalone'),
       Buffer.from([0x7f, 0x45, 0x4c, 0x46, 4]));
-    assert.throws(() => verifyBinaryProvenance(root, { sourceSha256: SOURCE.sha256 }),
+    assert.throws(() => verifyBinaryProvenance(root),
       /spacetimedb-standalone checksum does not match provenance/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('binary provenance rejects stale source and an unbuilt clean checkout', () => {
+test('binary provenance records a checkout build and rejects a malformed origin or an unbuilt checkout', () => {
   const root = fixture();
   try {
-    record(root);
-    assert.throws(() => verifyBinaryProvenance(root, { sourceSha256: 'c'.repeat(64) }),
-      /do not match the selected release source/);
-    const invalid = record(root);
-    invalid.source.files = 0;
-    writeFileSync(join(root, 'container', 'spacetimedb-binaries.json'), JSON.stringify(invalid));
-    assert.throws(() => verifyBinaryProvenance(root, { sourceSha256: SOURCE.sha256 }),
-      /source file count is invalid/);
-    writeFileSync(join(root, 'container', 'spacetimedb-binaries.json'), JSON.stringify({
-      schemaVersion: 1, status: 'unbuilt',
-    }));
-    assert.throws(() => verifyBinaryProvenance(root, { sourceSha256: SOURCE.sha256 }),
-      /pnpm run build:linux-cli/);
+    const checkout = createBinaryProvenance(root, checkoutOrigin(SOURCE));
+    write(root, checkout);
+    assert.deepEqual(verifyBinaryProvenance(root).origin,
+      { kind: 'checkout', builderImage: RUST_BUILDER_IMAGE, source: SOURCE });
+    assert.throws(() => createBinaryProvenance(root, releaseOrigin('latest')),
+      /release version must be x\.y\.z/);
+    write(root, { ...checkout, origin: { ...checkout.origin, builderImage: 'rust:latest' } });
+    assert.throws(() => verifyBinaryProvenance(root), /pinned Rust builder image/);
+    write(root, { ...checkout, origin: checkoutOrigin({ ...SOURCE, files: 0 }) });
+    assert.throws(() => verifyBinaryProvenance(root), /file count must be a positive integer/);
+    write(root, { ...checkout, schemaVersion: 2 });
+    assert.throws(() => verifyBinaryProvenance(root), /unsupported binary provenance schema/);
+    write(root, { schemaVersion: 1, status: 'unbuilt' });
+    assert.throws(() => verifyBinaryProvenance(root), /pnpm run build:linux-cli/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -113,14 +113,19 @@ test('binary provenance refuses a source change during the build', () => {
   assert.throws(() => assertBinarySourceUnchanged(SOURCE,
     { ...SOURCE, files: SOURCE.files + 1 }), /source changed during the build/);
   assert.throws(() => createBinaryProvenance('unused',
-    { ...SOURCE, files: 0 }), /file count must be a positive integer/);
+    checkoutOrigin({ ...SOURCE, files: 0 })), /file count must be a positive integer/);
 });
 
-test('controller verifies recorded binaries before it installs them', () => {
+test('controller takes Spacetime from a pinned release unless a local build asks for the checkout', () => {
   const dockerfile = readFileSync(join(STACK_BENCH_ROOT, 'appliance',
     'Controller.Dockerfile'), 'utf8');
+  assert.match(dockerfile, /^ARG SPACETIME_DEPS=release$/m);
+  assert.match(dockerfile, /^FROM spacetime-\$\{SPACETIME_DEPS\} AS stack-bench-build$/m);
+  assert.match(dockerfile, /ADD --checksum=sha256:[a-f0-9]{64} \\\n {4}https:\/\/github\.com\/clockworklabs\/SpacetimeDB\/releases\/download\/v2\.16\.3\//);
+  assert.match(dockerfile, /ADD --checksum=sha256:[a-f0-9]{64} \\\n {4}https:\/\/registry\.npmjs\.org\/spacetimedb\/-\/spacetimedb-2\.16\.3\.tgz/);
+  assert.match(dockerfile, /record-release \\\n\s+--root \/workspace\/tools\/stack-bench --version 2\.16\.3/);
   assert.match(dockerfile, /COPY --from=binary-build \/binaries\//);
-  assert.match(dockerfile, /binary-provenance\.js record-snapshot/);
+  assert.match(dockerfile, /binary-provenance\.js record-checkout/);
   const verify = dockerfile.indexOf('binary-provenance.js verify');
   const install = dockerfile.indexOf('install -m 0555 container/bin/spacetimedb-cli');
   assert.equal(verify >= 0 && install > verify, true);

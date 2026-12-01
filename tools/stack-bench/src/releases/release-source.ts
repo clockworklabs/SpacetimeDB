@@ -33,17 +33,12 @@ interface GitOptions {
 
 export type GitRunner = (root: string, args: string[], options?: GitOptions) => string | Buffer;
 
-interface SourceIdentity {
+export interface SourceIdentity {
   identityScheme: typeof SOURCE_IDENTITY_SCHEME;
   revision: string;
   sha256: string;
   files: number;
   paths: string[];
-}
-
-export interface ReleaseSourceIdentity extends SourceIdentity {
-  binarySourceSha256: string;
-  binarySourceFiles: number;
 }
 
 interface TrackedEntry {
@@ -160,15 +155,13 @@ export function binarySourceIdentity(root = process.cwd(),
 }
 
 export function releaseSourceIdentity(root = process.cwd(),
-  { runGit = defaultGit }: { runGit?: GitRunner } = {}): ReleaseSourceIdentity {
+  { runGit = defaultGit }: { runGit?: GitRunner } = {}): SourceIdentity {
   const repository = realpathSync(root);
   const revision = exactRevision(repository, runGit);
   assertClean(repository, RELEASE_SOURCE_PATHS, runGit, 'release source');
   const entries = trackedEntries(repository, RELEASE_SOURCE_PATHS, runGit);
   if (entries.length === 0) throw new Error('release source set is empty');
   const identity = canonicalTrackedIdentity(repository, entries, runGit);
-  const binarySource = binarySourceIdentity(repository, { runGit });
   return { identityScheme: SOURCE_IDENTITY_SCHEME,
-    revision, ...identity, paths: [...RELEASE_SOURCE_PATHS],
-    binarySourceSha256: binarySource.sha256, binarySourceFiles: binarySource.files };
+    revision, ...identity, paths: [...RELEASE_SOURCE_PATHS] };
 }

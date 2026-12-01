@@ -25,11 +25,15 @@ interface BinaryRecord {
   size: number;
 }
 
+// Published images take Spacetime from a release; a local image may compile this checkout.
+type SpacetimeOrigin =
+  | { kind: 'release'; version: string }
+  | { kind: 'checkout'; builderImage: string; source: BinarySourceIdentity };
+
 interface BinaryProvenance {
-  schemaVersion: 2;
+  schemaVersion: 3;
   platform: typeof STACK_BENCH_RUNNER_PLATFORM;
-  builderImage: string;
-  source: BinarySourceIdentity;
+  origin: SpacetimeOrigin;
   binaries: Record<string, BinaryRecord>;
 }
 
@@ -64,8 +68,18 @@ function inspectBinary(path: string, name: string): BinaryRecord {
   return { sha256: sha256File(path), size: stat.size };
 }
 
-export function createBinaryProvenance(stackBenchRoot: string,
-  source: BinarySourceIdentity): BinaryProvenance {
+function assertOrigin(origin: SpacetimeOrigin): void {
+  if (origin?.kind === 'release') {
+    if (!/^\d+\.\d+\.\d+$/.test(origin.version ?? '')) {
+      throw new Error('Spacetime release version must be x.y.z');
+    }
+    return;
+  }
+  if (origin?.kind !== 'checkout') throw new Error('Spacetime origin must be a release or a checkout');
+  if (origin.builderImage !== RUST_BUILDER_IMAGE) {
+    throw new Error('checkout binaries must use the pinned Rust builder image');
+  }
+  const source = origin.source;
   if (source?.identityScheme !== SOURCE_IDENTITY_SCHEME) {
     throw new Error('binary source identity scheme is unsupported');
   }
@@ -76,16 +90,24 @@ export function createBinaryProvenance(stackBenchRoot: string,
   if (!Number.isSafeInteger(source?.files) || source.files < 1) {
     throw new Error('binary source file count must be a positive integer');
   }
+}
+
+export function releaseOrigin(version: string): SpacetimeOrigin {
+  return { kind: 'release', version };
+}
+
+export function checkoutOrigin(source: BinarySourceIdentity): SpacetimeOrigin {
+  return { kind: 'checkout', builderImage: RUST_BUILDER_IMAGE,
+    source: { identityScheme: source?.identityScheme,
+      revision: source?.revision, sha256: source?.sha256, files: source?.files } };
+}
+
+export function createBinaryProvenance(stackBenchRoot: string,
+  origin: SpacetimeOrigin): BinaryProvenance {
+  assertOrigin(origin);
   const binaries: Record<string, BinaryRecord> = {};
   for (const name of BINARY_NAMES) binaries[name] = inspectBinary(binaryPath(stackBenchRoot, name), name);
-  return {
-    schemaVersion: 2,
-    platform: STACK_BENCH_RUNNER_PLATFORM,
-    builderImage: RUST_BUILDER_IMAGE,
-    source: { identityScheme: source.identityScheme,
-      revision: source.revision, sha256: source.sha256, files: source.files },
-    binaries,
-  };
+  return { schemaVersion: 3, platform: STACK_BENCH_RUNNER_PLATFORM, origin, binaries };
 }
 
 export function assertBinarySourceUnchanged(before: BinarySourceIdentity,
@@ -114,30 +136,13 @@ function readProvenance(stackBenchRoot: string): BinaryProvenance {
   return manifest;
 }
 
-export function verifyBinaryProvenance(stackBenchRoot: string,
-  { sourceSha256 }: { sourceSha256: string }): BinaryProvenance {
-  assertSha256(sourceSha256, 'expected binary source identity');
+export function verifyBinaryProvenance(stackBenchRoot: string): BinaryProvenance {
   const manifest = readProvenance(stackBenchRoot);
-  if (manifest.schemaVersion !== 2) throw new Error('unsupported binary provenance schema');
+  if (manifest.schemaVersion !== 3) throw new Error('unsupported binary provenance schema');
   if (manifest.platform !== STACK_BENCH_RUNNER_PLATFORM) {
     throw new Error(`binary provenance platform must be ${STACK_BENCH_RUNNER_PLATFORM}`);
   }
-  if (manifest.builderImage !== RUST_BUILDER_IMAGE) {
-    throw new Error('binary provenance does not use the pinned Rust builder image');
-  }
-  assertSha256(manifest.source?.sha256, 'recorded binary source identity');
-  if (manifest.source.identityScheme !== SOURCE_IDENTITY_SCHEME) {
-    throw new Error('recorded binary source identity scheme is unsupported');
-  }
-  if (manifest.source.sha256 !== sourceSha256) {
-    throw new Error('SpacetimeDB binaries do not match the selected release source');
-  }
-  if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(manifest.source?.revision ?? '')) {
-    throw new Error('recorded binary source revision is invalid');
-  }
-  if (!Number.isSafeInteger(manifest.source?.files) || manifest.source.files < 1) {
-    throw new Error('recorded binary source file count is invalid');
-  }
+  assertOrigin(manifest.origin);
   for (const name of BINARY_NAMES) {
     const expected = manifest.binaries?.[name];
     assertSha256(expected?.sha256, `${name} recorded checksum`);
@@ -160,21 +165,21 @@ function option(args: string[], name: string): string {
 
 function main(): void {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'record-snapshot') {
-    // The Docker source stage records this identity before compiling the same
-    // immutable Git archive. This path needs no host-built binary or Git metadata.
+  if (command === 'record-release' || command === 'record-checkout') {
+    // The checkout stage records the identity of the immutable Git archive it compiles.
+    // Neither path needs a host-built binary or Git metadata.
     const root = resolve(option(args, '--root'));
-    const source = JSON.parse(readFileSync(resolve(option(args, '--source-file')), 'utf8'));
-    writeFileSync(provenancePath(root), `${JSON.stringify(createBinaryProvenance(root, source), null, 2)}\n`);
+    const origin = command === 'record-release' ? releaseOrigin(option(args, '--version'))
+      : checkoutOrigin(JSON.parse(readFileSync(resolve(option(args, '--source-file')), 'utf8')));
+    writeFileSync(provenancePath(root), `${JSON.stringify(createBinaryProvenance(root, origin), null, 2)}\n`);
     return;
   }
   if (command === 'verify') {
-    const stackBenchRoot = resolve(option(args, '--root'));
-    verifyBinaryProvenance(stackBenchRoot, { sourceSha256: option(args, '--source-sha256') });
+    verifyBinaryProvenance(resolve(option(args, '--root')));
     console.log('verified SpacetimeDB CLI and standalone binary provenance');
     return;
   }
-  throw new Error('Usage: binary-provenance record-snapshot --root PATH --source-file PATH | verify --root PATH --source-sha256 SHA256');
+  throw new Error('Usage: binary-provenance record-release --root PATH --version X.Y.Z | record-checkout --root PATH --source-file PATH | verify --root PATH');
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

@@ -165,7 +165,7 @@ const hostUrl = (url: string): string => url.replace(/127\.0\.0\.1|localhost/g, 
 
 const C_BIN = CODING_CONTAINER_SPACETIME_CLI;
 
-// The container requires the Linux CLI from this checkout.
+// The container requires the Linux CLI that pnpm run build:linux-cli exports.
 const LINUX_CLI = process.env.STACK_BENCH_LINUX_CLI
   ?? join(ROOT, 'container', 'bin', 'spacetimedb-cli');
 
@@ -541,7 +541,7 @@ function containerBlocker(backend: string): string | null {
     return `cannot read the Linux SpacetimeDB CLI at ${fwd(LINUX_CLI)}`;
   }
   if (magic.toString('binary') !== '\x7fELF') {
-    return `${fwd(LINUX_CLI)} is not a Linux binary; rebuild it with pnpm run build:linux-cli`;
+    return `${fwd(LINUX_CLI)} is not a Linux binary; replace it with pnpm run build:linux-cli`;
   }
   return null;
 }

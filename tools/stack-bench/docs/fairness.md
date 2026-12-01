@@ -37,8 +37,8 @@ testing.
 
 ## Which Spacetime runs
 
-The controller builds the Spacetime CLI, server, and TypeScript SDK from the
-repository commit it runs. Each run records that commit.
+The controller uses Spacetime 2.16.3: the CLI and server from its GitHub
+release, and the TypeScript SDK from npm. Each run records the version.
 
 ## Where stacks differ in grading
 

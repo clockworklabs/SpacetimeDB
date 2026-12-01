@@ -32,6 +32,10 @@ docker run --rm --mount type=bind,source=/var/run/docker.sock,target=/var/run/do
 In Windows PowerShell 5, replace `> file` with `| Out-File -Encoding utf8 file`,
 or the file is written as UTF-16.
 
+The controller image takes Spacetime from a release. To test unreleased
+Spacetime code locally, add `--build-arg SPACETIME_DEPS=checkout` to the
+controller build, which compiles the CLI, server, and SDK from the checkout.
+
 `setup` creates the volume, pins the two local images by content ID, pulls the
 database images, installs the prepared plans, and keeps existing credentials.
 `setup` refreshes the three draft plans and never replaces `plans/paid-l1.json`
