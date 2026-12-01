@@ -102,7 +102,7 @@ jobs:
     needs: [merge_queue_noop, lints]
     if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
     name: Upload build artifacts (Linux)
-    runs-on: spacetimedb-linux
+    runs-on: spacetimedb-linux-staging
     timeout-minutes: 15
     env:
       RUST_BACKTRACE: full
@@ -290,7 +290,7 @@ jobs:
     needs: [merge_queue_noop, lints]
     if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
     name: Upload build artifacts (Windows)
-    runs-on: spacetimedb-windows-runner
+    runs-on: spacetimedb-windows-runner-staging
     timeout-minutes: 15
     env:
       RUST_BACKTRACE: full
@@ -302,7 +302,7 @@ jobs:
   smoketest_build_linux:
     needs: [upload-build-artifacts-linux]
     name: Build smoketests (Linux)
-    runs-on: spacetimedb-linux
+    runs-on: spacetimedb-linux-staging
     timeout-minutes: 15
     env:
       RUST_BACKTRACE: full
@@ -376,7 +376,7 @@ jobs:
   smoketest_build_windows:
     needs: [upload-build-artifacts-windows]
     name: Build smoketests (Windows)
-    runs-on: spacetimedb-windows-runner
+    runs-on: spacetimedb-windows-runner-staging
     timeout-minutes: 15
     env:
       RUST_BACKTRACE: full
@@ -1353,7 +1353,7 @@ jobs:
     needs: [merge_queue_noop]
     if: ${{ needs.merge_queue_noop.outputs.skip != 'true' }}
     name: Lints
-    runs-on: spacetimedb-linux
+    runs-on: spacetimedb-linux-staging
     env:
       RUST_BACKTRACE: full
     steps:
