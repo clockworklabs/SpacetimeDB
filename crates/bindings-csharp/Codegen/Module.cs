@@ -945,7 +945,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// <param name="handleType">The read-only table handle the indexes belong to.</param>
     /// <param name="dropped">
     /// Whether the indexes belong to a dropped table. Those are only read by a migration, which
-    /// runs in the root module, so they skip the instance caches and look up <c>dropped.</c> names.
+    /// runs in the root module, so they look up <c>dropped.</c> names, and each handle caches its
+    /// indexes itself rather than per instance.
     /// </param>
     private IEnumerable<string> GenerateReadOnlyAccessorFilters(
         TableAccessor tableAccessor,
@@ -961,9 +962,14 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 ? $"internal {typeName}() : base({SymbolDisplay.FormatLiteral(DroppedPrefix + indexName, true)}) {{ }}"
             : managedAccess ? ManagedIndexConstructor(typeName, indexName)
             : $"internal {typeName}({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(indexName)}) {{ }}";
+        // Constructing an index looks it up by name in the host, so a dropped handle keeps the ones
+        // it has constructed, for migrations that look rows up in a loop.
         string Cache(string typeName, string identifier) =>
-            dropped ? "" : IndexInstanceCache(typeName, identifier);
-        string Instance(string identifier) => dropped ? "new()" : IndexInstance(identifier);
+            dropped
+                ? $"private {typeName}? {DroppedCacheField(identifier)};"
+                : IndexInstanceCache(typeName, identifier);
+        string Instance(string identifier) =>
+            dropped ? $"{DroppedCacheField(identifier)} ??= new()" : IndexInstance(identifier);
 
         var uniqueIndexBase = isRowStruct
             ? "global::SpacetimeDB.Internal.ReadOnlyUniqueIndex"
@@ -1263,6 +1269,13 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     private const string DroppedPrefix = "dropped.";
 
     /// <summary>
+    /// The field caching a dropped table's handle in <c>Dropped.Local</c>, or one of its indexes in
+    /// the handle. Constructing either looks it up by name in the host, and a <c>Dropped.Local</c>
+    /// only lives for one migration.
+    /// </summary>
+    private static string DroppedCacheField(string identifier) => $"__{identifier.TrimStart('@')}";
+
+    /// <summary>
     /// Generates a dropped table's read-only handle in its migration's <c>Dropped.Local</c>,
     /// which <c>MigrationContext.Dropped</c> returns.
     /// </summary>
@@ -1317,7 +1330,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                         {{indexes}}
                     }
 
-                    {{visibility}} {{handle}} {{accessor.Identifier}} => new();
+                    private {{handle}}? {{DroppedCacheField(accessor.Identifier)}};
+                    {{visibility}} {{handle}} {{accessor.Identifier}} => {{DroppedCacheField(accessor.Identifier)}} ??= new();
                 }
                 
                 """

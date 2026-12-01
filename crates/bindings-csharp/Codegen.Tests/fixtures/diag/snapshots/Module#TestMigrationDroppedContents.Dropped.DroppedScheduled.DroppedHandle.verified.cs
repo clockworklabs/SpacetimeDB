@@ -73,10 +73,12 @@ partial class TestMigrationDroppedContents
                     ) => FindSingle(key);
                 }
 
-                public IdIndex Id => new();
+                private IdIndex? __Id;
+                public IdIndex Id => __Id ??= new();
             }
 
-            public DroppedScheduledReadOnly DroppedScheduled => new();
+            private DroppedScheduledReadOnly? __DroppedScheduled;
+            public DroppedScheduledReadOnly DroppedScheduled => __DroppedScheduled ??= new();
         }
     } // Dropped
 } // TestMigrationDroppedContents

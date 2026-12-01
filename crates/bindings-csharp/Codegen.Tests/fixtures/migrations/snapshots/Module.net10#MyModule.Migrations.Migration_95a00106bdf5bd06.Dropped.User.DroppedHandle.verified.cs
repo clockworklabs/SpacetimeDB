@@ -80,7 +80,8 @@ namespace MyModule.Migrations
                         ) => FindSingle(key);
                     }
 
-                    public idIndex id => new();
+                    private idIndex? __id;
+                    public idIndex id => __id ??= new();
 
                     public sealed class nameIndex
                         : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::MyModule.Migrations.Migration_95a00106bdf5bd06.Dropped.User>
@@ -109,10 +110,12 @@ namespace MyModule.Migrations
                             );
                     }
 
-                    public nameIndex name => new();
+                    private nameIndex? __name;
+                    public nameIndex name => __name ??= new();
                 }
 
-                public userReadOnly user => new();
+                private userReadOnly? __user;
+                public userReadOnly user => __user ??= new();
             }
         } // Dropped
     } // Migration_95a00106bdf5bd06
