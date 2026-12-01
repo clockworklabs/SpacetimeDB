@@ -298,16 +298,10 @@ export const Baz = t.object("Baz", {
   field: t.string(),
 });
 
-export const EnvReadRootSqlView = t.object("EnvReadRootSqlView", {
-});
-
 export const Foobar = t.enum("Foobar", {
   get Baz() { return Baz; },
   Bar: t.unit(),
   Har: t.u32(),
-});
-
-export const MyPlayer = t.object("MyPlayer", {
 });
 export const TestA = t.row("TestA", {
   x: t.u32(),
@@ -651,12 +645,10 @@ export const EnvReadRow = __t.object("EnvReadRow", {
 });
 export type EnvReadRow = __Infer<typeof EnvReadRow>;
 
-import { EnvReadSqlView } from "../my_lib/module";
-export { EnvReadSqlView };
+export const EnvReadSqlView = __t.object("EnvReadSqlView", {});
 export type EnvReadSqlView = __Infer<typeof EnvReadSqlView>;
 
-import { EnvReadView } from "../my_lib/module";
-export { EnvReadView };
+export const EnvReadView = __t.object("EnvReadView", {});
 export type EnvReadView = __Infer<typeof EnvReadView>;
 
 export const EnvSqlRow = __t.object("EnvSqlRow", {
@@ -677,13 +669,6 @@ export type LibData = __Infer<typeof LibData>;
 // WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
 
 import { schema, table, t } from 'spacetimedb/schema';
-
-
-export const EnvReadSqlView = t.object("EnvReadSqlView", {
-});
-
-export const EnvReadView = t.object("EnvReadView", {
-});
 
 const libData = table(
   { name: "libData", public: true, indexes: [
@@ -946,8 +931,7 @@ import { Baz } from "./module";
 export { Baz };
 export type Baz = __Infer<typeof Baz>;
 
-import { EnvReadRootSqlView } from "./module";
-export { EnvReadRootSqlView };
+export const EnvReadRootSqlView = __t.object("EnvReadRootSqlView", {});
 export type EnvReadRootSqlView = __Infer<typeof EnvReadRootSqlView>;
 
 export const EnvSqlRow = __t.object("EnvSqlRow", {
@@ -980,8 +964,7 @@ export const IdcOutbox = __t.object("IdcOutbox", {
 });
 export type IdcOutbox = __Infer<typeof IdcOutbox>;
 
-import { MyPlayer } from "./module";
-export { MyPlayer };
+export const MyPlayer = __t.object("MyPlayer", {});
 export type MyPlayer = __Infer<typeof MyPlayer>;
 
 export const NonrepeatingTestArg = __t.object("NonrepeatingTestArg", {

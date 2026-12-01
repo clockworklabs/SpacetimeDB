@@ -1322,9 +1322,18 @@ fn selected_types<'a>(module: &'a ModuleDef, uses: &[&AlgebraicTypeUse], rows: &
                     .is_some_and(|p| p.elements == reducer.params_for_generate.elements)
         })
     };
+    let view_args = |ty: &TypeDef| {
+        module.views().any(|view| {
+            collect_case(Case::Pascal, ty.accessor_name.name_segments())
+                == view.accessor_name.deref().to_case(Case::Pascal)
+                && module.typespace_for_generate()[ty.ty]
+                    .as_product()
+                    .is_some_and(|p| p.elements == view.params_for_generate.elements)
+        })
+    };
     let mut needed: BTreeSet<_> = module
         .types()
-        .filter(|ty| !rows.iter().any(|r| r.product_type_ref == ty.ty) && !reducer_args(ty))
+        .filter(|ty| !rows.iter().any(|r| r.product_type_ref == ty.ty) && !reducer_args(ty) && !view_args(ty))
         .map(|ty| ty.ty)
         .collect();
     for ty in uses {
