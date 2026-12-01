@@ -817,8 +817,8 @@
 }
 
 /* The arrow from an attacker or a spell card to the pointer. Free, it is a
-   dim hollow lance with a tracer running down it. Locked on a target, it
-   fills with the aim colour and a white-hot core. */
+   dim hollow lance. Locked on a target, it fills with the aim colour and a
+   white-hot core. */
 .aim-arrow {
   --aim-glow: color-mix(in srgb, var(--aim) 75%, transparent);
   --aim-lit: color-mix(in srgb, var(--aim) 55%, #fff);
@@ -862,10 +862,9 @@
 }
 
 .aim-core {
-  animation: aim-march 0.45s linear infinite;
   fill: none;
+  opacity: 0.6;
   stroke: var(--aim);
-  stroke-dasharray: 9 15;
   stroke-width: 2;
 }
 
@@ -884,10 +883,8 @@
 }
 
 .aim-arrow.locked .aim-core {
-  animation: none;
   opacity: 0.95;
   stroke: var(--text);
-  stroke-dasharray: none;
 }
 
 /* Where the lance strikes the target's ring. */
@@ -911,12 +908,6 @@
 .aim-contact-lit {
   stroke: var(--text);
   stroke-width: 1.8;
-}
-
-@keyframes aim-march {
-  to {
-    stroke-dashoffset: -24;
-  }
 }
 
 @keyframes aim-lock {
@@ -1694,7 +1685,6 @@
   .hull-plate.mend,
   .mend,
   .aim-arrow,
-  .aim-core,
   .aim-contact,
   .shield-field,
   .unit,
