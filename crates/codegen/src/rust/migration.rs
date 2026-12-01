@@ -7,6 +7,7 @@
 
 use super::{type_ref_name, write_type_in_context, Indenter, TypeContext, INDENT};
 use crate::code_indenter::CodeIndenter;
+use crate::util::{collect_type_refs, name_row_structs};
 use crate::{DroppedSchema, OutputFile};
 use convert_case::{Case, Casing};
 use itertools::Itertools;
@@ -91,36 +92,6 @@ fn block(out: &mut Indenter, header: &str, f: impl FnOnce(&mut Indenter)) {
     writeln!(out, "{header} {{");
     f(&mut out.indented(1));
     writeln!(out, "}}");
-}
-
-/// Names the row struct of each table.
-///
-/// A struct in a migration module can only be the row type of one table,
-/// so when tables share a row type, the one whose accessor matches the type's name keeps it,
-/// and the rest are named after their accessors.
-fn name_row_structs<'a>(module: &ModuleDef, tables: &'a [TableDef]) -> Vec<(&'a TableDef, String)> {
-    let pascal = |table: &TableDef| table.accessor_name.deref().to_case(Case::Pascal);
-    let mut claimed = HashSet::new();
-    // Tables whose accessor matches their row type's name claim it first.
-    let (matching, rest): (Vec<&TableDef>, Vec<_>) = tables
-        .iter()
-        .partition(|t| pascal(t) == type_ref_name(module, t.product_type_ref));
-    let mut names: BTreeMap<_, _> = matching
-        .into_iter()
-        .chain(rest)
-        .map(|table| {
-            let name = if claimed.insert(table.product_type_ref) {
-                type_ref_name(module, table.product_type_ref)
-            } else {
-                pascal(table)
-            };
-            (&table.name, name)
-        })
-        .collect();
-    tables
-        .iter()
-        .map(|table| (table, names.remove(&table.name).unwrap()))
-        .collect()
 }
 
 fn print_header(out: &mut Indenter, hash: &str, mod_name: &str) {
@@ -333,36 +304,6 @@ fn define_type(module: &ModuleDef, out: &mut Indenter, name: &str, r: AlgebraicT
                 writeln!(out, "{},", ident(&variant.deref().to_case(Case::Pascal)));
             }
         }),
-    }
-}
-
-/// Adds every type that `ty` refers to, directly or transitively, to `refs`.
-fn collect_type_refs(module: &ModuleDef, ty: &AlgebraicTypeUse, refs: &mut BTreeSet<AlgebraicTypeRef>) {
-    match ty {
-        AlgebraicTypeUse::Ref(r) => {
-            if !refs.insert(*r) {
-                return;
-            }
-            match &module.typespace_for_generate()[*r] {
-                AlgebraicTypeDef::Product(product) => {
-                    for (_, ty) in product.elements.iter() {
-                        collect_type_refs(module, ty, refs);
-                    }
-                }
-                AlgebraicTypeDef::Sum(sum) => {
-                    for (_, ty) in sum.variants.iter() {
-                        collect_type_refs(module, ty, refs);
-                    }
-                }
-                AlgebraicTypeDef::PlainEnum(_) => {}
-            }
-        }
-        AlgebraicTypeUse::Array(elem) | AlgebraicTypeUse::Option(elem) => collect_type_refs(module, elem, refs),
-        AlgebraicTypeUse::Result { ok_ty, err_ty } => {
-            collect_type_refs(module, ok_ty, refs);
-            collect_type_refs(module, err_ty, refs);
-        }
-        _ => {}
     }
 }
 
