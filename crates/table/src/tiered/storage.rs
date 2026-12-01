@@ -595,7 +595,7 @@ impl TieredStorage {
 
                 return Ok(object);
             }
-            let bytes = promotion.install(|| Some(self.access_epoch()))?;
+            let bytes = promotion.install(source, || Some(self.access_epoch()))?;
             return Ok(bytes);
         }
 
@@ -652,9 +652,11 @@ impl TieredStorage {
             return Ok(EnsureLocalOutcome::ConcurrentHit);
         }
         // Don't update last access, as we're not requesting access.
-        promotion.install(|| None).map(|bytes| EnsureLocalOutcome::Promoted {
-            bytes: bytes.len() as u64,
-        })
+        promotion
+            .install(&mut None, || None)
+            .map(|bytes| EnsureLocalOutcome::Promoted {
+                bytes: bytes.len() as u64,
+            })
     }
 
     /// Trim the local storage to the configured low watermark.
@@ -833,13 +835,15 @@ impl TieredStorage {
         }
 
         // Release capacity only after successful object store removal.
-        let bytes_freed = state
-            .object
-            .take()
-            .filter(|object| object.permit.is_some())
-            .map_or(0, |object| object.size);
+        let mut bytes_freed = 0;
+        if let Some(object) = state.object.take()
+            && object.permit.is_some()
+        {
+            bytes_freed = object.size;
+            drop(object);
+            self.metrics().reclaimed(candidate.key.metric_type(), bytes_freed);
+        }
         catalog.remove(&candidate.key);
-        self.metrics().reclaimed(candidate.key.metric_type(), bytes_freed);
 
         Ok(ReclamationAttempt::Done(bytes_freed))
     }
@@ -938,12 +942,18 @@ impl<'a> Promotion<'a> {
 
     /// Fetch the object from the remote and write it to the local storage, then
     /// install the permit and optionally update the last access epoch.
-    fn install(mut self, access_epoch: impl FnOnce() -> Option<u64>) -> Result<ObjectBytes, ObjectStoreError> {
+    fn install(
+        mut self,
+        source: &mut Option<FaultSource>,
+        access_epoch: impl FnOnce() -> Option<u64>,
+    ) -> Result<ObjectBytes, ObjectStoreError> {
         let bytes = self
             .remote
             .object_store
             .read(self.key)?
             .ok_or_else(|| not_found(self.key))?;
+        // Keep the remote source if writing the local copy fails.
+        *source = Some(FaultSource::Remote);
         self.local
             .object_store
             .write(object_from_trusted_bytes(self.key, bytes.clone()))?;

@@ -597,14 +597,13 @@ impl BlobSet {
 impl MemoryUsage for BlobSet {
     fn heap_usage(&self) -> usize {
         // Cache and backing store are counted by `TieredDatabaseStorage`.
-        let scratch = self.evictable.lock().capacity() * size_of::<BlobEvictionCandidate>();
-        self.inner.heap_usage() + scratch
+        self.inner.heap_usage()
     }
 }
 
 impl MemoryUsage for BlobSetInner {
     fn heap_usage(&self) -> usize {
-        let scratch = self.evictable.lock().capacity() + size_of::<BlobEvictionCandidate>();
+        let scratch = self.evictable.lock().capacity() * size_of::<BlobEvictionCandidate>();
         scratch + self.entries.read().heap_usage()
     }
 }
