@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useRef } from 'react';
+
 // Small helpers for movement, built on the Web Animations API. Every motion
 // in the game is decoration: it is drawn over the true state of the board
 // and never changes it. Anyone who asks their system for less motion gets
@@ -10,6 +12,23 @@
 export const IMPACT_MS = 280;
 
 export type Box = { left: number; top: number; width: number; height: number };
+
+// `later(run, ms)` is a timeout that is dropped if the component that asked
+// for it has gone by then.
+export function useLater() {
+  const waiting = useRef(new Set<number>());
+  useEffect(() => {
+    const timers = waiting.current;
+    return () => timers.forEach(window.clearTimeout);
+  }, []);
+  return useCallback((run: () => void, ms: number) => {
+    const timer = window.setTimeout(() => {
+      waiting.current.delete(timer);
+      run();
+    }, ms);
+    waiting.current.add(timer);
+  }, []);
+}
 
 export const calm = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;

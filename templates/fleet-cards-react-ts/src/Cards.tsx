@@ -225,7 +225,7 @@ function CardFace({ card }: { card: CardLook }) {
 // A ship that has just been destroyed, drawn where it stood: its emblem in
 // two halves that drift apart and fade. It is not a `.unit`, so nothing
 // can aim at it.
-export function Wreck({ ship, box }: { ship: Types.Ship; box: Box }) {
+export function ShipWreck({ ship, box }: { ship: Types.Ship; box: Box }) {
   const emblem = (
     <Emblem seed={ship.name} hull={0} maxHull={ship.maxHull} holo={ship.holo}>
       <ShipArt name={ship.name} />

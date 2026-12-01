@@ -3,9 +3,9 @@ import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import './Board.css';
 import { MothershipArt } from './art/Motherships';
-import { DeckPile, DraggedCard, HandCard, ShipUnit, Wreck } from './Cards';
+import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
 import { Mothership } from './Mothership';
-import type { Box } from './motion';
+import { useLater, type Box } from './motion';
 import { PlayedCard } from './PlayedCard';
 import type * as Types from './module_bindings/types';
 import {
@@ -27,6 +27,8 @@ import { useTimeLeft } from './useTimeLeft';
 // These match the constants at the top of spacetimedb/src/index.ts.
 const TURN_SECONDS = 45;
 const MAX_SHIPS_IN_PLAY = 5;
+// How long one of your own cards takes to fly to its result and fade.
+const SEND_OFF_MS = 500;
 
 // The turn clock: a line that drains, and the seconds left.
 function TurnTimer({ deadline }: { deadline: Timestamp }) {
@@ -135,13 +137,11 @@ export function Board({
   // with a click, or with whatever you are dragging. Either way the move
   // ends in `act`: by a click on a target, or by a drop on one.
   const [armed, setArmed] = useState<Source>();
-  // The card whose play is on its way to the server, and where on the
-  // screen it was when you played it. It stays out of the hand until the
-  // server has answered, and is drawn where it was instead.
-  const [sent, setSent] = useState<{ card: Types.HandCard; from: Box }>();
-  // Where the last card you played was. The server's answer does not say
-  // which card in your hand it was, so its flight starts from here.
-  const lastFrom = useRef<Box>();
+  // The cards you have played that are still to be seen off, and where on
+  // the screen each was when you played it. A card stays out of the hand
+  // from the moment you play it, and is drawn where it was instead.
+  const [sent, setSent] = useState<{ card: Types.HandCard; from: Box }[]>([]);
+  const later = useLater();
 
   const act = (source: Source, target: string) => {
     setArmed(undefined);
@@ -164,12 +164,13 @@ export function Board({
       board.current?.querySelector('.dragged-card') ??
       board.current?.querySelector(`[data-slide="card:${card.id}"] .hand-card`)
     )?.getBoundingClientRect();
-    lastFrom.current = from;
-    if (from) setSent({ card, from });
-    // Only clear it if no other card has been sent since.
-    void answer.then(() =>
-      setSent(now => (now?.card.id === card.id ? undefined : now))
-    );
+    if (!from) return;
+    setSent(all => [...all, { card, from }]);
+    // Once the server has answered, the card needs a moment more to fly to
+    // its result. If the server refused, it goes back into the hand.
+    const forget = () =>
+      setSent(all => all.filter(entry => entry.card.id !== card.id));
+    void answer.then(() => later(forget, SEND_OFF_MS), forget);
   };
 
   const { drag, press, cancel } = useDrag<Source>((source, element) => {
@@ -230,21 +231,28 @@ export function Board({
           : [(kind === 'Repair') === mine ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP];
     return targets.flatMap(target => locate(target) ?? []);
   };
-  // Where each of your own cards started from, kept from the moment it is
-  // first shown.
-  const origins = useRef(new Map<bigint, Box | undefined>());
-  const originOf = ({ play }: Showing) => {
-    if (!origins.current.has(play.id)) {
-      origins.current.set(play.id, lastFrom.current);
-    }
-    return origins.current.get(play.id);
+  // The row in `played` for one of the cards you sent. A row does not say
+  // which card in your hand it was, so they are matched up by name: the
+  // first card of that name you sent goes with the first row of that name.
+  const playOf = (card: Types.HandCard) => {
+    const ofName = <Entry,>(all: Entry[], nameOf: (entry: Entry) => string) =>
+      all.filter(entry => nameOf(entry) === card.name);
+    const nth = ofName(sent, entry => entry.card.name).findIndex(
+      entry => entry.card.id === card.id
+    );
+    return ofName(
+      showing.filter(entry => entry.mine),
+      entry => entry.play.name
+    )[nth];
   };
 
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
     wrecks
       .filter(wreck => wreck.enemy === enemySide)
-      .map(wreck => <Wreck key={wreck.ship.id.toString()} {...wreck} />);
+      .map(({ ship, box }) => (
+        <ShipWreck box={box} key={ship.id.toString()} ship={ship} />
+      ));
 
   const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
   const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
@@ -381,7 +389,10 @@ export function Board({
                 card={card}
                 playable={playable}
                 armed={aimingWithCard}
-                away={card.id === sent?.card.id || card === carried}
+                away={
+                  sent.some(entry => entry.card.id === card.id) ||
+                  card === carried
+                }
                 // A click plays a ship at once. It only arms a spell: a
                 // click on a target then casts it, or the Cast button does
                 // when the spell takes no target.
@@ -418,26 +429,32 @@ export function Board({
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}
 
-      {/* The card you just played, until the server answers. */}
-      {sent && !showing.some(entry => entry.mine) && (
-        <PlayedCard
-          aim={() => []}
-          at={sent.from}
-          card={sent.card}
-          mine
-          resolved={false}
-        />
-      )}
-      {showing.map(entry => (
-        <PlayedCard
-          aim={() => boxesHitBy(entry)}
-          at={entry.mine ? originOf(entry) : undefined}
-          card={entry.play}
-          key={entry.play.id.toString()}
-          mine={entry.mine}
-          resolved={entry.resolved}
-        />
-      ))}
+      {/* Each card you played waits where you let go of it until the
+          server has answered, then goes to its result. */}
+      {sent.map(({ card, from }) => {
+        const play = playOf(card);
+        return (
+          <PlayedCard
+            aim={() => (play ? boxesHitBy(play) : [])}
+            at={from}
+            card={card}
+            key={card.id.toString()}
+            mine
+            resolved={play !== undefined}
+          />
+        );
+      })}
+      {showing
+        .filter(entry => !entry.mine)
+        .map(entry => (
+          <PlayedCard
+            aim={() => boxesHitBy(entry)}
+            card={entry.play}
+            key={entry.play.id.toString()}
+            mine={false}
+            resolved={entry.resolved}
+          />
+        ))}
       {pops.map(({ key, x, y, amount }) => (
         <span
           aria-hidden="true"

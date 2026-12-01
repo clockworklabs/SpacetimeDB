@@ -166,6 +166,9 @@ function App() {
       </header>
       {errorBox}
       <Board
+        // A new game starts with a new board, so nothing is animated from
+        // the last game's ships to this one's.
+        key={game.id.toString()}
         game={game}
         me={mySeat}
         enemy={enemy}

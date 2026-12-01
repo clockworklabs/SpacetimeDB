@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { LooseCard, type CardLook } from './Cards';
 import {
   calm,
@@ -31,10 +31,11 @@ export function PlayedCard({
   aim: () => Box[];
 }) {
   const element = useRef<HTMLSpanElement>(null);
-  // The effects below outlive the render that started them, so they reach
-  // the latest `aim` through a ref.
+  // The effect that sends the card off only runs when `resolved` changes,
+  // so it reaches the latest `aim` through a ref. This effect comes first,
+  // so the ref is up to date by then.
   const latestAim = useRef(aim);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestAim.current = aim;
   });
   const kind = card.kind.tag;
@@ -69,13 +70,13 @@ export function PlayedCard({
     return () => arrival.cancel();
   }, [mine]);
 
-  // The streaks are sent once, even if this effect runs again.
-  const fired = useRef(false);
+  // The card is sent off once, whatever happens to `resolved` afterwards.
+  const sentOff = useRef(false);
   useLayoutEffect(() => {
-    if (!resolved) return;
+    if (!resolved || sentOff.current) return;
+    sentOff.current = true;
     const el = element.current!;
     const targets = latestAim.current();
-    let leaving: Animation;
     if (kind === 'Ship' && targets[0] && !calm()) {
       // Fly to the ship and shrink to less than half size, then fade out as
       // the ship lands.
@@ -87,7 +88,7 @@ export function PlayedCard({
         width: size,
         height: size,
       });
-      leaving = el.animate(
+      el.animate(
         [
           { opacity: 1, transform: landed, offset: 0.8 },
           { opacity: 0, transform: landed },
@@ -100,19 +101,17 @@ export function PlayedCard({
       );
     } else {
       const layer = el.closest<HTMLElement>('.board');
-      if (kind !== 'Ship' && layer && !fired.current) {
-        fired.current = true;
+      if (kind !== 'Ship' && layer) {
         const tone = kind === 'Repair' ? 'var(--green)' : 'var(--red)';
         for (const target of targets) {
           fireBolt(layer, el.getBoundingClientRect(), target, tone);
         }
       }
-      leaving = el.animate([{ opacity: 1, offset: 0.4 }, { opacity: 0 }], {
+      el.animate([{ opacity: 1, offset: 0.4 }, { opacity: 0 }], {
         duration: 450,
         fill: 'forwards',
       });
     }
-    return () => leaving.cancel();
   }, [resolved, kind]);
 
   return (

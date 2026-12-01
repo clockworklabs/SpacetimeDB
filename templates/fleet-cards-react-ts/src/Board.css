@@ -2151,6 +2151,13 @@
     flex-shrink: 0;
   }
 
+  /* A scrolling hand cuts off whatever grows past its edge, so a card here
+     only rises. */
+  .hand-card:hover,
+  .hand-card.armed {
+    scale: none;
+  }
+
   /* There is no room in the slim bar for the fan, or beside the lane for a
      card held up, so the enemy's card is shown over the middle. */
   .hand-fan {
