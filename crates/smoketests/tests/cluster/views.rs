@@ -216,6 +216,25 @@ public static partial class Module
     {
         return ctx.Db.item.id.Filter(id).Where(item => item.owner == ctx.Sender).ToList();
     }
+
+    [Table(Accessor = "player", Public = true)]
+    public partial struct Player
+    {
+        [PrimaryKey]
+        public uint id;
+    }
+
+    [View(Accessor = "player_query", Public = true)]
+    public static IQuery<Player> player_query(AnonymousViewContext ctx, uint id)
+    {
+        return ctx.From.player().Where(row => row.id.Eq(id));
+    }
+
+    [View(Accessor = "player_rows", Public = true)]
+    public static List<Player> player_rows(AnonymousViewContext ctx, uint id)
+    {
+        return ctx.Db.player.id.Find(id) is Player player ? [player] : [];
+    }
 }
 "#;
 
@@ -230,7 +249,12 @@ const item = table(
   }
 );
 
-const spacetimedb = schema({ item });
+const player = table(
+  { name: "player", public: true },
+  { id: t.u32().primaryKey() }
+);
+
+const spacetimedb = schema({ item, player });
 export default spacetimedb;
 
 export const add_item = spacetimedb.reducer(
@@ -260,6 +284,23 @@ export const mine_by_id = spacetimedb.view(
   t.array(item.rowType),
   (ctx, { id }) =>
     [...ctx.db.item.id.filter(id)].filter(item => item.owner.isEqual(ctx.sender))
+);
+
+export const player_query = spacetimedb.anonymousView(
+  { public: true },
+  { id: t.u32() },
+  t.query(player.rowType),
+  (ctx, { id }) => ctx.from.player.where(row => row.id.eq(id)).build()
+);
+
+export const player_rows = spacetimedb.anonymousView(
+  { public: true },
+  { id: t.u32() },
+  t.array(player.rowType),
+  (ctx, { id }) => {
+    const row = ctx.db.player.id.find(id);
+    return row ? [row] : [];
+  }
 );
 "#;
 
@@ -339,7 +380,13 @@ fn sql_values(test: &Smoketest, query: &str) -> Vec<u32> {
 
 /// `by_id` returns rows and `by_id_query` returns a query, each for the `id` it's called with,
 /// and `mine_by_id` also only for the caller.
+/// `player_query` inherits `player`'s key, which gives its backing table a unique index; `player_rows` doesn't.
 fn assert_view_args(test: &Smoketest) {
+    let indexes = test.sql("SELECT index_name FROM st_index").unwrap();
+    assert!(indexes.contains("player_query_arg_hash_id_idx_btree"), "{indexes}");
+    assert!(indexes.contains("player_rows_arg_hash_idx_btree"), "{indexes}");
+    assert!(!indexes.contains("player_rows_arg_hash_id_idx_btree"), "{indexes}");
+
     test.call("add_item", &["1", "10"]).unwrap();
     test.call("add_item", &["2", "20"]).unwrap();
     for view in ["by_id", "by_id_query", "mine_by_id"] {
