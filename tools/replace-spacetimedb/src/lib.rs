@@ -52,7 +52,7 @@ pub fn replace_in_tree(
     // We intentionally DO NOT include a trailing semicolon so we preserve it (or its absence).
     let re_single = Regex::new(r#"}\s*from\s*'spacetimedb'"#).unwrap();
     let re_double = Regex::new(r#"}\s*from\s*"spacetimedb""#).unwrap();
-    let re_schema = Regex::new(r#"(?s)import\s*(type\s+)?\{([^}]*)\}\s*from\s*['"]spacetimedb/schema['"]"#).unwrap();
+    let re_schema = Regex::new(r#"(from\s*['"])spacetimedb/schema(['"])"#).unwrap();
 
     let mut builder = WalkBuilder::new(&root);
     builder
@@ -135,34 +135,31 @@ pub fn replace_in_tree(
             Err(_) => continue,
         };
 
-        // Source-based SDK consumers must use the same declaration classes as
-        // their local root SDK, rather than mixing in the packaged schema entry.
-        let content = re_schema.replace_all(&content, |caps: &regex::Captures<'_>| {
-            let imports = caps[2]
-                .split(',')
-                .map(|item| {
-                    let item = item.trim();
-                    if item == "schema" {
-                        "moduleSchema as schema".to_string()
-                    } else if let Some(alias) = item.strip_prefix("schema as ") {
-                        format!("moduleSchema as {alias}")
-                    } else {
-                        item.to_string()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "import {}{{{imports}}} from 'spacetimedb'",
-                caps.get(1).map_or("", |m| m.as_str())
-            )
-        });
-
-        // Count before replacing
-        let matches = re_single.find_iter(&content).count() + re_double.find_iter(&content).count();
+        let matches = re_single.find_iter(&content).count()
+            + re_double.find_iter(&content).count()
+            + re_schema.find_iter(&content).count();
         if matches == 0 {
             continue;
         }
+
+        // The schema entry is beside the root SDK entry, not exported from it.
+        let root_entry = Path::new(replacement_index_ts);
+        let entry_name = root_entry
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "SDK replacement must name an entry file"))?;
+        let schema_entry = root_entry
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join("schema")
+            .join(entry_name);
+        let schema_repl = format!(
+            "{}{}",
+            "../".repeat(depth),
+            schema_entry.to_string_lossy().replace('\\', "/")
+        );
+        let content = re_schema.replace_all(&content, |caps: &regex::Captures<'_>| {
+            format!("{}{schema_repl}{}", &caps[1], &caps[2])
+        });
 
         // Do the replacements, preserving quote style
         let updated1 = re_single.replace_all(&content, format!("}} from '{}'", repl));
