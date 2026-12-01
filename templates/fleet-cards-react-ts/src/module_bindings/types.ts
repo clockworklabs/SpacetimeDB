@@ -30,6 +30,17 @@ export const CardKind = __t.enum('CardKind', {
 });
 export type CardKind = __Infer<typeof CardKind>;
 
+export const Combat = __t.object('Combat', {
+  id: __t.u64(),
+  gameId: __t.u64(),
+  seatIndex: __t.u8(),
+  attackerShipId: __t.u64(),
+  targetShipId: __t.option(__t.u64()),
+  dealt: __t.u8(),
+  taken: __t.u8(),
+});
+export type Combat = __Infer<typeof Combat>;
+
 export const Game = __t.object('Game', {
   id: __t.u64(),
   get phase() {

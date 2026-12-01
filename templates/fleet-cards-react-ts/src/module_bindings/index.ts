@@ -45,6 +45,7 @@ import SetNameReducer from './set_name_reducer';
 // Import all procedure arg schemas
 
 // Import all table schema definitions
+import CombatRow from './combat_table';
 import GameRow from './game_table';
 import MyHandRow from './my_hand_table';
 import PlayedRow from './played_table';
@@ -56,6 +57,29 @@ import ShipRow from './ship_table';
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
+  combat: __table(
+    {
+      name: 'combat',
+      indexes: [
+        {
+          accessor: 'game_id',
+          name: 'combat_game_id_idx_btree',
+          algorithm: 'btree',
+          columns: ['gameId'],
+        },
+        {
+          accessor: 'id',
+          name: 'combat_id_idx_btree',
+          algorithm: 'btree',
+          columns: ['id'],
+        },
+      ],
+      constraints: [
+        { name: 'combat_id_key', constraint: 'unique', columns: ['id'] },
+      ],
+    },
+    CombatRow
+  ),
   game: __table(
     {
       name: 'game',

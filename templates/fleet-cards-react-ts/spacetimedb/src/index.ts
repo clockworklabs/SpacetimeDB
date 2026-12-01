@@ -187,6 +187,23 @@ const played = table(
   }
 );
 
+// Every attack, so both players can watch it play out, even when a ship in
+// it is destroyed. `target_ship_id` is empty for an attack on the enemy
+// mothership. `dealt` is the damage the attacker did and `taken` the damage
+// the target hit back with; a mothership never hits back.
+const combat = table(
+  { name: 'combat', public: true },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    game_id: t.u64().index('btree'),
+    seat_index: t.u8(),
+    attacker_ship_id: t.u64(),
+    target_ship_id: t.u64().optional(),
+    dealt: t.u8(),
+    taken: t.u8(),
+  }
+);
+
 const gameTimer = table(
   { name: 'game_timer' },
   {
@@ -205,6 +222,7 @@ const spacetimedb = schema({
   ship,
   card,
   played,
+  combat,
   gameTimer,
 });
 export default spacetimedb;
@@ -416,6 +434,9 @@ function deleteGame(ctx: Ctx, gameId: bigint) {
   for (const row of [...ctx.db.played.game_id.filter(gameId)]) {
     ctx.db.played.id.delete(row.id);
   }
+  for (const row of [...ctx.db.combat.game_id.filter(gameId)]) {
+    ctx.db.combat.id.delete(row.id);
+  }
   ctx.db.game.id.delete(gameId);
 }
 
@@ -601,6 +622,15 @@ function resolveAttack(
   if (targetShipId === undefined) {
     if (shieldUp) throw new SenderError('Destroy the Shield ships first');
     ctx.db.ship.id.update({ ...attacker, ready: false });
+    ctx.db.combat.insert({
+      id: 0n,
+      game_id: gameRow.id,
+      seat_index: me.seat_index,
+      attacker_ship_id: attacker.id,
+      target_ship_id: undefined,
+      dealt: attacker.attack,
+      taken: 0,
+    });
     const enemy = seatsOf(ctx, gameRow.id)[enemySeat]!;
     const hull = Math.max(0, enemy.hull - attacker.attack);
     ctx.db.seat.id.update({ ...enemy, hull });
@@ -621,6 +651,15 @@ function resolveAttack(
   }
 
   // Ships trade damage. A ship at 0 hull is destroyed.
+  ctx.db.combat.insert({
+    id: 0n,
+    game_id: gameRow.id,
+    seat_index: me.seat_index,
+    attacker_ship_id: attacker.id,
+    target_ship_id: target.id,
+    dealt: attacker.attack,
+    taken: target.attack,
+  });
   damageShip(ctx, target, attacker.attack);
   damageShip(ctx, { ...attacker, ready: false }, target.attack);
 }

@@ -118,7 +118,7 @@ spacetime sql "SELECT * FROM my_hand"
 A card game needs information that only one player can see. The module keeps it on the server:
 
 - `game`, `seat`, and `ship` are public. Both players see the board, each mothership's hull and energy, and how many cards each player holds.
-- `played` is public too. It records each card as it is played, so both players see it, including the enemy's spells.
+- `played` and `combat` are public too. They record each card played and each attack, so both players can watch every move, including the enemy's spells and an attack that destroys a ship.
 - `card` is private. Clients cannot subscribe to it.
 - `my_hand` is a view that returns only the caller's own cards in hand. Your opponent's hand never leaves the server.
 - Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`, so there is no hidden order to read.
