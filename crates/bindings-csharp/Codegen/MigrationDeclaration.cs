@@ -44,7 +44,13 @@ internal record MigrationDeclaration
         }
 
         var dropped = migration.GetTypeMembers("Dropped").FirstOrDefault();
-        if (dropped is null || !IsStaticPartialClass(dropped))
+        // `MigrationContext.Dropped` can't be more accessible than `Dropped`, and has to be visible
+        // to `Migrate`.
+        if (
+            dropped is null
+            || !IsStaticPartialClass(dropped)
+            || dropped.DeclaredAccessibility is not (Accessibility.Internal or Accessibility.Public)
+        )
         {
             diag.Report(ErrorDescriptor.MigrationDroppedNotStaticPartial, (migration, dropped));
             IsValid = false;
