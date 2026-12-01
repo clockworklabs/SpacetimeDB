@@ -42,10 +42,11 @@ function swallowClick() {
 // Drags built on pointer events, so they work with a mouse, a pen and a
 // finger. Put `press(source)` on an element's `onPointerDown`. `drag` is set
 // while the pointer is down and has moved, and `onDrop` gets the element the
-// pointer was released over. It returns whether the drop was used; if not,
-// the drag springs back. Escape cancels a drag.
+// pointer was released over and where across the window that was. It
+// returns whether the drop was used; if not, the drag springs back. Escape
+// cancels a drag.
 export function useDrag<Source>(
-  onDrop: (source: Source, over: Element | null) => boolean
+  onDrop: (source: Source, over: Element | null, x: number) => boolean
 ) {
   const [drag, setDrag] = useState<Drag<Source>>();
   // The pointer listeners outlive the render that added them, so they reach
@@ -122,7 +123,8 @@ export function useDrag<Source>(
         ended.type === 'pointerup' &&
         latestOnDrop.current(
           source,
-          document.elementFromPoint(ended.clientX, ended.clientY)
+          document.elementFromPoint(ended.clientX, ended.clientY),
+          ended.clientX
         );
       if (used) setDrag(undefined);
       else springBack();

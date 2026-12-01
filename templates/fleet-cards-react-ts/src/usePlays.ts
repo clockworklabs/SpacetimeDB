@@ -138,8 +138,8 @@ export function usePlays(
     setLast({ live, text, plays: idsOf(plays), attacks: idsOf(attacks) });
     if (own.length > 0) {
       // Your own card is shown at once, on the real board. If an attack of
-      // yours was still on its way, it lands now, so that the board never
-      // has to hold your card back.
+      // yours was still on its way, it lands now, on that same board, so
+      // that the board never has to hold your card back.
       const shown = own.map(play => ({
         play,
         mine: true,
@@ -147,7 +147,8 @@ export function usePlays(
         before: last.live,
       }));
       setMine(all => [...all, ...shown]);
-      setSteps([]);
+      const flying = steps[0]?.attack && !steps[0].released && steps[0];
+      setSteps(flying ? [{ ...flying, after: live, released: true }] : []);
     } else if (attack || theirs.length > 0 || steps.length > 0) {
       // A move joins the queue if it is an attack, if the enemy played a
       // card, or if there are moves ahead of it.

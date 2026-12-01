@@ -205,6 +205,8 @@ export function Board({
     { card: Types.HandCard; from: Box; accepted: boolean }[]
   >([]);
   const later = useLater();
+  // The slot you last played a ship into, until the ship has arrived.
+  const placing = useRef<number>();
 
   const act = (source: Source, target: string) => {
     setArmed(undefined);
@@ -215,11 +217,15 @@ export function Board({
     }
     const card = hand.find(row => row.id === source.id);
     if (!card) return;
-    // A ship goes to the slot it was aimed at. A spell that hits every
-    // enemy ship takes no target.
+    // A ship goes to the slot it was aimed at, and nowhere if it was not
+    // aimed at a slot.
+    const slot = targetSlot(target);
+    if (card.kind.tag === 'Ship' && slot === undefined) return;
+    if (slot !== undefined) placing.current = slot;
+    // A spell that hits every enemy ship takes no target.
     const answer =
-      card.kind.tag === 'Ship'
-        ? onPlayCard(card.id, targetSlot(target) ?? 0)
+      slot !== undefined
+        ? onPlayCard(card.id, slot)
         : card.kind.tag === 'DamageAll'
           ? onCastSpell(card.id)
           : onCastSpell(card.id, shipId);
@@ -245,9 +251,30 @@ export function Board({
     });
   };
 
-  const { drag, press, cancel } = useDrag<Source>((source, element) => {
+  // The target at an element. A ship card anywhere over your lane, between
+  // the rings or on one of your ships, is aimed at the empty slot nearest
+  // to it: the one whose middle is closest to `x` across the window.
+  const targetUnder = (
+    element: Element | null,
+    x: number,
+    targets: Set<string>
+  ) => {
+    const direct = targetAt(element, targets);
+    if (direct || !element?.closest('.zone.ally')) return direct;
+    const middle = (ring: Element) => {
+      const box = ring.getBoundingClientRect();
+      return box.left + box.width / 2;
+    };
+    const rings = [
+      ...(board.current?.querySelectorAll('.zone.ally .slot') ?? []),
+    ].filter(ring => targets.has(ring.getAttribute('data-target')!));
+    rings.sort((a, b) => Math.abs(middle(a) - x) - Math.abs(middle(b) - x));
+    return rings[0]?.getAttribute('data-target') ?? undefined;
+  };
+
+  const { drag, press, cancel } = useDrag<Source>((source, element, x) => {
     if (!myTurn) return false;
-    const target = targetAt(element, aimOf(source, fleets).targets);
+    const target = targetUnder(element, x, aimOf(source, fleets).targets);
     if (target) act(source, target);
     return target !== undefined;
   });
@@ -257,7 +284,8 @@ export function Board({
   const aim = source && aimOf(source, fleets);
   const canTarget = (target: string) => Boolean(aim?.targets.has(target));
   // The valid target the drag is over.
-  const over = dragging && aim && targetAt(dragging.over, aim.targets);
+  const over =
+    dragging && aim && targetUnder(dragging.over, dragging.x, aim.targets);
   const aimingWith = (kind: Source['kind'], id: bigint) =>
     source?.kind === kind && source.id === id;
   const toggle = (next: Source) =>
@@ -277,6 +305,22 @@ export function Board({
     setArmed(undefined);
     cancel();
   }, [myTurn, cancel]);
+
+  // When your ship lands, the slot you clicked is gone: the ship has taken
+  // its place. If the keyboard focus was on that slot it would fall back to
+  // the page, so it is moved to the new ship. The ship cannot act yet, but
+  // it stands where the focus was, and reading it says what landed.
+  useEffect(() => {
+    const ship = myShips.find(row => row.slot === placing.current);
+    if (!ship) return;
+    placing.current = undefined;
+    if (document.activeElement && document.activeElement !== document.body) {
+      return;
+    }
+    board.current
+      ?.querySelector<HTMLElement>(`[data-target="${shipTarget(ship.id)}"]`)
+      ?.focus();
+  }, [myShips]);
 
   // Escape disarms. A drag listens for Escape itself.
   useEffect(() => {

@@ -5,6 +5,7 @@ import {
   drawnAt,
   glide,
   IMPACT_MS,
+  STRIKE_MS,
   jolt,
   recoil,
   shake,
@@ -102,8 +103,10 @@ export function useBoardMotion(
 ) {
   const places = useRef(new Map<string, Place>());
   const drawn = useRef({ me, enemy, myShips, enemyShips });
-  // How far the attacker of the attack being shown travels to its target.
+  // How far the attacker of the attack being shown travels to its target,
+  // and its movement there.
   const reach = useRef({ x: 0, y: 0 });
+  const slam = useRef<Animation>();
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
   const nextKey = useRef(0);
@@ -246,8 +249,15 @@ export function useBoardMotion(
         x: dx * (1 - short / length),
         y: dy * (1 - short / length),
       };
-      strikeAt(attacker, reach.current);
+      slam.current = strikeAt(attacker, reach.current);
     } else {
+      // An attack lands early when you play a card while it is on its way.
+      // The attacker is then moved on to the moment of impact, so that it
+      // is at its target when the damage shows.
+      if (Number(slam.current?.currentTime ?? STRIKE_MS) < STRIKE_MS) {
+        slam.current!.currentTime = STRIKE_MS;
+      }
+      slam.current = undefined;
       // A ship that was destroyed has no element left to knock back.
       const struck = target?.querySelector<HTMLElement>(
         '.unit-art, .hull-core'

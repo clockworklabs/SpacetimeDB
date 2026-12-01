@@ -81,12 +81,13 @@ export function fireBolt(layer: HTMLElement, from: Box, to: Box, tone: string) {
 // An attack. The ship lifts off the board, draws back a little, then
 // drives into its target, reaching it STRIKE_MS after it set off, and goes
 // home again. `reach` is how far it travels: from its own middle to just
-// short of the target's.
+// short of the target's. It returns the animation, so that it can be moved
+// on to the moment of impact if the attack has to land early.
 export function strike(attacker: HTMLElement, reach: { x: number; y: number }) {
-  if (calm()) return;
+  if (calm()) return undefined;
   const at = (part: number, scale: number) =>
     `translate(${reach.x * part}px, ${reach.y * part}px) scale(${scale})`;
-  attacker.animate(
+  return attacker.animate(
     [
       { transform: 'none', zIndex: 6, easing: 'ease-out' },
       // Lifted towards you.
