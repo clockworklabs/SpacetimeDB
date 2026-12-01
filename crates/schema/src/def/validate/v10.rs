@@ -1,5 +1,5 @@
 use spacetimedb_data_structures::error_stream::ErrorStream;
-use spacetimedb_data_structures::map::HashMap;
+use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::bsatn::Deserializer;
 use spacetimedb_lib::db::raw_def::v10::*;
 use spacetimedb_lib::db::raw_def::v9::Lifecycle;
@@ -222,6 +222,9 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
         .unwrap_or_else(|| Ok(Vec::new()));
 
     let raw_outboxes = def.outboxes().cloned().unwrap_or_default();
+    let local_outboxes = def.local_outboxes().cloned().unwrap_or_default();
+    let local_outbox_tables: HashSet<RawIdentifier> =
+        local_outboxes.iter().map(|outbox| outbox.table_name.clone()).collect();
 
     // Validate lifecycle reducers - they reference reducers by name
     let lifecycle_validations = reducers
@@ -292,7 +295,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                 schedules,
                 lifecycles,
                 http_handlers_and_routes,
-                raw_outboxes,
+                mut raw_outboxes,
             )| {
                 let (mut reducers, mut procedures, mut views) =
                     check_function_names_are_unique(reducers, procedures, views)?;
@@ -302,7 +305,37 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                 // Attach schedules to their respective tables
                 attach_schedules_to_tables(&mut tables, schedules)?;
 
-                attach_outboxes_to_tables(&mut tables, &mut reducers, raw_outboxes, &mut validator.core)?;
+                // Local references use the same canonical reducer and typespace as
+                // delivery. Modules do not need to repeat validation or emit a hash.
+                for local in local_outboxes {
+                    let (name, reducer) = reducers
+                        .iter()
+                        .find(|(_, reducer)| reducer.accessor_name.as_ref() == local.reducer_source_name.as_ref())
+                        .ok_or_else(|| ValidationError::MissingLocalOutboxReducer {
+                            table_name: local.table_name.clone(),
+                            reducer_name: local.reducer_source_name.clone(),
+                        })?;
+                    raw_outboxes.push(RawOutboxDefV10 {
+                        table_name: local.table_name,
+                        remote_reducer: name.clone().into(),
+                        target_column: local.target_column,
+                        arg_columns: local.arg_columns,
+                        on_result_reducer: local.on_result_reducer,
+                        signature_hash: reducer_signature_hash(
+                            &reducer.params(),
+                            &reducer.ok_return_type,
+                            &reducer.err_return_type,
+                            validator.core.typespace,
+                        ),
+                    });
+                }
+                attach_outboxes_to_tables(
+                    &mut tables,
+                    &mut reducers,
+                    raw_outboxes,
+                    &local_outbox_tables,
+                    &mut validator.core,
+                )?;
                 attach_cache_policies_to_tables(&mut tables, def.table_cache_policies())?;
 
                 check_scheduled_functions_exist(&mut tables, &reducers, &procedures)?;
@@ -1283,6 +1316,7 @@ fn attach_outboxes_to_tables(
     tables: &mut HashMap<Identifier, TableDef>,
     reducers: &mut IndexMap<Identifier, ReducerDef>,
     outboxes: Vec<RawOutboxDefV10>,
+    local_outbox_tables: &HashSet<RawIdentifier>,
     core: &mut CoreValidator<'_>,
 ) -> Result<()> {
     for outbox in outboxes {
@@ -1413,6 +1447,7 @@ fn attach_outboxes_to_tables(
             arg_columns,
             on_result_reducer: on_result_reducer.map(ReducerName::new),
             signature_hash,
+            local_receiver: local_outbox_tables.contains(&table_source_name),
         });
     }
 
@@ -2953,6 +2988,59 @@ mod tests {
             let raw: RawModuleDefV10 = def.into();
             def = raw.try_into().expect("mounted outbox callback should round-trip");
         }
+    }
+
+    #[test]
+    fn mounting_qualifies_local_outbox_receivers_only() {
+        let mut child = RawModuleDefV10Builder::new();
+        for table in ["LocalOutbox", "RemoteOutbox"] {
+            child
+                .build_table_with_new_type(
+                    table,
+                    ProductType::from([
+                        ("msg_id", AlgebraicType::U64),
+                        ("target", AlgebraicType::U256),
+                        ("payload", AlgebraicType::String),
+                    ]),
+                    true,
+                )
+                .with_auto_inc_primary_key(0)
+                .with_index_no_accessor_name(direct(0), format!("{table}_msg_id_idx_btree"))
+                .finish();
+        }
+        child.add_reducer("receive_ping", ProductType::from([("payload", AlgebraicType::String)]));
+        child.add_local_outbox("LocalOutbox", "receive_ping", ColId(1), [ColId(2)], None::<&str>);
+        child.add_outbox(
+            "RemoteOutbox",
+            "receive_ping",
+            ColId(1),
+            [ColId(2)],
+            None::<&str>,
+            hash_bytes(b"receive_ping"),
+        );
+
+        let mut root = RawModuleDefV10Builder::new();
+        root.add_submodule("auth", child.finish());
+        let def: ModuleDef = root.finish().try_into().unwrap();
+
+        let child = &def.submodules()["auth"];
+        let outbox = |accessor: &str| {
+            child
+                .tables
+                .values()
+                .find(|table| &*table.accessor_name == accessor)
+                .and_then(|table| table.outbox.as_ref())
+                .unwrap()
+        };
+
+        let local = outbox("LocalOutbox");
+        assert!(local.local_receiver);
+        assert_eq!(&*local.remote_reducer, "auth.receive_ping");
+        assert!(def.reducer_by_name(&local.remote_reducer).is_some());
+
+        let remote = outbox("RemoteOutbox");
+        assert!(!remote.local_receiver);
+        assert_eq!(remote.remote_reducer, ReducerName::for_test("receive_ping"));
     }
 
     #[test]
