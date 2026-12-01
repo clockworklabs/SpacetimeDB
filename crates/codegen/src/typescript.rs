@@ -1786,11 +1786,7 @@ fn entry_point(module: &ModuleDef, options: &CodegenOptions, dir: &str, ext: &st
     )
     .unwrap();
     // Master emits this comment with no exports after it; keep output identical.
-    writeln!(
-        code,
-        "/** Type-only namespace exports for generated type groups. */"
-    )
-    .unwrap();
+    writeln!(code, "/** Type-only namespace exports for generated type groups. */").unwrap();
     OutputFile {
         filename: format!("{dir}index.ts"),
         code,
