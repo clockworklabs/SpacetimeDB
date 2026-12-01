@@ -53,5 +53,9 @@ spacetimedb-lib = { path = "../lib", features = ["test"] }
 name = "test_utils"
 required-features = ["test-utils"]
 
+[[test]]
+name = "local_outbox"
+required-features = ["test-utils"]
+
 [lints]
 workspace = true
