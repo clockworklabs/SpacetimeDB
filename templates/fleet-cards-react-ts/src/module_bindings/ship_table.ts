@@ -14,6 +14,7 @@ export default __t.row({
   id: __t.u64().primaryKey(),
   gameId: __t.u64().name('game_id'),
   seatIndex: __t.u8().name('seat_index'),
+  slot: __t.u8(),
   name: __t.string(),
   cost: __t.u8(),
   attack: __t.u8(),

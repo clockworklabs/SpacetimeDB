@@ -136,6 +136,7 @@ export const Ship = __t.object('Ship', {
   id: __t.u64(),
   gameId: __t.u64(),
   seatIndex: __t.u8(),
+  slot: __t.u8(),
   name: __t.string(),
   cost: __t.u8(),
   attack: __t.u8(),

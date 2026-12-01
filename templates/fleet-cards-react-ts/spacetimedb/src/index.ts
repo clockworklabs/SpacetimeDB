@@ -132,13 +132,16 @@ const seat = table(
   }
 );
 
-// Ships in play are public, so both players see the board.
+// Ships in play are public, so both players see the board. Each ship keeps
+// its `slot` in its fleet's row (0 to MAX_SHIPS_IN_PLAY - 1) until it is
+// destroyed, so no ship moves when another one dies.
 const ship = table(
   { name: 'ship', public: true },
   {
     id: t.u64().primaryKey().autoInc(),
     game_id: t.u64().index('btree'),
     seat_index: t.u8(),
+    slot: t.u8(),
     name: t.string(),
     cost: t.u8(),
     attack: t.u8(),
@@ -494,15 +497,20 @@ function announce(
 function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
   const { row, def } = cardInHand(ctx, me, cardId);
   if (def.kind !== 'Ship') throw new SenderError('Cast spells with cast_spell');
-  if (shipsOf(ctx, me.game_id, me.seat_index).length >= MAX_SHIPS_IN_PLAY) {
+  const fleet = shipsOf(ctx, me.game_id, me.seat_index);
+  if (fleet.length >= MAX_SHIPS_IN_PLAY) {
     throw new SenderError(`You can have at most ${MAX_SHIPS_IN_PLAY} ships`);
   }
+  // A new ship takes the leftmost free slot.
+  let slot = 0;
+  while (fleet.some(row => row.slot === slot)) slot++;
 
   ctx.db.card.id.delete(row.id);
   const arrived = ctx.db.ship.insert({
     id: 0n,
     game_id: me.game_id,
     seat_index: me.seat_index,
+    slot,
     name: def.name,
     cost: def.cost,
     attack: def.attack,
