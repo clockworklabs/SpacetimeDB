@@ -435,8 +435,6 @@ public sealed class ClientModule : IIncrementalGenerator
             .Where(word => word.Length != 0)
             .Select(word => word.ToLowerInvariant());
 
-    internal static string SnakeCase(string name) => string.Join("_", Words(name));
-
     internal static string PascalCase(string name) =>
         string.Concat(Words(name).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
 }

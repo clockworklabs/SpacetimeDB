@@ -67,6 +67,12 @@ namespace SpacetimeDB
         /// <para>Defaults to <c>ScheduledAt</c>.</para>
         /// </summary>
         public string ScheduledAt { get; init; } = "ScheduledAt";
+
+        /// <summary>
+        /// Makes this an outbox table: each row is a call to this reducer in another database.
+        /// Set it to a reducer from the receiver bindings.
+        /// </summary>
+        public System.Type? Outbox { get; init; }
     }
 
     /// <summary>
