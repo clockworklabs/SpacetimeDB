@@ -49,6 +49,23 @@ function EmptySlots({ used }: { used: number }) {
   ));
 }
 
+// Where the aim arrow ends. Over a target, it locks onto the ring the
+// target's brackets draw: around a ship's drawing or a mothership's core.
+// Otherwise it follows the pointer.
+function lockOn(target: string | undefined, pointer: { x: number; y: number }) {
+  const ring = target
+    ? document
+        .querySelector(`[data-target="${target}"]`)
+        ?.querySelector('.unit-art, .hull-core')
+        ?.getBoundingClientRect()
+    : undefined;
+  if (!ring) return { to: pointer };
+  return {
+    to: { x: ring.left + ring.width / 2, y: ring.top + ring.height / 2 },
+    lockRadius: Math.min(ring.width, ring.height) / 2,
+  };
+}
+
 type BoardProps = {
   game: Types.Game;
   me: Types.Seat;
@@ -313,8 +330,7 @@ export function Board({
               dragging.box.top +
               (dragging.source.kind === 'card' ? 0 : dragging.box.height * 0.4),
           }}
-          to={dragging}
-          locked={Boolean(over)}
+          {...lockOn(over, dragging)}
         />
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}

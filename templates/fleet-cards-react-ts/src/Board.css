@@ -750,40 +750,127 @@
   box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
 }
 
-/* The arrow from an attacker or a spell card to the pointer. */
+/* The arrow from an attacker or a spell card to the pointer. Free, it is a
+   dim hollow lance with a tracer running down it. Locked on a target, it
+   fills with the aim colour and a white-hot core. */
 .aim-arrow {
-  filter: drop-shadow(0 0 6px var(--aim));
+  --aim-glow: color-mix(in srgb, var(--aim) 75%, transparent);
+  --aim-lit: color-mix(in srgb, var(--aim) 55%, #fff);
+  --aim-shaded: color-mix(in srgb, var(--aim) 62%, var(--ink));
+  --aim-dim: color-mix(in srgb, var(--aim) 26%, var(--ink));
+
+  filter: drop-shadow(0 0 7px var(--aim-glow));
   height: 100%;
   inset: 0;
+  overflow: visible;
   pointer-events: none;
   position: fixed;
   width: 100%;
   z-index: 30;
 }
 
-.aim-line {
+.aim-arrow.locked {
+  animation: aim-lock 0.12s ease-out;
+}
+
+.aim-ink {
+  fill: var(--ink);
+  stroke: var(--ink);
+  stroke-linejoin: round;
+  stroke-width: 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.aim-body,
+.aim-head-lit,
+.aim-head-shaded,
+.aim-socket {
+  fill: var(--aim-dim);
+  stroke: var(--aim);
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.aim-shade {
+  fill: none;
+}
+
+.aim-core {
   animation: aim-march 0.45s linear infinite;
   fill: none;
   stroke: var(--aim);
-  stroke-dasharray: 14 10;
-  stroke-width: 7;
+  stroke-dasharray: 9 15;
+  stroke-width: 2;
 }
 
-.aim-head {
+.aim-socket-pip {
   fill: var(--aim);
 }
 
-.aim-arrow.locked .aim-line {
+.aim-arrow.locked :is(.aim-body, .aim-head-shaded, .aim-socket) {
+  fill: var(--aim);
+  stroke: none;
+}
+
+.aim-arrow.locked .aim-head-lit {
+  fill: var(--aim-lit);
+  stroke: none;
+}
+
+.aim-arrow.locked .aim-shade {
+  fill: var(--aim-shaded);
+}
+
+.aim-arrow.locked .aim-core {
+  animation: none;
+  opacity: 0.95;
+  stroke: var(--text);
   stroke-dasharray: none;
 }
 
-.aim-arrow.locked .aim-head {
+.aim-arrow.locked .aim-socket-pip {
   fill: var(--text);
+}
+
+/* Where the lance strikes the target's ring. */
+.aim-contact-ink,
+.aim-contact,
+.aim-contact-lit {
+  fill: none;
+}
+
+.aim-contact-ink {
+  stroke: var(--ink);
+  stroke-width: 10;
+}
+
+.aim-contact {
+  animation: aim-pulse 0.7s ease-in-out infinite alternate;
+  stroke: var(--aim);
+  stroke-width: 6;
+}
+
+.aim-contact-lit {
+  stroke: var(--text);
+  stroke-width: 1.8;
 }
 
 @keyframes aim-march {
   to {
     stroke-dashoffset: -24;
+  }
+}
+
+@keyframes aim-lock {
+  from {
+    filter: brightness(1.8) drop-shadow(0 0 12px var(--aim-glow));
+  }
+}
+
+@keyframes aim-pulse {
+  to {
+    opacity: 0.55;
   }
 }
 
@@ -1549,7 +1636,9 @@
   .hull-plate.hit,
   .hull-plate.mend,
   .mend,
-  .aim-line,
+  .aim-arrow,
+  .aim-core,
+  .aim-contact,
   .shield-field,
   .unit,
   .unit-ring,
