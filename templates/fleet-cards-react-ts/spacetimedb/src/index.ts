@@ -16,6 +16,8 @@ const MAX_MISSED_TURNS = 2;
 const TURN_SECONDS = 45;
 const BOT_JOIN_SECONDS = 5;
 const BOT_THINK_SECONDS = 1.2;
+// The pause between the computer's moves, so each one can be seen.
+const BOT_MOVE_SECONDS = 1.6;
 const CLEANUP_SECONDS = 60;
 
 // A card is either a ship, which stays in play, or a spell, which takes
@@ -161,6 +163,28 @@ const card = table(
   }
 );
 
+// Every card a player plays, so both players can show it, including the
+// enemy's spells, which leave nothing else on the board. `target_ship_id` is
+// the ship a ship card became, or the ship a spell hit; it is empty for a
+// spell aimed at a mothership or at every enemy ship.
+const played = table(
+  { name: 'played', public: true },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    game_id: t.u64().index('btree'),
+    seat_index: t.u8(),
+    name: t.string(),
+    cost: t.u8(),
+    kind: CardKind,
+    attack: t.u8(),
+    hull: t.u8(),
+    shield: t.bool(),
+    amount: t.u8(),
+    holo: t.bool(),
+    target_ship_id: t.u64().optional(),
+  }
+);
+
 const gameTimer = table(
   { name: 'game_timer' },
   {
@@ -172,13 +196,22 @@ const gameTimer = table(
   }
 );
 
-const spacetimedb = schema({ player, game, seat, ship, card, gameTimer });
+const spacetimedb = schema({
+  player,
+  game,
+  seat,
+  ship,
+  card,
+  played,
+  gameTimer,
+});
 export default spacetimedb;
 
 type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 type Game = Infer<typeof game.rowType>;
 type Seat = Infer<typeof seat.rowType>;
 type TimerKindTag = Infer<typeof TimerKind>['tag'];
+type CardRow = Infer<typeof card.rowType>;
 
 const handCardRow = t.row('HandCard', {
   id: t.u64(),
@@ -378,6 +411,9 @@ function deleteGame(ctx: Ctx, gameId: bigint) {
   for (const row of [...ctx.db.seat.game_id.filter(gameId)]) {
     ctx.db.seat.id.delete(row.id);
   }
+  for (const row of [...ctx.db.played.game_id.filter(gameId)]) {
+    ctx.db.played.id.delete(row.id);
+  }
   ctx.db.game.id.delete(gameId);
 }
 
@@ -408,6 +444,30 @@ function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   return { row, def };
 }
 
+// Shows the card to both players.
+function announce(
+  ctx: Ctx,
+  me: Seat,
+  row: CardRow,
+  def: CardDef,
+  targetShipId: bigint | undefined
+) {
+  ctx.db.played.insert({
+    id: 0n,
+    game_id: me.game_id,
+    seat_index: me.seat_index,
+    name: def.name,
+    cost: def.cost,
+    kind: { tag: def.kind },
+    attack: def.attack,
+    hull: def.hull,
+    shield: def.shield,
+    amount: def.amount,
+    holo: row.holo,
+    target_ship_id: targetShipId,
+  });
+}
+
 function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
   const { row, def } = cardInHand(ctx, me, cardId);
   if (def.kind !== 'Ship') throw new SenderError('Cast spells with cast_spell');
@@ -416,7 +476,7 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
   }
 
   ctx.db.card.id.delete(row.id);
-  ctx.db.ship.insert({
+  const arrived = ctx.db.ship.insert({
     id: 0n,
     game_id: me.game_id,
     seat_index: me.seat_index,
@@ -429,6 +489,7 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
     holo: row.holo,
     ready: false,
   });
+  announce(ctx, me, row, def, arrived.id);
   return ctx.db.seat.id.update({
     ...me,
     energy: me.energy - def.cost,
@@ -479,6 +540,7 @@ function castSpell(
   }
 
   ctx.db.card.id.delete(row.id);
+  announce(ctx, me, row, def, target?.id);
   me = ctx.db.seat.id.update({
     ...me,
     energy: me.energy - def.cost,
@@ -561,64 +623,74 @@ function resolveAttack(
   damageShip(ctx, { ...attacker, ready: false }, target.attack);
 }
 
-const isFinished = (ctx: Ctx, gameId: bigint) =>
-  ctx.db.game.id.find(gameId)?.phase.tag === 'Finished';
-
-// How the computer casts a spell: a strike destroys the strongest enemy ship
-// it can, or hits the mothership; flak waits for two targets; repairs go to
-// its own mothership once it has lost enough hull. Otherwise it holds the
-// card.
-function botCastSpell(ctx: Ctx, gameRow: Game, me: Seat, cardId: bigint) {
-  const def = CARDS[ctx.db.card.id.find(cardId)!.card_index]!;
+// Where the computer would aim a spell now: a strike destroys the strongest
+// enemy ship it can, or hits the mothership; flak waits for two targets;
+// repairs go to its own mothership once it has lost enough hull. `null`
+// means it holds the card. A target of `undefined` is a mothership, or every
+// enemy ship.
+function botSpellAim(
+  ctx: Ctx,
+  gameRow: Game,
+  me: Seat,
+  def: CardDef
+): { target: bigint | undefined } | null {
   const enemyShips = shipsOf(ctx, gameRow.id, 1 - me.seat_index);
   switch (def.kind) {
     case 'Damage': {
       const kill = enemyShips
         .filter(row => row.hull <= def.amount)
         .sort((a, b) => b.attack - a.attack)[0];
-      castSpell(ctx, gameRow, me, cardId, kill?.id);
-      return;
+      return { target: kill?.id };
     }
     case 'DamageAll':
-      if (enemyShips.length >= 2) {
-        castSpell(ctx, gameRow, me, cardId, undefined);
-      }
-      return;
+      return enemyShips.length >= 2 ? { target: undefined } : null;
     case 'Repair':
-      if (me.hull <= MOTHERSHIP_HULL - def.amount) {
-        castSpell(ctx, gameRow, me, cardId, undefined);
-      }
-      return;
+      return me.hull <= MOTHERSHIP_HULL - def.amount
+        ? { target: undefined }
+        : null;
+    default:
+      return null;
   }
 }
 
-// The computer opponent: play the most expensive cards it can afford, then
-// attack with every ready ship, Shield ships first.
-function playBotTurn(ctx: Ctx, gameRow: Game) {
+// The computer opponent makes one move at a time, a little apart, so the
+// other player can watch each one. It plays the most expensive card it has a
+// use for, then attacks with each ready ship, Shield ships first, then ends
+// its turn.
+function playBotMove(ctx: Ctx, gameRow: Game) {
   const seatIndex = gameRow.active_seat;
+  const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
+  const nextMove = () =>
+    schedule(ctx, gameRow.id, gameRow.turn, 'BotTurn', BOT_MOVE_SECONDS);
+
   const hand = [...ctx.db.card.game_id.filter(gameRow.id)]
     .filter(row => row.seat_index === seatIndex && row.in_hand)
     .sort((a, b) => CARDS[b.card_index]!.cost - CARDS[a.card_index]!.cost);
   for (const row of hand) {
-    const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
     const def = CARDS[row.card_index]!;
     if (def.cost > me.energy) continue;
-    if (def.kind !== 'Ship') {
-      botCastSpell(ctx, gameRow, me, row.id);
-      if (isFinished(ctx, gameRow.id)) return;
-    } else if (shipsOf(ctx, gameRow.id, seatIndex).length < MAX_SHIPS_IN_PLAY) {
+    if (def.kind === 'Ship') {
+      if (shipsOf(ctx, gameRow.id, seatIndex).length >= MAX_SHIPS_IN_PLAY) {
+        continue;
+      }
       playCard(ctx, me, row.id);
+    } else {
+      const aim = botSpellAim(ctx, gameRow, me, def);
+      if (!aim) continue;
+      castSpell(ctx, gameRow, me, row.id, aim.target);
     }
+    nextMove();
+    return;
   }
-  const me = seatsOf(ctx, gameRow.id)[seatIndex]!;
 
-  for (const attacker of shipsOf(ctx, gameRow.id, me.seat_index)) {
-    if (!attacker.ready) continue;
-    const shield = shipsOf(ctx, gameRow.id, 1 - me.seat_index).find(
+  const attacker = shipsOf(ctx, gameRow.id, seatIndex).find(row => row.ready);
+  if (attacker) {
+    const shield = shipsOf(ctx, gameRow.id, 1 - seatIndex).find(
       row => row.shield
     );
     resolveAttack(ctx, gameRow, me, attacker.id, shield?.id);
-    if (isFinished(ctx, gameRow.id)) return;
+    nextMove();
+    return;
   }
   endTurn(ctx, gameRow);
 }
@@ -736,7 +808,7 @@ export const run_timer = spacetimedb.reducer(
       case 'BotTurn':
         if (gameRow.phase.tag !== 'Playing' || gameRow.turn !== arg.turn)
           return;
-        playBotTurn(ctx, gameRow);
+        playBotMove(ctx, gameRow);
         return;
       case 'TurnTimeout': {
         if (gameRow.phase.tag !== 'Playing' || gameRow.turn !== arg.turn)

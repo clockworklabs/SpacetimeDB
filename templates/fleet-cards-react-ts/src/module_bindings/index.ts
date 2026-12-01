@@ -47,6 +47,7 @@ import SetNameReducer from './set_name_reducer';
 // Import all table schema definitions
 import GameRow from './game_table';
 import MyHandRow from './my_hand_table';
+import PlayedRow from './played_table';
 import PlayerRow from './player_table';
 import SeatRow from './seat_table';
 import ShipRow from './ship_table';
@@ -71,6 +72,29 @@ const tablesSchema = __schema({
       ],
     },
     GameRow
+  ),
+  played: __table(
+    {
+      name: 'played',
+      indexes: [
+        {
+          accessor: 'game_id',
+          name: 'played_game_id_idx_btree',
+          algorithm: 'btree',
+          columns: ['gameId'],
+        },
+        {
+          accessor: 'id',
+          name: 'played_id_idx_btree',
+          algorithm: 'btree',
+          columns: ['id'],
+        },
+      ],
+      constraints: [
+        { name: 'played_id_key', constraint: 'unique', columns: ['id'] },
+      ],
+    },
+    PlayedRow
   ),
   player: __table(
     {

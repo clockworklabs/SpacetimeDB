@@ -80,6 +80,24 @@ export type HandCard = __Infer<typeof HandCard>;
 export const MyHand = __t.object('MyHand', {});
 export type MyHand = __Infer<typeof MyHand>;
 
+export const Played = __t.object('Played', {
+  id: __t.u64(),
+  gameId: __t.u64(),
+  seatIndex: __t.u8(),
+  name: __t.string(),
+  cost: __t.u8(),
+  get kind() {
+    return CardKind;
+  },
+  attack: __t.u8(),
+  hull: __t.u8(),
+  shield: __t.bool(),
+  amount: __t.u8(),
+  holo: __t.bool(),
+  targetShipId: __t.option(__t.u64()),
+});
+export type Played = __Infer<typeof Played>;
+
 export const Player = __t.object('Player', {
   identity: __t.identity(),
   name: __t.string(),
