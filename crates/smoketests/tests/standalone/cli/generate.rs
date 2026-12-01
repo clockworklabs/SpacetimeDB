@@ -10,10 +10,13 @@ fn cli_cmd() -> Command {
 /// An incompatible SDK must leave bindings intact; upgrading it lets the same command succeed.
 #[test]
 fn cli_generate_requires_sdk_upgrade_before_changing_bindings() {
-    use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10, RawModuleDef};
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
     use spacetimedb_lib::sats::serde::SerdeWrapper;
+    use spacetimedb_lib::RawModuleDef;
 
     let project = tempfile::tempdir().unwrap();
+    // Source-path discovery still requires this directory when using --module-def.
+    std::fs::create_dir(project.path().join("spacetimedb")).unwrap();
     let output_dir = project.path().join("src/module_bindings");
     let installed_sdk = project.path().join("node_modules/spacetimedb/package.json");
     std::fs::create_dir_all(&output_dir).unwrap();
