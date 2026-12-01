@@ -156,31 +156,39 @@ record OnResultRef(string Row, string? Table);
 
 /// <summary>
 /// The resolved outbox of a table accessor: everything <c>RawOutboxDefV10</c> needs except the
-/// <c>on_result</c> reducer, which is attached at registration.
+/// <c>on_result</c> reducer, which is attached at registration. <c>SignatureHash</c> is null for
+/// a reducer of this module: the host computes it, and <c>RemoteReducer</c> is then the
+/// reducer's source name, registered as a <c>RawLocalOutboxDefV10</c>.
 /// </summary>
 record OutboxInfo(
     string RemoteReducer,
-    string SignatureHash,
+    string? SignatureHash,
     int TargetColumn,
     EquatableArray<int> ArgColumns
 )
 {
     public string GenerateRegistration(string tableName, string? onResultReducer)
     {
+        var onResult = onResultReducer is null
+            ? "null"
+            : SymbolDisplay.FormatLiteral(onResultReducer, true);
+        var args =
+            $"{SymbolDisplay.FormatLiteral(tableName, true)}, {SymbolDisplay.FormatLiteral(RemoteReducer, true)}, {TargetColumn}, [{string.Join(", ", ArgColumns)}], {onResult}";
+        if (SignatureHash is not { } signatureHash)
+        {
+            return $"builder.RegisterLocalOutbox(new global::SpacetimeDB.Internal.RawLocalOutboxDefV10({args}));";
+        }
         // The hash is a `Hash`: a U256 read from its 32 bytes (64 hex digits) in little-endian
         // order. Word(n) is the ulong made of bytes n..n+7, most significant byte first.
         string Word(int offset) =>
             "0x"
             + string.Concat(
-                Enumerable.Range(0, 8).Select(i => SignatureHash.Substring((offset + 7 - i) * 2, 2))
+                Enumerable.Range(0, 8).Select(i => signatureHash.Substring((offset + 7 - i) * 2, 2))
             )
             + "UL";
         var hash =
             $"new global::SpacetimeDB.U256(new global::SpacetimeDB.U128({Word(24)}, {Word(16)}), new global::SpacetimeDB.U128({Word(8)}, {Word(0)}))";
-        var onResult = onResultReducer is null
-            ? "null"
-            : SymbolDisplay.FormatLiteral(onResultReducer, true);
-        return $"builder.RegisterOutbox(new global::SpacetimeDB.Internal.RawOutboxDefV10({SymbolDisplay.FormatLiteral(tableName, true)}, {SymbolDisplay.FormatLiteral(RemoteReducer, true)}, {TargetColumn}, [{string.Join(", ", ArgColumns)}], {onResult}, {hash}));";
+        return $"builder.RegisterOutbox(new global::SpacetimeDB.Internal.RawOutboxDefV10({args}, {hash}));";
     }
 }
 
@@ -388,7 +396,12 @@ record TableAccessor
 
     public string Identifier => EscapeIdentifier(Name);
 
-    public TableAccessor(TableDeclaration table, AttributeData data, DiagReporter diag)
+    public TableAccessor(
+        TableDeclaration table,
+        AttributeData data,
+        SemanticModel model,
+        DiagReporter diag
+    )
     {
         if (data.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName)
         {
@@ -398,9 +411,9 @@ record TableAccessor
             IsPublic = outbox.Public;
             IsOutbox = true;
             // Without generated columns, it already has an error, and no columns to check.
-            if (table.HasGeneratedColumns && data.GetTypeArgument("reducer") is { } outboxReducer)
+            if (table.HasGeneratedColumns)
             {
-                Outbox = ResolveOutbox(table, outboxReducer, scheduled: false, data, diag);
+                Outbox = ResolveOutbox(table, model, scheduled: false, data, diag);
             }
             return;
         }
@@ -444,31 +457,227 @@ record TableAccessor
             }
         }
 
-        if (data.GetTypeArgument(nameof(TableAttribute.Outbox)) is { } receiver)
+        if (ReceiverArgument(data) is not null)
         {
             IsOutbox = true;
-            Outbox = ResolveOutbox(table, receiver, attr.Scheduled is not null, data, diag);
+            Outbox = ResolveOutbox(table, model, attr.Scheduled is not null, data, diag);
         }
+    }
+
+    /// <summary>
+    /// The receiver an outbox attribute names, with its source expression: <c>Outbox</c> on
+    /// <c>[Table]</c>, or the constructor argument of <c>[Outbox]</c>. Null if it names none.
+    /// </summary>
+    private static (TypedConstant Value, ExpressionSyntax? Syntax)? ReceiverArgument(
+        AttributeData data
+    )
+    {
+        var arguments = (data.ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax)
+            ?.ArgumentList
+            ?.Arguments;
+        if (data.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName)
+        {
+            return data.ConstructorArguments.Length == 0
+                ? null
+                : (
+                    data.ConstructorArguments[0],
+                    arguments?.FirstOrDefault(a => a.NameEquals is null)?.Expression
+                );
+        }
+        foreach (var arg in data.NamedArguments)
+        {
+            if (arg.Key == nameof(TableAttribute.Outbox) && !arg.Value.IsNull)
+            {
+                return (
+                    arg.Value,
+                    arguments
+                        ?.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == arg.Key)
+                        ?.Expression
+                );
+            }
+        }
+        return null;
     }
 
     /// <summary>Whether a type is a reducer's marker class from receiver bindings.</summary>
     public static bool IsReceiver(INamedTypeSymbol type) =>
         type.AllInterfaces.Any(i => i.ToString() == "SpacetimeDB.Internal.IOutboxReceiver");
 
-    /// <summary>A receiver marker class's fields: one per reducer parameter, in order.</summary>
-    public static IEnumerable<IFieldSymbol> ReceiverParameters(INamedTypeSymbol receiver) =>
-        receiver
-            .GetMembers()
-            .OfType<IFieldSymbol>()
-            .Where(f => !f.IsConst && !f.IsStatic && !f.IsImplicitlyDeclared);
+    /// <summary>
+    /// A receiver reducer's parameter. A remote one has its canonical name from the bindings.
+    /// A local one has its C# name, and also answers to that name in snake case, like a column.
+    /// </summary>
+    public sealed record ReceiverParameter(
+        string Name,
+        ITypeSymbol Type,
+        ISymbol Symbol,
+        bool IsLocal
+    )
+    {
+        public bool Matches(string columnName) =>
+            columnName == Name || (IsLocal && columnName == SnakeCase(Name));
+    }
 
     /// <summary>
-    /// Validates an outbox table against its receiver reducer's marker class from receiver
-    /// bindings, and matches the reducer's parameters to columns. Reports every problem.
+    /// The reducer an outbox calls: a marker class from receiver bindings, or a reducer of this
+    /// module named with <c>nameof</c>. <see cref="SignatureHash"/> is null for a local
+    /// reducer; the host computes it, and <see cref="ReducerName"/> is then the source name.
+    /// </summary>
+    public sealed record Receiver(
+        string ReducerName,
+        string? SignatureHash,
+        string IdentityName,
+        INamedTypeSymbol? Identity,
+        ImmutableArray<ReceiverParameter> Parameters
+    );
+
+    /// <summary>
+    /// Resolves the receiver an outbox attribute names, or reports why it can't through
+    /// <paramref name="error"/>. Null without an error if the attribute names none.
+    /// </summary>
+    public static Receiver? ResolveReceiver(
+        string table,
+        AttributeData data,
+        SemanticModel model,
+        Action<string> error
+    )
+    {
+        if (ReceiverArgument(data) is not var (value, syntax))
+        {
+            return null;
+        }
+        if (value.Kind == TypedConstantKind.Type && value.Value is INamedTypeSymbol type)
+        {
+            return ResolveRemoteReceiver(table, type, error);
+        }
+        if (value.Value is string name)
+        {
+            return ResolveLocalReceiver(table, name, syntax, model, error);
+        }
+        error(
+            $"{table}: Outbox must be a reducer from receiver bindings, like typeof(Gw.Reducers.AdmitPlayer), or a reducer of this module, like nameof(Module.ReceivePing)."
+        );
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves a reducer of this module named by <c>nameof</c>. The attribute keeps only the
+    /// name, so the method comes from the <c>nameof</c> expression in the source.
+    /// </summary>
+    private static Receiver? ResolveLocalReceiver(
+        string table,
+        string name,
+        ExpressionSyntax? syntax,
+        SemanticModel model,
+        Action<string> error
+    )
+    {
+        if (
+            syntax
+            is not InvocationExpressionSyntax
+            {
+                Expression: IdentifierNameSyntax { Identifier.Text: "nameof" },
+                ArgumentList.Arguments: [var target],
+            }
+        )
+        {
+            error(
+                $"{table}: Outbox = \"{name}\" must name a reducer of this module with nameof, like nameof(Module.{name})."
+            );
+            return null;
+        }
+        if (model.SyntaxTree != target.SyntaxTree)
+        {
+            model = model.Compilation.GetSemanticModel(target.SyntaxTree);
+        }
+        var info = model.GetSymbolInfo(target.Expression);
+        var reducers = (
+            info.Symbol is { } symbol ? ImmutableArray.Create(symbol) : info.CandidateSymbols
+        )
+            .OfType<IMethodSymbol>()
+            .SelectMany(m =>
+                m.GetAttributes()
+                    .Where(a => a.AttributeClass?.ToString() == typeof(ReducerAttribute).FullName)
+                    .Select(a => (Method: m, a.ParseAs<ReducerAttribute>().Kind))
+            )
+            .ToArray();
+        if (reducers.Length != 1)
+        {
+            error(
+                $"{table}: Outbox names {name}, which is not a [Reducer] method. Set Outbox to nameof a reducer of this module, or to typeof a reducer from receiver bindings."
+            );
+            return null;
+        }
+        var (method, kind) = reducers[0];
+        if (kind != ReducerKind.UserDefined)
+        {
+            error($"{table}: {name} is a lifecycle reducer, so an outbox can't call it.");
+            return null;
+        }
+        // The reducer reports its own error if it doesn't take a ReducerContext first.
+        // ReducerContext is generated, so it can be an error type here; match its name.
+        if (method.Parameters.FirstOrDefault()?.Type.Name != "ReducerContext")
+        {
+            return null;
+        }
+        return new(
+            // The host matches the source name: the method name, even with [Reducer(Name)].
+            method.Name,
+            null,
+            "SpacetimeDB.Identity",
+            // Callers that need the symbol look it up in their compilation.
+            null,
+            method
+                .Parameters.Skip(1)
+                .Select(p => new ReceiverParameter(p.Name, p.Type, p, IsLocal: true))
+                .ToImmutableArray()
+        );
+    }
+
+    /// <summary>Resolves a reducer's marker class from receiver bindings.</summary>
+    private static Receiver? ResolveRemoteReceiver(
+        string table,
+        INamedTypeSymbol type,
+        Action<string> error
+    )
+    {
+        string? Constant(string name) =>
+            type.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()
+                is { IsConst: true, ConstantValue: string value }
+                ? value
+                : null;
+        if (
+            !IsReceiver(type)
+            || Constant("ReducerName") is not { } reducerName
+            || Constant("SignatureHash") is not { Length: 64 } signatureHash
+            || !signatureHash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')
+        )
+        {
+            error(
+                $"{table}: Outbox type {type} is not a reducer from receiver bindings. Generate them with `spacetime generate --bindings module` and use one of their `Reducers` classes, or set Outbox to nameof a reducer of this module."
+            );
+            return null;
+        }
+        return new(
+            reducerName,
+            signatureHash,
+            $"{SymbolToName(type.ContainingNamespace)}.Identity",
+            type.ContainingNamespace.GetTypeMembers("Identity").FirstOrDefault(),
+            type.GetMembers()
+                .OfType<IFieldSymbol>()
+                .Where(f => !f.IsConst && !f.IsStatic && !f.IsImplicitlyDeclared)
+                .Select(f => new ReceiverParameter(f.Name, f.Type, f, IsLocal: false))
+                .ToImmutableArray()
+        );
+    }
+
+    /// <summary>
+    /// Validates an outbox table against its receiver reducer, and matches the reducer's
+    /// parameters to columns. Reports every problem.
     /// </summary>
     private OutboxInfo? ResolveOutbox(
         TableDeclaration table,
-        INamedTypeSymbol receiver,
+        SemanticModel model,
         bool scheduled,
         AttributeData data,
         DiagReporter diag
@@ -481,23 +690,11 @@ record TableAccessor
             diag.Report(ErrorDescriptor.InvalidOutboxDeclaration, (data, message));
         }
 
-        string? Constant(string name) =>
-            receiver.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()
-                is { IsConst: true, ConstantValue: string value }
-                ? value
-                : null;
-        if (
-            !IsReceiver(receiver)
-            || Constant("ReducerName") is not { } reducerName
-            || Constant("SignatureHash") is not { Length: 64 } signatureHash
-            || !signatureHash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')
-        )
+        if (ResolveReceiver(Name, data, model, Error) is not { } receiver)
         {
-            Error(
-                $"{Name}: Outbox type {receiver} is not a reducer from receiver bindings. Generate them with `spacetime generate --bindings module` and use one of their `Reducers` classes."
-            );
             return null;
         }
+        var reducerName = receiver.ReducerName;
 
         if (IsEvent)
         {
@@ -518,7 +715,7 @@ record TableAccessor
             Error($"{Name} is an outbox table, so it needs a [PrimaryKey, AutoInc] ulong column.");
         }
 
-        var identity = $"{SymbolToName(receiver.ContainingNamespace)}.Identity";
+        var identity = receiver.IdentityName;
         var targets = table
             .Members.Where(m => m.OutboxAttrs.Any(a => a.Param is null && a.AppliesTo(Name)))
             .ToArray();
@@ -535,7 +732,7 @@ record TableAccessor
             );
         }
 
-        var parameters = ReceiverParameters(receiver).ToArray();
+        var parameters = receiver.Parameters;
         // The name each column answers to: its [Param] for this table, else its snake_case name.
         var columnNames = new string[table.Members.Length];
         for (var i = 0; i < columnNames.Length; i++)
@@ -553,7 +750,7 @@ record TableAccessor
                 );
             }
             var explicitName = explicitNames.FirstOrDefault();
-            if (explicitName is not null && parameters.All(p => p.Name != explicitName))
+            if (explicitName is not null && !parameters.Any(p => p.Matches(explicitName)))
             {
                 Error(
                     $"{Name}.{member.Name} is marked [Param(\"{explicitName}\")], but {reducerName} has no parameter named `{explicitName}`."
@@ -567,7 +764,7 @@ record TableAccessor
         {
             var matches = Enumerable
                 .Range(0, columnNames.Length)
-                .Where(i => columnNames[i] == parameter.Name)
+                .Where(i => parameter.Matches(columnNames[i]))
                 .ToArray();
             var parameterType = SymbolToName(parameter.Type);
             if (matches.Length == 0)
@@ -595,7 +792,12 @@ record TableAccessor
         }
 
         return errors == 0
-            ? new(reducerName, signatureHash, targets[0].ColumnIndex, new(argColumns.ToImmutable()))
+            ? new(
+                reducerName,
+                receiver.SignatureHash,
+                targets[0].ColumnIndex,
+                new(argColumns.ToImmutable())
+            )
             : null;
     }
 }
@@ -926,15 +1128,13 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 );
             }
             else if (
-                outbox.GetTypeArgument("reducer") is { } receiver
-                && GenerateOutboxColumns(
+                GenerateOutboxColumns(
                     (INamedTypeSymbol)context.TargetSymbol,
-                    receiver,
                     outbox,
-                    compilation,
+                    context.SemanticModel,
                     diag
-                )
-                    is { } columns
+                ) is
+                { } columns
             )
             {
                 Members = new(columns);
@@ -943,7 +1143,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         }
 
         TableAccessors = new(
-            context.Attributes.Select(a => new TableAccessor(this, a, diag)).ToImmutableArray()
+            context
+                .Attributes.Select(a => new TableAccessor(this, a, context.SemanticModel, diag))
+                .ToImmutableArray()
         );
         foreach (var member in Members)
         {
@@ -984,16 +1186,16 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// </summary>
     private ImmutableArray<ColumnDeclaration>? GenerateOutboxColumns(
         INamedTypeSymbol row,
-        INamedTypeSymbol receiver,
         AttributeData outbox,
-        Compilation compilation,
+        SemanticModel model,
         DiagReporter diag
     )
     {
+        var compilation = model.Compilation;
         // An invalid receiver gets no columns; the outbox validation reports it.
         if (
-            !TableAccessor.IsReceiver(receiver)
-            || receiver.ContainingNamespace.GetTypeMembers("Identity").FirstOrDefault()
+            TableAccessor.ResolveReceiver(row.Name, outbox, model, _ => { }) is not { } receiver
+            || (receiver.Identity ?? compilation.GetTypeByMetadataName(receiver.IdentityName))
                 is not { } identity
         )
         {
@@ -1022,7 +1224,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             }
             var forParameter = parameter is null
                 ? ""
-                : $" for parameter `{parameter}` of {receiver.Name}";
+                : $" for parameter `{parameter}` of {receiver.ReducerName}";
             diag.Report(
                 ErrorDescriptor.InvalidOutboxDeclaration,
                 (
@@ -1046,7 +1248,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         {
             return null;
         }
-        foreach (var parameter in TableAccessor.ReceiverParameters(receiver))
+        foreach (var parameter in receiver.Parameters)
         {
             var name = string.Concat(
                 parameter
@@ -1060,7 +1262,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     parameter.Type,
                     ColumnAttrs.UnSet,
                     new(null, parameter.Name),
-                    parameter,
+                    parameter.Symbol,
                     parameter.Name
                 )
             )
