@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io::Cursor, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use proptest::{collection::vec, prelude::*};
 use spacetimedb_sats::{product, AlgebraicType};
@@ -360,7 +360,22 @@ async fn remote_selects_layout_from_received_version() -> anyhow::Result<()> {
 }
 
 fn no_fetch() -> impl ObjectProvider {
-    |_key| async { Err::<Cursor<Vec<u8>>, _>(io::Error::other("existing objects must not be fetched")) }
+    struct NoFetch;
+
+    impl ObjectProvider for NoFetch {
+        type AsyncReader = tokio::io::Empty;
+        type BlockingReader = std::io::Empty;
+
+        async fn object_reader(&self, _: ObjectKey) -> io::Result<Self::AsyncReader> {
+            Err(io::Error::other("existing objects must not be fetched"))
+        }
+
+        fn object_reader_blocking(&self, _: ObjectKey) -> io::Result<Self::BlockingReader> {
+            Err(io::Error::other("existing objects must not be fetched"))
+        }
+    }
+
+    NoFetch
 }
 
 #[tokio::test]
@@ -421,6 +436,7 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
         original,
         provider,
     };
+
     for parent_version in VERSIONS {
         for child_version in VERSIONS {
             test.run(parent_version, child_version).await?;

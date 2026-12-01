@@ -942,6 +942,22 @@ impl TieredStorage {
             })
     }
 
+    pub(super) fn snapshot_object(&self, key: ObjectKey) -> Result<Object, ObjectStoreError> {
+        // Copy immutable data without promoting it into the local cache.
+        let bytes = match self.local.object_store.read(key)? {
+            Some(bytes) => bytes,
+            None => self
+                .remote
+                .as_ref()
+                .ok_or_else(|| not_found(key))?
+                .object_store
+                .read(key)?
+                .ok_or_else(|| not_found(key))?,
+        };
+
+        Ok(object_from_trusted_bytes(key, bytes))
+    }
+
     pub(crate) fn stat_local(&self, object: &DiskObject) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
         self.local.object_store.stat(object.key)
     }

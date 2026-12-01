@@ -92,6 +92,7 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone)]
 pub struct SnapshotRepo {
     root: SnapshotDirPath,
     pub(super) inner: DirTrie,
@@ -137,7 +138,7 @@ impl SnapshotRepo {
     pub(super) async fn untyped_object_reader(
         &self,
         hash: blake3::Hash,
-    ) -> io::Result<<Self as ObjectProvider>::Reader> {
+    ) -> io::Result<<Self as ObjectProvider>::AsyncReader> {
         tokio::fs::File::open(self.inner.file_path(hash.as_bytes()))
             .await
             .map(tokio::io::BufReader::new)
@@ -145,9 +146,14 @@ impl SnapshotRepo {
 }
 
 impl ObjectProvider for SnapshotRepo {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
+    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
+    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send {
         self.inner.object_reader(key)
+    }
+
+    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+        self.inner.object_reader_blocking(key)
     }
 }

@@ -107,10 +107,11 @@ impl<'de> Deserialize<'de> for Snapshot {
     }
 }
 
+#[derive(Clone)]
 pub struct SnapshotRepo {
     root: SnapshotDirPath,
-    pages: DirTrie,
-    blobs: DirTrie,
+    pub(super) pages: DirTrie,
+    pub(super) blobs: DirTrie,
 }
 
 impl SnapshotRepo {
@@ -161,7 +162,7 @@ impl SnapshotRepo {
     pub(super) async fn untyped_object_reader(
         &self,
         hash: blake3::Hash,
-    ) -> io::Result<<Self as ObjectProvider>::Reader> {
+    ) -> io::Result<<Self as ObjectProvider>::AsyncReader> {
         let reader = |trie: &DirTrie| {
             let path = trie.file_path(hash.as_bytes());
             async move { tokio::fs::File::open(path).await.map(tokio::io::BufReader::new) }
@@ -204,12 +205,20 @@ impl SnapshotRepo {
 }
 
 impl ObjectProvider for SnapshotRepo {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
+    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
+    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send {
         match key {
             ObjectKey::Page(_) => self.pages.object_reader(key),
             ObjectKey::Blob(_) => self.blobs.object_reader(key),
+        }
+    }
+
+    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+        match key {
+            ObjectKey::Page(_) => self.pages.object_reader_blocking(key),
+            ObjectKey::Blob(_) => self.blobs.object_reader_blocking(key),
         }
     }
 }

@@ -1,8 +1,9 @@
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs::{self, File},
-    io::{self, Write as _},
+    fs::File,
+    io::{self, Read as _, Write as _},
+    mem,
     num::NonZeroUsize,
     time::Instant,
 };
@@ -10,7 +11,7 @@ use std::{
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::{
     compression::{CompressReader, CompressType},
-    dir_trie::{o_excl, o_rdonly, DirTrie},
+    dir_trie::{o_excl, o_rdonly},
     lockfile::Lockfile,
 };
 use spacetimedb_lib::bsatn;
@@ -19,9 +20,15 @@ use spacetimedb_paths::{
     FromPathUnchecked as _,
 };
 use spacetimedb_primitives::TableId;
-use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, tiered::BlobMap};
+use spacetimedb_table::{
+    blob_store::BlobHash,
+    page::Page,
+    page_pool::PagePool,
+    tiered::{BlobMap, ObjectKey, PageHash},
+};
 use tempfile::NamedTempFile;
 
+use crate::remote::ObjectProvider;
 use crate::{
     v0, v1, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
     TableEntry, TablePages, MAGIC, SNAPSHOT_DIR_EXT, ZERO_HASH_DENOTING_ABSENT_PAGE,
@@ -110,15 +117,17 @@ pub(crate) fn read_from_reader(
 
 pub(crate) fn reconstruct_blob_store(
     blobs: &[BlobEntry],
-    repo: &DirTrie,
+    repo: &(impl ObjectProvider + ?Sized),
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<BlobMap, SnapshotError> {
     let mut blob_store = BlobMap::default();
 
+    let mut buf = Vec::new();
     for BlobEntry { hash, uses } in blobs {
-        // Read the bytes of the blob object.
-        let (buf, disk_bytes) = read_object_with_disk_bytes(repo, &hash.data, ObjectType::Blob(*hash))?;
-        metrics.disk_bytes += disk_bytes;
+        let mut reader = repo.object_reader_blocking(ObjectKey::from(*hash))?;
+        reader.read_to_end(&mut buf)?;
+
+        metrics.disk_bytes += buf.len() as u64;
 
         // Compute the blob's hash.
         let hash_start = Instant::now();
@@ -132,31 +141,18 @@ pub(crate) fn reconstruct_blob_store(
                 ObjectType::Blob(*hash),
                 hash.data,
                 computed_hash.data,
-                repo.root().to_path_buf(),
+                None,
             ));
         }
 
         if let Some(uses) = NonZeroUsize::new(*uses as usize) {
-            blob_store.insert_with_uses(hash, uses, buf.into());
+            blob_store.insert_with_uses(hash, uses, mem::take(&mut buf).into());
+        } else {
+            buf.clear();
         }
     }
 
     Ok(blob_store)
-}
-
-fn read_object_with_disk_bytes(
-    repo: &DirTrie,
-    file_id: &[u8; blake3::OUT_LEN],
-    ty: ObjectType,
-) -> Result<(Vec<u8>, u64), SnapshotError> {
-    let source_repo = || repo.root().to_path_buf();
-    let disk_bytes = fs::metadata(repo.file_path(file_id))
-        .map_err(|cause| SnapshotError::read_object(ty, source_repo(), cause))?
-        .len();
-    let buf = repo
-        .read_entry(file_id)
-        .map_err(|cause| SnapshotError::read_object(ty, source_repo(), cause))?;
-    Ok((buf, disk_bytes))
 }
 
 /// Reconstruct all the table data from `self`,
@@ -171,7 +167,7 @@ fn read_object_with_disk_bytes(
 /// as detected by comparing the hash of its bytes to the hash recorded in `self`.
 pub(crate) fn reconstruct_tables(
     tables: &[TableEntry],
-    repo: &DirTrie,
+    repo: &(impl ObjectProvider + ?Sized),
     page_pool: &PagePool,
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
@@ -182,7 +178,7 @@ pub(crate) fn reconstruct_tables(
 }
 
 fn reconstruct_one_table(
-    repo: &DirTrie,
+    repo: &(impl ObjectProvider + ?Sized),
     TableEntry { table_id, pages }: &TableEntry,
     page_pool: &PagePool,
     metrics: &mut SnapshotReadKindMetrics,
@@ -195,11 +191,12 @@ fn reconstruct_one_table(
 /// Fails if any of the pages files is missing or corrupted,
 /// as detected by comparing the hash of its bytes to the hash listed in `pages`.
 fn reconstruct_one_table_pages(
-    repo: &DirTrie,
+    repo: &(impl ObjectProvider + ?Sized),
     pages: &[blake3::Hash],
     page_pool: &PagePool,
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<TablePages, SnapshotError> {
+    let mut buf = Vec::new();
     pages
         .iter()
         .map(|hash| {
@@ -207,14 +204,18 @@ fn reconstruct_one_table_pages(
                 Ok(None)
             } else {
                 // Read the BSATN bytes of the on-disk page object.
-                let (buf, disk_bytes) = read_object_with_disk_bytes(repo, hash.as_bytes(), ObjectType::Page(*hash))?;
-                metrics.disk_bytes += disk_bytes;
+                // SAFETY: Manifest table entries contain page addresses.
+                // The content hash of the decoded page is checked below.
+                let key = unsafe { PageHash::from_blake3(*hash) }.into();
+                let mut reader = repo.object_reader_blocking(key)?;
+                reader.read_to_end(&mut buf)?;
+
+                metrics.disk_bytes += buf.len() as u64;
 
                 // Deserialize the bytes into a `Page`.
                 let page = page_pool.take_deserialize_from(&buf);
-                let page = page.map_err(|cause| {
-                    SnapshotError::deserialize(ObjectType::Page(*hash), repo.root().to_path_buf(), cause)
-                })?;
+                buf.clear();
+                let page = page.map_err(|cause| SnapshotError::deserialize(ObjectType::Page(*hash), None, cause))?;
 
                 // Compute the hash of the page.
                 let hash_start = Instant::now();
@@ -228,7 +229,7 @@ fn reconstruct_one_table_pages(
                         ObjectType::Page(*hash),
                         *hash.as_bytes(),
                         *computed_hash.as_bytes(),
-                        repo.root().to_path_buf(),
+                        None,
                     ));
                 }
 
