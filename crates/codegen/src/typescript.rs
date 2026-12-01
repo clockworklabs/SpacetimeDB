@@ -976,6 +976,7 @@ fn generate_module(module: &ModuleDef, options: &CodegenOptions, dir: &str, file
     let mut output = CodeIndenter::new(String::new(), INDENT);
     let out = &mut output;
     print_auto_generated_file_comment(out);
+    print_lint_suppression(out);
 
     // pre-populate with reserved words
     let mut used: BTreeSet<String> = [
@@ -1736,6 +1737,7 @@ fn entry_point(module: &ModuleDef, options: &CodegenOptions, dir: &str, ext: &st
     let mut header = CodeIndenter::new(String::new(), INDENT);
     print_auto_generated_file_comment(&mut header);
     crate::util::print_auto_generated_version_comment(&mut header);
+    print_lint_suppression(&mut header);
     let mut code = header.into_inner();
     writeln!(code, "import * as moduleSchema from './module{ext}';").unwrap();
     writeln!(code, "import {{ createClient, type EventContextInterface, type ReducerEventContextInterface, type SubscriptionEventContextInterface, type ErrorContextInterface, type SubscriptionHandleImpl, type RemoteModuleOf }} from 'spacetimedb';").unwrap();

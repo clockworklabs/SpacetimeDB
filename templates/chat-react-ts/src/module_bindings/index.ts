@@ -3,6 +3,8 @@
 
 // This was generated using spacetimedb cli version 2.17.0 (commit 29a9bb4aa16e1e718433a39e1bd6e2fbab8f4029).
 
+/* eslint-disable */
+/* tslint:disable */
 import * as moduleSchema from './module';
 import {
   createClient,
