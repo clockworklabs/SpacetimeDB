@@ -1,5 +1,6 @@
 import type { ParamsObj } from '../lib/reducers.ts';
 import type { ReducerSchema } from '../lib/reducer_schema.ts';
+import type { ViewReturnRow, ViewReturnTypeBuilder } from '../server/views.ts';
 import {
   FunctionSchema,
   FunctionGroup,
@@ -27,8 +28,13 @@ import type { DbConnectionConfig } from './db_connection_impl.ts';
 import { DbConnectionImpl } from './db_connection_impl.ts';
 import { DbConnectionBuilder as Builder } from './db_connection_builder.ts';
 import { SubscriptionBuilderImpl } from './subscription_builder_impl.ts';
-import { reducerSchema, reducersToSchema } from './reducers.ts';
-import { procedureSchema } from './procedures.ts';
+import {
+  reducerSchema,
+  reducersToSchema,
+  type ReducersToSchema,
+} from './reducers.ts';
+import { procedureSchema, type ProcedureDef } from './procedures.ts';
+import type { ConvertToAccessorMap } from './schema.ts';
 import { _MINIMUM_CLI_VERSION } from './version.ts';
 import type { RemoteModule, UntypedRemoteModule } from './spacetime_module.ts';
 
@@ -56,11 +62,7 @@ type FunctionEntries<Module> = UnionToIntersection<
 >;
 type ViewRow<D> =
   D extends FunctionSchema<'view' | 'anonymousView', any, infer R, any>
-    ? R extends ArrayBuilder<infer B> | OptionBuilder<infer B>
-      ? B extends RowBuilder<infer Row>
-        ? Row
-        : never
-      : never
+    ? ViewReturnRow<Extract<R, ViewReturnTypeBuilder>>
     : never;
 type ViewTable<K extends string, D> = TableToSchema<
   K,
@@ -119,16 +121,9 @@ type FunctionDescriptor<
   Return,
   Accessor extends string,
 > = Kind extends 'procedure'
-  ? ReturnType<
-      typeof procedureSchema<
-        Name,
-        Params,
-        Extract<Return, TypeBuilder<any, any>>,
-        Accessor
-      >
-    >
-  : ReturnType<
-      typeof reducersToSchema<readonly [ReducerSchema<Name, Params, Accessor>]>
+  ? ProcedureDef<Name, Params, Extract<Return, TypeBuilder<any, any>>, Accessor>
+  : ReducersToSchema<
+      readonly [ReducerSchema<Name, Params, Accessor>]
     >['reducers'][number];
 
 // Collect function descriptors; client accessor and server wire prefixes can differ.
@@ -188,9 +183,9 @@ export type RemoteModuleOfSchema<
   { procedures: readonly ModuleFunctions<Module, 'procedure'>[] }
 > & { viewsWithArgs: readonly string[] };
 
-type AccessorMap<T extends { accessorName: string }> = NestAccessors<{
-  [F in T as F['accessorName']]: F;
-}>;
+type AccessorMap<T extends { accessorName: string }> = NestAccessors<
+  ConvertToAccessorMap<readonly T[]>
+>;
 
 type WithAliases<T, A extends Record<string, string>> = T & {
   /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
@@ -212,15 +207,7 @@ export interface Client<Module, A extends Record<string, string> = {}> {
     builder(): Builder<ClientConnection<Module, A>>;
     prototype: ClientConnection<Module, A>;
   };
-  DbConnectionBuilder: {
-    new (
-      remoteModule: RemoteModuleOfSchema<Module, A>,
-      connection: (
-        config: DbConnectionConfig<RemoteModuleOfSchema<Module, A>>
-      ) => ClientConnection<Module, A>
-    ): Builder<ClientConnection<Module, A>>;
-    prototype: Builder<ClientConnection<Module, A>>;
-  };
+  DbConnectionBuilder: typeof Builder<ClientConnection<Module, A>>;
   SubscriptionBuilder: typeof SubscriptionBuilderImpl<
     RemoteModuleOfSchema<Module, A>
   >;
