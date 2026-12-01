@@ -83,6 +83,13 @@ export function Board({
 
   return (
     <section className={attacking ? 'board targeting' : 'board'}>
+      <Mothership
+        seat={enemy}
+        enemy
+        active={turnOwner === 'enemy'}
+        targetable={attacking && !shieldUp}
+        onClick={() => attackTarget()}
+      />
       <div className={`zone enemy${turnOwner === 'enemy' ? ' active' : ''}`}>
         <div className="lane">
           {enemyShips.map(ship => {
@@ -98,13 +105,6 @@ export function Board({
           })}
           <EmptySlots used={enemyShips.length} />
         </div>
-        <Mothership
-          seat={enemy}
-          enemy
-          active={turnOwner === 'enemy'}
-          targetable={attacking && !shieldUp}
-          onClick={() => attackTarget()}
-        />
       </div>
 
       <div className={`turn-bar turn-${turnOwner}`}>
@@ -131,7 +131,6 @@ export function Board({
       </div>
 
       <div className={`zone ally${turnOwner === 'ally' ? ' active' : ''}`}>
-        <Mothership seat={me} active={turnOwner === 'ally'} />
         <div className="lane">
           {myShips.map(ship => {
             const canSelect = myTurn && ship.ready;
@@ -155,19 +154,22 @@ export function Board({
         </div>
       </div>
 
-      <div className="hand">
-        {hand.map(card => (
-          <HandCard
-            key={card.id.toString()}
-            card={card}
-            playable={
-              myTurn &&
-              card.cost <= me.energy &&
-              myShips.length < MAX_SHIPS_IN_PLAY
-            }
-            onPlay={() => onPlayCard(card.id)}
-          />
-        ))}
+      <div className="deck">
+        <Mothership seat={me} active={turnOwner === 'ally'} />
+        <div className="hand">
+          {hand.map(card => (
+            <HandCard
+              key={card.id.toString()}
+              card={card}
+              playable={
+                myTurn &&
+                card.cost <= me.energy &&
+                myShips.length < MAX_SHIPS_IN_PLAY
+              }
+              onPlay={() => onPlayCard(card.id)}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

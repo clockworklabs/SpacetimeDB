@@ -1,5 +1,5 @@
 import { EnergyCrystal } from './art/Icons';
-import { MothershipArt } from './art/Motherships';
+import { MothershipCore } from './art/Motherships';
 import type * as Types from './module_bindings/types';
 
 // These match the constants at the top of spacetimedb/src/index.ts. The
@@ -56,33 +56,47 @@ export function Mothership({
   targetable?: boolean;
   onClick?: () => void;
 }) {
-  const classes = ['mothership', active && 'active', targetable && 'targetable']
+  const classes = [
+    'mothership',
+    enemy ? 'enemy' : 'ally',
+    active && 'active',
+    targetable && 'targetable',
+  ]
     .filter(Boolean)
     .join(' ');
   const damaged = seat.hull < MOTHERSHIP_HULL;
+  // The mothership is drawn as a hull plate along the screen edge: the
+  // enemy's hangs from the top and yours runs along the bottom under your
+  // hand. The numbers sit on either side of the prow in the middle.
   const content = (
     <>
-      {/* The key restarts the hit animation every time the hull changes. */}
+      {/* The key restarts the hit flash every time the hull changes. */}
       <span
-        className={damaged ? 'mothership-figure hit' : 'mothership-figure'}
+        className={damaged ? 'hull-plate hit' : 'hull-plate'}
         key={seat.hull}
-      >
-        <MothershipArt enemy={enemy} />
-      </span>
+      />
       <span className="mothership-data">
-        <span className="mothership-name">{seat.name}</span>
-        <HullMeter hull={seat.hull} />
-        <EnergyMeter energy={seat.energy} max={seat.maxEnergy} />
-        <span className="counts">
-          <span className="count">
-            <span className="label">Hand</span>
-            <span className="value">{seat.handCount}</span>
-          </span>
-          <span className="count">
-            <span className="label">Deck</span>
-            <span className="value">{seat.deckCount}</span>
+        <span className="mothership-port">
+          <span className="mothership-name">{seat.name}</span>
+          <HullMeter hull={seat.hull} />
+        </span>
+        <span />
+        <span className="mothership-starboard">
+          <EnergyMeter energy={seat.energy} max={seat.maxEnergy} />
+          <span className="counts">
+            <span className="count">
+              <span className="label">Hand</span>
+              <span className="value">{seat.handCount}</span>
+            </span>
+            <span className="count">
+              <span className="label">Deck</span>
+              <span className="value">{seat.deckCount}</span>
+            </span>
           </span>
         </span>
+      </span>
+      <span className="hull-core">
+        <MothershipCore enemy={enemy} />
       </span>
     </>
   );

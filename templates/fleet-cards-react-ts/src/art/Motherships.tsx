@@ -112,3 +112,27 @@ export function MothershipArt({ enemy }: { enemy?: boolean }) {
     </svg>
   );
 }
+
+// The glowing core in the prow of a mothership's hull on the board: your
+// carrier's reactor, or the dreadnought's charging gun.
+export function MothershipCore({ enemy }: { enemy?: boolean }) {
+  return (
+    <svg viewBox="0 0 52 52" aria-hidden="true">
+      {enemy ? (
+        <>
+          <polygon className="p2" points="26,1 47,26 26,51 5,26" />
+          <polygon className="p4" points="26,7 42,26 26,45 10,26" />
+          <polygon className="lamp" points="26,13 35,26 26,39 17,26" />
+          <polygon className="glint" points="26,20 30,26 26,32 22,26" />
+        </>
+      ) : (
+        <>
+          <polygon className="p2" points="26,1 48,14 48,38 26,51 4,38 4,14" />
+          <circle className="p4" cx="26" cy="26" r="17" />
+          <circle className="lamp" cx="26" cy="26" r="11" />
+          <circle className="glint" cx="26" cy="26" r="4.5" />
+        </>
+      )}
+    </svg>
+  );
+}

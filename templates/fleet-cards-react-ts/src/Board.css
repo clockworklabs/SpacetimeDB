@@ -1,18 +1,21 @@
-/* The game board: top bar, enemy zone, turn bar, your zone, your hand. */
+/* The game board, top to bottom: the enemy mothership, the enemy lane, the
+   turn bar, your lane, and your mothership with your hand on its deck. */
 
 .app {
+  --topbar: 28px;
+
   display: grid;
   gap: 6px;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: var(--topbar) 1fr;
   height: 100dvh;
   margin: 0 auto;
   max-width: 1480px;
-  min-height: 720px;
-  padding: 10px 24px 14px;
+  min-height: 826px;
+  padding: 10px 24px 0;
 }
 
 .topbar {
-  align-items: baseline;
+  align-items: center;
   display: flex;
   justify-content: space-between;
 }
@@ -30,7 +33,7 @@
 .app > .error {
   left: 50%;
   position: fixed;
-  top: 10px;
+  top: 108px;
   transform: translateX(-50%);
   z-index: 20;
 }
@@ -38,28 +41,24 @@
 .board {
   display: grid;
   gap: 6px;
-  grid-template-rows: minmax(178px, 1fr) auto minmax(178px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(178px, 1fr) auto minmax(178px, 1fr) auto;
   min-height: 0;
 }
 
-/* Zones: one for each fleet. Each has a mothership and a lane of ships. The
-   enemy mothership sits top right and yours bottom left. */
+/* Zones: one lane of ships for each fleet. */
 
 .zone {
   --side: var(--green);
 
   align-items: center;
   display: grid;
-  gap: 20px;
-  grid-template-columns: clamp(380px, 32vw, 460px) 1fr;
   padding: 6px 16px;
   position: relative;
 }
 
 .zone.enemy {
   --side: var(--red);
-
-  grid-template-columns: 1fr clamp(380px, 32vw, 460px);
 }
 
 /* A faint floor in the side's colour, brighter while it is that side's
@@ -103,32 +102,35 @@
   position: relative;
 }
 
-/* Motherships */
+/* Motherships: a hull plate along the screen edge, with a prow in the middle
+   pointing at the other fleet. The enemy's hangs from the top; yours runs
+   along the bottom and your hand lies on it. */
 
 .mothership {
-  align-items: center;
+  --side: var(--green);
+  --trim: color-mix(in srgb, var(--side) 34%, var(--n5));
+  --prow: 20px;
+  --prow-w: 132px;
+
   background: none;
   border: 0;
   color: inherit;
-  display: grid;
+  display: block;
   font: inherit;
-  --figure: clamp(150px, 12.5vw, 190px);
-
-  gap: 16px;
-  grid-template-columns: var(--figure) 1fr;
   letter-spacing: 0;
-  padding: 4px;
+  padding: 0;
   position: relative;
   text-align: left;
   text-transform: none;
+  width: 100%;
 }
 
-.zone.enemy .mothership {
-  grid-template-columns: 1fr var(--figure);
+.mothership.enemy {
+  --side: var(--red);
 }
 
-.zone.enemy .mothership-figure {
-  order: 1;
+.mothership.active {
+  --trim: var(--side);
 }
 
 .mothership:disabled {
@@ -136,43 +138,130 @@
   opacity: 1;
 }
 
-.mothership-figure {
-  animation: hover-drift 6s ease-in-out infinite alternate;
-  display: block;
-  width: var(--figure);
-  filter: drop-shadow(
-    0 0 14px color-mix(in srgb, var(--side) 22%, transparent)
-  );
-  position: relative;
+/* The plate is a trim-coloured shape with a dark face laid over it, the way
+   a card draws its border. Every filter here starts with brightness() so
+   the hit flash can fade back into it. */
+.hull-plate {
+  filter: brightness(1)
+    drop-shadow(0 0 10px color-mix(in srgb, var(--side) 14%, transparent));
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
   transition: filter 0.4s;
 }
 
-.mothership.active .mothership-figure {
-  filter: drop-shadow(
-    0 0 22px color-mix(in srgb, var(--side) 55%, transparent)
+.mothership.active .hull-plate {
+  filter: brightness(1)
+    drop-shadow(0 0 16px color-mix(in srgb, var(--side) 40%, transparent));
+}
+
+.hull-plate::before,
+.hull-plate::after {
+  clip-path: var(--hull);
+  content: '';
+  position: absolute;
+}
+
+.hull-plate::before {
+  background: var(--trim);
+  inset: 0;
+  transition: background 0.4s;
+}
+
+.hull-plate::after {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 79px,
+      rgb(255 255 255 / 4%) 79px 80px
+    ),
+    linear-gradient(
+      var(--hull-shade),
+      color-mix(in srgb, var(--side) 7%, #14151b),
+      #0b0c10 78%
+    );
+  inset: 1px;
+}
+
+.mothership.enemy {
+  --hull-shade: to bottom;
+  --hull: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--prow) - 26px),
+    calc(100% - 30px) calc(100% - var(--prow)),
+    calc(50% + var(--prow-w) / 2 + 18px) calc(100% - var(--prow)),
+    calc(50% + var(--prow-w) / 2) 100%,
+    calc(50% - var(--prow-w) / 2) 100%,
+    calc(50% - var(--prow-w) / 2 - 18px) calc(100% - var(--prow)),
+    30px calc(100% - var(--prow)),
+    0 calc(100% - var(--prow) - 26px)
   );
+
+  height: 100px;
+  justify-self: center;
+  /* Pulled up past the top bar, so the hull hangs from the screen edge. */
+  margin-top: calc(-1 * (var(--topbar) + 16px));
+  padding: 12px 34px calc(var(--prow) + 14px);
+  width: min(940px, 100% - 300px);
 }
 
-@keyframes hover-drift {
-  from {
-    translate: 0 -2px;
-  }
-
-  to {
-    translate: 0 3px;
-  }
-}
-
-.mothership-data {
+.deck {
   display: grid;
-  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+}
+
+.mothership.ally {
+  --hull-shade: to top;
+  --hull: polygon(
+    0 100%,
+    100% 100%,
+    100% calc(var(--prow) + 26px),
+    calc(100% - 30px) var(--prow),
+    calc(50% + var(--prow-w) / 2 + 18px) var(--prow),
+    calc(50% + var(--prow-w) / 2) 0,
+    calc(50% - var(--prow-w) / 2) 0,
+    calc(50% - var(--prow-w) / 2 - 18px) var(--prow),
+    30px var(--prow),
+    0 calc(var(--prow) + 26px)
+  );
+
+  padding: calc(var(--prow) + 10px) 34px 0;
+  /* Static, so the plate fills the whole deck, under the hand too. */
+  position: static;
+}
+
+/* Name and hull on one side of the prow, energy and cards on the other. */
+.mothership-data {
+  align-items: center;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) var(--prow-w) minmax(0, 1fr);
+  height: 40px;
+  margin: 0 auto;
+  max-width: 872px;
+  position: relative;
+}
+
+.mothership-port,
+.mothership-starboard {
+  align-items: center;
+  display: flex;
+  gap: 18px;
   min-width: 0;
 }
 
+.mothership-starboard {
+  justify-content: flex-end;
+}
+
 .mothership-name {
-  font-size: 1.125rem;
+  flex: 0 1 auto;
+  font-size: 1.0625rem;
   font-weight: 500;
   letter-spacing: -0.02em;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -182,12 +271,52 @@
   color: var(--side);
 }
 
+.mothership-port .meter {
+  flex: 1 1 200px;
+  max-width: 300px;
+  min-width: 150px;
+}
+
+/* The glowing core in the prow. */
+.hull-core {
+  display: block;
+  height: 52px;
+  left: 50%;
+  position: absolute;
+  translate: -50% 0;
+  width: 52px;
+}
+
+.mothership.enemy .hull-core {
+  bottom: 6px;
+}
+
+.mothership.ally .hull-core {
+  top: 6px;
+}
+
+.hull-core svg {
+  display: block;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--side) 55%, transparent));
+  overflow: visible;
+}
+
+.hull-core svg * {
+  stroke: var(--ink);
+  stroke-linejoin: round;
+  stroke-width: 1.1;
+}
+
+.hull-core svg .glint {
+  stroke: none;
+}
+
 /* A meter is a label, a bar and one number. */
 .meter {
   align-items: center;
   display: grid;
   gap: 8px;
-  grid-template-columns: 48px 1fr 22px;
+  grid-template-columns: auto 1fr 22px;
 }
 
 .meter .value {
@@ -239,17 +368,13 @@
 
 .counts {
   display: flex;
-  gap: 18px;
+  gap: 14px;
 }
 
 .count {
   align-items: baseline;
   display: flex;
-  gap: 8px;
-}
-
-.count .label {
-  width: 48px;
+  gap: 7px;
 }
 
 /* Number shapes: crystal, burst and armour plate. */
@@ -499,7 +624,7 @@
 
 /* While you pick a target, enemies you cannot hit fade back. */
 .board.targeting .zone.enemy .unit:not(.targetable),
-.board.targeting .zone.enemy .mothership:not(.targetable) {
+.board.targeting .mothership.enemy:not(.targetable) {
   opacity: 0.38;
 }
 
@@ -513,8 +638,18 @@
   box-shadow: 0 0 16px rgb(255 76 76 / 55%);
 }
 
+/* A targetable mothership: the whole hull edge turns red, and the brackets
+   lock onto its core. */
+.mothership.targetable {
+  --trim: var(--red);
+}
+
+.mothership.targetable .hull-plate {
+  filter: brightness(1) drop-shadow(0 0 14px rgb(255 76 76 / 60%));
+}
+
 .unit.targetable .unit-art::after,
-.mothership.targetable .mothership-figure::after {
+.mothership.targetable .hull-core::after {
   --bracket: var(--text);
 
   animation: lock-on 0.7s ease-in-out infinite alternate;
@@ -536,7 +671,7 @@
 }
 
 .targetable:hover .unit-art::after,
-.mothership.targetable:hover .mothership-figure::after {
+.mothership.targetable:hover .hull-core::after {
   --bracket: var(--red);
 
   animation: none;
@@ -558,10 +693,19 @@
   animation: hit 0.55s ease-out;
 }
 
-.mothership-figure.hit {
-  animation:
-    hit 0.55s ease-out,
-    hover-drift 6s ease-in-out 0.55s infinite alternate;
+/* A hull plate only flashes, since it is fixed to the screen edge. */
+.hull-plate.hit {
+  animation: hull-hit 0.55s ease-out;
+}
+
+@keyframes hull-hit {
+  0% {
+    filter: brightness(4) drop-shadow(0 0 18px var(--red));
+  }
+
+  40% {
+    filter: brightness(1.6) drop-shadow(0 0 12px var(--red));
+  }
 }
 
 @keyframes hit {
@@ -732,7 +876,8 @@
   gap: 10px;
   justify-content: safe center;
   min-height: 222px;
-  padding: 12px 4px 0;
+  padding: 12px 4px 8px;
+  position: relative;
 }
 
 .hand-card {
@@ -900,31 +1045,20 @@
   text-transform: uppercase;
 }
 
-/* Narrow windows: the hand scrolls sideways, the ships get smaller and each
-   mothership stands above its numbers. */
+/* Narrow windows: the hand scrolls sideways, the ships get smaller and the
+   enemy hull spans the width below the top bar. */
 @media (max-width: 1180px) {
   .hand {
     overflow-x: auto;
   }
 
-  .zone {
-    grid-template-columns: 230px 1fr;
+  .mothership.enemy {
+    margin-top: 0;
+    width: 100%;
   }
 
-  .zone.enemy {
-    grid-template-columns: 1fr 230px;
-  }
-
-  .mothership,
-  .zone.enemy .mothership {
-    --figure: 118px;
-
-    gap: 6px;
-    grid-template-columns: 1fr;
-  }
-
-  .zone.enemy .mothership-figure {
-    order: 0;
+  .app > .error {
+    top: 152px;
   }
 
   .unit,
@@ -954,43 +1088,90 @@
   }
 }
 
-/* Phones: each mothership becomes a slim bar above or below its lane. */
+/* Phones: each mothership becomes a slim bar with no prow, and its numbers
+   wrap onto two rows. */
 @media (max-width: 860px) {
   .app {
     height: auto;
     min-height: 100dvh;
-    padding: 8px 10px 12px;
+    padding: 8px 10px 0;
   }
 
-  .zone,
-  .zone.enemy {
-    gap: 8px;
-    grid-template-columns: 1fr;
+  .zone {
     padding: 6px 0;
   }
 
-  .zone.enemy .mothership {
-    order: -1;
+  .mothership {
+    --prow: 0px;
   }
 
-  .zone.ally .mothership {
-    order: 1;
+  .mothership.enemy {
+    --hull: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - 12px),
+      calc(100% - 12px) 100%,
+      12px 100%,
+      0 calc(100% - 12px)
+    );
+
+    height: auto;
+    padding: 8px 12px;
   }
 
-  .mothership,
-  .zone.enemy .mothership {
-    --figure: 92px;
+  .mothership.ally {
+    --hull: polygon(
+      0 12px,
+      12px 0,
+      calc(100% - 12px) 0,
+      100% 12px,
+      100% 100%,
+      0 100%
+    );
 
-    gap: 10px;
-    grid-template-columns: var(--figure) 1fr;
+    padding: 8px 12px 0;
+  }
+
+  .app > .error {
+    top: 110px;
+  }
+
+  /* No core is drawn, but it stays as the frame for the target brackets,
+     stretched over the whole bar. */
+  .hull-core svg {
+    display: none;
+  }
+
+  .mothership.enemy .hull-core {
+    height: auto;
+    inset: 0;
+    translate: none;
+    width: auto;
+  }
+
+  .mothership.ally .hull-core {
+    display: none;
   }
 
   .mothership-data {
-    gap: 4px;
+    gap: 4px 12px;
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .mothership-starboard {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    justify-content: space-between;
+  }
+
+  .mothership-port .meter {
+    max-width: none;
   }
 
   .mothership-name {
     font-size: 1rem;
+    max-width: 110px;
   }
 
   .lane {
@@ -1078,14 +1259,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mothership-figure,
-  .mothership-figure.hit,
+  .hull-plate.hit,
   .shield-field,
   .unit,
   .unit-ring,
   .unit-ring::after,
   .unit-art::after,
-  .mothership-figure::after,
+  .hull-core::after,
   .hit,
   .turn-label,
   .hand-card,
