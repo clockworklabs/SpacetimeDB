@@ -139,18 +139,30 @@ internal record MigrationDeclaration
     {
         for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
         {
-            if (
-                type.Name == "Dropped"
-                && type.ContainingType?.GetAttributes()
-                    .Any(a => a.AttributeClass?.ToString() == typeof(MigrationAttribute).FullName)
-                    == true
-            )
+            if (type.Name == "Dropped" && type.ContainingType is { } outer && IsMigration(outer))
             {
                 return type;
             }
         }
         return null;
     }
+
+    /// <summary>The migration class that contains <paramref name="symbol"/>, if any.</summary>
+    public static INamedTypeSymbol? GetMigration(ISymbol symbol)
+    {
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (IsMigration(type))
+            {
+                return type;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsMigration(INamedTypeSymbol type) =>
+        type.GetAttributes()
+            .Any(a => a.AttributeClass?.ToString() == typeof(MigrationAttribute).FullName);
 
     // This is used to throw ErrorDescriptor.DroppedColumnTypeOutsideDropped
     public static ITypeSymbol? FindTypeOutsideDropped(ITypeSymbol type, INamedTypeSymbol dropped)

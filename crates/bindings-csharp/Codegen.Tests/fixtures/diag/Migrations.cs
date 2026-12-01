@@ -85,7 +85,8 @@ public static partial class TestMigrationDuplicateHash2
     public static void Migrate(MigrationContext ctx) { }
 }
 
-// Invalid: Dropped declares things other than the old schema's tables and types.
+// Invalid: Dropped declares things other than the old schema's tables and types, and a table is
+// declared outside Dropped.
 [SpacetimeDB.Migration(Hash = "0x0000000000000000000000000000000000000000000000000000000000000008")]
 public static partial class TestMigrationDroppedContents
 {
@@ -130,6 +131,13 @@ public static partial class TestMigrationDroppedContents
             "SELECT * FROM DroppedDefault"
         );
 #pragma warning restore STDB_UNSTABLE
+    }
+
+    // A table outside Dropped would be a table of the new schema.
+    [SpacetimeDB.Table(Accessor = "TableOutsideDropped")]
+    internal partial struct TableOutsideDropped
+    {
+        public int Value;
     }
 
     public static void Migrate(MigrationContext ctx) { }
