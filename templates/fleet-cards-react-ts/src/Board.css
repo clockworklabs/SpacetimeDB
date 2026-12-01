@@ -1514,20 +1514,21 @@
 
 /* What a spell does, on up to two lines. Two lines hold 124px of letters
    each, so by the sum on `.card-name` an effect of `--letters` letters fits
-   at about 360px divided by that many. The box starts a little higher than
-   a ship's numbers, so that both lines clear the frame. */
+   at about 360px divided by that many, down to about 50 letters. The box
+   ends 2px above the frame line in the middle of the card, and two lines at
+   the largest size fill it exactly. */
 .card-text {
   align-content: center;
   color: var(--n1);
   display: grid;
   font-family: var(--mono);
-  font-size: clamp(0.4375rem, 360px / var(--letters), 0.59375rem);
+  font-size: clamp(0.4375rem, 360px / var(--letters), 0.5625rem);
   font-weight: 700;
-  height: 22px;
+  height: 18px;
   inset-block-start: 195px;
   inset-inline: 13px;
   letter-spacing: 0.05em;
-  line-height: 1.1;
+  line-height: 1;
   text-align: center;
   text-transform: uppercase;
   text-wrap: balance;
