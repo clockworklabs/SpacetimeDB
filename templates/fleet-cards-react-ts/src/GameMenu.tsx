@@ -11,15 +11,19 @@ export function GameMenu({
 }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const gear = useRef<HTMLButtonElement>(null);
 
-  // A press anywhere else, or Escape, closes the menu.
+  // A press anywhere else, or Escape, closes the menu. Escape puts the
+  // focus back on the gear.
   useEffect(() => {
     if (!open) return;
     const pressed = (event: PointerEvent) => {
       if (!menu.current?.contains(event.target as Node)) setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      gear.current?.focus();
     };
     window.addEventListener('pointerdown', pressed);
     window.addEventListener('keydown', key);
@@ -32,11 +36,13 @@ export function GameMenu({
   return (
     <div className="game-menu" ref={menu}>
       <button
-        aria-expanded={open}
-        aria-haspopup="menu"
+        aria-controls="game-menu-list"
+        aria-expanded={open && canConcede}
         aria-label="Game menu"
         className="gear"
+        disabled={!canConcede}
         onClick={() => setOpen(!open)}
+        ref={gear}
         type="button"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -44,16 +50,14 @@ export function GameMenu({
           <circle cx="12" cy="12" r="3.4" />
         </svg>
       </button>
-      {open && (
-        <div className="game-menu-list" role="menu">
+      {open && canConcede && (
+        <div className="game-menu-list" id="game-menu-list">
           <button
             className="danger"
-            disabled={!canConcede}
             onClick={() => {
               setOpen(false);
               onConcede();
             }}
-            role="menuitem"
             type="button"
           >
             Concede

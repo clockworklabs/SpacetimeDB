@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 type Point = { x: number; y: number };
 
 // The arrow bows a little to one side of the straight path. Its shapes are
@@ -25,7 +27,7 @@ function bowedCurve(from: Point, to: Point) {
   const length = lengths[steps];
 
   // The point `distance` pixels along the curve, the direction the curve
-  // runs there in degrees, and the unit normal to its left.
+  // runs there in degrees, and the unit normal across it.
   const along = (distance: number) => {
     const d = Math.max(0, Math.min(length, distance));
     let i = 1;
@@ -49,7 +51,8 @@ function bowedCurve(from: Point, to: Point) {
 }
 
 type Curve = ReturnType<typeof bowedCurve>;
-const n = (value: number) => value.toFixed(1);
+// SVG path numbers, to a tenth of a pixel.
+const fixed = (value: number) => value.toFixed(1);
 
 // The points `offset(u)` to the left of the curve from `start` to `end`,
 // where `u` runs from 0 to 1.
@@ -63,7 +66,7 @@ function offsetPoints(
   return Array.from({ length: count + 1 }, (_, i) => {
     const u = i / count;
     const p = curve.along(start + (end - start) * u);
-    return `${n(p.x + p.nx * offset(u))} ${n(p.y + p.ny * offset(u))}`;
+    return `${fixed(p.x + p.nx * offset(u))} ${fixed(p.y + p.ny * offset(u))}`;
   });
 }
 
@@ -75,14 +78,14 @@ function band(
   left: (u: number) => number,
   right: (u: number) => number
 ) {
-  const one = offsetPoints(curve, start, end, left);
-  const other = offsetPoints(curve, start, end, right).reverse();
-  return `M${[...one, ...other].join('L')}Z`;
+  const leftEdge = offsetPoints(curve, start, end, left);
+  const rightEdge = offsetPoints(curve, start, end, right).reverse();
+  return `M${[...leftEdge, ...rightEdge].join('L')}Z`;
 }
 
 function arc(centre: Point, radius: number, fromDeg: number, toDeg: number) {
   const at = (deg: number) =>
-    `${n(centre.x + radius * Math.cos((deg * Math.PI) / 180))} ${n(
+    `${fixed(centre.x + radius * Math.cos((deg * Math.PI) / 180))} ${fixed(
       centre.y + radius * Math.sin((deg * Math.PI) / 180)
     )}`;
   return `M${at(fromDeg)}A${radius} ${radius} 0 0 1 ${at(toDeg)}`;
@@ -93,76 +96,109 @@ function arc(centre: Point, radius: number, fromDeg: number, toDeg: number) {
 const HEAD = 'M0 0L-36 -19L-27 -8.5L-27 8.5L-36 19Z';
 const HEAD_LIT = 'M0 0L-36 -19L-27 -8.5L-27 0Z';
 const HEAD_SHADED = 'M0 0L-27 0L-27 8.5L-36 19Z';
-// The diamond the arrow leaves from.
-const SOCKET = 'M-10 0L0 -10L10 0L0 10Z';
-const SOCKET_PIP = 'M-4 0L0 -4L4 0L0 4Z';
+
+type Box = { left: number; top: number; width: number; height: number };
 
 // The arrow drawn from an attacking ship or a spell card while you drag.
-// It covers the window and lets every pointer event through. Free, it runs
-// to the pointer as a hollow lance. Locked, `to` is the centre of the
-// target and `lockRadius` the radius of its ring: the lance fills, stops at
-// the ring, and lights the part of the ring it strikes.
+// It covers the window and lets every pointer event through. It leaves from
+// under `from`, the card or the ship's ring you aim with (a circle when
+// `round`), so the source stays on top. Free, it runs to the pointer as a
+// hollow lance. Locked on a target, it fills with the aim colour. Given
+// `ringRadius`, `to` is the centre of the target's ring: the lance stops
+// just outside it and lights the part of the ring it strikes.
 export function AimArrow({
   from,
+  round,
   to,
-  lockRadius,
+  locked,
+  ringRadius,
 }: {
-  from: Point;
+  from: Box;
+  round: boolean;
   to: Point;
-  lockRadius?: number;
+  locked: boolean;
+  ringRadius?: number;
 }) {
-  const locked = lockRadius !== undefined;
-  const curve = bowedCurve(from, to);
-  const end = curve.length - (locked ? lockRadius + 8 : 0);
-  const start = 9;
-  // A short arrow gets a smaller head.
-  const headScale = Math.max(0.62, Math.min(1.3, (end - 24) / 120));
+  const mask = `aim-cover-${useId().replace(/:/g, '')}`;
+  const centre = {
+    x: from.left + from.width / 2,
+    y: from.top + from.height / 2,
+  };
+  const inside = ({ x, y }: Point) =>
+    round
+      ? Math.hypot(x - centre.x, y - centre.y) < from.width / 2
+      : Math.abs(x - centre.x) < from.width / 2 &&
+        Math.abs(y - centre.y) < from.height / 2;
+
+  const curve = bowedCurve(centre, to);
+  // The tip stops this far outside the ring, and the contact arc is drawn
+  // halfway across that gap.
+  const gap = 8;
+  const end = curve.length - (ringRadius === undefined ? 0 : ringRadius + gap);
+  // Where the arrow comes out from under its source. It tapers from there.
+  let exit = 0;
+  while (exit < end && inside(curve.along(exit))) exit += 4;
+  // Too little shows to draw a head on.
+  if (end - exit < 24) return null;
+  const start = Math.max(0, exit - 6);
+  // A short arrow gets a smaller head. At full size the head is 36px long
+  // and the body runs 25px into it.
+  const headScale = Math.max(0.62, Math.min(1.3, (end - exit - 24) / 120));
   const bodyEnd = Math.max(start + 6, end - 25 * headScale);
   // The body widens toward the head.
   const halfWidth = (u: number) => 2.2 + (8.5 * headScale - 2.2) * u ** 1.25;
   const body = band(curve, start, bodyEnd, u => -halfWidth(u), halfWidth);
   const shade = band(curve, start, bodyEnd, () => 0.6, halfWidth);
-  const core = `M${offsetPoints(curve, start + 4, bodyEnd, () => 0).join('L')}`;
+  const core = `M${offsetPoints(curve, start, bodyEnd, () => 0).join('L')}`;
 
-  const place = (p: { x: number; y: number; degrees: number }) =>
-    `translate(${n(p.x)} ${n(p.y)}) rotate(${n(p.degrees)})`;
   const tip = curve.along(end);
-  const head = `${place(tip)} scale(${headScale.toFixed(2)})`;
+  const head = `translate(${fixed(tip.x)} ${fixed(tip.y)}) rotate(${fixed(
+    tip.degrees
+  )}) scale(${headScale.toFixed(2)})`;
   // Where the tip meets the ring, as an angle around the target.
   const strike = (Math.atan2(tip.y - to.y, tip.x - to.x) * 180) / Math.PI;
-  const contact = locked
-    ? arc(to, lockRadius + 4, strike - 33, strike + 33)
-    : '';
-  const contactLit = locked
-    ? arc(to, lockRadius + 4, strike - 30, strike + 30)
-    : '';
+  const contactRadius = (ringRadius ?? 0) + gap / 2;
+  const contactArc = (spread: number) =>
+    arc(to, contactRadius, strike - spread, strike + spread);
 
   return (
     <svg
       className={locked ? 'aim-arrow locked' : 'aim-arrow'}
       aria-hidden="true"
     >
-      {/* A dark outline goes under everything, as on the ships. */}
-      <path className="aim-ink" d={body} />
-      <path className="aim-ink" d={HEAD} transform={head} />
-      {locked && (
-        <>
-          <path className="aim-contact-ink" d={contact} />
-          <path className="aim-contact" d={contact} />
-          <path className="aim-contact-lit" d={contactLit} />
-        </>
-      )}
-      <path className="aim-body" d={body} />
-      <path className="aim-shade" d={shade} />
-      <path className="aim-core" d={core} />
-      <g transform={head}>
-        <path className="aim-head-lit" d={HEAD_LIT} />
-        <path className="aim-head-shaded" d={HEAD_SHADED} />
-      </g>
-      <g transform={place(curve.along(0))}>
-        <path className="aim-ink" d={SOCKET} />
-        <path className="aim-socket" d={SOCKET} />
-        <path className="aim-socket-pip" d={SOCKET_PIP} />
+      {/* Everything but the source, which the arrow passes under. */}
+      <mask id={mask} maskUnits="userSpaceOnUse">
+        <rect fill="#fff" height="100%" width="100%" />
+        {round ? (
+          <circle cx={centre.x} cy={centre.y} fill="#000" r={from.width / 2} />
+        ) : (
+          <rect
+            fill="#000"
+            height={from.height}
+            width={from.width}
+            x={from.left}
+            y={from.top}
+          />
+        )}
+      </mask>
+      <g mask={`url(#${mask})`}>
+        {/* A dark outline goes under everything, as on the ships. */}
+        <path className="aim-ink" d={body} />
+        <path className="aim-ink" d={HEAD} transform={head} />
+        {ringRadius !== undefined && (
+          <>
+            <path className="aim-contact-ink" d={contactArc(34)} />
+            <path className="aim-contact" d={contactArc(33)} />
+            <path className="aim-contact-lit" d={contactArc(30)} />
+          </>
+        )}
+        <path className="aim-body" d={body} />
+        <path className="aim-shade" d={shade} />
+        <path className="aim-core" d={core} />
+        <g transform={head}>
+          <path className="aim-head-lit" d={HEAD_LIT} />
+          <path className="aim-head-shaded" d={HEAD_SHADED} />
+        </g>
       </g>
     </svg>
   );

@@ -49,20 +49,24 @@ function EmptySlots({ used }: { used: number }) {
   ));
 }
 
-// Where the aim arrow ends. Over a target, it locks onto the ring the
-// target's brackets draw: around a ship's drawing or a mothership's core.
-// Otherwise it follows the pointer.
-function lockOn(target: string | undefined, pointer: { x: number; y: number }) {
-  const ring = target
-    ? document
-        .querySelector(`[data-target="${target}"]`)
-        ?.querySelector('.unit-art, .hull-core')
-        ?.getBoundingClientRect()
-    : undefined;
-  if (!ring) return { to: pointer };
+type Point = { x: number; y: number };
+
+// Where the aim arrow ends. Over a target framed by a square of brackets
+// (a ship's drawing, or a mothership's core on a wide screen), the arrow
+// snaps to the middle of that square, wherever on the target the pointer
+// is, and stops at its edge. Otherwise it ends at the pointer.
+function aimEnd(target: Element | null | undefined, pointer: Point) {
+  const box = target
+    ?.querySelector('.unit-art, .hull-core')
+    ?.getBoundingClientRect();
+  // A narrow screen hides your mothership's core, and stretches the
+  // enemy's across its whole hull, so neither frames a square there.
+  if (!box || box.width === 0 || box.width > box.height * 1.5) {
+    return { to: pointer };
+  }
   return {
-    to: { x: ring.left + ring.width / 2, y: ring.top + ring.height / 2 },
-    lockRadius: Math.min(ring.width, ring.height) / 2,
+    to: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+    ringRadius: box.width / 2,
   };
 }
 
@@ -311,16 +315,26 @@ export function Board({
       </div>
 
       {dragging && aim?.arrow && (
-        // The arrow leaves a card from its top edge, and a ship from the
-        // middle of its drawing.
+        // The arrow comes out from under the card you aim with, or from
+        // under the landing ring of the ship.
         <AimArrow
-          from={{
-            x: dragging.box.left + dragging.box.width / 2,
-            y:
-              dragging.box.top +
-              (dragging.source.kind === 'card' ? 0 : dragging.box.height * 0.4),
-          }}
-          {...lockOn(over, dragging)}
+          from={
+            dragging.source.kind === 'card'
+              ? dragging.box
+              : (document
+                  .querySelector(
+                    `[data-target="${shipTarget(dragging.source.id)}"] .unit-ring`
+                  )
+                  ?.getBoundingClientRect() ?? dragging.box)
+          }
+          round={dragging.source.kind === 'ship'}
+          locked={over !== undefined}
+          {...aimEnd(
+            over
+              ? dragging.over?.closest(`[data-target="${over}"]`)
+              : undefined,
+            { x: dragging.x, y: dragging.y }
+          )}
         />
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}

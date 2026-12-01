@@ -18,7 +18,6 @@
   --green: #4cf490;
   --blue: #02befa;
   --purple: #a880ff;
-  --violet: #8a38f5;
   --yellow: #fbdc8e;
   --teal: #00ccb4;
   --orange: #ff9e9e;
@@ -46,10 +45,9 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Deep space: two faint nebulae in the brand gradient's colours. */
+/* Deep space, with a faint green glow below your fleet. */
 body {
   background:
-    radial-gradient(70% 55% at 88% -5%, rgb(138 56 245 / 20%), transparent 70%),
     radial-gradient(60% 50% at 5% 105%, rgb(76 244 144 / 9%), transparent 70%),
     var(--space);
   background-attachment: fixed;

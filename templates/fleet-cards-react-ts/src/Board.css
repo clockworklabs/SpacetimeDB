@@ -78,7 +78,6 @@
   background: var(--surface);
   border: 1px solid var(--n5);
   box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 10px 100%, 0 calc(100% - 10px));
   display: grid;
   min-width: 160px;
   padding: 6px;
@@ -826,7 +825,7 @@
   --aim-shaded: color-mix(in srgb, var(--aim) 62%, var(--ink));
   --aim-dim: color-mix(in srgb, var(--aim) 26%, var(--ink));
 
-  filter: drop-shadow(0 0 7px var(--aim-glow));
+  filter: brightness(1) drop-shadow(0 0 7px var(--aim-glow));
   height: 100%;
   inset: 0;
   overflow: visible;
@@ -850,8 +849,7 @@
 
 .aim-body,
 .aim-head-lit,
-.aim-head-shaded,
-.aim-socket {
+.aim-head-shaded {
   fill: var(--aim-dim);
   stroke: var(--aim);
   stroke-linejoin: round;
@@ -871,11 +869,7 @@
   stroke-width: 2;
 }
 
-.aim-socket-pip {
-  fill: var(--aim);
-}
-
-.aim-arrow.locked :is(.aim-body, .aim-head-shaded, .aim-socket) {
+.aim-arrow.locked :is(.aim-body, .aim-head-shaded) {
   fill: var(--aim);
   stroke: none;
 }
@@ -894,10 +888,6 @@
   opacity: 0.95;
   stroke: var(--text);
   stroke-dasharray: none;
-}
-
-.aim-arrow.locked .aim-socket-pip {
-  fill: var(--text);
 }
 
 /* Where the lance strikes the target's ring. */
@@ -1722,6 +1712,7 @@
 
   .unit,
   .hand-card,
+  .gear,
   .gear svg {
     transition: none;
   }

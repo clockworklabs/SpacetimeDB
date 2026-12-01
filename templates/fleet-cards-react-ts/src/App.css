@@ -21,10 +21,7 @@
 }
 
 .title span {
-  background: linear-gradient(266deg, var(--green), var(--violet));
-  background-clip: text;
-  color: transparent;
-  padding-right: 0.06em;
+  color: var(--green);
 }
 
 .lockup {
@@ -241,9 +238,7 @@
 
 .result h2 {
   animation: headline 0.7s cubic-bezier(0.2, 0.9, 0.2, 1) 0.15s backwards;
-  background: linear-gradient(266deg, var(--green), var(--violet));
-  background-clip: text;
-  color: transparent;
+  color: var(--green);
   font-size: clamp(4rem, 16vw, 9rem);
   font-weight: 500;
   letter-spacing: -0.04em;
@@ -252,7 +247,7 @@
 }
 
 .result.enemy h2 {
-  background-image: linear-gradient(266deg, var(--orange), var(--red));
+  color: var(--red);
 }
 
 .result button {
