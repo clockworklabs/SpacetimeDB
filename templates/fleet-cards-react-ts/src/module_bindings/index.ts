@@ -50,6 +50,7 @@ import GameRow from './game_table';
 import MyHandRow from './my_hand_table';
 import PlayedRow from './played_table';
 import PlayerRow from './player_table';
+import RulesRow from './rules_table';
 import SeatRow from './seat_table';
 import ShipRow from './ship_table';
 
@@ -200,6 +201,14 @@ const tablesSchema = __schema({
       constraints: [],
     },
     MyHandRow
+  ),
+  rules: __table(
+    {
+      name: 'rules',
+      indexes: [],
+      constraints: [],
+    },
+    RulesRow
   ),
 });
 

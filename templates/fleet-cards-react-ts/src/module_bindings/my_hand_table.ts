@@ -9,7 +9,7 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from 'spacetimedb';
-import { CardKind } from './types';
+import { CardKind, Aim } from './types';
 
 export default __t.row({
   id: __t.u64(),
@@ -22,6 +22,11 @@ export default __t.row({
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
-  amount: __t.u8(),
+  charge: __t.bool(),
+  text: __t.string(),
+  harm: __t.bool(),
   holo: __t.bool(),
+  get aim() {
+    return Aim;
+  },
 });

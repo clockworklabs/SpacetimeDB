@@ -5,17 +5,12 @@ import { EnergyCrystal } from './art/Icons';
 import { FleetMark } from './art/Motherships';
 import type * as Types from './module_bindings/types';
 
-// These match the constants at the top of spacetimedb/src/index.ts. The
-// meters need them to know how many segments to draw.
-const MOTHERSHIP_HULL = 20;
-const MAX_ENERGY = 8;
-
-function HullMeter({ hull }: { hull: number }) {
+function HullMeter({ hull, max }: { hull: number; max: number }) {
   return (
-    <span className={hull <= MOTHERSHIP_HULL / 4 ? 'meter critical' : 'meter'}>
+    <span className={hull <= max / 4 ? 'meter critical' : 'meter'}>
       <span className="label">Hull</span>
       <span className="hull-bar">
-        {Array.from({ length: MOTHERSHIP_HULL }, (_, index) => (
+        {Array.from({ length: max }, (_, index) => (
           <span className={index < hull ? 'cell' : 'cell lost'} key={index} />
         ))}
       </span>
@@ -25,13 +20,21 @@ function HullMeter({ hull }: { hull: number }) {
 }
 
 // Crystals you can still spend are lit, spent ones are hollow, and the ones
-// you have not unlocked yet are dark.
-function EnergyMeter({ energy, max }: { energy: number; max: number }) {
+// you have not unlocked yet are dark. `cap` is the most a player can have.
+function EnergyMeter({
+  energy,
+  max,
+  cap,
+}: {
+  energy: number;
+  max: number;
+  cap: number;
+}) {
   return (
     <span className="meter">
       <span className="label">Energy</span>
       <span className="energy-bar">
-        {Array.from({ length: MAX_ENERGY }, (_, index) => {
+        {Array.from({ length: cap }, (_, index) => {
           const state =
             index < energy ? 'full' : index < max ? 'spent' : 'locked';
           return (
@@ -65,6 +68,7 @@ function HandFan({ count }: { count: number }) {
 
 export function Mothership({
   seat,
+  rules,
   enemy,
   fan,
   active,
@@ -74,6 +78,8 @@ export function Mothership({
   onClick,
 }: {
   seat: Types.Seat;
+  // The meters have a segment for each point of hull or energy there can be.
+  rules: Types.RuleSet;
   enemy?: boolean;
   // How many card backs to draw in the enemy's hand. Your own mothership
   // has none: your hand is on the table.
@@ -119,11 +125,15 @@ export function Mothership({
       <span className="mothership-data">
         <span className="mothership-port">
           <span className="mothership-name">{seat.name}</span>
-          <HullMeter hull={seat.hull} />
+          <HullMeter hull={seat.hull} max={rules.mothershipHull} />
         </span>
         <span />
         <span className="mothership-starboard">
-          <EnergyMeter energy={seat.energy} max={seat.maxEnergy} />
+          <EnergyMeter
+            energy={seat.energy}
+            max={seat.maxEnergy}
+            cap={rules.maxEnergy}
+          />
           <span className="counts">
             <span className="count">
               <span className="label">Hand</span>

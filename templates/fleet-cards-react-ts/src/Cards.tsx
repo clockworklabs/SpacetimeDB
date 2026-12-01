@@ -22,50 +22,67 @@ function weightClass(cost: number) {
   return 3;
 }
 
+// What it takes to draw a card's face. A card in your hand has it, and so
+// does a row of the `played` table, which is how a card the enemy played
+// can be shown. `text`, what the card's abilities do, is written by the
+// server.
+export type CardLook = Pick<
+  Types.HandCard,
+  | 'name'
+  | 'cost'
+  | 'kind'
+  | 'attack'
+  | 'hull'
+  | 'shield'
+  | 'charge'
+  | 'text'
+  | 'harm'
+  | 'holo'
+>;
+
 // The name a screen reader announces for a ship or card, since the art and
 // the stat shapes carry no text of their own.
-function describe(
-  name: string,
-  stats: { cost?: number; attack: number; hull: number; maxHull?: number },
-  shield: boolean,
-  holo: boolean,
-  ready?: boolean
-) {
+function describe({
+  name,
+  cost,
+  attack,
+  hull,
+  maxHull,
+  shield,
+  charge,
+  text,
+  holo,
+  ready,
+  ship,
+}: {
+  name: string;
+  cost?: number;
+  attack: number;
+  hull: number;
+  maxHull?: number;
+  shield: boolean;
+  charge?: boolean;
+  text: string;
+  holo: boolean;
+  ready?: boolean;
+  ship: boolean;
+}) {
   const parts = [name];
-  if (stats.cost !== undefined) parts.push(`cost ${stats.cost}`);
-  parts.push(`attack ${stats.attack}`);
-  parts.push(
-    stats.maxHull !== undefined && stats.hull < stats.maxHull
-      ? `hull ${stats.hull} of ${stats.maxHull}`
-      : `hull ${stats.hull}`
-  );
+  if (cost !== undefined) parts.push(`cost ${cost}`);
+  if (ship) {
+    parts.push(`attack ${attack}`);
+    parts.push(
+      maxHull !== undefined && hull < maxHull
+        ? `hull ${hull} of ${maxHull}`
+        : `hull ${hull}`
+    );
+  }
   if (shield) parts.push('shield');
+  if (charge) parts.push('charge');
+  if (text) parts.push(text);
   if (ready) parts.push('ready');
   if (holo) parts.push('holographic');
   return parts.join(', ');
-}
-
-// What it takes to draw a card's face. A card in your hand has it, and so
-// does a row of the `played` table, which is how a card the enemy played
-// can be shown.
-export type CardLook = Pick<
-  Types.HandCard,
-  'name' | 'cost' | 'kind' | 'attack' | 'hull' | 'shield' | 'amount' | 'holo'
->;
-
-// A spell's card text, built from what the server says the spell does. A
-// ship card has none.
-function effectOf(card: CardLook) {
-  switch (card.kind.tag) {
-    case 'Damage':
-      return `Deal ${card.amount} damage`;
-    case 'DamageAll':
-      return `Deal ${card.amount} damage to every enemy ship`;
-    case 'Repair':
-      return `Restore ${card.amount} hull`;
-    default:
-      return undefined;
-  }
 }
 
 // One number beside its shape: a crystal for cost, a burst for attack, an
@@ -131,13 +148,11 @@ export function ShipUnit({
 
   return (
     <button
-      aria-label={describe(
-        ship.name,
-        { attack: ship.attack, hull: ship.hull, maxHull: ship.maxHull },
-        ship.shield,
-        ship.holo,
-        Boolean(ready) && !targetable
-      )}
+      aria-label={describe({
+        ...ship,
+        ready: Boolean(ready) && !targetable,
+        ship: true,
+      })}
       aria-pressed={ready && !targetable ? Boolean(selected) : undefined}
       // Not `disabled`, so keyboard users can still reach the ship and hear
       // its stats when it cannot act.
@@ -162,7 +177,12 @@ export function ShipUnit({
           <ShipArt name={ship.name} />
         </Emblem>
       </span>
-      <span className="unit-name">{ship.name}</span>
+      <span className="unit-name" title={ship.text || undefined}>
+        {ship.name}
+        {/* A ship with abilities is marked beside its name, which shows
+            what they do on hover. */}
+        {ship.text && <span aria-hidden="true" className="unit-ability" />}
+      </span>
       <span className="unit-stats">
         <Stat kind="attack" value={ship.attack} />
         <Stat kind="hull" value={ship.hull} damaged={damaged} />
@@ -178,12 +198,12 @@ const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
 // The face of a card, top to bottom: the cost in its tab, the emblem, the
-// name, and at the foot a ship's numbers or what a spell does.
+// name, and at the foot a ship's numbers or what a spell does. A ship with
+// abilities has a smaller emblem, with what they do written under it.
 function CardFace({ card }: { card: CardLook }) {
   const ship = card.kind.tag === 'Ship';
-  const effect = effectOf(card) ?? '';
   return (
-    <span className="card">
+    <span className={ship && card.text ? 'card has-ability' : 'card'}>
       <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
       <span className="card-cost">
         <Stat kind="cost" value={card.cost} />
@@ -205,6 +225,11 @@ function CardFace({ card }: { card: CardLook }) {
           </Emblem>
         )}
       </span>
+      {ship && card.text && (
+        <span className="card-ability" style={lettersOf(card.text)}>
+          {card.text}
+        </span>
+      )}
       <span className="card-name" style={lettersOf(card.name)}>
         {card.name}
       </span>
@@ -213,10 +238,11 @@ function CardFace({ card }: { card: CardLook }) {
           <Stat kind="attack" value={card.attack} />
           <Stat kind="hull" value={card.hull} />
           {card.shield && <span className="card-keyword">Shield</span>}
+          {card.charge && <span className="card-keyword">Charge</span>}
         </span>
       ) : (
-        <span className="card-foot card-text" style={lettersOf(effect)}>
-          {effect}
+        <span className="card-foot card-text" style={lettersOf(card.text)}>
+          {card.text}
         </span>
       )}
     </span>
@@ -314,11 +340,11 @@ export function DeckPile({ count }: { count: number }) {
 }
 
 // The classes that set a card's look (see `.hand-card` in Cards.css). A
-// spell card is tinted by what it does, and a ship card is plain glass. A
-// rare holographic edition of either is foil.
+// spell card is tinted red if it does damage and green if not, and a ship
+// card is plain glass. A rare holographic edition of either is foil.
 function lookOf(card: CardLook) {
   return [
-    card.kind.tag !== 'Ship' && `spell spell-${card.kind.tag.toLowerCase()}`,
+    card.kind.tag === 'Spell' && (card.harm ? 'spell harm' : 'spell'),
     card.holo && 'holo',
   ];
 }
@@ -343,7 +369,6 @@ export function HandCard({
   onPointerDown?: PointerEventHandler<HTMLElement>;
   onCast?: () => void;
 }) {
-  const effect = effectOf(card);
   const classes = [
     'hand-card',
     ...lookOf(card),
@@ -355,11 +380,7 @@ export function HandCard({
   return (
     <span className="hand-slot" data-slide={`card:${card.id}`}>
       <button
-        aria-label={
-          effect
-            ? `${card.name}, cost ${card.cost}, ${effect}${card.holo ? ', holographic' : ''}`
-            : describe(card.name, card, card.shield, card.holo)
-        }
+        aria-label={describe({ ...card, ship: card.kind.tag === 'Ship' })}
         aria-pressed={armed}
         className={classes}
         disabled={!playable}

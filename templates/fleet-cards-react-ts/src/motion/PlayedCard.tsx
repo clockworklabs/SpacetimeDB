@@ -102,7 +102,7 @@ export function PlayedCard({
     } else {
       const layer = el.closest<HTMLElement>('.board');
       if (kind !== 'Ship' && layer) {
-        const tone = kind === 'Repair' ? 'var(--green)' : 'var(--red)';
+        const tone = card.harm ? 'var(--red)' : 'var(--green)';
         for (const target of targets) {
           fireBolt(layer, el.getBoundingClientRect(), target, tone);
         }
@@ -112,7 +112,7 @@ export function PlayedCard({
         fill: 'forwards',
       });
     }
-  }, [resolved, kind]);
+  }, [resolved, kind, card.harm]);
 
   return (
     <LooseCard

@@ -75,6 +75,7 @@ function App() {
   const [hand] = useTable(tables.myHand);
   const [played, playedReady] = useTable(tables.played);
   const [combat, combatReady] = useTable(tables.combat);
+  const [[rules]] = useTable(tables.rules);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
   const playCard = useReducer(reducers.playCard);
@@ -103,7 +104,14 @@ function App() {
     }
   };
 
-  if (!connected || !identity || !playersReady || !gamesReady || !seatsReady) {
+  if (
+    !connected ||
+    !identity ||
+    !rules ||
+    !playersReady ||
+    !gamesReady ||
+    !seatsReady
+  ) {
     return <Lobby line={<p className="status">Connecting</p>} />;
   }
 
@@ -207,6 +215,7 @@ function App() {
         // the last game's ships to this one's.
         key={game.id.toString()}
         game={game}
+        rules={rules}
         me={mySeat}
         enemy={enemy}
         myShips={gameShips.filter(row => row.seatIndex === mySeat.seatIndex)}

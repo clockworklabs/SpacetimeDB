@@ -277,6 +277,18 @@
   white-space: nowrap;
 }
 
+/* The mark of a ship with abilities: a small diamond in its side's colour
+   after its name. */
+.unit-ability {
+  background: var(--glyph);
+  display: inline-block;
+  height: 5px;
+  margin-left: 6px;
+  rotate: 45deg;
+  vertical-align: 1px;
+  width: 5px;
+}
+
 /* Attack and hull, side by side on a small plate with cut corners. The
    plate is a line-coloured shape with a dark face laid over it, since a
    border cannot follow the cuts. */
@@ -363,12 +375,12 @@
 /* A spell's tint says what it does: red harms, green mends. Its glyphs
    take the same colour. */
 .hand-card.spell {
-  --tint: var(--red);
+  --tint: var(--green);
   --glyph: var(--tint);
 }
 
-.hand-card.spell-repair {
-  --tint: var(--green);
+.hand-card.spell.harm {
+  --tint: var(--red);
 }
 
 /* A rare holographic edition is foil. Its glass, its frame and its name
@@ -441,7 +453,7 @@
   opacity: 0.42;
 }
 
-.hand-card:disabled :is(.card-name, .card-text, .stat-value) {
+.hand-card:disabled :is(.card-name, .card-text, .card-ability, .stat-value) {
   color: var(--n3);
 }
 
@@ -620,6 +632,33 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* A ship with abilities: a smaller emblem, and what the abilities do under
+   it, in the same window of the frame. Three lines hold 110px of letters
+   each, so by the sum on `.card-name` a text of `--letters` letters fits at
+   about 470px divided by that many. */
+.card.has-ability .card-art {
+  left: 39px;
+  top: 56px;
+  width: 72px;
+}
+
+.card-ability {
+  align-content: center;
+  color: var(--n1);
+  display: grid;
+  font-family: var(--mono);
+  font-size: clamp(0.4375rem, 470px / var(--letters), 0.5rem);
+  font-weight: 700;
+  height: 30px;
+  inset: 134px 20px auto;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  position: absolute;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
 }
 
 /* What a spell does, on up to two lines. Two lines hold 124px of letters

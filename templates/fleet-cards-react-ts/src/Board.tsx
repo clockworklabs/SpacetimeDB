@@ -22,7 +22,6 @@ import {
   MY_MOTHERSHIP,
   MY_ZONE,
   shipTarget,
-  SLOTS,
   slotTarget,
   targetAt,
   targetShipId,
@@ -35,14 +34,18 @@ import { useTimeLeft } from './useTimeLeft';
 // come after the rules they change.
 import './Board.css';
 
-// This matches the constant at the top of spacetimedb/src/index.ts.
-const TURN_SECONDS = 45;
-
-// The turn clock: a line that drains, and the seconds left.
-function TurnTimer({ deadline }: { deadline: Timestamp }) {
+// The turn clock: a line that drains, and the seconds left of a turn that
+// is `length` seconds long.
+function TurnTimer({
+  deadline,
+  length,
+}: {
+  deadline: Timestamp;
+  length: number;
+}) {
   const timeLeft = useTimeLeft(deadline);
   const seconds = Math.ceil(timeLeft / 1000);
-  const fraction = Math.min(1, timeLeft / (TURN_SECONDS * 1000));
+  const fraction = Math.min(1, timeLeft / (length * 1000));
   return (
     <span className={seconds <= 10 ? 'timer urgent' : 'timer'}>
       <span className="timer-track">
@@ -56,21 +59,23 @@ function TurnTimer({ deadline }: { deadline: Timestamp }) {
   );
 }
 
-// A lane has five slots. A ship keeps its slot for as long as it lives, so
-// nothing in a lane ever changes place: a slot holds its ship, or an empty
-// ring drawn by `empty`.
+// A lane has `slots` slots. A ship keeps its slot for as long as it lives,
+// so nothing in a lane ever changes place: a slot holds its ship, or an
+// empty ring drawn by `empty`.
 function Lane({
+  slots,
   ships,
   ship,
   empty,
 }: {
+  slots: number;
   ships: Types.Ship[];
   ship: (ship: Types.Ship) => ReactNode;
   empty: (slot: number) => ReactNode;
 }) {
   return (
     <div className="lane">
-      {Array.from({ length: SLOTS }, (_, slot) => {
+      {Array.from({ length: slots }, (_, slot) => {
         const here = ships.find(row => row.slot === slot);
         return here ? ship(here) : empty(slot);
       })}
@@ -111,6 +116,7 @@ function EmptySlot({
 
 type BoardProps = {
   game: Types.Game;
+  rules: Types.RuleSet;
   me: Types.Seat;
   enemy: Types.Seat;
   myShips: Types.Ship[];
@@ -131,6 +137,7 @@ type BoardProps = {
 
 export function Board({
   game,
+  rules,
   hand,
   plays,
   attacks,
@@ -165,9 +172,27 @@ export function Board({
   // What you may aim at and what you may play are worked out from the real
   // board, not the one being drawn: a ship that your attack has already
   // destroyed is no longer a target, even before the blow is shown landing.
-  const fleets = { myShips: live.myShips, enemyShips: live.enemyShips, hand };
+  const fleets = {
+    myShips: live.myShips,
+    enemyShips: live.enemyShips,
+    hand,
+    slots: rules.slots,
+  };
   const board = useRef<HTMLElement>(null);
-  const { wrecks, pops, locate } = useBoardMotion(board, view, hand, strike);
+  // What a played card acted on, as the server recorded it.
+  const hitBy = (play: Types.Played) => [
+    ...play.hitShips.map(shipTarget),
+    ...Array.from(play.hitMotherships, seat =>
+      seat === live.me.seatIndex ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP
+    ),
+  ];
+  const { wrecks, pops, locate } = useBoardMotion(
+    board,
+    view,
+    hand,
+    strike,
+    showing.some(entry => entry.resolved)
+  );
 
   // All the targeting state. You aim with the ship or spell card you armed
   // with a click, or with whatever you are dragging. Either way the move
@@ -196,7 +221,7 @@ export function Board({
       card,
       slot !== undefined
         ? onPlayCard(card.id, slot)
-        : card.kind.tag === 'DamageAll'
+        : card.aim.tag === 'None'
           ? onCastSpell(card.id)
           : onCastSpell(card.id, shipId)
     );
@@ -283,21 +308,13 @@ export function Board({
     return () => window.removeEventListener('keydown', disarm);
   }, [armed]);
 
-  // Where on the screen a played card lands: the ship it became, or
-  // whatever a spell hit. A spell with no target ship hits a mothership,
-  // and Flak hits every ship the other side had.
-  const boxesHitBy = ({ play, mine, before }: Showing) => {
-    const kind = play.kind.tag;
-    const targets =
-      kind === 'DamageAll'
-        ? (mine ? before.enemyShips : before.myShips).map(ship =>
-            shipTarget(ship.id)
-          )
-        : play.targetShipId !== undefined
-          ? [shipTarget(play.targetShipId)]
-          : [(kind === 'Repair') === mine ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP];
-    return targets.flatMap(target => locate(target) ?? []);
-  };
+  // Where on the screen a played card goes: the ship it became, or what
+  // its abilities acted on.
+  const boxesHitBy = ({ play }: Showing) =>
+    (play.shipId !== undefined
+      ? [shipTarget(play.shipId)]
+      : hitBy(play)
+    ).flatMap(target => locate(target) ?? []);
 
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
@@ -336,6 +353,7 @@ export function Board({
     >
       <Mothership
         seat={enemy}
+        rules={rules}
         enemy
         // A card that is being shown has already left the hand.
         fan={
@@ -353,6 +371,7 @@ export function Board({
         data-target={ENEMY_ZONE}
       >
         <Lane
+          slots={rules.slots}
           ships={enemyShips}
           empty={slot => <span className="slot" key={`slot-${slot}`} />}
           ship={ship => {
@@ -386,7 +405,7 @@ export function Board({
             : 'Game over'}
         </span>
         {playing ? (
-          <TurnTimer deadline={game.deadline} />
+          <TurnTimer deadline={game.deadline} length={rules.turnSeconds} />
         ) : (
           // The stopped clock keeps the clock's room, so nothing beside it
           // moves when the game ends.
@@ -402,6 +421,7 @@ export function Board({
 
       <div className={zoneClasses('ally', MY_ZONE)} data-target={MY_ZONE}>
         <Lane
+          slots={rules.slots}
           ships={myShips}
           empty={slot => {
             const target = slotTarget(slot);
@@ -453,6 +473,7 @@ export function Board({
       <div className="deck">
         <Mothership
           seat={me}
+          rules={rules}
           active={turnOwner === 'ally'}
           target={MY_MOTHERSHIP}
           targetable={canTarget(MY_MOTHERSHIP)}
@@ -471,7 +492,7 @@ export function Board({
             const playable =
               myTurn &&
               card.cost <= live.me.energy &&
-              (!isShip || live.myShips.length < SLOTS);
+              (!isShip || live.myShips.length < rules.slots);
             return (
               <HandCard
                 key={card.id.toString()}

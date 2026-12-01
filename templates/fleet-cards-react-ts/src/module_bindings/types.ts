@@ -10,6 +10,14 @@ import {
   type Infer as __Infer,
 } from 'spacetimedb';
 
+// The tagged union or sum type for the algebraic type `Aim`.
+export const Aim = __t.enum('Aim', {
+  None: __t.unit(),
+  Enemy: __t.unit(),
+  Friendly: __t.unit(),
+});
+export type Aim = __Infer<typeof Aim>;
+
 export const Card = __t.object('Card', {
   id: __t.u64(),
   gameId: __t.u64(),
@@ -24,9 +32,7 @@ export type Card = __Infer<typeof Card>;
 // The tagged union or sum type for the algebraic type `CardKind`.
 export const CardKind = __t.enum('CardKind', {
   Ship: __t.unit(),
-  Damage: __t.unit(),
-  DamageAll: __t.unit(),
-  Repair: __t.unit(),
+  Spell: __t.unit(),
 });
 export type CardKind = __Infer<typeof CardKind>;
 
@@ -83,8 +89,13 @@ export const HandCard = __t.object('HandCard', {
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
-  amount: __t.u8(),
+  charge: __t.bool(),
+  text: __t.string(),
+  harm: __t.bool(),
   holo: __t.bool(),
+  get aim() {
+    return Aim;
+  },
 });
 export type HandCard = __Infer<typeof HandCard>;
 
@@ -103,9 +114,13 @@ export const Played = __t.object('Played', {
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
-  amount: __t.u8(),
+  charge: __t.bool(),
+  text: __t.string(),
+  harm: __t.bool(),
   holo: __t.bool(),
-  targetShipId: __t.option(__t.u64()),
+  shipId: __t.option(__t.u64()),
+  hitShips: __t.array(__t.u64()),
+  hitMotherships: __t.byteArray(),
 });
 export type Played = __Infer<typeof Played>;
 
@@ -114,6 +129,17 @@ export const Player = __t.object('Player', {
   name: __t.string(),
 });
 export type Player = __Infer<typeof Player>;
+
+export const RuleSet = __t.object('RuleSet', {
+  mothershipHull: __t.u8(),
+  maxEnergy: __t.u8(),
+  slots: __t.u8(),
+  turnSeconds: __t.u16(),
+});
+export type RuleSet = __Infer<typeof RuleSet>;
+
+export const Rules = __t.object('Rules', {});
+export type Rules = __Infer<typeof Rules>;
 
 export const Seat = __t.object('Seat', {
   id: __t.u64(),
@@ -137,11 +163,13 @@ export const Ship = __t.object('Ship', {
   gameId: __t.u64(),
   seatIndex: __t.u8(),
   slot: __t.u8(),
+  cardIndex: __t.u8(),
   name: __t.string(),
   attack: __t.u8(),
   hull: __t.u8(),
   maxHull: __t.u8(),
   shield: __t.bool(),
+  text: __t.string(),
   holo: __t.bool(),
   ready: __t.bool(),
 });

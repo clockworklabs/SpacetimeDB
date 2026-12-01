@@ -93,6 +93,12 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 // attacker drives into its target, and when it lands the target is knocked
 // back and the lanes shake.
 //
+// While `cardInFlight`, a played card or its streak is on its way, and
+// what happens on the board waits IMPACT_MS for it to get there: what it
+// hits, and what that sets off, such as a destroyed ship's ability. Only
+// the ships of an attack that has landed take their damage at once. With
+// no card in flight, everything shows at once.
+//
 // Everything that moves is marked with `data-slide` in the page. `locate`
 // gives the box of a target on the screen, or where it last was if it has
 // just been destroyed.
@@ -100,7 +106,8 @@ export function useBoardMotion(
   board: RefObject<HTMLElement>,
   { me, enemy, myShips, enemyShips }: View,
   hand: Types.HandCard[],
-  strike: Strike | undefined
+  strike: Strike | undefined,
+  cardInFlight: boolean
 ) {
   const places = useRef(new Map<string, Place>());
   const drawn = useRef({ me, enemy, myShips, enemyShips });
@@ -127,9 +134,20 @@ export function useBoardMotion(
     // not cards being drawn and ships landing.
     const opening = before.size === 0;
 
-    // An attack has already arrived when its damage shows. Anything else,
-    // a spell, is still on its way.
-    const delay = strike?.landed ? 0 : IMPACT_MS;
+    const struck = new Set<string>();
+    if (strike?.landed) {
+      const { attackerShipId, targetShipId, seatIndex } = strike.attack;
+      struck.add(shipTarget(attackerShipId));
+      struck.add(
+        targetShipId !== undefined
+          ? shipTarget(targetShipId)
+          : seatIndex === me.seatIndex
+            ? ENEMY_MOTHERSHIP
+            : MY_MOTHERSHIP
+      );
+    }
+    const delayAt = (target: string) =>
+      cardInFlight && !struck.has(target) ? IMPACT_MS : 0;
     // Measure everything, and move what has changed place.
     const now = new Map<string, Place>();
     let dealt = 0;
@@ -169,6 +187,7 @@ export function useBoardMotion(
     const newPops: Pop[] = [];
     const changed = (target: string, box: Box | undefined, amount: number) => {
       if (!box || amount === 0) return;
+      const delay = delayAt(target);
       newPops.push({
         key: nextKey.current++,
         x: box.left + box.width / 2,
@@ -203,7 +222,12 @@ export function useBoardMotion(
         const box = home && died ? outAtTarget(home) : home;
         changed(target, box, (still?.hull ?? 0) - ship.hull);
         if (!still && box) {
-          newWrecks.push({ ship, enemy: fleet.enemy, box, delay });
+          newWrecks.push({
+            ship,
+            enemy: fleet.enemy,
+            box,
+            delay: delayAt(target),
+          });
         }
       }
     }
@@ -220,10 +244,11 @@ export function useBoardMotion(
       later(() => {
         setWrecks(all => all.filter(wreck => !newWrecks.includes(wreck)));
         setPops(all => all.filter(entry => !newPops.includes(entry)));
-      }, LEFTOVER_MS + delay);
+      }, LEFTOVER_MS + IMPACT_MS);
     }
-    // `strike` is left out on purpose: this compares boards, and must not
-    // run again just because the attack being shown moved on.
+    // `strike` and `cardInFlight` are left out on purpose: this compares
+    // boards, and must not run again just because what is being shown
+    // moved on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, me, enemy, myShips, enemyShips, hand, later]);
 

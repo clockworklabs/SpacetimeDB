@@ -23,7 +23,11 @@ export default __t.row({
   attack: __t.u8(),
   hull: __t.u8(),
   shield: __t.bool(),
-  amount: __t.u8(),
+  charge: __t.bool(),
+  text: __t.string(),
+  harm: __t.bool(),
   holo: __t.bool(),
-  targetShipId: __t.option(__t.u64()).name('target_ship_id'),
+  shipId: __t.option(__t.u64()).name('ship_id'),
+  hitShips: __t.array(__t.u64()).name('hit_ships'),
+  hitMotherships: __t.byteArray().name('hit_motherships'),
 });
