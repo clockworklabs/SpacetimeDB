@@ -1,3 +1,5 @@
+import type { ParamsObj } from '../lib/reducers.ts';
+import type { ReducerSchema } from '../lib/reducer_schema.ts';
 import {
   FunctionSchema,
   FunctionGroup,
@@ -20,7 +22,7 @@ import {
 } from '../lib/type_builders.ts';
 import { makeQueryBuilder, type QueryBuilder } from '../lib/query.ts';
 import type { NestAccessors, SnakeCase } from '../lib/type_util.ts';
-import { toSnakeCase, type CoerceParams } from '../lib/util.ts';
+import { toSnakeCase } from '../lib/util.ts';
 import type { DbConnectionConfig } from './db_connection_impl.ts';
 import { DbConnectionImpl } from './db_connection_impl.ts';
 import { DbConnectionBuilder as Builder } from './db_connection_builder.ts';
@@ -28,25 +30,29 @@ import { SubscriptionBuilderImpl } from './subscription_builder_impl.ts';
 import { reducerSchema, reducersToSchema } from './reducers.ts';
 import { procedureSchema } from './procedures.ts';
 import { _MINIMUM_CLI_VERSION } from './version.ts';
-import type { UntypedRemoteModule } from './spacetime_module.ts';
+import type { RemoteModule, UntypedRemoteModule } from './spacetime_module.ts';
 
 // The SDK consumes the same module schema at runtime and at the type level.
 type AnyFunction = FunctionSchema<any, any, any, any>;
-type Entries<M> = M extends { default: Schema<infer E> } ? E : never;
-type Child<E> = E extends { module: infer M } ? M : E;
-type Intersection<U> = (U extends unknown ? (x: U) => void : never) extends (
-  x: infer I
-) => void
+type ModuleEntries<Module> = Module extends { default: Schema<infer E> }
+  ? E
+  : never;
+type ChildModule<E> = E extends { module: infer Module } ? Module : E;
+// Infer in parameter position to combine a union of entry records.
+type UnionToIntersection<U> = (
+  U extends unknown ? (x: U) => void : never
+) extends (x: infer I) => void
   ? I
   : {};
-type FunctionEntries<M> = Intersection<
+// Flatten exported functions and export groups into named entries.
+type FunctionEntries<Module> = UnionToIntersection<
   {
-    [K in keyof M & string]: M[K] extends FunctionGroup<infer E>
+    [K in keyof Module & string]: Module[K] extends FunctionGroup<infer E>
       ? E
-      : M[K] extends AnyFunction
-        ? { [A in K]: M[K] }
+      : Module[K] extends AnyFunction
+        ? Record<K, Module[K]>
         : {};
-  }[keyof M & string]
+  }[keyof Module & string]
 >;
 type ViewRow<D> =
   D extends FunctionSchema<'view' | 'anonymousView', any, infer R, any>
@@ -60,25 +66,40 @@ type ViewTable<K extends string, D> = TableToSchema<
   K,
   TableSchema<CoerceRow<ViewRow<D>>, readonly []>
 >;
-type Tables<M, P extends string = ''> = string extends keyof Entries<M>
+// Collect tables and views using dotted accessor paths, including submodules.
+type ModuleTables<
+  Module,
+  AccessorPrefix extends string = '',
+> = string extends keyof ModuleEntries<Module>
   ? never
-  : Intersection<
+  : UnionToIntersection<
       {
-        [K in keyof Entries<M> &
-          string]: Entries<M>[K] extends UntypedTableSchema
-          ? { [A in `${P}${K}`]: TableToSchema<A, Entries<M>[K]> }
-          : Tables<Child<Entries<M>[K]>, `${P}${K}.`>;
-      }[keyof Entries<M> & string]
+        [K in keyof ModuleEntries<Module> &
+          string]: ModuleEntries<Module>[K] extends UntypedTableSchema
+          ? {
+              [A in `${AccessorPrefix}${K}`]: TableToSchema<
+                A,
+                ModuleEntries<Module>[K]
+              >;
+            }
+          : ModuleTables<
+              ChildModule<ModuleEntries<Module>[K]>,
+              `${AccessorPrefix}${K}.`
+            >;
+      }[keyof ModuleEntries<Module> & string]
     > & {
-      [K in keyof FunctionEntries<M> &
-        string as FunctionEntries<M>[K] extends FunctionSchema<
+      [K in keyof FunctionEntries<Module> &
+        string as FunctionEntries<Module>[K] extends FunctionSchema<
         'view' | 'anonymousView',
         any,
         any,
         any
       >
-        ? `${P}${K}`
-        : never]: ViewTable<`${P}${K}`, FunctionEntries<M>[K]>;
+        ? `${AccessorPrefix}${K}`
+        : never]: ViewTable<
+        `${AccessorPrefix}${K}`,
+        FunctionEntries<Module>[K]
+      >;
     };
 type WireName<K extends string, D extends AnyFunction> = D['options'] extends {
   name: infer N extends string;
@@ -90,47 +111,63 @@ type NamespaceName<E, K extends string> = E extends {
 }
   ? N
   : SnakeCase<K>;
-type Functions<
-  M,
+// Use the same descriptor types as runtime schema conversion.
+type FunctionDescriptor<
   Kind extends 'reducer' | 'procedure',
-  P extends string = '',
-  W extends string = '',
-> = string extends keyof Entries<M>
+  Name extends string,
+  Params extends ParamsObj,
+  Return,
+  Accessor extends string,
+> = Kind extends 'procedure'
+  ? ReturnType<
+      typeof procedureSchema<
+        Name,
+        Params,
+        Extract<Return, TypeBuilder<any, any>>,
+        Accessor
+      >
+    >
+  : ReturnType<
+      typeof reducersToSchema<readonly [ReducerSchema<Name, Params, Accessor>]>
+    >['reducers'][number];
+
+// Collect function descriptors; client accessor and server wire prefixes can differ.
+type ModuleFunctions<
+  Module,
+  Kind extends 'reducer' | 'procedure',
+  AccessorPrefix extends string = '',
+  WirePrefix extends string = '',
+> = string extends keyof ModuleEntries<Module>
   ? never
   :
       | {
-          [K in keyof FunctionEntries<M> &
-            string]: FunctionEntries<M>[K] extends FunctionSchema<
+          [K in keyof FunctionEntries<Module> &
+            string]: FunctionEntries<Module>[K] extends FunctionSchema<
             Kind,
             infer Args,
             infer Ret,
             any
           >
-            ? {
-                name: `${W}${WireName<K, FunctionEntries<M>[K]>}`;
-                accessorName: `${P}${K}`;
-              } & (Kind extends 'procedure'
-                ? {
-                    params: CoerceParams<Args>;
-                    returnType: Extract<Ret, TypeBuilder<any, any>>;
-                  }
-                : {
-                    params: Args;
-                    paramsType: import('../lib/algebraic_type').ProductType;
-                  })
-            : never;
-        }[keyof FunctionEntries<M> & string]
-      | {
-          [K in keyof Entries<M> &
-            string]: Entries<M>[K] extends UntypedTableSchema
-            ? never
-            : Functions<
-                Child<Entries<M>[K]>,
+            ? FunctionDescriptor<
                 Kind,
-                `${P}${K}.`,
-                `${W}${NamespaceName<Entries<M>[K], K>}.`
+                `${WirePrefix}${WireName<K, FunctionEntries<Module>[K]>}`,
+                Args,
+                Ret,
+                `${AccessorPrefix}${K}`
+              >
+            : never;
+        }[keyof FunctionEntries<Module> & string]
+      | {
+          [K in keyof ModuleEntries<Module> &
+            string]: ModuleEntries<Module>[K] extends UntypedTableSchema
+            ? never
+            : ModuleFunctions<
+                ChildModule<ModuleEntries<Module>[K]>,
+                Kind,
+                `${AccessorPrefix}${K}.`,
+                `${WirePrefix}${NamespaceName<ModuleEntries<Module>[K], K>}.`
               >;
-        }[keyof Entries<M> & string];
+        }[keyof ModuleEntries<Module> & string];
 
 type TableAliases<T, A extends Record<string, string>> = {
   /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
@@ -139,14 +176,17 @@ type TableAliases<T, A extends Record<string, string>> = {
     : never;
 };
 
-export type RemoteModuleOfSchema<M, A extends Record<string, string> = {}> = {
-  tables: Extract<Tables<M>, Record<string, UntypedTableDef>> &
-    TableAliases<Tables<M>, A>;
-  reducers: readonly Functions<M, 'reducer'>[];
-  procedures: readonly Functions<M, 'procedure'>[];
-  versionInfo: { cliVersion: string };
-  viewsWithArgs: readonly string[];
-};
+export type RemoteModuleOfSchema<
+  Module,
+  A extends Record<string, string> = {},
+> = RemoteModule<
+  {
+    tables: Extract<ModuleTables<Module>, Record<string, UntypedTableDef>> &
+      TableAliases<ModuleTables<Module>, A>;
+  },
+  { reducers: readonly ModuleFunctions<Module, 'reducer'>[] },
+  { procedures: readonly ModuleFunctions<Module, 'procedure'>[] }
+> & { viewsWithArgs: readonly string[] };
 
 type AccessorMap<T extends { accessorName: string }> = NestAccessors<{
   [F in T as F['accessorName']]: F;
@@ -159,34 +199,37 @@ type WithAliases<T, A extends Record<string, string>> = T & {
     : never;
 };
 export type ClientConnection<
-  M,
+  Module,
   A extends Record<string, string> = {},
-> = DbConnectionImpl<RemoteModuleOfSchema<M, A>>;
+> = DbConnectionImpl<RemoteModuleOfSchema<Module, A>>;
 
-export interface Client<M, A extends Record<string, string> = {}> {
+export interface Client<Module, A extends Record<string, string> = {}> {
   DbConnection: {
     new (
-      config: DbConnectionConfig<RemoteModuleOfSchema<M, A>>
-    ): ClientConnection<M, A>;
+      config: DbConnectionConfig<RemoteModuleOfSchema<Module, A>>
+    ): ClientConnection<Module, A>;
     /** Creates a new connection builder to configure and connect to the remote SpacetimeDB instance. */
-    builder(): Builder<ClientConnection<M, A>>;
-    prototype: ClientConnection<M, A>;
+    builder(): Builder<ClientConnection<Module, A>>;
+    prototype: ClientConnection<Module, A>;
   };
   DbConnectionBuilder: {
     new (
-      remoteModule: RemoteModuleOfSchema<M, A>,
+      remoteModule: RemoteModuleOfSchema<Module, A>,
       connection: (
-        config: DbConnectionConfig<RemoteModuleOfSchema<M, A>>
-      ) => ClientConnection<M, A>
-    ): Builder<ClientConnection<M, A>>;
-    prototype: Builder<ClientConnection<M, A>>;
+        config: DbConnectionConfig<RemoteModuleOfSchema<Module, A>>
+      ) => ClientConnection<Module, A>
+    ): Builder<ClientConnection<Module, A>>;
+    prototype: Builder<ClientConnection<Module, A>>;
   };
   SubscriptionBuilder: typeof SubscriptionBuilderImpl<
-    RemoteModuleOfSchema<M, A>
+    RemoteModuleOfSchema<Module, A>
   >;
-  tables: WithAliases<NestAccessors<QueryBuilder<RemoteModuleOfSchema<M>>>, A>;
-  reducers: AccessorMap<Functions<M, 'reducer'>>;
-  procedures: AccessorMap<Functions<M, 'procedure'>>;
+  tables: WithAliases<
+    NestAccessors<QueryBuilder<RemoteModuleOfSchema<Module>>>,
+    A
+  >;
+  reducers: AccessorMap<ModuleFunctions<Module, 'reducer'>>;
+  procedures: AccessorMap<ModuleFunctions<Module, 'procedure'>>;
 }
 
 function withAliases<T extends object>(
@@ -232,7 +275,7 @@ export function createClient<
   const M extends ModuleSchemaExports,
   const A extends Record<string, string> = {},
 >(
-  moduleSchema: M & ([Tables<M>] extends [never] ? never : unknown),
+  moduleSchema: M & ([ModuleTables<M>] extends [never] ? never : unknown),
   options: { cliVersion?: string; tableAliases?: A } = {}
 ): Client<M, A> {
   const remote: UntypedRemoteModule & {
