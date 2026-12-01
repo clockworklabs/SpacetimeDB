@@ -242,6 +242,18 @@ export interface Client<Module, A extends Record<string, string> = {}> {
   procedures: AccessorMap<ModuleFunctions<Module, 'procedure'>>;
 }
 
+function looksLikeFunctionSchema(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    (v.kind === 'reducer' || v.kind === 'procedure' || v.kind === 'view') &&
+    'schema' in v &&
+    'params' in v &&
+    'returnType' in v &&
+    'options' in v
+  );
+}
+
 function withAliases<T extends object>(
   value: T,
   aliases: Record<string, string>
@@ -364,7 +376,15 @@ export function createClient<
     );
     const names = new Set<string>();
     for (const [accessor, value] of functionEntries) {
-      if (!(value instanceof FunctionSchema)) continue;
+      if (!(value instanceof FunctionSchema)) {
+        // A function schema from another copy of the SDK fails instanceof;
+        // skipping it would silently drop the function from the client.
+        if (looksLikeFunctionSchema(value))
+          throw new TypeError(
+            `Export ${accessor} looks like a function schema from another copy of the SDK`
+          );
+        continue;
+      }
       if (value.schema !== schema)
         throw new TypeError(`Function ${accessor} belongs to another schema`);
       if (names.has(accessor))

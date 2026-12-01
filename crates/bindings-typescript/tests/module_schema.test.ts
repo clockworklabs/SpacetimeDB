@@ -150,4 +150,12 @@ describe('module schemas', () => {
       createClient({ default: schema({}), add: moduleSchema.add });
     }).toThrow('another schema');
   });
+
+  test('rejects function schemas from another copy of the SDK', () => {
+    const s = schema({});
+    const foreign = { ...s.reducer({}) };
+    expect(() => {
+      createClient({ default: s, foreign });
+    }).toThrow('another copy');
+  });
 });
