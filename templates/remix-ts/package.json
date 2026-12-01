@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npx remix vite:dev",
     "build": "npx remix vite:build",
+    "check": "tsc --noEmit",
     "start": "npx remix-serve ./build/server/index.js",
     "generate": "pnpm --dir spacetimedb install && cargo run -p gen-bindings -- --out-dir src/module_bindings --module-path spacetimedb && prettier --write src/module_bindings",
     "spacetime:generate": "spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb",

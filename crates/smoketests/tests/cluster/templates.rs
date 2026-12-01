@@ -868,38 +868,65 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
     })?;
     let _ = test.spacetime(&["delete", "--server", &test.server_url, "--yes", &domain]);
 
-    // Client build (only if there's a client package.json in the project root)
+    // Client build and type-check (only if there's a client package.json in
+    // the project root)
     let client_package_json = project_path.join("package.json");
     if client_package_json.exists() {
         setup_typescript_sdk_in_package_json(&client_package_json)?;
         run_pnpm(&["install"], project_path)?;
 
-        if let Some(reason) = typescript_client_build_known_failure(&template.id) {
-            eprintln!(
-                "[TEMPLATES] Skipping client build for {}: known failure: {reason}",
+        let scripts = package_json_script_names(&client_package_json)?;
+        let has_script = |name: &str| scripts.iter().any(|script| script == name);
+        if !has_script("build") && !has_script("check") {
+            bail!(
+                "Template {} has a client but neither a `build` nor a `check` script, so nothing compiles it",
                 template.id
             );
-        } else {
-            // Each template's own `build` script, which type-checks where the
-            // framework's tooling does (tsc, vue-tsc, svelte-check, ...). Not
-            // `--if-present`: a template without one would pass having compiled
-            // nothing, so it belongs on the known-failures list instead.
-            run_pnpm(&["run", "build"], project_path)
-                .with_context(|| format!("Client build failed for template {}", template.id))?;
+        }
+
+        if has_script("build") {
+            if let Some(reason) = typescript_client_build_known_failure(&template.id) {
+                eprintln!(
+                    "[TEMPLATES] Skipping client build for {}: known failure: {reason}",
+                    template.id
+                );
+            } else {
+                // The template's own `build` script. Some type-check as they
+                // build (tsc -b, vue-tsc, ng build, next build); others only bundle.
+                run_pnpm(&["run", "build"], project_path)
+                    .with_context(|| format!("Client build failed for template {}", template.id))?;
+            }
+        }
+
+        // A `check` script type-checks a client whose build doesn't: esbuild,
+        // Vite and Bun strip types without checking them, and Deno runs
+        // TypeScript directly.
+        if has_script("check") {
+            run_pnpm(&["run", "check"], project_path)
+                .with_context(|| format!("Client type-check failed for template {}", template.id))?;
         }
     }
     Ok(())
 }
 
+/// Returns the names of the scripts in a `package.json`.
+fn package_json_script_names(package_json_path: &Path) -> Result<Vec<String>> {
+    let content =
+        fs::read_to_string(package_json_path).with_context(|| format!("Failed to read {:?}", package_json_path))?;
+    let data: Value =
+        serde_json::from_str(&content).with_context(|| format!("Failed to parse {:?}", package_json_path))?;
+    Ok(data["scripts"]
+        .as_object()
+        .map(|scripts| scripts.keys().cloned().collect())
+        .unwrap_or_default())
+}
+
 /// TypeScript templates whose client `build` script currently fails, and why.
 /// Remove an entry as soon as its template is fixed, so the build is checked again.
-const TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES: &[(&str, &str)] = &[
-    (
-        "bun-ts",
-        "pnpm doesn't run the `bun` package's postinstall, so `bun build` can't start",
-    ),
-    ("deno-ts", "no `build` script, so nothing compiles its client"),
-];
+const TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES: &[(&str, &str)] = &[(
+    "bun-ts",
+    "pnpm doesn't run the `bun` package's postinstall, so `bun build` can't start",
+)];
 
 fn typescript_client_build_known_failure(template_id: &str) -> Option<&'static str> {
     TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES
@@ -923,33 +950,30 @@ fn test_typescript_client_build_known_failures_name_real_templates() {
     }
 }
 
-/// Every TypeScript template with a client must have a `build` script for the
-/// smoketest to run, unless it's a known failure. Checked here too, so a new
-/// template without one fails without needing a server.
+/// Every TypeScript template with a client must have a `build` or `check` script
+/// for the smoketest to run. Checked here too, so a new template without either
+/// fails without needing a server.
 #[test]
-fn test_typescript_clients_have_build_script() {
+fn test_typescript_clients_have_build_or_check_script() {
     let missing: Vec<String> = get_templates()
         .into_iter()
         .filter(|template| template.server_lang.as_deref() == Some("typescript"))
-        .filter(|template| typescript_client_build_known_failure(&template.id).is_none())
         .filter(|template| {
             let package_json = workspace_root()
                 .join("templates")
                 .join(&template.id)
                 .join("package.json");
-            let Ok(content) = fs::read_to_string(&package_json) else {
+            if !package_json.exists() {
                 return false; // No client.
-            };
-            let data: Value =
-                serde_json::from_str(&content).unwrap_or_else(|e| panic!("Failed to parse {package_json:?}: {e}"));
-            data["scripts"]["build"].as_str().is_none()
+            }
+            let scripts = package_json_script_names(&package_json).unwrap();
+            !scripts.iter().any(|script| script == "build" || script == "check")
         })
         .map(|template| template.id)
         .collect();
     assert!(
         missing.is_empty(),
-        "TypeScript templates without a client `build` script: {missing:?}. \
-         Add one, or list the template in TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES with a reason."
+        "TypeScript templates whose client has neither a `build` nor a `check` script: {missing:?}"
     );
 }
 
