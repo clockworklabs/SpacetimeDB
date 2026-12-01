@@ -23,7 +23,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn create<'a>(
         database_storage: &TieredDatabaseStorage,
-        snapshot_storage: &impl SnapshotObjectStorage,
+        snapshot_storage: &(impl SnapshotObjectStorage + ?Sized),
         page_sets: impl IntoIterator<Item = (TableId, &'a mut PageSet)>,
     ) -> Result<Self, SnapshotError> {
         let mut blobs = Vec::new();
@@ -36,7 +36,7 @@ impl Snapshot {
                 BlobData::Resident { bytes, backing: None } => SnapshotObject::Memory(bytes.into()),
             };
 
-            snapshot_storage.write(snapshot_object)?;
+            snapshot_storage.write_snapshot_object(snapshot_object)?;
             blobs.push((blob.hash, blob.uses));
         }
 
@@ -57,7 +57,7 @@ impl Snapshot {
                     .as_page_hash()
                     .copied()
                     .expect("object key must be a page hash");
-                snapshot_storage.write(snapshot_object)?;
+                snapshot_storage.write_snapshot_object(snapshot_object)?;
                 pages.push(Some(hash));
             }
 
@@ -94,6 +94,15 @@ impl<'a> SnapshotObject<'a> {
             Self::Memory(inner) => write_atomically(inner.as_bytes(), dst.as_ref(), fsync),
             Self::Local(inner) => inner.hardlink_or_write(dst, fsync),
             Self::Remote(inner) => inner.write(dst, fsync),
+        }
+    }
+
+    /// Materialize a verified object only when the destination lacks its key.
+    pub fn into_object(self) -> Result<Object, super::ObjectStoreError> {
+        match self {
+            Self::Memory(object) => Ok(object),
+            Self::Local(inner) => inner.store.snapshot_object(inner.object.key()),
+            Self::Remote(inner) => inner.store.snapshot_object(inner.key),
         }
     }
 
@@ -155,5 +164,5 @@ impl RemoteObject<'_> {
 }
 
 pub trait SnapshotObjectStorage {
-    fn write(&self, object: SnapshotObject<'_>) -> io::Result<()>;
+    fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()>;
 }

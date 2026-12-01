@@ -13,7 +13,6 @@ use std::{
 use bytes::{Bytes, BytesMut};
 use crossbeam_queue::ArrayQueue;
 use futures::{stream, StreamExt as _, TryStreamExt as _};
-use log::warn;
 use scopeguard::ScopeGuard;
 use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie, lockfile::Lockfile};
 use spacetimedb_lib::bsatn;
@@ -28,7 +27,7 @@ use spacetimedb_table::{
 use tempfile::NamedTempFile;
 use tokio::{
     fs,
-    io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, BufWriter},
+    io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _, BufWriter},
     sync::mpsc,
     task::spawn_blocking,
 };
@@ -44,37 +43,38 @@ pub type Result<T> = std::result::Result<T, SnapshotError>;
 
 /// A source of snapshot objects that can be obtained by `hash`.
 pub trait ObjectProvider: Send {
-    type Reader: AsyncBufRead + Send + Unpin;
+    type AsyncReader: AsyncBufRead + Send + Unpin;
+    type BlockingReader: io::Read + Send;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send;
+    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send;
+    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader>;
 }
 
 impl ObjectProvider for DirTrie {
-    type Reader = BufReader<fs::File>;
+    type AsyncReader = tokio::io::BufReader<fs::File>;
+    type BlockingReader = std::io::BufReader<std::fs::File>;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        fs::File::open(self.file_path(key.as_bytes())).await.map(BufReader::new)
+    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::AsyncReader> {
+        tokio::fs::File::open(self.file_path(key.as_bytes()))
+            .await
+            .map(tokio::io::BufReader::new)
     }
-}
 
-impl<F, Fut, R> ObjectProvider for F
-where
-    F: Fn(ObjectKey) -> Fut + Send + Sync,
-    Fut: Future<Output = io::Result<R>> + Send,
-    R: AsyncBufRead + Send + Unpin,
-{
-    type Reader = R;
-
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
-        (self)(key)
+    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+        std::fs::File::open(self.file_path(key.as_bytes())).map(std::io::BufReader::new)
     }
 }
 
 impl<T: ObjectProvider + Send + Sync> ObjectProvider for Arc<T> {
-    type Reader = T::Reader;
+    type AsyncReader = T::AsyncReader;
+    type BlockingReader = T::BlockingReader;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send {
         (**self).object_reader(key)
+    }
+
+    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+        (**self).object_reader_blocking(key)
     }
 }
 
@@ -270,13 +270,8 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         let lock = Lockfile::for_file(&snapshot_dir)?;
         std::fs::create_dir_all(&snapshot_dir)?;
 
-        let snapshot_offset = manifest.tx_offset();
         let object_repo = manifest.clone().into_writable(&snapshot_dir)?;
-        let parent_repo = object_repo
-            .parent()
-            .inspect_err(|e| warn!("failed to open parent of snapshot {snapshot_offset}: {e}"))
-            .ok()
-            .flatten();
+        let parent_repo = object_repo.parent().clone();
 
         Ok(Self {
             manifest,
@@ -813,9 +808,10 @@ mod tests {
     use spacetimedb_sats::bsatn;
     use spacetimedb_sats::layout::{row_size_for_type, Size};
     use spacetimedb_table::blob_store::BlobHash;
-    use spacetimedb_table::tiered::{EvictionPolicy, PageHash};
+    use spacetimedb_table::tiered::{EvictionPolicy, ObjectKey, PageHash};
     use spacetimedb_table::{indexes::PageOffset, page::Page, tiered::BlobSet, var_len::AlignedVarLenOffsets};
-    use std::io::Cursor;
+    use std::io::{self, Cursor};
+    use std::sync::Arc;
     use tempfile::tempdir;
     use zstd_framed::AsyncZstdWriter;
 
@@ -833,15 +829,45 @@ mod tests {
 
     /// [`BlobProvider`] that serves only zeroes.
     fn zeroes_provider() -> impl ObjectProvider {
-        |_hash| async { Ok(Box::new(ZEROES)) }
+        struct Zeroes;
+
+        impl ObjectProvider for Zeroes {
+            type AsyncReader = io::Cursor<&'static [u8]>;
+            type BlockingReader = io::Cursor<&'static [u8]>;
+
+            fn object_reader(&self, _: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send {
+                async { Ok(io::Cursor::new(ZEROES)) }
+            }
+
+            fn object_reader_blocking(&self, _: ObjectKey) -> io::Result<Self::BlockingReader> {
+                Ok(io::Cursor::new(ZEROES))
+            }
+        }
+
+        Zeroes
     }
 
     /// [`BlobProvider`] that serves only the given `data`.
     fn const_provider(data: Vec<u8>) -> impl ObjectProvider {
-        move |_hash| {
-            let data = Cursor::new(data.clone());
-            async move { Ok(data) }
+        struct Const {
+            data: Arc<[u8]>,
         }
+
+        impl ObjectProvider for Const {
+            type AsyncReader = Cursor<Arc<[u8]>>;
+            type BlockingReader = Cursor<Arc<[u8]>>;
+
+            fn object_reader(&self, _: ObjectKey) -> impl Future<Output = io::Result<Self::AsyncReader>> + Send {
+                let data = io::Cursor::new(self.data.clone());
+                async move { Ok(data) }
+            }
+
+            fn object_reader_blocking(&self, _: ObjectKey) -> io::Result<Self::BlockingReader> {
+                Ok(io::Cursor::new(self.data.clone()))
+            }
+        }
+
+        Const { data: data.into() }
     }
 
     #[tokio::test]
