@@ -1543,13 +1543,11 @@ mod tests {
             }
 
             // Model access history independently of the resident registry.
-            let mut epoch = 5u64;
-            for table_index in accesses {
+            for (epoch, table_index) in (5u64..).zip(accesses) {
                 let index = usize::from(table_index);
                 let (pages, page_index) = &tables[index];
                 drop(pages.get_page(*page_index).unwrap().unwrap());
                 history[index] = (history[index].1, epoch);
-                epoch += 1;
             }
             let victim = (0u8..4).min_by_key(|&index| {
                 let (previous, last) = history[usize::from(index)];
