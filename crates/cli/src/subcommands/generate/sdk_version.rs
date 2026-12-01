@@ -29,6 +29,26 @@ fn requirement(language: Language) -> Option<SdkRequirement> {
     }
 }
 
+pub(super) fn ensure_compatible(language: Language, output: &Path) -> anyhow::Result<()> {
+    if let Some(requirement) = requirement(language) {
+        if let Ok(detected) = (requirement.detect)(output) {
+            if detected.version.as_ref().is_some_and(|v| v < &requirement.minimum) {
+                let absolute = std::path::absolute(output)?;
+                let project = absolute
+                    .ancestors()
+                    .find(|dir| dir.join("package.json").is_file())
+                    .unwrap_or(&absolute);
+                anyhow::bail!(
+                    "Bindings generation stopped: {} SDK {} or later is required.\nDetected SDK: {}.\nUpgrade spacetimedb to ^{} in '{}', then install dependencies with this project's package manager.\nFor npm: npm install 'spacetimedb@^{}' (run in that project directory).\nThen re-run the same generate command. Existing bindings have not been changed.",
+                    requirement.name, requirement.minimum, detected.detail, requirement.minimum,
+                    project.display(), requirement.minimum
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn warn_if_incompatible(language: Language, output: &Path) {
     if let Some(message) = warning(language, output) {
         eprintln!(
@@ -55,7 +75,7 @@ fn warning(language: Language, output: &Path) -> Option<String> {
     let action = if detected.version.is_some() {
         "Upgrade your client project's SDK before using these bindings."
     } else {
-        "Could not determine the SDK version in use. Install or upgrade your client project's SDK before using these bindings."
+        "Could not determine the SDK version in use. Run your package manager's list command for spacetimedb in the target project (for npm: npm ls spacetimedb). Install or upgrade the SDK before using these bindings."
     };
     Some(format!(
         "Generated bindings in '{}' require {} SDK {} or later.\nDetected SDK: {}.\n{}",
@@ -161,7 +181,17 @@ mod tests {
             ("3.0.0", false),
         ] {
             write(&installed, serde_json::json!({"name":"spacetimedb", "version":version}));
-            let message = warning(Language::TypeScript, &target.join("src/not-created/bindings"));
+            let output = target.join("src/not-created/bindings");
+            let result = ensure_compatible(Language::TypeScript, &output);
+            assert_eq!(result.is_err(), warns, "{version}");
+            if let Err(error) = result {
+                let error = error.to_string();
+                assert!(error.contains("npm install"));
+                assert!(error.contains("re-run the same generate command"));
+                assert!(error.contains(&target.display().to_string()));
+            }
+            assert!(!output.exists());
+            let message = warning(Language::TypeScript, &output);
             assert_eq!(message.is_some(), warns, "{version}");
             if let Some(message) = message {
                 assert!(message.contains(version));
@@ -185,6 +215,7 @@ mod tests {
             &manifest,
             serde_json::json!({"dependencies":{"spacetimedb":"workspace:*"}}),
         );
+        assert!(ensure_compatible(Language::TypeScript, root.path()).is_ok());
         let message = warning(Language::TypeScript, &root.path().join("src/bindings")).unwrap();
         assert!(message.contains("Could not determine"));
         assert!(message.contains("workspace:*"));

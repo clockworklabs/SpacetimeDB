@@ -725,6 +725,10 @@ pub async fn run_prepared_generate_configs(
     force: bool,
     namespace_from_cli: bool,
 ) -> anyhow::Result<()> {
+    // Preflight every target before building or changing any generated files.
+    for run in &run_configs {
+        sdk_version::ensure_compatible(run.lang, &run.out_dir)?;
+    }
     for run in &run_configs {
         println!(
             "Generating {} {} bindings for module {}",
