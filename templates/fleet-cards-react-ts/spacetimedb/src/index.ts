@@ -72,6 +72,9 @@ const CARDS: readonly CardDef[] = [
   spellCard('Flak Burst', 4, 'DamageAll', 2),
 ];
 const COPIES_PER_CARD = 2;
+// About one card in this many is a holographic edition. It looks special
+// and plays the same.
+const HOLO_ONE_IN = 10;
 
 const GamePhase = t.enum('GamePhase', ['Waiting', 'Playing', 'Finished']);
 const TimerKind = t.enum('TimerKind', [
@@ -138,6 +141,7 @@ const ship = table(
     hull: t.u8(),
     max_hull: t.u8(),
     shield: t.bool(),
+    holo: t.bool(),
     ready: t.bool(),
   }
 );
@@ -152,6 +156,7 @@ const card = table(
     owner: t.identity().index('btree'),
     seat_index: t.u8(),
     card_index: t.u8(),
+    holo: t.bool(),
     in_hand: t.bool(),
   }
 );
@@ -185,6 +190,7 @@ const handCardRow = t.row('HandCard', {
   hull: t.u8(),
   shield: t.bool(),
   amount: t.u8(),
+  holo: t.bool(),
 });
 
 export const my_hand = spacetimedb.view(
@@ -205,6 +211,7 @@ export const my_hand = spacetimedb.view(
           hull: def.hull,
           shield: def.shield,
           amount: def.amount,
+          holo: row.holo,
         };
       })
 );
@@ -276,6 +283,7 @@ function addSeat(
         owner: identity,
         seat_index: seatIndex,
         card_index: cardIndex,
+        holo: ctx.random.integerInRange(1, HOLO_ONE_IN) === 1,
         in_hand: false,
       });
     }
@@ -418,6 +426,7 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint) {
     hull: def.hull,
     max_hull: def.hull,
     shield: def.shield,
+    holo: row.holo,
     ready: false,
   });
   return ctx.db.seat.id.update({

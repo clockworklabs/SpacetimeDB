@@ -16,6 +16,7 @@ export const Card = __t.object('Card', {
   owner: __t.identity(),
   seatIndex: __t.u8(),
   cardIndex: __t.u8(),
+  holo: __t.bool(),
   inHand: __t.bool(),
 });
 export type Card = __Infer<typeof Card>;
@@ -72,6 +73,7 @@ export const HandCard = __t.object('HandCard', {
   hull: __t.u8(),
   shield: __t.bool(),
   amount: __t.u8(),
+  holo: __t.bool(),
 });
 export type HandCard = __Infer<typeof HandCard>;
 
@@ -111,6 +113,7 @@ export const Ship = __t.object('Ship', {
   hull: __t.u8(),
   maxHull: __t.u8(),
   shield: __t.bool(),
+  holo: __t.bool(),
   ready: __t.bool(),
 });
 export type Ship = __Infer<typeof Ship>;

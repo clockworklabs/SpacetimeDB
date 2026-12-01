@@ -29,6 +29,7 @@ Each player commands a mothership with 20 hull. The first mothership to reach 0 
 - If your deck is empty, each draw damages your mothership instead: 1 hull the first time, then 2, then 3.
 - Your energy goes up by 1 each turn, to a maximum of 8. Spend it to play cards.
 - Ship cards stay in play. You can have at most 5 ships in play.
+- About one card in ten is a rare holographic edition. It looks different and plays the same.
 - Spell cards take effect once: Repair Drones repairs one of your ships or your mothership, Missile Strike hits one enemy ship or the enemy mothership, and Flak Burst hits every enemy ship.
 - A ship can't attack on the turn it is played. After that, each ship attacks once per turn.
 - Drag one of your ready ships onto an enemy ship or the enemy mothership, or click one and then the other. Two ships deal damage to each other. A mothership doesn't hit back.
@@ -120,7 +121,7 @@ A card game needs information that only one player can see. The module keeps it 
 
 ## Customize the game
 
-The card list and the game's numbers are at the top of `spacetimedb/src/index.ts`. Add ships or spells, change costs and stats, or change the mothership's hull, the energy cap, or the turn length there. A new kind of spell needs a new `CardKind`, a case in `castSpell`, regenerated bindings, and a case in the client's `aimOf` (`src/targeting.ts`) and `effectOf` (`src/Cards.tsx`).
+The card list and the game's numbers are at the top of `spacetimedb/src/index.ts`. Add ships or spells, change costs and stats, or change the mothership's hull, the energy cap, the turn length, or how rare a holographic card is (`HOLO_ONE_IN`) there. A new kind of spell needs a new `CardKind`, a case in `castSpell`, regenerated bindings, and a case in the client's `aimOf` (`src/targeting.ts`) and `effectOf` (`src/Cards.tsx`).
 
 The computer player is `playBotTurn` in the same file. It plays its most expensive cards first, casting a spell only when `botCastSpell` finds a use for it, then attacks with every ready ship.
 

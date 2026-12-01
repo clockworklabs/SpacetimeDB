@@ -20,5 +20,6 @@ export default __t.row({
   hull: __t.u8(),
   maxHull: __t.u8().name('max_hull'),
   shield: __t.bool(),
+  holo: __t.bool(),
   ready: __t.bool(),
 });

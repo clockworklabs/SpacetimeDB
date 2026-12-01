@@ -82,34 +82,37 @@
   overflow: visible;
 }
 
-/* The mark is a hologram, projected up from the disc. It glows in the colour
-   of its glyphs, a pool of that light lies at its foot, fine scanlines cut
-   across it, and now and then a band of light passes down it. The round
-   edge of the disc clips all of it. */
 .emblem-mark {
-  border-radius: 50%;
   inset: 20%;
-  overflow: hidden;
   position: absolute;
+}
+
+/* A holographic edition: the mark is a hologram, projected up from the
+   disc. It glows in the colour of its glyphs, a pool of that light lies at
+   its foot, fine scanlines cut across it, and now and then a band of light
+   passes down it. The round edge of the disc clips all of it. */
+.emblem.holo .emblem-mark {
+  border-radius: 50%;
+  overflow: hidden;
 }
 
 /* The glow is on the drawing alone, so the moving band never makes the
    browser draw it again. */
-.emblem-mark .ship-art {
+.emblem.holo .ship-art {
   filter: drop-shadow(
     0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
   );
 }
 
-.emblem-mark::before,
-.emblem-mark::after {
+.emblem.holo .emblem-mark::before,
+.emblem.holo .emblem-mark::after {
   content: '';
   pointer-events: none;
   position: absolute;
   z-index: 1;
 }
 
-.emblem-mark::before {
+.emblem.holo .emblem-mark::before {
   background:
     repeating-linear-gradient(
       transparent 0 2px,
@@ -124,8 +127,8 @@
 }
 
 /* The band waits above the disc, then crosses it. Only its transform is
-   animated, which costs next to nothing however many emblems are out. */
-.emblem-mark::after {
+   animated, which costs next to nothing. */
+.emblem.holo .emblem-mark::after {
   animation: hologram-sweep 7s linear infinite;
   background: linear-gradient(
     transparent,
@@ -145,6 +148,12 @@
   100% {
     transform: translateY(380%);
   }
+}
+
+/* Its glyphs are lit as well. */
+.emblem.holo .emblem-glyphs {
+  filter: drop-shadow(0 0 2px var(--glyph, var(--green)));
+  opacity: 1;
 }
 
 .emblem-glyphs {
@@ -202,7 +211,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .emblem-shield,
-  .emblem-mark::after {
+  .emblem.holo .emblem-mark::after {
     animation: none;
   }
 }

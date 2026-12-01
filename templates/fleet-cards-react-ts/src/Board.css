@@ -605,23 +605,13 @@
   opacity: 0.3;
 }
 
-/* Its hologram loses its glow and its band of light. */
-.zone.ally .unit.idle .emblem-mark .ship-art {
+/* A holographic one loses its glow and its band of light. */
+.zone.ally .unit.idle .emblem.holo :is(.ship-art, .emblem-glyphs) {
   filter: none;
 }
 
-.zone.ally .unit.idle .emblem-mark::after {
+.zone.ally .unit.idle .emblem.holo .emblem-mark::after {
   display: none;
-}
-
-/* Neighbours do not shimmer in step: every third ship or card in a row
-   starts its band of light at a different moment. */
-:is(.unit, .hand-slot):nth-child(3n + 2) .emblem-mark::after {
-  animation-delay: -2.3s;
-}
-
-:is(.unit, .hand-slot):nth-child(3n) .emblem-mark::after {
-  animation-delay: -4.6s;
 }
 
 .zone.ally .unit.idle .unit-name {
@@ -1249,6 +1239,57 @@
   --tint: var(--green);
 }
 
+/* A rare holographic edition is foil. Its glass, its frame and its name
+   take the colour of its glyphs: more of the card's one colour, never a
+   second one. */
+/* A spell's tint is already the colour of its glyphs. */
+.hand-card.holo:not(.spell) {
+  --tint: var(--glyph);
+}
+
+.hand-card.holo .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 55%, transparent);
+}
+
+/* The foil: fine diagonal lines, and one broad streak of light. */
+.hand-card.holo .card::after {
+  background:
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+    ),
+    linear-gradient(
+      115deg,
+      transparent 22%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 44%,
+      rgb(255 255 255 / 16%) 50%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 56%,
+      transparent 78%
+    );
+  content: '';
+  inset: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  position: absolute;
+}
+
+.hand-card.holo .frame-edge {
+  stroke: var(--glyph);
+}
+
+.hand-card.holo .frame-rail {
+  stroke: color-mix(in srgb, var(--glyph) 50%, #fff);
+}
+
+.hand-card.holo .frame-line {
+  stroke: color-mix(in srgb, var(--glyph) 45%, #fff);
+}
+
+.hand-card.holo .card-name {
+  color: color-mix(in srgb, var(--glyph) 40%, #fff);
+}
+
 @keyframes draw {
   from {
     opacity: 0;
@@ -1273,8 +1314,17 @@
   opacity: 0.42;
 }
 
-.hand-card:disabled .emblem-mark::after {
+/* A holographic card stops shimmering, and its foil goes dim too. */
+.hand-card:disabled .emblem.holo .emblem-mark::after {
   display: none;
+}
+
+.hand-card.holo:disabled .card::after {
+  opacity: 0.4;
+}
+
+.hand-card.holo:disabled .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 22%, transparent);
 }
 
 .hand-card:hover:not(:disabled),
@@ -1547,11 +1597,6 @@
   scale: 0.5;
   transform-origin: bottom left;
   width: 150px;
-}
-
-/* Only the top card shows, so only its hologram moves. */
-.deck-pile .card:not(:last-child) .emblem-mark::after {
-  display: none;
 }
 
 .deck-pile .card:nth-child(2) {

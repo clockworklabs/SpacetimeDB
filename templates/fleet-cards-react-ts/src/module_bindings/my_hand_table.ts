@@ -23,4 +23,5 @@ export default __t.row({
   hull: __t.u8(),
   shield: __t.bool(),
   amount: __t.u8(),
+  holo: __t.bool(),
 });

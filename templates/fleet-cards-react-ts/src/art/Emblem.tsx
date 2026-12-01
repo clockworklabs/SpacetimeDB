@@ -107,6 +107,7 @@ export function Emblem({
   maxHull,
   spell,
   shield,
+  holo,
   children,
 }: {
   // What the glyph ring is generated from: the name of the ship or spell.
@@ -116,11 +117,13 @@ export function Emblem({
   maxHull?: number;
   spell?: boolean;
   shield?: boolean;
+  // A holographic edition: the mark is drawn as a hologram (see art.css).
+  holo?: boolean;
   // The white mark in the middle.
   children: ReactNode;
 }) {
   return (
-    <span className="emblem">
+    <span className={holo ? 'emblem holo' : 'emblem'}>
       <svg viewBox="0 0 120 120" aria-hidden="true">
         {shield && (
           <path

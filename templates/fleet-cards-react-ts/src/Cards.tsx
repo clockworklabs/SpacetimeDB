@@ -23,6 +23,7 @@ function describe(
   name: string,
   stats: { cost?: number; attack: number; hull: number; maxHull?: number },
   shield: boolean,
+  holo: boolean,
   ready?: boolean
 ) {
   const parts = [name];
@@ -35,6 +36,7 @@ function describe(
   );
   if (shield) parts.push('shield');
   if (ready) parts.push('ready');
+  if (holo) parts.push('holographic');
   return parts.join(', ');
 }
 
@@ -118,6 +120,7 @@ export function ShipUnit({
         ship.name,
         { attack: ship.attack, hull: ship.hull, maxHull: ship.maxHull },
         ship.shield,
+        ship.holo,
         Boolean(onClick) && !targetable
       )}
       aria-pressed={onClick && !targetable ? Boolean(selected) : undefined}
@@ -138,6 +141,7 @@ export function ShipUnit({
           hull={ship.hull}
           maxHull={ship.maxHull}
           shield={ship.shield}
+          holo={ship.holo}
         >
           <ShipArt name={ship.name} />
         </Emblem>
@@ -171,11 +175,12 @@ function CardFace({ card }: { card: Types.HandCard }) {
             hull={card.hull}
             maxHull={card.hull}
             shield={card.shield}
+            holo={card.holo}
           >
             <ShipArt name={card.name} />
           </Emblem>
         ) : (
-          <Emblem seed={card.name} spell>
+          <Emblem seed={card.name} spell holo={card.holo}>
             <SpellArt name={card.name} />
           </Emblem>
         )}
@@ -221,12 +226,14 @@ export function DeckPile({ count }: { count: number }) {
   );
 }
 
-// A spell card is tinted by what it does (see `.hand-card.spell` in
-// Board.css). A ship card is plain glass.
-function tintOf(card: Types.HandCard) {
-  return card.kind.tag === 'Ship'
-    ? undefined
-    : `spell spell-${card.kind.tag.toLowerCase()}`;
+// The classes that set a card's look (see `.hand-card` in Board.css). A
+// spell card is tinted by what it does, and a ship card is plain glass. A
+// rare holographic edition of either is foil.
+function lookOf(card: Types.HandCard) {
+  return [
+    card.kind.tag !== 'Ship' && `spell spell-${card.kind.tag.toLowerCase()}`,
+    card.holo && 'holo',
+  ];
 }
 
 // A card in your hand. A click plays a ship. A click arms a spell instead,
@@ -250,7 +257,12 @@ export function HandCard({
   onCast?: () => void;
 }) {
   const effect = effectOf(card);
-  const classes = ['hand-card', tintOf(card), armed && 'armed', away && 'away']
+  const classes = [
+    'hand-card',
+    ...lookOf(card),
+    armed && 'armed',
+    away && 'away',
+  ]
     .filter(Boolean)
     .join(' ');
   return (
@@ -258,8 +270,8 @@ export function HandCard({
       <button
         aria-label={
           effect
-            ? `${card.name}, cost ${card.cost}, ${effect}`
-            : describe(card.name, card, card.shield)
+            ? `${card.name}, cost ${card.cost}, ${effect}${card.holo ? ', holographic' : ''}`
+            : describe(card.name, card, card.shield, card.holo)
         }
         aria-pressed={effect ? armed : undefined}
         className={classes}
@@ -292,7 +304,7 @@ export function DraggedCard({
   const classes = [
     'hand-card',
     'dragged-card',
-    tintOf(card),
+    ...lookOf(card),
     drag.returning && 'returning',
   ].filter(Boolean);
   return (
