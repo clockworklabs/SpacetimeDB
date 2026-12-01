@@ -789,6 +789,12 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// <summary>Whether this is one of a migration's dropped tables, not a table of the module.</summary>
     public readonly bool isDropped;
 
+    /// <summary>
+    /// Whether this is declared in a migration, so it's not a table of the module: either one of
+    /// its dropped tables, or a table outside Dropped, which is reported.
+    /// </summary>
+    public readonly bool isInMigration;
+
     /// <summary>The migration's Dropped class, for a dropped table.</summary>
     private readonly Scope? droppedScope;
 
@@ -907,6 +913,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         if (MigrationDeclaration.GetDropped(context.TargetSymbol) is { } dropped)
         {
             isDropped = true;
+            isInMigration = true;
             droppedMigration = SymbolToName(dropped.ContainingType);
             // The handle goes in the Dropped class, however deep the table is nested in it.
             droppedScope = new Scope(
@@ -919,6 +926,14 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                             dropped
                         )
                     )
+            );
+        }
+        else if (MigrationDeclaration.GetMigration(context.TargetSymbol) is { } migration)
+        {
+            isInMigration = true;
+            diag.Report(
+                ErrorDescriptor.TableInMigrationOutsideDropped,
+                ((INamedTypeSymbol)context.TargetSymbol, migration)
             );
         }
 
@@ -3886,9 +3901,11 @@ public class Module : IIncrementalGenerator
                     new EquatableArray<TableDeclaration.DroppedTableRegistration>(registrations)
             );
 
-        // Dropped tables get their row extensions and handles above, but aren't tables of the module.
-        rowTables = rowTables.Where(t => !t.isDropped);
-        outboxTables = outboxTables.Where(t => !t.isDropped);
+        // Tables declared in a migration get their row extensions and handles above, but aren't
+        // tables of the module: dropped tables are the old schema's, and a table outside Dropped
+        // is reported.
+        rowTables = rowTables.Where(t => !t.isInMigration);
+        outboxTables = outboxTables.Where(t => !t.isInMigration);
 
         var viewDeclarations = context
             .SyntaxProvider.ForAttributeWithMetadataName(

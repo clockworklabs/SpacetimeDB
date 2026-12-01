@@ -560,4 +560,16 @@ internal static class ErrorDescriptor
                 $"Field {ctx.field.Name} of a dropped table uses {ctx.type.Name}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {ctx.type.Name} inside Dropped.",
             ctx => ctx.field
         );
+
+    public static readonly ErrorDescriptor<(
+        INamedTypeSymbol table,
+        INamedTypeSymbol migration
+    )> TableInMigrationOutsideDropped =
+        new(
+            group,
+            "Tables in a migration must be declared inside its Dropped class",
+            ctx =>
+                $"Table {ctx.table.Name} is declared in migration {ctx.migration.Name} but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.",
+            ctx => ctx.table
+        );
 }

@@ -590,6 +590,23 @@ public partial struct TestOutboxParamIssues
       }
     },
     {/*
+    [SpacetimeDB.Table(Accessor = "TableOutsideDropped")]
+    internal partial struct TableOutsideDropped
+                            ^^^^^^^^^^^^^^^^^^^
+    {
+*/
+      Message: Table TableOutsideDropped is declared in migration TestMigrationDroppedContents but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0060,
+        Title: Tables in a migration must be declared inside its Dropped class,
+        MessageFormat: Table {0} is declared in migration {1} but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
         {
             public TestMigrationNewKind Kind;
                                         ^^^^
