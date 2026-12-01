@@ -4,6 +4,7 @@ import {
   type PointerEventHandler,
 } from 'react';
 import { CardFrame } from './art/CardFrame';
+import './Cards.css';
 import { Emblem } from './art/Emblem';
 import { AttackMark, EnergyCrystal, HullPlate } from './art/Icons';
 import { FleetMark } from './art/Motherships';
@@ -172,7 +173,7 @@ export function ShipUnit({
 
 // The name and the effect sit in boxes of a fixed size on the card. CSS
 // cannot size type to its box, so each is told how many letters it holds,
-// and its rule in Board.css shrinks a long one until it fits.
+// and its rule in Cards.css shrinks a long one until it fits.
 const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
@@ -312,7 +313,7 @@ export function DeckPile({ count }: { count: number }) {
   );
 }
 
-// The classes that set a card's look (see `.hand-card` in Board.css). A
+// The classes that set a card's look (see `.hand-card` in Cards.css). A
 // spell card is tinted by what it does, and a ship card is plain glass. A
 // rare holographic edition of either is foil.
 function lookOf(card: CardLook) {

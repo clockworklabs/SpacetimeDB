@@ -1,0 +1,471 @@
+/* A mothership: its plate, its meters, and the enemy's hand. */
+
+/* Motherships: a plate of glass along the screen edge, with a prow in the
+   middle pointing at the other fleet. The enemy's hangs from the top; yours
+   runs along the bottom and your hand lies on it. */
+
+.mothership {
+  --side: var(--green);
+  --glyph: var(--side);
+  --trim: var(--rail);
+  --prow: 20px;
+  --prow-w: 132px;
+
+  background: none;
+  border: 0;
+  color: inherit;
+  display: block;
+  font: inherit;
+  letter-spacing: 0;
+  padding: 0;
+  position: relative;
+  text-align: left;
+  text-transform: none;
+  width: 100%;
+}
+
+.mothership.enemy {
+  --side: var(--red);
+}
+
+.mothership:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* The plate is built from layers of one shape, `--hull`, each a little
+   smaller than the last: a line, the dark channel, a second line, and the
+   glass. That gives the double frame, which a border cannot draw around cut
+   corners. Every filter here starts with brightness() so the hit flash can
+   fade back into it. */
+.hull-plate {
+  filter: brightness(1)
+    drop-shadow(0 0 10px color-mix(in srgb, var(--side) 10%, transparent));
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  transition: filter 0.4s;
+}
+
+.mothership.active .hull-plate {
+  filter: brightness(1)
+    drop-shadow(0 0 16px color-mix(in srgb, var(--side) 32%, transparent));
+}
+
+.hull-plate::before,
+.hull-glass,
+.hull-glass::before,
+.hull-glass::after,
+.hull-trace,
+.hull-trace::after {
+  clip-path: var(--hull);
+  content: '';
+  position: absolute;
+}
+
+.hull-plate::before,
+.hull-glass::before {
+  background: var(--trim);
+  transition: background 0.4s;
+}
+
+.hull-plate::before {
+  inset: 0;
+}
+
+.hull-glass {
+  background: var(--channel);
+  inset: 1px;
+}
+
+.hull-glass::before {
+  inset: 2px;
+}
+
+.hull-glass::after,
+.hull-trace::after {
+  background: linear-gradient(
+    var(--hull-shade),
+    color-mix(in srgb, var(--side) 8%, #131417),
+    #090a0b 78%
+  );
+}
+
+.hull-glass::after {
+  inset: 3px;
+}
+
+/* A fainter single line further in. */
+.hull-trace {
+  background: color-mix(in srgb, var(--trim) 32%, transparent);
+  inset: 10px;
+}
+
+.hull-trace::after {
+  inset: 1px;
+}
+
+.mothership.enemy {
+  --hull-shade: to bottom;
+  --hull: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--prow) - 26px),
+    calc(100% - 30px) calc(100% - var(--prow)),
+    calc(50% + var(--prow-w) / 2 + 18px) calc(100% - var(--prow)),
+    calc(50% + var(--prow-w) / 2) 100%,
+    calc(50% - var(--prow-w) / 2) 100%,
+    calc(50% - var(--prow-w) / 2 - 18px) calc(100% - var(--prow)),
+    30px calc(100% - var(--prow)),
+    0 calc(100% - var(--prow) - 26px)
+  );
+
+  height: 100px;
+  justify-self: center;
+  /* Pulled up past the top bar, so the plate hangs from the screen edge. */
+  margin-top: calc(-1 * (var(--topbar) + 16px));
+  padding: 12px 34px calc(var(--prow) + 14px);
+  width: min(940px, 100% - 300px);
+}
+
+.mothership.ally {
+  --hull-shade: to top;
+  --hull: polygon(
+    0 100%,
+    100% 100%,
+    100% calc(var(--prow) + 26px),
+    calc(100% - 30px) var(--prow),
+    calc(50% + var(--prow-w) / 2 + 18px) var(--prow),
+    calc(50% + var(--prow-w) / 2) 0,
+    calc(50% - var(--prow-w) / 2) 0,
+    calc(50% - var(--prow-w) / 2 - 18px) var(--prow),
+    30px var(--prow),
+    0 calc(var(--prow) + 26px)
+  );
+
+  grid-column: 1 / -1;
+  padding: calc(var(--prow) + 10px) 34px 0;
+  /* Static, so the plate fills the whole deck, under the hand too. */
+  position: static;
+}
+
+/* Name and hull on one side of the prow, energy and cards on the other. */
+.mothership-data {
+  align-items: center;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) var(--prow-w) minmax(0, 1fr);
+  height: 40px;
+  margin: 0 auto;
+  max-width: 872px;
+  position: relative;
+}
+
+.mothership-port,
+.mothership-starboard {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+  min-width: 0;
+}
+
+.mothership-starboard {
+  justify-content: flex-end;
+}
+
+.mothership-name {
+  flex: 0 1 auto;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mothership.active .mothership-name {
+  color: var(--side);
+}
+
+.mothership-port .meter {
+  flex: 1 1 200px;
+  max-width: 300px;
+  min-width: 150px;
+}
+
+/* The core in the prow: the emblem of the fleet. The box is what the target
+   brackets close on; the emblem is drawn a little larger than it. */
+.hull-core {
+  display: block;
+  height: 52px;
+  left: 50%;
+  position: absolute;
+  translate: -50% 0;
+  width: 52px;
+}
+
+.hull-core .emblem {
+  margin: -4px;
+}
+
+.mothership.enemy .hull-core {
+  bottom: 6px;
+}
+
+.mothership.ally .hull-core {
+  top: 6px;
+}
+
+/* A meter is a label, a bar and one number. */
+.meter {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: auto 1fr 22px;
+}
+
+.meter .value {
+  font-size: 1rem;
+  text-align: right;
+}
+
+/* One cell for each point of hull, held in a bracket. A lost point is a
+   red outline. */
+.hull-bar {
+  display: flex;
+  filter: var(--bloom);
+  gap: 3px;
+  position: relative;
+}
+
+.hull-bar::after {
+  border: 1px solid var(--line);
+  border-top: 0;
+  content: '';
+  height: 4px;
+  inset: auto -4px -5px;
+  opacity: 0.7;
+  position: absolute;
+}
+
+.hull-bar .cell {
+  background: var(--n1);
+  flex: 1;
+  height: 12px;
+}
+
+.hull-bar .cell.lost {
+  background: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent);
+}
+
+.meter.critical .cell:not(.lost) {
+  animation: pulse-dim 0.8s ease-in-out infinite alternate;
+  background: var(--red);
+}
+
+.energy-bar {
+  display: flex;
+  gap: 2px;
+}
+
+.crystal {
+  color: var(--blue);
+  width: 13px;
+}
+
+/* A crystal you have spent, or not unlocked yet, is an outline. */
+.crystal:not(.full) .icon-body {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+}
+
+.crystal:not(.full) .icon-facets {
+  display: none;
+}
+
+.crystal.spent {
+  opacity: 0.45;
+}
+
+.crystal.locked {
+  color: var(--n5);
+}
+
+.counts {
+  display: flex;
+  gap: 14px;
+}
+
+.count {
+  align-items: baseline;
+  display: flex;
+  gap: 7px;
+}
+
+/* Room for two digits, so nothing beside a count moves when it changes. */
+.count .value {
+  min-width: 2ch;
+  text-align: right;
+}
+
+/* The enemy's hand: a fan of small card backs in the enemy's plate. Each is
+   turned and lowered by how far it is from the middle, `--turn`. A new one
+   arrives large, from the deck count beside it. */
+.hand-fan {
+  align-items: center;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  padding-left: 8px;
+  /* Room for a full hand of seven, so the numbers on either side stay put
+     as the hand grows and shrinks. */
+  width: 66px;
+}
+
+.mini-back {
+  animation: fan-in 0.45s ease-out backwards;
+  background:
+    radial-gradient(circle, var(--ring-grey) 0 2px, transparent 2.6px), #0d0f12;
+  border: 1px solid var(--rail);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 0 0 2px #0d0f12,
+    inset 0 0 0 3px color-mix(in srgb, var(--rail) 40%, transparent);
+  height: 22px;
+  margin-left: -8px;
+  rotate: calc(var(--turn) * 5deg);
+  translate: 0 calc(var(--turn) * var(--turn) * 0.45px);
+  width: 15px;
+}
+
+@keyframes fan-in {
+  from {
+    opacity: 0;
+    scale: 1.9;
+    translate: 40px 4px;
+  }
+}
+
+/* Narrow windows: the enemy plate spans the width below the top bar. */
+@media (max-width: 1180px) {
+  .mothership.enemy {
+    margin-top: 0;
+    width: 100%;
+  }
+}
+
+/* A narrow window that is also low, such as 1024 by 768: everything but the
+   cards closes up, so the whole board still fits with nothing cut off. */
+@media (min-width: 861px) and (max-width: 1180px) and (max-height: 867px) {
+  .mothership.enemy {
+    height: 72px;
+    padding-block: 4px calc(var(--prow) + 8px);
+  }
+
+  .mothership.ally {
+    padding-top: calc(var(--prow) + 4px);
+  }
+
+  .mothership-data {
+    height: 36px;
+  }
+}
+
+/* Phones: each mothership becomes a slim bar with no prow, and its numbers
+   wrap onto two rows. */
+@media (max-width: 860px) {
+  .mothership {
+    --prow: 0px;
+  }
+
+  .mothership.enemy {
+    --hull: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - 12px),
+      calc(100% - 12px) 100%,
+      12px 100%,
+      0 calc(100% - 12px)
+    );
+
+    height: auto;
+    padding: 9px 13px;
+  }
+
+  .mothership.ally {
+    --hull: polygon(
+      0 12px,
+      12px 0,
+      calc(100% - 12px) 0,
+      100% 12px,
+      100% 100%,
+      0 100%
+    );
+
+    padding: 9px 13px 0;
+  }
+
+  /* The bar is too slim for the line inside the glass. */
+  .hull-trace {
+    display: none;
+  }
+
+  /* No core is drawn, but it stays as the frame for the target brackets,
+     stretched over the whole bar. */
+  .hull-core .emblem {
+    display: none;
+  }
+
+  .mothership.enemy .hull-core {
+    height: auto;
+    inset: 0;
+    translate: none;
+    width: auto;
+  }
+
+  .mothership.ally .hull-core {
+    display: none;
+  }
+
+  .mothership-data {
+    gap: 6px 12px;
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .mothership-starboard {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    justify-content: space-between;
+  }
+
+  .mothership-port .meter {
+    max-width: none;
+  }
+
+  .mothership-name {
+    font-size: 1rem;
+    max-width: 110px;
+  }
+
+  .hull-bar {
+    gap: 2px;
+  }
+
+  /* There is no room in the slim bar for the fan. */
+  .hand-fan {
+    display: none;
+  }
+}
+
+/* Less motion: nothing on a mothership pulses. */
+@media (prefers-reduced-motion: reduce) {
+  .hull-core::after,
+  .mini-back,
+  .meter.critical .cell {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,153 @@
+/* What moves over the board: damage numbers, spell streaks and played
+   cards. */
+
+/* The number on whatever lost or gained hull: it bursts out, holds, and
+   fades. Damage is a white number on a red burst; a repair is green. */
+.pop {
+  animation: pop-out 1.15s ease-out both;
+  color: var(--green);
+  display: grid;
+  font-family: var(--mono);
+  font-size: 1.75rem;
+  font-weight: 700;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  place-items: center;
+  pointer-events: none;
+  position: fixed;
+  text-shadow:
+    0 0 3px var(--space),
+    0 0 10px currentcolor;
+  width: 64px;
+  z-index: 32;
+}
+
+.pop.harm {
+  color: var(--text);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+}
+
+.pop.harm::before {
+  background: var(--red);
+  clip-path: polygon(
+    50% 0,
+    64% 24%,
+    96% 20%,
+    80% 50%,
+    96% 80%,
+    64% 76%,
+    50% 100%,
+    36% 76%,
+    4% 80%,
+    20% 50%,
+    4% 20%,
+    36% 24%
+  );
+  content: '';
+  inset: 0;
+  position: absolute;
+  z-index: -1;
+}
+
+@keyframes pop-out {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+
+  12% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+
+  22% {
+    transform: scale(1);
+  }
+
+  75% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.9);
+  }
+}
+
+/* A streak of light from a spell to what it hits, in the colour `--tone`.
+   motion/animate.ts places its head and turns it along its path. */
+.bolt {
+  background: linear-gradient(90deg, transparent, var(--tone));
+  border-radius: 2px;
+  box-shadow: 0 0 10px var(--tone);
+  height: 4px;
+  left: 0;
+  margin: -2px 0 0 -64px;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  transform-origin: 100% 50%;
+  width: 64px;
+  z-index: 31;
+}
+
+/* A card that has just been played, shown over the board (see
+   PlayedCard.tsx, which moves it). */
+.played-card {
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--tint) 60%, transparent)
+  );
+  height: 224px;
+  pointer-events: none;
+  position: fixed;
+  transition: none;
+  z-index: 30;
+}
+
+/* An enemy card is held up large at the left of the board, level with the
+   turn bar, clear of the ships in a wide window. It is scaled about its
+   middle, so `left` and `top` place the unscaled card. */
+.played-card.enemy {
+  left: max(73px, 50% - 635px);
+  top: calc(38vh - 112px);
+  transform: scale(1.6);
+}
+
+/* A narrower window has less room beside the lanes. */
+@media (max-width: 1260px) {
+  .played-card.enemy {
+    left: max(20px, 50% - 690px);
+    transform: scale(1.25);
+  }
+}
+
+/* Your own card stays where you let go of it: `left` and `top` are its
+   middle. */
+.played-card.ally {
+  margin: -112px 0 0 -75px;
+}
+
+/* Phones: there is no room beside the lane for a card held up, so the
+   enemy's card is shown over the middle. */
+@media (max-width: 860px) {
+  .played-card.enemy {
+    left: calc(50% - 75px);
+    top: 96px;
+    transform: none;
+  }
+}
+
+/* Less motion: a number only fades. animate.ts switches off the movement
+   it adds itself. */
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation-name: fade-away;
+  }
+
+  @keyframes fade-away {
+    to {
+      opacity: 0;
+    }
+  }
+}

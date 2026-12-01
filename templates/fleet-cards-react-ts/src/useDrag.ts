@@ -9,7 +9,7 @@ import {
 // A press that moves less than this many pixels is still a click.
 const CLICK_SLOP = 6;
 // How long a cancelled drag takes to glide home. It matches the transition
-// on `.dragged-card.returning` in Board.css.
+// on `.dragged-card.returning` in Cards.css.
 const RETURN_MS = 180;
 
 export type Drag<Source> = {

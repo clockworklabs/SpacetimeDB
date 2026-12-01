@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Emblem } from './art/Emblem';
+import './Mothership.css';
 import { EnergyCrystal } from './art/Icons';
 import { FleetMark } from './art/Motherships';
 import type * as Types from './module_bindings/types';

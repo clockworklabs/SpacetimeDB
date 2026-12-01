@@ -1,7 +1,7 @@
 import './art.css';
 
 // The linework of a card, on a 150 x 224 grid. The glass body under it is
-// drawn in CSS (see `.card` in Board.css).
+// drawn in CSS (see `.card` in Cards.css).
 
 // The outer frame is a double line with a dark channel between: a light
 // stroke with a narrower dark stroke over it. It steps in at the middle of

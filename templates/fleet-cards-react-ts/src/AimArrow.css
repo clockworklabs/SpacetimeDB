@@ -1,0 +1,98 @@
+/* The arrow from an attacker or a spell card to the pointer. Free, it is an
+   empty lance outlined in the double line of the frames. Locked on a
+   target, it fills solid with the aim colour around a white core. */
+.aim-arrow {
+  --aim-glow: color-mix(in srgb, var(--aim) 75%, transparent);
+
+  filter: brightness(1) drop-shadow(0 0 2px rgb(255 255 255 / 40%));
+  height: 100%;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: fixed;
+  width: 100%;
+  z-index: 30;
+}
+
+.aim-arrow.locked {
+  animation: aim-lock 0.12s ease-out;
+  filter: brightness(1) drop-shadow(0 0 6px var(--aim-glow));
+}
+
+/* The light line goes under the dark one, which leaves a line of light on
+   each side of the edge. */
+.aim-rail {
+  fill: var(--disc);
+  stroke: var(--rail);
+  stroke-linejoin: round;
+  stroke-width: 3.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.aim-body {
+  fill: var(--disc);
+  stroke: var(--disc);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.aim-core {
+  display: none;
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.aim-arrow.locked :is(.aim-rail, .aim-body) {
+  fill: var(--aim);
+  stroke: var(--aim);
+}
+
+.aim-arrow.locked .aim-core {
+  display: inline;
+}
+
+/* Where the lance strikes the target's ring. */
+.aim-contact-ink,
+.aim-contact,
+.aim-contact-lit {
+  fill: none;
+}
+
+.aim-contact-ink {
+  stroke: var(--disc);
+  stroke-width: 10;
+}
+
+.aim-contact {
+  animation: aim-pulse 0.7s ease-in-out infinite alternate;
+  stroke: var(--aim);
+  stroke-width: 6;
+}
+
+.aim-contact-lit {
+  stroke: var(--text);
+  stroke-width: 1.8;
+}
+
+@keyframes aim-lock {
+  from {
+    filter: brightness(1.8) drop-shadow(0 0 12px var(--aim-glow));
+  }
+}
+
+@keyframes aim-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* Less motion: the arrow and the ring it strikes stay still. */
+@media (prefers-reduced-motion: reduce) {
+  .aim-arrow,
+  .aim-contact {
+    animation: none !important;
+  }
+}

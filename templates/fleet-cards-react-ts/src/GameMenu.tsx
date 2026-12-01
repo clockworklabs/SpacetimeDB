@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import './GameMenu.css';
 
 // The gear in the top right corner. It opens a menu that holds the moves
 // you rarely make, so they sit away from the turn controls.

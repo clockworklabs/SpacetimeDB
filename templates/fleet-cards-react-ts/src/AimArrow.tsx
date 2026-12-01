@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import './AimArrow.css';
 
 type Point = { x: number; y: number };
 

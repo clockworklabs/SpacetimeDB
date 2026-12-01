@@ -213,3 +213,50 @@
     animation: none;
   }
 }
+/* Numbers: a small shape, then the number. The crystal is solid; the burst
+   and the armour plate are outlines. */
+
+.icon {
+  display: block;
+  overflow: visible;
+}
+
+.icon-body {
+  fill: currentcolor;
+}
+
+.icon-facets {
+  fill: none;
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 1.6;
+}
+
+.icon-outline {
+  fill: none;
+  stroke: currentcolor;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+}
+
+.frame-edge {
+  stroke: #7d838d;
+}
+
+.frame-rail {
+  stroke: var(--rail);
+  stroke-width: 3.4;
+}
+
+.frame-channel {
+  stroke: var(--channel);
+  stroke-width: 1.6;
+}
+
+.frame-line {
+  stroke: var(--line);
+}
+
+.frame-line.bars {
+  stroke: var(--n1);
+  stroke-width: 1.4;
+}

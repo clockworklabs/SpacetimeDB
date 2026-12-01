@@ -7,12 +7,14 @@ import {
 } from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
-import './Board.css';
 import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
 import { Mothership } from './Mothership';
+import type * as Types from './module_bindings/types';
 import { IMPACT_MS } from './motion/animate';
 import { PlayedCard } from './motion/PlayedCard';
-import type * as Types from './module_bindings/types';
+import { useBoardMotion } from './motion/useBoardMotion';
+import { usePlays, type Showing } from './motion/usePlays';
+import { useSentCards } from './motion/useSentCards';
 import {
   aimOf,
   ENEMY_MOTHERSHIP,
@@ -27,11 +29,11 @@ import {
   targetSlot,
   type Source,
 } from './targeting';
-import { useBoardMotion } from './motion/useBoardMotion';
 import { useDrag } from './useDrag';
-import { usePlays, type Showing } from './motion/usePlays';
-import { useSentCards } from './motion/useSentCards';
 import { useTimeLeft } from './useTimeLeft';
+// After the components' own stylesheets, so the board's rules for aiming
+// come after the rules they change.
+import './Board.css';
 
 // This matches the constant at the top of spacetimedb/src/index.ts.
 const TURN_SECONDS = 45;

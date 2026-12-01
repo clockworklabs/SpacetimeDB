@@ -1,0 +1,829 @@
+/* Ships in play, cards in the hand, and the deck. */
+
+/* A number with its shape beside it. */
+.stat {
+  align-items: center;
+  color: var(--n3);
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.stat .icon {
+  flex: none;
+  width: 11px;
+}
+
+.stat-cost {
+  color: var(--blue);
+}
+
+.stat-value {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.stat-hull.damaged,
+.stat-hull.damaged .stat-value {
+  color: var(--red);
+}
+
+/* Ships in play */
+
+.unit {
+  animation: land 0.42s var(--impact) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+  background: none;
+  border: 0;
+  color: inherit;
+  display: grid;
+  flex: none;
+  font: inherit;
+  gap: 5px;
+  justify-items: center;
+  letter-spacing: 0;
+  height: var(--ship);
+  padding: 0 0 2px;
+  position: relative;
+  text-transform: none;
+  transition: translate 0.18s;
+  width: 132px;
+}
+
+.unit[aria-disabled='true'] {
+  cursor: default;
+  opacity: 1;
+}
+
+/* A new ship lands: it stays unseen while its card flies to its place,
+   then drops in from above the board, too large and too bright. */
+@keyframes land {
+  from {
+    filter: brightness(3);
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+/* As it lands, a ring in its side's colour spreads out from it. */
+.unit-ring::after {
+  animation: ring-pulse 0.5s calc(var(--impact) + 0.1s) ease-out backwards;
+  border: 2px solid var(--side);
+  border-radius: 50%;
+  content: '';
+  inset: -2px;
+  opacity: 0;
+  position: absolute;
+}
+
+@keyframes ring-pulse {
+  from {
+    opacity: 0.9;
+    scale: 0.7;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1.55;
+  }
+}
+
+/* The ship's emblem. */
+.unit-art {
+  display: block;
+  margin-bottom: 3px;
+  position: relative;
+  width: 104px;
+}
+
+/* One of your ships that cannot attack this turn powers down. */
+.zone.ally .unit.idle {
+  --mark: #aab1bd;
+}
+
+.zone.ally .unit.idle .emblem-glyphs {
+  opacity: 0.3;
+}
+
+/* A holographic one loses its glow and its band of light. */
+.zone.ally .unit.idle .emblem.holo :is(.ship-art, .emblem-glyphs) {
+  filter: none;
+}
+
+.zone.ally .unit.idle .emblem.holo .emblem-mark::after {
+  display: none;
+}
+
+.zone.ally .unit.idle .unit-name {
+  color: var(--n4);
+}
+
+.zone.ally .unit.idle .unit-stats {
+  opacity: 0.6;
+}
+
+/* A ring just outside the emblem. It is only drawn around a ship you aim
+   with or can aim at. */
+.unit-ring {
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  height: 114px;
+  left: 50%;
+  position: absolute;
+  top: -5px;
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+  translate: -50% 0;
+  width: 114px;
+}
+
+/* Ready to attack: the glyphs around the ship glow and breathe. */
+.unit.can-attack .emblem-glyphs {
+  animation: glyphs-ready 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes glyphs-ready {
+  from {
+    filter: drop-shadow(0 0 0 var(--side));
+    opacity: 0.55;
+  }
+
+  to {
+    filter: drop-shadow(0 0 3px var(--side));
+    opacity: 1;
+  }
+}
+
+.unit.can-attack:hover {
+  translate: 0 -4px;
+}
+
+/* Selected attacker: lifted towards the enemy inside a white ring, with
+   white glyphs. */
+.unit.selected {
+  --glyph: var(--text);
+
+  translate: 0 -12px;
+}
+
+.unit.selected .unit-ring {
+  border-color: var(--text);
+  box-shadow: 0 0 10px rgb(255 255 255 / 45%);
+}
+
+.unit.selected .emblem-glyphs {
+  animation: none;
+  opacity: 1;
+}
+
+/* A destroyed ship. After `--delay`, its emblem flares and is gone, a ring
+   in its side's colour bursts out, and its pieces fly off. */
+.wreck {
+  aspect-ratio: 1;
+  pointer-events: none;
+  position: fixed;
+  z-index: 3;
+}
+
+.wreck-ship {
+  animation: wreck-flare 0.3s var(--delay) ease-in both;
+  inset: 0;
+  position: absolute;
+}
+
+@keyframes wreck-flare {
+  40% {
+    filter: brightness(4);
+    opacity: 1;
+    scale: 1.12;
+  }
+
+  to {
+    filter: brightness(6);
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+.wreck-burst {
+  animation: wreck-burst 0.55s calc(var(--delay) + 0.12s) ease-out both;
+  border: 3px solid var(--side);
+  border-radius: 50%;
+  box-shadow:
+    0 0 18px var(--side),
+    inset 0 0 14px var(--side);
+  inset: 12%;
+  position: absolute;
+}
+
+@keyframes wreck-burst {
+  from {
+    opacity: 1;
+    scale: 0.2;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+
+/* A piece flies `--x`, `--y` of the wreck's width, turning as it goes. */
+.wreck-piece {
+  animation: wreck-piece 0.75s calc(var(--delay) + 0.12s)
+    cubic-bezier(0.1, 0.7, 0.3, 1) both;
+  background: var(--ring-grey);
+  clip-path: polygon(0 20%, 70% 0, 100% 60%, 30% 100%);
+  height: 12%;
+  left: 44%;
+  position: absolute;
+  top: 44%;
+  width: 12%;
+}
+
+.wreck-piece:nth-child(odd) {
+  background: var(--mark);
+  height: 9%;
+  width: 9%;
+}
+
+@keyframes wreck-piece {
+  from {
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--x) * 900%), calc(var(--y) * 900%))
+      rotate(var(--turn));
+  }
+}
+
+.unit-name {
+  color: var(--n3);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Attack and hull, side by side on a small plate with cut corners. The
+   plate is a line-coloured shape with a dark face laid over it, since a
+   border cannot follow the cuts. */
+.unit-stats {
+  --plate: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 24px;
+  isolation: isolate;
+  position: relative;
+  width: 92px;
+}
+
+.unit-stats::before,
+.unit-stats::after {
+  clip-path: var(--plate);
+  content: '';
+  position: absolute;
+  z-index: -1;
+}
+
+.unit-stats::before {
+  background: var(--line);
+  inset: 0;
+  opacity: 0.7;
+}
+
+.unit-stats::after {
+  background: #0a0b0d;
+  inset: 1px;
+}
+
+.unit-stats .stat + .stat {
+  border-left: 1px solid color-mix(in srgb, var(--n1) 22%, transparent);
+}
+
+/* Each card has a slot in the hand, which also holds the Cast button. */
+.hand-slot {
+  flex: 0 1 150px;
+  height: 224px;
+  min-width: 64px;
+  position: relative;
+}
+
+.hand-slot:last-child {
+  flex-shrink: 0;
+}
+
+/* `--tint` is the one colour of a card: the faint colour of its glass and
+   of its glow. A ship card is plain smoked glass with green glyphs. */
+.hand-card {
+  --tint: var(--n4);
+  --glyph: var(--green);
+
+  background: none;
+  border: 0;
+  color: inherit;
+  display: block;
+  font: inherit;
+  height: 100%;
+  letter-spacing: 0;
+  padding: 0;
+  position: relative;
+  text-align: left;
+  text-transform: none;
+  transform-origin: 50% 100%;
+  transition:
+    translate 0.18s,
+    scale 0.18s,
+    filter 0.18s;
+  width: 150px;
+}
+
+/* A spell's tint says what it does: red harms, green mends. Its glyphs
+   take the same colour. */
+.hand-card.spell {
+  --tint: var(--red);
+  --glyph: var(--tint);
+}
+
+.hand-card.spell-repair {
+  --tint: var(--green);
+}
+
+/* A rare holographic edition is foil. Its glass, its frame and its name
+   take the colour of its glyphs: more of the card's one colour, never a
+   second one. */
+/* A spell's tint is already the colour of its glyphs. */
+.hand-card.holo:not(.spell) {
+  --tint: var(--glyph);
+}
+
+.hand-card.holo .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 55%, transparent);
+}
+
+/* The foil: fine diagonal lines, and one broad streak of light. */
+.hand-card.holo .card::after {
+  background:
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+    ),
+    linear-gradient(
+      115deg,
+      transparent 22%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 44%,
+      rgb(255 255 255 / 16%) 50%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 56%,
+      transparent 78%
+    );
+  content: '';
+  inset: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  position: absolute;
+}
+
+.hand-card.holo .frame-edge {
+  stroke: var(--glyph);
+}
+
+.hand-card.holo .frame-rail {
+  stroke: color-mix(in srgb, var(--glyph) 50%, #fff);
+}
+
+.hand-card.holo .frame-line {
+  stroke: color-mix(in srgb, var(--glyph) 45%, #fff);
+}
+
+.hand-card.holo .card-name {
+  color: color-mix(in srgb, var(--glyph) 40%, #fff);
+}
+
+/* On a card you can play, a finger moving sideways scrolls the hand; any
+   other way, it drags the card. */
+.hand-card:not(:disabled) {
+  touch-action: pan-x;
+}
+
+/* A card you cannot play yet keeps its glass, but its lines, its art and
+   the shapes beside its numbers go dim. Its words and numbers only go from
+   white to grey, so they stay easy to read: that is every card in your hand
+   while the enemy plays. */
+.hand-card:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.hand-card:disabled :is(.card-frame, .card-art, .stat .icon) {
+  opacity: 0.42;
+}
+
+.hand-card:disabled :is(.card-name, .card-text, .stat-value) {
+  color: var(--n3);
+}
+
+/* A holographic card stops shimmering, and its foil goes dim too. */
+.hand-card:disabled .emblem.holo .emblem-mark::after {
+  display: none;
+}
+
+.hand-card.holo:disabled .card::after {
+  opacity: 0.4;
+}
+
+.hand-card.holo:disabled .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 22%, transparent);
+}
+
+/* The card under the pointer rises above its neighbours and grows a
+   little, so it can be read even when the hand is closed up. That goes for
+   a card you cannot play too. */
+.hand-card:hover,
+.hand-card.armed {
+  scale: 1.08;
+  translate: 0 -10px;
+  z-index: 2;
+}
+
+.hand-card:hover:not(:disabled),
+.hand-card.armed {
+  filter: drop-shadow(
+    0 0 12px color-mix(in srgb, var(--tint) 55%, transparent)
+  );
+}
+
+/* An armed spell stays lifted, and glows brighter than a hovered card. */
+.hand-card.armed {
+  filter: brightness(1.15) drop-shadow(0 0 6px var(--tint))
+    drop-shadow(0 0 20px var(--tint));
+}
+
+/* A card that is being carried, or is on its way to the server, leaves a
+   gap in the hand. */
+.hand-card.away {
+  visibility: hidden;
+}
+
+/* A card is 150 by 224: a plate of dark glass with cut corners. The glass
+   is one dark colour, lit a little by the tint, under two faint streaks of
+   reflection. The lines on it are drawn by CardFrame, and everything else
+   is placed by hand over those lines. The face and the back share all of
+   this. */
+.card {
+  background:
+    linear-gradient(
+      110deg,
+      transparent 14%,
+      rgb(255 255 255 / 3.5%) 14% 40%,
+      transparent 40% 58%,
+      rgb(255 255 255 / 2.5%) 58% 64%,
+      transparent 64%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--tint, var(--n4)) 12%, transparent),
+      transparent 46%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--tint, var(--n4)) 9%, #121418),
+      #08090b
+    );
+  box-shadow: inset 0 0 12px
+    color-mix(in srgb, var(--tint, var(--n4)) 32%, transparent);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  inset: 0;
+  position: absolute;
+}
+
+.card-frame {
+  filter: var(--bloom);
+  inset: 0;
+  position: absolute;
+}
+
+.card-frame * {
+  fill: none;
+}
+
+/* The cost, in the tab at the top. */
+.card-cost {
+  display: grid;
+  filter: var(--bloom);
+  height: 30px;
+  inset: 16px 0 auto;
+  place-items: center;
+  position: absolute;
+}
+
+.card-cost .stat {
+  gap: 8px;
+}
+
+.card-cost .icon {
+  width: 16px;
+}
+
+.card-cost .stat-value {
+  font-size: 1.4375rem;
+}
+
+/* The emblem. The back of a card holds it in the same place as the face. */
+.card-art {
+  left: 17px;
+  position: absolute;
+  top: 53px;
+  width: 116px;
+}
+
+/* The name, on its plate. One letter of this type, with its spacing, is
+   about 0.65 of the font size wide, and the plate has room for 110px of
+   letters: so a name of `--letters` letters fits on one line at 169px
+   divided by that many. A very long name stops shrinking at 8px and wraps
+   onto a second line instead. */
+.card-name {
+  align-content: center;
+  display: grid;
+  font-family: var(--mono);
+  font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
+  font-weight: 700;
+  height: 22px;
+  inset: 174px 20px auto;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  position: absolute;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+/* The foot: a ship's attack and hull, or what a spell does. It lies between
+   the two ticks of the frame. */
+.card-foot {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  height: 20px;
+  inset: 197px 23px auto;
+  justify-content: center;
+  position: absolute;
+}
+
+.card-foot .stat-value {
+  font-size: 0.8125rem;
+}
+
+/* With a keyword there are three things in the foot, so they sit closer. */
+.card-foot:has(.card-keyword) {
+  gap: 7px;
+}
+
+.card-foot:has(.card-keyword) .stat {
+  gap: 4px;
+}
+
+.card-keyword {
+  color: var(--teal);
+  font-family: var(--mono);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* What a spell does, on up to two lines. Two lines hold 124px of letters
+   each, so by the sum on `.card-name` an effect of `--letters` letters fits
+   at about 360px divided by that many, down to about 50 letters. The box
+   ends 2px above the frame line in the middle of the card, and two lines at
+   the largest size fill it exactly. */
+.card-text {
+  align-content: center;
+  color: var(--n1);
+  display: grid;
+  font-family: var(--mono);
+  font-size: clamp(0.4375rem, 360px / var(--letters), 0.5625rem);
+  font-weight: 700;
+  height: 18px;
+  inset-block-start: 195px;
+  inset-inline: 13px;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+/* The button that casts an armed spell with no target. It sits on the card,
+   where the hand cannot clip it. */
+.cast {
+  /* The middle of the card, which may be wider than its slot. */
+  left: 75px;
+  position: absolute;
+  top: 48px;
+  translate: -50% 0;
+  z-index: 3;
+}
+
+/* The card you are carrying, drawn over the page at the pointer. */
+.dragged-card {
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--tint) 70%, transparent)
+  );
+  height: 224px;
+  pointer-events: none;
+  position: fixed;
+  scale: 1.05;
+  transition: none;
+  z-index: 30;
+}
+
+/* A cancelled drag springs back to the hand. */
+.dragged-card.returning {
+  scale: 1;
+  transition:
+    translate 0.18s ease-out,
+    scale 0.18s ease-out;
+}
+
+.bay .deck-pile {
+  justify-self: end;
+  margin-right: 34px;
+}
+
+/* The deck: card backs at half size, each a step up and to the right of
+   the one under it. */
+.deck-pile {
+  display: block;
+  height: 112px;
+  position: relative;
+  width: 75px;
+}
+
+.deck-pile .card {
+  height: 224px;
+  inset: auto auto 0 0;
+  scale: 0.5;
+  transform-origin: bottom left;
+  width: 150px;
+}
+
+.deck-pile .card:nth-child(2) {
+  translate: 5px -5px;
+}
+
+.deck-pile .card:nth-child(3) {
+  translate: 10px -10px;
+}
+
+/* Narrow windows: the ships get smaller. */
+@media (max-width: 1180px) {
+  .unit {
+    width: 112px;
+  }
+}
+
+/* A narrower window still: the ships stand closer, and their names are set
+   tighter so that neighbours do not touch. */
+@media (max-width: 960px) {
+  .unit {
+    width: 92px;
+  }
+
+  .unit-name {
+    font-size: 0.59375rem;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* Smaller ships: in that narrower window, and in a narrow window that is
+   also too low for the full board. */
+@media (max-width: 960px), (max-width: 1180px) and (max-height: 867px) {
+  .unit-art {
+    width: 84px;
+  }
+
+  .unit-ring {
+    height: 92px;
+    top: -4px;
+    width: 92px;
+  }
+
+  .unit-stats {
+    width: 84px;
+  }
+}
+
+/* Phones: the ships share the lane, and their names are hidden. */
+@media (max-width: 860px) {
+  .unit {
+    flex: 0 1 96px;
+    height: auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .unit-art {
+    width: 100%;
+  }
+
+  .unit-ring {
+    aspect-ratio: 1;
+    height: auto;
+    top: -3px;
+    width: calc(100% + 6px);
+  }
+
+  /* The name stays for screen readers; the drawing identifies the ship. */
+  .unit-name {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+
+  .unit-stats {
+    height: 20px;
+    width: calc(100% - 6px);
+  }
+
+  .unit .stat {
+    gap: 3px;
+  }
+
+  .unit .stat .icon {
+    width: 9px;
+  }
+
+  .unit .stat-value {
+    font-size: 0.75rem;
+  }
+
+  .hand-slot {
+    flex-shrink: 0;
+  }
+
+  /* A scrolling hand cuts off whatever grows past its edge, so a card here
+     only rises. */
+  .hand-card:hover,
+  .hand-card.armed {
+    scale: none;
+  }
+}
+
+/* Less motion: ships do not drop in or pulse, cards do not slide, and a
+   wreck only fades (`fade-away` is in motion/motion.css). */
+@media (prefers-reduced-motion: reduce) {
+  .unit,
+  .unit-ring::after,
+  .emblem-glyphs,
+  .unit-art::after {
+    animation: none !important;
+  }
+
+  .wreck-ship {
+    animation-name: fade-away;
+  }
+
+  .wreck-burst,
+  .wreck-piece {
+    display: none;
+  }
+
+  .unit,
+  .unit-ring,
+  .hand-card {
+    transition: none;
+  }
+}

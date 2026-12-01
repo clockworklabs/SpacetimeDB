@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import './motion.css';
 
 // Small helpers for movement, built on the Web Animations API. Every motion
 // in the game is decoration: it is drawn over the true state of the board
@@ -7,7 +8,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 // How long a played card takes to fly to its ship, or a missile to its
 // target. The flash of the hit waits this long, so it lands when the thing
-// does. Board.css has it as `--impact`.
+// does. The board passes it to its stylesheet as `--impact`.
 export const IMPACT_MS = 280;
 // How long an attacking ship takes to reach its target, and how far through
 // its whole movement that is: the rest is its way home.
