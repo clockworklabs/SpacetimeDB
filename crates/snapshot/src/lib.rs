@@ -574,15 +574,12 @@ impl ObjectProvider for WritableSnapshot {
 }
 
 pub struct ReadableSnapshot {
-    inner: RepoAndManifest,
+    inner: ReadableSnapshotInner,
 }
 
 impl ReadableSnapshot {
     pub async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
-        match &self.inner {
-            RepoAndManifest::V0 { repo, .. } => repo.untyped_object_reader(hash).await,
-            RepoAndManifest::V1 { repo, .. } => repo.untyped_object_reader(hash).await,
-        }
+        self.inner.untyped_object_reader(hash).await
     }
 }
 
@@ -591,6 +588,27 @@ impl ObjectProvider for ReadableSnapshot {
 
     async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         self.inner.object_reader(key).await
+    }
+}
+
+enum ReadableSnapshotInner {
+    V0(v0::SnapshotRepo),
+    V1(v1::SnapshotRepo),
+}
+
+impl ReadableSnapshotInner {
+    async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+        match self {
+            Self::V0(repo) => repo.untyped_object_reader(hash).await,
+            Self::V1(repo) => repo.untyped_object_reader(hash).await,
+        }
+    }
+
+    async fn object_reader(&self, key: ObjectKey) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+        match self {
+            Self::V0(repo) => repo.object_reader(key).await,
+            Self::V1(repo) => repo.object_reader(key).await,
+        }
     }
 }
 
@@ -717,12 +735,8 @@ impl Snapshot {
 
     pub fn into_readable(self, dir: &SnapshotDirPath) -> Result<ReadableSnapshot, SnapshotError> {
         match self {
-            Self::V0(inner) => inner
-                .repo(dir)
-                .map(|repo| RepoAndManifest::V0 { manifest: inner, repo }),
-            Self::V1(inner) => inner
-                .repo(dir)
-                .map(|repo| RepoAndManifest::V1 { manifest: inner, repo }),
+            Self::V0(inner) => inner.repo(dir).map(ReadableSnapshotInner::V0),
+            Self::V1(inner) => inner.repo(dir).map(ReadableSnapshotInner::V1),
         }
         .map_err(Into::into)
         .map(|inner| ReadableSnapshot { inner })
