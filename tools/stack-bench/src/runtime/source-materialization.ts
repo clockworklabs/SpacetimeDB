@@ -9,7 +9,7 @@ import { controlAppServer } from './backend-control.js';
 import type { RuntimeControlSpec } from './backend-control.js';
 import { appIgnoredFiles, hashAppSource, resetAppToSource } from './source-snapshot.js';
 import { CODING_CONTAINER_START_SCRIPT } from './coding-container-policy.js';
-import { resetRepairBackend } from '../stacks/backend-reset.js';
+import { resetBackend } from '../stacks/backend-reset.js';
 
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
@@ -19,9 +19,9 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 export async function restoreRepairSource(sourcePath: string, appDir: string,
   application: RuntimeControlSpec,
   lifecycle: typeof controlAppServer = controlAppServer,
-  reset: typeof resetRepairBackend = resetRepairBackend): Promise<void> {
+  reset: typeof resetBackend = resetBackend): Promise<void> {
   await materializeAcceptedSource(sourcePath, appDir, application, async (spec, mode, options) => {
-    if (mode === 'start') reset({ backend: spec.backend, app: appDir });
+    if (mode === 'start') reset({ backend: spec.backend });
     await lifecycle(spec, mode, options);
   });
 }

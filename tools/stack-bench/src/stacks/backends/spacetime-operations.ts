@@ -5,7 +5,6 @@ import { orderDataColumns, orderDataError, readOrderDataSnapshot, type OrderData
 import { assertLeasedContainer } from '../backend-reset-guard.js';
 
 import { leasedSpacetimeTarget } from '../../runtime/spacetime-target.js';
-import { resolveSpacetimeModuleLayout } from '../../runtime/spacetime-layout.js';
 import { CODING_CONTAINER_SPACETIME_CLI, codingContainerAgentCommand, codingContainerAgentExecOptions }
   from '../../runtime/coding-container-policy.js';
 import type { TextCommandExecutor } from '../../runtime/command-executor.js';
@@ -101,56 +100,19 @@ export function proveSpacetimeUse({ lease, marker, exec = execFileSync }:
       : 'the application marker is absent from the leased SpacetimeDB module' };
 }
 
-// `publish --delete-data` also drops the module's stored environment values, so
-// a module that requires one refuses the reset. The script reads the stored
-// values and supplies them as the shell variables the publish reads. Values stay
-// inside the container, off every command line. Arguments: cli, module, server,
-// then the publish arguments. A module that does not exist yet has no values.
-export const SPACETIME_RESET_PUBLISH_SCRIPT = `umask 022; set -f
-cli=$1 mod=$2 uri=$3; shift 3
-if ! list=$("$cli" env list "$mod" -s "$uri" --no-config 2>&1); then
-  case $list in *"404"*|*"no such database"*|*"failed to find database"*) list= ;;
-    *) printf '%s\\n' "$list" >&2; exit 1 ;; esac
-fi
-for key in $(printf '%s\\n' "$list" | sed -n '3,$s/^ *"\\([A-Za-z_][A-Za-z0-9_]*\\)" *|.*/\\1/p'); do
-  value=$("$cli" env get "$mod" "$key" -s "$uri" --no-config && printf .) || exit 1
-  value=\${value%.}
-  export "$key=\${value%?}"
-done
-exec "$cli" "$@"`;
-
-export function resetSpacetime({ lease, app, exec = execFileSync }:
-  { lease: SpacetimeLease; app: string; exec?: TextCommandExecutor }): string {
-  const layout = resolveSpacetimeModuleLayout(app);
+// Startup publishes the module. Deleting it here leaves the build and the empty
+// database's init to the app, as on every stack.
+export function resetSpacetime({ exec = execFileSync }: { exec?: TextCommandExecutor } = {}): string {
   const target = leasedSpacetimeTarget({ requireBuildContainer: true, exec });
   const container = target.buildContainer;
   if (!container) throw new Error('leased build container is not active');
-  const containerModule = layout.containerPath;
-  try {
-    exec('docker', [...agentExec(), container.id,
-      ...codingContainerAgentCommand('test', ['-d', containerModule])],
-      { encoding: 'utf8', stdio: 'pipe', timeout: RESET_TIMEOUT_MS });
-    exec('docker', [...agentExec(), '-w', containerModule, container.id,
-      'sh', '-c', SPACETIME_RESET_PUBLISH_SCRIPT, 'spacetime-reset',
-      CODING_CONTAINER_SPACETIME_CLI, lease.resources.module, target.containerUri,
-      'publish', lease.resources.module, '--module-path', containerModule,
-      '-s', target.containerUri, '--delete-data', '-y'],
-    { encoding: 'utf8', stdio: 'pipe', timeout: RESET_TIMEOUT_MS });
-  } catch (error) {
-    const detail = streams(error, 'stdout', 'stderr').trim() || streams(error, 'message');
-    const failure = new Error(`SpacetimeDB reset publish failed in leased container: ${detail}`, { cause: error });
-    throw spacetimeInitCrashed(detail) ? Object.assign(failure, { code: 'generated_app_not_restartable' }) : failure;
-  }
-  return `reset spacetime module ${lease.resources.module} on ${lease.resources.serverUri}`;
-}
-
-// The module built, and the server reported its own instance crash while the
-// empty database ran init. A module's message (a SenderError) cannot be told
-// apart from other server errors on that response, so it stays a reset failure.
-export function spacetimeInitCrashed(output: string): boolean {
-  return /^Build finished successfully\.$/m.test(output)
-    && /^Error: The instance encountered a fatal error\.$/m.test(output)
-    && /HTTP status server error \(500 [^)]*\) for url \([^)\s]*\/v1\/database\/[^)\s]*\?clear=true[^)\s]*\)/.test(output);
+  return prepareSpacetimeDatabase({
+    lease: { resources: { module: target.mod, serverUri: target.containerUri } },
+    name: target.mod, wipe: true, cli: CODING_CONTAINER_SPACETIME_CLI,
+    expectedModule: target.mod, expectedServerUri: target.containerUri,
+    exec: (cli, args, options) => exec('docker', [...agentExec(), container.id,
+      ...codingContainerAgentCommand(cli, args)], options),
+  });
 }
 
 export function setSpacetimeStock({ item, warehouse, quantity, spacetime,
@@ -370,11 +332,11 @@ export function prepareSpacetimeDatabase({ lease, name, wipe, exec = execFileSyn
   try {
     exec(cli, ['delete', lease.resources.module, '-s', lease.resources.serverUri, '-y'],
       { encoding: 'utf8', stdio: 'pipe', timeout: RESET_TIMEOUT_MS });
-    console.error(`  deleted module ${lease.resources.module} — a build starts with none published`);
+    console.error(`  deleted module ${lease.resources.module}`);
   } catch (error) {
-    const detail = streams(error, 'stdout', 'stderr', 'message');
+    const detail = streams(error, 'stdout', 'stderr').trim() || streams(error, 'message').trim();
     if (!/(?:404\s+Not Found|no such database|failed to find database)/i.test(detail)) {
-      throw new Error(`could not delete prior module ${lease.resources.module}: ${detail.trim().split('\n')[0]}`,
+      throw new Error(`could not delete module ${lease.resources.module}: ${detail.split(/\s*\n\s*/).join(' | ')}`,
         { cause: error });
     }
   }

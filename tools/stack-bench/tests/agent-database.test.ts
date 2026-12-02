@@ -81,7 +81,7 @@ test('Spacetime cleanup ignores absence but rejects authorization and transport 
     const unauthorized = Object.assign(new Error('401 Unauthorized'), { stderr: '401 Unauthorized' });
     assert.throws(() => ensureDatabase('spacetime', 0, null, track, true,
       { exec: () => { throw unauthorized; }, stdbBin: 'spacetime-test', lease }),
-    /could not delete prior module/);
+    /could not delete module/);
   });
 });
 

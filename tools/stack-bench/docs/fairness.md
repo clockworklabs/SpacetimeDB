@@ -48,7 +48,6 @@ works:
 - what a restart restarts
 - how a crash interrupts checkout
 - what counts as a refusal
-- a failed Spacetime reset publish leaves the run unscored
 
 When checks came out undecided only on Convex, the grader was fixed and the runs
 repeated. Those runs were not scored as failures.

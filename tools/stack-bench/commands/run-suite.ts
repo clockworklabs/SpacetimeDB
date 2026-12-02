@@ -34,7 +34,6 @@ import { renderEvidenceConsoleLine } from '../src/evidence/evidence-presentation
 import { STACK_ADAPTER_REGISTRY } from '../src/stacks/stack-adapters.js';
 import { aggregatePackRuntime, exceededPackBudgets } from '../src/composition/pack-runtime.js';
 import { hashAppSource } from '../src/runtime/source-snapshot.js';
-import { GENERATED_APP_LAYOUT_EXIT_CODE, GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE } from '../src/stacks/backend-reset.js';
 import { acquireGradingSlot, readBackendLease } from '../src/runtime/backend-lease.js';
 import { redactCredentials } from '../src/evidence/diagnostic-sanitizer.js';
 import { GRADER_SOURCE_TIMEOUT_MS, GRADER_TIME_LIMIT_RESERVE_MS, gradingSourceTimeoutMs } from '../src/runtime/grading-timeout.js';
@@ -171,10 +170,7 @@ export function childFailureDetail(failure: FailureDetail = null, stdout = '', l
 
 export function resetFailureOutcome(error: unknown): ResetOutcome {
   const failure = isRecord(error) ? error : {};
-  return failure.status === GENERATED_APP_LAYOUT_EXIT_CODE
-    ? { kind: 'app_failure', phase: 'application-layout',
-      appFailures: ['application-layout'] }
-    : failure.code === 'generated_app_not_restartable' || failure.status === GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE
+  return failure.code === 'generated_app_not_restartable'
     ? { kind: 'app_failure', phase: 'application-restart',
       appFailures: ['application-restart'] }
     : { kind: 'harness_failure', phase: 'database-reset' };
@@ -579,7 +575,7 @@ function resetDatabase(args: RunArguments): { ok: boolean; detail: string | null
   outcome: { kind: string; phase: string; appFailures?: string[] } | null } {
   process.stdout.write('  reset database ... ');
   try {
-    run(process.execPath, [RESET, args.backend, args.app]);
+    run(process.execPath, [RESET, args.backend]);
     console.log('ok');
   } catch (err) {
     console.log('FAILED');
@@ -894,8 +890,8 @@ async function main() {
     if (!args.reset) return true;
     const requiresReseed = STACK_ADAPTER_REGISTRY.get(args.backend).reset.requiresReseed;
     const restartSpec = args.restartSpec;
-    if (track.reseedOnReset && requiresReseed && !restartSpec) {
-      lastResetFailure = `track ${args.track} requires --restart-spec to initialize the app after reset`;
+    if (requiresReseed && !(track.reseedOnReset && restartSpec)) {
+      lastResetFailure = `${args.backend} needs reseedOnReset and --restart-spec to initialize the app after reset`;
       lastResetOutcome = { kind: 'harness_failure', phase: 'application-reset-control' };
       return false;
     }

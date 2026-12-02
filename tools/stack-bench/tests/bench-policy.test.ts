@@ -174,7 +174,7 @@ test('repair rollback restores schema before startup and stops on reset failure 
         /schema migration required/);
       events.length = 0;
       await restoreRepairSource(source, app, application, lifecycle, request => {
-        assert.deepEqual(request, { backend, app });
+        assert.deepEqual(request, { backend });
         assert.equal(stopped, true);
         assert.equal(readFileSync(join(app, 'schema.txt'), 'utf8'), 'accepted');
         events.push('reset');

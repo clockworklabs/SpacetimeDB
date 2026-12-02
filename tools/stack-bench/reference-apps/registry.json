@@ -82,7 +82,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/spacetime",
-        "sourceSha256": "1973e2d4aa17505a8de11cdd8680f97de32240516089f495681a46c202e4e94e"
+        "sourceSha256": "a19d665e4a3ce202e109674718a978e22bcb19103a80d407a37d2906f84afacd"
       },
       "mutationManifests": [
         "grader/mutations/spacetime-ecommerce.json"

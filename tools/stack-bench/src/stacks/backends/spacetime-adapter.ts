@@ -53,8 +53,7 @@ export const spacetimeAdapter = defineStackAdapter('spacetime', {
   },
 }, {
   lease: stackLeaseOperations('spacetime'),
-  reset: { run: ({ lease, app, exec }: { lease: BackendLease; app: string; exec?: TextCommandExecutor }) =>
-    resetSpacetime({ lease: requireLeasedSpacetime(lease), app, exec }), requiresReseed: true },
+  reset: { run: ({ exec }: { exec?: TextCommandExecutor }) => resetSpacetime({ exec }), requiresReseed: true },
   databaseWrite: { setStock: setSpacetimeStock },
   databaseRead: { getStock: getSpacetimeStock, getCheckoutState: getSpacetimeCheckoutState,
     getSavedCheckoutState: getSavedSpacetimeCheckoutState },

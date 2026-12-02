@@ -45,7 +45,7 @@ or `node dist/commands/...` directly.
 | Scenario, contract, reference, or SDK source behind a pinned hash | `pnpm run repin` | |
 | Feature graph | `pnpm run graph` | |
 | Spacetime transport | `pnpm run build`, then `node --test dist/tests/spacetime-captured-replay.integration.js` | |
-| Container preparation and reset publish | `pnpm run test:container` | needs Docker, the build image, and the local Spacetime CLI |
+| Container preparation and reset | `pnpm run test:container` | needs Docker, the build image, and the local Spacetime CLI |
 | Teardown during a stack restart | `pnpm run test:faults` | same requirements |
 | Whole bench loop with the deterministic agent | `pnpm run test:loop` | stub backend, `loop` track |
 

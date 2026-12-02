@@ -31,7 +31,7 @@
       {
         "backend": "spacetime",
         "id": "ecommerce-reference-spacetime",
-        "sourceSha256": "1973e2d4aa17505a8de11cdd8680f97de32240516089f495681a46c202e4e94e"
+        "sourceSha256": "a19d665e4a3ce202e109674718a978e22bcb19103a80d407a37d2906f84afacd"
       },
       {
         "backend": "convex",
@@ -61,7 +61,7 @@
     {
       "backend": "spacetime",
       "path": "grader/mutations/spacetime-ecommerce.json",
-      "sha256": "37aa8cc0d7d27a4a9834c9c21941b217c2d9f4a2e030051d0297f29d0b1c4445",
+      "sha256": "91e81eda2bb6a9209ab74f97cf670f8f433b1bc7559662c5b48f8a2a9c90125b",
       "referenceId": "ecommerce-reference-spacetime"
     },
     {

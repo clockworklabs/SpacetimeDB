@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "fixtureSha256": "1973e2d4aa17505a8de11cdd8680f97de32240516089f495681a46c202e4e94e",
+  "fixtureSha256": "a19d665e4a3ce202e109674718a978e22bcb19103a80d407a37d2906f84afacd",
   "backend": "spacetime",
   "track": "ecommerce",
   "note": "Mutation definitions for the SpacetimeDB ecommerce reference.",

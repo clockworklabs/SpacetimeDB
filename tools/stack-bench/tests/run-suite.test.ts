@@ -15,7 +15,6 @@ import { childFailureDetail, clearPreviousGradeOutputs, findMutationBackups, sel
   verifyApplicationProbe, waitForApplicationProbe, closeSuiteBrowser, preserveStartFailure, suiteMayRetry }
   from '../commands/run-suite.js';
 import { loadTrack } from '../src/composition/tracks.js';
-import { GENERATED_APP_LAYOUT_EXIT_CODE, GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE } from '../src/stacks/backend-reset.js';
 import { createBackendLease } from '../src/runtime/backend-lease.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 import { compileScenarioDefinition } from '../src/composition/definition-compiler.js';
@@ -293,7 +292,7 @@ test('a failed provenance sign-up leaves the database unproven and the level gra
   assert.deepEqual(written.runtime, { ok: true, verified: true, reason: 'found' });
 });
 
-test('generated layout and restart defects are repairable app failures, not harness failures', () => {
+test('restart defects are repairable app failures, not harness failures', () => {
   const application = Object.assign(new Error('server/package.json has no dev or start script'),
     { code: 'generated_app_not_restartable' });
   assert.deepEqual(resetFailureOutcome(application),
@@ -301,12 +300,6 @@ test('generated layout and restart defects are repairable app failures, not harn
       appFailures: ['application-restart'] });
   assert.deepEqual(resetFailureOutcome(new Error('database container disappeared')),
     { kind: 'harness_failure', phase: 'database-reset' });
-  assert.deepEqual(resetFailureOutcome({ status: GENERATED_APP_LAYOUT_EXIT_CODE }),
-    { kind: 'app_failure', phase: 'application-layout',
-      appFailures: ['application-layout'] });
-  assert.deepEqual(resetFailureOutcome({ status: GENERATED_APP_NOT_RESTARTABLE_EXIT_CODE }),
-    { kind: 'app_failure', phase: 'application-restart', appFailures: ['application-restart'] },
-    'a reset child reports an app that cannot start on an empty database by its exit status');
 });
 
 test('application readiness returns as soon as the public app responds', async () => {

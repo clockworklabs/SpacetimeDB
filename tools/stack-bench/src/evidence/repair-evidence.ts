@@ -98,7 +98,7 @@ export function levelGradeIsUsable(bundleOutcome: RunOutcome,
 }
 
 const APPLICATION_SETUP_PHASES = new Set([
-  'database-provenance', 'application-layout', 'application-restart', 'application-readiness',
+  'database-provenance', 'application-restart', 'application-readiness',
 ]);
 
 interface RepairEvidenceBundle extends EvidenceBundle {

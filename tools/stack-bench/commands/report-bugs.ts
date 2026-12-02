@@ -305,7 +305,6 @@ export function createBugReport(args: ReportBugsArgs): number {
     if (bundle.outcome?.kind === 'app_failure' && bundle.outcome.reason) {
       const expectedByPhase: Record<string, string> = {
         'database-provenance': `The app must use the ${bundle.backend} database and connection supplied for this run.`,
-        'application-layout': 'The app must use a project layout that can be built, started, and reset repeatedly.',
         'application-restart': `The app must provide ${CODING_CONTAINER_START_SCRIPT}. From clean source, it must install dependencies, build, and start the complete application without changing source files.`,
       };
       const expected = expectedByPhase[bundle.outcome.phase ?? '']

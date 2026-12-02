@@ -166,26 +166,26 @@ async function main() {
     if (!logStreamingAuthorized) {
       throw new Error('`spacetime dev` published successfully but its log stream was not authorized');
     }
-    // The grader resets by republishing the same named database from this exact
-    // leased container. Prove that `-y` retained a reusable local identity,
-    // rather than merely proving that the first anonymous-looking publish ran.
+    // The grader resets by deleting the database from this exact leased container,
+    // and the app's startup publishes it again. Prove that `-y` retained a reusable
+    // local identity, rather than merely proving that the first publish ran.
     execFileSync('docker', [...agentExec, containerName, 'sh', '-c',
       'for process in /proc/[0-9]*; do '
       + 'test "$(readlink "$process/exe" 2>/dev/null)" = /deps/.spacetimedb-cli '
       + '&& kill -TERM "${process##*/}" || true; done'], { stdio: 'pipe' });
-    await waitFor(() => startedDev.exitCode !== null, 15_000, 'spacetime dev to stop before reset publish');
+    await waitFor(() => startedDev.exitCode !== null, 15_000, 'spacetime dev to stop before reset');
     const targetUri = containerReachableSpacetimeUri({ resources: { serverUri: uri,
       buildContainer: lease.resources.buildContainer } }, identity.networkMode);
     execFileSync('docker', [...agentExec, containerName, 'sh', '-c',
-      `umask 000; cd ${CODING_CONTAINER_APP_ROOT}/spacetimedb && ${CODING_CONTAINER_SPACETIME_CLI} publish ${module} `
-      + `--module-path . -s ${targetUri} --delete-data -y`],
+      `umask 000; cd ${CODING_CONTAINER_APP_ROOT}/spacetimedb && ${CODING_CONTAINER_SPACETIME_CLI} delete ${module} -s ${targetUri} -y `
+      + `&& ${CODING_CONTAINER_SPACETIME_CLI} publish ${module} --module-path . -s ${targetUri} -y`],
     { stdio: 'pipe', timeout: 240_000 });
     const afterReset = execFileSync(CLI, ['sql', module, 'SELECT * FROM smoke_item', '-s', uri],
       { encoding: 'utf8', stdio: 'pipe' });
     if (!/\bid\s*\|\s*value\b/.test(afterReset)) {
-      throw new Error(`SQL verification after reset publish failed:\n${afterReset}`);
+      throw new Error(`SQL verification after reset failed:\n${afterReset}`);
     }
-    console.log(JSON.stringify({ resetRepublished: true, resetSqlVerified: true }));
+    console.log(JSON.stringify({ resetDeletedAndPublished: true, resetSqlVerified: true }));
   } finally {
     if (dev && dev.exitCode === null) dev.kill('SIGTERM');
     try { execFileSync('docker', ['rm', '-f', containerName], { stdio: 'ignore' }); } catch { /* absent */ }

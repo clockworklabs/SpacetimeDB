@@ -33,7 +33,7 @@ import { createAgentVisibleTaskRequest, createBoundRecipeTaskRequest }
   from '../src/composition/recipe-selection.js';
 import { criterionEvidence, evidencePassed } from '../src/evidence/check-evidence.js';
 import { leasedDatabaseEnvironment, STACK_ADAPTER_REGISTRY } from '../src/stacks/stack-adapters.js';
-import { resetRepairBackend } from '../src/stacks/backend-reset.js';
+import { resetBackend } from '../src/stacks/backend-reset.js';
 import { agentRecipeIdentity, agentRequestArgv, validateProviderRoute, validateProviderOutputLimit } from '../src/agents/agent-adapter-contract.js';
 import { agentSessionFailure, validateAgentResult }
   from '../src/agents/agent-result-contract.js';
@@ -1679,11 +1679,10 @@ async function main() {
     try {
       clearPrivateGradingEvidence(appDir);
       // Grading leaves rows its checks created; the next session starts from an empty
-      // database, which the application seeds as on any first start. A restored workspace
-      // may have no installed dependencies, so Spacetime's module is removed, not republished.
+      // database, which the application seeds as on any first start.
       if ((mode === 'upgrade' || mode === 'fix')
         && STACK_ADAPTER_REGISTRY.get(args.backend!).runPolicy.resetEnabled) {
-        resetRepairBackend({ backend: args.backend!, app: appDir });
+        resetBackend({ backend: args.backend! });
       }
       pendingLevel ??= { level, graded: false, score: null, max: null, selection: null,
         outcome: { kind: 'ungraded' }, buildSessions: [], repairSessions: [] };

@@ -199,13 +199,13 @@ export async function resetMutationDatabase(a: MutationArgs, deadlineMs: number 
   try {
     const requiresReseed = STACK_ADAPTER_REGISTRY.get(a.backend!).reset.requiresReseed;
     const restartSpec = a.reseedOnReset && requiresReseed ? a.restartSpec : undefined;
-    if (a.reseedOnReset && requiresReseed && !restartSpec) {
+    if (requiresReseed && !restartSpec) {
       throw new Error(`track ${a.track} requires a lease-authenticated --restart-spec to reseed after reset`);
     }
     const signal = deadlineMs === null ? null
       : AbortSignal.timeout(remainingMutationBatchMs(deadlineMs));
     if (restartSpec) await control(restartSpec, "stop", { signal, exec });
-    await resetBackend({ backend: a.backend!, app: a.app!, exec });
+    await resetBackend({ backend: a.backend!, exec });
     if (restartSpec) await control(restartSpec, "start", { signal, exec });
   } catch (error) {
     if (deadlineMs !== null && Date.now() >= deadlineMs) {

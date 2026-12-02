@@ -45,10 +45,8 @@ Rules that decide the outcome:
   check fails, unless the control was refused, the container was lost, or the
   command could not run or timed out. The app must run in one process group on
   its port.
-- On Spacetime, the database reset republishes the app's module. If the module
-  builds and its instance crashes while initializing the empty database, the app
-  fails. If the publish fails any other way, the run is not scored. On the other
-  stacks, an app that cannot start on an empty database fails.
+- An app that cannot start on an empty database fails. On Spacetime, the database
+  reset deletes the app's module, and `start.sh` publishes it again.
 - Each check file has a grading time limit. A check still running when the limit
   is reached fails, and so do the checks after it, even when backend restarts or
   recoveries used the time.

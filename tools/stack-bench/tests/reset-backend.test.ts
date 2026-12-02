@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createBackendLease, writeBackendLease } from '../src/runtime/backend-lease.js';
-import { resetBackend, resetRepairBackend } from '../src/stacks/backend-reset.js';
+import { resetBackend } from '../src/stacks/backend-reset.js';
 import { prepareMongoDbDatabase, proveMongoDbUse, resetMongoDb } from '../src/stacks/backends/mongodb-operations.js';
 import { attemptDatabaseIdentity } from '../src/stacks/hosted-database-identity.js';
 import { provePostgresUse, resetPostgres } from '../src/stacks/backends/postgres-operations.js';
-import { proveSpacetimeUse, SPACETIME_RESET_PUBLISH_SCRIPT } from '../src/stacks/backends/spacetime-operations.js';
+import { proveSpacetimeUse } from '../src/stacks/backends/spacetime-operations.js';
 import { containerReachableSpacetimeUri } from '../src/runtime/spacetime-target.js';
-import { GeneratedAppLayoutError, resolveSpacetimeModuleLayout }
-  from '../src/runtime/spacetime-layout.js';
 import type { TextCommandExecutor, TextCommandOptions } from '../src/runtime/command-executor.js';
 import type { BackendLeaseContainer } from '../src/runtime/backend-lease.js';
 import { compiledEntrypoint } from '../src/package-root.js';
@@ -27,15 +25,6 @@ interface CommandCall {
 interface ArgvCall {
   argv: string[];
   options: TextCommandOptions;
-}
-
-function writeModule(directory: string): void {
-  mkdirSync(join(directory, 'src'), { recursive: true });
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({
-    dependencies: { spacetimedb: 'file:/deps/bindings-typescript' },
-  }));
-  writeFileSync(join(directory, 'src', 'index.ts'),
-    "import { schema } from 'spacetimedb/server';\nexport default schema({});\n");
 }
 
 test('Spacetime container targets follow their recorded network topology', () => {
@@ -57,33 +46,8 @@ test('the Node reset entrypoint refuses without an authenticated lease', () => {
   delete env.STACK_BENCH_LEASE;
   delete env.STACK_BENCH_LEASE_TOKEN;
   assert.throws(() => execFileSync(process.execPath,
-    [compiledEntrypoint('commands', 'reset-backend.js'), 'mongodb', '.'], { env, stdio: 'pipe' }),
+    [compiledEntrypoint('commands', 'reset-backend.js'), 'mongodb'], { env, stdio: 'pipe' }),
   /STACK_BENCH_LEASE is required/);
-});
-
-test('the reset entrypoint reports a generated layout separately from a harness failure', () => {
-  const root = mkdtempSync(join(tmpdir(), 'stack-bench-reset-layout-exit-'));
-  const app = join(root, 'app');
-  const leasePath = join(root, 'lease.json');
-  mkdirSync(app);
-  const lease = createBackendLease({ runId: 'layout-exit', backend: 'spacetime', track: 'ecommerce',
-    runIndex: 0, serverUri: 'http://127.0.0.1:3310', module: 'app-ecom-run0',
-    dataDir: join(root, 'data') });
-  lease.state = 'active';
-  writeBackendLease(leasePath, lease);
-  try {
-    const result = spawnSync(process.execPath,
-      [compiledEntrypoint('commands', 'reset-backend.js'), 'spacetime', app], {
-        encoding: 'utf8',
-        env: { ...process.env, STACK_BENCH_LEASE: leasePath,
-          STACK_BENCH_LEASE_TOKEN: lease.ownershipToken },
-      });
-    assert.equal(result.status, 10);
-    assert.match(result.stderr, /^GENERATED_APP_LAYOUT:/);
-    assert.doesNotMatch(result.stderr, /at file:/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('PostgreSQL reset replaces the leased database with controller authority', () => {
@@ -102,7 +66,7 @@ test('PostgreSQL reset replaces the leased database with controller authority', 
   process.env.STACK_BENCH_LEASE_TOKEN = leased.ownershipToken;
   const resets: Array<(exec: TextCommandExecutor) => unknown> = [
     exec => resetPostgres({ lease, exec }),
-    exec => resetRepairBackend({ backend: 'postgres', app: root, exec }),
+    exec => resetBackend({ backend: 'postgres', exec }),
   ];
   try {
     for (const reset of resets) {
@@ -292,11 +256,9 @@ test('SpacetimeDB runtime provenance finds an application marker in the exact le
   }
 });
 
-test('Spacetime reset publishes inside the exact leased build container', () => {
+test('Spacetime reset deletes the module inside the exact leased build container', () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-reset-node-'));
-  const app = join(root, 'app');
   const leasePath = join(root, 'lease.json');
-  writeModule(join(app, 'backend', 'spacetimedb'));
   const lease = createBackendLease({ runId: 'reset-test', backend: 'spacetime', track: 'ecommerce',
     runIndex: 0, serverUri: 'http://127.0.0.1:3310', module: 'app-ecom-run0',
     dataDir: join(root, 'data') });
@@ -318,167 +280,35 @@ test('Spacetime reset publishes inside the exact leased build container', () => 
     return '';
   };
   try {
-    resetBackend({ backend: 'spacetime', app, exec });
-    const publish = calls.find(call => call.argv.includes('publish'));
-    assert(publish);
-    assert.deepEqual(publish.argv.slice(0, 8), ['docker', 'exec', '--user', '10001:10001',
-      '-e', 'HOME=/home/developer', '-e', 'USER=developer']);
-    assert.equal(publish.argv[publish.argv.indexOf('-w') + 1], '/app/backend/spacetimedb');
-    assert.ok(publish.argv.includes(buildContainer.id));
-    assert.ok(publish.argv.includes('/deps/spacetimedb-cli'));
-    assert.ok(publish.argv.includes('app-ecom-run0'));
-    assert.ok(publish.argv.includes('http://host.docker.internal:3310'));
-    assert.equal(publish.argv.includes(join(app, 'backend', 'spacetimedb')), false);
-    const declared = join(root, 'declared');
-    writeModule(join(declared, 'server', 'spacetimedb'));
-    writeFileSync(join(declared, 'server', 'spacetime.json'), JSON.stringify({
-      server: 'bench', 'module-path': './spacetimedb',
-    }));
-    calls.length = 0;
-    resetBackend({ backend: 'spacetime', app: declared, exec });
-    const declaredPublish = calls.find(call => call.argv.includes('publish'));
-    assert(declaredPublish);
-    assert.equal(declaredPublish.argv[declaredPublish.argv.indexOf('-w') + 1], '/app/server/spacetimedb');
-    assert.equal(declaredPublish.argv.filter(value => value === '/app/server/spacetimedb').length, 2);
-    calls.length = 0;
-    resetRepairBackend({ backend: 'spacetime', app, exec });
+    resetBackend({ backend: 'spacetime', exec });
     const removal = calls.find(call => call.argv.includes('delete'));
-    assert(removal, 'repair reset must remove the rejected schema before clean startup');
+    assert(removal, 'reset removes the module before startup');
     assert.ok(removal.argv.includes(buildContainer.id));
-    assert.ok(removal.argv.includes('10001:10001'));
+    assert.deepEqual(removal.argv.slice(0, 8), ['docker', 'exec', '--user', '10001:10001',
+      '-e', 'HOME=/home/developer', '-e', 'USER=developer']);
+    assert.ok(removal.argv.includes('/deps/spacetimedb-cli'));
     assert.ok(removal.argv.includes('app-ecom-run0'));
     assert.ok(removal.argv.includes('http://host.docker.internal:3310'));
     assert.equal(calls.some(call => call.argv.includes('publish')), false,
-      'repair reset cannot compile before accepted startup installs dependencies');
-    assert.throws(() => resetRepairBackend({ backend: 'spacetime', app,
+      'startup publishes');
+    assert.throws(() => resetBackend({ backend: 'spacetime',
       exec: (_command, args) => args[0] === 'inspect' ? 'wrong-container' : '' }), /changed after lease creation/);
-    assert.throws(() => resetRepairBackend({ backend: 'spacetime', app,
+    assert.throws(() => resetBackend({ backend: 'spacetime',
       exec: (_command, args) => {
         if (args[0] === 'inspect') return buildContainer.id;
-        throw new Error('permission denied');
-      } }), /could not delete prior module/);
-    assert.doesNotThrow(() => resetRepairBackend({ backend: 'spacetime', app,
+        throw Object.assign(new Error('Command failed: docker exec'),
+          { stdout: 'WARNING: This command is UNSTABLE\n', stderr: 'Error: permission denied\n' });
+      } }), /could not delete module app-ecom-run0: .*Error: permission denied/);
+    assert.doesNotThrow(() => resetBackend({ backend: 'spacetime',
       exec: (_command, args) => {
         if (args[0] === 'inspect') return buildContainer.id;
         throw new Error('404 Not Found');
-      } }), 'an already absent rejected module is ready for accepted startup');
-
-    // Output of spacetime 2.16 publish --delete-data, recorded live.
-    const built = 'Build finished successfully.\nEnvironment STOREFRONT_GATEWAY (shell)\nPublishing module...\n';
-    const refused = (message: string) => `${built}Error: ${message}\nCaused by:\n    HTTP status server error `
-      + '(500 Internal Server Error) for url (http://127.0.0.1:3214/v1/database/app-ecom-run4?clear=true&host_type=Js)\n';
-    for (const [stdout, appFault] of [
-      [refused('The instance encountered a fatal error.'), true],
-      [refused('init sender boom'), false],
-      [`${built.replace('Environment STOREFRONT_GATEWAY (shell)\n', '')}Error: Missing required environment variable(s) ["STOREFRONT_GATEWAY"]\n`, false],
-      ["src/index.ts(182,14): error TS2322: Type 'string' is not assignable to type 'number'.\n", false],
-      ['Error: The instance encountered a fatal error.\nCaused by:\n    0: client error (Connect)\n', false],
-    ] as const) {
-      const failure = (() => {
-        try {
-          resetBackend({ backend: 'spacetime', app, exec: (_command, args) => {
-            if (args[0] === 'inspect') return buildContainer.id;
-            if (args.includes('publish')) throw Object.assign(new Error('Command failed'), { status: 1, stdout, stderr: '' });
-            return '';
-          } });
-        } catch (error) { return error as { code?: string }; }
-        assert.fail('the reset publish failed');
-      })();
-      assert.equal(failure.code === 'generated_app_not_restartable', appFault, stdout);
-    }
+      } }), 'an already absent module is ready for startup');
   } finally {
     if (previousLease === undefined) delete process.env.STACK_BENCH_LEASE;
     else process.env.STACK_BENCH_LEASE = previousLease;
     if (previousToken === undefined) delete process.env.STACK_BENCH_LEASE_TOKEN;
     else process.env.STACK_BENCH_LEASE_TOKEN = previousToken;
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('the Spacetime reset publish keeps the module environment values', {
-  skip: process.platform === 'win32' ? 'needs a POSIX shell' : false,
-}, () => {
-  const root = mkdtempSync(join(tmpdir(), 'stack-bench-spacetime-reset-env-'));
-  try {
-    // A stand-in CLI with the 2.16 table output, where a multi-line value continues on rows without a key.
-    const cli = join(root, 'cli');
-    const value = 'a | b\nc \n';
-    writeFileSync(join(root, 'value'), value);
-    writeFileSync(cli, [
-      '#!/bin/sh',
-      'case "$1 $2" in',
-      `  "env list") [ -e "${root}/missing" ] && { echo "Error: failed to find database \\\`$3\\\`." >&2; exit 1; }`,
-      `    [ -e "${root}/broken" ] && { echo "Error: connection refused" >&2; exit 1; }`,
-      `    printf ' key          | value\\n--------------+-------\\n "GATEWAY_ID" | "a | b\\n              | c\\n              | "\\n' ;;`,
-      `  "env get") [ "$3 $4 $5 $6 $7" = "mod GATEWAY_ID -s uri --no-config" ] || exit 1; cat "${root}/value"; echo ;;`,
-      `  publish\\ *) printf '%s\\n' "$@" > "${root}/args"; printf '%s' "\${GATEWAY_ID-unset}" > "${root}/env" ;;`,
-      'esac',
-    ].join('\n'));
-    chmodSync(cli, 0o755);
-    const reset = () => execFileSync('sh', ['-c', SPACETIME_RESET_PUBLISH_SCRIPT, 'spacetime-reset', cli, 'mod', 'uri',
-      'publish', 'mod', '--delete-data', '-y'], { encoding: 'utf8', stdio: 'pipe' });
-    reset();
-    assert.equal(readFileSync(join(root, 'args'), 'utf8'), 'publish\nmod\n--delete-data\n-y\n');
-    assert.equal(readFileSync(join(root, 'env'), 'utf8'), value);
-    writeFileSync(join(root, 'missing'), '');
-    reset();
-    assert.equal(readFileSync(join(root, 'env'), 'utf8'), 'unset', 'a module not yet published has no values');
-    rmSync(join(root, 'missing'));
-    rmSync(join(root, 'args'));
-    writeFileSync(join(root, 'broken'), '');
-    assert.throws(reset, /connection refused/);
-    assert.equal(existsSync(join(root, 'args')), false, 'an unreadable environment stops the reset');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('Spacetime root target takes precedence over nested scaffolds and stays inside the mounted app', () => {
-  const root = mkdtempSync(join(tmpdir(), 'stack-bench-layout-container-path-'));
-  try {
-    writeModule(join(root, 'backend', 'spacetimedb'));
-    writeModule(join(root, 'backend', 'spacetimedb', 'spacetimedb'));
-    writeFileSync(join(root, 'backend', 'spacetimedb', 'spacetime.json'), JSON.stringify({
-      'module-path': './spacetimedb',
-    }));
-    writeFileSync(join(root, 'spacetime.json'), JSON.stringify({
-      'module-path': '/app/backend/spacetimedb',
-    }));
-    const layout = resolveSpacetimeModuleLayout(root);
-    assert.equal(layout.moduleDirectory, 'backend/spacetimedb');
-    assert.equal(layout.containerPath, '/app/backend/spacetimedb');
-    assert.equal(layout.source, 'spacetime.json');
-    // A valid native entry can re-export code outside src. Discovery syntax
-    // must not reject it. Missing native files and escaping targets still fail.
-    const module = join(root, 'backend', 'spacetimedb');
-    writeFileSync(join(module, 'index.ts'), "import { schema } from 'spacetimedb/server';\nexport default schema({});\n");
-    writeFileSync(join(module, 'src', 'index.ts'), "export { default } from '../index';\n");
-    assert.equal(resolveSpacetimeModuleLayout(root).moduleDirectory, 'backend/spacetimedb');
-    rmSync(join(module, 'src', 'index.ts'));
-    assert.throws(() => resolveSpacetimeModuleLayout(root), GeneratedAppLayoutError);
-    writeModule(module);
-    rmSync(join(module, 'package.json'));
-    assert.throws(() => resolveSpacetimeModuleLayout(root), GeneratedAppLayoutError);
-    writeModule(module);
-    writeFileSync(join(root, 'spacetime.json'), JSON.stringify({ 'module-path': '../outside' }));
-    assert.throws(() => resolveSpacetimeModuleLayout(root), /escapes the application/);
-    writeFileSync(join(root, 'spacetime.json'), JSON.stringify({ 'module-path': 'missing' }));
-    assert.throws(() => resolveSpacetimeModuleLayout(root), /module directory is missing/);
-    const empty = join(root, 'empty-app');
-    mkdirSync(empty);
-    assert.throws(() => resolveSpacetimeModuleLayout(empty), GeneratedAppLayoutError);
-    symlinkSync(module, join(empty, 'outside'), 'junction');
-    writeFileSync(join(empty, 'spacetime.json'), JSON.stringify({ 'module-path': 'outside' }));
-    assert.throws(() => resolveSpacetimeModuleLayout(empty), GeneratedAppLayoutError);
-    const linkedEntryModule = join(empty, 'module');
-    mkdirSync(linkedEntryModule);
-    writeFileSync(join(linkedEntryModule, 'package.json'), '{}');
-    symlinkSync(join(module, 'src'), join(linkedEntryModule, 'src'), 'junction');
-    writeFileSync(join(empty, 'spacetime.json'), JSON.stringify({ 'module-path': 'module' }));
-    assert.throws(() => resolveSpacetimeModuleLayout(empty), /resolves outside the application/);
-    const ambiguous = join(root, 'ambiguous-app');
-    writeModule(join(ambiguous, 'one'));
-    writeModule(join(ambiguous, 'two'));
-    assert.throws(() => resolveSpacetimeModuleLayout(ambiguous), /multiple SpacetimeDB module directories/);
-  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
