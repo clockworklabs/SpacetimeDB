@@ -132,6 +132,16 @@ constexpr std::size_t remote_param_index(std::string_view name) {
     return count;
 }
 
+/**
+ * Whether `R` is the receiver of a local outbox, declared with
+ * SPACETIMEDB_LOCAL_OUTBOX_TABLE: a reducer in this module rather than a handle
+ * from receiver bindings. A local receiver carries the reducer's source name and
+ * uses this module's `Identity`. Its parameters may be declared after the outbox
+ * table, so they are matched to the columns when the module is described.
+ */
+template<typename R>
+inline constexpr bool is_local_outbox_receiver_v = requires { requires R::__is_local_outbox_receiver; };
+
 } // namespace detail
 
 } // namespace SpacetimeDB

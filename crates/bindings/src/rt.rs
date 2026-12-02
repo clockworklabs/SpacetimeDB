@@ -189,6 +189,9 @@ pub trait FnInfo: ExplicitNames {
 /// therefore has no invocation function. It is used by module-side macros to
 /// typecheck calls into another database.
 pub trait RemoteReducer {
+    /// The destination identity type provided by the receiver bindings.
+    type Identity;
+
     /// The reducer name in the remote module schema.
     const NAME: &'static str;
 
@@ -200,6 +203,24 @@ pub trait RemoteReducer {
     /// Fields preserve the remote reducer's parameter product order, matching the
     /// signature hash and positional BSATN arguments.
     type Args;
+}
+
+/// Metadata used by outboxes targeting generated or source-defined reducer handles.
+pub trait OutboxReceiver {
+    /// The destination identity type accepted by this receiver.
+    type Identity;
+
+    /// The registered reducer name, or its source name when resolved locally.
+    const NAME: &'static str;
+
+    /// A precomputed remote signature, or `None` for host resolution of a local reducer.
+    const SIGNATURE_HASH: Option<&'static str>;
+}
+
+impl<T: RemoteReducer> OutboxReceiver for T {
+    type Identity = T::Identity;
+    const NAME: &'static str = T::NAME;
+    const SIGNATURE_HASH: Option<&'static str> = Some(T::SIGNATURE_HASH);
 }
 
 pub trait Procedure<'de, A: Args<'de>, Ret: IntoProcedureResult> {
@@ -859,15 +880,26 @@ pub fn register_table<T: Table>() {
         table.finish();
 
         if let Some(outbox) = T::OUTBOX {
-            module.inner.add_outbox(
-                T::TABLE_NAME,
-                outbox.remote_reducer_name,
-                outbox.target_column,
-                outbox.arg_columns.iter().copied().map(Into::into),
-                None::<&str>,
-                spacetimedb_lib::Hash::from_hex(outbox.signature_hash)
-                    .expect("generated outbox signature hash must be valid hex"),
-            );
+            if let Some(hash) = outbox.signature_hash {
+                module.inner.add_outbox(
+                    T::TABLE_NAME,
+                    outbox.remote_reducer_name,
+                    outbox.target_column,
+                    outbox.arg_columns.iter().copied().map(Into::into),
+                    None::<&str>,
+                    spacetimedb_lib::Hash::from_hex(hash).expect("generated outbox signature hash must be valid hex"),
+                );
+            } else {
+                // Only the source reference is exported. The host resolves names and
+                // computes the signature from its validated reducer definition.
+                module.inner.add_local_outbox(
+                    T::TABLE_NAME,
+                    outbox.remote_reducer_name,
+                    outbox.target_column,
+                    outbox.arg_columns.iter().copied().map(Into::into),
+                    None::<&str>,
+                );
+            }
         }
 
         module.inner.add_explicit_names(T::explicit_names());

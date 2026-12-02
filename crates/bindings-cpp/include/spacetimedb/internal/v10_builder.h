@@ -35,6 +35,7 @@
 #include "autogen/RawRowLevelSecurityDefV9.g.h"
 #include "autogen/RawTypeDefV10.g.h"
 #include "autogen/RawOutboxDefV10.g.h"
+#include "autogen/RawLocalOutboxDefV10.g.h"
 #include "../idc.h"
 #include "field_registration.h"
 #include "../query_builder.h"
@@ -654,12 +655,15 @@ public:
     /**
      * Declare `table_name` as an outbox whose rows call `Handle`'s reducer.
      *
+     * `Handle` is a generated receiver handle, or the receiver of a local outbox.
      * Columns are matched to the receiver's parameters in ResolveOutboxes, after
-     * every FIELD_Target and FIELD_Param registration has run.
+     * every FIELD_Target and FIELD_Param registration, and for a local outbox
+     * every reducer registration, has run.
      */
     template<typename T, typename Handle>
     void RegisterOutbox(const std::string& table_name) {
-        static_assert(::SpacetimeDB::RemoteReducerHandle<Handle>);
+        constexpr bool is_local = ::SpacetimeDB::detail::is_local_outbox_receiver_v<Handle>;
+        static_assert(is_local || ::SpacetimeDB::RemoteReducerHandle<Handle>);
         if (g_circular_ref_error) {
             return;
         }
@@ -675,20 +679,25 @@ public:
 
         OutboxRegistration outbox;
         outbox.table_name = table_name;
-        outbox.remote_reducer = std::string(Handle::name);
-        outbox.signature_hash = std::string(Handle::signature_hash);
         auto& type_reg = getModuleTypeRegistration();
         for (const auto& field : it->second.fields) {
             outbox.column_names.push_back(field.name);
             outbox.column_types.push_back(bsatn::to_bytes(type_reg.registerType(field.get_algebraic_type())));
         }
-        using Params = typename Handle::param_types;
-        [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-            ((outbox.param_names.emplace_back(Handle::param_names[Is]),
-              outbox.param_types.push_back(bsatn::to_bytes(type_reg.registerType(
-                  bsatn::bsatn_traits<std::tuple_element_t<Is, Params>>::algebraic_type())))),
-             ...);
-        }(std::make_index_sequence<std::tuple_size_v<Params>>{});
+        if constexpr (is_local) {
+            // Parameters come from the reducer's registration, in ResolveOutboxes.
+            outbox.local_reducer = std::string(Handle::name);
+        } else {
+            outbox.remote_reducer = std::string(Handle::name);
+            outbox.signature_hash = std::string(Handle::signature_hash);
+            using Params = typename Handle::param_types;
+            [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+                ((outbox.param_names.emplace_back(Handle::param_names[Is]),
+                  outbox.param_types.push_back(bsatn::to_bytes(type_reg.registerType(
+                      bsatn::bsatn_traits<std::tuple_element_t<Is, Params>>::algebraic_type())))),
+                 ...);
+            }(std::make_index_sequence<std::tuple_size_v<Params>>{});
+        }
         outbox_registrations_.push_back(std::move(outbox));
     }
 
@@ -759,6 +768,9 @@ private:
 
     struct OutboxRegistration {
         std::string table_name;
+        // Set for a local outbox: the source name of the reducer in this module.
+        // Otherwise remote_reducer and signature_hash come from receiver bindings.
+        std::optional<std::string> local_reducer;
         std::string remote_reducer;
         std::string signature_hash;
         std::vector<std::string> column_names;
@@ -774,6 +786,7 @@ private:
     OutboxRegistration* FindOutbox(const std::string& table_name);
     std::vector<OutboxRegistration> outbox_registrations_;
     std::vector<RawOutboxDefV10> outboxes_;
+    std::vector<RawLocalOutboxDefV10> local_outboxes_;
 
     std::vector<std::pair<std::string, bool>> table_is_event_;
     std::optional<CaseConversionPolicy> case_conversion_policy_;

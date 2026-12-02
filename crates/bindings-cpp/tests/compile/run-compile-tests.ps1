@@ -117,7 +117,7 @@ $cases = switch ($Suite) {
             (New-CompileCase "error_outbox_delete_by_name" "cases/idc/error_outbox_delete_by_name.cpp" "failure" "attempt to use a deleted function")
             (New-CompileCase "error_outbox_delete_by_multi_column_index" "cases/idc/error_outbox_delete_by_multi_column_index.cpp" "failure" "attempt to use a deleted function")
             (New-CompileCase "error_outbox_update_by_key" "cases/idc/error_outbox_update_by_key.cpp" "failure" "attempt to use a deleted function")
-            (New-CompileCase "error_outbox_target_wrong_type" "cases/idc/error_outbox_target_wrong_type.cpp" "failure" "The outbox target column 'target' must have the receiver bindings' Identity type.")
+            (New-CompileCase "error_outbox_target_wrong_type" "cases/idc/error_outbox_target_wrong_type.cpp" "failure" "The outbox target column 'target' must have the receiver bindings' Identity type (SpacetimeDB::Identity for a local outbox).")
             (New-CompileCase "error_outbox_target_on_regular_table" "cases/idc/error_outbox_target_on_regular_table.cpp" "failure" "FIELD_Target applies only to outbox tables declared with SPACETIMEDB_OUTBOX_TABLE.")
             (New-CompileCase "error_outbox_param_unknown" "cases/idc/error_outbox_param_unknown.cpp" "failure" "the receiver reducer has no parameter named 'text'.")
             (New-CompileCase "error_outbox_param_wrong_type" "cases/idc/error_outbox_param_wrong_type.cpp" "failure" "the column's type doesn't match the receiver parameter's type.")
@@ -129,6 +129,9 @@ $cases = switch ($Suite) {
             (New-CompileCase "error_generated_outbox_update" "cases/idc/error_generated_outbox_update.cpp" "failure" "attempt to use a deleted function")
             (New-CompileCase "ok_shared_outbox_row" "cases/idc/ok_shared_outbox_row.cpp" "success")
             (New-CompileCase "error_shared_outbox_row_update" "cases/idc/error_shared_outbox_row_update.cpp" "failure" "attempt to use a deleted function")
+            (New-CompileCase "ok_local_outbox" "cases/idc/ok_local_outbox.cpp" "success")
+            (New-CompileCase "error_local_outbox_target_wrong_type" "cases/idc/error_local_outbox_target_wrong_type.cpp" "failure" "The outbox target column 'target' must have the receiver bindings' Identity type (SpacetimeDB::Identity for a local outbox).")
+            (New-CompileCase "error_local_outbox_update" "cases/idc/error_local_outbox_update.cpp" "failure" "attempt to use a deleted function")
         )
     }
 }

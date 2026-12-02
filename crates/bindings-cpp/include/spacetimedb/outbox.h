@@ -33,20 +33,36 @@
  * }
  * @endcode
  *
+ * An outbox can also call a reducer of this module, in this database or another
+ * database running the same module, without receiver bindings. Declare it with
+ * SPACETIMEDB_LOCAL_OUTBOX_TABLE, naming the reducer; its target column is an
+ * ordinary `Identity`:
+ *
+ * @code
+ * SPACETIMEDB_LOCAL_OUTBOX_TABLE(OutboundPing, outbound_ping, Public, receive_ping)
+ * FIELD_PrimaryKeyAutoInc(outbound_ping, id)
+ * FIELD_Target(outbound_ping, target)
+ *
+ * SPACETIMEDB_REDUCER(receive_ping, ReducerContext ctx, std::string body) { ... }
+ * @endcode
+ *
  * Rules for an outbox table, checked when the module is described:
  * - The primary key is a single `uint64_t` column declared with FIELD_PrimaryKeyAutoInc.
  * - Exactly one column is declared with FIELD_Target, and its type is the receiver
- *   bindings' `Identity`.
+ *   bindings' `Identity`, or `Identity` for a local outbox.
  * - For each receiver parameter, exactly one column has the same name and type.
  *   FIELD_Param maps a column with a different name to a parameter.
  * - Other columns are allowed. They aren't sent, but on_result can read them.
+ * - A local outbox's reducer is declared in this module with SPACETIMEDB_REDUCER.
  *
  * Reducers can insert and read outbox rows, but can't update or delete them.
  */
 
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include "spacetimedb/idc.h"
 #include "spacetimedb/database.h"
 #include "spacetimedb/readonly_field_accessors.h"
@@ -101,6 +117,33 @@ struct outbox_param_type<Handle, Index,
     using type = std::tuple_element_t<Index, typename Handle::param_types>;
 };
 
+// FIELD_Param checks a generated receiver's parameters at compile time. A local
+// receiver's reducer may be declared after the outbox table, so its parameters
+// are checked when the module is described, and these checks pass.
+
+/// Whether the receiver has a parameter named `name`.
+template<typename Receiver>
+constexpr bool outbox_has_param(std::string_view name) {
+    if constexpr (is_local_outbox_receiver_v<Receiver>) {
+        return true;
+    } else {
+        return remote_param_index<Receiver>(name) < std::tuple_size_v<typename Receiver::param_types>;
+    }
+}
+
+/// Whether `Column` is the type of the receiver parameter named `name`, if any.
+template<typename Receiver, typename Column>
+constexpr bool outbox_param_type_matches(std::string_view name) {
+    if constexpr (is_local_outbox_receiver_v<Receiver>) {
+        return true;
+    } else {
+        return []<std::size_t... Is>(std::string_view n, std::index_sequence<Is...>) {
+            return ((Receiver::param_names[Is] != n ||
+                     std::is_same_v<Column, std::tuple_element_t<Is, typename Receiver::param_types>>) && ...);
+        }(name, std::make_index_sequence<std::tuple_size_v<typename Receiver::param_types>>{});
+    }
+}
+
 template<typename Tag, typename Fn>
 struct on_result_signature {
     static constexpr bool ctx_ok = false;
@@ -126,7 +169,7 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
 // Declares the table and its tag. Symbol names use `table_name`, which is unique,
 // because `type` can be a qualified name for generated outbox rows.
 #define SPACETIMEDB_OUTBOX_TABLE_DECLARE(type, table_name, access_enum, receiver, canonical_name) \
-    static_assert(::SpacetimeDB::RemoteReducerHandle<receiver>, \
+    static_assert(::SpacetimeDB::RemoteReducerHandle<receiver> || ::SpacetimeDB::detail::is_local_outbox_receiver_v<receiver>, \
         "The outbox receiver must be a reducer handle from generated receiver bindings, like game_world::reducers::admit_player."); \
     extern "C" __attribute__((export_name("__preinit__20_register_outbox_table_" #table_name "_line_" SPACETIMEDB_STRINGIFY(__LINE__)))) \
     void SPACETIMEDB_PASTE(__preinit__20_register_outbox_table_, SPACETIMEDB_PASTE(table_name, SPACETIMEDB_PASTE(_line_, __LINE__)))() { \
@@ -171,6 +214,37 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
 #define SPACETIMEDB_OUTBOX_TABLE(...) \
     SPACETIMEDB_OUTBOX_TABLE_SELECT(__VA_ARGS__, SPACETIMEDB_OUTBOX_TABLE_5, SPACETIMEDB_OUTBOX_TABLE_4, ~, ~, ~)(__VA_ARGS__)
 
+// The receiver of a local outbox: `reducer`'s source name in this module, and
+// this module's Identity as the target type.
+#define SPACETIMEDB_LOCAL_OUTBOX_TABLE_5(type, table_name, access_enum, reducer, canonical_name) \
+    struct SPACETIMEDB_PASTE(table_name, _local_receiver) { \
+        static constexpr bool __is_local_outbox_receiver = true; \
+        static constexpr std::string_view name = #reducer; \
+        using identity_type = ::SpacetimeDB::Identity; \
+    }; \
+    SPACETIMEDB_OUTBOX_TABLE_DECLARE(type, table_name, access_enum, SPACETIMEDB_PASTE(table_name, _local_receiver), canonical_name)
+
+#define SPACETIMEDB_LOCAL_OUTBOX_TABLE_4(type, table_name, access_enum, reducer) \
+    SPACETIMEDB_LOCAL_OUTBOX_TABLE_5(type, table_name, access_enum, reducer, nullptr)
+
+/**
+ * @brief Declare an outbox table whose rows call `reducer`, a reducer of this module.
+ *
+ * Use it to call this module in this database or in another database running it,
+ * without receiver bindings. `reducer` is the name of a reducer declared in this
+ * module with SPACETIMEDB_REDUCER; it may be declared after the table. The target
+ * column has type `Identity`.
+ *
+ * Usage: SPACETIMEDB_LOCAL_OUTBOX_TABLE(Type, table_name, Private, receive_ping)
+ *        SPACETIMEDB_LOCAL_OUTBOX_TABLE(Type, table_name, Public, receive_ping, "canonical_name")
+ *
+ * Columns are matched to the reducer's parameters as for SPACETIMEDB_OUTBOX_TABLE,
+ * but when the module is described rather than at compile time, since the
+ * reducer may not be declared yet.
+ */
+#define SPACETIMEDB_LOCAL_OUTBOX_TABLE(...) \
+    SPACETIMEDB_OUTBOX_TABLE_SELECT(__VA_ARGS__, SPACETIMEDB_LOCAL_OUTBOX_TABLE_5, SPACETIMEDB_LOCAL_OUTBOX_TABLE_4, ~, ~, ~)(__VA_ARGS__)
+
 // =============================================================================
 // Outbox column annotations
 // =============================================================================
@@ -178,7 +252,8 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
 /**
  * @brief Declare the column that holds the identity of the database to call.
  *
- * Its type must be the receiver bindings' `Identity`, like `game_world::Identity`.
+ * Its type must be the receiver bindings' `Identity`, like `game_world::Identity`,
+ * or `Identity` for a local outbox.
  */
 #define FIELD_Target(table_name, field_name) \
     static_assert(::SpacetimeDB::is_outbox_tag_v<SPACETIMEDB_PASTE(table_name, _tag_type)>, \
@@ -186,7 +261,7 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
     static_assert(std::is_same_v< \
             decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
             typename ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>::identity_type>, \
-        "The outbox target column '" #field_name "' must have the receiver bindings' Identity type."); \
+        "The outbox target column '" #field_name "' must have the receiver bindings' Identity type (SpacetimeDB::Identity for a local outbox)."); \
     extern "C" __attribute__((export_name("__preinit__21_outbox_target_" #table_name "_" #field_name "_line_" SPACETIMEDB_STRINGIFY(__LINE__)))) \
     void SPACETIMEDB_PASTE(__preinit__21_outbox_target_, SPACETIMEDB_PASTE(table_name, SPACETIMEDB_PASTE(_, SPACETIMEDB_PASTE(field_name, SPACETIMEDB_PASTE(_line_, __LINE__)))))() { \
         SpacetimeDB::Internal::getV10Builder().SetOutboxTarget(#table_name, #field_name); \
@@ -195,21 +270,19 @@ struct on_result_signature<Tag, R (*)(Ctx, Row, Res)> {
 /**
  * @brief Supply receiver parameter `param_name` from column `field_name`.
  *
- * Without FIELD_Param, a column supplies the parameter with the same name.
+ * Without FIELD_Param, a column supplies the parameter with the same name. For a
+ * generated receiver, the parameter's name and type are checked at compile time;
+ * for a local outbox, when the module is described.
  */
 #define FIELD_Param(table_name, field_name, param_name) \
     static_assert(::SpacetimeDB::is_outbox_tag_v<SPACETIMEDB_PASTE(table_name, _tag_type)>, \
         "FIELD_Param applies only to outbox tables declared with SPACETIMEDB_OUTBOX_TABLE."); \
-    static_assert(::SpacetimeDB::detail::remote_param_index< \
-            ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>>(#param_name) < \
-            std::tuple_size_v<typename ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>::param_types>, \
+    static_assert(::SpacetimeDB::detail::outbox_has_param< \
+            ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>>(#param_name), \
         "FIELD_Param(" #table_name ", " #field_name ", " #param_name "): the receiver reducer has no parameter named '" #param_name "'."); \
-    static_assert(std::is_same_v< \
-            decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name), \
-            typename ::SpacetimeDB::detail::outbox_param_type< \
-                ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>, \
-                ::SpacetimeDB::detail::remote_param_index< \
-                    ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>>(#param_name)>::type>, \
+    static_assert(::SpacetimeDB::detail::outbox_param_type_matches< \
+            ::SpacetimeDB::detail::outbox_receiver_t<SPACETIMEDB_PASTE(table_name, _tag_type)>, \
+            decltype(std::declval<typename std::remove_cv_t<decltype(table_name)>::type>().field_name)>(#param_name), \
         "FIELD_Param(" #table_name ", " #field_name ", " #param_name "): the column's type doesn't match the receiver parameter's type."); \
     extern "C" __attribute__((export_name("__preinit__21_outbox_param_" #table_name "_" #field_name "_line_" SPACETIMEDB_STRINGIFY(__LINE__)))) \
     void SPACETIMEDB_PASTE(__preinit__21_outbox_param_, SPACETIMEDB_PASTE(table_name, SPACETIMEDB_PASTE(_, SPACETIMEDB_PASTE(field_name, SPACETIMEDB_PASTE(_line_, __LINE__)))))() { \

@@ -102,21 +102,27 @@ namespace SpacetimeDB
 
         /// <summary>
         /// Makes this an outbox table: each row is a call to this reducer in another database.
-        /// Set it to a reducer from the receiver bindings.
+        /// Set it to a reducer from the receiver bindings, such as
+        /// <c>typeof(Gw.Reducers.AdmitPlayer)</c>, or to a reducer of this module, such as
+        /// <c>nameof(Module.ReceivePing)</c>. A reducer of this module needs no receiver
+        /// bindings, and the target database must run this module too.
         /// </summary>
-        public System.Type? Outbox { get; init; }
+        public object? Outbox { get; init; }
     }
 
     /// <summary>
-    /// Declares an outbox table for a reducer from the receiver bindings. Put it on an empty
-    /// <c>partial struct</c>: it gets a <c>MsgId</c> message ID column, a <c>Target</c> column,
-    /// and a column for each of the reducer's parameters, named in Pascal case.
+    /// Declares an outbox table for a reducer. Put it on an empty <c>partial struct</c>: it gets
+    /// a <c>MsgId</c> message ID column, a <c>Target</c> column, and a column for each of the
+    /// reducer's parameters, named in Pascal case.
     /// </summary>
-    /// <param name="reducer">A reducer from the receiver bindings, such as <c>typeof(Gw.Reducers.AdmitPlayer)</c>.</param>
+    /// <param name="reducer">
+    /// A reducer from the receiver bindings, such as <c>typeof(Gw.Reducers.AdmitPlayer)</c>,
+    /// or a reducer of this module, such as <c>nameof(Module.ReceivePing)</c>.
+    /// </param>
     [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-    public sealed class OutboxAttribute(System.Type reducer) : Attribute
+    public sealed class OutboxAttribute(object reducer) : Attribute
     {
-        public System.Type Reducer => reducer;
+        public object Reducer => reducer;
 
         /// <inheritdoc cref="TableAttribute.Accessor"/>
         public string? Accessor { get; init; }

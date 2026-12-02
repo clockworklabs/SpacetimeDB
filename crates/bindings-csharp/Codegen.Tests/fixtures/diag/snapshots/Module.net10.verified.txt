@@ -316,7 +316,7 @@ public partial struct TestScheduleIssues
  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 public partial struct TestOutboxBadReceiver
 */
-      Message: OutboxNotAReducer: Outbox type OutboxDiag.NotAReducer is not a reducer from receiver bindings. Generate them with `spacetime generate --bindings module` and use one of their `Reducers` classes.,
+      Message: OutboxNotAReducer: Outbox type OutboxDiag.NotAReducer is not a reducer from receiver bindings. Generate them with `spacetime generate --bindings module` and use one of their `Reducers` classes, or set Outbox to nameof a reducer of this module.,
       Severity: Error,
       Descriptor: {
         Id: STDB0047,
@@ -561,7 +561,7 @@ public partial struct TestOutboxParamIssues
  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 public partial struct TestOutboxTargetParam { }
 */
-      Message: [Outbox] can't name a column Target for parameter `target` of TakesTarget, because TestOutboxTargetParam already uses that name. Declare the outbox table with [Table(Outbox = ...)] instead, and give the columns other names.,
+      Message: [Outbox] can't name a column Target for parameter `target` of takes_target, because TestOutboxTargetParam already uses that name. Declare the outbox table with [Table(Outbox = ...)] instead, and give the columns other names.,
       Severity: Error,
       Descriptor: {
         Id: STDB0047,
@@ -578,7 +578,7 @@ public partial struct TestOutboxTargetParam { }
  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 public partial struct TestOutboxEqualsParam { }
 */
-      Message: [Outbox] can't name a column Equals for parameter `equals` of TakesEquals, because TestOutboxEqualsParam already uses that name. Declare the outbox table with [Table(Outbox = ...)] instead, and give the columns other names.,
+      Message: [Outbox] can't name a column Equals for parameter `equals` of takes_equals, because TestOutboxEqualsParam already uses that name. Declare the outbox table with [Table(Outbox = ...)] instead, and give the columns other names.,
       Severity: Error,
       Descriptor: {
         Id: STDB0047,

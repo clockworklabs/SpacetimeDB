@@ -47,6 +47,7 @@ void V10Builder::Clear() {
     row_level_security_.clear();
     outbox_registrations_.clear();
     outboxes_.clear();
+    local_outboxes_.clear();
 }
 
 V10Builder::OutboxRegistration* V10Builder::FindOutbox(const std::string& table_name) {
@@ -109,6 +110,7 @@ std::optional<U256> DecodeSignatureHash(const std::string& hex) {
 
 void V10Builder::ResolveOutboxes() {
     outboxes_.clear();
+    local_outboxes_.clear();
     const auto u64_type = bsatn::to_bytes(AlgebraicType(AlgebraicType::Tag::U64));
     for (const auto& outbox : outbox_registrations_) {
         const std::string& table = outbox.table_name;
@@ -178,9 +180,29 @@ void V10Builder::ResolveOutboxes() {
             supplies[*column] = param;
         }
 
+        // The receiver's parameters: from receiver bindings, or from the
+        // registration of a local outbox's reducer in this module.
+        std::vector<std::string> param_names = outbox.param_names;
+        std::vector<std::vector<uint8_t>> param_types = outbox.param_types;
+        if (outbox.local_reducer) {
+            auto reducer = std::find_if(reducers_.begin(), reducers_.end(), [&](const auto& candidate) {
+                return candidate.source_name == *outbox.local_reducer;
+            });
+            if (reducer == reducers_.end()) {
+                fail("OUTBOX_LOCAL_REDUCER_NOT_FOUND",
+                     "reducer '" + *outbox.local_reducer +
+                         "' is not declared in this module; declare it with SPACETIMEDB_REDUCER");
+                return;
+            }
+            for (const auto& param : reducer->params.elements) {
+                param_names.push_back(param.name.value_or(""));
+                param_types.push_back(bsatn::to_bytes(param.algebraic_type));
+            }
+        }
+
         std::vector<uint16_t> arg_columns;
-        for (size_t p = 0; p < outbox.param_names.size(); ++p) {
-            const std::string& param = outbox.param_names[p];
+        for (size_t p = 0; p < param_names.size(); ++p) {
+            const std::string& param = param_names[p];
             std::vector<uint16_t> matches;
             for (uint16_t c = 0; c < supplies.size(); ++c) {
                 if (supplies[c] == param) {
@@ -198,7 +220,7 @@ void V10Builder::ResolveOutboxes() {
                      "more than one column matches receiver parameter '" + param + "'");
                 return;
             }
-            if (outbox.column_types[matches[0]] != outbox.param_types[p]) {
+            if (outbox.column_types[matches[0]] != param_types[p]) {
                 fail("OUTBOX_PARAM_TYPE_MISMATCH_" + param,
                      "column '" + outbox.column_names[matches[0]] + "' doesn't have the type of receiver parameter '" +
                          param + "'");
@@ -210,6 +232,22 @@ void V10Builder::ResolveOutboxes() {
         if (outbox.on_result_reducers.size() > 1) {
             fail("OUTBOX_MULTIPLE_ON_RESULT", "an outbox has at most one on_result reducer");
             return;
+        }
+        std::optional<std::string> on_result_reducer;
+        if (!outbox.on_result_reducers.empty()) {
+            on_result_reducer = outbox.on_result_reducers[0];
+        }
+
+        // The host resolves a local outbox's reducer and signature after validating the module.
+        if (outbox.local_reducer) {
+            RawLocalOutboxDefV10 def;
+            def.table_name = table;
+            def.reducer_source_name = *outbox.local_reducer;
+            def.target_column = *target;
+            def.arg_columns = std::move(arg_columns);
+            def.on_result_reducer = std::move(on_result_reducer);
+            local_outboxes_.push_back(std::move(def));
+            continue;
         }
 
         auto signature_hash = DecodeSignatureHash(outbox.signature_hash);
@@ -223,9 +261,7 @@ void V10Builder::ResolveOutboxes() {
         def.remote_reducer = outbox.remote_reducer;
         def.target_column = *target;
         def.arg_columns = std::move(arg_columns);
-        if (!outbox.on_result_reducers.empty()) {
-            def.on_result_reducer = outbox.on_result_reducers[0];
-        }
+        def.on_result_reducer = std::move(on_result_reducer);
         def.signature_hash = *signature_hash;
         outboxes_.push_back(std::move(def));
     }
@@ -424,6 +460,11 @@ RawModuleDefV10 V10Builder::BuildModuleDef() const {
             internal_functions.insert(*outbox.on_result_reducer);
         }
     }
+    for (const auto& outbox : local_outboxes_) {
+        if (outbox.on_result_reducer) {
+            internal_functions.insert(*outbox.on_result_reducer);
+        }
+    }
     for (auto& reducer : reducers) {
         if (internal_functions.find(reducer.source_name) != internal_functions.end()) {
             reducer.visibility = FunctionVisibility::Private;
@@ -516,6 +557,11 @@ RawModuleDefV10 V10Builder::BuildModuleDef() const {
         RawModuleDefV10Section section_outboxes;
         section_outboxes.set<16>(outboxes_);
         v10_module.sections.push_back(std::move(section_outboxes));
+    }
+    if (!local_outboxes_.empty()) {
+        RawModuleDefV10Section section_local_outboxes;
+        section_local_outboxes.set<19>(local_outboxes_);
+        v10_module.sections.push_back(std::move(section_local_outboxes));
     }
     return v10_module;
 }
