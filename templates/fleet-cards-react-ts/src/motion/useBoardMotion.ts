@@ -94,11 +94,11 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 // What the moves in `steps` did is what the server sent with them. When one
 // lands, each of its effects puts a number and a flash on its target, and a
 // ship it destroyed leaves a wreck. What a card does waits IMPACT_MS for
-// the card or its streak to get there, and a ship that lands jolts its
-// lane. `landed` counts the moves that have
-// landed, and `pending` is the next one, if its time to be shown has come.
-// If that is an attack, the attacker drives into its target, and when it
-// lands the target is knocked back and the lanes shake.
+// the card or its streak to get there, and the ship it became jolts its
+// lane. `landed` counts the moves that have landed, and `pending` is the
+// next one, if its time to be shown has come. If that is an attack, the
+// attacker drives into its target, and when it lands the target is knocked
+// back and the lanes shake.
 //
 // Everything that moves is marked with `data-slide` in the page. `locate`
 // gives the box of a target on the screen, or where it last was if it has

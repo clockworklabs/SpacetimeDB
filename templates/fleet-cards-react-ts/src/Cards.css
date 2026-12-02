@@ -56,8 +56,8 @@
   opacity: 1;
 }
 
-/* A ship that was just played lands: it stays unseen while its card flies to its place,
-   then drops in from above the board, too large and too bright. */
+/* A ship that was just played lands: it stays unseen while its card flies to
+   its place, then drops in from above the board, too large and too bright. */
 @keyframes land {
   from {
     filter: brightness(3);

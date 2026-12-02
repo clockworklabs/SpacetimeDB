@@ -324,7 +324,13 @@ export function Board({
         />
       ));
 
-  const turnOwner = !playing ? 'nobody' : myTurn ? 'ally' : 'enemy';
+  // The move that ends the game is shown before the game is over.
+  const turnOwner =
+    !playing && !current
+      ? 'nobody'
+      : game.activeSeat === me.seatIndex
+        ? 'ally'
+        : 'enemy';
   const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
     .filter(Boolean)
     .join(' ');
@@ -391,10 +397,9 @@ export function Board({
       <div className={`turn-bar turn-${turnOwner}`}>
         {/* The key replays the turn-change animation on every new turn. */}
         <span className="turn-label" key={game.turn}>
-          {/* The move that ends the game is shown before it is over. */}
-          {!playing && !current
+          {turnOwner === 'nobody'
             ? 'Game over'
-            : game.activeSeat === me.seatIndex
+            : turnOwner === 'ally'
               ? 'Your turn'
               : `${enemy.name}'s turn`}
         </span>
