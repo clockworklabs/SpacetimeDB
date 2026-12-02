@@ -24,6 +24,7 @@ use crate::host::wasm_common::{RowIterIdx, TimingSpan, TimingSpanIdx};
 use anyhow::Context;
 use bytes::Bytes;
 use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo};
+use spacetimedb_engine::error::DBError;
 use spacetimedb_lib::{ConnectionId, Identity, RawModuleDef, Timestamp};
 use spacetimedb_primitives::{ColId, IndexId, ProcedureId, TableId, ViewFnPtr};
 use spacetimedb_sats::bsatn;
@@ -84,6 +85,8 @@ pub fn call_call_http_handler(
     let HttpHandlerOp {
         id,
         name: _,
+        caller_identity: sender,
+        caller_jwt_payload: sender_jwt,
         timestamp,
         request_bytes,
         request_body_bytes,
@@ -93,7 +96,10 @@ pub fn call_call_http_handler(
     let timestamp = serialize_to_js(scope, &timestamp.to_micros_since_unix_epoch())?;
     let request = serialize_to_js(scope, &request_bytes)?;
     let request_body = serialize_to_js(scope, &request_body_bytes)?;
-    let args = &[handler_id, timestamp, request, request_body];
+    // The sender and its JWT come last, so that modules built before HTTP handlers had a sender ignore them.
+    let sender = serialize_to_js(scope, &sender.to_u256())?;
+    let sender_jwt = serialize_to_js(scope, &Bytes::from(sender_jwt.into_boxed_bytes()))?;
+    let args = &[handler_id, timestamp, request, request_body, sender, sender_jwt];
 
     let ret = call_recv_fun(scope, fun, hooks.recv, args)?;
     let ret = cast!(scope, ret, v8::Array, "tuple return from `__call_http_handler__`").map_err(|e| e.throw(scope))?;
@@ -760,7 +766,12 @@ fn refresh_views(
     hooks: &HookFunctions<'_>,
     module_def: &ModuleDef,
 ) -> SysCallResult<MutTxId> {
-    let views_for_refresh = tx.views_for_refresh().cloned().collect::<Vec<_>>();
+    let views_for_refresh = tx
+        .views_for_refresh()
+        .map_err(DBError::from)
+        .map_err(NodesError::from)?
+        .cloned()
+        .collect::<Vec<_>>();
     let stdb = get_env(scope)?.instance_env.relational_db().clone();
     let database_identity = *get_env(scope)?.instance_env.database_identity();
     let mut tx_slot = get_env(scope)?.instance_env.tx.clone();

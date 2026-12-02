@@ -123,6 +123,67 @@ record SettingsDeclaration
 /// <param name="Name">The name of the column as defined in the source code</param>
 record ColumnRef(int Index, string Name);
 
+/// <summary>
+/// A <c>[Target]</c> (when <paramref name="Param"/> is null) or <c>[Param]</c> on an outbox column.
+/// </summary>
+record OutboxColumnAttr(string? Table, string? Param)
+{
+    private static readonly string TargetAttrName = typeof(TargetAttribute).FullName!;
+    private static readonly string ParamAttrName = typeof(ParamAttribute).FullName!;
+
+    public static OutboxColumnAttr? Parse(AttributeData data)
+    {
+        var name = data.AttributeClass?.ToString();
+        if (name == TargetAttrName)
+        {
+            return new(data.ParseAs<TargetAttribute>().Table, null);
+        }
+        if (name == ParamAttrName)
+        {
+            var param = data.ParseAs<ParamAttribute>();
+            return new(param.Table, param.Name);
+        }
+        return null;
+    }
+
+    public bool AppliesTo(string table) => Table is null || Table == table;
+}
+
+/// <summary>
+/// A reducer's <c>[OnResult]</c>: the outbox row type's full name, and the outbox accessor if given.
+/// </summary>
+record OnResultRef(string Row, string? Table);
+
+/// <summary>
+/// The resolved outbox of a table accessor: everything <c>RawOutboxDefV10</c> needs except the
+/// <c>on_result</c> reducer, which is attached at registration.
+/// </summary>
+record OutboxInfo(
+    string RemoteReducer,
+    string SignatureHash,
+    int TargetColumn,
+    EquatableArray<int> ArgColumns
+)
+{
+    public string GenerateRegistration(string tableName, string? onResultReducer)
+    {
+        // The hash is a `Hash`: a U256 read from its 32 bytes (64 hex digits) in little-endian
+        // order. Word(n) is the ulong made of bytes n..n+7, most significant byte first.
+        string Word(int offset) =>
+            "0x"
+            + string.Concat(
+                Enumerable.Range(0, 8).Select(i => SignatureHash.Substring((offset + 7 - i) * 2, 2))
+            )
+            + "UL";
+        var hash =
+            $"new global::SpacetimeDB.U256(new global::SpacetimeDB.U128({Word(24)}, {Word(16)}), new global::SpacetimeDB.U128({Word(8)}, {Word(0)}))";
+        var onResult = onResultReducer is null
+            ? "null"
+            : SymbolDisplay.FormatLiteral(onResultReducer, true);
+        return $"builder.RegisterOutbox(new global::SpacetimeDB.Internal.RawOutboxDefV10({SymbolDisplay.FormatLiteral(tableName, true)}, {SymbolDisplay.FormatLiteral(RemoteReducer, true)}, {TargetColumn}, [{string.Join(", ", ArgColumns)}], {onResult}, {hash}));";
+    }
+}
+
 static class ColumnTypeValidation
 {
     public static bool IsInteger(ITypeSymbol type) =>
@@ -193,6 +254,7 @@ record ColumnDeclaration : MemberDeclaration
     public readonly string FullTableName;
     public readonly int ColumnIndex;
     public readonly string? ColumnDefaultValue;
+    public readonly EquatableArray<OutboxColumnAttr> OutboxAttrs;
 
     // A helper to combine multiple column attributes into a single mask.
     // Note: it doesn't check the table names, this is left up to the caller.
@@ -233,6 +295,14 @@ record ColumnDeclaration : MemberDeclaration
             .ToList()
             .FirstOrDefault();
 
+        OutboxAttrs = new(
+            field
+                .GetAttributes()
+                .Select(OutboxColumnAttr.Parse)
+                .OfType<OutboxColumnAttr>()
+                .ToImmutableArray()
+        );
+
         var type = field.Type;
 
         var attrs = CombineColumnAttrs(Attrs);
@@ -262,6 +332,35 @@ record ColumnDeclaration : MemberDeclaration
         }
     }
 
+    // A column that `[Outbox]` declares (with no field in the source)
+    public ColumnDeclaration(
+        string tableName,
+        int index,
+        string name,
+        ITypeSymbol type,
+        ColumnAttrs attrs,
+        OutboxColumnAttr? outboxAttr,
+        ISymbol location,
+        DiagReporter diag
+    )
+        : base(name, TypeUse.Parse(location, type, diag))
+    {
+        FullTableName = tableName;
+        ColumnIndex = index;
+        Attrs = new(
+            attrs == ColumnAttrs.UnSet
+                ? ImmutableArray<ColumnAttr>.Empty
+                : ImmutableArray.Create(new ColumnAttr(attrs))
+        );
+        Indexes = new(ImmutableArray<TableIndex>.Empty);
+        OutboxAttrs = new(
+            outboxAttr is null
+                ? ImmutableArray<OutboxColumnAttr>.Empty
+                : ImmutableArray.Create(outboxAttr)
+        );
+        IsEquatable = ColumnTypeValidation.IsEquatable(type);
+    }
+
     public ColumnAttrs GetAttrs(TableAccessor tableAccessor) =>
         CombineColumnAttrs(Attrs.Where(x => x.Table == null || x.Table == tableAccessor.Name));
 
@@ -278,18 +377,41 @@ record TableAccessor
     public readonly string? CanonicalName;
     public readonly bool IsPublic;
     public readonly bool IsEvent;
+    public readonly TableCachePolicy CachePolicy;
     public readonly Scheduled? Scheduled;
+
+    /// <summary>Whether the table declares an <c>Outbox</c>, even an invalid one.</summary>
+    public readonly bool IsOutbox;
+
+    /// <summary>The resolved outbox, or null if there is none or it has errors.</summary>
+    public readonly OutboxInfo? Outbox;
 
     public string Identifier => EscapeIdentifier(Name);
 
     public TableAccessor(TableDeclaration table, AttributeData data, DiagReporter diag)
     {
+        if (data.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName)
+        {
+            var outbox = data.ParseAs<OutboxAttribute>();
+            Name = outbox.Accessor ?? table.ShortName;
+            CanonicalName = outbox.Name;
+            IsPublic = outbox.Public;
+            IsOutbox = true;
+            // Without generated columns, it already has an error, and no columns to check.
+            if (table.HasGeneratedColumns && data.GetTypeArgument("reducer") is { } outboxReducer)
+            {
+                Outbox = ResolveOutbox(table, outboxReducer, scheduled: false, data, diag);
+            }
+            return;
+        }
+
         var attr = data.ParseAs<TableAttribute>();
 
         Name = attr.Accessor ?? table.ShortName;
         CanonicalName = attr.Name;
         IsPublic = attr.Public;
         IsEvent = attr.Event;
+        CachePolicy = attr.CachePolicy;
         if (
             attr.Scheduled is { } reducer
             && table.GetColumnIndex(data, attr.ScheduledAt, diag) is { } scheduledAtIndex
@@ -321,6 +443,160 @@ record TableAccessor
                 diag.Report(ErrorDescriptor.InvalidScheduledDeclaration, (data, e.Message));
             }
         }
+
+        if (data.GetTypeArgument(nameof(TableAttribute.Outbox)) is { } receiver)
+        {
+            IsOutbox = true;
+            Outbox = ResolveOutbox(table, receiver, attr.Scheduled is not null, data, diag);
+        }
+    }
+
+    /// <summary>Whether a type is a reducer's marker class from receiver bindings.</summary>
+    public static bool IsReceiver(INamedTypeSymbol type) =>
+        type.AllInterfaces.Any(i => i.ToString() == "SpacetimeDB.Internal.IOutboxReceiver");
+
+    /// <summary>A receiver marker class's fields: one per reducer parameter, in order.</summary>
+    public static IEnumerable<IFieldSymbol> ReceiverParameters(INamedTypeSymbol receiver) =>
+        receiver
+            .GetMembers()
+            .OfType<IFieldSymbol>()
+            .Where(f => !f.IsConst && !f.IsStatic && !f.IsImplicitlyDeclared);
+
+    /// <summary>
+    /// Validates an outbox table against its receiver reducer's marker class from receiver
+    /// bindings, and matches the reducer's parameters to columns. Reports every problem.
+    /// </summary>
+    private OutboxInfo? ResolveOutbox(
+        TableDeclaration table,
+        INamedTypeSymbol receiver,
+        bool scheduled,
+        AttributeData data,
+        DiagReporter diag
+    )
+    {
+        var errors = 0;
+        void Error(string message)
+        {
+            errors++;
+            diag.Report(ErrorDescriptor.InvalidOutboxDeclaration, (data, message));
+        }
+
+        string? Constant(string name) =>
+            receiver.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()
+                is { IsConst: true, ConstantValue: string value }
+                ? value
+                : null;
+        if (
+            !IsReceiver(receiver)
+            || Constant("ReducerName") is not { } reducerName
+            || Constant("SignatureHash") is not { Length: 64 } signatureHash
+            || !signatureHash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')
+        )
+        {
+            Error(
+                $"{Name}: Outbox type {receiver} is not a reducer from receiver bindings. Generate them with `spacetime generate --bindings module` and use one of their `Reducers` classes."
+            );
+            return null;
+        }
+
+        if (IsEvent)
+        {
+            Error($"{Name} is an outbox table, so it can't also be an event table.");
+        }
+        if (scheduled)
+        {
+            Error($"{Name} is an outbox table, so it can't also be a scheduled table.");
+        }
+
+        var primaryKey = table.GetPrimaryKey(this);
+        if (
+            primaryKey is not { } pk
+            || table.Members[pk].Type.Name != "ulong"
+            || !table.Members[pk].GetAttrs(this).HasFlag(ColumnAttrs.AutoInc)
+        )
+        {
+            Error($"{Name} is an outbox table, so it needs a [PrimaryKey, AutoInc] ulong column.");
+        }
+
+        var identity = $"{SymbolToName(receiver.ContainingNamespace)}.Identity";
+        var targets = table
+            .Members.Where(m => m.OutboxAttrs.Any(a => a.Param is null && a.AppliesTo(Name)))
+            .ToArray();
+        if (targets.Length != 1)
+        {
+            Error(
+                $"{Name} is an outbox table, so it needs exactly one [Target] column of type {identity}, but it has {targets.Length}."
+            );
+        }
+        else if (targets[0].Type.Name != identity)
+        {
+            Error(
+                $"{Name}.{targets[0].Name} is the [Target] column, so it must have type {identity}, not {targets[0].Type.Name}."
+            );
+        }
+
+        var parameters = ReceiverParameters(receiver).ToArray();
+        // The name each column answers to: its [Param] for this table, else its snake_case name.
+        var columnNames = new string[table.Members.Length];
+        for (var i = 0; i < columnNames.Length; i++)
+        {
+            var member = table.Members[i];
+            var explicitNames = member
+                .OutboxAttrs.Where(a => a.Param is not null && a.AppliesTo(Name))
+                .Select(a => a.Param!)
+                .Distinct()
+                .ToArray();
+            if (explicitNames.Length > 1)
+            {
+                Error(
+                    $"{Name}.{member.Name} is marked with several [Param]s: {string.Join(", ", explicitNames.Select(n => $"\"{n}\""))}. Keep one."
+                );
+            }
+            var explicitName = explicitNames.FirstOrDefault();
+            if (explicitName is not null && parameters.All(p => p.Name != explicitName))
+            {
+                Error(
+                    $"{Name}.{member.Name} is marked [Param(\"{explicitName}\")], but {reducerName} has no parameter named `{explicitName}`."
+                );
+            }
+            columnNames[i] = explicitName ?? SnakeCase(member.Name);
+        }
+
+        var argColumns = ImmutableArray.CreateBuilder<int>();
+        foreach (var parameter in parameters)
+        {
+            var matches = Enumerable
+                .Range(0, columnNames.Length)
+                .Where(i => columnNames[i] == parameter.Name)
+                .ToArray();
+            var parameterType = SymbolToName(parameter.Type);
+            if (matches.Length == 0)
+            {
+                Error(
+                    $"{Name} has no column for parameter `{parameter.Name}` of {reducerName}. Add a column named like it, or mark one with [Param(\"{parameter.Name}\")]."
+                );
+            }
+            else if (matches.Length > 1)
+            {
+                Error(
+                    $"{Name} has several columns for parameter `{parameter.Name}` of {reducerName}: {string.Join(", ", matches.Select(i => table.Members[i].Name))}."
+                );
+            }
+            else if (table.Members[matches[0]] is var column && column.Type.Name != parameterType)
+            {
+                Error(
+                    $"{Name}.{column.Name} has type {column.Type.Name}, but parameter `{parameter.Name}` of {reducerName} has type {parameterType}."
+                );
+            }
+            else
+            {
+                argColumns.Add(matches[0]);
+            }
+        }
+
+        return errors == 0
+            ? new(reducerName, signatureHash, targets[0].ColumnIndex, new(argColumns.ToImmutable()))
+            : null;
     }
 }
 
@@ -492,9 +768,12 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     public readonly EquatableArray<TableAccessor> TableAccessors;
     public readonly EquatableArray<TableIndex> Indexes;
 
+    public readonly bool HasGeneratedColumns; // Whether `[Outbox]` declares the columns
+
     private readonly bool isRowStruct;
     private readonly string assemblyIdentity;
     private readonly bool sharedContexts;
+    private readonly bool managedAccess;
     private readonly string handlesNamespace;
 
     private string TableHandlesNamespace => handlesNamespace + ".TableHandles";
@@ -506,26 +785,72 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             : SymbolDisplay.FormatLiteral(localName, true);
 
     private string HandleLookupName(string localName) =>
-        sharedContexts ? "__resolvedName" : LookupName(localName);
-
-    private string HandleLookupNameCache(string typeName, string localName) =>
         sharedContexts
-            ? $$"""
-                private static readonly string __resolvedName = {{LookupName(localName)}};
-                // Prevent eager initialization before the root installs namespace placements.
-                static {{typeName}}() { }
-                """
-            : "";
+            ? $"global::SpacetimeDB.Internal.Module.ResolveName(instanceId, {SymbolDisplay.FormatLiteral(localName, true)})"
+            : LookupName(localName);
+
+    private string HandleCache(string typeName) =>
+        $$"""
+            private static readonly {{typeName}}?[] __instances = new {{typeName}}?[global::SpacetimeDB.Internal.Module.InstanceCount];
+            private readonly int __instanceId;
+            static {{typeName}}() { }
+
+            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public static {{typeName}} __GetInstance(int contextInstance) =>
+                __instances[contextInstance] ??= __CreateInstance(contextInstance);
+
+            private static {{typeName}} __CreateInstance(int contextInstance)
+            {
+                var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(contextInstance, {{SymbolDisplay.FormatLiteral(
+                assemblyIdentity,
+                true
+            )}});
+                return __instances[instanceId] ??= new(instanceId);
+            }
+            """;
 
     private string IndexInstanceCache(string typeName, string identifier) =>
-        sharedContexts
+        sharedContexts && !managedAccess
             ? $$"""
-                private static {{typeName}}? __{{identifier.TrimStart('@')}};
+                private {{typeName}}? __{{identifier.TrimStart('@')}};
                 """
             : "";
 
-    private string IndexInstance(string identifier) =>
-        sharedContexts ? $"__{identifier.TrimStart('@')} ??= new()" : "new()";
+    private string IndexInstance(
+        string identifier,
+        bool writable = false,
+        bool primaryKey = false
+    ) =>
+        managedAccess ? "new(__access)"
+        : sharedContexts
+            ? writable
+                    ? $"__state.__index_{identifier.TrimStart('@')} ??= new(__state.InstanceId{(primaryKey ? ", __state" : "")})"
+                : $"__{identifier.TrimStart('@')} ??= new(__instanceId)"
+        : "new()";
+
+    private IEnumerable<string> WritableIndexCaches(TableAccessor table)
+    {
+        foreach (var (_, index) in GetUniqueIndexes(table).Where(u => u.Constraint.Col.IsEquatable))
+        {
+            var identifier = index.AccessorIdentifier;
+            yield return $"internal {identifier}UniqueIndex? __index_{identifier.TrimStart('@')};";
+        }
+        foreach (var index in GetNonUniqueIndexes(table).Where(i => i.AccessorName.Length != 0))
+        {
+            var identifier = index.AccessorIdentifier;
+            yield return $"internal {identifier}Index? __index_{identifier.TrimStart('@')};";
+        }
+    }
+
+    private string ManagedIndexConstructor(string typeName, string name) =>
+        managedAccess
+            ? $"internal {typeName}(global::SpacetimeDB.Internal.TableAccessor accessor) : base(accessor, {SymbolDisplay.FormatLiteral(name, true)}) {{ }}"
+            : "";
+
+    private string ManagedTableAccess(string name, string owner = "db") =>
+        managedAccess
+            ? $"new global::SpacetimeDB.Internal.TableAccessor({owner}, {SymbolDisplay.FormatLiteral(assemblyIdentity, true)}, {SymbolDisplay.FormatLiteral(name, true)})"
+            : "";
 
     public int? GetColumnIndex(AttributeData attrContext, string name, DiagReporter diag)
     {
@@ -548,6 +873,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         var compilation = context.SemanticModel.Compilation;
         assemblyIdentity = compilation.Assembly.Identity.ToString();
         sharedContexts = Module.UsesSharedContexts(compilation);
+        managedAccess = Module.UsesManagedAccess(compilation);
         handlesNamespace = sharedContexts
             ? Module.AssemblyNamespace(compilation.Assembly)
             : "SpacetimeDB.Internal";
@@ -584,9 +910,60 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             container = container.ContainingType;
         }
 
+        var outbox = context.Attributes.FirstOrDefault(a =>
+            a.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName
+        );
+        if (outbox is not null)
+        {
+            if (Members.Length != 0)
+            {
+                diag.Report(
+                    ErrorDescriptor.InvalidOutboxDeclaration,
+                    (
+                        outbox,
+                        $"{ShortName} has [Outbox], which declares its columns, so it can't declare fields. Remove them, or declare it with [Table(Outbox = ...)] instead."
+                    )
+                );
+            }
+            else if (
+                outbox.GetTypeArgument("reducer") is { } receiver
+                && GenerateOutboxColumns(
+                    (INamedTypeSymbol)context.TargetSymbol,
+                    receiver,
+                    outbox,
+                    compilation,
+                    diag
+                )
+                    is { } columns
+            )
+            {
+                Members = new(columns);
+                HasGeneratedColumns = true;
+            }
+        }
+
         TableAccessors = new(
             context.Attributes.Select(a => new TableAccessor(this, a, diag)).ToImmutableArray()
         );
+        foreach (var member in Members)
+        {
+            foreach (var attr in member.OutboxAttrs)
+            {
+                if (!TableAccessors.Any(t => t.IsOutbox && attr.AppliesTo(t.Name)))
+                {
+                    diag.Report(
+                        ErrorDescriptor.OutboxAttributeWithoutOutbox,
+                        (
+                            ((INamedTypeSymbol)context.TargetSymbol)
+                                .GetMembers(member.Name)
+                                .OfType<IFieldSymbol>()
+                                .First(),
+                            attr.Param is null ? "Target" : "Param"
+                        )
+                    );
+                }
+            }
+        }
         Indexes = new(
             context
                 .TargetSymbol.GetAttributes()
@@ -598,6 +975,114 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         {
             ValidateGeneratedNames(diag, typeSyntax.GetLocation());
         }
+    }
+
+    /// <summary>
+    /// The columns of an <c>[Outbox]</c> table: <c>MsgId</c>, <c>Target</c>, and each of the
+    /// receiver's parameters in Pascal case, marked <c>[Param]</c> with the parameter's name.
+    /// Null, after reporting it, if a column can't have its name.
+    /// </summary>
+    private ImmutableArray<ColumnDeclaration>? GenerateOutboxColumns(
+        INamedTypeSymbol row,
+        INamedTypeSymbol receiver,
+        AttributeData outbox,
+        Compilation compilation,
+        DiagReporter diag
+    )
+    {
+        // An invalid receiver gets no columns; the outbox validation reports it.
+        if (
+            !TableAccessor.IsReceiver(receiver)
+            || receiver.ContainingNamespace.GetTypeMembers("Identity").FirstOrDefault()
+                is not { } identity
+        )
+        {
+            return ImmutableArray<ColumnDeclaration>.Empty;
+        }
+
+        var columns = ImmutableArray.CreateBuilder<ColumnDeclaration>();
+        // C# forbids a field named like its struct or like another member, and the serializer
+        // generates some of those.
+        var taken = new HashSet<string>(GeneratedMemberNames) { row.Name };
+        bool TryAdd(
+            string name,
+            ITypeSymbol type,
+            ColumnAttrs attrs,
+            OutboxColumnAttr? outboxAttr,
+            ISymbol location,
+            string? parameter
+        )
+        {
+            if (taken.Add(name))
+            {
+                columns.Add(
+                    new(FullName, columns.Count, name, type, attrs, outboxAttr, location, diag)
+                );
+                return true;
+            }
+            var forParameter = parameter is null
+                ? ""
+                : $" for parameter `{parameter}` of {receiver.Name}";
+            diag.Report(
+                ErrorDescriptor.InvalidOutboxDeclaration,
+                (
+                    outbox,
+                    $"[Outbox] can't name a column {name}{forParameter}, because {row.Name} already uses that name. Declare the outbox table with [Table(Outbox = ...)] instead, and give the columns other names."
+                )
+            );
+            return false;
+        }
+
+        if (
+            !TryAdd(
+                "MsgId",
+                compilation.GetSpecialType(SpecialType.System_UInt64),
+                ColumnAttrs.PrimaryKeyAuto,
+                null,
+                row,
+                null
+            ) || !TryAdd("Target", identity, ColumnAttrs.UnSet, new(null, null), row, null)
+        )
+        {
+            return null;
+        }
+        foreach (var parameter in TableAccessor.ReceiverParameters(receiver))
+        {
+            var name = string.Concat(
+                parameter
+                    .Name.Split('_')
+                    .Where(part => part.Length != 0)
+                    .Select(part => char.ToUpperInvariant(part[0]) + part[1..])
+            );
+            if (
+                !TryAdd(
+                    name,
+                    parameter.Type,
+                    ColumnAttrs.UnSet,
+                    new(null, parameter.Name),
+                    parameter,
+                    parameter.Name
+                )
+            )
+            {
+                return null;
+            }
+        }
+        return columns.ToImmutable();
+    }
+
+    /// <summary>The row type's BSATN code, plus the fields of an <c>[Outbox]</c> table.</summary>
+    public Scope.Extensions ToRowExtensions()
+    {
+        var extensions = ToExtensions();
+        if (HasGeneratedColumns)
+        {
+            extensions.Contents.Insert(
+                0,
+                string.Concat(Members.Select(c => $"public {c.Type.Name} {c.Identifier};\n"))
+            );
+        }
+        return extensions;
     }
 
     private void ValidateGeneratedNames(DiagReporter diag, Location location)
@@ -628,11 +1113,34 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     "Insert",
                     "Delete",
                     "Clear",
+                    "__access",
+                    "__GetInstance",
+                    "__CreateInstance",
+                    "__instances",
+                    "__instanceId",
+                    "__state",
+                    "__InstanceState",
                 }
             )
                 names.Add(writable, member, "generated table member");
-            foreach (var member in new[] { "__resolvedName", "Count", "Iter" })
+            foreach (
+                var member in new[]
+                {
+                    "__access",
+                    "__GetInstance",
+                    "__CreateInstance",
+                    "__instances",
+                    "__instanceId",
+                    "Count",
+                    "Iter",
+                }
+            )
                 names.Add(readOnly, member, "generated read-only table member");
+            if (table.IsOutbox)
+            {
+                names.Add(writable, "__ReadOnly", "generated outbox member");
+                names.Add(writable + ".__InstanceState", "__readOnly", "generated outbox member");
+            }
 
             void Index(string identifier, bool unique, string contributor)
             {
@@ -640,8 +1148,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 {
                     names.Add(scope, identifier, contributor);
                     names.Add(
-                        scope,
-                        "__" + identifier.TrimStart('@'),
+                        scope == writable ? writable + ".__InstanceState" : scope,
+                        (scope == writable ? "__index_" : "__") + identifier.TrimStart('@'),
                         $"cache field for {contributor}"
                     );
                     names.Add(
@@ -652,25 +1160,32 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 }
             }
             foreach (
-                var constraint in GetConstraints(table, ColumnAttrs.Unique)
-                    .Where(c => c.Col.IsEquatable)
+                var (constraint, index) in GetUniqueIndexes(table)
+                    .Where(u => u.Constraint.Col.IsEquatable)
             )
                 Index(
-                    constraint.Col.Identifier,
+                    index.AccessorIdentifier,
                     true,
                     $"unique column '{constraint.Col.Name}' of {owner}"
                 );
-            foreach (var index in GetIndexes(table).Where(i => i.AccessorName.Length != 0))
+            foreach (var index in GetNonUniqueIndexes(table).Where(i => i.AccessorName.Length != 0))
                 Index(index.AccessorIdentifier, false, $"index '{index.AccessorName}' of {owner}");
 
             foreach (var container in new[] { "Tables", "ReadOnlyTables", "Queries" })
-                if (table.Name == container)
+                if (table.Name == container || table.Name == "__owner")
                 {
-                    names.Add(container, container, "enclosing descriptor container");
+                    names.Add(container, table.Identifier, "generated descriptor member");
                 }
 
             foreach (var container in new[] { "Tables", "ReadOnlyTables", "Queries" })
                 names.Add(container, table.Identifier, owner);
+            foreach (var container in new[] { "Tables", "ReadOnlyTables" })
+            {
+                if (table.Name == "__instanceId")
+                {
+                    names.Add(container, "__instanceId", "generated instance field");
+                }
+            }
             if (table.Name is "GetType" or "ToString" or "Equals" or "GetHashCode")
             {
                 diag.Report(
@@ -720,7 +1235,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         var uniqueIndexBase =
             "global::SpacetimeDB.Internal." + (isRowStruct ? "UniqueIndex" : "RefUniqueIndex");
 
-        foreach (var ct in GetConstraints(tableAccessor, ColumnAttrs.Unique))
+        foreach (var (ct, index) in GetUniqueIndexes(tableAccessor))
         {
             var f = ct.Col;
             if (!f.IsEquatable)
@@ -729,30 +1244,30 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 // only produce a lot of noisy typechecking errors.
                 continue;
             }
-            var standardIndexName = ct.ToIndex().StandardIndexName(tableAccessor);
-            var updateMethod = ct.Attr.HasFlag(ColumnAttrs.PrimaryKey)
-                ? $"public {globalName} Update({globalName} row) => DoUpdate(row);"
+            var identifier = index.AccessorIdentifier;
+            var standardIndexName = index.StandardIndexName(tableAccessor);
+            var primaryKey = ct.Attr.HasFlag(ColumnAttrs.PrimaryKey);
+            var instanceTable = sharedContexts && !managedAccess && primaryKey;
+            var updateMethod = primaryKey
+                ? $"public {globalName} Update({globalName} row) => DoUpdate(row{(instanceTable ? ", __table" : "")});"
                 : "";
             yield return $$"""
-                {{vis}} sealed class {{f.Identifier}}UniqueIndex : {{uniqueIndexBase}}<{{tableAccessor.Identifier}}, {{globalName}}, {{f.Type.Name}}, {{f.Type.BSATNName}}> {
-                    {{HandleLookupNameCache(f.Identifier + "UniqueIndex", standardIndexName)}}
-                    internal {{f.Identifier}}UniqueIndex() : base({{HandleLookupName(
-                    standardIndexName
-                )}}) {}
+                {{vis}} sealed class {{identifier}}UniqueIndex : {{uniqueIndexBase}}<{{tableAccessor.Identifier}}, {{globalName}}, {{f.Type.Name}}, {{f.Type.BSATNName}}> {
+                    {{(instanceTable ? "private readonly global::SpacetimeDB.Internal.TableHandle __table;" : "")}}
+                    {{(managedAccess ? ManagedIndexConstructor(identifier + "UniqueIndex", standardIndexName) : $"internal {identifier}UniqueIndex({(sharedContexts ? "int instanceId" + (instanceTable ? ", global::SpacetimeDB.Internal.TableHandle table" : "") : "")}) : base({HandleLookupName(standardIndexName)}) {{ {(instanceTable ? "__table = table;" : "")} }}")}}
                     // Important: don't move this to the base class.
                     // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
                     // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
                     public {{globalName}}? Find({{f.Type.Name}} key) => FindSingle(key);
                     {{updateMethod}}
                 }
-                {{IndexInstanceCache(f.Identifier + "UniqueIndex", f.Identifier)}}
-                {{vis}} {{f.Identifier}}UniqueIndex {{f.Identifier}} => {{IndexInstance(
-                    f.Identifier
+                {{vis}} {{identifier}}UniqueIndex {{identifier}} => {{IndexInstance(
+                    identifier, writable: true, primaryKey: primaryKey
                 )}};
                 """;
         }
 
-        foreach (var index in GetIndexes(tableAccessor))
+        foreach (var index in GetNonUniqueIndexes(tableAccessor))
         {
             var name = index.AccessorName;
             var identifierName = index.AccessorIdentifier;
@@ -767,11 +1282,15 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var members = index.Columns.Select(c => Members[c.Index]).ToArray();
             var standardIndexName = index.StandardIndexName(tableAccessor);
 
-            yield return $$"""
-                    {{vis}} sealed class {{identifierName}}Index() : SpacetimeDB.Internal.IndexBase<{{globalName}}>({{HandleLookupName(
+            yield return managedAccess
+                ? $$"""
+                    {{vis}} sealed class {{identifierName}}Index : SpacetimeDB.Internal.IndexBase<{{globalName}}> {
+                        {{ManagedIndexConstructor(identifierName + "Index", standardIndexName)}}
+                    """
+                : $$"""
+                    {{vis}} sealed class {{identifierName}}Index({{(sharedContexts ? "int instanceId" : "")}}) : SpacetimeDB.Internal.IndexBase<{{globalName}}>({{HandleLookupName(
                     standardIndexName
                 )}}) {
-                        {{HandleLookupNameCache(identifierName + "Index", standardIndexName)}}
                 """;
 
             for (var n = 0; n < members.Length; n++)
@@ -814,7 +1333,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     """;
             }
 
-            yield return $"}}\n {IndexInstanceCache(identifierName + "Index", identifierName)}\n {vis} {identifierName}Index {identifierName} => {IndexInstance(identifierName)};\n";
+            yield return $"}}\n {vis} {identifierName}Index {identifierName} => {IndexInstance(identifierName, writable: true)};\n";
         }
     }
 
@@ -827,7 +1346,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             ? "global::SpacetimeDB.Internal.ReadOnlyUniqueIndex"
             : "global::SpacetimeDB.Internal.ReadOnlyRefUniqueIndex";
 
-        foreach (var ct in GetConstraints(tableAccessor, ColumnAttrs.Unique))
+        foreach (var (ct, index) in GetUniqueIndexes(tableAccessor))
         {
             var f = ct.Col;
             if (!f.IsEquatable)
@@ -835,32 +1354,30 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 continue;
             }
 
-            var standardIndexName = ct.ToIndex().StandardIndexName(tableAccessor);
+            var identifier = index.AccessorIdentifier;
+            var standardIndexName = index.StandardIndexName(tableAccessor);
 
             yield return $$$"""
-                public sealed class {{{f.Identifier}}}Index
+                public sealed class {{{identifier}}}Index
                     : {{{uniqueIndexBase}}}<
                           global::{{{ViewHandlesNamespace}}}.{{{tableAccessor.Identifier}}}ReadOnly,
                           {{{globalName}}},
                           {{{f.Type.Name}}},
                           {{{f.Type.BSATNName}}}>
                 {
-                    {{{HandleLookupNameCache(f.Identifier + "Index", standardIndexName)}}}
-                    internal {{{f.Identifier}}}Index() : base({{{HandleLookupName(
-                    standardIndexName
-                )}}}) { }
+                    {{{(managedAccess ? ManagedIndexConstructor(identifier + "Index", standardIndexName) : $"internal {identifier}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}")}}}
 
                     public {{{globalName}}}? Find({{{f.Type.Name}}} key) => FindSingle(key);
                 }
 
-                {{{IndexInstanceCache(f.Identifier + "Index", f.Identifier)}}}
-                public {{{f.Identifier}}}Index {{{f.Identifier}}} => {{{IndexInstance(
-                    f.Identifier
+                {{{IndexInstanceCache(identifier + "Index", identifier)}}}
+                public {{{identifier}}}Index {{{identifier}}} => {{{IndexInstance(
+                    identifier
                 )}}};
                 """;
         }
 
-        foreach (var index in GetIndexes(tableAccessor))
+        foreach (var index in GetNonUniqueIndexes(tableAccessor))
         {
             if (string.IsNullOrEmpty(index.AccessorName))
             {
@@ -878,10 +1395,11 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     public sealed class {{{identifierName}}}Index
                     : global::SpacetimeDB.Internal.ReadOnlyIndexBase<{{{globalName}}}>
                     {
-                    {{{HandleLookupNameCache(identifierName + "Index", standardIndexName)}}}
-                    internal {{{identifierName}}}Index() : base({{{HandleLookupName(
-                        standardIndexName
-                    )}}}) {}
+                    {{{(
+                        managedAccess
+                            ? ManagedIndexConstructor(identifierName + "Index", standardIndexName)
+                            : $"internal {identifierName}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}"
+                    )}}}
                     """,
             };
 
@@ -940,12 +1458,43 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// <param name="TableName">Fully qualified name of the table type</param>
     /// <param name="TableAccessor">C# source code for the accessor implementation</param>
     /// <param name="Getter">C# property getter for accessing the accessor</param>
+    /// <param name="DescriptorGetter">Getter using the assembly descriptor's owner</param>
+    /// <param name="Outbox">The accessor's outbox, if it's a valid outbox table</param>
     public record struct GeneratedTableAccessor(
         string TableAccessorName,
         string TableName,
         string TableAccessor,
-        string Getter
+        string Getter,
+        string DescriptorGetter,
+        OutboxInfo? Outbox = null
     );
+
+    /// <summary>
+    /// An outbox handle's index lookups, forwarded to the table's read-only view so that
+    /// they can't delete or update rows, like Rust's <c>OutboxTable</c>.
+    /// </summary>
+    private IEnumerable<string> GenerateOutboxIndexForwarders(TableAccessor tableAccessor)
+    {
+        var vis = SyntaxFacts.GetText(Visibility);
+        var readOnly = $"global::{ViewHandlesNamespace}.{tableAccessor.Identifier}ReadOnly";
+        yield return managedAccess ? $"private {readOnly} __ReadOnly => new(__access);"
+        : sharedContexts
+            ? $"private {readOnly} __ReadOnly => __state.__readOnly ??= new(__state.InstanceId);"
+        : $"private static {readOnly}? __readOnly;\nprivate {readOnly} __ReadOnly => __readOnly ??= new();";
+        foreach (
+            var identifier in GetUniqueIndexes(tableAccessor)
+                .Where(u => u.Constraint.Col.IsEquatable)
+                .Select(u => u.Index.AccessorIdentifier)
+                .Concat(
+                    GetNonUniqueIndexes(tableAccessor)
+                        .Where(i => i.AccessorName.Length != 0)
+                        .Select(i => i.AccessorIdentifier)
+                )
+        )
+        {
+            yield return $"{vis} {readOnly}.{identifier}Index {identifier} => __ReadOnly.{identifier};";
+        }
+    }
 
     /// <summary>
     /// Generates accessor implementations for all table accessors defined in this table declaration.
@@ -968,12 +1517,72 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var accessorIdentifier = v.Identifier;
             var iTable =
                 $"global::SpacetimeDB.Internal.ITableView<{accessorIdentifier}, {globalName}>";
+            var cachePolicy =
+                v.CachePolicy == TableCachePolicy.RequiredInMemory
+                    ? ""
+                    : $"\n\npublic static SpacetimeDB.TableCachePolicy CachePolicy => SpacetimeDB.TableCachePolicy.{v.CachePolicy};";
+            var tableArgument =
+                managedAccess ? "__access"
+                : sharedContexts ? "__state"
+                : "";
+            var rowArgument =
+                managedAccess ? "__access, row"
+                : sharedContexts ? "row, __state"
+                : "row";
+            var stateCaches = v.IsOutbox
+                ? $"internal global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly? __readOnly;"
+                : string.Join("\n", WritableIndexCaches(v));
+            // Outboxes can only insert, like Rust's `OutboxTable`; the host removes delivered rows.
+            var operations = v.IsOutbox
+                ? $$"""
+                    bool {{iTable}}.Delete({{globalName}} row) => throw new global::System.NotSupportedException("Rows can't be deleted from outbox table {{v.Name}}.");
+                    ulong {{iTable}}.Clear() => throw new global::System.NotSupportedException("Outbox table {{v.Name}} can't be cleared.");
+
+                    {{string.Join("\n", GenerateOutboxIndexForwarders(v))}}
+                    """
+                : $$"""
+                    public bool Delete({{globalName}} row) => {{iTable}}.DoDelete({{rowArgument}});
+                    public ulong Clear() => {{iTable}}.DoClear({{tableArgument}});
+
+                    {{string.Join("\n", GenerateTableAccessorFilters(v))}}
+                    """;
+            var instanceMembers =
+                sharedContexts && !managedAccess
+                    ? $$"""
+                    private sealed class __InstanceState(int instanceId) : global::SpacetimeDB.Internal.TableHandle({{HandleLookupName(
+                        v.Name
+                    )}})
+                    {
+                        internal readonly int InstanceId = instanceId;
+                        {{stateCaches}}
+                    }
+
+                    private static readonly __InstanceState?[] __instances = new __InstanceState?[global::SpacetimeDB.Internal.Module.InstanceCount];
+                    private readonly __InstanceState __state;
+                    static {{accessorIdentifier}}() { }
+                    public {{accessorIdentifier}}() : this(__GetInstance(0).__state) { }
+                    private {{accessorIdentifier}}(__InstanceState state) { __state = state; }
+
+                    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                    public static {{accessorIdentifier}} __GetInstance(int contextInstance) => new(__instances[contextInstance] ??= __CreateInstance(contextInstance));
+
+                    private static __InstanceState __CreateInstance(int contextInstance)
+                    {
+                        var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(contextInstance, {{SymbolDisplay.FormatLiteral(
+                        assemblyIdentity,
+                        true
+                    )}});
+                        return __instances[instanceId] ??= new(instanceId);
+                    }
+                    """
+                    : "";
             yield return new(
                 v.Name,
                 globalName,
                 $$$"""
             {{{SyntaxFacts.GetText(Visibility)}}} readonly struct {{{accessorIdentifier}}} : {{{iTable}}} {
-                {{{(sharedContexts ? $"public static string LookupName => {LookupName(v.Name)};" : "")}}}
+                {{{instanceMembers}}}
+                {{{(managedAccess ? $"private readonly global::SpacetimeDB.Internal.TableAccessor __access; internal {accessorIdentifier}(global::SpacetimeDB.Internal.TableAccessor access) => __access = access;" : "")}}}
                 public static {{{globalName}}} ReadGenFields(System.IO.BinaryReader reader, {{{globalName}}} row) {
                     {{{string.Join(
                         "\n",
@@ -996,9 +1605,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     Indexes: [
                         {{{string.Join(
                             ",\n",
-                            GetConstraints(v, ColumnAttrs.Unique)
-                            .Select(c => c.ToIndex())
-                            .Concat(GetIndexes(v))
+                            GetUniqueIndexes(v)
+                            .Select(u => u.Index)
+                            .Concat(GetNonUniqueIndexes(v))
                             .Select(b => b.GenerateIndexDef(v))
                         )}}}
                     ],
@@ -1014,7 +1623,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                         v.Scheduled is { } scheduled
                         ? $"{iTable}.MakeSchedule(\"{scheduled.ReducerName}\", {scheduled.ScheduledAtColumn})"
                         : "null"
-                    )}}};
+                    )}}};{{{cachePolicy}}}
 
                 /// <summary>
                 /// Returns the number of rows in this table.
@@ -1022,16 +1631,15 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 /// This reads datastore metadata, so it runs in constant time.
                 /// It also takes into account modifications by the current transaction.
                 /// </summary>
-                public ulong Count => {{{iTable}}}.DoCount();
-                public IEnumerable<{{{globalName}}}> Iter() => {{{iTable}}}.DoIter();
-                public {{{globalName}}} Insert({{{globalName}}} row) => {{{iTable}}}.DoInsert(row);
-                public bool Delete({{{globalName}}} row) => {{{iTable}}}.DoDelete(row);
-                public ulong Clear() => {{{iTable}}}.DoClear();
-
-                {{{string.Join("\n", GenerateTableAccessorFilters(v))}}}
+                public ulong Count => {{{iTable}}}.DoCount({{{tableArgument}}});
+                public IEnumerable<{{{globalName}}}> Iter() => {{{iTable}}}.DoIter({{{tableArgument}}});
+                public {{{globalName}}} Insert({{{globalName}}} row) => {{{iTable}}}.DoInsert({{{rowArgument}}});
+                {{{operations}}}
             }
             """,
-                $"{SyntaxFacts.GetText(Visibility)} global::{TableHandlesNamespace}.{accessorIdentifier} {accessorIdentifier} => new();"
+                $"{SyntaxFacts.GetText(Visibility)} global::{TableHandlesNamespace}.{accessorIdentifier} {accessorIdentifier} => {(managedAccess ? $"new({ManagedTableAccess(v.Name)})" : sharedContexts ? $"global::{TableHandlesNamespace}.{accessorIdentifier}.__GetInstance(global::SpacetimeDB.Internal.Module.GetInstanceId(db))" : "new()")};",
+                $"{SyntaxFacts.GetText(Visibility)} global::{TableHandlesNamespace}.{accessorIdentifier} {accessorIdentifier} => {(managedAccess ? $"new({ManagedTableAccess(v.Name, "__owner")})" : sharedContexts ? $"global::{TableHandlesNamespace}.{accessorIdentifier}.__GetInstance(__instanceId)" : "new()")};",
+                v.Outbox
             );
         }
     }
@@ -1040,7 +1648,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         string TableAccessorName,
         string TableName,
         string ReadOnlyAccessor,
-        string ReadOnlyGetter
+        string ReadOnlyGetter,
+        string DescriptorGetter
     );
 
     public IEnumerable<GeneratedReadOnlyAccessor> GenerateReadOnlyAccessors()
@@ -1064,10 +1673,12 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 {{{visibility}}} sealed class {{{accessorIdentifier}}}ReadOnly
                     : global::SpacetimeDB.Internal.ReadOnlyTableView<{{{globalName}}}>
                 {
-                    {{{HandleLookupNameCache(accessorIdentifier + "ReadOnly", accessor.Name)}}}
-                    internal {{{accessorIdentifier}}}ReadOnly() : base({{{HandleLookupName(
-                    accessor.Name
-                )}}}) { }
+                    {{{(
+                    managedAccess
+                        ? $"internal {accessorIdentifier}ReadOnly(global::SpacetimeDB.Internal.TableAccessor access) : base(access) {{ }}"
+                        : (sharedContexts ? HandleCache(accessorIdentifier + "ReadOnly") : "")
+                            + $"internal {accessorIdentifier}ReadOnly({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(accessor.Name)}) {{ {(sharedContexts ? "__instanceId = instanceId;" : "")} }}"
+                )}}}
 
                     /// <summary>
                     /// Returns the number of rows in this table.
@@ -1080,7 +1691,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     {{{readOnlyIndexDecls}}}
                 }
                 """,
-                $"{visibility} global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly {accessorIdentifier} => new();"
+                $"{visibility} global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly {accessorIdentifier} => {(managedAccess ? $"new({ManagedTableAccess(accessor.Name)})" : sharedContexts ? $"global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly.__GetInstance(global::SpacetimeDB.Internal.Module.GetInstanceId(db))" : "new()")};",
+                $"{visibility} global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly {accessorIdentifier} => {(managedAccess ? $"new({ManagedTableAccess(accessor.Name, "__owner")})" : sharedContexts ? $"global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly.__GetInstance(__instanceId)" : "new()")};"
             );
         }
     }
@@ -1163,26 +1775,46 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var nameType = useExtensions ? "global::SpacetimeDB.SqlTableName" : "string";
             var queryType =
                 $"global::SpacetimeDB.Table<{globalRowName}, {colsTypeName}, {ixColsTypeName}>";
+            // WASM AOT resolves SQL names per instance; managed access asks the query owner.
+            var sqlNameCache = managedAccess
+                ? ""
+                : $$"""
+                    private static global::SpacetimeDB.SqlTableName?[] {{accessorIdentifier}}SqlNames => field ??= new global::SpacetimeDB.SqlTableName?[global::SpacetimeDB.Internal.Module.InstanceCount];
+
+                    private static global::SpacetimeDB.SqlTableName {{accessorIdentifier}}SqlName(int contextInstance)
+                    {
+                        var names = {{accessorIdentifier}}SqlNames;
+                        if (names[contextInstance] is { } name)
+                        {
+                            return name;
+                        }
+                        var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(contextInstance, {{SymbolDisplay.FormatLiteral(
+                        assemblyIdentity,
+                        true
+                    )}});
+                        var resolvedName = names[instanceId] ??= global::SpacetimeDB.Internal.Module.ResolveSqlName(instanceId, {{SymbolDisplay.FormatLiteral(
+                        tableName,
+                        true
+                    )}});
+                        names[contextInstance] = resolvedName;
+                        return resolvedName;
+                    }
+                    """;
             var queryMember = useExtensions
                 ? $$"""
                     public static partial class AssemblyDescriptor
                     {
-                        private static class {{accessorIdentifier}}SqlNameCache
-                        {
-                            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                                global::SpacetimeDB.Internal.Module.ResolveSqlName({{SymbolDisplay.FormatLiteral(
-                        assemblyIdentity,
-                        true
-                    )}}, {{SymbolDisplay.FormatLiteral(tableName, true)}});
-                            // Prevent eager initialization before the root installs namespace placements.
-                            static {{accessorIdentifier}}SqlNameCache() { }
-                        }
+                        {{sqlNameCache}}
 
                         public readonly partial struct Queries
                         {
                             {{vis}} {{queryType}} {{accessorIdentifier}}()
                             {
-                                var tableName = {{accessorIdentifier}}SqlNameCache.Name;
+                                var tableName = {{(
+                        managedAccess
+                            ? $"__owner.ResolveTableName({SymbolDisplay.FormatLiteral(assemblyIdentity, true)}, {SymbolDisplay.FormatLiteral(tableName, true)})"
+                            : $"{accessorIdentifier}SqlName(__instanceId)"
+                    )}};
                                 return new(tableName, new {{colsTypeName}}(tableName), new {{ixColsTypeName}}(tableName));
                             }
                         }
@@ -1192,7 +1824,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     {
                         extension(global::SpacetimeDB.QueryBuilder from)
                         {
-                            {{vis}} {{queryType}} {{accessorIdentifier}}() => new AssemblyDescriptor.Queries().{{accessorIdentifier}}();
+                            {{vis}} {{queryType}} {{accessorIdentifier}}() => new AssemblyDescriptor.Queries(from).{{accessorIdentifier}}();
                         }
                     }
                     """
@@ -1302,10 +1934,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         }
     }
 
-    public record Constraint(ColumnDeclaration Col, int Pos, ColumnAttrs Attr)
-    {
-        public TableIndex ToIndex() => new(new ColumnRef(Pos, Col.Name));
-    }
+    public record Constraint(ColumnDeclaration Col, int Pos, ColumnAttrs Attr);
 
     public IEnumerable<Constraint> GetConstraints(
         TableAccessor tableAccessor,
@@ -1320,6 +1949,31 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         Indexes
             .Concat(Members.SelectMany(m => m.Indexes))
             .Where(i => i.Table == null || i.Table == tableAccessor.Name);
+
+    /// <summary>
+    /// The unique columns with their index. Like Rust, a declared single-column index on a
+    /// unique column is that column's unique index, so it keeps the declared accessor.
+    /// </summary>
+    public IEnumerable<(Constraint Constraint, TableIndex Index)> GetUniqueIndexes(
+        TableAccessor tableAccessor
+    ) =>
+        GetConstraints(tableAccessor, ColumnAttrs.Unique)
+            .Select(c =>
+                (
+                    c,
+                    GetIndexes(tableAccessor)
+                        .FirstOrDefault(i =>
+                            i.Columns.Array.Length == 1 && i.Columns.Array[0].Index == c.Pos
+                        ) ?? new TableIndex(new ColumnRef(c.Pos, c.Col.Name))
+                )
+            );
+
+    /// <summary>The indexes that aren't a unique column's index.</summary>
+    public IEnumerable<TableIndex> GetNonUniqueIndexes(TableAccessor tableAccessor)
+    {
+        var unique = GetUniqueIndexes(tableAccessor).Select(u => u.Index).ToArray();
+        return GetIndexes(tableAccessor).Where(i => !unique.Contains(i));
+    }
 
     // Reimplementation of V8 -> V9 constraint conversion in Rust.
     // See https://github.com/clockworklabs/SpacetimeDB/blob/13a800e9f88cbe885b98eab9e45b0fcfd3ab7014/crates/schema/src/def/validate/v8.rs#L74-L78
@@ -1701,6 +2355,7 @@ record ViewDeclaration
 /// </summary>
 record ReducerDeclaration
 {
+    private readonly bool managedAccess;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -1710,10 +2365,14 @@ record ReducerDeclaration
     public readonly Scope Scope;
     private readonly bool HasWrongSignature;
 
+    /// <summary>The outbox this reducer handles results for.</summary>
+    public readonly OnResultRef? OnResult;
+
     public string Identifier => EscapeIdentifier(Name);
 
     public ReducerDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
         declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
@@ -1735,17 +2394,52 @@ record ReducerDeclaration
             HasWrongSignature = true;
         }
 
+        Kind = attr.Kind;
+        var onResultData = method
+            .GetAttributes()
+            .FirstOrDefault(a =>
+                a.AttributeClass?.ToString() == typeof(OnResultAttribute).FullName
+            );
+        if (onResultData?.GetTypeArgument("row") is { } row)
+        {
+            OnResult = new(SymbolToName(row), onResultData.ParseAs<OnResultAttribute>().Table);
+            if (Kind != ReducerKind.UserDefined)
+            {
+                diag.Report(
+                    ErrorDescriptor.InvalidOnResult,
+                    (methodSyntax, "[OnResult] reducers can't be lifecycle reducers.")
+                );
+            }
+            var parameters = method.Parameters;
+            if (
+                parameters.Length != 3
+                || !SymbolEqualityComparer.Default.Equals(parameters[1].Type, row)
+                || SymbolToName(parameters[2].Type)
+                    != "SpacetimeDB.Result<SpacetimeDB.Unit, string>"
+            )
+            {
+                diag.Report(
+                    ErrorDescriptor.InvalidOnResult,
+                    (
+                        methodSyntax,
+                        $"[OnResult] reducers must take (ReducerContext ctx, {SymbolToName(row)} row, Result<Unit, string> result)."
+                    )
+                );
+            }
+        }
+
         Name = method.Name;
         if (Name.Length >= 2)
         {
             var prefix = Name[..2];
-            if (prefix is "__" or "on" or "On")
+            // `On` is reserved for client callbacks; [OnResult] reducers are private, so
+            // clients never see them.
+            if (prefix is "__" || (prefix is "on" or "On" && OnResult is null))
             {
                 diag.Report(ErrorDescriptor.ReducerReservedPrefix, (methodSyntax, prefix));
             }
         }
 
-        Kind = attr.Kind;
         CanonicalName = attr.Name;
         FullName = SymbolToName(method);
         Args = new(
@@ -1797,6 +2491,27 @@ record ReducerDeclaration
     public Scope.Extensions GenerateSchedule()
     {
         var extensions = new Scope.Extensions(Scope, FullName);
+        if (managedAccess)
+        {
+            extensions.Contents.Append(
+                $$"""
+                [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+                public static void VolatileNonatomicScheduleImmediate{{Name}}({{string.Join(
+                    ", ",
+                    Args.Select(a => $"{a.Type.Name} {a.Identifier}")
+                )}}) =>
+                    throw new System.NotSupportedException("VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly.");
+
+                [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+                public static void VolatileNonatomicScheduleImmediate{{Name}}<__Context>(__Context __context{{string.Concat(
+                    Args.Select(a => $", {a.Type.Name} {a.Identifier}")
+                )}})
+                    where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+                    throw new System.NotSupportedException("VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly.");
+                """
+            );
+            return extensions;
+        }
         var functionName = string.IsNullOrEmpty(CanonicalName)
             ? $"nameof({Identifier})"
             : SymbolDisplay.FormatLiteral(CanonicalName!, true);
@@ -1805,19 +2520,14 @@ record ReducerDeclaration
             var cacheName = $"__Schedule{Name}Name";
             extensions.Contents.Append(
                 $$"""
-                private static class {{cacheName}}
-                {
-                    internal static readonly string Name = global::SpacetimeDB.Internal.Module.ResolveFunctionName({{SymbolDisplay.FormatLiteral(
+                private static string {{cacheName}} => field ??= global::SpacetimeDB.Internal.Module.ResolveFunctionName({{SymbolDisplay.FormatLiteral(
                     declaringAssembly,
                     true
                 )}}, nameof({{Identifier}}), {{(string.IsNullOrEmpty(CanonicalName) ? "null" : SymbolDisplay.FormatLiteral(CanonicalName!, true))}});
-                    // Prevent eager initialization before the root installs namespace placements.
-                    static {{cacheName}}() { }
-                }
                 
                 """
             );
-            functionName = cacheName + ".Name";
+            functionName = cacheName;
         }
 
         // Mark the API as unstable. We use name `STDB_UNSTABLE` because:
@@ -1842,6 +2552,20 @@ record ReducerDeclaration
             """
         );
 
+        if (declaringAssembly is not null)
+        {
+            extensions.Contents.Append(
+                ImmediateSchedule.GenerateContextOverload(
+                    Name,
+                    Identifier,
+                    declaringAssembly,
+                    CanonicalName,
+                    Args,
+                    "SpacetimeDB.Internal.IReducer"
+                )
+            );
+        }
+
         return extensions;
     }
 }
@@ -1851,6 +2575,7 @@ record ReducerDeclaration
 /// </summary>
 record ProcedureDeclaration
 {
+    private readonly bool managedAccess;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -1867,6 +2592,7 @@ record ProcedureDeclaration
 
     public ProcedureDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
         declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
@@ -2047,24 +2773,40 @@ record ProcedureDeclaration
         var functionName = string.IsNullOrEmpty(CanonicalName)
             ? $"nameof({Identifier})"
             : SymbolDisplay.FormatLiteral(CanonicalName!, true);
+        if (managedAccess)
+        {
+            extensions.Contents.Append(
+                $$"""
+                [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+                public static void VolatileNonatomicScheduleImmediate{{Name}}({{string.Join(
+                    ", ",
+                    Args.Select(a => $"{a.Type.Name} {a.Identifier}")
+                )}}) =>
+                    throw new System.NotSupportedException("VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly.");
+
+                [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+                public static void VolatileNonatomicScheduleImmediate{{Name}}<__Context>(__Context __context{{string.Concat(
+                    Args.Select(a => $", {a.Type.Name} {a.Identifier}")
+                )}})
+                    where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+                    throw new System.NotSupportedException("VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly.");
+                """
+            );
+            return extensions;
+        }
         if (declaringAssembly is not null)
         {
             var cacheName = $"__Schedule{Name}Name";
             extensions.Contents.Append(
                 $$"""
-                private static class {{cacheName}}
-                {
-                    internal static readonly string Name = global::SpacetimeDB.Internal.Module.ResolveFunctionName({{SymbolDisplay.FormatLiteral(
+                private static string {{cacheName}} => field ??= global::SpacetimeDB.Internal.Module.ResolveFunctionName({{SymbolDisplay.FormatLiteral(
                     declaringAssembly,
                     true
                 )}}, nameof({{Identifier}}), {{(string.IsNullOrEmpty(CanonicalName) ? "null" : SymbolDisplay.FormatLiteral(CanonicalName!, true))}});
-                    // Prevent eager initialization before the root installs namespace placements.
-                    static {{cacheName}}() { }
-                }
                 
                 """
             );
-            functionName = cacheName + ".Name";
+            functionName = cacheName;
         }
 
         // Mark the API as unstable. We use name `STDB_UNSTABLE` because:
@@ -2088,6 +2830,20 @@ record ProcedureDeclaration
             }
             """
         );
+
+        if (declaringAssembly is not null)
+        {
+            extensions.Contents.Append(
+                ImmediateSchedule.GenerateContextOverload(
+                    Name,
+                    Identifier,
+                    declaringAssembly,
+                    CanonicalName,
+                    Args,
+                    "SpacetimeDB.Internal.ProcedureExtensions"
+                )
+            );
+        }
 
         return extensions;
     }
@@ -2270,8 +3026,9 @@ record AssemblyTableAccessor(string Name, string TypeName);
 record AssemblyDeclaration(
     string Identity,
     string DescriptorTypeName,
-    bool DeclaresMounts,
+    EquatableArray<NamespaceDeclaration> Mounts,
     string RootOnlyDeclarations,
+    string OutboxTables,
     string? CaseConversionPolicy,
     EquatableArray<AssemblyTableAccessor> Tables,
     EquatableArray<AssemblyTableAccessor> ReadOnlyTables,
@@ -2282,9 +3039,20 @@ record AssemblyDeclaration(
 public class Module : IIncrementalGenerator
 {
     internal static bool UsesSharedContexts(Compilation compilation) =>
+        HasPreprocessorSymbol(compilation, "NET10_0_OR_GREATER");
+
+    /// <summary>
+    /// .NET 10 modules access tables through managed handles, except WASM AOT builds,
+    /// which keep the int-based instance accessors.
+    /// </summary>
+    internal static bool UsesManagedAccess(Compilation compilation) =>
+        UsesSharedContexts(compilation)
+        && !HasPreprocessorSymbol(compilation, "SPACETIMEDB_WASM_AOT");
+
+    private static bool HasPreprocessorSymbol(Compilation compilation, string symbol) =>
         compilation.SyntaxTrees.Any(tree =>
             tree.Options is CSharpParseOptions options
-            && options.PreprocessorSymbolNames.Contains("NET10_0_OR_GREATER")
+            && options.PreprocessorSymbolNames.Contains(symbol)
         );
 
     internal static string AssemblyNamespace(IAssemblySymbol assembly)
@@ -2308,8 +3076,236 @@ public class Module : IIncrementalGenerator
     private static string IndentGeneratedCode(string code, int spaces) =>
         code.Replace("\n", "\n" + new string(' ', spaces));
 
+    private static bool NeedsNamespaceContainer(CompositionNode node) =>
+        node.Children.Array.Length != 0 || node.Contributors.Array.Length > 1;
+
+    private static string NamespaceContainerType(
+        CompositionNode node,
+        string container,
+        string extensionNamespace,
+        Dictionary<string, AssemblyDeclaration> assemblies
+    ) =>
+        NeedsNamespaceContainer(node)
+            ? $"global::{extensionNamespace}.NamespaceAccessors.Scope{node.Id}.{container}"
+            : $"{assemblies[node.Contributors.Array[0]].DescriptorTypeName}.{container}";
+
+    private static string GenerateNamespaceContainers(
+        IEnumerable<CompositionNode> nodes,
+        string extensionNamespace,
+        Dictionary<string, AssemblyDeclaration> assemblies,
+        SourceProductionContext context
+    )
+    {
+        var scopes = new List<string>();
+        foreach (var node in nodes.Where(node => node.Id != 0 && NeedsNamespaceContainer(node)))
+        {
+            var containers = new List<string>();
+            foreach (var container in new[] { "Tables", "ReadOnlyTables", "Queries" })
+            {
+                var members = new List<string>();
+                var used = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Tables"] = "generated namespace container",
+                    ["ReadOnlyTables"] = "generated namespace container",
+                    ["Queries"] = "generated namespace container",
+                    ["__instanceId"] = "generated instance field",
+                };
+                foreach (var contributor in node.Contributors)
+                {
+                    var assembly = assemblies[contributor];
+                    var tables = container switch
+                    {
+                        "Tables" => assembly.Tables,
+                        "Queries" => assembly.Queries,
+                        _ => assembly.ReadOnlyTables,
+                    };
+                    var invocation = container == "Queries" ? "()" : "";
+                    foreach (var table in tables)
+                    {
+                        if (used.TryGetValue(table.Name, out var previous))
+                        {
+                            if (container == "Tables")
+                            {
+                                context.ReportDiagnostic(
+                                    ErrorDescriptor.NamespaceAccessorCollision.ToDiag(
+                                        ($"{node.AccessorPath}.{table.Name}", previous, contributor)
+                                    )
+                                );
+                            }
+                            continue;
+                        }
+                        used.Add(table.Name, contributor);
+                        members.Add(
+                            $"public {table.TypeName} {EscapeIdentifier(table.Name)}{invocation} => new {assembly.DescriptorTypeName}.{container}(__owner).{EscapeIdentifier(table.Name)}{invocation};"
+                        );
+                    }
+                }
+                foreach (var child in node.Children)
+                {
+                    var mount = child.Mount!;
+                    if (used.TryGetValue(mount.Accessor, out var previous))
+                    {
+                        if (container == "Tables")
+                        {
+                            context.ReportDiagnostic(
+                                ErrorDescriptor.NamespaceAccessorCollision.ToDiag(
+                                    (
+                                        $"{node.AccessorPath}.{mount.Accessor}",
+                                        previous,
+                                        mount.AssemblyIdentity
+                                    )
+                                )
+                            );
+                        }
+                        continue;
+                    }
+                    used.Add(mount.Accessor, mount.AssemblyIdentity);
+                    members.Add(
+                        $"public {NamespaceContainerType(child, container, extensionNamespace, assemblies)} {mount.AccessorIdentifier} => new(NamespaceBindings.Child{child.Id}.Select(__owner));"
+                    );
+                }
+                containers.Add(
+                    $$"""
+                    public readonly struct {{container}} {
+                        private readonly {{(
+                        container == "Queries" ? "global::SpacetimeDB.QueryBuilder"
+                        : container == "Tables" ? "global::SpacetimeDB.Internal.Local"
+                        : "global::SpacetimeDB.Internal.LocalReadOnly"
+                    )}} __owner;
+                        public {{container}}({{(
+                        container == "Queries" ? "global::SpacetimeDB.QueryBuilder"
+                        : container == "Tables" ? "global::SpacetimeDB.Internal.Local"
+                        : "global::SpacetimeDB.Internal.LocalReadOnly"
+                    )}} owner) { __owner = owner; }
+                        {{IndentGeneratedCode(string.Join("\n", members), 4)}}
+                    }
+                    """
+                );
+            }
+            scopes.Add(
+                $$"""
+                public static class Scope{{node.Id}} {
+                    {{IndentGeneratedCode(string.Join("\n", containers), 4)}}
+                }
+                """
+            );
+        }
+        return scopes.Count == 0
+            ? ""
+            : $$"""
+                public static class NamespaceAccessors {
+                    {{IndentGeneratedCode(string.Join("\n", scopes), 4)}}
+                }
+                """;
+    }
+
+    private static string GenerateContextSelectors(
+        CompositionNode[] nodes,
+        SourceProductionContext context
+    )
+    {
+        if (nodes.Length == 1)
+        {
+            return "";
+        }
+        var scopes = new List<string>();
+        foreach (var node in nodes)
+        {
+            foreach (var child in node.Children)
+            {
+                var accessor = child.Mount!.Accessor;
+                if (
+                    accessor == "__context"
+                    || accessor == "__instanceId"
+                    || accessor == $"Scope{node.Id}"
+                )
+                {
+                    context.ReportDiagnostic(
+                        ErrorDescriptor.NamespaceAccessorCollision.ToDiag(
+                            (
+                                child.AccessorPath,
+                                "generated context selector",
+                                child.Mount.AssemblyIdentity
+                            )
+                        )
+                    );
+                }
+            }
+            var members = node.Children.Select(
+                (child, index) =>
+                    $"public Scope{child.Id}<TContext> {child.Mount!.AccessorIdentifier} => new(__context, NamespaceBindings.{(node.Id == 0 ? $"Mount{index}" : $"Child{child.Id}")}.ResolveContext(__context, __instanceId));"
+            );
+            scopes.Add(
+                $$"""
+                public readonly struct Scope{{node.Id}}<TContext> : global::SpacetimeDB.Internal.IModuleContext
+                    where TContext : global::SpacetimeDB.Internal.IModuleContext<TContext>
+                {
+                    private readonly TContext __context;
+                    private readonly int __instanceId;
+                    int global::SpacetimeDB.Internal.IModuleContext.InstanceId => __instanceId;
+                    public Scope{{node.Id}}(TContext context, int instanceId) { __context = context; __instanceId = instanceId; }
+                    public static implicit operator TContext(Scope{{node.Id}}<TContext> selection) => selection.__context.SelectInstance(selection.__instanceId);
+                    {{IndentGeneratedCode(string.Join("\n", members), 4)}}
+                }
+                """
+            );
+        }
+        return $$"""
+            public static class ContextSelectors {
+                {{IndentGeneratedCode(string.Join("\n", scopes), 4)}}
+                extension<TContext>(TContext context)
+                    where TContext : global::SpacetimeDB.Internal.IModuleContext<TContext>
+                {
+                    public Scope0<TContext> As => new(context, context.InstanceId);
+                }
+            }
+            """;
+    }
+
+    internal static IEnumerable<IAssemblySymbol> TraverseAssemblies(
+        IEnumerable<IAssemblySymbol> references,
+        CancellationToken cancellationToken
+    )
+    {
+        var visited = new HashSet<AssemblyIdentity>();
+        var pending = new Stack<IAssemblySymbol>(references);
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var reference = pending.Pop();
+            if (!visited.Add(reference.Identity))
+                continue;
+
+            yield return reference;
+            foreach (
+                var dependency in reference.Modules.SelectMany(module =>
+                    module.ReferencedAssemblySymbols
+                )
+            )
+                pending.Push(dependency);
+        }
+    }
+
+    internal static INamedTypeSymbol? GetModuleDescriptor(
+        IAssemblySymbol assembly,
+        INamedTypeSymbol markerType
+    )
+    {
+        var marker = assembly
+            .GetAttributes()
+            .FirstOrDefault(attribute =>
+                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, markerType)
+            );
+        return
+            marker is { ConstructorArguments.Length: 1 }
+            && marker.ConstructorArguments[0].Kind == TypedConstantKind.Type
+            ? marker.ConstructorArguments[0].Value as INamedTypeSymbol
+            : null;
+    }
+
     private static EquatableArray<AssemblyDeclaration> DiscoverAssemblies(
         Compilation compilation,
+        DiagReporter diag,
         CancellationToken cancellationToken
     )
     {
@@ -2330,65 +3326,29 @@ public class Module : IIncrementalGenerator
             return new(ImmutableArray<AssemblyDeclaration>.Empty);
         }
 
-        var visited = new HashSet<AssemblyIdentity> { compilation.Assembly.Identity };
-        var pending = new Stack<IAssemblySymbol>(
-            compilation.SourceModule.ReferencedAssemblySymbols
-        );
         var assemblies = new List<AssemblyDeclaration>();
-        while (pending.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var assembly = pending.Pop();
-            if (!visited.Add(assembly.Identity))
-            {
-                continue;
-            }
-
-            // Unmarked utility assemblies may reference contributing modules.
-            foreach (var module in assembly.Modules)
-            {
-                foreach (var reference in module.ReferencedAssemblySymbols)
-                {
-                    pending.Push(reference);
-                }
-            }
-
-            var marker = assembly
-                .GetAttributes()
-                .FirstOrDefault(attribute =>
-                    SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, markerType)
-                );
-            if (
-                marker is null
-                || marker.ConstructorArguments.Length != 1
-                || marker.ConstructorArguments[0].Kind != TypedConstantKind.Type
-                || marker.ConstructorArguments[0].Value is not INamedTypeSymbol descriptor
+        var symbols = new Dictionary<string, IAssemblySymbol>(StringComparer.Ordinal);
+        foreach (
+            var assembly in TraverseAssemblies(
+                compilation.SourceModule.ReferencedAssemblySymbols,
+                cancellationToken
             )
+        )
+        {
+            if (GetModuleDescriptor(assembly, markerType) is not { } descriptor)
             {
                 continue;
             }
 
+            symbols.Add(assembly.Identity.ToString(), assembly);
             assemblies.Add(
                 new AssemblyDeclaration(
                     assembly.Identity.ToString(),
                     descriptor.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    assembly
-                        .GetAttributes()
-                        .Any(attribute =>
-                            attribute.AttributeClass?.ToDisplayString()
-                            == "SpacetimeDB.NamespaceAttribute"
-                        ),
-                    descriptor
-                        .GetMembers("RootOnlyDeclarations")
-                        .OfType<IFieldSymbol>()
-                        .FirstOrDefault()
-                        ?.ConstantValue as string
-                        ?? "",
-                    descriptor
-                        .GetMembers("CaseConversionPolicy")
-                        .OfType<IFieldSymbol>()
-                        .FirstOrDefault()
-                        ?.ConstantValue as string,
+                    new(ImmutableArray<NamespaceDeclaration>.Empty),
+                    ReadConstant("RootOnlyDeclarations") ?? "",
+                    ReadConstant("OutboxTables") ?? "",
+                    ReadConstant("CaseConversionPolicy"),
                     ReadAccessors("Tables"),
                     ReadAccessors("ReadOnlyTables"),
                     new(
@@ -2413,6 +3373,10 @@ public class Module : IIncrementalGenerator
                 )
             );
 
+            string? ReadConstant(string name) =>
+                descriptor.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()?.ConstantValue
+                as string;
+
             EquatableArray<AssemblyTableAccessor> ReadAccessors(string container) =>
                 new(
                     descriptor
@@ -2428,9 +3392,23 @@ public class Module : IIncrementalGenerator
                 );
         }
 
+        // Read mounts after discovery so markers can target any descriptor-bearing dependency.
         return new(
             assemblies
                 .OrderBy(assembly => assembly.Identity, StringComparer.Ordinal)
+                .Select(assembly =>
+                    assembly with
+                    {
+                        Mounts = NamespaceDeclaration.Parse(
+                            compilation,
+                            symbols[assembly.Identity],
+                            symbols.Keys,
+                            assembly.Tables.Select(table => table.Name),
+                            diag,
+                            cancellationToken
+                        ),
+                    }
+                )
                 .ToImmutableArray()
         );
     }
@@ -2459,40 +3437,48 @@ public class Module : IIncrementalGenerator
         Func<T, string> toExportName,
         Func<T, string> toFullName
     )
+        where T : IEquatable<T> =>
+        CollectDistinct(kind, context, source.Collect(), toExportName, toFullName);
+
+    private static IncrementalValueProvider<EquatableArray<T>> CollectDistinct<T>(
+        string kind,
+        IncrementalGeneratorInitializationContext context,
+        IncrementalValueProvider<ImmutableArray<T>> collected,
+        Func<T, string> toExportName,
+        Func<T, string> toFullName
+    )
         where T : IEquatable<T>
     {
-        var results = source
-            .Collect()
-            .Select(
-                (collected, ct) =>
-                    DiagReporter.With(
-                        Location.None,
-                        diag =>
+        var results = collected.Select(
+            (collected, ct) =>
+                DiagReporter.With(
+                    Location.None,
+                    diag =>
+                    {
+                        var grouped = collected
+                            .GroupBy(toExportName)
+                            // Sort tables and reducers by name to match Rust behaviour.
+                            // Not really important outside of testing, but for testing
+                            // it matters because we commit module-bindings
+                            // so they need to match 1:1 between different langs.
+                            .OrderBy(g => g.Key);
+
+                        foreach (var group in grouped.Where(group => group.Count() > 1))
                         {
-                            var grouped = collected
-                                .GroupBy(toExportName)
-                                // Sort tables and reducers by name to match Rust behaviour.
-                                // Not really important outside of testing, but for testing
-                                // it matters because we commit module-bindings
-                                // so they need to match 1:1 between different langs.
-                                .OrderBy(g => g.Key);
-
-                            foreach (var group in grouped.Where(group => group.Count() > 1))
-                            {
-                                diag.Report(
-                                    ErrorDescriptor.DuplicateExport,
-                                    (kind, group.Key, group.Select(toFullName))
-                                );
-                            }
-
-                            return new EquatableArray<T>(
-                                // Only return first item from each group.
-                                // We already reported duplicates ourselves, and don't want MSBuild to produce lots of duplicate errors too.
-                                grouped.Select(Enumerable.First).ToImmutableArray()
+                            diag.Report(
+                                ErrorDescriptor.DuplicateExport,
+                                (kind, group.Key, group.Select(toFullName))
                             );
                         }
-                    )
-            );
+
+                        return new EquatableArray<T>(
+                            // Only return first item from each group.
+                            // We already reported duplicates ourselves, and don't want MSBuild to produce lots of duplicate errors too.
+                            grouped.Select(Enumerable.First).ToImmutableArray()
+                        );
+                    }
+                )
+        );
 
         context.RegisterSourceOutput(
             results,
@@ -2599,6 +3585,8 @@ public class Module : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        var isTestProject = TestModule.IsTestProject(context);
+        TestModule.Register(context, isTestProject);
         var settings = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(SettingsAttribute).FullName,
@@ -2617,7 +3605,7 @@ public class Module : IIncrementalGenerator
             s => s.FullName
         );
 
-        var tables = context
+        var rowTables = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(TableAttribute).FullName,
                 predicate: (node, ct) => true, // already covered by attribute restrictions
@@ -2627,10 +3615,54 @@ public class Module : IIncrementalGenerator
             .ReportDiagnostics(context)
             .WithTrackingName("SpacetimeDB.Table.Parse");
 
-        tables
-            .Select((t, ct) => t.ToExtensions())
-            .WithTrackingName("SpacetimeDB.Table.GenerateExtensions")
-            .RegisterSourceOutputs(context);
+        var outboxTables = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                fullyQualifiedMetadataName: typeof(OutboxAttribute).FullName,
+                predicate: (node, ct) => true,
+                transform: (context, ct) =>
+                    context.ParseWithDiags(diag =>
+                    {
+                        // Leave the struct to its [Table] parse.
+                        if (
+                            context
+                                .TargetSymbol.GetAttributes()
+                                .Any(a =>
+                                    a.AttributeClass?.ToString() == typeof(TableAttribute).FullName
+                                )
+                        )
+                        {
+                            diag.Report(
+                                ErrorDescriptor.InvalidOutboxDeclaration,
+                                (
+                                    context.Attributes[0],
+                                    $"{context.TargetSymbol.Name} has [Outbox], so it can't also have [Table]."
+                                )
+                            );
+                            return null!;
+                        }
+                        return new TableDeclaration(context, diag);
+                    })
+            )
+            .ReportDiagnostics(context)
+            .WithTrackingName("SpacetimeDB.Outbox.Parse");
+
+        foreach (var tables in new[] { rowTables, outboxTables })
+        {
+            tables
+                .Select((t, ct) => t.ToRowExtensions())
+                .WithTrackingName("SpacetimeDB.Table.GenerateExtensions")
+                .RegisterSourceOutputs(context);
+        }
+
+        // Collects both kinds of tables through `map`. Merging only after collecting keeps the
+        // work before it per table.
+        IncrementalValueProvider<ImmutableArray<T>> CollectTables<T>(
+            Func<IncrementalValuesProvider<TableDeclaration>, IncrementalValuesProvider<T>> map
+        ) =>
+            map(rowTables)
+                .Collect()
+                .Combine(map(outboxTables).Collect())
+                .Select((pair, ct) => pair.Left.AddRange(pair.Right));
 
         var viewDeclarations = context
             .SyntaxProvider.ForAttributeWithMetadataName(
@@ -2652,7 +3684,7 @@ public class Module : IIncrementalGenerator
         var tableDecls = CollectDistinct(
             "TableDecl",
             context,
-            tables,
+            CollectTables(t => t),
             t => t.FullName,
             t => t.FullName
         );
@@ -2690,13 +3722,43 @@ public class Module : IIncrementalGenerator
             (ctx, diag) => ctx.ReportDiagnostic(diag)
         );
 
+        context.RegisterSourceOutput(
+            context
+                .SyntaxProvider.ForAttributeWithMetadataName(
+                    fullyQualifiedMetadataName: typeof(OnResultAttribute).FullName,
+                    predicate: (node, ct) => true, // already covered by attribute restrictions
+                    transform: (context, ct) =>
+                        context
+                            .TargetSymbol.GetAttributes()
+                            .Any(a =>
+                                a.AttributeClass?.ToString() == typeof(ReducerAttribute).FullName
+                            )
+                            ? null
+                            : ErrorDescriptor.InvalidOnResult.ToDiag(
+                                (
+                                    (MethodDeclarationSyntax)context.TargetNode,
+                                    "[OnResult] needs [Reducer]."
+                                )
+                            )
+                )
+                .Where(diag => diag is not null),
+            (ctx, diag) => ctx.ReportDiagnostic(diag!)
+        );
+
         var addReducers = CollectDistinct(
             "Reducer",
             context,
             reducers
                 .Select(
                     (r, ct) =>
-                        (r.Name, r.FullName, r.CanonicalName, r.Kind, Class: r.GenerateClass())
+                        (
+                            r.Name,
+                            r.FullName,
+                            r.CanonicalName,
+                            r.Kind,
+                            Class: r.GenerateClass(),
+                            r.OnResult
+                        )
                 )
                 .WithTrackingName("SpacetimeDB.Reducer.GenerateClass"),
             r => r.Name,
@@ -2763,9 +3825,11 @@ public class Module : IIncrementalGenerator
         var tableAccessors = CollectDistinct(
             "Table",
             context,
-            tables
-                .SelectMany((t, ct) => t.GenerateTableAccessors())
-                .WithTrackingName("SpacetimeDB.Table.GenerateTableAccessors"),
+            CollectTables(tables =>
+                tables
+                    .SelectMany((t, ct) => t.GenerateTableAccessors())
+                    .WithTrackingName("SpacetimeDB.Table.GenerateTableAccessors")
+            ),
             v => v.TableAccessorName,
             v => v.TableName
         );
@@ -2773,9 +3837,11 @@ public class Module : IIncrementalGenerator
         var readOnlyAccessors = CollectDistinct(
             "TableReadOnly",
             context,
-            tables
-                .SelectMany((t, ct) => t.GenerateReadOnlyAccessors())
-                .WithTrackingName("SpacetimeDB.Table.GenerateReadOnlyAccessors"),
+            CollectTables(tables =>
+                tables
+                    .SelectMany((t, ct) => t.GenerateReadOnlyAccessors())
+                    .WithTrackingName("SpacetimeDB.Table.GenerateReadOnlyAccessors")
+            ),
             v => v.TableAccessorName + "ReadOnly",
             v => v.TableName
         );
@@ -2806,9 +3872,11 @@ public class Module : IIncrementalGenerator
         var columnDefaultValues = CollectDistinct(
             "ColumnDefaultValues",
             context,
-            tables
-                .SelectMany((t, ct) => t.GenerateDefaultValues())
-                .WithTrackingName("SpacetimeDB.Table.GenerateDefaultValues"),
+            CollectTables(tables =>
+                tables
+                    .SelectMany((t, ct) => t.GenerateDefaultValues())
+                    .WithTrackingName("SpacetimeDB.Table.GenerateDefaultValues")
+            ),
             v => v.TableName + "_" + v.ColumnId,
             v => v.TableName + "_" + v.ColumnId
         );
@@ -2841,25 +3909,28 @@ public class Module : IIncrementalGenerator
                     (
                         Name: AssemblyNamespace(compilation.Assembly),
                         Identity: compilation.Assembly.Identity.ToString(),
-                        SharedContexts: UsesSharedContexts(compilation)
+                        SharedContexts: UsesSharedContexts(compilation),
+                        ManagedAccess: UsesManagedAccess(compilation)
                     )
             )
             .Combine(environment)
             .Select(
                 (input, _) =>
-                    (
-                        input.Left.Name,
-                        input.Left.Identity,
-                        input.Left.SharedContexts,
-                        HasEnvironment: input.Right.HasDeclarations,
-                        EnvironmentRegistrations: input.Right.Registrations
-                    )
+                {
+                    var (assemblyInfo, environmentInfo) = input;
+                    return (
+                        assemblyInfo.Name,
+                        assemblyInfo.Identity,
+                        assemblyInfo.SharedContexts,
+                        assemblyInfo.ManagedAccess,
+                        HasEnvironment: environmentInfo.HasDeclarations,
+                        EnvironmentRegistrations: environmentInfo.Registrations
+                    );
+                }
             );
 
-        var referencedAssemblies = context.CompilationProvider.Select(DiscoverAssemblies);
-        var namespaceDeclarations = context
-            .CompilationProvider.Combine(referencedAssemblies)
-            .Combine(tableDecls)
+        var referencedAssemblies = context
+            .CompilationProvider.Combine(isTestProject)
             .SelectMany(
                 (input, ct) =>
                     new[]
@@ -2867,12 +3938,69 @@ public class Module : IIncrementalGenerator
                         DiagReporter.With(
                             Location.None,
                             diag =>
+                                input.Right
+                                    ? new EquatableArray<AssemblyDeclaration>(
+                                        ImmutableArray<AssemblyDeclaration>.Empty
+                                    )
+                                    : DiscoverAssemblies(input.Left, diag, ct)
+                        ),
+                    }
+            )
+            .ReportDiagnostics(context)
+            .WithTrackingName("SpacetimeDB.Assembly.Discover")
+            .Collect()
+            .Select(
+                (results, _) =>
+                    results.Length == 0
+                        ? new EquatableArray<AssemblyDeclaration>(
+                            ImmutableArray<AssemblyDeclaration>.Empty
+                        )
+                        : results.Single()
+            );
+        var namespaceDeclarations = context
+            .CompilationProvider.Combine(referencedAssemblies)
+            .Combine(tableDecls)
+            .SelectMany(
+                (input, ct) =>
+                {
+                    var ((compilation, moduleAssemblies), tableDeclarations) = input;
+                    return new[]
+                    {
+                        DiagReporter.With(
+                            Location.None,
+                            diag =>
                                 NamespaceDeclaration.Parse(
-                                    input.Left.Left,
-                                    input.Left.Right,
-                                    input.Right.SelectMany(t =>
+                                    compilation,
+                                    compilation.Assembly,
+                                    moduleAssemblies.Select(assembly => assembly.Identity),
+                                    tableDeclarations.SelectMany(t =>
                                         t.TableAccessors.Select(a => a.Name)
                                     ),
+                                    diag,
+                                    ct
+                                )
+                        ),
+                    };
+                }
+            )
+            .ReportDiagnostics(context)
+            .WithTrackingName("SpacetimeDB.Namespace.Parse")
+            .Collect();
+
+        var composition = extensionNamespace
+            .Combine(referencedAssemblies)
+            .Combine(namespaceDeclarations)
+            .SelectMany(
+                (input, ct) =>
+                    new[]
+                    {
+                        DiagReporter.With(
+                            Location.None,
+                            diag =>
+                                ModuleComposition.Build(
+                                    input.Left.Left.Identity,
+                                    input.Right.SelectMany(mounts => mounts),
+                                    input.Left.Right,
                                     diag,
                                     ct
                                 )
@@ -2880,8 +4008,7 @@ public class Module : IIncrementalGenerator
                     }
             )
             .ReportDiagnostics(context)
-            .WithTrackingName("SpacetimeDB.Namespace.Parse")
-            .Collect();
+            .WithTrackingName("SpacetimeDB.Composition.Build");
 
         // Register the generated source code with the compilation context as part of module publishing
         // Once the compilation is complete, the generated code will be used to create tables and reducers in the database
@@ -2889,9 +4016,13 @@ public class Module : IIncrementalGenerator
             moduleOutputInputs
                 .Combine(extensionNamespace)
                 .Combine(referencedAssemblies)
-                .Combine(namespaceDeclarations),
+                .Combine(composition.Collect())
+                .Combine(isTestProject),
             (context, input) =>
             {
+                var (moduleInputs, testProject) = input;
+                if (testProject)
+                    return;
                 var (
                     (
                         (
@@ -2900,61 +4031,94 @@ public class Module : IIncrementalGenerator
                                 extensionNamespaceName,
                                 identity,
                                 sharedContexts,
+                                managedAccess,
                                 hasEnvironment,
                                 environmentRegistrations
                             )
                         ),
                         assemblies
                     ),
-                    mounts
-                ) = input;
+                    compositions
+                ) = moduleInputs;
+                if (compositions.Length != 1 || !compositions[0].IsValid)
+                {
+                    return;
+                }
+                var tree = compositions[0];
+                // Managed descriptors keep their owner; WASM AOT descriptors keep its instance id.
+                string DescriptorOwner(string type, string ownerType, string parameter) =>
+                    managedAccess
+                        ? $"private {ownerType} __owner {{ get; }}\npublic {type}({ownerType} {parameter}) {{ __owner = {parameter}; }}"
+                        : $"private readonly int __instanceId;\npublic {type}({ownerType} {parameter}) {{ __instanceId = global::SpacetimeDB.Internal.Module.GetInstanceId({parameter}); }}";
                 var handlesNamespace = sharedContexts
                     ? extensionNamespaceName
                     : "SpacetimeDB.Internal";
-                var mountByIdentity = mounts
-                    .SelectMany(m => m)
-                    .ToDictionary(m => m.AssemblyIdentity, StringComparer.Ordinal);
-                bool IsChild(AssemblyDeclaration assembly) =>
-                    mountByIdentity.TryGetValue(assembly.Identity, out var mount)
-                    && !mount.Accessor.Equals("public", StringComparison.OrdinalIgnoreCase);
-                var publicScopeAssemblies = assemblies.Where(a => !IsChild(a)).ToArray();
-                var mountedAssemblies = assemblies.Where(IsChild).ToArray();
-                var registrationOrder = publicScopeAssemblies.Concat(mountedAssemblies).ToArray();
-                foreach (var assembly in assemblies.Where(a => a.DeclaresMounts))
-                    context.ReportDiagnostic(
-                        ErrorDescriptor.DependencyNamespaceMounts.ToDiag(assembly.Identity)
-                    );
-                foreach (
-                    var assembly in mountedAssemblies.Where(a => a.RootOnlyDeclarations.Length != 0)
-                )
-                    context.ReportDiagnostic(
-                        ErrorDescriptor.MountedRootOnlyDeclarations.ToDiag(
-                            (
-                                assembly.Identity,
-                                mountByIdentity[assembly.Identity].Accessor,
-                                assembly.RootOnlyDeclarations
+                var nodes = tree.Nodes.ToArray();
+                var assemblyByIdentity = assemblies.ToDictionary(
+                    a => a.Identity,
+                    StringComparer.Ordinal
+                );
+                var publicScopeAssemblies = tree
+                    .Root.Contributors.Skip(1)
+                    .Select(contributor => assemblyByIdentity[contributor])
+                    .ToArray();
+                foreach (var node in nodes.Skip(1))
+                {
+                    foreach (var contributor in node.Contributors)
+                    {
+                        var assembly = assemblyByIdentity[contributor];
+                        if (assembly.RootOnlyDeclarations.Length != 0)
+                        {
+                            context.ReportDiagnostic(
+                                ErrorDescriptor.MountedRootOnlyDeclarations.ToDiag(
+                                    (
+                                        assembly.Identity,
+                                        node.AccessorPath,
+                                        assembly.RootOnlyDeclarations
+                                    )
+                                )
+                            );
+                        }
+                    }
+                }
+                foreach (var assembly in assemblies)
+                {
+                    if (assembly.OutboxTables.Length != 0)
+                    {
+                        context.ReportDiagnostic(
+                            ErrorDescriptor.DependencyOutboxTables.ToDiag(
+                                (assembly.Identity, assembly.OutboxTables)
                             )
-                        )
-                    );
+                        );
+                    }
+                }
+
+                string Descriptor(string contributor) =>
+                    contributor == identity
+                        ? $"global::{extensionNamespaceName}.AssemblyDescriptor"
+                        : assemblyByIdentity[contributor].DescriptorTypeName;
 
                 string GenerateDispatchRouting(string category, string arguments, string unknownId)
                 {
-                    // Match Main's registration order; each category has its own local IDs.
-                    var descriptors = new[]
-                    {
-                        $"global::{extensionNamespaceName}.AssemblyDescriptor",
-                    }.Concat(
-                        (
-                            category == "HttpHandler" ? publicScopeAssemblies : registrationOrder
-                        ).Select(assembly => assembly.DescriptorTypeName)
-                    );
-                    var routes = descriptors.Select(descriptor =>
-                        $$"""
-                        if ((uint)localId < (uint){{descriptor}}.{{category}}Count)
-                            return {{descriptor}}.CallLocal{{category}}(localId, {{arguments}});
-                        localId -= {{descriptor}}.{{category}}Count;
-                        """
-                    );
+                    // The host assigns IDs depth-first, independently for each category.
+                    var routes = nodes
+                        .Where(node => category != "HttpHandler" || node.Id == 0)
+                        .SelectMany(node =>
+                            node.Contributors.Select(contributor =>
+                                (Descriptor: Descriptor(contributor), InstanceId: node.Id)
+                            )
+                        )
+                        .Select(route =>
+                            $$"""
+                            if ((uint)localId < (uint){{route.Descriptor}}.{{category}}Count)
+                                return {{route.Descriptor}}.CallLocal{{category}}(localId, {{arguments}}{{(
+                                sharedContexts && category != "HttpHandler"
+                                    ? $", {route.InstanceId}"
+                                    : ""
+                            )}});
+                            localId -= {{route.Descriptor}}.{{category}}Count;
+                            """
+                        );
                     return $"if (id < 0) {{ {unknownId} }}\nvar localId = id;\n"
                         + string.Join("\n", routes)
                         + "\n"
@@ -2975,6 +4139,38 @@ public class Module : IIncrementalGenerator
                     columnDefaultValues
                 ) = inputs;
 
+                // Attach each [OnResult] reducer to its outbox table: the outbox accessor whose
+                // row type it names, picked by `Table` when the row type has several.
+                var onResultReducers = new Dictionary<string, string>();
+                foreach (var reducer in addReducers.Where(r => r.OnResult is not null))
+                {
+                    var onResult = reducer.OnResult!;
+                    var outboxes = tableDecls
+                        .Array.Where(t => t.FullName == onResult.Row)
+                        .SelectMany(t => t.TableAccessors)
+                        .Where(a =>
+                            a.IsOutbox && (onResult.Table is null || a.Name == onResult.Table)
+                        )
+                        .Select(a => a.Name)
+                        .ToArray();
+                    var error = outboxes.Length switch
+                    {
+                        0 =>
+                            $"{reducer.FullName} handles results for {onResult.Row}{(onResult.Table is null ? "" : $" in table {onResult.Table}")}, but there's no such outbox table.",
+                        > 1 =>
+                            $"{reducer.FullName} handles results for {onResult.Row}, which has several outbox tables ({string.Join(", ", outboxes)}). Pick one with [OnResult(Table = ...)].",
+                        _ when onResultReducers.TryGetValue(outboxes[0], out var other) =>
+                            $"Outbox table {outboxes[0]} has several [OnResult] reducers: {other} and {reducer.Name}.",
+                        _ => null,
+                    };
+                    if (error is not null)
+                    {
+                        context.ReportDiagnostic(ErrorDescriptor.UnresolvedOnResult.ToDiag(error));
+                        continue;
+                    }
+                    onResultReducers[outboxes[0]] = reducer.Name;
+                }
+
                 if (sharedContexts)
                 {
                     var generatedNames = new GeneratedNames(
@@ -2985,6 +4181,14 @@ public class Module : IIncrementalGenerator
                                 )
                             )
                     );
+                    if (nodes.Length > 1)
+                    {
+                        generatedNames.Add(
+                            extensionNamespaceName,
+                            "ContextSelectors",
+                            "generated context selectors"
+                        );
+                    }
                     foreach (var table in tableAccessors)
                     {
                         var owner = $"table '{table.TableAccessorName}' on '{table.TableName}'";
@@ -3003,6 +4207,7 @@ public class Module : IIncrementalGenerator
 
                 string ConsumerAccessors(string container)
                 {
+                    var receiver = container == "Queries" ? "from" : "db";
                     var members = new List<string>();
                     var used = new Dictionary<string, string>(StringComparer.Ordinal);
                     foreach (var table in tableAccessors)
@@ -3025,15 +4230,31 @@ public class Module : IIncrementalGenerator
                         used.Add(name, owner);
                         members.Add(declaration);
                     }
-                    foreach (var assembly in assemblies)
+                    var accessScopes = publicScopeAssemblies
+                        .Select(assembly =>
+                            (Assembly: assembly, Child: (CompositionNode?)null, Index: 0)
+                        )
+                        .Concat(
+                            tree.Root.Children.Select(
+                                (child, index) =>
+                                    (
+                                        Assembly: assemblyByIdentity[child.Contributors.Array[0]],
+                                        Child: (CompositionNode?)child,
+                                        Index: index
+                                    )
+                            )
+                        )
+                        .OrderBy(scope => scope.Assembly.Identity, StringComparer.Ordinal)
+                        .ThenBy(scope => scope.Child?.Mount?.Accessor, StringComparer.Ordinal);
+                    foreach (var (assembly, child, index) in accessScopes)
                     {
-                        if (IsChild(assembly))
+                        if (child is not null)
                         {
-                            var mount = mountByIdentity[assembly.Identity];
+                            var mount = child.Mount!;
                             Add(
                                 mount.Accessor,
                                 assembly.Identity,
-                                $"public {assembly.DescriptorTypeName}.{container} {mount.AccessorIdentifier} => new();"
+                                $"public {NamespaceContainerType(child, container, extensionNamespaceName, assemblyByIdentity)} {mount.AccessorIdentifier} => new(NamespaceBindings.Mount{index}.Select({receiver}));"
                             );
                         }
                         else
@@ -3049,7 +4270,7 @@ public class Module : IIncrementalGenerator
                                 Add(
                                     table.Name,
                                     assembly.Identity,
-                                    $"public {table.TypeName} {EscapeIdentifier(table.Name)}{invocation} => new {assembly.DescriptorTypeName}.{container}().{EscapeIdentifier(table.Name)}{invocation};"
+                                    $"public {table.TypeName} {EscapeIdentifier(table.Name)}{invocation} => new {assembly.DescriptorTypeName}.{container}({receiver}).{EscapeIdentifier(table.Name)}{invocation};"
                                 );
                         }
                     }
@@ -3058,41 +4279,73 @@ public class Module : IIncrementalGenerator
                 var consumerWritableAccessors = ConsumerAccessors("Tables");
                 var consumerReadOnlyAccessors = ConsumerAccessors("ReadOnlyTables");
                 var consumerQueryAccessors = ConsumerAccessors("Queries");
+                var namespaceContainers = GenerateNamespaceContainers(
+                    nodes,
+                    extensionNamespaceName,
+                    assemblyByIdentity,
+                    context
+                );
+                var contextSelectors = GenerateContextSelectors(nodes, context);
+                var namespaceBindings =
+                    tree.Root.Children.Array.Length == 0
+                        ? ""
+                        : $$"""
+                    internal static class NamespaceBindings {
+                        static NamespaceBindings() { }
+                        {{IndentGeneratedCode(string.Join("\n", tree.Root.Children.Select((child, index) =>
+                            $"internal static readonly global::SpacetimeDB.Internal.NamespaceBinding Mount{index} = new({SymbolDisplay.FormatLiteral(identity, true)}, {SymbolDisplay.FormatLiteral(child.Mount!.Accessor, true)});").Concat(nodes.Where(node => node.ParentId is not null and not 0).Select(node =>
+                            $"internal static readonly global::SpacetimeDB.Internal.NamespaceBinding Child{node.Id} = new(null, {SymbolDisplay.FormatLiteral(node.Mount!.Accessor, true)});"))), 4)}}
+                    }
+                    """;
 
                 var declaredCasePolicy =
                     settings.Array.Length == 1 ? settings.Array[0].CaseConversionPolicy : null;
                 var rootCasePolicy = declaredCasePolicy ?? "SnakeCase";
 
-                var compositionRegistration = new List<string>
-                {
-                    "global::SpacetimeDB.Internal.Module.InstallNamespaces(new global::SpacetimeDB.Internal.NamespaceRegistry("
-                        + SymbolDisplay.FormatLiteral(identity, true)
-                        + $", global::SpacetimeDB.CaseConversionPolicy.{rootCasePolicy}, new (string, string, string?, global::SpacetimeDB.CaseConversionPolicy)[] {{"
+                string Policy(CompositionNode node) =>
+                    node.Id == 0
+                        ? rootCasePolicy
+                        : assemblyByIdentity[node.Contributors.Array[0]].CaseConversionPolicy
+                            ?? "SnakeCase";
+                string BuilderName(CompositionNode node) =>
+                    node.Id == 0 ? "builder" : $"child{node.Id - 1}";
+
+                var namespaceRegistry = !sharedContexts
+                    ? $"new global::SpacetimeDB.Internal.NamespaceRegistry({SymbolDisplay.FormatLiteral(identity, true)}, global::SpacetimeDB.CaseConversionPolicy.{rootCasePolicy}, new (string, string, string?, global::SpacetimeDB.CaseConversionPolicy)[] {{}})"
+                    : "new global::SpacetimeDB.Internal.NamespaceRegistry(new (int, string, string?, global::SpacetimeDB.CaseConversionPolicy, string[])[] {"
                         + string.Join(
                             ",",
-                            mountByIdentity.Values.Select(m =>
-                                $"({SymbolDisplay.FormatLiteral(m.AssemblyIdentity, true)}, {SymbolDisplay.FormatLiteral(m.Accessor, true)}, {(m.Name is { } name ? SymbolDisplay.FormatLiteral(name, true) : "null")}, global::SpacetimeDB.CaseConversionPolicy.{assemblies.Array.Single(a => a.Identity == m.AssemblyIdentity).CaseConversionPolicy ?? "SnakeCase"})"
+                            nodes.Select(node =>
+                                $"({node.ParentId ?? -1}, {SymbolDisplay.FormatLiteral(node.Mount?.Accessor ?? "", true)}, {(node.Mount?.Name is { } name ? SymbolDisplay.FormatLiteral(name, true) : "null")}, global::SpacetimeDB.CaseConversionPolicy.{Policy(node)}, new string[] {{ {string.Join(",", node.Contributors.Select(contributor => SymbolDisplay.FormatLiteral(contributor, true)))} }})"
                             )
                         )
-                        + "}));",
-                    $"global::{extensionNamespaceName}.AssemblyDescriptor.Register(global::SpacetimeDB.Internal.Module.RootBuilder);",
-                };
-                foreach (var assembly in publicScopeAssemblies)
-                    compositionRegistration.Add(
-                        $"{assembly.DescriptorTypeName}.Register(global::SpacetimeDB.Internal.Module.RootBuilder);"
-                    );
-                for (var i = 0; i < mountedAssemblies.Length; i++)
+                        + "})";
+                var compositionRegistration = new List<string>();
+                foreach (var node in nodes)
                 {
-                    var assembly = mountedAssemblies[i];
-                    compositionRegistration.Add(
-                        $"var child{i} = new global::SpacetimeDB.Internal.ModuleBuilder();"
-                    );
-                    compositionRegistration.Add(
-                        $"{assembly.DescriptorTypeName}.Register(child{i});"
-                    );
-                    compositionRegistration.Add(
-                        $"global::SpacetimeDB.Internal.Module.RootBuilder.RegisterSubmodule({SymbolDisplay.FormatLiteral(mountByIdentity[assembly.Identity].Accessor, true)}, {(mountByIdentity[assembly.Identity].Name is { } name ? SymbolDisplay.FormatLiteral(name, true) : "null")}, child{i});"
-                    );
+                    if (node.Id != 0)
+                    {
+                        compositionRegistration.Add(
+                            $"var {BuilderName(node)} = new global::SpacetimeDB.Internal.ModuleBuilder();"
+                        );
+                    }
+                    foreach (var contributor in node.Contributors)
+                    {
+                        compositionRegistration.Add(
+                            $"{Descriptor(contributor)}.Register({BuilderName(node)});"
+                        );
+                    }
+                }
+                // RegisterSubmodule takes a snapshot: finish descendants before attaching them.
+                foreach (var node in Enumerable.Reverse(nodes))
+                {
+                    foreach (var child in node.Children)
+                    {
+                        var mount = child.Mount!;
+                        compositionRegistration.Add(
+                            $"{BuilderName(node)}.RegisterSubmodule({SymbolDisplay.FormatLiteral(mount.Accessor, true)}, {(mount.Name is { } name ? SymbolDisplay.FormatLiteral(name, true) : "null")}, {BuilderName(child)});"
+                        );
+                    }
                 }
 
                 if (settings.Array.Length > 1)
@@ -3114,21 +4367,34 @@ public class Module : IIncrementalGenerator
                 }
 
                 // A shared typespace also has one naming policy. Unspecified dependency
-                // settings inherit the root policy, whose host default is SnakeCase.
-                foreach (var assembly in publicScopeAssemblies)
+                // settings inherit their containing scope's policy (SnakeCase by default).
+                foreach (var node in nodes)
                 {
-                    if (
-                        assembly.CaseConversionPolicy is { } dependencyPolicy
-                        && dependencyPolicy != rootCasePolicy
-                    )
+                    foreach (var contributor in node.Contributors.Skip(1))
                     {
-                        context.ReportDiagnostic(
-                            ErrorDescriptor.ConflictingCaseConversionPolicies.ToDiag(
-                                (identity, rootCasePolicy, assembly.Identity, dependencyPolicy)
-                            )
-                        );
+                        var assembly = assemblyByIdentity[contributor];
+                        if (
+                            assembly.CaseConversionPolicy is { } dependencyPolicy
+                            && dependencyPolicy != Policy(node)
+                        )
+                        {
+                            context.ReportDiagnostic(
+                                ErrorDescriptor.ConflictingCaseConversionPolicies.ToDiag(
+                                    (
+                                        node.Id == 0 ? "public" : node.AccessorPath,
+                                        node.Contributors.Array[0],
+                                        Policy(node),
+                                        assembly.Identity,
+                                        dependencyPolicy
+                                    )
+                                )
+                            );
+                        }
                     }
                 }
+
+                var instanceParameter = sharedContexts ? ",\nint instanceId = 0" : "";
+                var instanceArgument = sharedContexts ? ", instanceId" : "";
 
                 var settingsRegistration = declaredCasePolicy is { } policyName
                     ? $"builder.SetCaseConversionPolicy(SpacetimeDB.CaseConversionPolicy.{policyName});"
@@ -3401,8 +4667,8 @@ public class Module : IIncrementalGenerator
                             public new global::SpacetimeDB.ModuleEnvironment Env => default;
                             private readonly Local _db = new();
 
-                            internal HandlerContext(Random random, Timestamp time)
-                                : base(random, time) {}
+                            internal HandlerContext(Identity sender, string? senderJwt, Random random, Timestamp time)
+                                : base(sender, senderJwt, random, time) {}
 
                             protected override global::SpacetimeDB.LocalBase CreateLocal() => _db;
                             protected override global::SpacetimeDB.HandlerTxContextBase CreateTxContext(Internal.TxContext inner) =>
@@ -3481,6 +4747,7 @@ public class Module : IIncrementalGenerator
                     
                     #if NET10_0_OR_GREATER
                     namespace {{extensionNamespaceName}} {
+                        {{IndentGeneratedCode(namespaceBindings + (namespaceContainers.Length == 0 ? "" : "\n" + namespaceContainers) + (contextSelectors.Length == 0 ? "" : "\n" + contextSelectors), 4)}}
                         public static partial class AssemblyDescriptor {
                             public const string? CaseConversionPolicy = {{(declaredCasePolicy is null ? "null" : SymbolDisplay.FormatLiteral(declaredCasePolicy, true))}};
                             public const string RootOnlyDeclarations = {{SymbolDisplay.FormatLiteral(string.Join(", ", new[] {
@@ -3490,6 +4757,10 @@ public class Module : IIncrementalGenerator
                                 addReducers.Where(r => r.Kind != ReducerKind.UserDefined)
                                     .Select(r => $"lifecycle reducer {r.FullName} ({r.Kind})")
                             )), true)}};
+                            public const string OutboxTables = {{SymbolDisplay.FormatLiteral(string.Join(", ",
+                                tableAccessors.Where(t => t.Outbox is not null)
+                                    .Select(t => t.TableAccessorName)
+                            ), true)}};
                             public const int ReducerCount = {{addReducers.Array.Length}};
                             public const int ProcedureCount = {{addProcedures.Array.Length}};
                             public const int HttpHandlerCount = {{addHttpHandlers.Array.Length}};
@@ -3506,9 +4777,9 @@ public class Module : IIncrementalGenerator
                                 ulong conn_id_1,
                                 global::SpacetimeDB.Timestamp timestamp,
                                 global::SpacetimeDB.Internal.BytesSource args,
-                                global::SpacetimeDB.Internal.BytesSink error
+                                global::SpacetimeDB.Internal.BytesSink error{{IndentGeneratedCode(instanceParameter, 12)}}
                             ) => global::ModuleRegistration.CallLocalReducer(
-                                id, sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, error
+                                id, sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, error{{instanceArgument}}
                             );
 
                             public static global::SpacetimeDB.Internal.Errno CallLocalProcedure(
@@ -3521,20 +4792,25 @@ public class Module : IIncrementalGenerator
                                 ulong conn_id_1,
                                 global::SpacetimeDB.Timestamp timestamp,
                                 global::SpacetimeDB.Internal.BytesSource args,
-                                global::SpacetimeDB.Internal.BytesSink result_sink
+                                global::SpacetimeDB.Internal.BytesSink result_sink{{IndentGeneratedCode(instanceParameter, 12)}}
                             ) => global::ModuleRegistration.CallLocalProcedure(
-                                id, sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, result_sink
+                                id, sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, result_sink{{instanceArgument}}
                             );
 
                             public static global::SpacetimeDB.Internal.Errno CallLocalHttpHandler(
                                 int id,
+                                ulong sender_0,
+                                ulong sender_1,
+                                ulong sender_2,
+                                ulong sender_3,
+                                global::SpacetimeDB.Internal.BytesSource sender_jwt,
                                 global::SpacetimeDB.Timestamp timestamp,
                                 global::SpacetimeDB.Internal.BytesSource request,
                                 global::SpacetimeDB.Internal.BytesSource request_body,
                                 global::SpacetimeDB.Internal.BytesSink response_sink,
                                 global::SpacetimeDB.Internal.BytesSink response_body_sink
                             ) => global::ModuleRegistration.CallLocalHttpHandler(
-                                id, timestamp, request, request_body, response_sink, response_body_sink
+                                id, sender_0, sender_1, sender_2, sender_3, sender_jwt, timestamp, request, request_body, response_sink, response_body_sink
                             );
 
                             public static global::SpacetimeDB.Internal.Errno CallLocalView(
@@ -3544,32 +4820,46 @@ public class Module : IIncrementalGenerator
                                 ulong sender_2,
                                 ulong sender_3,
                                 global::SpacetimeDB.Internal.BytesSource args,
-                                global::SpacetimeDB.Internal.BytesSink sink
+                                global::SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 12)}}
                             ) => global::ModuleRegistration.CallLocalView(
-                                id, sender_0, sender_1, sender_2, sender_3, args, sink
+                                id, sender_0, sender_1, sender_2, sender_3, args, sink{{instanceArgument}}
                             );
 
                             public static global::SpacetimeDB.Internal.Errno CallLocalAnonymousView(
                                 int id,
                                 global::SpacetimeDB.Internal.BytesSource args,
-                                global::SpacetimeDB.Internal.BytesSink sink
+                                global::SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 12)}}
                             ) => global::ModuleRegistration.CallLocalAnonymousView(
-                                id, args, sink
+                                id, args, sink{{instanceArgument}}
                             );
 
+                            /// <summary>Registers only this assembly's declarations.</summary>
                             public static void Register(
                                 global::SpacetimeDB.Internal.ModuleBuilder builder)
                                 => global::ModuleRegistration.Register(builder);
 
+                            /// <summary>Registers this root and its dependencies without initializing the WASM host.</summary>
+                            public static void RegisterModule(
+                                global::SpacetimeDB.Internal.ModuleBuilder builder)
+                                => global::ModuleRegistration.RegisterModule(builder);
+
+                            /// <summary>Creates this root's assembly placements without installing global state.</summary>
+                            public static global::SpacetimeDB.Internal.NamespaceRegistry CreateNamespaces()
+                                => {{namespaceRegistry}};
+
                             public readonly struct Tables {
-                                {{IndentGeneratedCode(string.Join("\n", tableAccessors.Select(v => v.Getter)), 12)}}
+                                {{DescriptorOwner("Tables", "global::SpacetimeDB.Internal.Local?", "db")}}
+                                {{IndentGeneratedCode(string.Join("\n", tableAccessors.Select(v => v.DescriptorGetter)), 12)}}
                             }
 
                             public readonly struct ReadOnlyTables {
-                                {{IndentGeneratedCode(string.Join("\n", readOnlyAccessors.Select(v => v.ReadOnlyGetter)), 12)}}
+                                {{DescriptorOwner("ReadOnlyTables", "global::SpacetimeDB.Internal.LocalReadOnly?", "db")}}
+                                {{IndentGeneratedCode(string.Join("\n", readOnlyAccessors.Select(v => v.DescriptorGetter)), 12)}}
                             }
 
-                            public readonly partial struct Queries { }
+                            public readonly partial struct Queries {
+                                {{DescriptorOwner("Queries", "global::SpacetimeDB.QueryBuilder", "from")}}
+                            }
                         }
                         public static class LocalTableExtensions {
                             extension(global::SpacetimeDB.Local db) {
@@ -3639,7 +4929,7 @@ public class Module : IIncrementalGenerator
                         public static List<T> ToListOrEmpty<T>(T? value) where T : class
                                 => value is null ? new List<T>() : new List<T> { value };
 
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         // In AOT mode we're building a library.
                         // Main method won't be called automatically, so we need to export it as a preinit function.
                         [UnmanagedCallersOnly(EntryPoint = "__preinit__10_init_csharp")]
@@ -3655,15 +4945,24 @@ public class Module : IIncrementalGenerator
                             SpacetimeDB.Internal.Module.SetViewContextConstructor(identity => new SpacetimeDB.ViewContext(identity, new SpacetimeDB.Internal.LocalReadOnly()));
                             SpacetimeDB.Internal.Module.SetAnonymousViewContextConstructor(() => new SpacetimeDB.AnonymousViewContext(new SpacetimeDB.Internal.LocalReadOnly()));
                             SpacetimeDB.Internal.Module.SetProcedureContextConstructor((identity, connectionId, random, time) => new SpacetimeDB.ProcedureContext(identity, connectionId, random, time));
-                            SpacetimeDB.Internal.Module.SetHandlerContextConstructor((random, time) => new SpacetimeDB.HandlerContext(random, time));
+                            SpacetimeDB.Internal.Module.SetHandlerContextConstructor((sender, senderJwt, random, time) => new SpacetimeDB.HandlerContext(sender, senderJwt, random, time));
                             #endif
 
                             #if NET10_0_OR_GREATER
-                            {{IndentGeneratedCode(string.Join("\n", compositionRegistration), 8)}}
+                            global::SpacetimeDB.Internal.Module.InstallNamespaces(global::{{extensionNamespaceName}}.AssemblyDescriptor.CreateNamespaces());
+                            RegisterModule(global::SpacetimeDB.Internal.Module.RootBuilder);
                             #else
                             Register(global::SpacetimeDB.Internal.Module.RootBuilder);
                             #endif
                         }
+
+                        #if NET10_0_OR_GREATER
+                        internal static void RegisterModule(
+                            global::SpacetimeDB.Internal.ModuleBuilder builder)
+                        {
+                            {{IndentGeneratedCode(string.Join("\n", compositionRegistration), 8)}}
+                        }
+                        #endif
 
                         internal static void Register(
                             global::SpacetimeDB.Internal.ModuleBuilder builder)
@@ -3712,6 +5011,14 @@ public class Module : IIncrementalGenerator
                                 "\n",
                                 tableAccessors.Select(t => $"builder.RegisterTable<{t.TableName}, global::{handlesNamespace}.TableHandles.{EscapeIdentifier(t.TableAccessorName)}>();")
                             ), 8)}}
+                            {{IndentGeneratedCode(string.Join(
+                                "\n",
+                                tableAccessors.Where(t => t.Outbox is not null)
+                                    .Select(t => t.Outbox!.GenerateRegistration(
+                                        t.TableAccessorName,
+                                        onResultReducers.TryGetValue(t.TableAccessorName, out var onResult) ? onResult : null
+                                    ))
+                            ), 8)}}
                             {{IndentGeneratedCode((
                                 httpRouters.Array.FirstOrDefault(r => r.IsValid) is { } router
                                     ? $"builder.RegisterHttpRouter({router.FullName}());"
@@ -3737,7 +5044,7 @@ public class Module : IIncrementalGenerator
 
                     // Export entrypoints live in generated module code so all build modes can
                     // dispatch directly to concrete generated functions.
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__describe_module__")]
                     #endif
                         public static void __describe_module__(SpacetimeDB.Internal.BytesSink d) => SpacetimeDB.Internal.Module.__describe_module__(d);
@@ -3755,10 +5062,10 @@ public class Module : IIncrementalGenerator
                                     ulong conn_id_1,
                                     SpacetimeDB.Timestamp timestamp,
                                     SpacetimeDB.Internal.BytesSource args,
-                                    SpacetimeDB.Internal.BytesSink error
+                                    SpacetimeDB.Internal.BytesSink error{{IndentGeneratedCode(instanceParameter, 4)}}
                                 ) {
                                     try {
-                                        var ctx = SpacetimeDB.Internal.Module.CreateReducerContext(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp);
+                                        var ctx = SpacetimeDB.Internal.Module.CreateReducerContext(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp{{instanceArgument}});
                                         using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref reducerArgsBuffer);
                                         using var reader = new System.IO.BinaryReader(stream);
                                         {{EscapeIdentifier(r.Name)}}.Invoke(reader, ctx);
@@ -3785,10 +5092,10 @@ public class Module : IIncrementalGenerator
                                     ulong conn_id_1,
                                     SpacetimeDB.Timestamp timestamp,
                                     SpacetimeDB.Internal.BytesSource args,
-                                    SpacetimeDB.Internal.BytesSink result_sink
+                                    SpacetimeDB.Internal.BytesSink result_sink{{IndentGeneratedCode(instanceParameter, 4)}}
                                 ) {
                                     try {
-                                        var ctx = SpacetimeDB.Internal.Module.CreateProcedureContext(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp);
+                                        var ctx = SpacetimeDB.Internal.Module.CreateProcedureContext(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp{{instanceArgument}});
                                         using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref procedureArgsBuffer);
                                         using var reader = new System.IO.BinaryReader(stream);
                                         var bytes = {{EscapeIdentifier(p.Name)}}.Invoke(reader, ctx);
@@ -3809,6 +5116,11 @@ public class Module : IIncrementalGenerator
                             addHttpHandlers.Select((h, i) =>
                                 $$"""
                                 private static SpacetimeDB.Internal.Errno __call_http_handler_{{i}}(
+                                    ulong sender_0,
+                                    ulong sender_1,
+                                    ulong sender_2,
+                                    ulong sender_3,
+                                    SpacetimeDB.Internal.BytesSource sender_jwt,
                                     SpacetimeDB.Timestamp timestamp,
                                     SpacetimeDB.Internal.BytesSource request,
                                     SpacetimeDB.Internal.BytesSource request_body,
@@ -3816,7 +5128,7 @@ public class Module : IIncrementalGenerator
                                     SpacetimeDB.Internal.BytesSink response_body_sink
                                 ) {
                                     try {
-                                        var ctx = SpacetimeDB.Internal.Module.CreateHandlerContext(timestamp);
+                                        var ctx = SpacetimeDB.Internal.Module.CreateHandlerContext(sender_0, sender_1, sender_2, sender_3, sender_jwt, timestamp);
                                         var response = {{EscapeIdentifier(h.Name)}}.Invoke(
                                             ctx,
                                             SpacetimeDB.Internal.Module.ReadHttpRequest(request, ref httpRequestBuffer, request_body, ref httpRequestBodyBuffer)
@@ -3842,10 +5154,10 @@ public class Module : IIncrementalGenerator
                                     ulong sender_2,
                                     ulong sender_3,
                                     SpacetimeDB.Internal.BytesSource args,
-                                    SpacetimeDB.Internal.BytesSink sink
+                                    SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 4)}}
                                 ) {
                                     try {
-                                        var ctx = SpacetimeDB.Internal.Module.CreateViewContext(sender_0, sender_1, sender_2, sender_3);
+                                        var ctx = SpacetimeDB.Internal.Module.CreateViewContext(sender_0, sender_1, sender_2, sender_3{{instanceArgument}});
                                         using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
                                         using var reader = new System.IO.BinaryReader(stream);
                                         var bytes = {{v.Name}}ViewDispatcher.Invoke(reader, ctx);
@@ -3866,10 +5178,10 @@ public class Module : IIncrementalGenerator
                                 $$"""
                                 private static SpacetimeDB.Internal.Errno __call_view_anon_{{i}}(
                                     SpacetimeDB.Internal.BytesSource args,
-                                    SpacetimeDB.Internal.BytesSink sink
+                                    SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 4)}}
                                 ) {
                                     try {
-                                        var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext();
+                                        var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext({{(sharedContexts ? "instanceId" : "")}});
                                         using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref anonymousViewArgsBuffer);
                                         using var reader = new System.IO.BinaryReader(stream);
                                         var bytes = {{v.Name}}ViewDispatcher.Invoke(reader, ctx);
@@ -3884,7 +5196,7 @@ public class Module : IIncrementalGenerator
                             )
                         ), 4)}}
 
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__call_reducer__")]
                     #endif
                         public static SpacetimeDB.Internal.Errno __call_reducer__(
@@ -3916,18 +5228,18 @@ public class Module : IIncrementalGenerator
                             ulong conn_id_1,
                             SpacetimeDB.Timestamp timestamp,
                             SpacetimeDB.Internal.BytesSource args,
-                            SpacetimeDB.Internal.BytesSink error
+                            SpacetimeDB.Internal.BytesSink error{{IndentGeneratedCode(instanceParameter, 8)}}
                         ) => id switch {
                             {{IndentGeneratedCode(string.Join(
                                 "\n",
                                 addReducers.Select((r, i) =>
-                                    $"{i} => __call_reducer_{i}(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, error),"
+                                    $"{i} => __call_reducer_{i}(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, error{instanceArgument}),"
                                 )
                             ), 8)}}
                             _ => SpacetimeDB.Internal.Module.WriteReducerError(error, new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown reducer id"))
                         };
                         
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__call_procedure__")]
                     #endif
                         public static SpacetimeDB.Internal.Errno __call_procedure__(
@@ -3959,22 +5271,27 @@ public class Module : IIncrementalGenerator
                             ulong conn_id_1,
                             SpacetimeDB.Timestamp timestamp,
                             SpacetimeDB.Internal.BytesSource args,
-                            SpacetimeDB.Internal.BytesSink result_sink
+                            SpacetimeDB.Internal.BytesSink result_sink{{IndentGeneratedCode(instanceParameter, 8)}}
                         ) => id switch {
                             {{IndentGeneratedCode(string.Join(
                                 "\n",
                                 addProcedures.Select((p, i) =>
-                                    $"{i} => __call_procedure_{i}(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, result_sink),"
+                                    $"{i} => __call_procedure_{i}(sender_0, sender_1, sender_2, sender_3, conn_id_0, conn_id_1, timestamp, args, result_sink{instanceArgument}),"
                                 )
                             ), 8)}}
                             _ => throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown procedure id")
                         };
 
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__call_http_handler__")]
                     #endif
                         public static SpacetimeDB.Internal.Errno __call_http_handler__(
                             int id,
+                            ulong sender_0,
+                            ulong sender_1,
+                            ulong sender_2,
+                            ulong sender_3,
+                            SpacetimeDB.Internal.BytesSource sender_jwt,
                             SpacetimeDB.Timestamp timestamp,
                             SpacetimeDB.Internal.BytesSource request,
                             SpacetimeDB.Internal.BytesSource request_body,
@@ -3982,14 +5299,19 @@ public class Module : IIncrementalGenerator
                             SpacetimeDB.Internal.BytesSink response_body_sink
                         ) {
                             #if NET10_0_OR_GREATER
-                            {{IndentGeneratedCode(GenerateDispatchRouting("HttpHandler", "timestamp, request, request_body, response_sink, response_body_sink", "throw new System.ArgumentOutOfRangeException(nameof(id), id, \"Unknown HTTP handler id\");"), 8)}}
+                            {{IndentGeneratedCode(GenerateDispatchRouting("HttpHandler", "sender_0, sender_1, sender_2, sender_3, sender_jwt, timestamp, request, request_body, response_sink, response_body_sink", "throw new System.ArgumentOutOfRangeException(nameof(id), id, \"Unknown HTTP handler id\");"), 8)}}
                             #else
-                            return CallLocalHttpHandler(id, timestamp, request, request_body, response_sink, response_body_sink);
+                            return CallLocalHttpHandler(id, sender_0, sender_1, sender_2, sender_3, sender_jwt, timestamp, request, request_body, response_sink, response_body_sink);
                             #endif
                         }
 
                         internal static SpacetimeDB.Internal.Errno CallLocalHttpHandler(
                             int id,
+                            ulong sender_0,
+                            ulong sender_1,
+                            ulong sender_2,
+                            ulong sender_3,
+                            SpacetimeDB.Internal.BytesSource sender_jwt,
                             SpacetimeDB.Timestamp timestamp,
                             SpacetimeDB.Internal.BytesSource request,
                             SpacetimeDB.Internal.BytesSource request_body,
@@ -3999,13 +5321,13 @@ public class Module : IIncrementalGenerator
                             {{IndentGeneratedCode(string.Join(
                                 "\n",
                                 addHttpHandlers.Select((h, i) =>
-                                    $"{i} => __call_http_handler_{i}(timestamp, request, request_body, response_sink, response_body_sink),"
+                                    $"{i} => __call_http_handler_{i}(sender_0, sender_1, sender_2, sender_3, sender_jwt, timestamp, request, request_body, response_sink, response_body_sink),"
                                 )
                             ), 8)}}
                             _ => throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown HTTP handler id")
                         };
                         
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__call_view__")]
                     #endif
                         public static SpacetimeDB.Internal.Errno __call_view__(
@@ -4031,18 +5353,18 @@ public class Module : IIncrementalGenerator
                             ulong sender_2,
                             ulong sender_3,
                             SpacetimeDB.Internal.BytesSource args,
-                            SpacetimeDB.Internal.BytesSink sink
+                            SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 8)}}
                         ) => id switch {
                             {{IndentGeneratedCode(string.Join("\n",
                                 views.Array.Where(v => !v.IsAnonymous)
                                     .Select((v, i) =>
-                                        $"{i} => __call_view_{i}(sender_0, sender_1, sender_2, sender_3, args, sink),"
+                                        $"{i} => __call_view_{i}(sender_0, sender_1, sender_2, sender_3, args, sink{instanceArgument}),"
                                     )
                             ), 8)}}
                             _ => UnknownViewId(id)
                         };
 
-                    #if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+                    #if SPACETIMEDB_WASM_AOT
                         [UnmanagedCallersOnly(EntryPoint = "__call_view_anon__")]
                     #endif
                         public static SpacetimeDB.Internal.Errno __call_view_anon__(
@@ -4060,12 +5382,12 @@ public class Module : IIncrementalGenerator
                         internal static SpacetimeDB.Internal.Errno CallLocalAnonymousView(
                             int id,
                             SpacetimeDB.Internal.BytesSource args,
-                            SpacetimeDB.Internal.BytesSink sink
+                            SpacetimeDB.Internal.BytesSink sink{{IndentGeneratedCode(instanceParameter, 8)}}
                         ) => id switch {
                             {{IndentGeneratedCode(string.Join("\n",
                                 views.Array.Where(v => v.IsAnonymous)
                                     .Select((v, i) =>
-                                        $"{i} => __call_view_anon_{i}(args, sink),"
+                                        $"{i} => __call_view_anon_{i}(args, sink{instanceArgument}),"
                                     )
                             ), 8)}}
                             _ => UnknownAnonymousViewId(id)

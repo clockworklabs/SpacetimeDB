@@ -66,36 +66,36 @@ public:
     // Field tag accessors - read-only versions
     // These return read-only field accessors that only support querying, not mutation
     
-    template<typename TableType, typename FieldType, bool IsEventTable>
+    template<typename TableType, typename FieldType, bool IsEventTable, bool IsOutboxTable>
     ReadOnlyPrimaryKeyAccessor<TableType, FieldType> operator[](
-        const FieldTag<TableType, FieldType, FieldConstraint::PrimaryKey, IsEventTable>& field_tag) const {
+        const FieldTag<TableType, FieldType, FieldConstraint::PrimaryKey, IsEventTable, IsOutboxTable>& field_tag) const {
         static_assert(!IsEventTable,
             "Event tables are not accessible from views.");
         return ReadOnlyPrimaryKeyAccessor<TableType, FieldType>(
             field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
-    template<typename TableType, typename FieldType, bool IsEventTable>
+    template<typename TableType, typename FieldType, bool IsEventTable, bool IsOutboxTable>
     ReadOnlyUniqueAccessor<TableType, FieldType> operator[](
-        const FieldTag<TableType, FieldType, FieldConstraint::Unique, IsEventTable>& field_tag) const {
+        const FieldTag<TableType, FieldType, FieldConstraint::Unique, IsEventTable, IsOutboxTable>& field_tag) const {
         static_assert(!IsEventTable,
             "Event tables are not accessible from views.");
         return ReadOnlyUniqueAccessor<TableType, FieldType>(
             field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
-    template<typename TableType, typename FieldType, bool IsEventTable>
+    template<typename TableType, typename FieldType, bool IsEventTable, bool IsOutboxTable>
     ReadOnlyIndexedAccessor<TableType, FieldType> operator[](
-        const FieldTag<TableType, FieldType, FieldConstraint::Indexed, IsEventTable>& field_tag) const {
+        const FieldTag<TableType, FieldType, FieldConstraint::Indexed, IsEventTable, IsOutboxTable>& field_tag) const {
         static_assert(!IsEventTable,
             "Event tables are not accessible from views.");
         return ReadOnlyIndexedAccessor<TableType, FieldType>(
             field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
-    template<typename TableType, typename FieldType, bool IsEventTable>
+    template<typename TableType, typename FieldType, bool IsEventTable, bool IsOutboxTable>
     ReadOnlyRegularAccessor<TableType, FieldType> operator[](
-        const FieldTag<TableType, FieldType, FieldConstraint::None, IsEventTable>& field_tag) const {
+        const FieldTag<TableType, FieldType, FieldConstraint::None, IsEventTable, IsOutboxTable>& field_tag) const {
         static_assert(!IsEventTable,
             "Event tables are not accessible from views.");
         return ReadOnlyRegularAccessor<TableType, FieldType>(

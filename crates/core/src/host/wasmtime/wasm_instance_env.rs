@@ -20,6 +20,7 @@ use anyhow::{anyhow, Context as _};
 use prometheus::IntGauge;
 use spacetimedb_data_structures::map::IntMap;
 use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo};
+use spacetimedb_engine::error::DBError;
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, Timestamp};
 use spacetimedb_primitives::errno::HOST_CALL_FAILURE;
 use spacetimedb_primitives::{errno, ColId, ViewFnPtr};
@@ -205,7 +206,7 @@ impl Drop for WasmMemoryBytesMetric {
 }
 
 type WasmResult<T> = Result<T, WasmError>;
-type RtResult<T> = anyhow::Result<T>;
+type RtResult<T> = wasmtime::Result<T>;
 
 /// Wraps an `InstanceEnv` with the magic necessary to push
 /// and pull bytes from webassembly memory.
@@ -232,7 +233,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    fn alloc_bytes_source_id(&mut self) -> RtResult<BytesSourceId> {
+    fn alloc_bytes_source_id(&mut self) -> anyhow::Result<BytesSourceId> {
         let id = self.next_bytes_source_id;
         self.next_bytes_source_id = id
             .checked_add(1)
@@ -252,7 +253,7 @@ impl WasmInstanceEnv {
     /// Binds `bytes` to the environment and assigns it an ID.
     ///
     /// If `bytes` is empty, `BytesSourceId::INVALID` is returned.
-    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         // Pass an invalid source when the bytes were empty.
         // This allows the module to avoid allocating and make a system call in those cases.
         if bytes.is_empty() {
@@ -263,7 +264,7 @@ impl WasmInstanceEnv {
     }
 
     /// Allocate a valid source even for an empty value when zero means absence.
-    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         if bytes.len() > u32::MAX as usize {
             // There's no inherent reason we need to error here,
             // other than that it makes it impossible to report the length in `bytes_source_remaining_length`
@@ -282,7 +283,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         self.create_bytes_source(bytes)
     }
 
@@ -451,9 +452,11 @@ impl WasmInstanceEnv {
 
     fn convert_wasm_result<T: From<u16>>(func: AbiCall, err: WasmError) -> RtResult<T> {
         match err {
-            WasmError::Db(err) => err_to_errno_and_log(func, err).map(|(code, _)| code),
+            WasmError::Db(err) => err_to_errno_and_log(func, err)
+                .map(|(code, _)| code)
+                .map_err(wasmtime::Error::from_anyhow),
             WasmError::BufferTooSmall => Ok(errno::BUFFER_TOO_SMALL.get().into()),
-            WasmError::Wasm(err) => Err(err),
+            WasmError::Wasm(err) => Err(wasmtime::Error::from_anyhow(err)),
         }
     }
 
@@ -1698,27 +1701,36 @@ impl WasmInstanceEnv {
     ///
     /// - The calling WASM instance is holding open a transaction.
     /// - The calling WASM instance is not executing a procedure.
+    /// - The database shuts down while sleeping.
     // TODO(procedure-sleep-until): remove this
     pub fn procedure_sleep_until<'caller>(
         caller: Caller<'caller, Self>,
         (wake_at_micros_since_unix_epoch,): (i64,),
-    ) -> Fut<'caller, i64> {
+    ) -> Fut<'caller, RtResult<i64>> {
         Self::async_with_span(caller, AbiCall::ProcedureSleepUntil, move |caller| async move {
             use std::time::SystemTime;
-            let get_current_time = || (caller, Timestamp::now().to_micros_since_unix_epoch());
+            let get_current_time = |caller| (caller, Ok(Timestamp::now().to_micros_since_unix_epoch()));
 
             if wake_at_micros_since_unix_epoch < 0 {
-                return get_current_time();
+                return get_current_time(caller);
             }
 
             let wake_at = Timestamp::from_micros_since_unix_epoch(wake_at_micros_since_unix_epoch);
             let Ok(duration) = SystemTime::from(wake_at).duration_since(SystemTime::now()) else {
-                return get_current_time();
+                return get_current_time(caller);
             };
 
-            tokio::time::sleep(duration).await;
+            let procedures_running = caller.data().instance_env.replica_ctx.procedures_running.clone();
+            if procedures_running
+                .run_until_cancelled(tokio::time::sleep(duration))
+                .await
+                .is_none()
+            {
+                let err = WasmError::Db(NodesError::ShuttingDown);
+                return (caller, Self::convert_wasm_result(AbiCall::ProcedureSleepUntil, err));
+            }
 
-            get_current_time()
+            get_current_time(caller)
         })
     }
 
@@ -1794,7 +1806,7 @@ impl WasmInstanceEnv {
                         caller.data_mut().instance_env.take_procedure_tx_offset();
                     }
                     // Return a host error (trap), never a retryable ABI errno.
-                    confirmed.map(|()| 0)
+                    confirmed.map(|()| 0).map_err(wasmtime::Error::from_anyhow)
                 }
                 None => result,
             };
@@ -1843,7 +1855,13 @@ impl WasmInstanceEnv {
             )));
         };
 
-        let views_for_refresh = tx.views_for_refresh().cloned().collect::<Vec<_>>();
+        let views_for_refresh = tx
+            .views_for_refresh()
+            .map_err(DBError::from)
+            .map_err(NodesError::from)
+            .map_err(WasmError::from)?
+            .cloned()
+            .collect::<Vec<_>>();
         let mut tx = Some(tx);
         let mut tx_slot = caller.data().instance_env.tx.clone();
 
