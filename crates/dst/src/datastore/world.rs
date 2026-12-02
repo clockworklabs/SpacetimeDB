@@ -30,6 +30,9 @@ pub struct Datastore {
     runtime: Handle,
     pub(super) schema: SchemaPlan,
     pub(super) table_ids: BTreeMap<TableName, TableId>,
+    /// `(weight, table index)` for picking the table an insert goes to.
+    /// Drawn per run, so some runs concentrate inserts on a few tables.
+    pub(super) insert_weights: Vec<(u32, usize)>,
     pub(super) model: Model,
 }
 
@@ -45,6 +48,7 @@ impl World for Datastore {
 
     async fn open(context: &RunContext, choices: &mut Choices) -> anyhow::Result<Self> {
         let schema = generate_schema(choices, &SchemaProfile::default());
+        let insert_weights = draw_insert_weights(&schema, choices);
         let commitlog = InMemoryCommitlog::new();
         let db = open_db(&commitlog, context.handle.clone())?;
         install_schema(&db, &schema)?;
@@ -58,6 +62,7 @@ impl World for Datastore {
             runtime: context.handle.clone(),
             schema,
             table_ids,
+            insert_weights,
             model,
         })
     }
@@ -144,6 +149,18 @@ impl Datastore {
         tables.sort_by(|left, right| left.table.cmp(&right.table));
         CommitDelta { tables }
     }
+}
+
+/// Draw a weight in `0..=4` for every table. A zero means the run never
+/// inserts into that table; if every weight is zero, all tables get one.
+fn draw_insert_weights(schema: &SchemaPlan, choices: &mut Choices) -> Vec<(u32, usize)> {
+    let mut weights: Vec<(u32, usize)> = (0..schema.table_count())
+        .map(|index| (choices.range("swarm.table_weight", 0..=4) as u32, index))
+        .collect();
+    if weights.iter().all(|(weight, _)| *weight == 0) {
+        weights.iter_mut().for_each(|(weight, _)| *weight = 1);
+    }
+    weights
 }
 
 fn open_db(commitlog: &InMemoryCommitlog, runtime: Handle) -> anyhow::Result<RelationalDB> {

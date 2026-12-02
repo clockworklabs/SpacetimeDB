@@ -9,44 +9,52 @@ use super::{row_to_bytes, InsertOutcome, Row};
 use crate::harness::{always_enabled, assert_always, assert_sometimes, Choices, Rule};
 use crate::schema::{TableName, TablePlan, TypePlan};
 
-/// Weights reproduce the previous harness: outside a transaction, 99 begin
-/// to 1 replay; inside one, 50 insert, 20 delete, 29 commit, 1 replay. The
-/// previous harness committed when it picked delete with nothing deletable;
-/// `commit_instead_of_delete` keeps that share, so transaction lengths match.
+/// Base weights come from the previous harness: outside a transaction, 99
+/// begin to 1 replay; inside one, 50 insert, 20 delete, 29 commit, 1 replay.
+/// The previous harness committed when it picked delete with nothing
+/// deletable; `commit_instead_of_delete` keeps that share. The runner scales
+/// these per run. `begin`, `insert` and `commit` are required: without them a
+/// run writes nothing.
 pub(super) const RULES: &[Rule<Datastore>] = &[
     Rule {
         name: "begin",
         weight: 99,
+        required: true,
         when: not_in_tx,
         run: begin,
     },
     Rule {
         name: "insert",
         weight: 50,
+        required: true,
         when: in_tx,
         run: insert,
     },
     Rule {
         name: "delete",
         weight: 20,
+        required: false,
         when: in_tx_with_deletable_row,
         run: delete,
     },
     Rule {
         name: "commit_instead_of_delete",
         weight: 20,
+        required: false,
         when: in_tx_without_deletable_row,
         run: commit,
     },
     Rule {
         name: "commit",
         weight: 29,
+        required: true,
         when: in_tx,
         run: commit,
     },
     Rule {
         name: "replay",
         weight: 1,
+        required: false,
         when: always_enabled,
         run: replay,
     },
@@ -160,13 +168,8 @@ fn deletable_table(world: &Datastore) -> Option<TableName> {
 }
 
 fn insert_table(world: &Datastore, choices: &mut Choices) -> TableName {
-    match world.schema.auto_inc_table() {
-        Some(table) if choices.below("insert.prefer_auto_inc", 3) != 0 => table.clone(),
-        _ => {
-            let index = choices.below("insert.table", world.schema.table_count() as u64) as usize;
-            world.schema.table_at(index).clone()
-        }
-    }
+    let index = choices.weighted("insert.table", &world.insert_weights);
+    world.schema.table_at(index).clone()
 }
 
 fn gen_insert_row(table: &TablePlan, choices: &mut Choices) -> Row {
