@@ -44,7 +44,7 @@ If nobody else joins within 5 seconds, the computer takes the other seat. To pla
 
 Your project contains both server and client code.
 
-Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface. The client talks to Spacetime in `App.tsx`, which subscribes to the tables and calls the reducers, and in `src/motion/useMoves.ts`, which receives each move. `Board.tsx` turns your clicks and drags into moves. Everything in `src/motion/` is there to show each move as it happens. It decides when the board draws a move, and never what a player may do.
+Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface. The client talks to Spacetime in `App.tsx`, which subscribes to your own game's rows and calls the reducers, and in `src/motion/useMoves.ts`, which receives each move. `Board.tsx` turns your clicks and drags into moves. Everything in `src/motion/` is there to show each move as it happens. It decides when the board draws a move, and never what a player may do.
 
 ```
 my-spacetime-app/
@@ -146,7 +146,7 @@ const move = table(
 
 With `event: true`, Spacetime sends each row to the subscribed clients and the table never keeps it, so there is nothing to clean up. A player who opens the page in the middle of a game sees the current board, and no old moves.
 
-The client subscribes to it with `useTable(tables.move)` like any other table, but gets no rows back. It hears of each row in a callback instead:
+The client subscribes to it with `useTable`, like any other table, but gets no rows back. It hears of each row in a callback instead:
 
 ```typescript
 connection.db.move.onInsert((ctx, move) => {
