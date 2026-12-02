@@ -52,6 +52,8 @@ pub struct RunReport {
     pub world: &'static str,
     pub seed: u64,
     pub steps: u64,
+    /// Weight each rule had in this run, in `World::RULES` order.
+    pub weights: Vec<(&'static str, u32)>,
     /// How often each rule ran, in `World::RULES` order.
     pub rule_counts: Vec<(&'static str, u64)>,
     pub sometimes: BTreeMap<&'static str, SometimesCount>,
@@ -95,6 +97,7 @@ pub fn run<W: World>(options: &RunOptions) -> Result<RunReport, Failure> {
             step: None,
             rule: None,
             message: "second run of the same seed made different choices".to_owned(),
+            weights: first.weights,
             recent_rules: Vec::new(),
             recent: Vec::new(),
             recorded: first.recorded,
@@ -122,6 +125,25 @@ struct Position {
 /// How many recent steps a failure report lists.
 const RECENT_RULES_MAX: usize = 16;
 
+/// Factors a run scales each rule's base weight by. Zero switches the rule
+/// off for the whole run; required rules draw only the non-zero factors.
+const SWARM_FACTORS: [u32; 4] = [0, 1, 2, 4];
+
+/// Draw this run's weight for every rule.
+fn swarm_weights<W: World>(choices: &mut Choices) -> Vec<u32> {
+    W::RULES
+        .iter()
+        .map(|rule| {
+            let factors = if rule.required {
+                &SWARM_FACTORS[1..]
+            } else {
+                &SWARM_FACTORS[..]
+            };
+            rule.weight * choices.pick("swarm.rule_factor", factors)
+        })
+        .collect()
+}
+
 enum DriveError {
     Timeout(&'static str),
     NoRuleEnabled,
@@ -146,6 +168,12 @@ fn run_once<W: World>(
     };
     let mut position = Position::default();
     let mut rule_counts = vec![0u64; W::RULES.len()];
+    let weights = swarm_weights::<W>(&mut choices);
+    let named_weights: Vec<_> = W::RULES
+        .iter()
+        .map(|rule| rule.name)
+        .zip(weights.iter().copied())
+        .collect();
     take_sometimes();
 
     // Isolate the run so a panic inside it, including a diverging determinism
@@ -153,7 +181,7 @@ fn run_once<W: World>(
     let mut log = None;
     let mut check = Ok(());
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-        let run = drive::<W>(handle, options, &mut choices, &mut position, &mut rule_counts);
+        let run = drive::<W>(handle, options, &weights, &mut choices, &mut position, &mut rule_counts);
         match determinism {
             Determinism::Off => sim_std::block_on(&mut runtime, run),
             Determinism::Record => {
@@ -177,6 +205,7 @@ fn run_once<W: World>(
         step: position.step,
         rule: position.rule,
         message,
+        weights: named_weights.clone(),
         recent_rules: position.recent_rules.iter().copied().collect(),
         recent: choices.recent().cloned().collect(),
         recorded: choices.recorded().to_vec(),
@@ -187,6 +216,7 @@ fn run_once<W: World>(
             world: W::NAME,
             seed: options.seed,
             steps: options.steps,
+            weights: named_weights.clone(),
             rule_counts: W::RULES.iter().map(|rule| rule.name).zip(rule_counts).collect(),
             sometimes: take_sometimes(),
             recorded: choices.recorded().to_vec(),
@@ -221,6 +251,7 @@ fn run_once<W: World>(
 async fn drive<W: World>(
     handle: Handle,
     options: &RunOptions,
+    weights: &[u32],
     choices: &mut Choices,
     position: &mut Position,
     rule_counts: &mut [u64],
@@ -248,8 +279,9 @@ async fn drive<W: World>(
             W::RULES
                 .iter()
                 .enumerate()
-                .filter(|(_, rule)| rule.weight > 0 && (rule.when)(&world))
-                .map(|(index, rule)| (rule.weight, index)),
+                .zip(weights)
+                .filter(|((_, rule), weight)| **weight > 0 && (rule.when)(&world))
+                .map(|((index, _), weight)| (*weight, index)),
         );
         if enabled.is_empty() {
             return Err(DriveError::NoRuleEnabled);
@@ -323,18 +355,21 @@ mod tests {
             Rule {
                 name: "increment",
                 weight: 3,
+                required: true,
                 when: always_enabled,
                 run: increment,
             },
             Rule {
                 name: "lock",
                 weight: 1,
+                required: false,
                 when: |world| !world.locked,
                 run: lock,
             },
             Rule {
                 name: "unlock",
                 weight: 1,
+                required: false,
                 when: |world| world.locked,
                 run: unlock,
             },
@@ -363,8 +398,24 @@ mod tests {
         let first = run::<Counter>(&RunOptions::new(9, 500)).unwrap();
         let second = run::<Counter>(&RunOptions::new(9, 500)).unwrap();
         assert_eq!(first.recorded, second.recorded);
+        assert_eq!(first.weights, second.weights);
         assert_eq!(first.rule_counts, second.rule_counts);
-        assert!(first.rule_counts.iter().all(|(_, count)| *count > 0));
+        assert!(first.rule_counts[0].1 > 0, "`increment` is required");
+    }
+
+    #[test]
+    fn swarm_varies_weights_but_keeps_required_rules() {
+        let runs: Vec<RunReport> = (0..64)
+            .map(|seed| run::<Counter>(&RunOptions::new(seed, 50)).unwrap())
+            .collect();
+        assert!(runs.iter().all(|report| report.weights[0].1 > 0));
+        assert!(runs.iter().any(|report| report.weights[1].1 == 0));
+        assert!(runs.iter().any(|report| report.weights[1].1 > 0));
+        for report in &runs {
+            for ((_, weight), (_, count)) in report.weights.iter().zip(&report.rule_counts) {
+                assert!(*weight > 0 || *count == 0, "a switched-off rule ran");
+            }
+        }
     }
 
     #[test]
@@ -388,6 +439,7 @@ mod tests {
         const RULES: &'static [Rule<Self>] = &[Rule {
             name: "draw",
             weight: 1,
+            required: true,
             when: always_enabled,
             run: draw_and_check,
         }];
@@ -417,6 +469,7 @@ mod tests {
         const RULES: &'static [Rule<Self>] = &[Rule {
             name: "panic",
             weight: 1,
+            required: true,
             when: always_enabled,
             run: |_, _| panic!("kaboom"),
         }];
@@ -442,6 +495,7 @@ mod tests {
         const RULES: &'static [Rule<Self>] = &[Rule {
             name: "noop",
             weight: 1,
+            required: true,
             when: always_enabled,
             run: |_, _| Ok(()),
         }];

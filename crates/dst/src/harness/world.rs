@@ -12,7 +12,13 @@ use super::Choices;
 /// driver; async work belongs in [`World::after_step`].
 pub struct Rule<W: 'static> {
     pub name: &'static str,
+    /// Base weight. Each run scales it by a factor drawn at the start of the
+    /// run, possibly zero, so runs differ in which rules dominate and which
+    /// never run (swarm testing).
     pub weight: u32,
+    /// Swarm testing never switches this rule off. Set it on rules without
+    /// which a run makes no progress.
+    pub required: bool,
     pub when: fn(&W) -> bool,
     pub run: fn(&mut W, &mut Choices) -> anyhow::Result<()>,
 }
