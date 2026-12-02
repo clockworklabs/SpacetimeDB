@@ -62,7 +62,61 @@ const DOCS_BASE = 'https://spacetimedb.com/docs';
 function stripFrontmatterAndImports(content: string): string {
   let out = content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
   out = out.replace(/^import .+ from ["'][^"']*@site[^"']*["'];\r?\n/gm, '');
+  // MDX imports (e.g. @theme/Tabs) open the file; imports later on are in code examples.
+  out = out.replace(/^(?:\s*import .+ from ["'][^"']+["'];?[ \t]*\r?\n)+/, '');
   return out.trim();
+}
+
+/**
+ * Replace each <Tabs> block with the content of its default tab (or its first
+ * tab if none is marked). A README can't switch tabs, so it shows the one the
+ * docs site shows first.
+ */
+function selectDefaultTabs(content: string): string {
+  return content.replace(
+    /<Tabs\b([^>]*)>([\s\S]*?)<\/Tabs>/g,
+    (_match, attrs: string, body: string) => {
+      const items = [
+        ...body.matchAll(/<TabItem\b([^>]*)>([\s\S]*?)<\/TabItem>/g),
+      ].map(([, itemAttrs, itemBody]) => ({
+        value: /\bvalue="([^"]*)"/.exec(itemAttrs)?.[1],
+        body: itemBody,
+      }));
+      const defaultValue = /\bdefaultValue="([^"]*)"/.exec(attrs)?.[1];
+      const chosen =
+        items.find(item => item.value === defaultValue) ?? items[0];
+      return chosen ? chosen.body.trim() : '';
+    }
+  );
+}
+
+const ALERT_KINDS: Record<string, string> = {
+  note: 'NOTE',
+  info: 'NOTE',
+  tip: 'TIP',
+  warning: 'WARNING',
+  caution: 'CAUTION',
+  danger: 'CAUTION',
+};
+
+/**
+ * Convert Docusaurus admonitions (:::note ... :::) to GitHub alerts
+ * (> [!NOTE]), which GitHub renders; it shows the colons as literal text.
+ */
+function convertAdmonitions(content: string): string {
+  return content.replace(
+    /^(:{3,})(\w+)[^\n]*\n([\s\S]*?)\n\1[ \t]*$/gm,
+    (match, _fence: string, kind: string, body: string) => {
+      const alert = ALERT_KINDS[kind.toLowerCase()];
+      if (!alert) return match;
+      const quoted = body
+        .trim()
+        .split('\n')
+        .map(line => (line ? `> ${line}` : '>'))
+        .join('\n');
+      return `> [!${alert}]\n${quoted}`;
+    }
+  );
 }
 
 function replaceInstallCardLink(content: string): string {
@@ -169,10 +223,12 @@ function quickstartMdxToMarkdown(
 ): string {
   let md = stripFrontmatterAndImports(mdx);
   md = replaceInstallCardLink(md);
+  md = selectDefaultTabs(md);
   md = convertStepByStepToMarkdown(md);
   md = removeStepByStepWrapper(md);
   md = stripRemainingStepTags(md);
   md = stripLineIndent(md);
+  md = convertAdmonitions(md);
   md = rewriteDocLinks(md, quickstartDir, docsRoot);
   return md.trim() + '\n';
 }

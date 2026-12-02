@@ -19,15 +19,19 @@ This will start the local SpacetimeDB server, publish your module, generate Type
 spacetime dev --template astro-ts
 ```
 
+
+
 ## Open your app
 
 Navigate to [http://localhost:4321](http://localhost:4321) to see your app running.
 
 The Astro app reads `SPACETIMEDB_*` variables on the server and `PUBLIC_SPACETIMEDB_*` variables in the client, so `.env.local` can configure both sides of the app.
 
+
+
 ## Explore the project structure
 
-Your project contains both server and client code using Astro SSR and a live interactive client for real-time updates.
+Your project contains both server and client code using Astro SSR and a live React island for real-time updates.
 
 Edit `spacetimedb/src/index.ts` to add tables and reducers. Edit `src/pages/index.astro` and `src/components/PersonList.tsx` to build your UI.
 
@@ -52,6 +56,8 @@ my-astro-app/
 │       └── global.css
 └── package.json
 ```
+
+
 
 ## Understand tables and reducers
 
@@ -87,24 +93,7 @@ export const sayHello = spacetimedb.reducer(ctx => {
 });
 ```
 
-## Understand Astro SSR plus real-time hydration
 
-The template uses a hybrid rendering model:
-
-- `src/pages/index.astro` fetches the initial list of people on the server for a fast first paint.
-- `src/components/SpacetimeApp.tsx` hydrates with `client:load` and provides the SpacetimeDB connection.
-- `src/components/PersonList.tsx` subscribes to the `person` table with `useTable()` and calls reducers with `useReducer()`.
-
-This gives you server-rendered HTML on the first request and a live WebSocket-backed UI after hydration.
-
-## Understand Astro server islands
-
-The template also includes a deferred Astro-only section to demonstrate `server:defer`.
-
-- `src/components/DeferredPeopleSnapshot.astro` fetches its own server-rendered snapshot.
-- `src/pages/index.astro` renders it with `server:defer`, so it loads after the main page shell.
-
-This demonstrates an Astro-specific pattern without affecting the main real-time client flow.
 
 ## Test with the CLI
 
@@ -131,7 +120,41 @@ spacetime logs
 2025-01-13T12:00:00.000000Z  INFO: Hello, World!
 ```
 
-## Next steps
 
-- See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for a complete example
-- Read the [TypeScript SDK Reference](https://spacetimedb.com/docs/clients/typescript) for detailed API docs
+
+## Understand Astro SSR and real-time hydration
+
+The SpacetimeDB SDK works both server-side and client-side. The template uses a hybrid approach:
+
+- **Astro page** (`src/pages/index.astro`): Fetches initial data on the server for a fast first render
+- **React island** (`src/components/SpacetimeApp.tsx`): Hydrates on the client and provides the SpacetimeDB connection
+- **Live table UI** (`src/components/PersonList.tsx`): Uses `useTable()` and `useReducer()` for real-time updates
+
+```astro
+---
+import Layout from '../layouts/Layout.astro';
+import SpacetimeApp from '../components/SpacetimeApp';
+import { fetchPeople } from '../lib/spacetimedb-server';
+
+const initialPeople = await fetchPeople();
+---
+
+<Layout title="astro-ts">
+  <h1>astro-ts</h1>
+  <SpacetimeApp client:load initialPeople={initialPeople} />
+</Layout>
+```
+
+
+
+## Understand Astro server islands
+
+The template also includes a deferred Astro-only section to demonstrate `server:defer`.
+
+`src/components/DeferredPeopleSnapshot.astro` fetches its own server-rendered snapshot, and `src/pages/index.astro` renders it as a server island without changing the main real-time client flow.
+
+```astro
+<DeferredPeopleSnapshot server:defer>
+  <div slot="fallback">Loading deferred people snapshot…</div>
+</DeferredPeopleSnapshot>
+```

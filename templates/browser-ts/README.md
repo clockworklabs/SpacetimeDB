@@ -39,9 +39,11 @@ Open `index.html` directly in your browser. The app connects to SpacetimeDB and 
 
 The JavaScript code runs inline in a script tag, using the bundled `DbConnection` class.
 
-:::tip
-The browser IIFE bundle also exposes the generated `tables` query builders, so you can use query-builder subscriptions here too.
-:::
+> [!TIP]
+> The browser IIFE bundle also exposes the generated `tables` query builders, so you can use query-builder subscriptions here too.
+
+> [!WARNING]
+> With no token, SpacetimeDB issues a server-issued identity and a non-expiring token; persist it and pass it back on reconnect to keep the same identity. A lost token can't be recovered, so self-issued identities are for development. For production, authenticate with an OIDC provider such as SpacetimeAuth, which handles token lifecycle. See [Authentication](https://spacetimedb.com/docs/core-concepts/authentication).
 
 ```html
 <!-- Load the bundled bindings -->
@@ -81,7 +83,7 @@ Reducers are functions that modify data — they're the only way to write to the
 
 ```javascript
 // Call a reducer with named arguments
-conn.reducers.add({ name: 'Alice' });
+conn.reducers.add({ name: 'Alice' }).catch(console.error);
 ```
 
 
