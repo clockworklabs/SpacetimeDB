@@ -20,24 +20,10 @@ docker compose --env-file operator.env -f appliance/docker-compose.yaml run --rm
 
 1. Run the demo once so the images and the `stack-bench-state` volume exist
    ([GETTING-STARTED.md](../../GETTING-STARTED.md)).
-2. Save the demo's setup as your environment file:
-
-   ```sh
-   docker run --rm --mount type=volume,source=stack-bench-state,target=/state,readonly --entrypoint cat stack-bench-controller:local /state/controller-home/demo.env > operator.env
-   ```
-
-   In Windows PowerShell 5, replace `> operator.env` with
-   `| Out-File -Encoding utf8 operator.env`.
-3. Store the model provider's credential. It is read from the terminal, never
-   from a command argument:
-
-   ```sh
-   docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret claude_subscription_token
-   ```
-
-   Secret names: `claude_subscription_token` or `anthropic_api_key` (then set
-   `STACK_BENCH_AGENT_AUTH=api-key` in `operator.env`), `openai_api_key`,
-   `xai_api_key`, `gemini_api_key`, `openrouter_api_key`.
+2. Create `operator.env`
+   ([set up for model runs](../../appliance/README.md#set-up-for-model-runs)).
+3. Store the model provider's credential and set `STACK_BENCH_AGENT_AUTH`
+   ([provider credentials](../../appliance/README.md#provider-credentials)).
 
 ## Start
 

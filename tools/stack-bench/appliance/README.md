@@ -35,6 +35,7 @@ or the file is written as UTF-16.
 The controller image takes Spacetime from a release. To test unreleased
 Spacetime code locally, add `--build-arg SPACETIME_DEPS=checkout` to the
 controller build, which compiles the CLI, server, and SDK from the checkout.
+The first such build needs about 16 GiB of memory and 60 GiB of storage.
 
 `setup` creates the volume, pins the two local images by content ID, pulls the
 database images, installs the prepared plans, and keeps existing credentials.
@@ -66,7 +67,7 @@ no fallback between them.
 | Adapter | Mode | `STACK_BENCH_AGENT_AUTH` | Secret name and source |
 | --- | --- | --- | --- |
 | `claude-code` | API key | `api-key` | `anthropic_api_key` |
-| `claude-code` | Claude plan | `subscription-token` (default) | `claude_subscription_token` |
+| `claude-code` | Claude plan | `subscription-token` (default) | `claude_subscription_token`: the token printed by `claude setup-token` |
 | `codex` | API key | `openai-api-key` | `openai_api_key` |
 | `codex` | ChatGPT plan | `openai-account` | `codex_auth`: the `auth.json` written by `codex login` |
 | `grok-build` | API key | `xai-api-key` | `xai_api_key` |

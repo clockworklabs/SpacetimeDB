@@ -7,8 +7,8 @@
 - Docker running Linux containers for `linux/amd64`, with BuildKit and the
   Compose plugin.
 - Internet access for base images, npm packages, and the model provider.
-- 4 CPUs, 8 GiB of memory, and 10 GiB of free storage allocated to Docker. The
-  first source build needs about 16 GiB of memory and 60 GiB of storage.
+- 4 CPUs, 8 GiB of memory, and 40 GiB of free storage allocated to Docker.
+- On Windows, a PowerShell terminal for the commands. Git Bash changes their paths.
 
 Docker keeps the images and results on its configured disk; pick that disk in
 Docker Desktop before the first build if the system drive is short of space.
@@ -25,20 +25,50 @@ docker compose -f tools/stack-bench/appliance/demo.compose.yaml run --build --rm
 
 The command builds the images, prepares the state volume, starts the dashboard,
 and grades the supplied reference apps on five stacks. It makes no model calls
-and needs no credentials. The first build includes the Spacetime server and
-SDK and can take a long time; leave the command running until it reports
-completion or an error, then open [localhost:7331](http://localhost:7331).
+and needs no credentials. The first run downloads the base images, the Spacetime
+release, npm packages, and the database images. Leave the command running until
+it reports completion or an error, then open
+[localhost:7331](http://localhost:7331).
 
 ## Run a model
 
-1. Store a provider credential, following
-   [provider credentials](appliance/README.md#provider-credentials).
-2. In the dashboard, open **New run** and fill in the form. The
-   **Production-quality app** setting is on by default and recorded with the
-   run; it is the production-quality line described in
+After a new install, **New run** in the dashboard offers Claude Code. To run
+another adapter, store its credential, write a [plan](appliance/README.md#plans),
+and [run the campaign](appliance/README.md#run-a-campaign).
+
+1. Store a Claude credential. The command prompts for it and does not show it.
+   - **Claude plan:** run `claude setup-token` with Claude Code installed, then
+     paste the token it prints into:
+
+     ```sh
+     docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret claude_subscription_token
+     ```
+
+   - **Anthropic API key:** store the key:
+
+     ```sh
+     docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret anthropic_api_key
+     ```
+
+     Create `operator.env`, following
+     [set up for model runs](appliance/README.md#set-up-for-model-runs). Change its
+     `STACK_BENCH_AGENT_AUTH` line to `STACK_BENCH_AGENT_AUTH=api-key`. Then
+     restart the dashboard from `tools/stack-bench`:
+
+     ```sh
+     docker compose --env-file operator.env -f appliance/docker-compose.yaml --profile dashboard up -d dashboard
+     ```
+
+     Running the demo again sets the dashboard back to the Claude plan. Run this
+     command again afterwards.
+2. In the dashboard, open **New run**. The form starts at level 3 on all five
+   stacks, with a 50 USD cost cap per attempt. For a first run, choose level 1
+   and one stack. The **Production-quality app** setting is on by default and
+   recorded with the run; it is the production-quality line described in
    [prompting](docs/prompting.md). In a `job prepare` selections file, the
    field is `productionQuality`.
-3. Select **Start run**, then open the run to follow it. Model work spends
+3. Select **Review run** and check the total cost cap.
+4. Select **Start run**, then open the run to follow it. Model work spends
    provider credit.
 
 The CLI runs the same flow; see [jobs](appliance/README.md#jobs).
