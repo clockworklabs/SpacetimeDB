@@ -2285,8 +2285,7 @@ impl ModuleHost {
             |client_id, inst| inst.disconnect_client(client_id),
             |client_id, inst| inst.disconnect_client(client_id).await,
         ) {
-            // The database was deleted, replaced by a publish, or its replica was stopped.
-            // This is expected, so don't log it as an error.
+            // Skipping client disconnect callback: module host is already closed.
             log::warn!("Error from client_disconnected transaction: {e}");
         }
     }
