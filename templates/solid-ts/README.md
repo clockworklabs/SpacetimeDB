@@ -106,7 +106,7 @@ spacetime call say_hello
 # View the module logs
 spacetime logs
 2025-01-13T12:00:00.000000Z  INFO: Hello, Alice!
-2025-01-13T12:00:00.000Z  INFO: Hello, World!
+2025-01-13T12:00:00.000000Z  INFO: Hello, World!
 ```
 
 ## Next steps

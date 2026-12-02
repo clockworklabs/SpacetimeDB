@@ -99,5 +99,6 @@ spacetime logs
 
 ## Next steps
 
+- [Unit test your module](https://spacetimedb.com/docs/how-to/unit-testing) without starting a server
 - See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for a complete example
 - Read the [Rust SDK Reference](https://spacetimedb.com/docs/clients/rust) for detailed API docs

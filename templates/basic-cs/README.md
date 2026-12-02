@@ -2,22 +2,15 @@ Get a SpacetimeDB C# app running in under 5 minutes.
 
 ## Prerequisites
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) installed
-- [SpacetimeDB CLI](https://spacetimedb.com/install) installed
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed ([.NET 8](https://dotnet.microsoft.com/download/dotnet/8.0) is supported but will be deprecated soon). Please note that target .NET 10 is currently unsupported on Mac.
+- [SpacetimeDB CLI](https://spacetimedb.com/install) installed.
+
+> [!NOTE]
+> If you are building C# modules on macOS and need to target .NET 10, run SpacetimeDB inside a Linux environment, such as a Linux VM or container, and build and publish your module from there.
 
 Install the [SpacetimeDB CLI](https://spacetimedb.com/install) before continuing.
 
 ---
-
-## Install .NET WASI workload
-
-SpacetimeDB C# modules compile to WebAssembly using the WASI experimental workload.
-
-```bash
-dotnet workload install wasi-experimental
-```
-
-
 
 ## Create your project
 
@@ -113,5 +106,6 @@ spacetime logs
 
 ## Next steps
 
+- Enable [automatic reconnect](https://spacetimedb.com/docs/clients/c-sharp#method-withautomaticreconnect) with `.WithAutomaticReconnect()` on your client's connection builder. Keep calling `FrameTick()` during outages. Register subscriptions once in `OnConnect`, which runs only on the first connection; the SDK replays them after recovery. Use `OnAutomaticReconnect` for recovery-specific work and subscription `OnApplied` for cache readiness. For expiring authentication tokens, also use [`.WithTokenProvider(() => RefreshTokenAsync())`](https://spacetimedb.com/docs/clients/c-sharp#method-withtokenprovider).
 - See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for a complete example
 - Read the [C# SDK Reference](https://spacetimedb.com/docs/clients/c-sharp) for detailed API docs

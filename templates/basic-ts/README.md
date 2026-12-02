@@ -101,7 +101,14 @@ spacetime logs
 2025-01-13T12:00:00.000000Z  INFO: Hello, World!
 ```
 
+## Reconnect after connection loss
+
+For browser or Node.js clients, enable `.withAutomaticReconnect()` on your generated `DbConnection` builder. Subscriptions and row callbacks survive reconnects; register them once after `build()` or inside `onConnect`, which fires once per connection object. Successful automatic reconnects fire `onAutomaticReconnect(conn, identity, token)` instead. Use this callback for recovery-specific work; wait for subscription `onApplied` callbacks when you need refreshed data. If your auth tokens expire, also provide an initial token with `.withToken(initialToken)` and a refresh callback with `.withTokenProvider(() => auth.getAccessToken())`.
+
+See [automatic reconnection](https://spacetimedb.com/docs/clients/typescript#method-withautomaticreconnect) for lifecycle callbacks and framework behavior.
+
 ## Next steps
 
+- [Unit test your module](https://spacetimedb.com/docs/how-to/unit-testing) without starting a server
 - See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for a complete example
 - Read the [TypeScript SDK Reference](https://spacetimedb.com/docs/clients/typescript) for detailed API docs
