@@ -11,7 +11,7 @@ Asynchronous inter-database communication, or **async IDC**, lets a reducer in o
 This page calls the database that sends the message the **sending database**, and the database whose reducer runs the **receiving database**. The receiving reducer is an ordinary reducer. Nothing marks it as callable from other databases, and the receiving module needs no changes to accept calls.
 
 :::note
-Outbox tables can be declared in Rust and TypeScript modules as of today. A database with a Rust module can call one with a TypeScript module, and the other way around.
+Outbox tables can be declared in Rust, TypeScript, C#, and C++ modules. A database with a module in any of these languages can call a database with a module in any other.
 :::
 
 ## Why databases call each other
@@ -55,7 +55,7 @@ my-game/
 
 ### Receiving reducer
 
-In the `game_world` module, write `admit_player` as an ordinary reducer:
+In the `game_world` module, write `admit_player` as an ordinary reducer. It may turn away a player by failing with an error message, which rolls back the transaction:
 
 <Tabs groupId="server-language" queryString>
 <TabItem value="typescript" label="TypeScript">
@@ -82,6 +82,40 @@ export const admitPlayer = spacetimedb.reducer(
 );
 ```
 
+A reducer fails by throwing a `SenderError`, and its message is the error.
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+// game_world/Lib.cs
+using SpacetimeDB;
+
+public static partial class Module
+{
+    const ulong MaxPlayers = 2;
+
+    [SpacetimeDB.Table(Accessor = "Player", Public = true)]
+    public partial struct Player
+    {
+        [SpacetimeDB.PrimaryKey]
+        public string Name;
+    }
+
+    [SpacetimeDB.Reducer]
+    public static void AdmitPlayer(ReducerContext ctx, string name)
+    {
+        if (ctx.Db.Player.Count >= MaxPlayers)
+        {
+            throw new Exception("The world is full");
+        }
+        ctx.Db.Player.Insert(new Player { Name = name });
+    }
+}
+```
+
+A reducer fails by throwing an exception, and the exception's message is the error.
+
 </TabItem>
 <TabItem value="rust" label="Rust">
 
@@ -107,10 +141,37 @@ pub fn admit_player(ctx: &ReducerContext, name: String) -> Result<(), String> {
 }
 ```
 
+A reducer fails by returning `Err`, and the `String` is the error message.
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+// game_world/src/lib.cpp
+#include <spacetimedb.h>
+
+using namespace SpacetimeDB;
+
+constexpr uint64_t MAX_PLAYERS = 2;
+
+struct Player {
+    std::string name;
+};
+SPACETIMEDB_STRUCT(Player, name)
+SPACETIMEDB_TABLE(Player, player, Public)
+FIELD_PrimaryKey(player, name)
+
+SPACETIMEDB_REDUCER(admit_player, ReducerContext ctx, std::string name) {
+    if (ctx.db[player].count() >= MAX_PLAYERS) {
+        return Err("The world is full");
+    }
+    ctx.db[player].insert(Player{name});
+    return Ok();
+}
+```
+
 </TabItem>
 </Tabs>
-
-`admit_player` may turn away a player by failing with an error message, which rolls back the transaction.
 
 ### Generate the receiver bindings
 
@@ -128,13 +189,36 @@ The sending module needs **receiver bindings**: code generated from the receivin
 
 `parent` makes `game-world` a child database of `lobby` when it's first published, so that it inherits the lobby's team permissions. Async IDC doesn't require this; any database can call another on the same server.
 
-`name` is the name of the directory created for the generated code, and `database` refers to either a deployed receiving database or the receiving database's source code. Next generate the bindings:
+`name` is the name of the directory created for the generated code. `database` must match another target in the same `spacetime.json`; here, it selects the `game-world` child's local `./game_world` module source. It does not fetch a deployed database's schema, so the receiving module's source must be available locally. Next generate the bindings:
 
 ```bash
 spacetime generate lobby
 ```
 
-This writes the bindings for `game_world` to `lobby/src/remote_bindings/game_world`. Generate them again whenever the receiving module's reducers change. [`spacetime dev`](./00200-spacetime-dev.md#receiver-dependencies) regenerates them before each build. See [Receiver dependencies](../../00300-resources/00100-cli-reference/00300-spacetime-json.md#receiver-dependencies) for other ways to configure them.
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+This writes the bindings for `game_world` to `lobby/src/remote_bindings/game_world`.
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+This writes the bindings for `game_world` to `lobby/remote_bindings/game_world`, in the `RemoteBindings.GameWorld` namespace. The module's project compiles them like any other source file.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+This writes the bindings for `game_world` to `lobby/src/remote_bindings/game_world`, and declares them in `lobby/src/remote_bindings/mod.rs`.
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+This writes the bindings for `game_world` to `lobby/remote_bindings/game_world/bindings.h`. The module includes them as `<game_world/bindings.h>`, with `remote_bindings` on its include path, as the `basic-cpp` template sets up.
+
+</TabItem>
+</Tabs>
+
+Generate them again whenever the receiving module's reducers change. [`spacetime dev`](./00200-spacetime-dev.md#receiver-dependencies) regenerates them before each build. See [Receiver dependencies](../../00300-resources/00100-cli-reference/00300-spacetime-json.md#receiver-dependencies) for other ways to configure them.
 
 ### Declare an outbox and send calls
 
@@ -198,6 +282,66 @@ export const onAdmitPlayerResult = spacetimedb.reducer(
 ```
 
 </TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+// lobby/Lib.cs
+using SpacetimeDB;
+using Gw = RemoteBindings.GameWorld;
+
+public static partial class Module
+{
+    [SpacetimeDB.Table(Accessor = "WaitingPlayer", Public = true)]
+    public partial struct WaitingPlayer
+    {
+        [SpacetimeDB.PrimaryKey]
+        public string Name;
+    }
+
+    // Each row is a call to `AdmitPlayer` in a game world.
+    [SpacetimeDB.Table(Accessor = "AdmitPlayerOutbox", Outbox = typeof(Gw.Reducers.AdmitPlayer))]
+    public partial struct AdmitPlayerOutbox
+    {
+        [SpacetimeDB.PrimaryKey, SpacetimeDB.AutoInc]
+        public ulong MsgId;
+
+        [SpacetimeDB.Target]
+        public Gw.Identity World;
+
+        public string Name;
+    }
+
+    [SpacetimeDB.Reducer]
+    public static void JoinLobby(ReducerContext ctx, string name)
+    {
+        ctx.Db.WaitingPlayer.Insert(new WaitingPlayer { Name = name });
+    }
+
+    [SpacetimeDB.Reducer]
+    public static void SendToWorld(ReducerContext ctx, string name, Gw.Identity world)
+    {
+        if (!ctx.Db.WaitingPlayer.Name.Delete(name))
+        {
+            throw new Exception($"{name} is not in the lobby");
+        }
+        // The call is sent if, and only if, this transaction commits.
+        ctx.Db.AdmitPlayerOutbox.Insert(new AdmitPlayerOutbox { MsgId = 0, World = world, Name = name });
+    }
+
+    [SpacetimeDB.Reducer, SpacetimeDB.OnResult(typeof(AdmitPlayerOutbox))]
+    public static void OnAdmitPlayerResult(ReducerContext ctx, AdmitPlayerOutbox row, Result<Unit, string> result)
+    {
+        if (result is Result<Unit, string>.ErrR(var error))
+        {
+            // The world turned the player away, so put them back in the lobby.
+            Log.Warn($"{row.Name} was not admitted: {error}");
+            ctx.Db.WaitingPlayer.Insert(new WaitingPlayer { Name = row.Name });
+        }
+    }
+}
+```
+
+</TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
@@ -252,15 +396,69 @@ pub fn on_admit_player_result(ctx: &ReducerContext, row: AdmitPlayerOutbox, resu
 ```
 
 </TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+// lobby/src/lib.cpp
+#include <spacetimedb.h>
+#include <game_world/bindings.h>
+
+using namespace SpacetimeDB;
+namespace gw = game_world;
+
+struct WaitingPlayer {
+    std::string name;
+};
+SPACETIMEDB_STRUCT(WaitingPlayer, name)
+SPACETIMEDB_TABLE(WaitingPlayer, waiting_player, Public)
+FIELD_PrimaryKey(waiting_player, name)
+
+// Each row is a call to `admit_player` in a game world.
+struct AdmitPlayerOutbox {
+    uint64_t msg_id;
+    gw::Identity world;
+    std::string name;
+};
+SPACETIMEDB_STRUCT(AdmitPlayerOutbox, msg_id, world, name)
+SPACETIMEDB_OUTBOX_TABLE(AdmitPlayerOutbox, admit_player_outbox, Private, gw::reducers::admit_player)
+FIELD_PrimaryKeyAutoInc(admit_player_outbox, msg_id)
+FIELD_Target(admit_player_outbox, world)
+
+SPACETIMEDB_REDUCER(join_lobby, ReducerContext ctx, std::string name) {
+    ctx.db[waiting_player].insert(WaitingPlayer{name});
+    return Ok();
+}
+
+SPACETIMEDB_REDUCER(send_to_world, ReducerContext ctx, std::string name, gw::Identity world) {
+    if (!ctx.db[waiting_player_name].delete_by_key(name)) {
+        return Err(name + " is not in the lobby");
+    }
+    // The call is sent if, and only if, this transaction commits.
+    ctx.db[admit_player_outbox].insert(AdmitPlayerOutbox{0, world, name});
+    return Ok();
+}
+
+SPACETIMEDB_REDUCER_ON_RESULT(admit_player_outbox, on_admit_player_result,
+                              ReducerContext ctx, AdmitPlayerOutbox row, OutboxResult result) {
+    if (result.is_err()) {
+        // The world turned the player away, so put them back in the lobby.
+        LOG_WARN(row.name + " was not admitted: " + result.unwrap_err());
+        ctx.db[waiting_player].insert(WaitingPlayer{row.name});
+    }
+    return Ok();
+}
+```
+
+</TabItem>
 </Tabs>
 
-For clarity, the rest of this page uses the "canonical names" for tables and columns. Canonical names are the names that are used in SQL and the CLI, such as `admit_player_outbox`. Canonical names are distinguished from "accessor names", which are used as identifiers in source code. For example, TypeScript code typically uses camel case, such as `admitPlayerOutbox`.
+For clarity, the rest of this page uses the "canonical names" for tables and columns. Canonical names are the names that are used in SQL and the CLI, such as `admit_player_outbox`. Canonical names are distinguished from "accessor names", which are used as identifiers in source code and follow each language's conventions.
 
 `admit_player_outbox` is the outbox table. Its outbox option declares the reducer it calls, `admit_player` from the `game_world` bindings, and each of its rows corresponds to a single reducer call. `msg_id` identifies the row and the call. `world` is the target column, which holds the identity of the database to call. `name` supplies the `name` parameter of `admit_player`. [Outbox tables](#outbox-tables) describes these rules in full.
 
 `send_to_world` removes the player from `waiting_player` and inserts a row into the outbox, in the same transaction. If the player isn't waiting, the reducer fails, its transaction rolls back, and no call is sent.
 
-`on_admit_player_result` is the outbox's `on_result` reducer. After `admit_player` has run in the world, Spacetime runs `on_admit_player_result` on the lobby database, passing it the row and the result of the call. If the world turned the player away, would put them back on the waiting list. See [Handling results](#handling-results).
+`on_admit_player_result` is the outbox's `on_result` reducer. After `admit_player` has run in the world, Spacetime runs `on_admit_player_result` on the lobby database, passing it the row and the result of the call. If the world turned the player away, it puts them back on the waiting list. See [Handling results](#handling-results).
 
 ### Try it
 
@@ -322,16 +520,7 @@ We can see in the lobby's log, by running `spacetime logs lobby`, the reason why
 
 ## Outbox tables
 
-An outbox table's rows are calls to one reducer in another database. To declare one, give a table the outbox option with a reducer from the receiver bindings:
-
-| | TypeScript | Rust |
-| --- | --- | --- |
-| Outbox option | `outbox: { receiver: gw.reducers.admitPlayer }` in the options of `table()` | `outbox(game_world::admit_player)` in `#[table(...)]` |
-| Message ID column | `t.u64().primaryKey().autoInc()` | `#[primary_key]` and `#[auto_inc]` on a `u64` |
-| Target column | `gw.identity().target()` | `#[target]` on a `game_world::Identity` |
-| Parameter alias | `.param({ name: 'name' })` | `#[param(name = name)]` |
-
-Columns in an outbox table must follow these rules:
+An outbox table's rows are calls to one reducer in another database. To declare one, give a table the outbox option with a reducer from the receiver bindings. Its columns must follow these rules:
 
 - **One message ID** The primary key must be a single `u64` column with auto-increment. If a `0` value is specified, Spacetime will automatically assign the ID on insert. The column can have any name.
 - **One target** The target column references the identity of the database to call. It must have the identity type from the receiving module's bindings, and be marked as the target. A plain `Identity` column can't be the target. The column can have any name.
@@ -356,6 +545,40 @@ const admitPlayerOutbox = table(
 );
 ```
 
+- `outbox: { receiver: gw.reducers.admitPlayer }` in the options of `table()` declares the outbox and the reducer it calls.
+- The message ID column is `t.u64().primaryKey().autoInc()`.
+- The target column is `gw.identity().target()`.
+- A column supplies the parameter whose name in the bindings matches the column's key. `.param({ name: 'name' })` maps a column to a parameter with another name.
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[SpacetimeDB.Table(Accessor = "AdmitPlayerOutbox", Outbox = typeof(Gw.Reducers.AdmitPlayer))]
+public partial struct AdmitPlayerOutbox
+{
+    [SpacetimeDB.PrimaryKey, SpacetimeDB.AutoInc]
+    public ulong MsgId;
+
+    [SpacetimeDB.Target]
+    public Gw.Identity World;
+
+    // Supplies the `name` parameter of AdmitPlayer.
+    [SpacetimeDB.Param("name")]
+    public string PlayerName;
+
+    // Not sent. The OnResult reducer can read it.
+    public Timestamp RequestedAt;
+}
+```
+
+- `Outbox = typeof(Gw.Reducers.AdmitPlayer)` in `[Table]` declares the outbox and the reducer it calls.
+- The message ID column is a `ulong` marked `[PrimaryKey, AutoInc]`.
+- The target column is a `Gw.Identity` marked `[Target]`.
+- A field supplies the parameter whose name is the field's name in snake case, so a `PlayerName` field would supply a `player_name` parameter. `[Param("name")]` maps a field to a parameter with another name, and takes the parameter's name in snake case.
+- If the row type has several tables, `[Target]` and `[Param]` take a `Table` to apply to only one of them, such as `[Target(Table = "AdmitPlayerOutbox")]`.
+- Outbox tables must be declared in the module's own project, not in a library project it references.
+
 </TabItem>
 <TabItem value="rust" label="Rust">
 
@@ -377,6 +600,36 @@ pub struct AdmitPlayerOutbox {
 }
 ```
 
+- `outbox(game_world::admit_player)` in `#[table(...)]` declares the outbox and the reducer it calls.
+- The message ID column is a `u64` marked `#[primary_key]` and `#[auto_inc]`.
+- The target column is a `game_world::Identity` marked `#[target]`.
+- A field supplies the parameter with the same name. `#[param(name = name)]` maps a field to a parameter with another name.
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+struct AdmitPlayerOutbox {
+    uint64_t msg_id;
+    gw::Identity world;
+    // Supplies the `name` parameter of admit_player.
+    std::string player_name;
+    // Not sent. The on_result reducer can read it.
+    Timestamp requested_at;
+};
+SPACETIMEDB_STRUCT(AdmitPlayerOutbox, msg_id, world, player_name, requested_at)
+SPACETIMEDB_OUTBOX_TABLE(AdmitPlayerOutbox, admit_player_outbox, Private, gw::reducers::admit_player)
+FIELD_PrimaryKeyAutoInc(admit_player_outbox, msg_id)
+FIELD_Target(admit_player_outbox, world)
+FIELD_Param(admit_player_outbox, player_name, name)
+```
+
+- `SPACETIMEDB_OUTBOX_TABLE(...)`, in place of `SPACETIMEDB_TABLE`, declares the outbox and the reducer it calls.
+- The message ID column is a `uint64_t` marked with `FIELD_PrimaryKeyAutoInc`.
+- The target column is a `gw::Identity` marked with `FIELD_Target`.
+- A field supplies the parameter with the same name. `FIELD_Param` maps a field to a parameter with another name.
+- Several tables can share a row type. `FIELD_Target` and `FIELD_Param` take a table name, so they apply to only that table.
+
 </TabItem>
 </Tabs>
 
@@ -390,7 +643,12 @@ spacetime sql lobby "SELECT * FROM admit_player_outbox"
 
 ### Generated outbox declarations
 
-You can always declare an outbox by manually specifying the table and types. However, in TypeScript, the receiver bindings can declare an outbox for you. `gw.outbox.admitPlayer()` returns an outbox table with a `msgId` message ID column, a `target` column, and a column for each parameter of the reducer:
+You can always declare an outbox by manually specifying the table and types. However, the receiver bindings can also declare an outbox for you, with a message ID column, a target column, and a column for each parameter of the reducer:
+
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+`gw.outbox.admitPlayer()` returns an outbox table with a `msgId` message ID column and a `target` column:
 
 ```typescript
 const spacetimedb = schema({
@@ -403,6 +661,53 @@ ctx.db.admitPlayerOutbox.insert({ msgId: 0n, target: world, name });
 ```
 
 Like `table()`, it takes an optional `name`. Without one, the table is named after its key in `schema()`. It can't declare an outbox for a reducer with a parameter named `msgId` or `target`. For that reducer, use `table()` to manually declare an outbox table, and give the message ID and target columns other names.
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+Put `[Outbox]` on an empty `partial struct`, in place of `[Table]`, and pass it the reducer from the bindings. It declares the struct as an outbox table with a `MsgId` message ID column, a `Target` column, and a column for each parameter, named in Pascal case:
+
+```csharp
+[Outbox(typeof(Gw.Reducers.AdmitPlayer), Accessor = "AdmitPlayerOutbox")]
+public partial struct AdmitPlayerOutbox { }
+
+// Inside a reducer:
+ctx.Db.AdmitPlayerOutbox.Insert(new AdmitPlayerOutbox { MsgId = 0, Target = world, Name = name });
+```
+
+Like `[Table]`, it takes an `Accessor`, and optionally a `Name` and `Public`. It can't declare an outbox for a reducer with a parameter named `msg_id` or `target`. For that reducer, use `[Table]` to manually declare an outbox table, and give the message ID and target columns other names.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+`outbox!(game_world::admit_player)` declares an `admit_player_outbox` table, with an `AdmitPlayerOutbox` row type, a `msg_id` message ID column and a `target` column:
+
+```rust
+spacetimedb::outbox!(game_world::admit_player);
+
+// Inside a reducer:
+ctx.db.admit_player_outbox().insert(AdmitPlayerOutbox { msg_id: 0, target: world, name });
+```
+
+Pass `accessor = ...` or `name = "..."` to name the table differently. It can't declare an outbox for a reducer with a parameter named `msg_id` or `target`, or a second outbox for the same reducer. For those, use `#[table]` to manually declare an outbox table, and give the message ID and target columns other names.
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+`SPACETIMEDB_OUTBOX_FOR` declares a private outbox table whose row type, `outbox_row`, the bindings generate for each reducer. The row has a `msg_id` message ID column and a `target` column:
+
+```cpp
+SPACETIMEDB_OUTBOX_FOR(gw::reducers::admit_player, admit_player_outbox)
+using AdmitPlayerOutbox = gw::reducers::admit_player::outbox_row;
+
+// Inside a reducer:
+ctx.db[admit_player_outbox].insert(AdmitPlayerOutbox{0, world, name});
+```
+
+It takes an optional third argument, the table's name, such as `"admit_player_calls"`. The bindings don't generate a row type for a reducer with a parameter named `msg_id` or `target`, or a parameter whose name is a C++ keyword. For that reducer, use `SPACETIMEDB_OUTBOX_TABLE` to manually declare an outbox table.
+
+</TabItem>
+</Tabs>
 
 ## Receiving calls
 
@@ -431,6 +736,28 @@ export const admitPlayer = spacetimedb.reducer(
 ```
 
 </TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[SpacetimeDB.Table(Accessor = "TrustedLobby")]
+public partial struct TrustedLobby
+{
+    [SpacetimeDB.PrimaryKey]
+    public Identity Identity;
+}
+
+[SpacetimeDB.Reducer]
+public static void AdmitPlayer(ReducerContext ctx, string name)
+{
+    if (ctx.Db.TrustedLobby.Identity.Find(ctx.Sender) is null)
+    {
+        throw new Exception("Only a trusted lobby can admit players");
+    }
+    ctx.Db.Player.Insert(new Player { Name = name });
+}
+```
+
+</TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
@@ -447,6 +774,26 @@ pub fn admit_player(ctx: &ReducerContext, name: String) -> Result<(), String> {
     }
     ctx.db.player().insert(Player { name });
     Ok(())
+}
+```
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+struct TrustedLobby {
+    Identity identity;
+};
+SPACETIMEDB_STRUCT(TrustedLobby, identity)
+SPACETIMEDB_TABLE(TrustedLobby, trusted_lobby, Private)
+FIELD_PrimaryKey(trusted_lobby, identity)
+
+SPACETIMEDB_REDUCER(admit_player, ReducerContext ctx, std::string name) {
+    if (!ctx.db[trusted_lobby_identity].find(ctx.sender())) {
+        return Err("Only a trusted lobby can admit players");
+    }
+    ctx.db[player].insert(Player{name});
+    return Ok();
 }
 ```
 
@@ -479,6 +826,22 @@ export const onAdmitPlayerResult = spacetimedb.reducer(
 ```
 
 </TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+[SpacetimeDB.Reducer, SpacetimeDB.OnResult(typeof(AdmitPlayerOutbox))]
+public static void OnAdmitPlayerResult(ReducerContext ctx, AdmitPlayerOutbox row, Result<Unit, string> result)
+{
+    if (result is Result<Unit, string>.ErrR(var error))
+    {
+        // The call failed, and `error` says why.
+    }
+}
+```
+
+`[OnResult]` takes the outbox table's row type. If the row type has more than one outbox table, also give the table's accessor, as in `[OnResult(typeof(AdmitPlayerOutbox), Table = "AdmitPlayerOutbox")]`. The reducer must take the `ReducerContext`, the row, and a `Result<Unit, string>`, and the compiler reports an error otherwise.
+
+</TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
@@ -487,6 +850,19 @@ pub fn on_admit_player_result(ctx: &ReducerContext, row: AdmitPlayerOutbox, resu
     if let Err(error) = result {
         // The call failed, and `error` says why.
     }
+}
+```
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+SPACETIMEDB_REDUCER_ON_RESULT(admit_player_outbox, on_admit_player_result,
+                              ReducerContext ctx, AdmitPlayerOutbox row, OutboxResult result) {
+    if (result.is_err()) {
+        // The call failed, and result.unwrap_err() says why.
+    }
+    return Ok();
 }
 ```
 
@@ -513,11 +889,34 @@ If the `on_result` reducer itself fails, its changes roll back, but SpacetimeDB 
 
 ## Target identities
 
-A target column's type comes from the receiving module's bindings: `gw.identity()` in TypeScript, and `game_world::Identity` in Rust. Each set of bindings has its own identity type, so the compiler rejects a row that sends one module's reducer to an identity meant for another module. In the database and to clients, the column is an ordinary `Identity`.
+A target column's type comes from the receiving module's bindings. Each set of bindings has its own identity type, so the compiler rejects a row that sends one module's reducer to an identity meant for another module. In the database and to clients, the column is an ordinary `Identity`.
 
 The type records which module you mean to call. It doesn't check that the identity belongs to a database running that module. A call to a database that doesn't have a matching reducer fails with an error. A call to an identity of a database which doesn't exist is never delivered, and Spacetime keeps retrying it indefinitely until it is removed from the outbox.
 
-A reducer can take a target as an argument, as `send_to_world` does, or read one from a table column of the same type. In Rust, wrap a plain `Identity` to get one: `game_world::Identity(identity)`. In TypeScript, a plain `Identity` can't be a target, but index lookups on a column of the target's type accept one. To call back the database that called you, look up `ctx.sender` in a table of databases you trust, and use the identity in the row that the lookup returns.
+A reducer can take a target as an argument, as `send_to_world` does, or read one from a table column of the same type. To call back the database that called you, look up `ctx.sender` in a table of databases you trust, and use the identity in the row that the lookup returns.
+
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+The target type is `gw.identity()`. A plain `Identity` can't be a target, but index lookups on a column of the target's type accept one.
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+The target type is `Gw.Identity`. Convert a plain `Identity` to it explicitly, as in `(Gw.Identity)identity`. A `Gw.Identity` converts back to a plain `Identity` implicitly.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+The target type is `game_world::Identity`. Wrap a plain `Identity` to get one: `game_world::Identity(identity)`. An index on a column of this type can't be used for lookups, so iterate over the table and compare instead.
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+The target type is `game_world::Identity`. Construct one from a plain `Identity` explicitly: `game_world::Identity{identity}`.
+
+</TabItem>
+</Tabs>
 
 ## Changing a receiving reducer
 
@@ -527,11 +926,46 @@ Receiver bindings capture the receiving reducer's name and parameters when you g
 IDC reducer signature mismatch for admit_player: expected 085a98d187205ddd5cb574208fc8f7aa6728c078ae72865f742a48751056824d, got c9d10b4c604f6cb0f1a51826e6b23b0779772ff375d196fd26b0d5754af9b56a
 ```
 
-To pick up the change, regenerate the bindings and republish the sending database. If the outbox no longer matches the reducer, the sending module fails to compile, with an error that points to the issue with parameters:
+To pick up the change, regenerate the bindings and republish the sending database. If the outbox no longer matches the reducer, you get an error that points to the issue with parameters:
+
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+The sending module fails when it loads, so publishing it fails:
+
+```text
+TypeError: Outbox requires exactly one column for receiver parameter 'level'
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+The sending module fails to compile:
+
+```text
+error STDB0046: AdmitPlayerOutbox has no column for parameter `level` of admit_player. Add a column named like it, or mark one with [Param("level")].
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+The sending module fails to compile:
 
 ```text
 error: outbox has no column matching remote reducer parameter `level`
 ```
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+The compiler checks `FIELD_Target`, `FIELD_Param`, and the `on_result` reducer's parameters, and the remaining checks run when the module is published. Publishing fails with an error that names the problem, the parameter, and the outbox table:
+
+```text
+ERROR_CONSTRAINT_REGISTRATION_OUTBOX_NO_COLUMN_FOR_PARAM_level_admit_player_outbox
+```
+
+</TabItem>
+</Tabs>
 
 Adding a column to an outbox table follows the usual [automatic migration](./00500-migrations/00200-automatic-migrations.md) rules, so the new column needs a default value.
 
@@ -539,14 +973,11 @@ To change a reducer without failing calls from databases that haven't regenerate
 
 ## Current limitations
 
-- Only Rust and TypeScript modules can declare outbox tables.
-
 - The sending and receiving databases must be published to the same server or cluster. A database can't call a database on another server, such as a database on Maincloud from a self-hosted one.
 - Receiver bindings are generated from the receiving module's source code, so the sending module's project needs a copy of it. They can't be generated from a published database alone.
 - Receiver bindings include only the receiving module's own reducers, not the reducers of its [submodules](./00600-modules.md).
 - Outbox rows can't be updated or deleted, so a pending call can't be cancelled.
 - A call that can't be delivered, for example because no database has the target identity, stays pending and holds up later calls through the same outbox to the same database.
-- In Rust, an index on a column of a receiver's identity type, such as `game_world::Identity`, can't be used for lookups. Iterate over the table and compare instead.
 
 ## Next steps
 
