@@ -66,6 +66,27 @@ fn stale_view_backing_table_test() -> Smoketest {
 }
 
 #[test]
+fn test_load_view_without_parameter_table() {
+    require_local_server!();
+
+    let test = Smoketest::builder()
+        .data_dir_fixture(
+            workspace_root().join("crates/smoketests/fixtures/missing-view-param"),
+            STALE_VIEW_BACKING_TABLE_FIXTURE_IDENTITY,
+        )
+        .autopublish(false)
+        .build();
+
+    test.new_identity().unwrap();
+    test.assert_sql(
+        "SELECT table_name FROM st_table WHERE table_name = 'answer'",
+        r#" table_name
+------------
+ "answer""#,
+    );
+}
+
+#[test]
 fn test_repair_stale_sender_scoped_view_backing_table_on_startup() {
     require_local_server!();
 
