@@ -24,7 +24,7 @@
 #![allow(clippy::result_large_err)]
 
 use log::error;
-use spacetimedb_data_structures::map::{HashCollectionExt as _, HashMap};
+use spacetimedb_data_structures::map::HashCollectionExt as _;
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::compression::{
     compress_with_zstd, CompressCount, CompressReader, CompressType, CompressionAlgorithm,
@@ -40,7 +40,7 @@ use spacetimedb_paths::FromPathUnchecked;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::tiered::{
-    BlobError, BlobMap, BlobScan, ObjectKey, ObjectStoreError, PageError, PageHash, ScannedBlob,
+    BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, ScannedBlob,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, table::Table};
 use std::fs::{self, File};
@@ -1294,28 +1294,24 @@ impl SnapshotRepository {
             let snapshot_file_path = snapshot_dir.snapshot_file(*tx_offset);
             let (_, manifest, _) = common::read_from_file(&snapshot_file_path)?;
             let snapshot = manifest.into_writable(snapshot_dir)?;
-            // TODO: Use no-hasher map with ObjectKey directly.
-            snapshot
-                .object_keys_and_file_paths()
-                .map(|(key, path)| (blake3::Hash::from(key), path))
-                .collect()
+            snapshot.object_keys_and_file_paths().collect()
         } else {
-            HashMap::new()
+            ObjectMap::new()
         };
 
         // Replace the original file with the compressed one.
         fn compress(
-            old: &HashMap<blake3::Hash, PathBuf>,
+            old: &ObjectMap<PathBuf>,
             src: &PathBuf,
-            hash: Option<blake3::Hash>,
+            key: Option<ObjectKey>,
             stats: Option<&mut ObjectCompressionStats>,
         ) -> Result<(), SnapshotError> {
             let read = CompressReader::new(o_rdonly().open(src)?)?;
             if read.is_compressed() {
                 return Ok(()); // Already compressed
             }
-            if let Some(hash) = hash
-                && let Some(old_path) = old.get(&hash)
+            if let Some(key) = key
+                && let Some(old_path) = old.get(&key)
             {
                 let old_file = CompressReader::new(o_rdonly().open(old_path)?)?;
                 if old_file.is_compressed() {
@@ -1347,8 +1343,8 @@ impl SnapshotRepository {
         log::info!("Compressing snapshot {snapshot_dir:?} of replica {replica_id}",);
 
         let snapshot = manifest.into_writable(snapshot_dir)?;
-        for (hash, path) in snapshot.object_keys_and_file_paths() {
-            compress(&old, &path, Some(hash.into()), Some(&mut stats)).inspect_err(|err| {
+        for (key, path) in snapshot.object_keys_and_file_paths() {
+            compress(&old, &path, Some(key), Some(&mut stats)).inspect_err(|err| {
                 log::error!("Failed to compress object file {path:?}: {err}");
             })?;
         }
