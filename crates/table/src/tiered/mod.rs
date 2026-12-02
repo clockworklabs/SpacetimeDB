@@ -17,7 +17,7 @@ mod storage;
 
 pub(crate) use self::{blob_set::DiskPinnedBlobHandle, page_set::DiskPinnedPageHandle};
 pub use self::{
-    blob_set::{BlobHandle, BlobMap, BlobReadSet, BlobScan, BlobSet, ScannedBlob, ScannedBlobData},
+    blob_set::{BlobHandle, BlobMap, BlobReadSet, BlobScan, BlobSet, ScannedBlob},
     budget::{BudgetExceeded, BudgetPermit, ByteBudget, ByteBudgetConfig, ByteBudgetUsage},
     error::{BlobError, EvictionError, ObjectStoreError, PageError, TrimError},
     map::{ObjectKey, ObjectMap, PageHash},
@@ -187,6 +187,10 @@ impl TieredDatabaseStorage {
 
     pub fn new_empty_blob_set(&self) -> BlobSet {
         BlobSet::new(self.cache.clone(), self.store.clone())
+    }
+
+    pub fn store(&self) -> &TieredStorage {
+        &self.store
     }
 }
 

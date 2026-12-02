@@ -13,7 +13,7 @@ use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
     page_pool::PagePool,
     table::Table,
-    tiered::{BlobMap, ObjectKey, ObjectStoreError, ScannedBlob},
+    tiered::{BlobMap, BlobScan, ObjectKey},
 };
 
 use crate::{
@@ -73,7 +73,7 @@ impl Snapshot {
         repo: &SnapshotRepo,
         parent: Option<&SnapshotDirPath>,
         tables: impl Iterator<Item = &'db mut Table>,
-        blobs: impl Iterator<Item = Result<ScannedBlob<'a>, ObjectStoreError>>,
+        blobs: BlobScan<'a>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
         let parent = parent.map(SnapshotRepo::open).transpose()?;

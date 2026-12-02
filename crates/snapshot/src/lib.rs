@@ -40,7 +40,7 @@ use spacetimedb_paths::FromPathUnchecked;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::tiered::{
-    BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, ScannedBlob,
+    BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, table::Table};
 use std::collections::BTreeSet;
@@ -542,7 +542,7 @@ impl WritableSnapshot {
         &mut self,
         parent: Option<&SnapshotDirPath>,
         tables: impl Iterator<Item = &'db mut Table>,
-        blobs: impl Iterator<Item = Result<ScannedBlob<'a>, ObjectStoreError>>,
+        blobs: BlobScan<'a>,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
         match &mut self.inner {
@@ -948,7 +948,7 @@ impl SnapshotRepository {
 
         let mut object_repo = manifest.into_writable(&snapshot_dir)?;
         let parent = self.latest_snapshot()?.map(|offset| self.snapshot_dir_path(offset));
-        object_repo.write_objects(parent.as_ref(), tables, blobs.iter(), &mut counter)?;
+        object_repo.write_objects(parent.as_ref(), tables, blobs, &mut counter)?;
 
         log::info!(
             "[{}] SNAPSHOT {:0>20}: Hardlinked {} objects and wrote {} objects",

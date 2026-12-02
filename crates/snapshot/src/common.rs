@@ -18,7 +18,7 @@ use spacetimedb_table::{
     page::Page,
     page_pool::PagePool,
     table::Table,
-    tiered::{BlobMap, ObjectStoreError, ScannedBlob},
+    tiered::{BlobMap, BlobScan},
 };
 use tempfile::NamedTempFile;
 
@@ -243,7 +243,7 @@ pub(crate) fn write_blobs<'a>(
     parent: Option<&DirTrie>,
     mut on_write: impl FnMut(BlobEntry),
     counter: &mut CountCreated,
-    blobs: impl Iterator<Item = Result<ScannedBlob<'a>, ObjectStoreError>>,
+    blobs: BlobScan<'a>,
 ) -> Result<(), SnapshotError> {
     let io_error = |hash, cause| SnapshotError::WriteObject {
         ty: ObjectType::Blob(hash),
@@ -251,10 +251,14 @@ pub(crate) fn write_blobs<'a>(
         source_repo: parent.map(|src| src.root().to_path_buf()),
         cause,
     };
-    for blob in blobs {
-        let blob = blob?;
-        repo.hardlink_or_write(parent, &blob.hash.data, || blob.data, counter)
-            .map_err(|e| io_error(blob.hash, e))?;
+    for blob in blobs.iter() {
+        repo.hardlink_or_write(
+            parent,
+            &blob.hash.data,
+            || blob.data().map_err(io::Error::other),
+            counter,
+        )
+        .map_err(|e| io_error(blob.hash, e))?;
         on_write(BlobEntry {
             hash: blob.hash,
             uses: blob.uses.get() as u32,
@@ -280,13 +284,18 @@ pub(crate) fn write_tables<'a>(
                     let page = page.read();
                     debug_assert!(page.unmodified_hash().copied() == Some(hash));
 
-                    repo.hardlink_or_write(parent, hash.as_bytes(), || bsatn::to_vec(&*page).unwrap(), counter)
-                        .map_err(|cause| SnapshotError::WriteObject {
-                            ty: ObjectType::Page(hash),
-                            dest_repo: repo.root().to_path_buf(),
-                            source_repo: parent.map(|src| src.root().to_path_buf()),
-                            cause,
-                        })?;
+                    repo.hardlink_or_write(
+                        parent,
+                        hash.as_bytes(),
+                        || bsatn::to_vec(&*page).map_err(io::Error::other),
+                        counter,
+                    )
+                    .map_err(|cause| SnapshotError::WriteObject {
+                        ty: ObjectType::Page(hash),
+                        dest_repo: repo.root().to_path_buf(),
+                        source_repo: parent.map(|src| src.root().to_path_buf()),
+                        cause,
+                    })?;
 
                     hash
                 }

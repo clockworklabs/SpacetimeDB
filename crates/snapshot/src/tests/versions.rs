@@ -5,7 +5,7 @@ use spacetimedb_sats::{product, AlgebraicType};
 use spacetimedb_schema::schema::TableSchema;
 use spacetimedb_table::{
     indexes::SquashedOffset,
-    tiered::{EvictionPolicy, ScannedBlobData, TieredDatabaseStorage, TieredStorageConfig},
+    tiered::{EvictionPolicy, ScannedBlob, TieredDatabaseStorage, TieredStorageConfig},
 };
 use tempfile::tempdir;
 
@@ -78,13 +78,11 @@ fn capture(
     let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let mut tables = [new_table(TABLE, &storage), new_table(EMPTY_TABLE, &storage)];
     tables[0].insert(storage.blobs(), &product![row])?;
-    let blob = ScannedBlob {
-        hash: BlobHash::hash_from_bytes(bytes),
-        uses: NonZeroUsize::new(BLOB_USES.try_into().unwrap()).unwrap(),
-        data: ScannedBlobData::Resident(bytes),
-    };
+    for _ in 0..BLOB_USES {
+        storage.blobs().insert(EvictionPolicy::Disk, bytes).unwrap();
+    }
     let mut counter = CountCreated::default();
-    writable.write_objects(None, tables.iter_mut(), std::iter::once(Ok(blob)), &mut counter)?;
+    writable.write_objects(None, tables.iter_mut(), storage.blobs().scan(), &mut counter)?;
     assert_eq!(counter.objects_written, 2);
     assert_eq!(counter.objects_hardlinked, 0);
 
