@@ -191,24 +191,24 @@ type ModuleFunctions<
 // with the alias (connection tables); otherwise the target is reused as is.
 type TableAliases<
   T,
-  A extends Record<string, string>,
+  AliasMap extends Record<string, string>,
   Rewrite extends boolean = true,
 > = {
   /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
-  readonly [K in Exclude<keyof A, keyof T>]: A[K] extends keyof T
+  readonly [K in Exclude<keyof AliasMap, keyof T>]: AliasMap[K] extends keyof T
     ? Rewrite extends true
-      ? Omit<T[A[K]], 'accessorName'> & { readonly accessorName: K }
-      : T[A[K]]
+      ? Omit<T[AliasMap[K]], 'accessorName'> & { readonly accessorName: K }
+      : T[AliasMap[K]]
     : never;
 };
 
 export type RemoteModuleOfSchema<
   Module,
-  A extends Record<string, string> = {},
+  AliasMap extends Record<string, string> = {},
 > = RemoteModule<
   {
     tables: Extract<ModuleTables<Module>, Record<string, UntypedTableDef>> &
-      TableAliases<ModuleTables<Module>, A>;
+      TableAliases<ModuleTables<Module>, AliasMap>;
   },
   { reducers: readonly ModuleFunctions<Module, 'reducer'>[] },
   { procedures: readonly ModuleFunctions<Module, 'procedure'>[] }
@@ -218,25 +218,27 @@ type AccessorMap<T extends { accessorName: string }> = NestAccessors<
   ConvertToAccessorMap<readonly T[]>
 >;
 
-type WithAliases<T, A extends Record<string, string>> = T &
-  TableAliases<T, A, false>;
+type WithAliases<T, AliasMap extends Record<string, string>> = T &
+  TableAliases<T, AliasMap, false>;
 export type ClientConnection<
   Module,
-  A extends Record<string, string> = {},
-> = DbConnectionImpl<RemoteModuleOfSchema<Module, A>>;
+  AliasMap extends Record<string, string> = {},
+> = DbConnectionImpl<RemoteModuleOfSchema<Module, AliasMap>>;
 
-export interface Client<Module, A extends Record<string, string> = {}> {
-  DbConnection: typeof DbConnectionImpl<RemoteModuleOfSchema<Module, A>> & {
+export interface Client<Module, AliasMap extends Record<string, string> = {}> {
+  DbConnection: typeof DbConnectionImpl<
+    RemoteModuleOfSchema<Module, AliasMap>
+  > & {
     /** Creates a new connection builder to configure and connect to the remote SpacetimeDB instance. */
-    builder(): Builder<ClientConnection<Module, A>>;
+    builder(): Builder<ClientConnection<Module, AliasMap>>;
   };
-  DbConnectionBuilder: typeof Builder<ClientConnection<Module, A>>;
+  DbConnectionBuilder: typeof Builder<ClientConnection<Module, AliasMap>>;
   SubscriptionBuilder: typeof SubscriptionBuilderImpl<
-    RemoteModuleOfSchema<Module, A>
+    RemoteModuleOfSchema<Module, AliasMap>
   >;
   tables: WithAliases<
     NestAccessors<QueryBuilder<RemoteModuleOfSchema<Module>>>,
-    A
+    AliasMap
   >;
   reducers: AccessorMap<ModuleFunctions<Module, 'reducer'>>;
   procedures: AccessorMap<ModuleFunctions<Module, 'procedure'>>;
@@ -295,14 +297,14 @@ function nest<T extends Record<string, unknown>>(flat: T): NestAccessors<T> {
 /** Construct the client API from body-free module schemas. */
 export function createClient<
   const M extends ModuleSchemaExports,
-  const A extends Record<string, string> = {},
+  const AliasMap extends Record<string, string> = {},
 >(
   // `[X] extends [never]` (tuple-wrapped to avoid distributing over `never`)
   // detects an imprecise schema; intersecting with `never` makes the argument
   // unassignable, giving a compile error instead of a loosely typed client.
   moduleSchema: M & ([ModuleTables<M>] extends [never] ? never : unknown),
-  options: { cliVersion?: string; tableAliases?: A } = {}
-): Client<M, A> {
+  options: { cliVersion?: string; tableAliases?: AliasMap } = {}
+): Client<M, AliasMap> {
   const remote: UntypedRemoteModule & {
     reducers: UntypedRemoteModule['reducers'][number][];
     procedures: UntypedRemoteModule['procedures'][number][];
@@ -465,5 +467,5 @@ export function createClient<
     tables,
     reducers,
     procedures,
-  } as unknown as Client<M, A>;
+  } as unknown as Client<M, AliasMap>;
 }
