@@ -43,6 +43,7 @@ use spacetimedb_table::tiered::{
     BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, ScannedBlob,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, table::Table};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
 use std::ops::{Range, RangeBounds};
@@ -347,16 +348,22 @@ struct UnflushedSnapshotInner {
 
 impl UnflushedSnapshotInner {
     fn sync_all(self) -> Result<SnapshotDirPath, SnapshotError> {
-        // Sync all objects and their parent directories.
-        // The paths yielded by the [Snapshot::files] iterator are constructed
-        // by [DirTree::file_path], which creates a path with a parent.
-        // `parent()` is thus known to succeed.
+        let root = self.repo.root();
+        // Recursively fsync all objects and their parent directories.
+        let mut visited = BTreeSet::new();
         for path in self.repo.file_paths() {
             FileOrDirPath::File(&path).sync_all()?;
-            FileOrDirPath::Dir(path.parent().unwrap()).sync_all()?;
+
+            for dir in path.ancestors().skip(1) {
+                if dir == root || visited.contains(dir) {
+                    break;
+                }
+                FileOrDirPath::Dir(dir).sync_all()?;
+                visited.insert(dir.to_path_buf());
+            }
         }
-        // Sync the root directory of the object repo
-        FileOrDirPath::Dir(self.repo.root()).sync_all()?;
+        // For v0 repositories, the root needs to be synced.
+        FileOrDirPath::Dir(root).sync_all()?;
         // Write out the snapshot file (syncs internally).
         self.repo.commit()?;
 
