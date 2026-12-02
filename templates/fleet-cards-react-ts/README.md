@@ -125,7 +125,7 @@ A card game needs information that only one player can see. The module keeps it 
 - `move` is public too. It is an event table: a row is sent to the clients once, and the table never keeps it. See [Understand moves](#understand-moves).
 - `card` is private. Clients cannot subscribe to it.
 - `my_hand` is a view that returns only the caller's own cards in hand. Your opponent's hand never leaves the server.
-- Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`, so there is no hidden order to read.
+- Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`.
 - `game_timer` is a schedule table. It runs `run_timer` to end a turn after 45 seconds, to seat the computer player, to play the computer's turn, and to delete a finished game after a minute. Two timed-out turns in a row lose the game.
 
 ## Understand moves

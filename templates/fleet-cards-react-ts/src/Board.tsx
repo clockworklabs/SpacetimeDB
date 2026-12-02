@@ -191,14 +191,12 @@ export function Board({
     const slot = targetSlot(target);
     if (card.kind.tag === 'Ship' && slot === undefined) return;
     if (slot !== undefined) placing.current = slot;
-    // A spell that hits every enemy ship takes no target.
+    // A spell that takes no target is aimed at a lane, which names no ship.
     send(
       card,
       slot !== undefined
         ? onPlayCard(card.id, slot)
-        : card.aim.tag === 'None'
-          ? onCastSpell(card.id)
-          : onCastSpell(card.id, shipId)
+        : onCastSpell(card.id, shipId)
     );
   };
 

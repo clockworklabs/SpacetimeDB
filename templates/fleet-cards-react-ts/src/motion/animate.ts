@@ -173,15 +173,15 @@ export function flash(
     );
     return;
   }
-  const shake = (x: number, y: number) =>
+  const rattle = (x: number, y: number) =>
     ship ? { translate: `${x}px ${y}px` } : {};
   element.animate(
     steps([
-      { filter: glow(4, 18), ...shake(-7, 0) },
-      { ...shake(6, 2), offset: 0.2 },
-      { filter: glow(1.6, 12), ...shake(-4, -1), offset: 0.4 },
-      { ...shake(3, 0), offset: 0.6 },
-      { ...shake(-1, 0), offset: 0.8 },
+      { filter: glow(4, 18), ...rattle(-7, 0) },
+      { ...rattle(6, 2), offset: 0.2 },
+      { filter: glow(1.6, 12), ...rattle(-4, -1), offset: 0.4 },
+      { ...rattle(3, 0), offset: 0.6 },
+      { ...rattle(-1, 0), offset: 0.8 },
       {},
     ]),
     { delay, duration: 550 }

@@ -610,9 +610,9 @@ function addSeat(
 }
 
 // Decks are never stored in order: each draw picks a random card left in the
-// deck, so there is no hidden order for anyone to read. Drawing from an empty
-// deck damages your mothership instead, a little more each time, so every
-// game ends. A full hand skips the draw but not the damage.
+// deck. Drawing from an empty deck damages your mothership instead, a little
+// more each time, so every game ends. A full hand skips the draw but not the
+// damage.
 function drawCard(ctx: Ctx, seatRow: Seat, effects: Effect[]) {
   const deck = [...ctx.db.card.game_id.filter(seatRow.game_id)].filter(
     row => row.seat_index === seatRow.seat_index && !row.in_hand

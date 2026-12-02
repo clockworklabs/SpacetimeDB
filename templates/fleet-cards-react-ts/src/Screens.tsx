@@ -9,10 +9,10 @@ export function Lockup({ hidden }: { hidden?: boolean }) {
   return (
     <div className={hidden ? 'lockup hidden' : 'lockup'}>
       <div className="lockup-fleet" aria-hidden="true">
-        <span className="escort outer left">
+        <span className="escort outer">
           <ShipArt name="Laser Scout" />
         </span>
-        <span className="escort inner left">
+        <span className="escort inner">
           <ShipArt name="Missile Frigate" />
         </span>
         <span className="flagship">

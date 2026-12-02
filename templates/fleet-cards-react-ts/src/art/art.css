@@ -16,8 +16,8 @@
   overflow: visible;
 }
 
-/* Enemy ships fly down the screen, towards you. */
-.enemy .ship-art,
+/* Enemy ships fly down the screen, towards you. On a card they point up. */
+.zone.enemy .ship-art,
 .enemy .mothership-art {
   transform: rotate(180deg);
 }

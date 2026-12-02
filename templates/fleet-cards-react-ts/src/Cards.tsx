@@ -320,7 +320,7 @@ export function ShipWreck({
 // emblem of your fleet.
 function CardBack() {
   return (
-    <span className="card card-back">
+    <span className="card">
       <CardFrame back />
       <span className="card-art">
         <Emblem seed="fleet">

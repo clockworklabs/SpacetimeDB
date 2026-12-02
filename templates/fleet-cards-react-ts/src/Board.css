@@ -11,6 +11,7 @@
   --channel: #0b0c0e;
   /* The soft light around bright lines and type. */
   --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+  --aim: var(--green);
 
   display: grid;
   gap: 6px;
@@ -83,6 +84,8 @@
 
 /* Your mothership's plate, with your hand on it between two bays. */
 .deck {
+  --bay: 170px;
+
   display: grid;
   grid-template-columns: var(--bay) minmax(0, 1fr) var(--bay);
   position: relative;
@@ -137,10 +140,6 @@
 
 /* Aiming. `--aim` is the colour of what you aim with: red for an attack or a
    damage spell, green for a repair or a ship on its way to the board. */
-
-.board {
-  --aim: var(--green);
-}
 
 .board.harm {
   --aim: var(--red);
@@ -365,19 +364,13 @@
 }
 
 .timer.urgent .timer-value {
-  animation: pulse-dim 0.5s ease-in-out infinite alternate;
+  animation: pulse 0.5s ease-in-out infinite alternate;
   color: var(--red);
 }
 
 .timer.urgent .timer-fill {
   background: var(--red);
   box-shadow: 0 0 8px var(--red);
-}
-
-@keyframes pulse-dim {
-  to {
-    opacity: 0.45;
-  }
 }
 
 /* Hand */
@@ -400,10 +393,6 @@
    them moves or comes and goes as the hand changes: your deck face down on
    the right, and on the left an empty bay that keeps the hand centred. A
    hand too wide for the room between them closes up instead. */
-.deck {
-  --bay: 170px;
-}
-
 .bay {
   align-items: center;
   display: grid;

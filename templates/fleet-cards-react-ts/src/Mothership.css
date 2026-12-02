@@ -24,10 +24,6 @@
   width: 100%;
 }
 
-.mothership.enemy {
-  --side: var(--red);
-}
-
 .mothership:disabled {
   cursor: default;
   opacity: 1;
@@ -106,6 +102,7 @@
 }
 
 .mothership.enemy {
+  --side: var(--red);
   --hull-shade: to bottom;
   --hull: polygon(
     0 0,
@@ -261,7 +258,7 @@
 }
 
 .meter.critical .cell:not(.lost) {
-  animation: pulse-dim 0.8s ease-in-out infinite alternate;
+  animation: pulse 0.8s ease-in-out infinite alternate;
   background: var(--red);
 }
 

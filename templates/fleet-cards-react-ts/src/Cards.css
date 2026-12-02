@@ -483,15 +483,14 @@
   z-index: 2;
 }
 
-.hand-card:hover:not(:disabled),
-.hand-card.armed {
+.hand-card:hover:not(:disabled) {
   filter: drop-shadow(
     0 0 12px color-mix(in srgb, var(--tint) 55%, transparent)
   );
 }
 
-/* An armed spell stays lifted, and glows brighter than a hovered card. */
-.hand-card.armed {
+/* An armed card stays lifted, and glows brighter than a hovered card. */
+.hand-card.armed:not(:disabled) {
   filter: brightness(1.15) drop-shadow(0 0 6px var(--tint))
     drop-shadow(0 0 20px var(--tint));
 }

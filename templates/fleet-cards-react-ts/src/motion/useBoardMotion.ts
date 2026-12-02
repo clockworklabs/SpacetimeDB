@@ -10,7 +10,7 @@ import {
   jolt,
   recoil,
   shake,
-  strike as strikeAt,
+  strike,
   useLater,
   type Box,
 } from './animate';
@@ -291,7 +291,7 @@ export function useBoardMotion(
       x: dx * (1 - short / length),
       y: dy * (1 - short / length),
     };
-    const animation = strikeAt(attacker, reach);
+    const animation = strike(attacker, reach);
     slam.current = { step: pending, from, reach, animation };
   }, [board, pending]);
 

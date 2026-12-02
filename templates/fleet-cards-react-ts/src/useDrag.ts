@@ -5,6 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { calm } from './motion/animate';
 
 // A press that moves less than this many pixels is still a click.
 const CLICK_SLOP = 6;
@@ -71,7 +72,7 @@ export function useDrag<Source>(
     let cancelled = false;
 
     const springBack = () => {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (calm()) {
         setDrag(undefined);
         return;
       }

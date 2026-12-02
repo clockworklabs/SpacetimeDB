@@ -7,7 +7,6 @@
 /* Spacetime brand colours and fonts. */
 :root {
   --space: #060606;
-  --bg: #0d0d0e;
   --surface: #141416;
   --n1: #e6e9f0;
   --n3: #b6c0cf;
@@ -149,7 +148,6 @@ button {
   letter-spacing: 0.1em;
   padding: 0.7rem 1.3rem;
   text-transform: uppercase;
-  transition: filter 0.15s;
 }
 
 button:hover:not(:disabled) {
