@@ -344,9 +344,23 @@ test('the broker answers the account check over its own certificate and tunnels 
       maxOutputTokens: 4096, tlsKeyPath: certificate.keyPath, tlsCertPath: certificate.certPath },
     { requestUpstream: httpRequest, upstream: { protocol: 'http:', hostname: '127.0.0.1', port: googlePort } });
     const brokerPort = await listen(server);
+    const proxyAuth = (token: string) => `Basic ${Buffer.from(`stack-bench:${token}`).toString('base64')}`;
+    const connectStatus = (to: string, headers: Record<string, string>) =>
+      new Promise<number>((resolveStatus, reject) => httpRequest({ hostname: '127.0.0.1', port: brokerPort,
+        method: 'CONNECT', path: to, headers }).on('connect', (response, socket) => {
+        socket.destroy(); resolveStatus(response.statusCode ?? 0);
+      }).on('error', reject).end());
     const tunnel = (to: string) => new Promise<Socket>((resolveTunnel, reject) => httpRequest({ hostname: '127.0.0.1',
-      port: brokerPort, method: 'CONNECT', path: to }).on('connect', (_response, socket) => resolveTunnel(socket))
+      port: brokerPort, method: 'CONNECT', path: to, headers: { 'proxy-authorization': proxyAuth(sessionToken) } })
+      .on('connect', (response, socket) => response.statusCode === 200 ? resolveTunnel(socket)
+        : reject(new Error(`CONNECT ${to} returned ${response.statusCode}`)))
       .on('error', reject).end());
+    // Only the session opens a tunnel, and a malformed target is refused without stopping the broker.
+    assert.equal(await connectStatus(`127.0.0.1:${echoPort}`, {}), 407);
+    assert.equal(await connectStatus(`127.0.0.1:${echoPort}`, { 'proxy-authorization': proxyAuth('wrong-token') }), 407);
+    for (const target of ['127.0.0.1:abc', '127.0.0.1:0', '127.0.0.1:70000', '::1:443']) {
+      assert.equal(await connectStatus(target, { 'proxy-authorization': proxyAuth(sessionToken) }), 400, target);
+    }
     const lookup = async (token: string) => {
       const secure = tlsConnect({ socket: await tunnel('www.googleapis.com:443'), servername: 'www.googleapis.com',
         ca: certificate.authority });

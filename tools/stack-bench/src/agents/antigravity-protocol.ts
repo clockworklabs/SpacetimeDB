@@ -78,6 +78,8 @@ export const ANTIGRAVITY_LAUNCHER = [
   'if [ -n "$CLOUD_CODE_URL" ]; then',
   `  printf '%s\\n' '{"enableTelemetry":false}' > "$state/settings.json"`,
   `  printf '{"token":{"access_token":"%s","token_type":"Bearer","refresh_token":"stack-bench","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer"}\\n' "$GEMINI_API_KEY" > "$state/antigravity-oauth-token"`,
+  // The broker opens a tunnel only for a proxy request carrying the session token.
+  '  export HTTPS_PROXY="http://stack-bench:$GEMINI_API_KEY@${HTTPS_PROXY#http://}"',
   '  unset GEMINI_API_KEY',
   '  if [ -n "$BROKER_CA_CERT" ]; then',
   '    export SSL_CERT_FILE="$session/ca.pem"',

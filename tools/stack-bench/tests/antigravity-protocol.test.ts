@@ -53,7 +53,8 @@ test('the launcher passes the prompt unchanged as one stream message and selects
     execFileSync('sh', ['-c', ANTIGRAVITY_LAUNCHER, 'agy'], { input: prompt,
       env: { PATH: `${root}:${process.env.PATH}`, HOME: root, CLOUD_CODE_URL: 'http://127.0.0.1:1', GEMINI_API_KEY: 'session-1',
         HTTPS_PROXY: 'http://127.0.0.1:1', BROKER_CA_CERT: 'CERTIFICATE' } });
-    assert.equal(readFileSync(join(root, 'own'), 'utf8'), 'http://127.0.0.1:1 trusted', 'the CLI keeps its proxy and trust');
+    assert.equal(readFileSync(join(root, 'own'), 'utf8'), 'http://stack-bench:session-1@127.0.0.1:1 trusted',
+      'the CLI keeps its proxy, with the session token, and its trust');
     assert.equal(readFileSync(join(root, 'command'), 'utf8'), 'unset unset unset', 'a command and its children see neither');
     const state = join(root, '.gemini', 'antigravity-cli');
     assert.deepEqual(JSON.parse(readFileSync(join(state, 'settings.json'), 'utf8')), { enableTelemetry: false });

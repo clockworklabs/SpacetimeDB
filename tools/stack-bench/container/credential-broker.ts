@@ -67,6 +67,14 @@ function clientAuthorized(request: IncomingMessage, sessionToken: string): boole
     || request.headers['x-api-key'] === sessionToken || request.headers['x-goog-api-key'] === sessionToken;
 }
 
+// A proxy address with credentials sends them as Basic; the password is the session token.
+function proxyAuthorized(request: IncomingMessage, sessionToken: string): boolean {
+  const header = request.headers['proxy-authorization'] ?? '';
+  if (!header.startsWith('Basic ')) return false;
+  const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
+  return decoded.slice(decoded.indexOf(':') + 1) === sessionToken && decoded.includes(':');
+}
+
 function requestPath(value: string | undefined): string | null {
   try { return new URL(value ?? '', 'http://credential-broker.invalid').pathname; }
   catch { return null; }
@@ -438,15 +446,27 @@ export function createCredentialBroker(configInput: unknown, {
         });
       }).on('error', () => rejectRequest(request, response, 502, 'upstream request failed')).end();
     });
+    // The CLI's proxy address carries the session token, so only the session opens a tunnel.
     server.on('connect', (request: IncomingMessage, client: Socket, head: Buffer) => {
       client.on('error', () => {});
-      const [host = '', port = '443'] = (request.url ?? '').split(':');
-      if (host === lookup.hostname && port === '443') {
+      const target = /^(?:\[([0-9A-Fa-f:.]+)\]|([^:[\]\s]+)):(\d{1,5})$/.exec(request.url ?? '');
+      const host = target?.[1] ?? target?.[2] ?? '';
+      const port = Number(target?.[3]);
+      if (!target || port < 1 || port > 65_535) {
+        client.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      if (!proxyAuthorized(request, config.sessionToken)) {
+        client.end('HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      if (host === lookup.hostname && port === 443) {
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length) client.unshift(head);
         lookupServer.emit('connection', new TLSSocket(client, { isServer: true, secureContext }));
         return;
       }
-      const tunnel = connect(Number(port), host, () => {
+      const tunnel = connect(port, host, () => {
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         tunnel.write(head);
         tunnel.pipe(client);
