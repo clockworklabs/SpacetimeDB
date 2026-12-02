@@ -48,6 +48,8 @@ pub struct Failure {
     /// Rule running when the failure happened.
     pub rule: Option<&'static str>,
     pub message: String,
+    /// Weight each rule had in this run, in `World::RULES` order.
+    pub weights: Vec<(&'static str, u32)>,
     /// Rules of the most recent steps, as `(step, rule)`, oldest first.
     pub recent_rules: Vec<(u64, &'static str)>,
     pub recent: Vec<Draw>,
@@ -95,6 +97,14 @@ impl fmt::Display for Failure {
             self.kind.as_str()
         )?;
         writeln!(formatter, "  {}", self.message)?;
+        if !self.weights.is_empty() {
+            let weights: Vec<String> = self
+                .weights
+                .iter()
+                .map(|(rule, weight)| format!("{rule}={weight}"))
+                .collect();
+            writeln!(formatter, "  rule weights: {}", weights.join(" "))?;
+        }
         if !self.recent_rules.is_empty() {
             let steps: Vec<String> = self
                 .recent_rules
