@@ -1342,6 +1342,14 @@ export class ArrayBuilder<Element extends TypeBuilder<any, any>>
   }
 }
 
+/** The return type of a view that returns a query. See `t.query`. */
+export class QueryReturnBuilder<Row extends RowObj> extends ArrayBuilder<
+  RowBuilder<Row>
+> {
+  // Keeps an `ArrayBuilder` from type-checking as a `QueryReturnBuilder`.
+  readonly isQuery = true;
+}
+
 export class ByteArrayBuilder
   extends TypeBuilder<
     Uint8Array,
@@ -4003,6 +4011,14 @@ export const t = {
     e: Element
   ): ArrayBuilder<Element> {
     return new ArrayBuilder(e);
+  },
+
+  /**
+   * The return type of a view that returns a query, so the view gets its table's primary key.
+   * @param row The row type of the table the query reads, such as `player.rowType`.
+   */
+  query<Row extends RowObj>(row: RowBuilder<Row>): QueryReturnBuilder<Row> {
+    return new QueryReturnBuilder(row);
   },
 
   enum: enumImpl,
