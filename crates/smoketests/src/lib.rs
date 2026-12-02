@@ -63,6 +63,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use wait_timeout::ChildExt;
 use which::which;
 
 /// Returns the remote server URL if running against a remote server.
@@ -1093,12 +1094,12 @@ fn wait_with_timeout(mut child: std::process::Child, args: &[&str]) -> Output {
     let stderr = drain(child.stderr.take());
 
     let timeout = cli_timeout();
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("Failed to wait for spacetime command") {
-            break status;
-        }
-        if Instant::now() >= deadline {
+    let status = match child
+        .wait_timeout(timeout)
+        .expect("Failed to wait for spacetime command")
+    {
+        Some(status) => status,
+        None => {
             let _ = child.kill();
             let _ = child.wait();
             // A grandchild, like a module build, can keep a pipe open after the kill.
@@ -1117,7 +1118,6 @@ fn wait_with_timeout(mut child: std::process::Child, args: &[&str]) -> Output {
                 output(stderr),
             );
         }
-        std::thread::sleep(Duration::from_millis(50));
     };
     Output {
         status,
@@ -1517,7 +1517,12 @@ log = "0.4"
             .current_dir(self.project_dir.path())
             .env("CARGO_TARGET_DIR", shared_target_dir());
 
-        let output = cmd.output().expect("Failed to execute spacetime build");
+        let child = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime build");
+        let output = wait_with_timeout(child, &["build", "--module-path", project_path]);
         eprintln!("[TIMING] spacetime build: {:?}", start.elapsed());
         output
     }
@@ -1543,7 +1548,12 @@ log = "0.4"
             .current_dir(self.project_dir.path())
             .env("CARGO_TARGET_DIR", &target_dir);
 
-        let build_output = build_cmd.output().expect("Failed to execute spacetime build");
+        let child = build_cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime build");
+        let build_output = wait_with_timeout(child, &["build", "--module-path", project_path]);
         eprintln!("[TIMING] spacetime build: {:?}", build_start.elapsed());
 
         if !build_output.status.success() {
