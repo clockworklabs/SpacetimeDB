@@ -18,7 +18,7 @@ project(spacetime_cpp_module LANGUAGES C CXX)
 #     The directory should contain the bindings' CMakeLists.txt at its root.
 # ------------------------------------------------------------------------------
 
-set(SPACETIMEDB_CPP_VERSION "2.12" CACHE STRING "Version selector: MAJOR.MINOR (uses release/MAJOR.MINOR) or MAJOR.MINOR.PATCH (uses tag vMAJOR.MINOR.PATCH)")
+set(SPACETIMEDB_CPP_VERSION "2.17" CACHE STRING "Version selector: MAJOR.MINOR (uses release/MAJOR.MINOR) or MAJOR.MINOR.PATCH (uses tag vMAJOR.MINOR.PATCH)")
 set(SPACETIMEDB_CPP_REF "" CACHE STRING "Override Git ref directly (e.g. release/1.0, release/latest, v1.0.0)")  
 set(SPACETIMEDB_CPP_DIR "" CACHE PATH "Path to a local clone of SpacetimeDB C++ bindings (overrides FetchContent)")
 
@@ -70,6 +70,9 @@ add_executable(lib ${MODULE_SOURCE})
 
 # Link against the bindings target (preferred alias)
 target_link_libraries(lib PRIVATE spacetimedb_cpp_library)
+
+# Receiver bindings from `spacetime generate`, included as <dependency_name/bindings.h>.
+target_include_directories(lib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/remote_bindings")
 
 # Configure Emscripten-specific settings for WASM output
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")

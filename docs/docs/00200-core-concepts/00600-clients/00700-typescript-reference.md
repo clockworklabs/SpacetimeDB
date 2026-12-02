@@ -85,7 +85,15 @@ spacetime generate --lang typescript \
     --module-path PATH-TO-MODULE-DIRECTORY
 ```
 
-Import the `module_bindings` in your client's _main_ file:
+### Import extensions
+
+The default generated imports are extensionless, which suits bundler-based clients. For TypeScript projects using `moduleResolution: "nodenext"`, add `--import-extension js` to the generate command. Generated files then import each other with `.js` extensions, which TypeScript resolves to their `.ts` sources and preserves when emitting JavaScript. Use explicit file paths in your own imports too, for example `./module_bindings/index.js` rather than a directory import.
+
+For runtimes that execute TypeScript source directly, use `--import-extension ts` and import `./module_bindings/index.ts` in your application. If typechecking those imports with TypeScript, enable `allowImportingTsExtensions` with `noEmit` (or another compatible emit configuration). The flag controls imports within the generated bindings, not your application's imports or how it is executed.
+
+Set `"import-extension": "js"` or `"ts"` on a `generate` entry in [`spacetime.json`](../../00300-resources/00100-cli-reference/00300-spacetime-json.md#generate-configuration) to retain the choice across generation runs.
+
+For the default bundler configuration, import the `module_bindings` in your client's _main_ file:
 
 ```typescript
 import * as moduleBindings from './module_bindings/index';
@@ -503,7 +511,7 @@ conn.subscriptionBuilder().subscribe(
 );
 ```
 
-For raw SQL subscription syntax, see [the SpacetimeDB SQL Reference](../../00300-resources/00200-reference/00400-sql-reference.md#subscriptions).
+For raw SQL subscription syntax, see [the SpacetimeDB SQL Reference](../../00300-resources/00400-sql-reference.md#subscriptions).
 
 ##### Method `subscribeToAllTables`
 
@@ -1063,7 +1071,7 @@ Each table or view defined by a module has an accessor method, whose name is the
 
 ```typescript
 class TableHandle {
-  public count(): number;
+  public count(): bigint;
 }
 ```
 
@@ -1150,7 +1158,7 @@ All [`DbContext`](#interface-dbcontext) implementors, including [`DbConnection`]
 Each reducer defined by the module has three methods on the `.reducers`:
 
 - An invoke method, whose name is the reducer's name converted to camel case, like `setName`. This requests that the module run the reducer. It returns a `Promise<void>` which rejects with `SenderError` if the reducer fails, so `await` it in a `try`/`catch` to handle errors.
-- A callback registation method, whose name is prefixed with `on`, like `onSetName`. This registers a callback to run whenever we are notified that the reducer ran, including successfully committed runs and runs we requested which failed. This method returns a callback id, which can be passed to the callback remove method.
+- A callback registration method, whose name is prefixed with `on`, like `onSetName`. This registers a callback to run whenever we are notified that the reducer ran, including successfully committed runs and runs we requested which failed. This method returns a callback id, which can be passed to the callback remove method.
 - A callback remove method, whose name is prefixed with `removeOn`, like `removeOnSetName`. This cancels a callback previously registered via the callback registration method.
 
 For example:

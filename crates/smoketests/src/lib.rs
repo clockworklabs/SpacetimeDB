@@ -189,6 +189,54 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Copies a Rust module fixture into a temporary project with a unique package name.
+pub fn copy_module_fixture(name: &str, dest: &Path) -> Result<()> {
+    let source = workspace_root().join("crates/smoketests/modules").join(name);
+    fs::create_dir_all(dest.join("src"))?;
+    for file in ["Cargo.toml", "src/lib.rs"] {
+        fs::copy(source.join(file), dest.join(file))
+            .with_context(|| format!("Failed to copy {file} from fixture {name}"))?;
+    }
+    let manifest_path = dest.join("Cargo.toml");
+    let manifest = fs::read_to_string(&manifest_path)?;
+    let package_name = Regex::new(r#"(?m)^name\s*=\s*"([^"]+)""#)?;
+    let suffix = random_string();
+    let manifest = package_name.replacen(&manifest, 1, |captures: &regex::Captures<'_>| {
+        format!("name = \"{}-{suffix}\"", &captures[1])
+    });
+    fs::write(manifest_path, manifest.as_bytes())?;
+    Ok(())
+}
+
+/// Writes a C++ module project at `dest` that builds `module_source` against the local C++ bindings.
+pub fn write_cpp_module(dest: &Path, module_source: &str) -> Result<()> {
+    let src_dir = dest.join("src");
+    fs::create_dir_all(&src_dir).context("Failed to create C++ source directory")?;
+
+    let bindings_cpp_path = workspace_root()
+        .join("crates/bindings-cpp")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let cmakelists = CPP_SMOKETEST_CMAKELISTS.replace("@SPACETIMEDB_CPP_LIBRARY_PATH@", &bindings_cpp_path);
+
+    fs::write(dest.join("CMakeLists.txt"), cmakelists).context("Failed to write C++ CMakeLists.txt")?;
+    fs::write(src_dir.join("lib.cpp"), module_source).context("Failed to write C++ module code")?;
+    Ok(())
+}
+
+/// Copies the C++ module fixture `crates/smoketests/modules/<name>/src/lib.cpp` into a
+/// module project at `dest` that builds against the local C++ bindings.
+pub fn copy_cpp_module_fixture(name: &str, dest: &Path) -> Result<()> {
+    let source = workspace_root()
+        .join("crates/smoketests/modules")
+        .join(name)
+        .join("src/lib.cpp");
+    let module_source =
+        fs::read_to_string(&source).with_context(|| format!("Failed to read C++ fixture {}", source.display()))?;
+    write_cpp_module(dest, &module_source)
+}
+
 /// Rewrites `spacetimedb` dependency in `<module_dir>/Cargo.toml` to use local workspace bindings.
 pub fn patch_module_cargo_to_local_bindings(module_dir: &Path) -> Result<()> {
     let cargo_toml_path = module_dir.join("Cargo.toml");
@@ -202,7 +250,9 @@ pub fn patch_module_cargo_to_local_bindings(module_dir: &Path) -> Result<()> {
     let patched = cargo_toml
         .lines()
         .map(|line| {
-            if line.trim_start().starts_with("spacetimedb = ") {
+            if line.trim_start().starts_with("spacetimedb = ")
+                || line.trim_start().starts_with("spacetimedb.workspace = ")
+            {
                 replacement.as_str()
             } else {
                 line
@@ -416,6 +466,8 @@ add_executable(lib src/lib.cpp)
 
 target_include_directories(lib PRIVATE
     ${SPACETIMEDB_CPP_LIBRARY_PATH}/include
+    # Receiver bindings from `spacetime generate`, included as <dependency_name/bindings.h>.
+    ${CMAKE_CURRENT_SOURCE_DIR}/remote_bindings
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
@@ -453,7 +505,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
 endif()
 "#;
 
-fn parse_identity_from_publish_output(publish_output: &str) -> Result<String> {
+/// Extracts the database identity from a single database publication.
+pub fn parse_identity_from_publish_output(publish_output: &str) -> Result<String> {
     let re = Regex::new(r"identity: ([0-9a-fA-F]+)").unwrap();
     re.captures(publish_output)
         .and_then(|caps| caps.get(1))
@@ -650,7 +703,7 @@ impl<'a> PublishBuilder<'a> {
                     ];
                 }
                 ModuleLanguage::CSharp => {
-                    let module_path = smoketest.prepare_csharp_module_source_internal(
+                    let module_path = smoketest.prepare_csharp_module_source(
                         &source.project_dir_name,
                         module_name,
                         &source.module_source,
@@ -1283,7 +1336,9 @@ impl Smoketest {
         Ok(module_path)
     }
 
-    fn prepare_csharp_module_source_internal(
+    /// Creates a C# module project in `project_dir_name` (with `spacetime init`), writes
+    /// `module_source` as its `Lib.cs`, and points it at the local bindings. Returns the module path.
+    pub fn prepare_csharp_module_source(
         &mut self,
         project_dir_name: &str,
         module_name: &str,
@@ -1312,19 +1367,7 @@ impl Smoketest {
 
     fn prepare_cpp_module_source_internal(&mut self, project_dir_name: &str, module_source: &str) -> Result<PathBuf> {
         let module_path = self.project_dir.path().join(project_dir_name);
-        let src_dir = module_path.join("src");
-        fs::create_dir_all(&src_dir).context("Failed to create C++ source directory")?;
-
-        let bindings_cpp_path = workspace_root()
-            .join("crates/bindings-cpp")
-            .display()
-            .to_string()
-            .replace('\\', "/");
-        let cmakelists = CPP_SMOKETEST_CMAKELISTS.replace("@SPACETIMEDB_CPP_LIBRARY_PATH@", &bindings_cpp_path);
-
-        fs::write(module_path.join("CMakeLists.txt"), cmakelists).context("Failed to write C++ CMakeLists.txt")?;
-        fs::write(src_dir.join("lib.cpp"), module_source).context("Failed to write C++ module code")?;
-
+        write_cpp_module(&module_path, module_source)?;
         Ok(module_path)
     }
 
@@ -1539,7 +1582,15 @@ log = "0.4"
     pub fn call(&self, name: &str, args: &[&str]) -> Result<String> {
         let identity = self.database_identity.as_ref().context("No database published")?;
 
-        let mut cmd_args = vec!["call", "--server", &self.server_url, "--", identity.as_str(), name];
+        let mut cmd_args = vec![
+            "call",
+            "--no-config",
+            "--server",
+            &self.server_url,
+            "--",
+            identity.as_str(),
+            name,
+        ];
         cmd_args.extend(args);
 
         self.spacetime(&cmd_args)
@@ -1549,7 +1600,15 @@ log = "0.4"
     pub fn call_output(&self, name: &str, args: &[&str]) -> Output {
         let identity = self.database_identity.as_ref().expect("No database published");
 
-        let mut cmd_args = vec!["call", "--server", &self.server_url, "--", identity.as_str(), name];
+        let mut cmd_args = vec![
+            "call",
+            "--no-config",
+            "--server",
+            &self.server_url,
+            "--",
+            identity.as_str(),
+            name,
+        ];
         cmd_args.extend(args);
 
         self.spacetime_cmd(&cmd_args)
@@ -1561,6 +1620,7 @@ log = "0.4"
 
         let mut cmd_args = vec![
             "call",
+            "--no-config",
             "--anonymous",
             "--server",
             &self.server_url,
@@ -1942,6 +2002,33 @@ fn normalize_whitespace(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_module_fixtures_have_distinct_wasm_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let target_names: Vec<_> = ["first", "second"]
+            .into_iter()
+            .map(|directory| {
+                let module_dir = temp.path().join(directory);
+                copy_module_fixture("idc-receiver", &module_dir).unwrap();
+                patch_module_cargo_to_local_bindings(&module_dir).unwrap();
+                let metadata = cargo_metadata::MetadataCommand::new()
+                    .manifest_path(module_dir.join("Cargo.toml"))
+                    .no_deps()
+                    .exec()
+                    .unwrap();
+                let package = metadata.root_package().unwrap();
+                package
+                    .targets
+                    .iter()
+                    .find(|target| target.crate_types.iter().any(|kind| kind == "cdylib"))
+                    .unwrap()
+                    .name
+                    .clone()
+            })
+            .collect();
+        assert_ne!(target_names[0], target_names[1]);
+    }
 
     #[test]
     fn test_normalize_whitespace() {

@@ -1,5 +1,4 @@
-use super::mut_tx::{IndexScanPoint, IndexScanRanged, MutTxId};
-use super::state_view::IterMutTx;
+use super::mut_tx::MutTxId;
 use core::cell::RefCell;
 use core::ops::RangeBounds;
 use spacetimedb_data_structures::map::{HashSet, IntMap, IntSet};
@@ -60,28 +59,28 @@ impl<'a> ViewReadRecorder<'a> {
 
 impl Datastore for ViewReadRecorder<'_> {
     type TableIter<'b>
-        = IterMutTx<'b>
+        = <MutTxId as Datastore>::TableIter<'b>
     where
         Self: 'b;
 
     type RangeIndexIter<'b>
-        = IndexScanRanged<'b>
+        = <MutTxId as Datastore>::RangeIndexIter<'b>
     where
         Self: 'b;
 
     type PointIndexIter<'b>
-        = IndexScanPoint<'b>
+        = <MutTxId as Datastore>::PointIndexIter<'b>
     where
         Self: 'b;
 
     fn row_count(&self, table_id: TableId) -> u64 {
         self.record_table(table_id);
-        self.tx.row_count(table_id)
+        Datastore::row_count(self.tx, table_id)
     }
 
     fn table_scan<'b>(&'b self, table_id: TableId) -> anyhow::Result<Self::TableIter<'b>> {
         self.record_table(table_id);
-        self.tx.table_scan(table_id)
+        Datastore::table_scan(self.tx, table_id)
     }
 
     fn index_scan_range<'b>(
