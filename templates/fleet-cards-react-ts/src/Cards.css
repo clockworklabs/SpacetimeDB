@@ -637,7 +637,8 @@
 /* A ship with abilities: a smaller emblem, and what the abilities do under
    it, in the same window of the frame. Three lines hold 110px of letters
    each, so by the sum on `.card-name` a text of `--letters` letters fits at
-   about 470px divided by that many. */
+   about 470px divided by that many, down to about 66 letters. The module
+   refuses a longer one (`ROOM` in spacetimedb/src/index.ts). */
 .card.has-ability .card-art {
   left: 39px;
   top: 56px;
@@ -663,7 +664,8 @@
 
 /* What a spell does, on up to two lines. Two lines hold 124px of letters
    each, so by the sum on `.card-name` an effect of `--letters` letters fits
-   at about 360px divided by that many, down to about 50 letters. The box
+   at about 360px divided by that many, down to about 50 letters, the most
+   the module allows (`ROOM` in spacetimedb/src/index.ts). The box
    ends 2px above the frame line in the middle of the card, and two lines at
    the largest size fill it exactly. */
 .card-text {
