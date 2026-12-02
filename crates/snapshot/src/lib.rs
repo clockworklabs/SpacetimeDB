@@ -1338,7 +1338,9 @@ impl SnapshotRepository {
                 if old_file.is_compressed() {
                     std::fs::hard_link(old_path, src.with_extension("_tmp"))?;
                     std::fs::rename(src.with_extension("_tmp"), src)?;
-                    File::open(src.parent().unwrap())?.sync_all()?;
+                    if let Some(parent) = src.parent().map(FileOrDirPath::Dir) {
+                        parent.sync_all()?;
+                    }
                     if let Some(stats) = stats {
                         stats.hardlinked += 1;
                     }
@@ -1350,7 +1352,14 @@ impl SnapshotRepository {
             let mut write = BufWriter::new(o_excl().open(&dst)?);
             // The default frame size compress better.
             let compression_stats = compress_with_zstd(read, &mut write, None)?;
+            write
+                .into_inner()
+                .expect("the compression sink should be flushed")
+                .sync_all()?;
             std::fs::rename(dst, src)?;
+            if let Some(parent) = src.parent().map(FileOrDirPath::Dir) {
+                parent.sync_all()?;
+            }
             if let Some(stats) = stats {
                 stats.compressed += 1;
                 stats.compression_stats += compression_stats;
