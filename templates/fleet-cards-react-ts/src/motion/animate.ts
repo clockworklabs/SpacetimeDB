@@ -146,23 +146,23 @@ export function shake(element: HTMLElement, damage: number) {
   );
 }
 
-// Something whose hull changed flashes, after `delay` milliseconds: red
-// when the hull dropped, green when it came back. A ship that is hit also
+// Something that was hit, repaired or boosted flashes, after `delay`
+// milliseconds: red for a hit, green otherwise. A ship that is hit also
 // shakes. A mothership's plate is fixed to the screen edge, so it only
 // flashes, a little brighter since it is larger.
 export function flash(
   element: HTMLElement,
-  amount: number,
+  harm: boolean,
   delay: number,
   ship: boolean
 ) {
   if (calm()) return;
   const glow = (brightness: number, blur: number) =>
-    `brightness(${brightness}) drop-shadow(0 0 ${blur}px var(${amount < 0 ? '--red' : '--green'}))`;
+    `brightness(${brightness}) drop-shadow(0 0 ${blur}px var(${harm ? '--red' : '--green'}))`;
   // Each step eases out, as in a CSS animation.
   const steps = (frames: Keyframe[]) =>
     frames.map(frame => ({ easing: 'ease-out', ...frame }));
-  if (amount > 0) {
+  if (!harm) {
     element.animate(
       steps([
         { filter: ship ? glow(2.2, 18) : glow(2.6, 18) },

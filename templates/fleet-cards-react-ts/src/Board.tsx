@@ -13,7 +13,7 @@ import type * as Types from './module_bindings/types';
 import { IMPACT_MS } from './motion/animate';
 import { PlayedCard } from './motion/PlayedCard';
 import { useBoardMotion } from './motion/useBoardMotion';
-import { usePlays, type Showing } from './motion/usePlays';
+import { useMoves } from './motion/useMoves';
 import { useSentCards } from './motion/useSentCards';
 import {
   aimOf,
@@ -24,12 +24,14 @@ import {
   shipTarget,
   slotTarget,
   targetAt,
+  targetOf,
   targetShipId,
   targetSlot,
   type Source,
 } from './targeting';
 import { useDrag } from './useDrag';
 import { useTimeLeft } from './useTimeLeft';
+import type { View } from './view';
 // After the components' own stylesheets, so the board's rules for aiming
 // come after the rules they change.
 import './Board.css';
@@ -117,15 +119,9 @@ function EmptySlot({
 type BoardProps = {
   game: Types.Game;
   rules: Types.RuleSet;
-  me: Types.Seat;
-  enemy: Types.Seat;
-  myShips: Types.Ship[];
-  enemyShips: Types.Ship[];
+  // The board as it really is.
+  live: View;
   hand: Types.HandCard[];
-  // Every card played and every attack made in this game, or undefined
-  // until they have loaded.
-  plays: Types.Played[] | undefined;
-  attacks: Types.Combat[] | undefined;
   // These resolve to whether the server accepted the move.
   onPlayCard: (cardId: bigint, slot: number) => Promise<boolean>;
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<boolean>;
@@ -138,36 +134,21 @@ type BoardProps = {
 export function Board({
   game,
   rules,
+  live,
   hand,
-  plays,
-  attacks,
   onPlayCard,
   onCastSpell,
   onAttack,
   onEndTurn,
   result,
-  ...live
 }: BoardProps) {
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === live.me.seatIndex;
-  const finished = game.phase.tag === 'Finished';
 
   // What the board draws. While an enemy card is being held up, or an
   // attacker is on its way, that is the board as it was before the move:
-  // see usePlays.
-  const { view, showing, strike, busy } = usePlays(
-    plays,
-    attacks,
-    {
-      me: live.me,
-      enemy: live.enemy,
-      myShips: live.myShips,
-      enemyShips: live.enemyShips,
-      activeSeat: game.activeSeat,
-    },
-    myTurn,
-    finished
-  );
+  // see useMoves.
+  const { steps, current, pending, landed, view } = useMoves(game.id, live);
   const { me, enemy, myShips, enemyShips } = view;
   // What you may aim at and what you may play are worked out from the real
   // board, not the one being drawn: a ship that your attack has already
@@ -179,26 +160,20 @@ export function Board({
     slots: rules.slots,
   };
   const board = useRef<HTMLElement>(null);
-  // What a played card acted on, as the server recorded it.
-  const hitBy = (play: Types.Played) => [
-    ...play.hitShips.map(shipTarget),
-    ...Array.from(play.hitMotherships, seat =>
-      seat === live.me.seatIndex ? MY_MOTHERSHIP : ENEMY_MOTHERSHIP
-    ),
-  ];
   const { wrecks, pops, locate } = useBoardMotion(
     board,
     view,
     hand,
-    strike,
-    showing.some(entry => entry.resolved)
+    steps,
+    landed,
+    pending
   );
 
   // All the targeting state. You aim with the ship or spell card you armed
   // with a click, or with whatever you are dragging. Either way the move
   // ends in `act`: by a click on a target, or by a drop on one.
   const [armed, setArmed] = useState<Source>();
-  const { sent, send, playOf } = useSentCards(board, showing);
+  const { sent, send, forget } = useSentCards(board);
   // The slot you last played a ship into, until the ship has arrived.
   const placing = useRef<number>();
 
@@ -308,13 +283,33 @@ export function Board({
     return () => window.removeEventListener('keydown', disarm);
   }, [armed]);
 
-  // Where on the screen a played card goes: the ship it became, or what
-  // its abilities acted on.
-  const boxesHitBy = ({ play }: Showing) =>
-    (play.shipId !== undefined
-      ? [shipTarget(play.shipId)]
-      : hitBy(play)
-    ).flatMap(target => locate(target) ?? []);
+  // The card the enemy played, while it is being shown.
+  const enemyCard =
+    current && !current.mine && current.move.kind.tag === 'Card'
+      ? { move: current.move, face: current.move.kind.value }
+      : undefined;
+
+  // Where on the screen a played card goes: the ship it became, or what it
+  // acted on itself.
+  const boxesHitBy = ({ kind, effects }: Types.Move) => {
+    const targets =
+      kind.tag === 'Card' && kind.value.shipId !== undefined
+        ? [shipTarget(kind.value.shipId)]
+        : effects
+            .filter(effect => effect.sourceShipId === undefined)
+            .map(effect =>
+              targetOf(effect.shipId, effect.seatIndex === me.seatIndex)
+            );
+    return [...new Set(targets)].flatMap(target => locate(target) ?? []);
+  };
+
+  // A ship whose move you saw lands. One that was there when you opened the
+  // page does not.
+  const landing = (ship: Types.Ship) =>
+    steps.some(
+      ({ move: { kind } }) =>
+        kind.tag === 'Card' && kind.value.shipId === ship.id
+    );
 
   // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
@@ -356,10 +351,7 @@ export function Board({
         rules={rules}
         enemy
         // A card that is being shown has already left the hand.
-        fan={
-          enemy.handCount -
-          showing.filter(entry => !entry.mine && !entry.resolved).length
-        }
+        fan={enemy.handCount - (enemyCard && pending ? 1 : 0)}
         active={turnOwner === 'enemy'}
         target={ENEMY_MOTHERSHIP}
         targetable={canTarget(ENEMY_MOTHERSHIP)}
@@ -383,6 +375,7 @@ export function Board({
                 target={target}
                 targetable={canTarget(target)}
                 aimed={over === target}
+                landing={landing(ship)}
                 onClick={
                   source && canTarget(target)
                     ? () => act(source, target)
@@ -398,11 +391,12 @@ export function Board({
       <div className={`turn-bar turn-${turnOwner}`}>
         {/* The key replays the turn-change animation on every new turn. */}
         <span className="turn-label" key={game.turn}>
-          {playing
-            ? myTurn
+          {/* The move that ends the game is shown before it is over. */}
+          {!playing && !current
+            ? 'Game over'
+            : game.activeSeat === me.seatIndex
               ? 'Your turn'
-              : `${enemy.name}'s turn`
-            : 'Game over'}
+              : `${enemy.name}'s turn`}
         </span>
         {playing ? (
           <TurnTimer deadline={game.deadline} length={rules.turnSeconds} />
@@ -453,6 +447,7 @@ export function Board({
                 selected={aimingWith('ship', ship.id)}
                 targetable={canTarget(target)}
                 aimed={over === target}
+                landing={landing(ship)}
                 // While you aim a repair, your ship is a target for it.
                 // Otherwise a click arms the ship to attack.
                 onClick={
@@ -538,40 +533,46 @@ export function Board({
       {/* Each card you played waits where you let go of it until the
           server has answered, then goes to its result. */}
       {sent.map(({ card, from }) => {
-        const play = playOf(card);
+        const move = steps.find(
+          ({ move: { kind } }) =>
+            kind.tag === 'Card' && kind.value.cardId === card.id
+        )?.move;
         return (
           <PlayedCard
-            aim={() => (play ? boxesHitBy(play) : [])}
+            aim={() => (move ? boxesHitBy(move) : [])}
             at={from}
             card={card}
             key={card.id.toString()}
             mine
-            resolved={play?.resolved === true}
+            onGone={() => forget(card.id)}
+            resolved={Boolean(move)}
           />
         );
       })}
-      {showing
-        .filter(entry => !entry.mine)
-        .map(entry => (
-          <PlayedCard
-            aim={() => boxesHitBy(entry)}
-            card={entry.play}
-            key={entry.play.id.toString()}
-            mine={false}
-            resolved={entry.resolved}
-          />
-        ))}
-      {pops.map(({ key, x, y, amount, delay }) => (
+      {enemyCard && (
+        <PlayedCard
+          aim={() => boxesHitBy(enemyCard.move)}
+          card={enemyCard.face}
+          key={enemyCard.face.cardId.toString()}
+          mine={false}
+          resolved={!pending}
+        />
+      )}
+      {pops.map(({ key, x, y, kind, amount, delay }) => (
         <span
           aria-hidden="true"
-          className={amount < 0 ? 'pop harm' : 'pop'}
+          className={`pop ${kind.toLowerCase()}`}
           key={key}
           style={{ left: x, top: y, animationDelay: `${delay}ms` }}
         >
-          {amount > 0 ? `+${amount}` : amount}
+          {kind === 'Damage'
+            ? `-${amount}`
+            : kind === 'Boost'
+              ? `+${amount}/+${amount}`
+              : `+${amount}`}
         </span>
       ))}
-      {!busy && result}
+      {!current && result}
     </section>
   );
 }

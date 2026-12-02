@@ -1,8 +1,9 @@
 /* What moves over the board: damage numbers, spell streaks and played
    cards. */
 
-/* The number on whatever lost or gained hull: it bursts out, holds, and
-   fades. Damage is a white number on a red burst; a repair is green. */
+/* The number on whatever a move acted on: it bursts out, holds, and fades.
+   Damage is a white number on a red burst, a repair is green, and a boost
+   is blue. */
 .pop {
   animation: pop-out 1.15s ease-out both;
   color: var(--green);
@@ -22,12 +23,21 @@
   z-index: 32;
 }
 
-.pop.harm {
+.pop.boost {
+  color: var(--blue);
+  font-size: 1.25rem;
+  text-shadow:
+    0 0 3px var(--space),
+    0 0 4px var(--space),
+    0 0 8px var(--space);
+}
+
+.pop.damage {
   color: var(--text);
   text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
 }
 
-.pop.harm::before {
+.pop.damage::before {
   background: var(--red);
   clip-path: polygon(
     50% 0,

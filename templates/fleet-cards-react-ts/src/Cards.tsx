@@ -23,8 +23,8 @@ function weightClass(cost: number) {
 }
 
 // What it takes to draw a card's face. A card in your hand has it, and so
-// does a row of the `played` table, which is how a card the enemy played
-// can be shown. `text`, what the card's abilities do, is written by the
+// does a move that played a card, which is how a card the enemy played can
+// be shown. `text`, what the card's abilities do, is written by the
 // server.
 export type CardLook = Pick<
   Types.HandCard,
@@ -119,6 +119,7 @@ export function ShipUnit({
   selected,
   targetable,
   aimed,
+  landing,
   onClick,
   onPointerDown,
 }: {
@@ -131,6 +132,8 @@ export function ShipUnit({
   targetable?: boolean;
   // A drag is over this ship and may be dropped on it.
   aimed?: boolean;
+  // You saw it played, so it lands when it first appears.
+  landing?: boolean;
   onClick?: () => void;
   onPointerDown?: PointerEventHandler<HTMLElement>;
 }) {
@@ -142,6 +145,7 @@ export function ShipUnit({
     targetable && 'targetable',
     aimed && 'aimed',
     ready && !targetable && 'can-attack',
+    landing && 'landing',
   ]
     .filter(Boolean)
     .join(' ');

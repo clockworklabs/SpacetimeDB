@@ -6,6 +6,7 @@ import { Board } from './Board';
 import { GameMenu } from './GameMenu';
 import { reducers, tables } from './module_bindings';
 import { Lockup, Radar } from './Screens';
+import { viewOf } from './view';
 
 function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
@@ -71,10 +72,11 @@ function App() {
   const [players, playersReady] = useTable(tables.player);
   const [games, gamesReady] = useTable(tables.game);
   const [seats, seatsReady] = useTable(tables.seat);
-  const [ships] = useTable(tables.ship);
+  const [ships, shipsReady] = useTable(tables.ship);
   const [hand] = useTable(tables.myHand);
-  const [played, playedReady] = useTable(tables.played);
-  const [combat, combatReady] = useTable(tables.combat);
+  // An event table has no rows to keep. This subscribes to it, so that
+  // useMoves hears of each move.
+  const [, movesReady] = useTable(tables.move);
   const [[rules]] = useTable(tables.rules);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
@@ -110,7 +112,9 @@ function App() {
     !rules ||
     !playersReady ||
     !gamesReady ||
-    !seatsReady
+    !seatsReady ||
+    !shipsReady ||
+    !movesReady
   ) {
     return <Lobby line={<p className="status">Connecting</p>} />;
   }
@@ -179,11 +183,8 @@ function App() {
     );
   }
 
-  const enemy = seats.find(
-    row => row.gameId === game.id && row.seatIndex !== mySeat.seatIndex
-  );
-  if (!enemy) return null;
-  const gameShips = ships.filter(row => row.gameId === game.id);
+  const live = viewOf(seats, ships, game.id, mySeat.seatIndex);
+  if (!live) return null;
   const finished = game.phase.tag === 'Finished';
   const won = game.winnerSeat === mySeat.seatIndex;
 
@@ -216,19 +217,8 @@ function App() {
         key={game.id.toString()}
         game={game}
         rules={rules}
-        me={mySeat}
-        enemy={enemy}
-        myShips={gameShips.filter(row => row.seatIndex === mySeat.seatIndex)}
-        enemyShips={gameShips.filter(row => row.seatIndex === enemy.seatIndex)}
+        live={live}
         hand={hand.filter(row => row.gameId === game.id)}
-        // Left out until the tables have loaded, so the board can tell the
-        // cards and attacks from before it opened from the ones after.
-        plays={
-          playedReady ? played.filter(row => row.gameId === game.id) : undefined
-        }
-        attacks={
-          combatReady ? combat.filter(row => row.gameId === game.id) : undefined
-        }
         onPlayCard={(cardId, slot) => run(() => playCard({ cardId, slot }))}
         onCastSpell={(cardId, targetShipId) =>
           run(() => castSpell({ cardId, targetShipId }))

@@ -14,8 +14,9 @@ import {
   useLater,
   type Box,
 } from './animate';
-import { ENEMY_MOTHERSHIP, MY_MOTHERSHIP, shipTarget } from '../targeting';
-import type { Strike, View } from './usePlays';
+import { shipTarget, targetOf } from '../targeting';
+import type { View } from '../view';
+import type { Step } from './useMoves';
 
 // A ship that was destroyed, whose side it was on, and where it was. Like a
 // number, it waits `delay` milliseconds for whatever destroyed it to
@@ -26,17 +27,20 @@ type Destroyed = {
   box: Box;
   delay: number;
 };
-// A number that bursts out of whatever lost or gained hull.
+// A number that bursts out of whatever a move acted on.
 type Pop = {
   key: number;
   x: number;
   y: number;
+  kind: Types.EffectKind['tag'];
   amount: number;
   delay: number;
 };
 
 // How long a wreck or a number stays before it is taken away.
 const LEFTOVER_MS = 1300;
+// The time between two numbers on one target.
+const POP_GAP_MS = 350;
 
 // Where a ship or a card lay the last time the board was drawn: its place
 // in its row, which no hover or animation moves, and the box of its art on
@@ -81,44 +85,48 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
   }
 }
 
-// Moves what the board draws, whenever what it draws changes. It compares
-// the board with the one drawn before, and from the difference alone it:
-// - glides the cards in your hand that changed place, so they do not jump,
-// - jolts the lane a ship lands in,
-// - deals a card you draw into your hand from the deck,
-// - leaves a wreck where a ship was destroyed,
-// - and flashes whatever lost or gained hull, with a number on it.
+// Moves what the board draws, whenever what it draws changes.
 //
-// It also plays out `strike`, the attack that usePlays is showing: the
-// attacker drives into its target, and when it lands the target is knocked
-// back and the lanes shake.
+// Where everything lies is compared with where it lay before, to:
+// - glide the cards in your hand that changed place, so they do not jump,
+// - and deal a card you draw into your hand from the deck.
 //
-// While `cardInFlight`, a played card or its streak is on its way, and
-// what happens on the board waits IMPACT_MS for it to get there: what it
-// hits, and what that sets off, such as a destroyed ship's ability. Only
-// the ships of an attack that has landed take their damage at once. With
-// no card in flight, everything shows at once.
+// What the moves in `steps` did is what the server sent with them. When one
+// lands, each of its effects puts a number and a flash on its target, and a
+// ship it destroyed leaves a wreck. What a card does waits IMPACT_MS for
+// the card or its streak to get there, and a ship that lands jolts its
+// lane. `landed` counts the moves that have
+// landed, and `pending` is the next one, if its time to be shown has come.
+// If that is an attack, the attacker drives into its target, and when it
+// lands the target is knocked back and the lanes shake.
 //
 // Everything that moves is marked with `data-slide` in the page. `locate`
 // gives the box of a target on the screen, or where it last was if it has
 // just been destroyed.
 export function useBoardMotion(
   board: RefObject<HTMLElement>,
-  { me, enemy, myShips, enemyShips }: View,
+  view: View,
   hand: Types.HandCard[],
-  strike: Strike | undefined,
-  cardInFlight: boolean
+  steps: Step[],
+  landed: number,
+  pending: Step | undefined
 ) {
   const places = useRef(new Map<string, Place>());
-  const drawn = useRef({ me, enemy, myShips, enemyShips });
-  // How far the attacker of the attack being shown travels to its target,
-  // and its movement there.
-  const reach = useRef({ x: 0, y: 0 });
-  const slam = useRef<Animation>();
+  // How many of the moves that have landed have been drawn.
+  const drawn = useRef(0);
+  // The last attack to set off: where its attacker lay, how far it travels
+  // to its target, and its movement there.
+  const slam = useRef<{
+    step: Step;
+    from: Box;
+    reach: { x: number; y: number };
+    animation: Animation | undefined;
+  }>();
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
   const nextKey = useRef(0);
   const later = useLater();
+  const mySeat = view.me.seatIndex;
 
   const locate = (target: string): Box | undefined => {
     const holder = board.current?.querySelector(`[data-target="${target}"]`);
@@ -129,25 +137,10 @@ export function useBoardMotion(
     const root = board.current;
     if (!root) return;
     const before = places.current;
-    const was = drawn.current;
     // The first time, everything is new. That is the board being opened,
-    // not cards being drawn and ships landing.
+    // not cards being drawn.
     const opening = before.size === 0;
 
-    const struck = new Set<string>();
-    if (strike?.landed) {
-      const { attackerShipId, targetShipId, seatIndex } = strike.attack;
-      struck.add(shipTarget(attackerShipId));
-      struck.add(
-        targetShipId !== undefined
-          ? shipTarget(targetShipId)
-          : seatIndex === me.seatIndex
-            ? ENEMY_MOTHERSHIP
-            : MY_MOTHERSHIP
-      );
-    }
-    const delayAt = (target: string) =>
-      cardInFlight && !struck.has(target) ? IMPACT_MS : 0;
     // Measure everything, and move what has changed place.
     const now = new Map<string, Place>();
     let dealt = 0;
@@ -164,14 +157,8 @@ export function useBoardMotion(
         // A ship keeps its slot for as long as it lives. Only the cards in
         // your hand change place.
         glide(element, place.x - old.x, place.y - old.y);
-      } else if (opening) {
-        continue;
-      } else if (key.startsWith('card:')) {
+      } else if (!opening && key.startsWith('card:')) {
         dealIn(element, root.querySelector('.deck-pile'), dealt++);
-      } else {
-        // A ship that lands jolts its lane.
-        const lane = element.closest<HTMLElement>('.lane');
-        if (lane) jolt(lane);
       }
     }
     for (const mothership of root.querySelectorAll('.mothership')) {
@@ -181,128 +168,132 @@ export function useBoardMotion(
         art: artOf(mothership),
       });
     }
+    places.current = now;
 
-    // Compare each fleet with the one drawn before.
+    // Draw what the moves that have just landed did.
     const newWrecks: Destroyed[] = [];
     const newPops: Pop[] = [];
-    const changed = (target: string, box: Box | undefined, amount: number) => {
-      if (!box || amount === 0) return;
-      const delay = delayAt(target);
-      newPops.push({
-        key: nextKey.current++,
-        x: box.left + box.width / 2,
-        y: box.top + box.height / 2,
-        amount,
-        delay,
-      });
-      // A ship that was destroyed has nothing left to flash.
-      const part = root.querySelector<HTMLElement>(
-        `[data-target="${target}"] :is(.unit-art, .hull-plate)`
+    for (const step of steps.slice(drawn.current, landed)) {
+      const { kind: what, effects } = step.move;
+      const attack = what.tag === 'Attack' ? what.value : undefined;
+      const flown = slam.current?.step === step ? slam.current : undefined;
+      const impact = what.tag === 'Card' ? IMPACT_MS : 0;
+      if (what.tag === 'Card' && what.value.shipId !== undefined) {
+        const lane = root
+          .querySelector(`[data-target="${shipTarget(what.value.shipId)}"]`)
+          ?.closest<HTMLElement>('.lane');
+        if (lane) jolt(lane);
+      }
+      // An attacker that dies does so out at its target, not back at home.
+      const diesAway = effects.some(
+        effect =>
+          effect.kind.tag === 'Destroyed' && effect.shipId === attack?.shipId
       );
-      if (part) flash(part, amount, delay, part.matches('.unit-art'));
-    };
-    // An attacker that dies does so out at its target, not back at home.
-    const outAtTarget = (box: Box) => ({
-      left: box.left + reach.current.x,
-      top: box.top + reach.current.y,
-      width: box.width,
-      height: box.height,
-    });
-    const fleets = [
-      { old: was.myShips, ships: myShips, enemy: false },
-      { old: was.enemyShips, ships: enemyShips, enemy: true },
-    ];
-    for (const fleet of fleets) {
-      for (const ship of fleet.old) {
-        const target = shipTarget(ship.id);
-        const home = before.get(target)?.art;
-        const still = fleet.ships.find(row => row.id === ship.id);
-        const died =
-          !still && strike?.landed && ship.id === strike.attack.attackerShipId;
-        const box = home && died ? outAtTarget(home) : home;
-        changed(target, box, (still?.hull ?? 0) - ship.hull);
-        if (!still && box) {
-          newWrecks.push({
-            ship,
-            enemy: fleet.enemy,
-            box,
-            delay: delayAt(target),
-          });
+      // When each target's last number shows. The next one waits its turn.
+      const shownAt = new Map<string, number>();
+      for (const { kind, seatIndex, shipId, amount } of effects) {
+        const enemy = seatIndex !== mySeat;
+        const target = targetOf(shipId, !enemy);
+        // The attacker is on the move, so it was measured before it set off.
+        const attacker = shipId === attack?.shipId ? flown : undefined;
+        const home =
+          attacker?.from ?? (before.get(target) ?? now.get(target))?.art;
+        if (!home) continue;
+        const away = diesAway && attacker?.reach;
+        const box = {
+          left: home.left + (away ? away.x : 0),
+          top: home.top + (away ? away.y : 0),
+          width: home.width,
+          height: home.height,
+        };
+        const last = shownAt.get(target);
+        if (kind.tag === 'Destroyed') {
+          const ship = [...step.before.myShips, ...step.before.enemyShips].find(
+            row => row.id === shipId
+          );
+          if (ship) newWrecks.push({ ship, enemy, box, delay: last ?? impact });
+          continue;
+        }
+        if (amount === 0) continue;
+        const delay = last === undefined ? impact : last + POP_GAP_MS;
+        shownAt.set(target, delay);
+        newPops.push({
+          key: nextKey.current++,
+          x: box.left + box.width / 2,
+          y: box.top + box.height / 2,
+          kind: kind.tag,
+          amount,
+          delay,
+        });
+        // A ship that was destroyed has nothing left to flash.
+        const part = root.querySelector<HTMLElement>(
+          `[data-target="${target}"] :is(.unit-art, .hull-plate)`
+        );
+        if (part) {
+          const harm = kind.tag === 'Damage';
+          flash(part, harm, delay, part.matches('.unit-art'));
         }
       }
+      if (!attack) continue;
+      if (flown) {
+        // An attack lands early when you make a move while it is on its
+        // way. The attacker is then moved on to the moment of impact, so
+        // that it is at its target when the damage shows.
+        const { animation, reach } = flown;
+        if (animation && Number(animation.currentTime) < STRIKE_MS) {
+          animation.currentTime = STRIKE_MS;
+        }
+        // A ship that was destroyed has no element left to knock back.
+        const struck = root.querySelector<HTMLElement>(
+          `[data-target="${targetOf(attack.targetShipId, !step.mine)}"] :is(.unit-art, .hull-core)`
+        );
+        if (struck) recoil(struck, reach);
+      }
+      const blows = effects
+        .filter(effect => effect.sourceShipId === undefined)
+        .map(effect => effect.amount);
+      for (const lane of root.querySelectorAll<HTMLElement>('.lane')) {
+        shake(lane, Math.max(0, ...blows));
+      }
     }
-    const mothership = (target: string, hull: number, old: number) =>
-      changed(target, now.get(target)?.art, hull - old);
-    mothership(MY_MOTHERSHIP, me.hull, was.me.hull);
-    mothership(ENEMY_MOTHERSHIP, enemy.hull, was.enemy.hull);
-
-    places.current = now;
-    drawn.current = { me, enemy, myShips, enemyShips };
+    drawn.current = landed;
     if (newWrecks.length > 0 || newPops.length > 0) {
       setWrecks(all => [...all, ...newWrecks]);
       setPops(all => [...all, ...newPops]);
+      const longest = Math.max(
+        ...[...newWrecks, ...newPops].map(entry => entry.delay)
+      );
       later(() => {
         setWrecks(all => all.filter(wreck => !newWrecks.includes(wreck)));
         setPops(all => all.filter(entry => !newPops.includes(entry)));
-      }, LEFTOVER_MS + IMPACT_MS);
+      }, longest + LEFTOVER_MS);
     }
-    // `strike` and `cardInFlight` are left out on purpose: this compares
-    // boards, and must not run again just because what is being shown
-    // moved on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, me, enemy, myShips, enemyShips, hand, later]);
+  }, [board, view, hand, steps, landed, mySeat, later]);
 
-  // The attack being shown. When it starts, the attacker sets off. When it
-  // lands, what it hit is knocked back and both lanes shake.
-  const attack = strike?.attack;
-  const landed = strike?.landed;
+  // When it is an attack's turn to be shown, the attacker sets off.
   useLayoutEffect(() => {
     const root = board.current;
-    if (!root || !attack) return;
+    if (!root || pending?.move.kind.tag !== 'Attack') return;
+    const { shipId, targetShipId } = pending.move.kind.value;
     const find = (target: string) =>
       root.querySelector<HTMLElement>(`[data-target="${target}"]`);
-    const targetId =
-      attack.targetShipId !== undefined
-        ? shipTarget(attack.targetShipId)
-        : attack.seatIndex === me.seatIndex
-          ? ENEMY_MOTHERSHIP
-          : MY_MOTHERSHIP;
-    const target = find(targetId);
-    if (!landed) {
-      const attacker = find(shipTarget(attack.attackerShipId));
-      if (!attacker || !target) return;
-      const from = artOf(attacker);
-      const to = artOf(target);
-      // It stops with its edge a little way into the target's.
-      const dx = to.left + to.width / 2 - (from.left + from.width / 2);
-      const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-      const length = Math.hypot(dx, dy) || 1;
-      const short = Math.min(length, (from.width + to.width) / 2 - 18);
-      reach.current = {
-        x: dx * (1 - short / length),
-        y: dy * (1 - short / length),
-      };
-      slam.current = strikeAt(attacker, reach.current);
-    } else {
-      // An attack lands early when you play a card while it is on its way.
-      // The attacker is then moved on to the moment of impact, so that it
-      // is at its target when the damage shows.
-      if (Number(slam.current?.currentTime ?? STRIKE_MS) < STRIKE_MS) {
-        slam.current!.currentTime = STRIKE_MS;
-      }
-      slam.current = undefined;
-      // A ship that was destroyed has no element left to knock back.
-      const struck = target?.querySelector<HTMLElement>(
-        '.unit-art, .hull-core'
-      );
-      if (struck) recoil(struck, reach.current);
-      for (const lane of root.querySelectorAll<HTMLElement>('.lane')) {
-        shake(lane, Math.max(attack.dealt, attack.taken));
-      }
-    }
-    // The seat does not change during a game.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, attack, landed]);
+    const attacker = find(shipTarget(shipId));
+    const target = find(targetOf(targetShipId, !pending.mine));
+    if (!attacker || !target) return;
+    const from = artOf(attacker);
+    const to = artOf(target);
+    // It stops with its edge a little way into the target's.
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    const length = Math.hypot(dx, dy) || 1;
+    const short = Math.min(length, (from.width + to.width) / 2 - 18);
+    const reach = {
+      x: dx * (1 - short / length),
+      y: dy * (1 - short / length),
+    };
+    const animation = strikeAt(attacker, reach);
+    slam.current = { step: pending, from, reach, animation };
+  }, [board, pending]);
 
   return { wrecks, pops, locate };
 }

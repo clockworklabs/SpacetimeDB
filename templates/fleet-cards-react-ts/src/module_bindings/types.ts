@@ -18,6 +18,12 @@ export const Aim = __t.enum('Aim', {
 });
 export type Aim = __Infer<typeof Aim>;
 
+export const AttackMove = __t.object('AttackMove', {
+  shipId: __t.u64(),
+  targetShipId: __t.option(__t.u64()),
+});
+export type AttackMove = __Infer<typeof AttackMove>;
+
 export const Card = __t.object('Card', {
   id: __t.u64(),
   gameId: __t.u64(),
@@ -36,16 +42,43 @@ export const CardKind = __t.enum('CardKind', {
 });
 export type CardKind = __Infer<typeof CardKind>;
 
-export const Combat = __t.object('Combat', {
-  id: __t.u64(),
-  gameId: __t.u64(),
-  seatIndex: __t.u8(),
-  attackerShipId: __t.u64(),
-  targetShipId: __t.option(__t.u64()),
-  dealt: __t.u8(),
-  taken: __t.u8(),
+export const CardMove = __t.object('CardMove', {
+  cardId: __t.u64(),
+  name: __t.string(),
+  cost: __t.u8(),
+  get kind() {
+    return CardKind;
+  },
+  attack: __t.u8(),
+  hull: __t.u8(),
+  shield: __t.bool(),
+  charge: __t.bool(),
+  text: __t.string(),
+  harm: __t.bool(),
+  holo: __t.bool(),
+  shipId: __t.option(__t.u64()),
 });
-export type Combat = __Infer<typeof Combat>;
+export type CardMove = __Infer<typeof CardMove>;
+
+export const Effect = __t.object('Effect', {
+  get kind() {
+    return EffectKind;
+  },
+  seatIndex: __t.u8(),
+  shipId: __t.option(__t.u64()),
+  amount: __t.u8(),
+  sourceShipId: __t.option(__t.u64()),
+});
+export type Effect = __Infer<typeof Effect>;
+
+// The tagged union or sum type for the algebraic type `EffectKind`.
+export const EffectKind = __t.enum('EffectKind', {
+  Damage: __t.unit(),
+  Repair: __t.unit(),
+  Boost: __t.unit(),
+  Destroyed: __t.unit(),
+});
+export type EffectKind = __Infer<typeof EffectKind>;
 
 export const Game = __t.object('Game', {
   id: __t.u64(),
@@ -99,30 +132,32 @@ export const HandCard = __t.object('HandCard', {
 });
 export type HandCard = __Infer<typeof HandCard>;
 
-export const MyHand = __t.object('MyHand', {});
-export type MyHand = __Infer<typeof MyHand>;
-
-export const Played = __t.object('Played', {
-  id: __t.u64(),
+export const Move = __t.object('Move', {
   gameId: __t.u64(),
   seatIndex: __t.u8(),
-  name: __t.string(),
-  cost: __t.u8(),
   get kind() {
-    return CardKind;
+    return MoveKind;
   },
-  attack: __t.u8(),
-  hull: __t.u8(),
-  shield: __t.bool(),
-  charge: __t.bool(),
-  text: __t.string(),
-  harm: __t.bool(),
-  holo: __t.bool(),
-  shipId: __t.option(__t.u64()),
-  hitShips: __t.array(__t.u64()),
-  hitMotherships: __t.byteArray(),
+  get effects() {
+    return __t.array(Effect);
+  },
 });
-export type Played = __Infer<typeof Played>;
+export type Move = __Infer<typeof Move>;
+
+// The tagged union or sum type for the algebraic type `MoveKind`.
+export const MoveKind = __t.enum('MoveKind', {
+  get Card() {
+    return CardMove;
+  },
+  get Attack() {
+    return AttackMove;
+  },
+  TurnEnd: __t.unit(),
+});
+export type MoveKind = __Infer<typeof MoveKind>;
+
+export const MyHand = __t.object('MyHand', {});
+export type MyHand = __Infer<typeof MyHand>;
 
 export const Player = __t.object('Player', {
   identity: __t.identity(),

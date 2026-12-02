@@ -44,7 +44,7 @@ If nobody else joins within 5 seconds, the computer takes the other seat. To pla
 
 Your project contains both server and client code.
 
-Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface. The client talks to Spacetime in `App.tsx`, which subscribes to the tables and calls the reducers, and `Board.tsx`, which turns your clicks and drags into moves. Everything in `src/motion/` only animates what the tables already say.
+Edit `spacetimedb/src/index.ts` to change the rules or the cards. Edit the files in `src/` to change the game interface. The client talks to Spacetime in `App.tsx`, which subscribes to the tables and calls the reducers, and in `src/motion/useMoves.ts`, which receives each move. `Board.tsx` turns your clicks and drags into moves. Everything in `src/motion/` is there to show each move as it happens. It decides when the board draws a move, and never what a player may do.
 
 ```
 my-spacetime-app/
@@ -62,8 +62,9 @@ my-spacetime-app/
 │   ├── Mothership.tsx        # A mothership with its hull and energy meters
 │   ├── Cards.tsx             # Ships in play and cards in hand
 │   ├── useTimeLeft.ts        # The turn countdown
-│   ├── motion/               # Animation only
-│   │   ├── usePlays.ts       # Shows each card and attack one move at a time, from `played` and `combat`
+│   ├── view.ts               # One game's board, picked out of the tables
+│   ├── motion/               # Showing each move
+│   │   ├── useMoves.ts       # Receives each move and shows them one at a time
 │   │   ├── useSentCards.ts   # Your own played cards, until they reach what they hit
 │   │   ├── PlayedCard.tsx    # A played card, held up and then sent to what it hits
 │   │   ├── useBoardMotion.ts # Slides, draws, attacks, hits, and wrecks
@@ -121,11 +122,39 @@ spacetime sql "SELECT * FROM my_hand"
 A card game needs information that only one player can see. The module keeps it on the server:
 
 - `game`, `seat`, and `ship` are public. Both players see the board, each mothership's hull and energy, and how many cards each player holds.
-- `played` and `combat` are public too. They record each card played and each attack, so both players can watch every move, including the enemy's spells and an attack that destroys a ship.
+- `move` is public too. It is an event table: a row is sent to the clients once, and the table never keeps it. See [Understand moves](#understand-moves).
 - `card` is private. Clients cannot subscribe to it.
 - `my_hand` is a view that returns only the caller's own cards in hand. Your opponent's hand never leaves the server.
 - Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`, so there is no hidden order to read.
 - `game_timer` is a schedule table. It runs `run_timer` to end a turn after 45 seconds, to seat the computer player, to play the computer's turn, and to delete a finished game after a minute. Two timed-out turns in a row lose the game.
+
+## Understand moves
+
+The public tables hold the board as it is now. They don't say how it got that way, so an attack that destroys a ship would only make the ship disappear. The `move` table says what happened. Each reducer that makes a move inserts one row, with everything the move did in order:
+
+```typescript
+const move = table(
+  { name: 'move', public: true, event: true },
+  {
+    game_id: t.u64(),
+    seat_index: t.u8(),
+    kind: MoveKind, // a card, an attack, or the end of a turn
+    effects: t.array(Effect), // damage, repairs, boosts, and destroyed ships
+  }
+);
+```
+
+With `event: true`, Spacetime sends each row to the subscribed clients and the table never keeps it, so there is nothing to clean up. A player who opens the page in the middle of a game sees the current board, and no old moves.
+
+The client subscribes to it with `useTable(tables.move)` like any other table, but gets no rows back. It hears of each row in a callback instead:
+
+```typescript
+connection.db.move.onInsert((ctx, move) => {
+  // Show the move.
+});
+```
+
+The row arrives together with the rows the move changed. `useMoves` keeps the board from before and after each move, so it can hold an enemy card up before the board shows what the card did. What a player may do next always comes from the current tables.
 
 ## Understand cards and abilities
 
@@ -149,7 +178,7 @@ The comment above `CARDS` explains each of them. `runAbilities` runs every abili
 The server writes each card's text from its abilities. It also works out what the player has to pick when they cast a spell (`aim`), and sends both with the card. So the client can show any card and aim any spell without knowing what it does:
 
 - A new card built from the existing triggers, actions and targets is one line in `CARDS`, with no client change.
-- A new action or target needs a case in `targetsOf` or `act`, and in `sentence` for the card text. A new action that a spell can aim also needs a case in `aimOf`.
+- A new action or target needs a case in `targetsOf` or `act`, and in `sentence` for the card text. A new action that a spell can aim also needs a case in `aimOf`. For the players to see a new action happen, add it to `EffectKind`, and give it a number at the end of `Board.tsx` and a colour under `.pop` in `src/motion/motion.css`.
 - The module refuses to start if a card breaks the rules in that comment, such as a ship with a `Chosen` target, or if its text is too long to fit on the card.
 
 `rules` is a view that sends the game's fixed numbers to the client: the mothership's hull, the energy cap, the number of slots and the turn length. Change them at the top of the module and the client follows.

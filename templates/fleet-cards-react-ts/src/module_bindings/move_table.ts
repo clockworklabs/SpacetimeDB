@@ -9,25 +9,15 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from 'spacetimedb';
-import { CardKind } from './types';
+import { MoveKind, Effect } from './types';
 
 export default __t.row({
-  id: __t.u64().primaryKey(),
   gameId: __t.u64().name('game_id'),
   seatIndex: __t.u8().name('seat_index'),
-  name: __t.string(),
-  cost: __t.u8(),
   get kind() {
-    return CardKind;
+    return MoveKind;
   },
-  attack: __t.u8(),
-  hull: __t.u8(),
-  shield: __t.bool(),
-  charge: __t.bool(),
-  text: __t.string(),
-  harm: __t.bool(),
-  holo: __t.bool(),
-  shipId: __t.option(__t.u64()).name('ship_id'),
-  hitShips: __t.array(__t.u64()).name('hit_ships'),
-  hitMotherships: __t.byteArray().name('hit_motherships'),
+  get effects() {
+    return __t.array(Effect);
+  },
 });

@@ -34,7 +34,6 @@
 /* Ships in play */
 
 .unit {
-  animation: land 0.42s var(--impact) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   background: none;
   border: 0;
   color: inherit;
@@ -57,7 +56,7 @@
   opacity: 1;
 }
 
-/* A new ship lands: it stays unseen while its card flies to its place,
+/* A ship that was just played lands: it stays unseen while its card flies to its place,
    then drops in from above the board, too large and too bright. */
 @keyframes land {
   from {
@@ -67,8 +66,12 @@
   }
 }
 
+.unit.landing {
+  animation: land 0.42s var(--impact) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+
 /* As it lands, a ring in its side's colour spreads out from it. */
-.unit-ring::after {
+.unit.landing .unit-ring::after {
   animation: ring-pulse 0.5s calc(var(--impact) + 0.1s) ease-out backwards;
   border: 2px solid var(--side);
   border-radius: 50%;

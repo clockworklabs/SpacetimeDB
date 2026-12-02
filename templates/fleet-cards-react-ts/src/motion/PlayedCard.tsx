@@ -23,21 +23,17 @@ export function PlayedCard({
   at,
   resolved,
   aim,
+  onGone,
 }: {
   card: CardLook;
   mine: boolean;
   at?: Box;
   resolved: boolean;
   aim: () => Box[];
+  // It has been sent off and has faded out.
+  onGone?: () => void;
 }) {
   const element = useRef<HTMLSpanElement>(null);
-  // The effect that sends the card off only runs when `resolved` changes,
-  // so it reaches the latest `aim` through a ref. This effect comes first,
-  // so the ref is up to date by then.
-  const latestAim = useRef(aim);
-  useLayoutEffect(() => {
-    latestAim.current = aim;
-  });
   const kind = card.kind.tag;
 
   // Where the card lies before any animation moves it.
@@ -70,13 +66,13 @@ export function PlayedCard({
     return () => arrival.cancel();
   }, [mine]);
 
-  // The card is sent off once, whatever happens to `resolved` afterwards.
+  // The card is sent off once, as soon as it is resolved.
   const sentOff = useRef(false);
   useLayoutEffect(() => {
     if (!resolved || sentOff.current) return;
     sentOff.current = true;
     const el = element.current!;
-    const targets = latestAim.current();
+    const targets = aim();
     if (kind === 'Ship' && targets[0] && !calm()) {
       // Fly to the ship and shrink to less than half size, then fade out as
       // the ship lands.
@@ -98,7 +94,7 @@ export function PlayedCard({
           easing: 'cubic-bezier(0.5, 0, 0.8, 0.5)',
           fill: 'forwards',
         }
-      );
+      ).onfinish = () => onGone?.();
     } else {
       const layer = el.closest<HTMLElement>('.board');
       if (kind !== 'Ship' && layer) {
@@ -110,9 +106,9 @@ export function PlayedCard({
       el.animate([{ opacity: 1, offset: 0.4 }, { opacity: 0 }], {
         duration: 450,
         fill: 'forwards',
-      });
+      }).onfinish = () => onGone?.();
     }
-  }, [resolved, kind, card.harm]);
+  });
 
   return (
     <LooseCard

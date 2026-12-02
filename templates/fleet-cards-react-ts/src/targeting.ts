@@ -10,6 +10,13 @@ export const MY_MOTHERSHIP = 'mothership:ally';
 export const ENEMY_ZONE = 'zone:enemy';
 export const MY_ZONE = 'zone:ally';
 export const shipTarget = (id: bigint) => `ship:${id}`;
+// What a move acted on: a ship, or else the mothership on one side.
+export const targetOf = (shipId: bigint | undefined, mine: boolean) =>
+  shipId !== undefined
+    ? shipTarget(shipId)
+    : mine
+      ? MY_MOTHERSHIP
+      : ENEMY_MOTHERSHIP;
 // One of the slots in your own lane, counted from 0 at the left.
 export const slotTarget = (slot: number) => `slot:${slot}`;
 
