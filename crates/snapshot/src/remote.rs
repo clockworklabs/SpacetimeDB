@@ -13,6 +13,7 @@ use std::{
 use bytes::{Bytes, BytesMut};
 use crossbeam_queue::ArrayQueue;
 use futures::{stream, StreamExt as _, TryStreamExt as _};
+use log::warn;
 use scopeguard::ScopeGuard;
 use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie, lockfile::Lockfile};
 use spacetimedb_lib::bsatn;
@@ -276,13 +277,13 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
             parent_offset.is_none() || parent_offset.is_some_and(|offset| offset < snapshot_offset),
             "invalid parent offset"
         );
-        let parent_repo = parent_offset
-            .map(|offset| {
-                let parent_dir = snapshot_repo.snapshot_dir_path(offset);
-                let (snapshot, _) = Snapshot::read_from_file(&parent_dir.snapshot_file(offset))?;
-                snapshot.into_writable(&parent_dir)
-            })
-            .transpose()?;
+        let parent_repo = parent_offset.and_then(|offset| {
+            let parent_dir = snapshot_repo.snapshot_dir_path(offset);
+            Snapshot::read_from_file(&parent_dir.snapshot_file(offset))
+                .and_then(|(snapshot, _)| snapshot.into_writable(&parent_dir))
+                .inspect_err(|e| warn!("error reading manifest for parent snapshot {offset}: {e}"))
+                .ok()
+        });
 
         Ok(Self {
             manifest,
