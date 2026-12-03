@@ -146,7 +146,7 @@ test('dashboard reports a dependency repair by feature instead of the level sess
   assert.deepEqual(repairing.repair, { round: 2, budget: null });
   assert.equal(parseRunProgress(`
 === mongodb-l2-first (mongodb) ===
-`, { dependency: true }).phase, 'Grading the first depth 2 build');
+`, { dependency: true }).phase, 'Grading the first level 2 build');
 });
 
 test('a regression is a kept pass that later fails, not an unmeasured or never-passed check', () => {
@@ -208,7 +208,7 @@ test('dashboard marks a current-schema campaign as interrupted when its controll
   assert.equal(summary.status, 'running');
   const activeAttempt = summary.attempts[0];
   assert.ok(activeAttempt);
-  assert.equal(activeAttempt.progress.phase, 'Repairing depth 1 · round 1 of 3');
+  assert.equal(activeAttempt.progress.phase, 'Repairing level 1 · round 1 of 3');
   assert.deepEqual(activeAttempt.progress.latestScore, { score: 31, max: 58 });
 
   const interrupted = summarizeCampaign(root, { controllerActive: () => false });
@@ -983,7 +983,6 @@ test('the progression view replays the graph once per stack within its budget', 
   const sheetStatuses = new Map(attemptView.questlines!.flatMap(questline =>
     questline.nodes.map(node => [node.id, node.status])));
   assert.deepEqual(view.nodes.map(node => sheetStatuses.get(node.id) ?? 'locked'), track.steps.at(-1)!.statuses);
-  assert.equal(Object.values(attemptView.checkCategories ?? {}).reduce((total, category) => total + category.selected, 0), attemptView.completion?.selected);
   assert.ok(track.steps.some(step => step.action === 'build'));
   assert.equal(track.steps.some(step => step.action === 'repair'), false);
   assert.ok(track.steps.at(-1)?.statuses.includes('passed'));
@@ -999,14 +998,12 @@ test('the progression view replays the graph once per stack within its budget', 
 // no prose, no badge, one value per cell, stacks in fixed order — are asserted
 // here on rendered HTML rather than in a browser.
 
-test('cost and completion keep unknown spend and the full selected scope visible', () => {
+test('cost keeps unknown spend visible, and the run page counts features', () => {
   const sheet = structuredClone(campaignSheet(shared.completed, 'fixture-run-0', { controllerActive: () => true }));
   const stack = sheet.stacks[0]!;
   const attempt = stack.attempts[0]!;
   attempt.status = 'running';
   attempt.model = '<script>bad()</script>';
-  attempt.completion = { selected: 107, passed: 1, failed: 0, blocked: 0,
-    unmeasured: 106, rate: 1 / 107 };
   attempt.spend = { status: 'upper-bound', costUsd: 5 };
   sheet.rows[0]!.model = attempt.model;
   const campaign = campaignPage({ sheet, progression: null, view: 'grid', model: 0, step: 0 });
@@ -1020,14 +1017,11 @@ test('cost and completion keep unknown spend and the full selected scope visible
     nodes: [{ id: 'items', status: 'working' }] }];
   assert.match(campaignPage({ sheet, progression: null, view: 'grid', model: 0, step: 0 }),
     /items: feature checks passed; guarantees incomplete/);
-  const input = { sheet, attemptId: attempt.id, tab: 'checks' as const,
+  const input = { sheet, attemptId: attempt.id, tab: 'features' as const,
     checks: null, evidence: null, log: '' };
   const detail = attemptPage(input);
-  assert.match(detail, /Feature dependencies/);
-  assert.match(detail, /1 \/ 107/);
-  assert.equal(attempt.completion.unmeasured, 106);
-  attempt.completion = null;
-  assert.doesNotMatch(attemptPage(input), /count without an accepted outcome/);
+  assert.match(detail, /Features<\/span><\/div><b class="">4 \/ 4</);
+  assert.match(attemptPage({ ...input, view: 'graph' }), /Feature graph unavailable/);
 });
 
 test('time controls require authorization and validate minutes before requesting a grant', async t => {
@@ -1100,7 +1094,7 @@ test('the client renders controls, evidence links, and every supported page', ()
     ['topbar plans', topbar({ page: 'plans', key: '', canStart: true, resumable: false, error: '' })],
     ['topbar resume', topbar({ page: 'campaign', key: 'progression-run', canStart: true,
       resumable: true, error: 'Only an interrupted campaign that is ready can resume.' })],
-    ['attempt', attemptPage({ sheet: completed, attemptId: attempt.id, tab: 'checks',
+    ['attempt', attemptPage({ sheet: completed, attemptId: attempt.id, tab: 'features',
       checks: attemptChecks(resultsRoot, 'fixture-run-0', attempt.id),
       evidence: attemptPackage(resultsRoot, 'fixture-run-0', attempt.id), log: '' })],
     ['attempt screenshots', attemptPage({ sheet: completed, attemptId: attempt.id,

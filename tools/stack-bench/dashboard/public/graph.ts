@@ -81,7 +81,7 @@ export function graph(view: CampaignProgression, stacks: readonly GraphStack[]):
         ? `${node.title.slice(0, 21)}…` : node.title)}</text>${dots}</g>`;
   });
   const columns = depths.map((depth, index) =>
-    `<text class="col" x="${150 + index * columnWidth}" y="14">depth ${depth}</text>`).join('');
+    `<text class="col" x="${150 + index * columnWidth}" y="14">level ${depth}</text>`).join('');
   const order = stacks.map(entry => stackLabel(entry.stack)).join(', ');
   const description = view.nodes.map((node, index) => `${node.title}: ${stacks.map(entry =>
     `${stackLabel(entry.stack)} ${statusWord(entry.statuses[index] ?? 'locked')}`).join(', ')}`).join('. ');

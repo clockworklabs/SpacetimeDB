@@ -88,7 +88,7 @@ test('dashboard refresh follows child events, coalesces bursts, and refreshes ca
   await idle();
   assert.equal(counts.get(campaignPath), fullReads, 'log changes fetch live fields, not the full evidence');
 
-  for (const [tab, endpoint] of [['checks', 'checks'], ['files', 'package']] as const) {
+  for (const [tab, endpoint] of [['features', 'checks'], ['files', 'package']] as const) {
     await page.goto(`http://127.0.0.1:${address.port}/c/${key}/a/${attemptId}?tab=${tab}`);
     await idle();
     const path = `${campaignPath}/attempts/${attemptId}/${endpoint}`;

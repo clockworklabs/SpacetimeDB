@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { completionLabel, spend } from '../../dashboard/public/format.js';
+import { excludedLabel, spend } from '../../dashboard/public/format.js';
 import type { CampaignSheet, SheetAttempt } from '../../dashboard/dashboard-campaign-sheet.js';
 import type { CampaignProgression } from '../../dashboard/dashboard-progression.js';
 import { campaignPage, replayTimeline, selectedProgression } from '../../dashboard/public/views/campaign.js';
@@ -20,14 +20,10 @@ test('report links appear only for files present in the campaign', () => {
 test('invalid completion is not displayed as a low application score', () => {
   const attempt = { status: 'invalid', excluded: 'unmeasured checks',
     completion: { passed: 9, selected: 109, failed: 0, blocked: 0, unmeasured: 100, rate: 9 / 109 } };
-  assert.equal(completionLabel(attempt), 'Incomplete');
-  assert.equal(completionLabel({ ...attempt, status: 'running' }), '9 / 109');
-  assert.equal(completionLabel({ ...attempt, status: 'completed' }), 'Excluded');
-  assert.equal(completionLabel({ ...attempt, status: 'completed', excluded: null }), '9 / 109');
-  const features = { passed: 2, selected: 27 };
-  assert.equal(completionLabel(attempt, features), 'Incomplete');
-  assert.equal(completionLabel({ ...attempt, status: 'running' }, features), '2 / 27');
-  assert.equal(completionLabel({ ...attempt, status: 'completed' }, features), 'Excluded');
+  assert.equal(excludedLabel(attempt), 'Incomplete');
+  assert.equal(excludedLabel({ ...attempt, status: 'running' }), null);
+  assert.equal(excludedLabel({ ...attempt, status: 'completed' }), 'Excluded');
+  assert.equal(excludedLabel({ ...attempt, status: 'completed', excluded: null }), null);
 });
 
 const SPEND = { status: 'exact' as const, costUsd: 2 };
@@ -36,7 +32,7 @@ function sheetAttempt(fields: Partial<SheetAttempt> & Pick<SheetAttempt, 'id'>):
   return { repetition: 1, status: 'completed', phase: 'done', stalling: false, excluded: null,
     logUpdatedAt: null, score: null, unaided: null, repairs: { used: 0, budget: 0 },
     timeSec: null, executionStartedAt: '2026-12-01T00:00:00.000Z', executionCompletedAt: null,
-    spendPending: false, spend: SPEND, completion: null, climb: [], row: 0,
+    spendPending: false, spend: SPEND, climb: [], row: 0,
     board: null, levels: null, questlines: null, ...fields };
 }
 
@@ -133,12 +129,12 @@ test('run pages keep evidence tabs and controls', () => {
     repairs: { used: 2, budget: 10 }, executionStartedAt: null, spendPending: true,
     spend: { status: 'unknown', costUsd: null } });
   const sheet = exampleSheet([{ stack: 'spacetime', attempts: [attempt] }], [ROWS[0]!]);
-  for (const tab of ['checks', 'screenshots', 'files', 'log'] as const) {
+  for (const tab of ['features', 'screenshots', 'files', 'log'] as const) {
     const detail = attemptPage({ sheet, attemptId: attempt.id, tab, checks: null, evidence: null, log: '' });
     assert.match(detail, /Earlier fixes and feedback are retained/);
     assert.match(detail, /No (check results|screenshots|files|log output)/);
     assert.match(detail, /aria-current="page"/);
-    assert.match(detail, /popovertarget="help-checks-passed"/);
+    assert.match(detail, /popovertarget="help-first-build"/);
   }
   attempt.checkCategories = {
     production: { selected: 2, passed: 1, failed: 1, blocked: 0, unmeasured: 0, rate: 0.5 },
@@ -146,8 +142,8 @@ test('run pages keep evidence tabs and controls', () => {
     interface: { selected: 0, passed: 0, failed: 0, blocked: 0, unmeasured: 0, rate: null },
     unknown: { selected: 0, passed: 0, failed: 0, blocked: 0, unmeasured: 0, rate: null },
   };
-  const categorized = attemptPage({ sheet, attemptId: attempt.id, tab: 'checks', evidence: null, log: '',
-    checks: { attemptId: attempt.id, stack: 'spacetime', grades: [], checks: [{ id: 'p', key: 'p', description: 'Durable', feature: 'Orders', points: 1,
+  const categorized = attemptPage({ sheet, attemptId: attempt.id, tab: 'features', evidence: null, log: '',
+    checks: { attemptId: attempt.id, stack: 'spacetime', grades: [], checks: [{ id: 'p', key: 'p', description: 'Durable', feature: 'Orders', node: null, points: 1,
       category: 'production', outcome: 'pass', regressed: false, history: ['fail', 'not-run', 'pass'],
       observations: [
         { status: 'FAIL', summary: '<script>Two orders for one cart</script>', expected: '1 order', actual: '2 orders', context: 'Stopped at <callAction>.' },
@@ -164,12 +160,12 @@ test('run pages keep evidence tabs and controls', () => {
   assert.match(categorized, /&lt;script&gt;Two orders/);
   assert.match(categorized, /Stopped at &lt;callAction&gt;/);
   assert.doesNotMatch(categorized, /<script|check-evidence[^>]* open/i);
-  const missing = attemptPage({ sheet, attemptId: attempt.id, tab: 'checks', evidence: null, log: '',
+  const missing = attemptPage({ sheet, attemptId: attempt.id, tab: 'features', evidence: null, log: '',
     checks: { attemptId: attempt.id, stack: 'spacetime', checks: [],
       grades: [{ id: 'grading', level: null, round: 0, score: null, error: 'grade bundle is missing' }] } });
   assert.match(missing, /grade bundle is missing/);
   delete attempt.checkCategories;
-  const grantInput = { sheet, attemptId: attempt.id, tab: 'checks' as const,
+  const grantInput = { sheet, attemptId: attempt.id, tab: 'features' as const,
     checks: null, evidence: null, log: '', canControl: true };
   const request = { campaignSha256: 'a'.repeat(64), attemptId: attempt.id,
     executionId: 'execution-1', grantId: 'extension-1', minutes: 120, requestedAt: '2026-09-07T00:00:00.000Z' };
@@ -219,7 +215,7 @@ test('run pages keep evidence tabs and controls', () => {
   const detailSheet = { ...sheet, stacks: [{ ...sheet.stacks[0]!,
     attempts: [{ ...attempt, id: 'spacetime-1' }] }] };
   const detail = attemptPage({ sheet: detailSheet, progression, attemptId: 'spacetime-1',
-    tab: 'checks', checks: null, evidence: null, log: '' });
+    tab: 'features', view: 'graph', checks: null, evidence: null, log: '' });
   assert.equal((detail.match(/class="d f"/g) ?? []).length, 1);
   assert.doesNotMatch(detail, /class="d p"/);
   assert.match(detail, /Feature dependency graph/);
@@ -258,4 +254,26 @@ test('the batches list shows each batch with its models, stacks, best score, cos
   assert.match(html, /<td>2<\/td><td>3<\/td><td>86%<\/td><td>\$4\.50 <span class="spend-pending/);
   assert.match(html, /<td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td><span class="state warn">/);
   assert.doesNotMatch(html, /Page 1 of 1/, 'one page needs no pager');
+});
+
+test('the run page lists each feature with its status and opens it to its checks', () => {
+  const attempt = sheetAttempt({ id: 'r1', status: 'running', questlines: [{ id: 'catalog', title: 'Catalog', score: null,
+    nodes: [{ id: 'items', status: 'passed' }, { id: 'search', status: 'failed' }] }] });
+  const sheet = { ...exampleSheet([{ stack: 'spacetime', attempts: [attempt] }], [ROWS[0]!]), mode: 'dependency' };
+  const progression: CampaignProgression = { key: sheet.key, depths: [1], stacks: [],
+    questlines: [{ id: 'catalog', title: 'Catalog', nodes: ['items', 'search'] }],
+    nodes: [{ id: 'items', title: 'Catalog items', questline: 'catalog', depth: 1, dependencies: [] },
+      { id: 'search', title: 'Faceted search', questline: 'catalog', depth: 1, dependencies: ['items'] }] };
+  const check = { id: '4a', key: 'k', description: 'filters narrow the results', feature: 'Search', node: 'search',
+    points: 1, category: 'feature' as const, outcome: 'fail', regressed: false, history: ['fail'], observations: [null] };
+  const page = attemptPage({ sheet, progression, attemptId: 'r1', tab: 'features', evidence: null, log: '',
+    checks: { attemptId: 'r1', stack: 'spacetime', grades: [], checks: [check] } });
+  assert.match(page, /Features<\/span><\/div><b class="">1 \/ 2</, 'a running run counts passed features so far');
+  assert.match(page, /<b>Faceted search<\/b><small>Catalog<\/small><\/span><span class="dots"><i class="dot f"><\/i><\/span><span class="feature-state bad">Failed/);
+  assert.match(page, /data-key="feature:search">[\s\S]*filters narrow the results/);
+  assert.match(page, /Claude Opus 5\.5 on Spacetime <span>Run 1 · Claude Code, high/);
+  const excluded = attemptPage({ sheet: { ...sheet, stacks: [{ stack: 'spacetime', attempts: [{ ...attempt, status: 'invalid', excluded: 'harness_failure' }] }] },
+    progression, attemptId: 'r1', tab: 'features', evidence: null, log: '', checks: null });
+  assert.match(excluded, /Features<\/span><\/div><b class="">Incomplete</, 'an excluded run does not show a low count');
+  assert.match(excluded, /Excluded: harness failure/);
 });

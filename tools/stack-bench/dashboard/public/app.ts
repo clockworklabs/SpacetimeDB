@@ -26,7 +26,7 @@ import { type Page, type RunForm, plansPage, topbar }
 import { duration, elapsed, esc } from './format.js';
 
 const FALLBACK_MS = 15_000;
-const TABS: readonly AttemptTab[] = ['checks', 'transcript', 'screenshots', 'files', 'log'];
+const TABS: readonly AttemptTab[] = ['features', 'transcript', 'screenshots', 'files', 'log'];
 const VIEWS: readonly QuestlineView[] = ['grid', 'graph', 'replay'];
 
 interface Route {
@@ -94,7 +94,7 @@ function route(): Route {
     view: pick(VIEWS, 'questlines', 'grid'),
     model: /^\d+$/.test(url.searchParams.get('model') ?? '') ? Number(url.searchParams.get('model')) : 0,
     step: Math.max(0, Number(url.searchParams.get('step') ?? 0)),
-    tab: pick(TABS, 'tab', 'checks'),
+    tab: pick(TABS, 'tab', 'features'),
   };
 }
 
@@ -172,7 +172,7 @@ function page(current: Route): string {
     + `<b>${esc(current.key)}</b></div></div>`;
   if (current.attempt) {
     return attemptPage({ sheet, progression: state.progression.get(current.key) ?? null,
-      attemptId: current.attempt, tab: current.tab,
+      attemptId: current.attempt, tab: current.tab, view: current.view,
       timeBudget: state.timeBudgets.get(current.attempt), canControl: state.canStart,
       controlError: state.form.error,
       transcript: state.transcript.attempt === current.attempt ? state.transcript.page : null,
@@ -398,7 +398,7 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
     if (timeBudget.grants.some(grant => grant.request.grantId === state.timeGrantIds.get(current.attempt)
       && grant.disposition !== 'pending')) state.timeGrantIds.delete(current.attempt);
   }
-  if (current.tab === 'checks') {
+  if (current.tab === 'features') {
     const checks = await read<AttemptChecks>(attemptUrl(current, 'checks'));
     if (checks) state.checks.set(current.attempt, checks);
   } else if (current.tab === 'screenshots' || current.tab === 'files') {

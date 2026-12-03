@@ -254,7 +254,7 @@ export function parseRunProgress(log: string, { repairs = 0, running = true, sta
   const budget = latestRound ? latestRound.budget : repairs;
   const target = latestRound?.target ? ` for ${latestRound.target}` : '';
   const of = (limit: number | null): string => limit === null ? '' : ` of ${limit}`;
-  const stage = (value: number): string => dependency ? `depth ${value}` : `L${value}`;
+  const stage = (value: number): string => dependency ? `level ${value}` : `L${value}`;
   if (running && latestIndex === latestGrading?.index) {
     phase = latestGrading.round
       ? `Grading ${stage(latestGrading.level)} after repair ${round}${of(budget)}${target}`

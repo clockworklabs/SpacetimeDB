@@ -6,7 +6,6 @@ import type { DependencyProgress } from '../src/campaigns/campaign-inspection.js
 import { executionSpend } from '../src/campaigns/campaign-report.js';
 import type { CostEvidence } from '../src/evidence/cost-proof.js';
 import { type DependencyCompletionBreakdown } from '../src/progression/dependency-score.js';
-import type { CheckCompletion } from '../src/evidence/check-completion.js';
 import { ARTIFACT_FILE, readArtifact } from '../src/evidence/artifacts.js';
 import { CAMPAIGN_FILE } from '../src/campaigns/campaign-path.js';
 import { campaignFacts, inspectCampaignAttempt } from '../src/campaigns/campaign-inspection.js';
@@ -73,7 +72,6 @@ export interface SheetAttempt {
   executionCost?: CostEvidence;
   spend: CostEvidence;
   spendPending: boolean;
-  completion: CheckCompletion | null;
   checkCategories?: DependencyCompletionBreakdown['checkCategories'] | null;
   climb: ClimbPoint[];
 }
@@ -286,7 +284,6 @@ function sheetAttemptView(plan: CompiledCampaignPlan, state: CampaignAttemptStat
       executionCost: inspected.cost,
       spend: inspected.spend,
       spendPending: inspected.status === 'running' || inspected.status === 'pending',
-      completion: inspected.completion,
       checkCategories: inspected.dependency?.checkCategories ?? null,
       model: inspected.model,
       effort: planned?.effort,

@@ -100,7 +100,6 @@ export function phrase(attempt: SheetAttempt, now = Date.now()): string {
   return parts.join(' · ');
 }
 
-// depth 3 · 1×  /  L1–L3 · 3×
 // claude-opus-5-5 reads Claude Opus 5.5; other ids read as written.
 export function modelLabel(model?: string): string {
   const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(model ?? '');
@@ -127,11 +126,3 @@ export function excludedLabel(attempt: Pick<SheetAttempt, 'status' | 'excluded'>
   return attempt.status === 'completed' ? 'Excluded' : 'Incomplete';
 }
 
-export function completionLabel(attempt: Pick<SheetAttempt, 'status' | 'excluded' | 'completion'>,
-  completion: Pick<NonNullable<SheetAttempt['completion']>, 'passed' | 'selected'> | null = attempt.completion): string {
-  return excludedLabel(attempt) ?? (completion ? ratio(completion.passed, completion.selected) : DASH);
-}
-
-export function runLabel(attempt: Pick<SheetAttempt, "repetition" | "model" | "effort">, showRepetition = true): string {
-  return `${modelLabel(attempt.model)}${attempt.effort ? ` (${attempt.effort})` : ''}${showRepetition ? ` · Rep ${attempt.repetition}` : ''}`;
-}

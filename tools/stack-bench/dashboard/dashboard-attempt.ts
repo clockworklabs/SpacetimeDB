@@ -36,6 +36,8 @@ export interface AttemptCheck {
   description: string;
   points: number;
   feature: string;
+  // The catalog feature this check belongs to, when the plan has a catalog.
+  node: string | null;
   outcome: string;
   regressed: boolean;
   history: string[];
@@ -119,7 +121,7 @@ export function attemptChecks(resultsRoot: string, key: string, attemptId: strin
   const grades = gradeDirectories(executionDirectory);
   const { plan } = dashboardCampaignState(directory);
   const metadata = new Map(plan.featureCatalog?.definition.nodes.flatMap(node =>
-    node.gradingChecks.map(check => [check.id, check] as const)) ?? []);
+    node.gradingChecks.map(check => [check.id, { category: check.category, node: node.id }] as const)) ?? []);
   const checks = new Map<string, AttemptCheck>();
   grades.forEach((grade, index) => {
     const path = join(executionDirectory, grade.id, ARTIFACT_FILE.gradeBundle);
@@ -143,7 +145,7 @@ export function attemptChecks(resultsRoot: string, key: string, attemptId: strin
           const entry = checks.get(stableKey) ?? { key: stableKey, id: criterion.id ?? stableKey,
             description: criterionDescription(criterion), points: criterion.points ?? 0,
             category: metadata.get(stableKey)?.category ?? null,
-            feature: feature.name ?? '', outcome: 'not-run', regressed: false,
+            feature: feature.name ?? '', node: metadata.get(stableKey)?.node ?? null, outcome: 'not-run', regressed: false,
             history: grades.map(() => 'not-run'), observations: grades.map(() => null) };
           entry.history[index] = checkOutcome(criterion.evidence);
           entry.observations[index] = checkObservation(criterion.evidence);

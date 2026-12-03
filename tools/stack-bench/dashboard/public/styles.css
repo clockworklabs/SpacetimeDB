@@ -170,7 +170,7 @@ table.plans td.name { color: var(--text); font-weight: 600; min-width: 240px; ma
 .strip .cur { stroke: var(--text); stroke-width: 1; }
 
 /* attempt */
-.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 4px 0 20px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--surface); }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin: 4px 0 20px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--surface); }
 .figs > div { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 12px 14px; background: var(--surface); box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
 .metric-label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 24px; }
 .figs b { color: var(--text); font: 600 20px/1.4 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -390,3 +390,17 @@ table.runs .run-status.warn { color: var(--warn); }
 details.settings { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 12px; }
 details.settings summary { cursor: pointer; color: var(--text); font: 600 15px var(--sans); }
 details.settings .facts { margin-top: 12px; }
+.tabs + .section-heading { margin: 12px 0; }
+.feature-list { border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--surface); }
+.feature + .feature { border-top: 1px solid var(--border); }
+.feature > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 13em; gap: 14px; align-items: center; padding: 9px 14px; cursor: pointer; list-style: none; }
+.feature > summary::-webkit-details-marker { display: none; }
+.feature-name { display: grid; min-width: 0; }
+.feature-name b { color: var(--text); font-weight: 600; }
+.feature-name small { color: var(--text-2); font-size: 12.5px; }
+.feature .dots { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.feature-state { color: var(--text); font-weight: 600; text-align: right; }
+.feature-state.bad { color: var(--danger); }
+.feature[open] > summary { border-bottom: 1px solid var(--border); }
+.feature > .wrap, .feature > .summary-note { margin: 0; padding: 0 0 4px; }
+.feature > .summary-note { padding: 10px 14px; }

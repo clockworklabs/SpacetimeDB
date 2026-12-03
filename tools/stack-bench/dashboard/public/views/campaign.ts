@@ -36,7 +36,7 @@ export function selectedAttempt(stack: SheetStack, row: number): SheetAttempt | 
   return stack.attempts.findLast(attempt => attempt.row === row && attempt.executionStartedAt !== null) ?? null;
 }
 
-function rowDetail(row: SheetRow): string {
+export function rowDetail(row: SheetRow): string {
   return [agentLabel(row.agent), row.effort, row.guidance].filter(Boolean).join(', ');
 }
 
@@ -46,7 +46,7 @@ export function rowName(sheet: Pick<CampaignSheet, 'rows'>, row: SheetRow): stri
   return shared ? `${modelLabel(row.model)} (${rowDetail(row)})` : modelLabel(row.model);
 }
 
-function runName(sheet: CampaignSheet, stack: string, attempt: SheetAttempt): string {
+export function runName(sheet: CampaignSheet, stack: string, attempt: SheetAttempt): string {
   const row = sheet.rows[attempt.row];
   return `${row ? rowName(sheet, row) : DASH} on ${stackLabel(stack)}`;
 }
