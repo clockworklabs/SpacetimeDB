@@ -2700,6 +2700,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
+name = "files-client"
+version = "2.17.0"
+dependencies = [
+ "anyhow",
+ "env_logger 0.10.2",
+ "futures",
+ "spacetimedb-sdk",
+ "test-counter",
+ "tokio",
+]
+
+[[package]]
 name = "filetime"
 version = "0.2.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7685,6 +7697,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdk-test-files-module"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "sdk-test-module"
 version = "0.1.0"
 dependencies = [
@@ -8439,6 +8458,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "sha2 0.10.9",
  "spacetimedb-client-api-messages",
  "spacetimedb-core",
  "spacetimedb-data-structures",
@@ -8742,6 +8762,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "pretty_assertions",
  "prometheus",
+ "rand 0.9.5",
  "serde",
  "sled",
  "spacetimedb-commitlog",
@@ -8749,6 +8770,7 @@ dependencies = [
  "spacetimedb-datastore",
  "spacetimedb-durability",
  "spacetimedb-expr",
+ "spacetimedb-file-store",
  "spacetimedb-fs-utils",
  "spacetimedb-lib",
  "spacetimedb-metrics",
@@ -8760,6 +8782,7 @@ dependencies = [
  "spacetimedb-snapshot",
  "spacetimedb-table",
  "sqlparser",
+ "subtle",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -8796,6 +8819,21 @@ dependencies = [
  "spacetimedb-schema",
  "spacetimedb-sql-parser",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "spacetimedb-file-store"
+version = "2.17.0"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "bytes",
+ "futures",
+ "log",
+ "spacetimedb-lib",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -9109,6 +9147,9 @@ dependencies = [
  "native-tls",
  "once_cell",
  "prometheus",
+ "rand 0.9.5",
+ "reqwest",
+ "serde_json",
  "shlex",
  "spacetimedb-client-api-messages",
  "spacetimedb-data-structures",
@@ -9121,6 +9162,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.27.0",
  "tokio-tungstenite-wasm",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

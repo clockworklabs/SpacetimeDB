@@ -1387,6 +1387,7 @@ impl Host {
         let mut bootstrap_completion = Some(BootstrapCompletion::durable(bootstrap_generation));
 
         let relational_db = Arc::new(db);
+        spacetimedb_engine::files::spawn_file_maintenance(relational_db.clone(), runtime.clone());
         let (program, launched) = match HostType::from(program.kind) {
             HostType::Js => {
                 ModuleLauncher {
@@ -1572,13 +1573,14 @@ impl Host {
         core: AllocatedJobCore,
         bsatn_rlb_pool: BsatnRowListBuilderPool,
     ) -> anyhow::Result<(Program, LaunchedModule)> {
-        let (db, _connected_clients) = RelationalDB::open(
+        let (mut db, _connected_clients) = RelationalDB::open(
             database.database_identity,
             database.owner_identity,
             EmptyHistory::new(),
             Persistence::for_module_check(page_pool),
             None,
         )?;
+        db.enable_unpersisted_files(spacetimedb_runtime::Handle::tokio_current());
         let memory_observer: Arc<dyn MemoryObserver> = Arc::new(());
 
         ModuleLauncher {
@@ -1897,6 +1899,12 @@ where
     let _ = DATA_SIZE_METRICS.data_size_blob_store_num_blobs.remove_label_values(db);
     let _ = DATA_SIZE_METRICS
         .data_size_blob_store_bytes_used_by_blobs
+        .remove_label_values(db);
+    let _ = DATA_SIZE_METRICS
+        .data_size_file_storage_num_files
+        .remove_label_values(db);
+    let _ = DATA_SIZE_METRICS
+        .data_size_file_storage_bytes_used_by_files
         .remove_label_values(db);
 
     WasmMemoryBytesMetric::remove_all_metric_label_values_for_database(db);

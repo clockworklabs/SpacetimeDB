@@ -14,7 +14,7 @@ use bytes::{Bytes, BytesMut};
 use crossbeam_queue::ArrayQueue;
 use futures::{stream, StreamExt as _, TryStreamExt as _};
 use scopeguard::ScopeGuard;
-use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie, lockfile::Lockfile};
+use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie};
 use spacetimedb_lib::bsatn;
 use spacetimedb_paths::server::{SnapshotDirPath, SnapshotsPath};
 use spacetimedb_sats::buffer::BufWriter as SatsWriter;
@@ -240,7 +240,7 @@ pub struct SnapshotFetcher<P> {
     // NOTE: This should remain the last declared field,
     // so that the lock file is dropped last when `self` is dropped.
     #[allow(unused)]
-    lock: Lockfile,
+    lock: crate::SnapshotLock,
 }
 
 impl<P: BlobProvider> SnapshotFetcher<P> {
@@ -261,7 +261,7 @@ impl<P: BlobProvider> SnapshotFetcher<P> {
     ) -> Result<Self> {
         let snapshot_repo = SnapshotRepository::open(snapshots_dir, snapshot.database_identity, snapshot.replica_id)?;
         let snapshot_dir = snapshot_repo.snapshot_dir_path(snapshot.tx_offset);
-        let lock = Lockfile::for_file(&snapshot_dir)?;
+        let lock = crate::SnapshotLock::acquire(&snapshot_dir)?;
         std::fs::create_dir_all(&snapshot_dir)?;
 
         let object_repo = SnapshotRepository::object_repo(&snapshot_dir)?;
@@ -853,6 +853,7 @@ mod tests {
         tx_offset: 1_000_001,
         blobs: vec![],
         tables: vec![],
+        file_hashes: vec![],
     };
 
     /// [`BlobProvider`] that serves only zeroes.

@@ -484,6 +484,107 @@ impl spacetimedb::rt::RemoteReducer for delete_players_by_name {
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
+pub struct DiscardGiftArgs {
+    pub id: ::core::primitive::u64,
+}
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_discard_gift_id_reject_duplicate {
+    ($module:ident;) => {};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as id), $($rest:tt)*) => {
+        compile_error!(concat!(
+            "outbox has multiple columns matching remote reducer parameter `",
+            stringify!(id),
+            "`"
+        ));
+    };
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_discard_gift_id_reject_duplicate!($module; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_discard_gift_id_reject_duplicate;
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_discard_gift_id {
+    ($module:ident;) => {{
+        compile_error!(concat!(
+            "outbox has no column matching remote reducer parameter `",
+            stringify!(id),
+            "`"
+        ));
+        0u16
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as id), $($rest:tt)*) => {{
+        let _ = |x: $ty| { let _: ::core::primitive::u64 = x; };
+        $module::__spacetimedb_typecheck_outbox_discard_gift_id_reject_duplicate!($module; $($rest)*);
+        $index
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_discard_gift_id!($module; $($rest)*)
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_discard_gift_id;
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_discard_gift {
+    ($module:path, { $($columns:tt)* }) => {{
+        #[allow(unused_imports)]
+        use $module as __outbox_receiver;
+        &[__outbox_receiver::__spacetimedb_typecheck_outbox_discard_gift_id!(__outbox_receiver; $($columns)*)]
+    }};
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_discard_gift;
+
+
+#[allow(non_camel_case_types)]
+pub struct discard_gift;
+
+impl spacetimedb::rt::RemoteReducer for discard_gift {
+    const NAME: &'static str = "discard_gift";
+    const SIGNATURE_HASH: &'static str = "f9843c43d6a007427a042049aa531419e42c5895ecfe92bf30bbd6f7389e9cb0";
+    type Args = DiscardGiftArgs;
+}
+
+
+#[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
+#[sats(crate = __lib)]
+pub struct DrawAvatarArgs {
+    }
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_draw_avatar {
+    ($module:path, { $($columns:tt)* }) => {{
+        #[allow(unused_imports)]
+        use $module as __outbox_receiver;
+        &[]
+    }};
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_draw_avatar;
+
+
+#[allow(non_camel_case_types)]
+pub struct draw_avatar;
+
+impl spacetimedb::rt::RemoteReducer for draw_avatar {
+    const NAME: &'static str = "draw_avatar";
+    const SIGNATURE_HASH: &'static str = "bc436888fd947d2bfd49ed6bddad31f0245c34fd42c85f9360fa0b477aa957fc";
+    type Args = DrawAvatarArgs;
+}
+
+
+#[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
+#[sats(crate = __lib)]
 pub struct EnqueueIdcArgs {
     pub target: Identity,
     pub message: ::std::string::String,
@@ -716,6 +817,122 @@ impl spacetimedb::rt::RemoteReducer for expect_environment {
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
+pub struct GiveArgs {
+    pub recipient: Identity,
+    pub image: ::spacetimedb::FileRef,
+}
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_give_recipient_reject_duplicate {
+    ($module:ident;) => {};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as recipient), $($rest:tt)*) => {
+        compile_error!(concat!(
+            "outbox has multiple columns matching remote reducer parameter `",
+            stringify!(recipient),
+            "`"
+        ));
+    };
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_give_recipient_reject_duplicate!($module; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_give_recipient_reject_duplicate;
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_give_recipient {
+    ($module:ident;) => {{
+        compile_error!(concat!(
+            "outbox has no column matching remote reducer parameter `",
+            stringify!(recipient),
+            "`"
+        ));
+        0u16
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as recipient), $($rest:tt)*) => {{
+        let _ = |x: $ty| { let _: $module::Identity = x; };
+        $module::__spacetimedb_typecheck_outbox_give_recipient_reject_duplicate!($module; $($rest)*);
+        $index
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_give_recipient!($module; $($rest)*)
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_give_recipient;
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_give_image_reject_duplicate {
+    ($module:ident;) => {};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as image), $($rest:tt)*) => {
+        compile_error!(concat!(
+            "outbox has multiple columns matching remote reducer parameter `",
+            stringify!(image),
+            "`"
+        ));
+    };
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_give_image_reject_duplicate!($module; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_give_image_reject_duplicate;
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_give_image {
+    ($module:ident;) => {{
+        compile_error!(concat!(
+            "outbox has no column matching remote reducer parameter `",
+            stringify!(image),
+            "`"
+        ));
+        0u16
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as image), $($rest:tt)*) => {{
+        let _ = |x: $ty| { let _: ::spacetimedb::FileRef = x; };
+        $module::__spacetimedb_typecheck_outbox_give_image_reject_duplicate!($module; $($rest)*);
+        $index
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_give_image!($module; $($rest)*)
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_give_image;
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_give {
+    ($module:path, { $($columns:tt)* }) => {{
+        #[allow(unused_imports)]
+        use $module as __outbox_receiver;
+        &[__outbox_receiver::__spacetimedb_typecheck_outbox_give_recipient!(__outbox_receiver; $($columns)*),
+            __outbox_receiver::__spacetimedb_typecheck_outbox_give_image!(__outbox_receiver; $($columns)*)]
+    }};
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_give;
+
+
+#[allow(non_camel_case_types)]
+pub struct give;
+
+impl spacetimedb::rt::RemoteReducer for give {
+    const NAME: &'static str = "give";
+    const SIGNATURE_HASH: &'static str = "20ccd5474bfc3d889caa66ada9be6e5f2854b8f0a240209c2c5ba8b9a6f1ead8";
+    type Args = GiveArgs;
+}
+
+
+#[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
+#[sats(crate = __lib)]
 pub struct ListOverAgeArgs {
     pub age: ::core::primitive::u8,
 }
@@ -870,6 +1087,78 @@ impl spacetimedb::rt::RemoteReducer for say_hello {
     const NAME: &'static str = "say_hello";
     const SIGNATURE_HASH: &'static str = "bc436888fd947d2bfd49ed6bddad31f0245c34fd42c85f9360fa0b477aa957fc";
     type Args = SayHelloArgs;
+}
+
+
+#[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
+#[sats(crate = __lib)]
+pub struct SetAvatarArgs {
+    pub avatar: ::spacetimedb::FileRef,
+}
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_set_avatar_avatar_reject_duplicate {
+    ($module:ident;) => {};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as avatar), $($rest:tt)*) => {
+        compile_error!(concat!(
+            "outbox has multiple columns matching remote reducer parameter `",
+            stringify!(avatar),
+            "`"
+        ));
+    };
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_set_avatar_avatar_reject_duplicate!($module; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_set_avatar_avatar_reject_duplicate;
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_set_avatar_avatar {
+    ($module:ident;) => {{
+        compile_error!(concat!(
+            "outbox has no column matching remote reducer parameter `",
+            stringify!(avatar),
+            "`"
+        ));
+        0u16
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as avatar), $($rest:tt)*) => {{
+        let _ = |x: $ty| { let _: ::spacetimedb::FileRef = x; };
+        $module::__spacetimedb_typecheck_outbox_set_avatar_avatar_reject_duplicate!($module; $($rest)*);
+        $index
+    }};
+    ($module:ident; ($index:literal, $field:ident : $ty:ty as $other:ident), $($rest:tt)*) => {
+        $module::__spacetimedb_typecheck_outbox_set_avatar_avatar!($module; $($rest)*)
+    };
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_set_avatar_avatar;
+
+
+#[doc(hidden)]
+macro_rules! __spacetimedb_typecheck_outbox_set_avatar {
+    ($module:path, { $($columns:tt)* }) => {{
+        #[allow(unused_imports)]
+        use $module as __outbox_receiver;
+        &[__outbox_receiver::__spacetimedb_typecheck_outbox_set_avatar_avatar!(__outbox_receiver; $($columns)*)]
+    }};
+}
+
+#[doc(hidden)]
+pub(crate) use __spacetimedb_typecheck_outbox_set_avatar;
+
+
+#[allow(non_camel_case_types)]
+pub struct set_avatar;
+
+impl spacetimedb::rt::RemoteReducer for set_avatar {
+    const NAME: &'static str = "set_avatar";
+    const SIGNATURE_HASH: &'static str = "d49fa4818478b43a7506a9164f6f13c3957db9801614fb30f18cb9d9a734be8c";
+    type Args = SetAvatarArgs;
 }
 
 
@@ -1240,6 +1529,48 @@ macro_rules! __spacetimedb_outbox {
             pub name: ::std::string::String,
         }
     };
+    (discard_gift, $module:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = discard_gift_outbox $(, name = $name)?, outbox($module::discard_gift))]
+        pub struct DiscardGiftOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub id: ::core::primitive::u64,
+        }
+    };
+    (discard_gift, $module:ident, accessor = $accessor:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = $accessor $(, name = $name)?, outbox($module::discard_gift))]
+        pub struct DiscardGiftOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub id: ::core::primitive::u64,
+        }
+    };
+    (draw_avatar, $module:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = draw_avatar_outbox $(, name = $name)?, outbox($module::draw_avatar))]
+        pub struct DrawAvatarOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+        }
+    };
+    (draw_avatar, $module:ident, accessor = $accessor:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = $accessor $(, name = $name)?, outbox($module::draw_avatar))]
+        pub struct DrawAvatarOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+        }
+    };
     (enqueue_idc, $module:ident $(, name = $name:literal)?) => {
         #[::spacetimedb::generated_outbox_table(accessor = enqueue_idc_outbox $(, name = $name)?, outbox($module::enqueue_idc))]
         pub struct EnqueueIdcOutbox {
@@ -1286,6 +1617,30 @@ macro_rules! __spacetimedb_outbox {
             pub target: $module::Identity,
             pub key: ::std::string::String,
             pub expected: ::core::option::Option::<::std::string::String>,
+        }
+    };
+    (give, $module:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = give_outbox $(, name = $name)?, outbox($module::give))]
+        pub struct GiveOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub recipient: $module::Identity,
+            pub image: ::spacetimedb::FileRef,
+        }
+    };
+    (give, $module:ident, accessor = $accessor:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = $accessor $(, name = $name)?, outbox($module::give))]
+        pub struct GiveOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub recipient: $module::Identity,
+            pub image: ::spacetimedb::FileRef,
         }
     };
     (list_over_age, $module:ident $(, name = $name:literal)?) => {
@@ -1368,6 +1723,28 @@ macro_rules! __spacetimedb_outbox {
             pub msg_id: u64,
             #[target]
             pub target: $module::Identity,
+        }
+    };
+    (set_avatar, $module:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = set_avatar_outbox $(, name = $name)?, outbox($module::set_avatar))]
+        pub struct SetAvatarOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub avatar: ::spacetimedb::FileRef,
+        }
+    };
+    (set_avatar, $module:ident, accessor = $accessor:ident $(, name = $name:literal)?) => {
+        #[::spacetimedb::generated_outbox_table(accessor = $accessor $(, name = $name)?, outbox($module::set_avatar))]
+        pub struct SetAvatarOutbox {
+            #[primary_key]
+            #[auto_inc]
+            pub msg_id: u64,
+            #[target]
+            pub target: $module::Identity,
+            pub avatar: ::spacetimedb::FileRef,
         }
     };
     (test, $module:ident $(, name = $name:literal)?) => {

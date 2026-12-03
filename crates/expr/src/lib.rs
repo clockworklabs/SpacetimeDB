@@ -14,7 +14,7 @@ use spacetimedb_data_structures::map::HashCollectionExt as _;
 use spacetimedb_data_structures::map::HashSet;
 use spacetimedb_lib::ser::Serialize;
 use spacetimedb_lib::Timestamp;
-use spacetimedb_lib::{from_hex_pad, AlgebraicType, AlgebraicValue, ConnectionId, Identity};
+use spacetimedb_lib::{from_hex_pad, AlgebraicType, AlgebraicValue, ConnectionId, FileId, FileRef, Identity};
 use spacetimedb_sats::algebraic_type::fmt::fmt_algebraic_type;
 use spacetimedb_sats::algebraic_value::ser::ValueSerializer;
 use spacetimedb_sats::raw_identifier::RawIdentifier;
@@ -103,7 +103,11 @@ fn _type_expr(vars: &Relvars, expr: SqlExpr, expected: Option<&AlgebraicType>, d
         (SqlExpr::Lit(SqlLiteral::Str(_) | SqlLiteral::Num(_) | SqlLiteral::Hex(_)), None) => {
             Err(Unresolved::Literal.into())
         }
-        (SqlExpr::Lit(SqlLiteral::Str(v) | SqlLiteral::Num(v) | SqlLiteral::Hex(v)), Some(ty)) => Ok(Expr::Value(
+        (SqlExpr::Lit(SqlLiteral::Num(v)), Some(ty)) => Ok(Expr::Value(
+            parse_num(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?,
+            ty.clone(),
+        )),
+        (SqlExpr::Lit(SqlLiteral::Str(v) | SqlLiteral::Hex(v)), Some(ty)) => Ok(Expr::Value(
             parse(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?,
             ty.clone(),
         )),
@@ -179,6 +183,8 @@ fn op_supports_type(_op: BinOp, t: &AlgebraicType) -> bool {
         || t.is_connection_id()
         || t.is_timestamp()
         || t.is_uuid()
+        || t.is_file_ref()
+        || t.is_file_id()
 }
 
 /// Parse an integer literal into an [AlgebraicValue]
@@ -249,6 +255,22 @@ pub(crate) fn is_sql_literal_type(ty: &AlgebraicType) -> bool {
         || ty.is_identity()
         || ty.is_connection_id()
         || ty.is_uuid()
+        || ty.is_file_ref()
+        || ty.is_file_id()
+}
+
+/// Parses a number literal as a particular type.
+///
+/// Unlike [`parse`], which reads text as a `FileId` or `FileRef` in hex, a number for those is its
+/// integer value, as client query builders that see them as a plain `u128` or `u256` write it.
+pub(crate) fn parse_num(value: &str, ty: &AlgebraicType) -> anyhow::Result<AlgebraicValue> {
+    if ty.is_file_id() {
+        return Ok(FileId(value.parse::<u128>()?).into());
+    }
+    if ty.is_file_ref() {
+        return Ok(FileRef::from_u256(u256::from_str_radix(value, 10)?).into());
+    }
+    parse(value, ty)
 }
 
 /// Parses a source text literal as a particular type
@@ -273,6 +295,18 @@ pub(crate) fn parse(value: &str, ty: &AlgebraicType) -> anyhow::Result<Algebraic
         ConnectionId::from_hex(value)
             .map(AlgebraicValue::from)
             .with_context(|| "Could not parse connection id")
+    };
+    let to_file_ref = || {
+        value
+            .parse::<FileRef>()
+            .map(AlgebraicValue::from)
+            .map_err(|err| anyhow!(err))
+    };
+    let to_file_id = || {
+        let hex = value.strip_prefix("0x").unwrap_or(value);
+        u128::from_str_radix(hex, 16)
+            .map(|id| FileId(id).into())
+            .with_context(|| "Could not parse file ID")
     };
     let to_uuid = || {
         Uuid::parse_str(value)
@@ -400,6 +434,8 @@ pub(crate) fn parse(value: &str, ty: &AlgebraicType) -> anyhow::Result<Algebraic
         t if t.is_identity() => to_identity(),
         t if t.is_connection_id() => to_connection_id(),
         t if t.is_uuid() => to_uuid(),
+        t if t.is_file_ref() => to_file_ref(),
+        t if t.is_file_id() => to_file_id(),
         t => bail!("Literal values for type {} are not supported", fmt_algebraic_type(t)),
     }
 }

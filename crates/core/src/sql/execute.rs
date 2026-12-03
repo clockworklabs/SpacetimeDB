@@ -149,6 +149,16 @@ fn run_inner<I: WasmInstance>(
             if stmt.table_id() == spacetimedb_datastore::system_tables::ST_ENV_ID {
                 return Err(anyhow!("Database environment variables can only be changed by publishing").into());
             }
+            if matches!(
+                stmt.table_id(),
+                spacetimedb_datastore::system_tables::ST_FILE_ID
+                    | spacetimedb_datastore::system_tables::ST_FILE_STAGED_ID
+                    | spacetimedb_datastore::system_tables::ST_UPLOAD_ID
+                    | spacetimedb_datastore::system_tables::ST_FILE_DELETED_ID
+                    | spacetimedb_datastore::system_tables::ST_FILE_STORAGE_ID
+            ) {
+                return Err(anyhow!("Files can only be changed through File Storage").into());
+            }
 
             // Evaluate the mutation
             let (mut tx, _) = db.with_auto_rollback(tx, |tx| execute_dml_stmt(&auth, stmt, tx, &mut metrics))?;
@@ -302,6 +312,55 @@ pub(crate) mod tests {
                 .rows,
             vec![product![value]]
         );
+    }
+
+    #[test]
+    fn file_tables_are_private_and_read_only_including_for_owner() {
+        let db = TestDB::in_memory().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let owner = AuthCtx::for_current(Identity::ZERO);
+        let outsider = AuthCtx::new(Identity::ZERO, Identity::ONE);
+        let dir = tempfile::tempdir().unwrap();
+        let files = crate::db::files::DatabaseFiles::new(
+            std::sync::Arc::new(crate::db::files::LocalFileStore::open(dir.path()).unwrap()),
+            spacetimedb_runtime::Handle::tokio(runtime.handle().clone()),
+            Default::default(),
+        );
+        db.with_auto_commit(Workload::ForTests, |tx| -> Result<_, DBError> {
+            let now = spacetimedb_lib::Timestamp::UNIX_EPOCH;
+            crate::db::files::create_file(&files, tx, b"bytes", None, now)?;
+            let deleted = crate::db::files::create_file(&files, tx, b"deleted", None, now)?;
+            crate::db::files::delete_file(&db, tx, deleted.id_unchecked())
+        })
+        .unwrap();
+        let execute = |statement: &str, auth: AuthCtx| {
+            runtime.block_on(run(db.clone(), statement.to_string(), auth, None, None, &mut vec![]))
+        };
+        // Rows hold read secrets, so only the owner may read them. `st_file` lists only live files.
+        assert_eq!(execute("SELECT * FROM st_file", owner.clone()).unwrap().rows.len(), 1);
+        assert_eq!(
+            execute("SELECT * FROM st_file_deleted", owner.clone())
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        assert!(execute("SELECT * FROM st_file", outsider.clone()).is_err());
+        assert!(execute("SELECT * FROM st_file_deleted", outsider.clone()).is_err());
+        assert!(execute("SELECT * FROM st_file_staged", outsider).is_err());
+        // Not even the owner may change them, since the host tracks which hashes are live.
+        for statement in [
+            "DELETE FROM st_file",
+            "UPDATE st_file SET size = 0",
+            "DELETE FROM st_file_staged",
+            "DELETE FROM st_file_deleted",
+        ] {
+            assert!(
+                execute(statement, owner.clone()).is_err(),
+                "unexpectedly accepted {statement}"
+            );
+        }
+        assert_eq!(execute("SELECT * FROM st_file", owner).unwrap().rows.len(), 1);
     }
 
     /// Short-cut for simplify test execution
@@ -500,6 +559,42 @@ pub(crate) mod tests {
         })?;
 
         Ok((stdb, TestRows { data: rows }))
+    }
+
+    #[test]
+    fn where_clauses_filter_on_file_refs_and_ids() -> anyhow::Result<()> {
+        use spacetimedb_lib::{FileId, FileRef};
+        let db = TestDB::durable()?;
+        let schema = [("file", AlgebraicType::file_ref()), ("id", AlgebraicType::file_id())];
+        let table_id = db.create_table_for_test("docs", &schema, &[])?;
+        let small = FileRef::new(FileId(5), 0);
+        let large = FileRef::new(FileId(u128::MAX), u128::MAX);
+        let row = |file: FileRef| product![file, file.id_unchecked()];
+        insert_rows(&db, table_id, vec![row(small), row(large)])?;
+
+        for (sql, expected) in [
+            (format!("SELECT * FROM docs WHERE file = 0x{large}"), row(large)),
+            ("SELECT * FROM docs WHERE file = 0x5".to_owned(), row(small)),
+            (
+                format!("SELECT * FROM docs WHERE id = 0x{}", large.id_unchecked()),
+                row(large),
+            ),
+            ("SELECT * FROM docs WHERE id != 0x5".to_owned(), row(large)),
+            // Decimal is the integer value, as query builders that see a plain integer write it.
+            ("SELECT * FROM docs WHERE id = 5".to_owned(), row(small)),
+            ("SELECT * FROM docs WHERE file = 5".to_owned(), row(small)),
+            (format!("SELECT * FROM docs WHERE id = {}", u128::MAX), row(large)),
+        ] {
+            assert_eq!(run_for_testing(&db, &sql)?, vec![expected], "{sql}");
+        }
+        // DML reads number literals the same way.
+        run_for_testing(&db, "INSERT INTO docs (file, id) VALUES (7, 7)")?;
+        let seven = FileRef::new(FileId(7), 0);
+        assert_eq!(
+            run_for_testing(&db, "SELECT * FROM docs WHERE id = 0x7")?,
+            vec![row(seven)]
+        );
+        Ok(())
     }
 
     #[test]
