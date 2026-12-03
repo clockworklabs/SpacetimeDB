@@ -55,8 +55,9 @@ use spacetimedb_schema::{
     table_name::TableName,
 };
 use spacetimedb_table::{
+    blob_store::BlobHash,
     indexes::{RowPointer, SquashedOffset},
-    table::{self, PreparedBlobRelease, PreparedEvictionPolicy, ReadEviction, RowRef, Table, TableAndIndex},
+    table::{PreparedBlobRelease, PreparedEvictionPolicy, RowRef, Table, TableAndIndex},
     tiered::{BlobHandle, BlobSet, EvictionPolicy, PreparedCommit, TieredDatabaseStorage},
 };
 use std::{collections::BTreeMap, iter};
@@ -153,12 +154,6 @@ impl MemoryUsage for CommittedState {
             + read_sets.heap_usage()
             + view_instances.heap_usage()
             + ephemeral_tables.heap_usage()
-    }
-}
-
-impl ReadEviction for CommittedState {
-    fn evict_for_read(&self) -> std::result::Result<(), table::TableError> {
-        self.trim_resident()
     }
 }
 
@@ -463,12 +458,7 @@ impl CommittedState {
 
     /// Returns an iterator doing a full table scan on `table_id`.
     pub(super) fn table_scan<'a>(&'a self, table_id: TableId) -> Option<TableScanIter<'a>> {
-        Some(
-            self.get_table(table_id)?
-                .scan_rows(self.storage.blobs())
-                .with_read_eviction(self)
-                .err_into(),
-        )
+        Some(self.get_table(table_id)?.scan_rows(self.storage.blobs()).err_into())
     }
 
     /// Returns an index for `table_id` on `cols`, if any.
@@ -476,7 +466,6 @@ impl CommittedState {
         self.tables
             .get(&table_id)?
             .get_index_by_cols_with_table(self.storage.blobs(), cols)
-            .map(|index| index.with_read_eviction(self))
     }
 
     /// Returns the table associated with the given `index_id`, if any.
@@ -489,7 +478,6 @@ impl CommittedState {
         self.tables
             .get(&table_id)?
             .get_index_by_id_with_table(self.storage.blobs(), index_id)
-            .map(|index| index.with_read_eviction(self))
     }
 
     // TODO(perf, deep-integration): Make this method `unsafe`. Add the following to the docs:
@@ -514,19 +502,9 @@ impl CommittedState {
             .get_table(table_id)
             .expect("Attempt to get COMMITTED_STATE row from table not present in tables.");
         // TODO(perf, deep-integration): Use `get_row_ref_unchecked`.
-        Ok(self
-            .retry_read(|| Ok(table.get_row_ref(self.storage.blobs(), row_ptr)?))?
+        Ok(table
+            .get_row_ref(self.storage.blobs(), row_ptr)?
             .expect("row pointer to be present"))
-    }
-
-    pub(super) fn retry_read<T>(&self, mut read: impl FnMut() -> Result<T>) -> Result<T> {
-        match read() {
-            Err(error) if error.is_resident_memory_limit() => {
-                self.trim_resident()?;
-                read()
-            }
-            result => result,
-        }
     }
 
     /// True if the transaction `(tx_data, ctx)` will be written to the commitlog,
@@ -641,6 +619,18 @@ impl CommittedState {
             }
         }
 
+        // Collect tables for which the cache policy is about to be changed.
+        // For those, we'll need to collect blob references.
+        let policy_tables: IntSet<TableId> = tx_state
+            .pending_schema_changes
+            .iter()
+            .filter_map(|change| match change {
+                PendingSchemaChange::TableAlterCachePolicy(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let mut blob_ref_changes = BTreeMap::new();
+
         // Prepare per-table deletions and insertions.
         for TxTable {
             id: table_id,
@@ -663,20 +653,47 @@ impl CommittedState {
                 Some(tx_delete_table) => Either::Left(tx_delete_table.iter()),
                 None => Either::Right(iter::empty()),
             };
+            let should_collect_blob_refs = policy_tables.contains(&table_id)
+                // Interestingly, we allow cache policy changes on event tables,
+                // even though they have no effect because we only emit the
+                // changes. We don't need to collect blob refs, though.
+                && !commit_table.get_schema().is_event;
+            let mut inserted_refs = Vec::new();
             let inserts = match maybe_inserts {
-                Some(tx_insert_table) => Either::Left(
-                    tx_insert_table
-                        .scan_rows(&tx_state.blob_store)
-                        .map(|row| row.map(|row| commit_table.prepare_insert(row))),
-                ),
+                Some(tx_insert_table) => Either::Left(tx_insert_table.scan_rows(&tx_state.blob_store).map(|row| {
+                    row.map(|row| {
+                        if should_collect_blob_refs {
+                            row.for_each_blob_ref(|hash| inserted_refs.push(hash));
+                        }
+                        commit_table.prepare_insert(row)
+                    })
+                })),
                 None => Either::Right(iter::empty()),
             };
 
-            let commit = commit_table.prepare_commit(self.storage.blobs(), deletes, inserts)?;
+            let commit = if should_collect_blob_refs {
+                let mut deleted_refs = Vec::new();
+                let commit = commit_table.prepare_commit_with_blob_refs(
+                    self.storage.blobs(),
+                    deletes,
+                    inserts,
+                    Some(&mut deleted_refs),
+                )?;
+                blob_ref_changes.insert(
+                    table_id,
+                    BlobRefChanges {
+                        deleted: deleted_refs,
+                        inserted: inserted_refs,
+                    },
+                );
+                commit
+            } else {
+                commit_table.prepare_commit(self.storage.blobs(), deletes, inserts)?
+            };
             prepared.insert(table_id, commit);
         }
 
-        prepared.policy_changes = self.prepare_cache_policy_changes(tx_state)?;
+        prepared.policy_changes = self.prepare_cache_policy_changes(tx_state, &blob_ref_changes)?;
 
         Ok(prepared)
     }
@@ -686,7 +703,11 @@ impl CommittedState {
     /// rows have changed. Preparation leaves page ownership and blob pin counts
     /// unchanged, so failure needs no reverse conversion: dropping the plans
     /// releases their temporary pins, and rollback restores the policy metadata.
-    fn prepare_cache_policy_changes(&self, tx_state: &TxState) -> Result<BTreeMap<TableId, PreparedEvictionPolicy>> {
+    fn prepare_cache_policy_changes(
+        &self,
+        tx_state: &TxState,
+        blob_ref_changes: &BTreeMap<TableId, BlobRefChanges>,
+    ) -> Result<BTreeMap<TableId, PreparedEvictionPolicy>> {
         let mut changes = BTreeMap::new();
         for change in &tx_state.pending_schema_changes {
             let PendingSchemaChange::TableAlterCachePolicy(table_id, _) = change else {
@@ -702,7 +723,15 @@ impl CommittedState {
                 continue;
             };
             let policy = self.page_eviction_policy(table.get_schema());
-            entry.insert(table.prepare_eviction_policy(self.storage.blobs(), policy)?);
+            let delta = blob_ref_changes.get(table_id);
+            let deleted = delta.map(|delta| delta.deleted.as_slice()).unwrap_or_default();
+            let inserted = delta.map(|delta| delta.inserted.as_slice()).unwrap_or_default();
+            entry.insert(table.prepare_eviction_policy_with_blob_refs(
+                self.storage.blobs(),
+                policy,
+                deleted,
+                inserted,
+            )?);
         }
         Ok(changes)
     }
@@ -714,17 +743,7 @@ impl CommittedState {
         view_instances: ViewInstanceTxState,
         ctx: &ExecutionContext,
     ) -> Result<TxData> {
-        let preparation = self.prepare_merge(&tx_state).or_else(|error| {
-            if error.is_resident_memory_limit() {
-                // Preparation hit the memory limit.
-                // Try to evict resident pages and then prepare again.
-                self.trim_resident()?;
-                self.prepare_merge(&tx_state)
-            } else {
-                Err(error)
-            }
-        });
-        let prepared = match preparation {
+        let prepared = match self.prepare_merge(&tx_state) {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.rollback(tx_state);
@@ -1065,9 +1084,11 @@ impl CommittedState {
     pub(super) fn page_eviction_policy(&self, schema: &TableSchema) -> EvictionPolicy {
         // Schema recovery needs system tables to stay in memory.
         if schema.table_type == StTableType::System || schema.cache_policy == TableCachePolicy::RequiredInMemory {
-            EvictionPolicy::NeverEvict
+            EvictionPolicy::Never
+        } else if schema.cache_policy == TableCachePolicy::RequiredOnDisk {
+            EvictionPolicy::Memory
         } else {
-            EvictionPolicy::Evictable
+            EvictionPolicy::Disk
         }
     }
 
@@ -1172,33 +1193,11 @@ impl CommittedState {
             .set(self.storage.blobs().bytes_used_by_blobs() as _);
     }
 
-    /// Evict objects from the cache until the resident size is below the low watermark,
-    /// or no more objects can be evicted.
-    ///
-    /// TODO: Use a database-scoped LRU eviction policy instead of evicting table by table.
-    pub(super) fn trim_resident(&self) -> std::result::Result<(), table::TableError> {
-        let pages = self.storage.pages();
-        let target = pages.resident_budget().low_water_bytes;
-        for table in self.tables.values() {
-            if pages.resident_usage().accounted_bytes() <= target {
-                return Ok(());
-            }
-            table.trim()?;
-        }
-        if pages.resident_usage().accounted_bytes() > target {
-            self.storage.blobs().trim()?;
-        }
-        Ok(())
-    }
-
+    /// Evict live objects when under budget pressure, and reclaim space used by
+    /// orphaned objects.
     #[cfg(feature = "durability")]
     pub(super) fn trim(&self) -> std::result::Result<(), crate::error::TrimTableError> {
-        for table in self.tables.values() {
-            table.trim()?;
-        }
-        self.storage.trim()?;
-
-        Ok(())
+        self.storage.trim().map(drop).map_err(Into::into)
     }
 
     /// Reclaim space used by orphaned objects.
@@ -1210,6 +1209,12 @@ impl CommittedState {
 }
 
 pub(super) type CommitTableForInsertion<'a> = (&'a Table, &'a BlobSet, &'a IndexIdMap);
+
+/// Blob reference changes collected while preparing a policy change migration.
+struct BlobRefChanges {
+    deleted: Vec<BlobHash>,
+    inserted: Vec<BlobHash>,
+}
 
 pub(super) struct PreparedMerge {
     resident: bool,
