@@ -32,7 +32,7 @@ it reports completion or an error, then open
 
 ## Run a model
 
-After a new install, **New run** in the dashboard offers Claude Code. To run
+After a new install, **New batch** in the dashboard offers Claude Code. To run
 another adapter, store its credential, write a [plan](appliance/README.md#plans),
 and [run the campaign](appliance/README.md#run-a-campaign).
 
@@ -61,21 +61,21 @@ and [run the campaign](appliance/README.md#run-a-campaign).
 
      Running the demo again sets the dashboard back to the Claude plan. Run this
      command again afterwards.
-2. In the dashboard, open **New run**. The form starts at level 3 on all five
-   stacks, with a 50 USD cost cap per attempt. For a first run, choose level 1
-   and one stack. The **Production-quality app** setting is on by default and
-   recorded with the run; it is the production-quality line described in
-   [prompting](docs/prompting.md). In a `job prepare` selections file, the
-   field is `productionQuality`.
-3. Select **Review run** and check the total cost cap.
-4. Select **Start run**, then open the run to follow it. Model work spends
+2. In the dashboard, open **New batch**. The form starts with one model on one
+   stack at level 1, one run, a 20 USD cost cap per run, and a 120-minute time
+   limit. The **Production-quality app** setting is under **More settings**. It
+   is on by default and recorded with the batch; it is the production-quality
+   line described in [prompting](docs/prompting.md). In a `job prepare`
+   selections file, the field is `productionQuality`.
+3. Select **Review batch** and check the total cost cap.
+4. Select **Start batch**, then open the batch to follow it. Model work spends
    provider credit.
 
 The CLI runs the same flow; see [jobs](appliance/README.md#jobs).
 
 ## Read and keep results
 
-Open a run, then an attempt, to see its checks, logs, and transcript. Keeping
+Open a batch, then a run, to see its features, checks, logs, and transcript. Keeping
 and exporting results is in
 [results and cleanup](appliance/README.md#results-and-cleanup).
 

@@ -7,25 +7,26 @@ itself.
 
 ## Pages
 
-- **Campaigns** (`/`): a lane per running attempt, then one row per campaign
-  with its status and per-stack score.
-- **Campaign** (`/c/:key`): plan facts, completion, scores, repairs, time,
-  spend, and attempts. `?chart=completion|cost|distribution` picks the chart and
-  `&unit=features|checks` the counting unit. The page also shows
-  the feature graph (`?questlines=grid|graph|replay`).
-- **Attempt** (`/c/:key/a/:attemptId`): the attempt's figures and
-  `?tab=checks|transcript|screenshots|files|log`. Checks shows each check's
-  recorded status, expected value, and observation. Transcript shows the
-  agent's sessions, including tool calls. Log shows the controller's output.
-- **New run** (`/new`): choose workload, level, stacks, models, guidance,
-  repetitions, repairs, and limits; review the attempt count and cost cap; start.
-  Defaults come from the installed presets under `results/run-presets/`.
+- **Batches** (`/`): one row per batch, newest first, with its models, stacks,
+  best score, cost, and status.
+- **Batch** (`/c/:key`): each model's score and cost by stack, scored as on
+  stackbench.org, then the runs, the features
+  (`?questlines=grid|graph|replay`, `&model=N` for another model), and the
+  batch settings.
+- **Run** (`/c/:key/a/:attemptId`): the run's score, features, cost, time, and
+  status, and `?tab=features|transcript|screenshots|files|log`. Features lists
+  each feature's status and opens to its checks, with each check's expected
+  value and observation; `&questlines=graph` shows the dependency graph.
+  Transcript shows the agent's sessions, including tool calls. Log shows the
+  controller's output.
+- **New batch** (`/new`): choose models, stacks, level, runs each, cost cap,
+  and time limit, with guidance, repairs, and the rest under More settings;
+  review the run count and cost cap; start. The form starts at level 1 on one
+  stack; other defaults come from the installed presets under
+  `results/run-presets/`.
 - **Saved plans** (`/plans`): the exact configuration behind each run.
 - **Checks** (`/checks`): search the installed check definitions and inspect
   their steps, waits, and pass rules.
-
-"Before repairs" shows each level's first-build evidence. Later levels still
-carry earlier fixes, so it is not a repair-free run.
 
 ## Start and stop
 
@@ -55,7 +56,7 @@ rates. The final receipt replaces it, and estimates never enter scores or budget
 | route | returns |
 | --- | --- |
 | `GET /api/health` | `read-only` or `controller` |
-| `GET /api/overview?page=N&filter=F` | campaign summaries, 20 per page |
+| `GET /api/overview?page=N` | batch summaries, 20 per page |
 | `GET /api/campaigns/:key` | the campaign sheet |
 | `GET /api/campaigns/:key/live` | live spend, activity, and phase |
 | `GET /api/campaigns/:key/progression` | the dependency graph and its replay |

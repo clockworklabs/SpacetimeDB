@@ -39,7 +39,7 @@ test('setup reviews exact dimensions, rejects changes, and dispatches one durabl
   const conditions = choices.workloads[0]!.conditions;
   for (const c of conditions) assert.deepEqual(selectGuidance(conditions, c.sdkSkills ? 'on' : 'off',
     c.devWorkflow ? 'on' : 'off'), [c.id]);
-  const request = { ...initialRun(catalog)!, key: 'setup-smoke', level: 1,
+  const request = { ...initialRun(catalog)!, key: 'setup-smoke', level: 1, stacks: catalog.workloads[0]!.stacks,
     repetitions: 2, parallelism: 6, maxCostUsd: 12, repairs: 0, pauseAfterDepth: null };
   const review = prepareRun(root, request, {});
   assert.equal(review.attempts, 6);
@@ -111,8 +111,11 @@ test('the four-stack L1–L3 preset exposes Convex and prepares only supported l
   preset.stacks.push({ id: 'convex', adapterVersion: '1.0.0' });
   writeFileSync(join(root, 'run-presets', `${preset.id}.json`), JSON.stringify(preset));
   const catalog = runSetupCatalog(root, {});
-  const request = { ...initialRun(catalog)!, key: 'convex-setup', stacks: ['convex'], maxCostUsd: 12 };
-  assert.equal(request.level, 3);
+  const first = initialRun(catalog)!;
+  assert.deepEqual([first.level, first.stacks.length, first.repetitions, first.maxCostUsd, first.timeoutMinutes],
+    [1, 1, 1, 20, 120], 'a first batch starts small');
+  const request = { ...first, key: 'convex-setup', level: 3, stacks: ['convex'], maxCostUsd: 12,
+    repetitions: preset.repetitions };
   assert.match(runSetupPage(catalog, request, null, '', true), /value="convex" checked>Convex/);
   const review = prepareRun(root, request, {});
   assert.deepEqual(review.request.stacks, ['convex']);
