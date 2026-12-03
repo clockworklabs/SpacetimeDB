@@ -3,15 +3,15 @@ import {
   type CSSProperties,
   type PointerEventHandler,
 } from 'react';
-import { CardFrame } from './art/CardFrame';
+import { CardFrame } from '../art/CardFrame';
 import './Cards.css';
-import { Emblem } from './art/Emblem';
-import { AttackMark, EnergyCrystal, HullPlate } from './art/Icons';
-import { FleetMark } from './art/Motherships';
-import { ShipArt } from './art/Ships';
-import { SpellArt } from './art/Spells';
-import type * as Types from './module_bindings/types';
-import type { Box } from './motion/animate';
+import { Emblem } from '../art/Emblem';
+import { AttackMark, EnergyCrystal, HullPlate } from '../art/Icons';
+import { FleetMark } from '../art/Motherships';
+import { ShipArt } from '../art/Ships';
+import { SpellArt } from '../art/Spells';
+import type * as Types from '../module_bindings/types';
+import type { Box } from '../motion/animate';
 import type { Drag } from './useDrag';
 
 function weightClass(cost: number) {

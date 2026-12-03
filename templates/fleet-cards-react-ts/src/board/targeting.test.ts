@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type * as Types from './module_bindings/types';
+import type * as Types from '../module_bindings/types';
 import {
   aimOf,
   ENEMY_MOTHERSHIP,
@@ -20,7 +20,7 @@ const ship = (
   gameId: 1n,
   seatIndex,
   slot,
-  cardIndex: 0,
+  definitionId: 'laser-scout',
   name: 'Laser Scout',
   attack: 2,
   hull: 2,

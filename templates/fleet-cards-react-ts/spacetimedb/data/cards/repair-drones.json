@@ -1,0 +1,13 @@
+{
+  "name": "Repair Drones",
+  "kind": "Spell",
+  "cost": 1,
+  "abilities": [
+    {
+      "trigger": "Play",
+      "action": "Repair",
+      "target": "Chosen",
+      "amount": 4
+    }
+  ]
+}

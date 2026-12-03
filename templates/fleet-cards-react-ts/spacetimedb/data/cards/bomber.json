@@ -1,0 +1,15 @@
+{
+  "name": "Bomber",
+  "kind": "Ship",
+  "cost": 6,
+  "attack": 6,
+  "hull": 5,
+  "abilities": [
+    {
+      "trigger": "Play",
+      "action": "Damage",
+      "target": "EnemyShips",
+      "amount": 1
+    }
+  ]
+}

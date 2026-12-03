@@ -10,6 +10,19 @@ import {
   type Infer as __Infer,
 } from 'spacetimedb';
 
+export const Ability = __t.object('Ability', {
+  trigger: __t.string(),
+  action: __t.string(),
+  target: __t.option(__t.string()),
+  amount: __t.u8(),
+});
+export type Ability = __Infer<typeof Ability>;
+
+export const Admin = __t.object('Admin', {
+  identity: __t.identity(),
+});
+export type Admin = __Infer<typeof Admin>;
+
 // The tagged union or sum type for the algebraic type `Aim`.
 export const Aim = __t.enum('Aim', {
   None: __t.unit(),
@@ -29,11 +42,33 @@ export const Card = __t.object('Card', {
   gameId: __t.u64(),
   owner: __t.identity(),
   seatIndex: __t.u8(),
-  cardIndex: __t.u8(),
+  definitionId: __t.string(),
   holo: __t.bool(),
   inHand: __t.bool(),
 });
 export type Card = __Infer<typeof Card>;
+
+export const CardDefinition = __t.object('CardDefinition', {
+  id: __t.string(),
+  name: __t.string(),
+  get kind() {
+    return CardKind;
+  },
+  cost: __t.u8(),
+  attack: __t.u8(),
+  hull: __t.u8(),
+  shield: __t.bool(),
+  charge: __t.bool(),
+  get abilities() {
+    return __t.array(Ability);
+  },
+  text: __t.string(),
+  harm: __t.bool(),
+  get aim() {
+    return Aim;
+  },
+});
+export type CardDefinition = __Infer<typeof CardDefinition>;
 
 // The tagged union or sum type for the algebraic type `CardKind`.
 export const CardKind = __t.enum('CardKind', {
@@ -59,6 +94,20 @@ export const CardMove = __t.object('CardMove', {
   shipId: __t.option(__t.u64()),
 });
 export type CardMove = __Infer<typeof CardMove>;
+
+export const DeckCard = __t.object('DeckCard', {
+  cardId: __t.string(),
+  copies: __t.u8(),
+});
+export type DeckCard = __Infer<typeof DeckCard>;
+
+export const DeckDefinition = __t.object('DeckDefinition', {
+  id: __t.string(),
+  get cards() {
+    return __t.array(DeckCard);
+  },
+});
+export type DeckDefinition = __Infer<typeof DeckDefinition>;
 
 export const Effect = __t.object('Effect', {
   get kind() {
@@ -179,12 +228,12 @@ export type Player = __Infer<typeof Player>;
 
 export const Rules = __t.object('Rules', {
   id: __t.u8(),
+  deck: __t.string(),
   mothershipHull: __t.u8(),
   maxEnergy: __t.u8(),
   startingHand: __t.u8(),
   maxHand: __t.u8(),
   slots: __t.u8(),
-  copiesPerCard: __t.u8(),
   holoOneIn: __t.u8(),
   maxMissedTurns: __t.u8(),
   turnSeconds: __t.u16(),
@@ -217,7 +266,7 @@ export const Ship = __t.object('Ship', {
   gameId: __t.u64(),
   seatIndex: __t.u8(),
   slot: __t.u8(),
-  cardIndex: __t.u8(),
+  definitionId: __t.string(),
   name: __t.string(),
   attack: __t.u8(),
   hull: __t.u8(),
@@ -228,6 +277,21 @@ export const Ship = __t.object('Ship', {
   ready: __t.bool(),
 });
 export type Ship = __Infer<typeof Ship>;
+
+export const StagedData = __t.object('StagedData', {
+  id: __t.u64(),
+  kind: __t.string(),
+  key: __t.string(),
+  json: __t.string(),
+});
+export type StagedData = __Infer<typeof StagedData>;
+
+export const StagedFile = __t.object('StagedFile', {
+  kind: __t.string(),
+  key: __t.string(),
+  json: __t.string(),
+});
+export type StagedFile = __Infer<typeof StagedFile>;
 
 // The tagged union or sum type for the algebraic type `TimerKind`.
 export const TimerKind = __t.enum('TimerKind', {

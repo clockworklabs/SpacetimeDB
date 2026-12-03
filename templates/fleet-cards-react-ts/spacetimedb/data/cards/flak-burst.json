@@ -1,0 +1,13 @@
+{
+  "name": "Flak Burst",
+  "kind": "Spell",
+  "cost": 4,
+  "abilities": [
+    {
+      "trigger": "Play",
+      "action": "Damage",
+      "target": "EnemyShips",
+      "amount": 2
+    }
+  ]
+}

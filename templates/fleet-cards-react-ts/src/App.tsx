@@ -2,11 +2,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
-import { Board } from './Board';
-import { GameMenu } from './GameMenu';
+import { Board } from './board/Board';
+import { GameMenu } from './board/GameMenu';
 import { reducers, tables } from './module_bindings';
 import { Lockup, Radar } from './Screens';
-import { viewOf } from './view';
+import { viewOf } from './board/view';
 
 function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
@@ -71,7 +71,7 @@ function App() {
     .filter(row => identity?.isEqual(row.identity))
     .sort((a, b) => Number(b.gameId - a.gameId))[0];
   const game = games.find(row => row.id === mySeat?.gameId);
-  const [[rules]] = useTable(tables.rules);
+  const [[rules], rulesReady] = useTable(tables.rules);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
   const playCard = useReducer(reducers.playCard);
@@ -109,7 +109,7 @@ function App() {
   if (
     !connected ||
     !identity ||
-    !rules ||
+    !rulesReady ||
     !playerReady ||
     !gamesReady ||
     !seatsReady ||
@@ -172,7 +172,7 @@ function App() {
   }
 
   const live = viewOf(seats, ships, game.id, mySeat.seatIndex);
-  if (!live) return null;
+  if (!live || !rules) return null;
   const finished = game.phase.tag === 'Finished';
   const won = game.winnerSeat === mySeat.seatIndex;
 

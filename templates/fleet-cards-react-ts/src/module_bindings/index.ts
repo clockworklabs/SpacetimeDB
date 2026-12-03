@@ -36,11 +36,14 @@ import {
 // Import all reducer arg schemas
 import AttackReducer from './attack_reducer';
 import CastSpellReducer from './cast_spell_reducer';
+import ClearStagedDataReducer from './clear_staged_data_reducer';
+import CommitStagedDataReducer from './commit_staged_data_reducer';
 import ConcedeReducer from './concede_reducer';
 import EndTurnReducer from './end_turn_reducer';
 import FindGameReducer from './find_game_reducer';
 import PlayCardReducer from './play_card_reducer';
 import SetNameReducer from './set_name_reducer';
+import StageDataReducer from './stage_data_reducer';
 
 // Import all procedure arg schemas
 
@@ -129,11 +132,14 @@ const tablesSchema = __schema({
 const reducersSchema = __reducers(
   __reducerSchema('attack', AttackReducer),
   __reducerSchema('cast_spell', CastSpellReducer),
+  __reducerSchema('clear_staged_data', ClearStagedDataReducer),
+  __reducerSchema('commit_staged_data', CommitStagedDataReducer),
   __reducerSchema('concede', ConcedeReducer),
   __reducerSchema('end_turn', EndTurnReducer),
   __reducerSchema('find_game', FindGameReducer),
   __reducerSchema('play_card', PlayCardReducer),
-  __reducerSchema('set_name', SetNameReducer)
+  __reducerSchema('set_name', SetNameReducer),
+  __reducerSchema('stage_data', StageDataReducer)
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */

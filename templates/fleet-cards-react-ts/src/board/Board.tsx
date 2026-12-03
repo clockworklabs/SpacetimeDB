@@ -9,12 +9,12 @@ import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
 import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
 import { Mothership } from './Mothership';
-import type * as Types from './module_bindings/types';
-import { IMPACT_MS } from './motion/animate';
-import { PlayedCard } from './motion/PlayedCard';
-import { useBoardMotion } from './motion/useBoardMotion';
-import { useMoves } from './motion/useMoves';
-import { useSentCards } from './motion/useSentCards';
+import type * as Types from '../module_bindings/types';
+import { IMPACT_MS } from '../motion/animate';
+import { PlayedCard } from '../motion/PlayedCard';
+import { useBoardMotion } from '../motion/useBoardMotion';
+import { useMoves } from '../motion/useMoves';
+import { useSentCards } from '../motion/useSentCards';
 import {
   aimOf,
   ENEMY_MOTHERSHIP,

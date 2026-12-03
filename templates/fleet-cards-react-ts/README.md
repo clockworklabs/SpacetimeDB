@@ -33,31 +33,27 @@ Open [http://localhost:5173](http://localhost:5173). If nobody else joins, you p
 
 ## Explore the project structure
 
-Rules and cards are in `spacetimedb/src/index.ts`, the interface in `src/`. `src/motion/` only animates moves.
+The server is in `spacetimedb/`, the interface in `src/`.
 
 ```
 my-spacetime-app/
 ├── spacetimedb/              # Your Spacetime module
+│   ├── data/                 # Rules, decks, and one file per card
 │   └── src/
-│       └── index.ts          # Cards, tables, reducers, and timers
+│       ├── index.ts          # Exports reducers and views
+│       ├── schema.ts         # Tables
+│       ├── views.ts          # What each player sees
+│       ├── reducers/         # Player actions, timers, and data upload
+│       ├── game/             # Turns, combat, and the computer player
+│       ├── abilities/        # Ability actions and targets
+│       ├── timers/           # Timer kinds
+│       └── staticData/       # Checks and loads each data folder
+├── scripts/uploadData.ts     # Uploads spacetimedb/data
 ├── src/                      # React frontend
 │   ├── App.tsx               # Subscriptions and screens
 │   ├── Screens.tsx           # Title and matchmaking
-│   ├── Board.tsx             # The board, and clicks and drags into moves
-│   ├── targeting.ts          # What a card or ship can target
-│   ├── useDrag.ts            # Dragging
-│   ├── AimArrow.tsx          # The aiming arrow
-│   ├── GameMenu.tsx          # Concede menu
-│   ├── Mothership.tsx        # Mothership with hull and energy
-│   ├── Cards.tsx             # Ships and cards
-│   ├── useTimeLeft.ts        # Turn countdown
-│   ├── view.ts               # One game's board from your seats and ships
+│   ├── board/                # Board, cards, targeting, and dragging
 │   ├── motion/               # Move animations
-│   │   ├── useMoves.ts       # Receives moves and shows them in order
-│   │   ├── useSentCards.ts   # Your played cards in flight
-│   │   ├── PlayedCard.tsx    # A played card
-│   │   ├── useBoardMotion.ts # Slides, draws, attacks, hits, and wrecks
-│   │   └── animate.ts        # Animation helpers
 │   ├── art/                  # SVG drawings
 │   └── module_bindings/      # Auto-generated types
 └── package.json
@@ -87,7 +83,7 @@ With no moves, you forfeit after two timed-out turns.
 
 ## Understand hidden hands and turns
 
-- Tables are private, except `move`. Clients subscribe to views.
+- Tables are private, except `move` and `rules`. Clients subscribe to views.
 - `my_player`, `my_games`, `my_seats`, `my_ships`: your games and their boards.
 - `my_hand`: your cards only.
 - `move` is public because views can't read event tables yet, so moves hold nothing secret.
@@ -111,14 +107,23 @@ connection.db.move.onInsert((ctx, move) => {
 
 A move arrives in the same update as the rows it changed, so `useMoves` has the board before and after.
 
+## Understand game data
+
+- `pnpm dev` uploads `spacetimedb/data` when it starts. After an edit, run `pnpm upload-data`.
+- A folder's name is the kind of its files. A file's name is its id.
+- Files are staged in batches. `commit_staged_data` checks them and replaces all game data in one transaction, so a bad file changes nothing.
+- Only admins can upload. `init` makes the publisher an admin.
+- `card_definition` is private. Your hand, ships and moves carry the card faces.
+
 ## Understand cards and abilities
 
-Cards are defined in `CARDS` in `spacetimedb/src/index.ts`. A card's abilities each combine a trigger, an action, a target and an amount. The server writes the card text and works out spell targeting, so the client has no card logic.
+Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload, so the client has no card logic.
 
 ## Customize the game
 
-- Game numbers are at the top of `spacetimedb/src/index.ts`. The client reads them from the `rules` view.
-- `playBotMove` is the computer player.
+- Cards, decks and rules are in `spacetimedb/data/`.
+- A new action or target is a file in `spacetimedb/src/abilities/`, added to `abilities/index.ts`.
+- `spacetimedb/src/game/bot.ts` is the computer player.
 - Card art is matched by name in `src/art/`. A card without art gets a placeholder.
 
 ## Next steps

@@ -12,7 +12,7 @@ import {
   type EventContext,
 } from '../module_bindings';
 import type * as Types from '../module_bindings/types';
-import { viewOf, type View } from '../view';
+import { viewOf, type View } from '../board/view';
 import { STRIKE_MS } from './animate';
 
 const SHOW_MS = 1100;

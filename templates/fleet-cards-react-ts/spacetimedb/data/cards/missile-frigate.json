@@ -1,0 +1,15 @@
+{
+  "name": "Missile Frigate",
+  "kind": "Ship",
+  "cost": 3,
+  "attack": 3,
+  "hull": 3,
+  "abilities": [
+    {
+      "trigger": "Play",
+      "action": "Damage",
+      "target": "RandomEnemy",
+      "amount": 2
+    }
+  ]
+}

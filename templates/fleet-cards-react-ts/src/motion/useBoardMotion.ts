@@ -14,8 +14,8 @@ import {
   strike,
   type Box,
 } from './animate';
-import { shipTarget, targetOf } from '../targeting';
-import type { View } from '../view';
+import { shipTarget, targetOf } from '../board/targeting';
+import type { View } from '../board/view';
 import type { Step } from './useMoves';
 
 type Destroyed = {

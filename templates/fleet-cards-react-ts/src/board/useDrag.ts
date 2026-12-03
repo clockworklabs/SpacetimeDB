@@ -5,7 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { calm } from './motion/animate';
+import { calm } from '../motion/animate';
 
 const CLICK_SLOP = 6;
 // Matches the `.dragged-card.returning` transition in Cards.css.

@@ -1,0 +1,14 @@
+{
+  "name": "Shotgun Corvette",
+  "kind": "Ship",
+  "cost": 2,
+  "attack": 2,
+  "hull": 3,
+  "abilities": [
+    {
+      "trigger": "Play",
+      "action": "Draw",
+      "amount": 1
+    }
+  ]
+}

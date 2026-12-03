@@ -8,16 +8,22 @@ import { type Infer as __Infer } from 'spacetimedb';
 // Import all reducer arg schemas
 import AttackReducer from '../attack_reducer';
 import CastSpellReducer from '../cast_spell_reducer';
+import ClearStagedDataReducer from '../clear_staged_data_reducer';
+import CommitStagedDataReducer from '../commit_staged_data_reducer';
 import ConcedeReducer from '../concede_reducer';
 import EndTurnReducer from '../end_turn_reducer';
 import FindGameReducer from '../find_game_reducer';
 import PlayCardReducer from '../play_card_reducer';
 import SetNameReducer from '../set_name_reducer';
+import StageDataReducer from '../stage_data_reducer';
 
 export type AttackParams = __Infer<typeof AttackReducer>;
 export type CastSpellParams = __Infer<typeof CastSpellReducer>;
+export type ClearStagedDataParams = __Infer<typeof ClearStagedDataReducer>;
+export type CommitStagedDataParams = __Infer<typeof CommitStagedDataReducer>;
 export type ConcedeParams = __Infer<typeof ConcedeReducer>;
 export type EndTurnParams = __Infer<typeof EndTurnReducer>;
 export type FindGameParams = __Infer<typeof FindGameReducer>;
 export type PlayCardParams = __Infer<typeof PlayCardReducer>;
 export type SetNameParams = __Infer<typeof SetNameReducer>;
+export type StageDataParams = __Infer<typeof StageDataReducer>;

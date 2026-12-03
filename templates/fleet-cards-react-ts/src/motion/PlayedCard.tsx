@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { LooseCard, type CardLook } from '../Cards';
+import { LooseCard, type CardLook } from '../board/Cards';
 import {
   calm,
   centreOf,

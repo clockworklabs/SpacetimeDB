@@ -1,0 +1,16 @@
+{
+  "name": "Armored Cruiser",
+  "kind": "Ship",
+  "cost": 5,
+  "attack": 3,
+  "hull": 7,
+  "keywords": ["Shield"],
+  "abilities": [
+    {
+      "trigger": "TurnStart",
+      "action": "Boost",
+      "target": "Self",
+      "amount": 1
+    }
+  ]
+}

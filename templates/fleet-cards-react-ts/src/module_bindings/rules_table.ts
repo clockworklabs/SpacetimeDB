@@ -12,12 +12,12 @@ import {
 
 export default __t.row({
   id: __t.u8().primaryKey(),
+  deck: __t.string(),
   mothershipHull: __t.u8().name('mothership_hull'),
   maxEnergy: __t.u8().name('max_energy'),
   startingHand: __t.u8().name('starting_hand'),
   maxHand: __t.u8().name('max_hand'),
   slots: __t.u8(),
-  copiesPerCard: __t.u8().name('copies_per_card'),
   holoOneIn: __t.u8().name('holo_one_in'),
   maxMissedTurns: __t.u8().name('max_missed_turns'),
   turnSeconds: __t.u16().name('turn_seconds'),

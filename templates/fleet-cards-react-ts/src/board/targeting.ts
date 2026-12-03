@@ -1,4 +1,4 @@
-import type * as Types from './module_bindings/types';
+import type * as Types from '../module_bindings/types';
 
 export type Source = { kind: 'ship' | 'card'; id: bigint };
 

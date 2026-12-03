@@ -1,7 +1,7 @@
 import type { Timestamp } from 'spacetimedb';
 import { MothershipArt } from './art/Motherships';
 import { ShipArt } from './art/Ships';
-import { useTimeLeft } from './useTimeLeft';
+import { useTimeLeft } from './board/useTimeLeft';
 
 export function Lockup({ hidden }: { hidden?: boolean }) {
   return (

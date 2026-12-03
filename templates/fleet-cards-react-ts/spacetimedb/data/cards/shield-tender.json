@@ -1,0 +1,16 @@
+{
+  "name": "Shield Tender",
+  "kind": "Ship",
+  "cost": 2,
+  "attack": 1,
+  "hull": 4,
+  "keywords": ["Shield"],
+  "abilities": [
+    {
+      "trigger": "TurnEnd",
+      "action": "Repair",
+      "target": "FriendlyShips",
+      "amount": 1
+    }
+  ]
+}
