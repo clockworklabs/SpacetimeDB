@@ -1,6 +1,3 @@
-/* The arrow from an attacker or a spell card to the pointer. Free, it is an
-   empty lance outlined in the double line of the frames. Locked on a
-   target, it fills solid with the aim colour around a white core. */
 .aim-arrow {
   --aim-glow: color-mix(in srgb, var(--aim) 75%, transparent);
 
@@ -19,8 +16,6 @@
   filter: brightness(1) drop-shadow(0 0 6px var(--aim-glow));
 }
 
-/* The light line goes under the dark one, which leaves a line of light on
-   each side of the edge. */
 .aim-rail {
   fill: var(--disc);
   stroke: var(--rail);
@@ -54,7 +49,6 @@
   display: inline;
 }
 
-/* Where the lance strikes the target's ring. */
 .aim-contact-ink,
 .aim-contact,
 .aim-contact-lit {
@@ -89,7 +83,6 @@
   }
 }
 
-/* Less motion: the arrow and the ring it strikes stay still. */
 @media (prefers-reduced-motion: reduce) {
   .aim-arrow,
   .aim-contact {

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Timestamp } from 'spacetimedb';
 
-// Milliseconds until a server deadline, refreshed four times a second.
 export function useTimeLeft(deadline: Timestamp) {
   const [timeLeft, setTimeLeft] = useState(
     deadline.toDate().getTime() - Date.now()

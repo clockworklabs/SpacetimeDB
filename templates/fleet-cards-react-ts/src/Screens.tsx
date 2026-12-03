@@ -3,8 +3,6 @@ import { MothershipArt } from './art/Motherships';
 import { ShipArt } from './art/Ships';
 import { useTimeLeft } from './useTimeLeft';
 
-// The game's title, under your mothership and four of its escorts. When
-// `hidden`, it is not shown but still takes up its room.
 export function Lockup({ hidden }: { hidden?: boolean }) {
   return (
     <div className={hidden ? 'lockup hidden' : 'lockup'}>
@@ -32,8 +30,6 @@ export function Lockup({ hidden }: { hidden?: boolean }) {
   );
 }
 
-// A radar that sweeps while the server looks for an opponent, with the
-// seconds left until the computer takes the seat.
 export function Radar({ deadline }: { deadline: Timestamp }) {
   const seconds = Math.ceil(useTimeLeft(deadline) / 1000);
   return (

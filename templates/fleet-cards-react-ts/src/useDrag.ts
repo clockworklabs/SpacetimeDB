@@ -7,30 +7,23 @@ import {
 } from 'react';
 import { calm } from './motion/animate';
 
-// A press that moves less than this many pixels is still a click.
 const CLICK_SLOP = 6;
-// How long a cancelled drag takes to glide home. It matches the transition
-// on `.dragged-card.returning` in Cards.css.
+// Matches the `.dragged-card.returning` transition in Cards.css.
 const RETURN_MS = 180;
 
 export type Drag<Source> = {
   source: Source;
-  // The pressed element, and where it was when the drag began.
   element: HTMLElement;
   box: DOMRect;
-  // The pointer, and how far it has moved since the press.
   x: number;
   y: number;
   dx: number;
   dy: number;
-  // The element under the pointer.
   over: Element | null;
-  // True while a cancelled drag glides back to where it started.
   returning: boolean;
 };
 
-// The click a browser sends when a drag is released over the element it
-// started on must not also play the card.
+// A drag released on its start element still fires a click.
 function swallowClick() {
   const block = (event: MouseEvent) => {
     event.stopPropagation();
@@ -40,18 +33,11 @@ function swallowClick() {
   window.setTimeout(() => window.removeEventListener('click', block, true));
 }
 
-// Drags built on pointer events, so they work with a mouse, a pen and a
-// finger. Put `press(source)` on an element's `onPointerDown`. `drag` is set
-// while the pointer is down and has moved, and `onDrop` gets the element the
-// pointer was released over and where across the window that was. It
-// returns whether the drop was used; if not, the drag springs back. Escape
-// cancels a drag.
 export function useDrag<Source>(
   onDrop: (source: Source, over: Element | null, x: number) => boolean
 ) {
   const [drag, setDrag] = useState<Drag<Source>>();
-  // The pointer listeners outlive the render that added them, so they reach
-  // the latest `onDrop` through a ref.
+  // Window listeners outlive the render, so onDrop is read through a ref.
   const latestOnDrop = useRef(onDrop);
   useEffect(() => {
     latestOnDrop.current = onDrop;
@@ -62,7 +48,6 @@ export function useDrag<Source>(
   const press = (source: Source) => (event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
     current.current?.release();
-    // Only this pointer moves or drops the drag, not a second finger.
     const pointerId = event.pointerId;
     const element = event.currentTarget;
     const box = element.getBoundingClientRect();
@@ -97,8 +82,7 @@ export function useDrag<Source>(
         y: moved.clientY,
         dx,
         dy,
-        // A finger's events all go to the element it first touched, so
-        // the element under it has to be looked up.
+        // Touch events all target the element first touched.
         over: document.elementFromPoint(moved.clientX, moved.clientY),
         returning: false,
       });
@@ -112,8 +96,7 @@ export function useDrag<Source>(
       current.current = undefined;
     };
 
-    // `pointercancel` arrives when the browser takes the gesture over,
-    // for example to scroll the hand.
+    // The browser sends pointercancel when taking over the gesture.
     const end = (ended: PointerEvent) => {
       if (ended.pointerId !== pointerId) return;
       release();
@@ -131,8 +114,7 @@ export function useDrag<Source>(
       else springBack();
     };
 
-    // The listeners stay until the pointer lifts, so that the click after
-    // a cancelled drag is still swallowed.
+    // Listeners stay until pointerup, to swallow the click after a cancel.
     const cancel = () => {
       if (!dragging || cancelled) return;
       cancelled = true;
@@ -150,7 +132,6 @@ export function useDrag<Source>(
     current.current = { cancel, release };
   };
 
-  // Cancels the drag in progress, if there is one.
   const cancel = useCallback(() => current.current?.cancel(), []);
   return { drag, press, cancel };
 }

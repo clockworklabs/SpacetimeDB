@@ -2,16 +2,10 @@ import type { ReactNode } from 'react';
 import './art.css';
 import { Mirrored } from './Ships';
 
-// Spells are drawn on the same 120 x 120 grid as the ships in Ships.tsx and
-// with the same classes, and two more:
-//   heat    the hot centre of a blast or a weld
-//   shock   a blast's shock wave
-
 function MissileStrike() {
   return (
     <>
       <Mirrored>
-        {/* Wing missile, a little behind the lead one */}
         <polygon className="p3" points="25,82 19,94 19,99 25,96" />
         <polygon className="p3" points="33,82 39,94 39,99 33,96" />
         <polygon className="p2" points="25,60 33,60 34,97 24,97" />
@@ -23,7 +17,6 @@ function MissileStrike() {
         <polygon className="p2" points="54,44 47,54 54,57" />
       </Mirrored>
       <polygon className="p1" points="54,34 66,34 67.5,94 52.5,94" />
-      {/* Warhead */}
       <polygon className="lamp" points="60,6 64.5,20 66,34 54,34 55.5,20" />
       <rect className="p4" x="53.6" y="38" width="12.8" height="5" />
       <path className="seam" d="M53 72H67M60 72V94" />
@@ -44,7 +37,6 @@ function FlakBurst() {
         className="heat"
         points="60,41 65,55 79,60 65,65 60,79 55,65 41,60 55,55"
       />
-      {/* Shrapnel thrown clear of the blast */}
       <Mirrored>
         <polygon className="p2" points="20,20 29,16 33,26 24,31" />
         <polygon className="p3" points="8,55 16,50 19,60 12,65" />
@@ -60,12 +52,10 @@ function FlakBurst() {
 function RepairDrones() {
   return (
     <>
-      {/* A cracked hull plate with a patch going on */}
       <polygon className="p3" points="28,74 92,74 100,108 20,108" />
       <path className="seam" d="M40 74L44 84L38 94L42 108M20 100H100" />
       <polygon className="p1" points="50,80 72,78 74,98 52,100" />
       <Mirrored>
-        {/* Drone with a welding arm */}
         <polygon className="gun" points="40,50 53,68 49,71 36,54" />
         <path className="charge" d="M51 70L57 77" />
         <polygon
@@ -77,7 +67,6 @@ function RepairDrones() {
         <circle className="p4" cx="31" cy="43" r="6.5" />
         <circle className="lamp" cx="31" cy="43" r="3.8" />
       </Mirrored>
-      {/* The weld */}
       <polygon
         className="heat"
         points="60,68 62.5,75.5 70,78 62.5,80.5 60,88 57.5,80.5 50,78 57.5,75.5"
@@ -90,14 +79,12 @@ function RepairDrones() {
   );
 }
 
-// Like the ships, spell art is looked up by the name the server sends.
 const SPELLS: Record<string, () => ReactNode> = {
   'Missile Strike': MissileStrike,
   'Flak Burst': FlakBurst,
   'Repair Drones': RepairDrones,
 };
 
-// A spell added on the server without art here still gets a drawing.
 function UnknownSpell() {
   return (
     <>

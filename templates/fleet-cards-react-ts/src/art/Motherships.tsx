@@ -1,16 +1,10 @@
 import './art.css';
 import { Mirrored } from './Ships';
 
-// The two motherships are different ships, not one ship in two colours:
-// yours is a broad carrier, the enemy's is a forked dreadnought. Both are
-// drawn nose up on a 240 x 150 grid and use the same classes as the ships in
-// Ships.tsx.
-
 function Carrier() {
   return (
     <>
       <Mirrored width={240}>
-        {/* Hangar arm with a lit flight deck */}
         <polygon
           className="p2"
           points="97,42 40,62 14,96 14,121 44,129 97,121"
@@ -42,7 +36,6 @@ function Carrier() {
         className="seam"
         d="M106 66H134M110 106H130M96 120H106M134 120H144"
       />
-      {/* Reactor */}
       <circle className="p4" cx="120" cy="86" r="13" />
       <circle className="lamp" cx="120" cy="86" r="8.5" />
     </>
@@ -53,7 +46,6 @@ function Dreadnought() {
   return (
     <>
       <Mirrored width={240}>
-        {/* Swept blade wing */}
         <polygon
           className="p3"
           points="78,60 30,84 8,118 22,120 46,106 80,106"
@@ -62,7 +54,6 @@ function Dreadnought() {
         <polygon className="p2" points="52,73 42,52 46,78" />
         <polygon className="lamp" points="12,116 21,118 42,104 37,99" />
         <path className="seam" d="M58 70V106" />
-        {/* Forward prong */}
         <polygon
           className="p2"
           points="105,70 93,4 80,30 71,70 78,106 101,112"
@@ -91,9 +82,6 @@ export function MothershipArt({ enemy }: { enemy?: boolean }) {
   );
 }
 
-// The mark of a fleet, on the 120 x 120 grid of an emblem: a reactor for
-// yours, the dreadnought's gun for the enemy's. It is the mark in the core
-// of a mothership, and yours is also on the back of your cards.
 export function FleetMark({ enemy }: { enemy?: boolean }) {
   return (
     <svg className="ship-art" viewBox="0 0 120 120" aria-hidden="true">

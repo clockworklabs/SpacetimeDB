@@ -1,9 +1,3 @@
-/* What moves over the board: damage numbers, spell streaks and played
-   cards. */
-
-/* The number on whatever a move acted on: it bursts out, holds, and fades.
-   Damage is a white number on a red burst, a repair is green, and a boost
-   is blue. */
 .pop {
   animation: pop-out 1.15s ease-out both;
   color: var(--green);
@@ -85,8 +79,6 @@
   }
 }
 
-/* A streak of light from a spell to what it hits, in the colour `--tone`.
-   motion/animate.ts places its head and turns it along its path. */
 .bolt {
   background: linear-gradient(90deg, transparent, var(--tone));
   border-radius: 2px;
@@ -102,29 +94,23 @@
   z-index: 31;
 }
 
-/* A card that has just been played, shown over the board (see
-   PlayedCard.tsx, which moves it). */
 .played-card {
   filter: drop-shadow(
     0 0 18px color-mix(in srgb, var(--tint) 60%, transparent)
   );
-  height: 224px;
+  height: var(--card-h);
   pointer-events: none;
   position: fixed;
   transition: none;
   z-index: 30;
 }
 
-/* An enemy card is held up large at the left of the board, level with the
-   turn bar, clear of the ships in a wide window. It is scaled about its
-   middle, so `left` and `top` place the unscaled card. */
 .played-card.enemy {
   left: max(73px, 50% - 635px);
-  top: calc(38vh - 112px);
+  top: calc(38vh - var(--card-h) / 2);
   transform: scale(1.6);
 }
 
-/* A narrower window has less room beside the lanes. */
 @media (max-width: 1260px) {
   .played-card.enemy {
     left: max(20px, 50% - 690px);
@@ -132,24 +118,18 @@
   }
 }
 
-/* Your own card stays where you let go of it: `left` and `top` are its
-   middle. */
 .played-card.ally {
-  margin: -112px 0 0 -75px;
+  margin: calc(var(--card-h) / -2) 0 0 calc(var(--card-w) / -2);
 }
 
-/* Phones: there is no room beside the lane for a card held up, so the
-   enemy's card is shown over the middle. */
 @media (max-width: 860px) {
   .played-card.enemy {
-    left: calc(50% - 75px);
+    left: calc(50% - var(--card-w) / 2);
     top: 96px;
     transform: none;
   }
 }
 
-/* Less motion: a number only fades. animate.ts switches off the movement
-   it adds itself. */
 @media (prefers-reduced-motion: reduce) {
   .pop {
     animation-name: fade-away;

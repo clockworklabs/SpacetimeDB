@@ -19,8 +19,6 @@ function HullMeter({ hull, max }: { hull: number; max: number }) {
   );
 }
 
-// Crystals you can still spend are lit, spent ones are hollow, and the ones
-// you have not unlocked yet are dark. `cap` is the most a player can have.
 function EnergyMeter({
   energy,
   max,
@@ -49,8 +47,6 @@ function EnergyMeter({
   );
 }
 
-// The enemy's hand, face down: a fan of small card backs, one for each
-// card, so you can see a card being drawn and a card being played.
 function HandFan({ count }: { count: number }) {
   return (
     <span className="hand-fan">
@@ -58,7 +54,6 @@ function HandFan({ count }: { count: number }) {
         <span
           className="mini-back"
           key={index}
-          // How far from the middle of the fan this card is.
           style={{ '--turn': index - (count - 1) / 2 } as CSSProperties}
         />
       ))}
@@ -78,17 +73,12 @@ export function Mothership({
   onClick,
 }: {
   seat: Types.Seat;
-  // The meters have a segment for each point of hull or energy there can be.
-  rules: Types.RuleSet;
+  rules: Types.Rules;
   enemy?: boolean;
-  // How many card backs to draw in the enemy's hand. Your own mothership
-  // has none: your hand is on the table.
   fan?: number;
   active: boolean;
-  // The name a drop finds this mothership by (see targeting.ts).
   target: string;
   targetable: boolean;
-  // A drag is over this mothership and may be dropped on it.
   aimed: boolean;
   onClick: () => void;
 }) {
@@ -101,12 +91,6 @@ export function Mothership({
   ]
     .filter(Boolean)
     .join(' ');
-  // The mothership is drawn as a plate of glass along the screen edge: the
-  // enemy's hangs from the top and yours runs along the bottom under your
-  // hand. The numbers sit on either side of the prow in the middle.
-  //
-  // It is a button because it can be a target: the enemy's for an attack or
-  // a damage spell, yours for a repair.
   return (
     <button
       aria-label={`${seat.name}'s mothership, hull ${seat.hull}, energy ${seat.energy}, hand ${seat.handCount}, deck ${seat.deckCount}`}
@@ -117,8 +101,6 @@ export function Mothership({
       type="button"
     >
       <span className="hull-plate">
-        {/* The glass, inside the plate's double frame, and a faint line
-            inside the glass. */}
         <span className="hull-glass" />
         <span className="hull-trace" />
       </span>

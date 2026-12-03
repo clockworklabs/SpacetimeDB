@@ -1,12 +1,6 @@
-/* Colours for the drawings. A drawing never names a colour itself: it uses
-   the classes below. Every ship and spell is a flat white mark with its
-   details cut out of the white, so the two fleets share one set of colours
-   and differ by the colour of the glyphs around them. */
 :root {
-  /* The mark, and the dark disc it sits on and is cut with. */
   --mark: #f4f6fc;
   --disc: #090a0c;
-  /* The grey ring of an emblem. */
   --ring-grey: #8d929b;
 }
 
@@ -16,13 +10,11 @@
   overflow: visible;
 }
 
-/* Enemy ships fly down the screen, towards you. On a card they point up. */
 .zone.enemy .ship-art,
 .enemy .mothership-art {
   transform: rotate(180deg);
 }
 
-/* A thin cut around every shape keeps neighbouring plates apart. */
 .ship-art *,
 .mothership-art * {
   stroke: var(--disc);
@@ -52,8 +44,6 @@
   stroke-width: 1.7;
 }
 
-/* The Shield Tender's emitter ring and a blast's shock wave are lines, not
-   plates. */
 .ship-art .ring,
 .ship-art .shock {
   fill: none;
@@ -68,8 +58,6 @@
   stroke-width: 1.8;
 }
 
-/* Emblems: the glyph ring, the grey ring and the disc around a mark. The
-   glyphs take the colour of whoever the emblem belongs to. */
 .emblem {
   aspect-ratio: 1;
   display: block;
@@ -86,16 +74,11 @@
   position: absolute;
 }
 
-/* A holographic edition: the mark is a hologram, projected up from the
-   disc. It glows in the colour of its glyphs, a pool of that light lies at
-   its foot, fine scanlines cut across it, and now and then a band of light
-   passes down it. The round edge of the disc clips all of it. */
 .emblem.holo .emblem-mark {
   border-radius: 50%;
   overflow: hidden;
 }
 
-/* The glow is on the drawing alone, not on the band that moves over it. */
 .emblem.holo .ship-art {
   filter: drop-shadow(
     0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
@@ -124,8 +107,6 @@
   inset: 0;
 }
 
-/* The band waits above the disc, then crosses it. Only its transform is
-   animated. */
 .emblem.holo .emblem-mark::after {
   animation: hologram-sweep 7s linear infinite;
   background: linear-gradient(
@@ -155,7 +136,6 @@
   stroke-width: 0.9;
 }
 
-/* The glyphs of a holographic edition are lit as well. */
 .emblem.holo .emblem-glyphs {
   filter: drop-shadow(0 0 2px var(--glyph, var(--green)));
   opacity: 1;
@@ -179,7 +159,6 @@
   stroke-width: 4;
 }
 
-/* A lost hull point is a red outline where its segment was. */
 .emblem-ring.lost {
   stroke: color-mix(in srgb, var(--red) 75%, transparent);
 }
@@ -189,7 +168,6 @@
   stroke-width: 4.3;
 }
 
-/* Shield: a hexagonal field around the whole emblem. */
 .emblem-shield {
   animation: shield-hum 2.6s ease-in-out infinite alternate;
   fill: rgb(0 204 180 / 5%);
@@ -213,8 +191,6 @@
     animation: none;
   }
 }
-/* Numbers: a small shape, then the number. The crystal is solid; the burst
-   and the armour plate are outlines. */
 
 .icon {
   display: block;

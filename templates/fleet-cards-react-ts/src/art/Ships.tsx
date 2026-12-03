@@ -1,21 +1,6 @@
 import type { ReactNode } from 'react';
 import './art.css';
 
-// Every ship is drawn top-down on a 120 x 120 grid with its nose pointing up.
-// A ship is a flat white mark, like the mark in the middle of an emblem (see
-// Emblem.tsx). Its shapes name the part they draw, and art.css decides which
-// parts are white and which are cut out of the white:
-//   p1..p3  hull plates
-//   p4      a recess in the hull
-//   gun     weapon metal
-//   glass   cockpit glass
-//   lamp    running lights
-//   field   shield emitters
-//   seam    panel lines
-
-// Draws its children twice: once as given and once flipped left to right
-// across a grid `width` wide, so each ship only needs its left half spelled
-// out.
 export function Mirrored({
   children,
   width = 120,
@@ -35,7 +20,6 @@ function ScrapDrone() {
   return (
     <>
       <Mirrored>
-        {/* Grabber arm */}
         <polygon
           className="p2"
           points="44,60 29,52 24,36 30,24 37,28 33,37 37,46 47,50"
@@ -47,7 +31,6 @@ function ScrapDrone() {
         className="p1"
         points="50,44 70,44 80,54 80,74 70,84 50,84 40,74 40,54"
       />
-      {/* A patch plate welded over the hull */}
       <polygon className="p2" points="60,44 70,44 80,54 80,66 60,66" />
       <path className="seam" d="M40 66H60M60 66V84M47 77H55" />
       <polygon className="p4" points="53,84 67,84 65,92 55,92" />
@@ -68,7 +51,6 @@ function LaserScout() {
         <path className="seam" d="M50 68L38 88" />
         <polygon className="p3" points="56,38 46,48 56,48" />
       </Mirrored>
-      {/* Laser emitter */}
       <rect className="gun" x="58.4" y="6" width="3.2" height="14" />
       <circle className="lamp" cx="60" cy="6" r="3" />
       <polygon
@@ -89,7 +71,6 @@ function ShotgunCorvette() {
   return (
     <>
       <Mirrored>
-        {/* Outer barrel, splayed outwards */}
         <polygon className="gun" points="43,44 30,19 36,16 50,42" />
         <polygon className="p4" points="28,20 37,15 35,10 26,15" />
       </Mirrored>
@@ -111,7 +92,6 @@ function ShotgunCorvette() {
 function ShieldTender() {
   return (
     <>
-      {/* Shield emitter ring */}
       <circle className="ring" cx="60" cy="56" r="35" />
       <Mirrored>
         <polygon className="p3" points="48,50 27,42 25,49 48,60" />
@@ -138,7 +118,6 @@ function MissileFrigate() {
   return (
     <>
       <Mirrored>
-        {/* Missile pod with two warheads showing */}
         <polygon className="lamp" points="22.5,41 26.5,29 30.5,41" />
         <polygon className="lamp" points="31.5,41 35.5,29 39.5,41" />
         <rect className="p2" x="21" y="40" width="20" height="47" />
@@ -168,7 +147,6 @@ function Sniper() {
         <polygon className="p3" points="52,70 39,77 39,84 52,81" />
         <polygon className="p3" points="56,48 50,55 50,66 56,66" />
       </Mirrored>
-      {/* Long rail barrel */}
       <rect className="gun" x="57.4" y="6" width="5.2" height="62" />
       <rect className="p4" x="55" y="3" width="10" height="7" />
       <rect className="p3" x="56" y="24" width="8" height="3.4" />
@@ -189,7 +167,6 @@ function ArmoredCruiser() {
   return (
     <>
       <Mirrored>
-        {/* Side armour slab */}
         <polygon className="p2" points="35,28 16,44 11,84 21,101 37,101" />
         <polygon className="p3" points="30,41 21,50 18,80 30,87" />
         <rect className="lamp" x="12.5" y="60" width="3" height="14" />
@@ -218,14 +195,12 @@ function Bomber() {
   return (
     <>
       <Mirrored>
-        {/* Wing */}
         <polygon className="p2" points="56,30 20,62 4,66 4,81 24,91 56,93" />
         <polygon className="p1" points="56,30 20,62 24,69 56,43" />
         <polygon className="lamp" points="4,66 8,65 8,83 4,81" />
         <rect className="p3" x="36" y="71" width="10" height="27" />
         <rect className="p3" x="23" y="76" width="8" height="18" />
         <path className="seam" d="M12 70L33 62" />
-        {/* Bomb on a wing pylon */}
         <ellipse className="lamp" cx="18" cy="76" rx="3" ry="6" />
       </Mirrored>
       <polygon
@@ -233,7 +208,6 @@ function Bomber() {
         points="60,14 70,28 72,60 70,96 60,105 50,96 48,60 50,28"
       />
       <polygon className="glass" points="60,20 66,30 66,38 54,38 54,30" />
-      {/* Open bomb bay */}
       <rect className="p4" x="53" y="47" width="14" height="42" />
       <circle className="lamp" cx="60" cy="55" r="4.6" />
       <circle className="lamp" cx="60" cy="68" r="4.6" />
@@ -243,7 +217,6 @@ function Bomber() {
   );
 }
 
-// The server sends each card's name, so the art is looked up by name.
 const SHIPS: Record<string, () => ReactNode> = {
   'Scrap Drone': ScrapDrone,
   'Laser Scout': LaserScout,
@@ -255,7 +228,6 @@ const SHIPS: Record<string, () => ReactNode> = {
   Bomber: Bomber,
 };
 
-// A card added on the server without art here still gets a drawing.
 function UnknownShip() {
   return (
     <>

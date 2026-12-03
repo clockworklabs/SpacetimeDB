@@ -1,17 +1,11 @@
-/* The game board, top to bottom: the enemy mothership, the enemy lane, the
-   turn bar, your lane, and your mothership with your hand on its deck.
-   Each part of it is styled in the stylesheet beside its component. */
-
-/* The board is drawn like a glass card: dark glass, and thin light lines
-   on it. `--line` is a single line. A frame is a double line: `--rail`
-   twice, with `--channel` between. */
 .board {
   --line: rgb(213 216 222 / 55%);
   --rail: #b9bec6;
   --channel: #0b0c0e;
-  /* The soft light around bright lines and type. */
   --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
   --aim: var(--green);
+  --card-w: 150px;
+  --card-h: 224px;
 
   display: grid;
   gap: 6px;
@@ -19,9 +13,6 @@
   grid-template-rows: auto minmax(170px, 1fr) auto minmax(170px, 1fr) auto;
   min-height: 0;
 }
-
-/* Zones: one lane of ships for each fleet. The glyphs around a ship take
-   its side's colour. */
 
 .zone {
   --side: var(--green);
@@ -37,8 +28,6 @@
   --side: var(--red);
 }
 
-/* A faint floor in the side's colour, brighter while it is that side's
-   turn. */
 .zone::before {
   background: linear-gradient(
     to top,
@@ -69,10 +58,10 @@
   opacity: 0.8;
 }
 
-/* A ship and an empty slot are the same height, `--ship`, so the lane does
-   not shift when a ship lands in it or leaves it. */
+/* Ships and empty slots share one height, so the lane never shifts. */
 .lane {
   --ship: 155px;
+  --unit-w: 132px;
 
   align-items: center;
   display: flex;
@@ -82,7 +71,6 @@
   position: relative;
 }
 
-/* Your mothership's plate, with your hand on it between two bays. */
 .deck {
   --bay: 170px;
 
@@ -91,23 +79,13 @@
   position: relative;
 }
 
-/* An empty slot is a thin ring with a tick on each side. In your own lane
-   it is a button, which you can drop a ship card on. */
 .slot {
   --ring: color-mix(in srgb, var(--side) 24%, transparent);
 
-  background: none;
-  border: 0;
   flex: none;
   height: var(--ship);
-  padding: 0;
   position: relative;
-  width: 132px;
-}
-
-.slot:disabled {
-  cursor: default;
-  opacity: 1;
+  width: var(--unit-w);
 }
 
 .slot::before {
@@ -138,14 +116,10 @@
   width: 100px;
 }
 
-/* Aiming. `--aim` is the colour of what you aim with: red for an attack or a
-   damage spell, green for a repair or a ship on its way to the board. */
-
 .board.harm {
   --aim: var(--red);
 }
 
-/* A drag must not select text or scroll the page under a finger. */
 .board.dragging {
   cursor: grabbing;
   user-select: none;
@@ -156,14 +130,11 @@
   touch-action: none;
 }
 
-/* While you pick something to hit, enemies you cannot hit fade back. */
-.board.harm .zone.enemy .unit:not(.targetable),
+.board.harm .zone.enemy:not(.targetable) .unit:not(.targetable),
 .board.harm .mothership.enemy:not(.targetable) {
   opacity: 0.38;
 }
 
-/* Valid target: its ring takes the aim colour, and brackets close in on
-   it. */
 .targetable {
   cursor: crosshair;
 }
@@ -173,8 +144,6 @@
   box-shadow: 0 0 12px color-mix(in srgb, var(--aim) 55%, transparent);
 }
 
-/* A targetable mothership: the whole frame takes the aim colour, and the
-   brackets lock onto its core. */
 .mothership.targetable {
   --trim: var(--aim);
 }
@@ -212,8 +181,7 @@
   position: absolute;
 }
 
-/* The target under the pointer: the brackets lock. A finger never hovers,
-   so a drag marks its target with `.aimed` as well. */
+/* A finger never hovers, so a drag marks its target with `.aimed`. */
 .targetable:hover .unit-art::after,
 .targetable.aimed .unit-art::after,
 .mothership.targetable:hover .hull-core::after,
@@ -234,9 +202,6 @@
   }
 }
 
-/* A lane a card will act on lights up: yours while you hold a ship card,
-   which can land in any of its empty slots, and the enemy's for a spell
-   that hits every ship in it. */
 .zone.ally:has(.slot.targetable)::before,
 .zone.enemy.targetable::before {
   --side: var(--aim);
@@ -248,9 +213,6 @@
   filter: brightness(1.5) saturate(1.4);
 }
 
-/* The empty slots a ship card can land in light up, and the one under the
-   pointer lights up fully. A finger never hovers, so a drag marks its slot
-   with `.aimed` as well. */
 .slot.targetable {
   --ring: color-mix(in srgb, var(--aim) 60%, transparent);
 }
@@ -266,16 +228,12 @@
   box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
 }
 
-/* Turn bar: whose turn it is, the clock and End turn. */
-
 .turn-bar {
   --side: var(--n4);
 
   align-items: center;
   display: grid;
   gap: 16px;
-  /* The label's column is wide enough for the longest name, so the clock
-     beside it starts in the same place on every turn. */
   grid-template-columns: 300px 1fr auto;
   padding: 4px 16px;
 }
@@ -297,7 +255,6 @@
   font-size: 0.875rem;
   font-weight: 700;
   gap: 10px;
-  /* One height whichever way the arrow points. */
   height: 20px;
   letter-spacing: 0.14em;
   overflow: hidden;
@@ -305,7 +262,6 @@
   white-space: nowrap;
 }
 
-/* An arrow that points at the fleet whose turn it is. */
 .turn-label::before {
   border: 6px solid transparent;
   content: '';
@@ -336,7 +292,6 @@
   grid-template-columns: 1fr 2.2ch;
 }
 
-/* The clock's track, between two end stops. */
 .timer-track {
   background: var(--n6);
   background-clip: content-box;
@@ -373,34 +328,22 @@
   box-shadow: 0 0 8px var(--red);
 }
 
-/* Hand */
-
-/* The cards lie side by side while there is room. In a narrower window a
-   full hand closes up: each card but the last gives up some of its width
-   and is overlapped by the next. */
 .hand {
   display: flex;
   gap: 10px;
   justify-content: safe center;
   min-height: 244px;
-  /* An empty hand keeps the width of one card. */
   min-width: 182px;
   padding: 12px 10px 8px;
   position: relative;
 }
 
-/* The bays on either side of your hand have one fixed width, so nothing in
-   them moves or comes and goes as the hand changes: your deck face down on
-   the right, and on the left an empty bay that keeps the hand centred. A
-   hand too wide for the room between them closes up instead. */
 .bay {
   align-items: center;
   display: grid;
   pointer-events: none;
 }
 
-/* Narrow windows: the hand spans the whole plate, with no bays beside
-   it, and the slots get smaller. */
 @media (max-width: 1180px) {
   .deck {
     grid-template-columns: minmax(0, 1fr);
@@ -414,20 +357,17 @@
     padding-inline: 4px;
   }
 
-  .slot {
-    width: 112px;
+  .lane {
+    --unit-w: 112px;
   }
 }
 
-/* A narrower window still: the slots stand closer. */
 @media (max-width: 960px) {
-  .slot {
-    width: 92px;
+  .lane {
+    --unit-w: 92px;
   }
 }
 
-/* Smaller ships: in that narrower window, and in a narrow window that is
-   also too low for the full board. */
 @media (max-width: 960px), (max-width: 1180px) and (max-height: 867px) {
   .lane {
     --ship: 135px;
@@ -446,8 +386,6 @@
   }
 }
 
-/* A narrow window that is also low, such as 1024 by 768: everything but the
-   cards closes up, so the whole board still fits with nothing cut off. */
 @media (min-width: 861px) and (max-width: 1180px) and (max-height: 867px) {
   .board {
     gap: 4px;
@@ -468,9 +406,7 @@
   }
 }
 
-/* Phones: the lanes, the turn bar and the hand close up. */
 @media (max-width: 860px) {
-  /* The ships are smaller here, so the lanes can be lower. */
   .board {
     grid-template-rows: auto minmax(160px, 1fr) auto minmax(160px, 1fr) auto;
   }
@@ -480,15 +416,16 @@
   }
 
   .lane {
+    --unit-w: 96px;
+
     align-items: flex-start;
     gap: 2px;
-    min-height: 118px;
+    min-height: calc(var(--unit-w) + 30px);
   }
 
-  /* An empty slot is as tall as the emblem of a ship beside it. */
   .slot {
     aspect-ratio: 1;
-    flex: 0 1 96px;
+    flex: 0 1 var(--unit-w);
     height: auto;
     min-width: 0;
     width: auto;
@@ -523,8 +460,6 @@
     padding: 0.6rem 0.8rem;
   }
 
-  /* On a phone the hand scrolls sideways instead of closing up, since a
-     finger cannot hover over a card to read it. */
   .hand {
     margin: 0 -10px;
     min-height: 240px;
@@ -533,7 +468,6 @@
   }
 }
 
-/* Less motion: the turn label and the clock stay still. */
 @media (prefers-reduced-motion: reduce) {
   .turn-label,
   .timer.urgent .timer-value {

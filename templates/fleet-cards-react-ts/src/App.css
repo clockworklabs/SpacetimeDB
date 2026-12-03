@@ -1,11 +1,3 @@
-/* The screens around the game: name, lobby, searching and result, and the
-   page around the board. The board itself is styled in Board.css and in the
-   stylesheets beside its components. */
-
-/* Every screen before the game is the same column of four boxes: the stage,
-   a line, a control and an error line. Each box has a fixed height, so the
-   column is the same size whatever is in the boxes, and nothing in it moves
-   when its contents change. */
 .screen {
   align-items: center;
   display: flex;
@@ -16,8 +8,6 @@
   padding: 2rem 1rem;
 }
 
-/* The stage holds the title, and the radar over the title's place. It is
-   never smaller than the radar. */
 .stage {
   display: grid;
   margin-bottom: 0.75rem;
@@ -45,13 +35,10 @@
   height: 1.5rem;
 }
 
-/* As tall as the largest button it holds. */
 .lobby-control {
   height: 3.5rem;
 }
 
-/* The error line is always there, empty or not. A long message runs on
-   below it, where there is nothing to push. */
 .screen .error {
   height: 1.875rem;
   width: min(380px, 100%);
@@ -60,8 +47,6 @@
 .screen .error:empty {
   visibility: hidden;
 }
-
-/* Title */
 
 .title {
   font-size: clamp(3.2rem, 11vw, 6.5rem);
@@ -81,7 +66,6 @@
   gap: 1.5rem;
 }
 
-/* Your mothership with two escorts on each wing. */
 .lockup-fleet {
   align-items: center;
   display: flex;
@@ -123,8 +107,6 @@
     transform: translateY(5px);
   }
 }
-
-/* Lobby and name entry */
 
 .status {
   animation: pulse 1.6s ease-in-out infinite alternate;
@@ -172,8 +154,6 @@
   font-size: 0.8125rem;
   padding: 0.35rem 0.75rem;
 }
-
-/* Searching: a radar with the seconds left in the middle. */
 
 .radar {
   --ring: rgb(76 244 144 / 22%);
@@ -258,8 +238,6 @@
   }
 }
 
-/* Result: shown over the finished board. */
-
 .result {
   --side: var(--green);
 
@@ -272,7 +250,6 @@
   justify-items: center;
   padding: 1rem;
   position: fixed;
-  /* Over everything on the board, the damage numbers included. */
   z-index: 50;
 }
 
@@ -338,7 +315,6 @@
     display: none;
   }
 }
-/* The page during a game: the top bar, then the board. */
 
 .app {
   --topbar: 28px;
@@ -349,10 +325,8 @@
   height: 100dvh;
   margin: 0 auto;
   max-width: 1480px;
-  /* The least height the board needs. Below it, the page scrolls. */
   min-height: 826px;
-  /* A card is drawn from below the window; it must not make the page
-     scroll while it rises. */
+  /* A card rising from below the window must not make the page scroll. */
   overflow-y: clip;
   padding: 10px 24px 0;
 }
@@ -379,8 +353,6 @@
   gap: 0.6rem;
 }
 
-/* Room for two digits, so the label does not move when the turn reaches
-   ten. */
 .turn-count .value {
   min-width: 2ch;
   text-align: right;
@@ -394,11 +366,7 @@
   z-index: 20;
 }
 
-/* Narrow windows: the board takes more height, and the error line
-   moves down with it. */
 @media (max-width: 1180px) {
-  /* The enemy plate no longer hangs from the top bar, so the board needs
-     that much more height. */
   .app {
     min-height: 868px;
   }
@@ -408,8 +376,6 @@
   }
 }
 
-/* A narrow window that is also low, such as 1024 by 768: everything but the
-   cards closes up, so the whole board still fits with nothing cut off. */
 @media (min-width: 861px) and (max-width: 1180px) and (max-height: 867px) {
   .app {
     gap: 4px;
@@ -418,7 +384,6 @@
   }
 }
 
-/* Phones: the page grows with the board, and scrolls. */
 @media (max-width: 860px) {
   .app {
     height: auto;

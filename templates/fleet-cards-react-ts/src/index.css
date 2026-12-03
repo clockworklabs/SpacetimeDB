@@ -4,7 +4,6 @@
   box-sizing: border-box;
 }
 
-/* Spacetime brand colours and fonts. */
 :root {
   --space: #060606;
   --surface: #141416;
@@ -32,7 +31,6 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Deep space, with a faint green glow below your fleet. */
 body {
   background:
     radial-gradient(60% 50% at 5% 105%, rgb(76 244 144 / 9%), transparent 70%),
@@ -43,7 +41,6 @@ body {
   min-width: 320px;
 }
 
-/* A navigation grid that fades out towards the edges. */
 body::before {
   background-image:
     linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px),
@@ -58,7 +55,6 @@ body::before {
   z-index: -1;
 }
 
-/* Stars: three tiles of different sizes, so the pattern never lines up. */
 body::after {
   animation: twinkle 7s ease-in-out infinite alternate;
   background-image:
@@ -115,7 +111,6 @@ input {
   font: inherit;
 }
 
-/* Small uppercase labels, and the values they name. */
 .label {
   color: var(--n4);
   font-family: var(--mono);
@@ -130,7 +125,6 @@ input {
   font-weight: 700;
 }
 
-/* Primary button: filled, with two cut corners. */
 button {
   --fill: var(--green);
 
@@ -164,7 +158,6 @@ button.large {
   padding: 0.95rem 2.2rem;
 }
 
-/* Secondary button: outlined. */
 button.secondary {
   background: transparent;
   border: 1px solid var(--n5);

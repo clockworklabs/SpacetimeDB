@@ -177,15 +177,22 @@ export const Player = __t.object('Player', {
 });
 export type Player = __Infer<typeof Player>;
 
-export const RuleSet = __t.object('RuleSet', {
+export const Rules = __t.object('Rules', {
+  id: __t.u8(),
   mothershipHull: __t.u8(),
   maxEnergy: __t.u8(),
+  startingHand: __t.u8(),
+  maxHand: __t.u8(),
   slots: __t.u8(),
+  copiesPerCard: __t.u8(),
+  holoOneIn: __t.u8(),
+  maxMissedTurns: __t.u8(),
   turnSeconds: __t.u16(),
+  cleanupSeconds: __t.u16(),
+  botJoinSeconds: __t.f32(),
+  botThinkSeconds: __t.f32(),
+  botMoveSeconds: __t.f32(),
 });
-export type RuleSet = __Infer<typeof RuleSet>;
-
-export const Rules = __t.object('Rules', {});
 export type Rules = __Infer<typeof Rules>;
 
 export const Seat = __t.object('Seat', {

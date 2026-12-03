@@ -1,9 +1,5 @@
 import './art.css';
 
-// Small shapes that sit beside a number or fill a meter. They are drawn in
-// `currentColor`, so CSS decides the colour.
-
-// Energy: a cut crystal.
 export function EnergyCrystal() {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -13,7 +9,6 @@ export function EnergyCrystal() {
   );
 }
 
-// Attack: the outline of a weapon burst.
 export function AttackMark() {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -25,8 +20,6 @@ export function AttackMark() {
   );
 }
 
-// Hull: the outline of an armour plate. It cracks once the ship has taken
-// damage.
 export function HullPlate({ damaged }: { damaged?: boolean }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">

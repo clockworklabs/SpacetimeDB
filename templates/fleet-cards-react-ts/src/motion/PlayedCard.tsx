@@ -9,14 +9,6 @@ import {
   type Box,
 } from './animate';
 
-// A card that has just been played, drawn over the board so that both
-// players see what it was and where it went.
-//
-// An enemy card comes out of the enemy's hand and is held up large on the
-// enemy's side until it takes effect. Your own card starts where you let go
-// of it, at `at`. Once `resolved`, a ship card flies to the ship it became
-// and shrinks into it; a spell sends a streak of light to everything it
-// hits and then fades. `aim` gives the boxes of those targets on screen.
 export function PlayedCard({
   card,
   mine,
@@ -30,13 +22,11 @@ export function PlayedCard({
   at?: Box;
   resolved: boolean;
   aim: () => Box[];
-  // It has been sent off and has faded out.
   onGone?: () => void;
 }) {
   const element = useRef<HTMLSpanElement>(null);
   const kind = card.kind.tag;
 
-  // Where the card lies before any animation moves it.
   const lying = (): Box => {
     const { offsetLeft, offsetTop, offsetWidth, offsetHeight } =
       element.current!;
@@ -48,7 +38,6 @@ export function PlayedCard({
     };
   };
 
-  // An enemy card arrives from the fan of card backs in the enemy's plate.
   useLayoutEffect(() => {
     if (mine) return;
     const el = element.current!;
@@ -66,7 +55,6 @@ export function PlayedCard({
     return () => arrival.cancel();
   }, [mine]);
 
-  // The card is sent off once, as soon as it is resolved.
   const sentOff = useRef(false);
   useLayoutEffect(() => {
     if (!resolved || sentOff.current) return;
@@ -74,8 +62,6 @@ export function PlayedCard({
     const el = element.current!;
     const targets = aim();
     if (kind === 'Ship' && targets[0] && !calm()) {
-      // Fly to the ship and shrink to less than half size, then fade out as
-      // the ship lands.
       const ship = centreOf(targets[0]);
       const size = lying().width * 0.45;
       const landed = drawnAt(lying(), {
@@ -115,7 +101,6 @@ export function PlayedCard({
       card={card}
       className={mine ? 'played-card ally' : 'played-card enemy'}
       ref={element}
-      // Your own card is centred on where it was let go.
       style={
         at && { left: at.left + at.width / 2, top: at.top + at.height / 2 }
       }

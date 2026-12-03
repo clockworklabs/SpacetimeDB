@@ -9,6 +9,7 @@
     "format": "prettier . --write --ignore-path ../../.prettierignore",
     "lint": "eslint . && prettier . --check --ignore-path ../../.prettierignore",
     "preview": "vite preview",
+    "test": "vitest run",
     "generate": "cargo run -p gen-bindings -- --out-dir src/module_bindings --module-path spacetimedb && prettier --write src/module_bindings",
     "spacetime:generate": "spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb",
     "spacetime:publish:local": "spacetime publish --module-path spacetimedb --server local",
@@ -31,7 +32,8 @@
     "prettier": "^3.3.3",
     "typescript": "~5.6.2",
     "typescript-eslint": "^8.18.2",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "vitest": "3.2.6"
   },
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"

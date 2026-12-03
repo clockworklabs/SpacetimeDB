@@ -12,8 +12,6 @@ function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
 }
 
-// The form that takes your commander name. Its label goes on the line above
-// it in the lobby, and names the input by its `id`.
 function NameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
   const [name, setName] = useState('');
   const submit = (event: FormEvent) => {
@@ -35,11 +33,6 @@ function NameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
   );
 }
 
-// Every screen before the game has the same layout, so nothing moves when
-// you go from one to the next, when you type, or when an error comes and
-// goes. From the top: a stage for the title or the radar, one line of
-// text, one control, and a line kept free for an error. Each has its place
-// and its size whatever is in it.
 function Lobby({
   radar,
   line,
@@ -54,7 +47,6 @@ function Lobby({
   return (
     <main className="screen">
       <div className="stage">
-        {/* The title keeps its room while the radar is shown over it. */}
         <Lockup hidden={Boolean(radar)} />
         {radar}
       </div>
@@ -69,15 +61,12 @@ function Lobby({
 
 function App() {
   const { identity, isActive: connected } = useSpacetimeDB();
-  // Views of your own games. The server works each one out for you, so
-  // nobody else's game reaches this client.
   const [[player], playerReady] = useTable(tables.myPlayer);
   const [games, gamesReady] = useTable(tables.myGames);
   const [seats, seatsReady] = useTable(tables.mySeats);
   const [ships, shipsReady] = useTable(tables.myShips);
   const [hand, handReady] = useTable(tables.myHand);
 
-  // Your game is the newest one you have a seat in.
   const mySeat = seats
     .filter(row => identity?.isEqual(row.identity))
     .sort((a, b) => Number(b.gameId - a.gameId))[0];
@@ -91,15 +80,14 @@ function App() {
   const endTurn = useReducer(reducers.endTurn);
   const concede = useReducer(reducers.concede);
   const [error, setError] = useState('');
+  const [searching, setSearching] = useState(false);
 
-  // A rejected move's message is only useful for a moment.
   useEffect(() => {
     if (!error) return;
     const timer = window.setTimeout(() => setError(''), 4000);
     return () => window.clearTimeout(timer);
   }, [error]);
 
-  // Makes a move, and says whether the server accepted it.
   const run = async (action: () => Promise<void>) => {
     setError('');
     try {
@@ -109,6 +97,13 @@ function App() {
       setError(messageFor(caught));
       return false;
     }
+  };
+
+  const find = async () => {
+    if (searching) return;
+    setSearching(true);
+    await run(() => findGame());
+    setSearching(false);
   };
 
   if (
@@ -148,11 +143,7 @@ function App() {
           </p>
         }
         control={
-          <button
-            className="large"
-            onClick={() => run(() => findGame())}
-            type="button"
-          >
+          <button className="large" onClick={find} type="button">
             Find a game
           </button>
         }
@@ -202,15 +193,12 @@ function App() {
           />
         </div>
       </header>
-      {/* In the game an error floats over the board, and pushes nothing. */}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       <Board
-        // A new game starts with a new board, so nothing is animated from
-        // the last game's ships to this one's.
         key={game.id.toString()}
         game={game}
         rules={rules}
@@ -224,18 +212,12 @@ function App() {
           run(() => attack({ shipId, targetShipId }))
         }
         onEndTurn={() => run(() => endTurn())}
-        // The board shows this once it has shown the move that ended the
-        // game.
         result={
           finished && (
             <section className={won ? 'result ally' : 'result enemy'}>
               <MothershipArt enemy={!won} />
               <h2>{won ? 'Victory' : 'Defeat'}</h2>
-              <button
-                className="large"
-                onClick={() => run(() => findGame())}
-                type="button"
-              >
+              <button className="large" onClick={find} type="button">
                 Play again
               </button>
             </section>

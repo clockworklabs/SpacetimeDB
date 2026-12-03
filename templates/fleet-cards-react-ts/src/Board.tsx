@@ -32,12 +32,9 @@ import {
 import { useDrag } from './useDrag';
 import { useTimeLeft } from './useTimeLeft';
 import type { View } from './view';
-// After the components' own stylesheets, so the board's rules for aiming
-// come after the rules they change.
+// Imported after the component stylesheets so the aiming rules win.
 import './Board.css';
 
-// The turn clock: a line that drains, and the seconds left of a turn that
-// is `length` seconds long.
 function TurnTimer({
   deadline,
   length,
@@ -61,9 +58,6 @@ function TurnTimer({
   );
 }
 
-// A lane has `slots` slots. A ship keeps its slot for as long as it lives,
-// so nothing in a lane ever changes place: a slot holds its ship, or an
-// empty ring drawn by `empty`.
 function Lane({
   slots,
   ships,
@@ -85,8 +79,6 @@ function Lane({
   );
 }
 
-// An empty slot in your own lane. While you hold a ship card it is a
-// target: drop the card on it, or click it, and the ship lands there.
 function EmptySlot({
   slot,
   targetable,
@@ -95,7 +87,6 @@ function EmptySlot({
 }: {
   slot: number;
   targetable: boolean;
-  // A drag is over this slot and may be dropped on it.
   aimed: boolean;
   onClick: () => void;
 }) {
@@ -104,7 +95,6 @@ function EmptySlot({
     .join(' ');
   return (
     <button
-      // Only named, and only reachable, while it is a target.
       aria-hidden={!targetable}
       aria-label={`Empty slot ${slot + 1}`}
       className={classes}
@@ -118,16 +108,13 @@ function EmptySlot({
 
 type BoardProps = {
   game: Types.Game;
-  rules: Types.RuleSet;
-  // The board as it really is.
+  rules: Types.Rules;
   live: View;
   hand: Types.HandCard[];
-  // These resolve to whether the server accepted the move.
   onPlayCard: (cardId: bigint, slot: number) => Promise<boolean>;
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<boolean>;
   onAttack: (shipId: bigint, targetShipId?: bigint) => Promise<boolean>;
   onEndTurn: () => void;
-  // The result screen, once the game is over.
   result: ReactNode;
 };
 
@@ -145,14 +132,9 @@ export function Board({
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === live.me.seatIndex;
 
-  // What the board draws. While an enemy card is being held up, or an
-  // attacker is on its way, that is the board as it was before the move:
-  // see useMoves.
   const { steps, current, pending, landed, view } = useMoves(game.id, live);
   const { me, enemy, myShips, enemyShips } = view;
-  // What you may aim at and what you may play are worked out from the real
-  // board, not the one being drawn: a ship that your attack has already
-  // destroyed is no longer a target, even before the blow is shown landing.
+  // Aim from the live board, because the drawn board can lag behind.
   const fleets = {
     myShips: live.myShips,
     enemyShips: live.enemyShips,
@@ -169,12 +151,8 @@ export function Board({
     pending
   );
 
-  // All the targeting state. You aim with the ship or spell card you armed
-  // with a click, or with whatever you are dragging. Either way the move
-  // ends in `act`: by a click on a target, or by a drop on one.
   const [armed, setArmed] = useState<Source>();
   const { sent, send, forget } = useSentCards(board);
-  // The slot you last played a ship into, until the ship has arrived.
   const placing = useRef<number>();
 
   const act = (source: Source, target: string) => {
@@ -186,12 +164,9 @@ export function Board({
     }
     const card = hand.find(row => row.id === source.id);
     if (!card) return;
-    // A ship goes to the slot it was aimed at, and nowhere if it was not
-    // aimed at a slot.
     const slot = targetSlot(target);
     if (card.kind.tag === 'Ship' && slot === undefined) return;
     if (slot !== undefined) placing.current = slot;
-    // A spell that takes no target is aimed at a lane, which names no ship.
     send(
       card,
       slot !== undefined
@@ -200,9 +175,6 @@ export function Board({
     );
   };
 
-  // The target at an element. A ship card anywhere over your lane, between
-  // the rings or on one of your ships, is aimed at the empty slot nearest
-  // to it: the one whose middle is closest to `x` across the window.
   const targetUnder = (
     element: Element | null,
     x: number,
@@ -227,12 +199,10 @@ export function Board({
     if (target) act(source, target);
     return target !== undefined;
   });
-  // A cancelled drag that is gliding home no longer aims at anything.
   const dragging = drag && !drag.returning ? drag : undefined;
   const source = myTurn ? (dragging?.source ?? armed) : undefined;
   const aim = source && aimOf(source, fleets);
   const canTarget = (target: string) => Boolean(aim?.targets.has(target));
-  // The valid target the drag is over.
   const over =
     dragging && aim && targetUnder(dragging.over, dragging.x, aim.targets);
   const aimingWith = (kind: Source['kind'], id: bigint) =>
@@ -241,24 +211,18 @@ export function Board({
     setArmed(
       armed?.kind === next.kind && armed.id === next.id ? undefined : next
     );
-  // A card with no single target is carried out of the hand, not aimed
-  // with an arrow.
   const carried =
     drag?.source.kind === 'card' && !aimOf(drag.source, fleets).arrow
       ? hand.find(card => card.id === drag.source.id)
       : undefined;
 
-  // The end of your turn drops whatever you were aiming.
   useEffect(() => {
     if (myTurn) return;
     setArmed(undefined);
     cancel();
   }, [myTurn, cancel]);
 
-  // When your ship lands, the slot you clicked is gone: the ship has taken
-  // its place. If the keyboard focus was on that slot it would fall back to
-  // the page, so it is moved to the new ship. The ship cannot act yet, but
-  // it stands where the focus was, and reading it says what landed.
+  // The clicked slot disappears, so focus moves to the ship in its place.
   useEffect(() => {
     const ship = myShips.find(row => row.slot === placing.current);
     if (!ship) return;
@@ -271,7 +235,6 @@ export function Board({
       ?.focus();
   }, [myShips]);
 
-  // Escape disarms. A drag listens for Escape itself.
   useEffect(() => {
     if (!armed) return;
     const disarm = (event: KeyboardEvent) => {
@@ -281,14 +244,11 @@ export function Board({
     return () => window.removeEventListener('keydown', disarm);
   }, [armed]);
 
-  // The card the enemy played, while it is being shown.
   const enemyCard =
     current && !current.mine && current.move.kind.tag === 'Card'
       ? { move: current.move, face: current.move.kind.value }
       : undefined;
 
-  // Where on the screen a played card goes: the ship it became, or what it
-  // acted on itself.
   const boxesHitBy = ({ kind, effects }: Types.Move) => {
     const targets =
       kind.tag === 'Card' && kind.value.shipId !== undefined
@@ -301,15 +261,12 @@ export function Board({
     return [...new Set(targets)].flatMap(target => locate(target) ?? []);
   };
 
-  // A ship whose move you saw lands. One that was there when you opened the
-  // page does not.
   const landing = (ship: Types.Ship) =>
     steps.some(
       ({ move: { kind } }) =>
         kind.tag === 'Card' && kind.value.shipId === ship.id
     );
 
-  // A wreck is drawn inside its fleet's zone, so it takes the zone's colours.
   const wrecksOf = (enemySide: boolean) =>
     wrecks
       .filter(wreck => wreck.enemy === enemySide)
@@ -322,7 +279,6 @@ export function Board({
         />
       ));
 
-  // The move that ends the game is shown before the game is over.
   const turnOwner =
     !playing && !current
       ? 'nobody'
@@ -347,14 +303,12 @@ export function Board({
     <section
       className={boardClasses}
       ref={board}
-      // A ship that is played lands when its card reaches its slot.
       style={{ '--impact': `${IMPACT_MS}ms` } as CSSProperties}
     >
       <Mothership
         seat={enemy}
         rules={rules}
         enemy
-        // A card that is being shown has already left the hand.
         fan={enemy.handCount - (enemyCard && pending ? 1 : 0)}
         active={turnOwner === 'enemy'}
         target={ENEMY_MOTHERSHIP}
@@ -393,7 +347,6 @@ export function Board({
       </div>
 
       <div className={`turn-bar turn-${turnOwner}`}>
-        {/* The key replays the turn-change animation on every new turn. */}
         <span className="turn-label" key={game.turn}>
           {turnOwner === 'nobody'
             ? 'Game over'
@@ -404,8 +357,6 @@ export function Board({
         {playing ? (
           <TurnTimer deadline={game.deadline} length={rules.turnSeconds} />
         ) : (
-          // The stopped clock keeps the clock's room, so nothing beside it
-          // moves when the game ends.
           <span className="timer">
             <span className="timer-track" />
             <span className="timer-value">&nbsp;</span>
@@ -435,9 +386,6 @@ export function Board({
           ship={ship => {
             const target = shipTarget(ship.id);
             const attacker: Source = { kind: 'ship', id: ship.id };
-            // By the real board: a ship whose attack is still being shown
-            // has already made it. It is still drawn as ready until the
-            // attack lands.
             const canAttack =
               myTurn &&
               live.myShips.some(row => row.id === ship.id && row.ready);
@@ -451,8 +399,6 @@ export function Board({
                 targetable={canTarget(target)}
                 aimed={over === target}
                 landing={landing(ship)}
-                // While you aim a repair, your ship is a target for it.
-                // Otherwise a click arms the ship to attack.
                 onClick={
                   source && canTarget(target)
                     ? () => act(source, target)
@@ -478,9 +424,6 @@ export function Board({
           aimed={over === MY_MOTHERSHIP}
           onClick={() => source && act(source, MY_MOTHERSHIP)}
         />
-        {/* The bays beside your hand: an empty one that keeps the hand
-            centred, and your deck face down. Nothing can be dropped on
-            them. */}
         <span className="bay" aria-hidden="true" />
         <div className="hand">
           {hand.map(card => {
@@ -501,12 +444,8 @@ export function Board({
                   sent.some(entry => entry.card.id === card.id) ||
                   card === carried
                 }
-                // A click picks the card up. A click on a target then plays
-                // it: an empty slot for a ship, a ship or a mothership for
-                // a spell. A spell with no target has the Cast button.
                 onClick={() => toggle(play)}
-                // A disabled button still gets pointer events, so a card
-                // you cannot play must not start a drag.
+                // Disabled buttons still receive pointer events.
                 onPointerDown={playable ? press(play) : undefined}
                 onCast={
                   aimingWithCard && !isShip && !dragging && aim && !aim.arrow
@@ -533,8 +472,6 @@ export function Board({
       )}
       {drag && carried && <DraggedCard card={carried} drag={drag} />}
 
-      {/* Each card you played waits where you let go of it until the
-          server has answered, then goes to its result. */}
       {sent.map(({ card, from }) => {
         const move = steps.find(
           ({ move: { kind } }) =>

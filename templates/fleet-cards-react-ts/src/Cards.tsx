@@ -14,18 +14,12 @@ import type * as Types from './module_bindings/types';
 import type { Box } from './motion/animate';
 import type { Drag } from './useDrag';
 
-// Cards are grouped into three weight classes by cost. The class picks the
-// number of bars in the notches on the card's sides.
 function weightClass(cost: number) {
   if (cost <= 2) return 1;
   if (cost <= 4) return 2;
   return 3;
 }
 
-// What it takes to draw a card's face. A card in your hand has it, and so
-// does a move that played a card, which is how a card the enemy played can
-// be shown. `text`, what the card's abilities do, is written by the
-// server.
 export type CardLook = Pick<
   Types.HandCard,
   | 'name'
@@ -40,8 +34,6 @@ export type CardLook = Pick<
   | 'holo'
 >;
 
-// The name a screen reader announces for a ship or card, since the art and
-// the stat shapes carry no text of their own.
 function describe({
   name,
   cost,
@@ -85,8 +77,6 @@ function describe({
   return parts.join(', ');
 }
 
-// One number beside its shape: a crystal for cost, a burst for attack, an
-// armour plate for hull.
 function Stat({
   kind,
   value,
@@ -110,8 +100,6 @@ function Stat({
   );
 }
 
-// A ship in play. It is drawn as its emblem, not as a small card: the grey
-// ring around the ship is its hull, one segment for each point.
 export function ShipUnit({
   ship,
   target,
@@ -124,15 +112,11 @@ export function ShipUnit({
   onPointerDown,
 }: {
   ship: Types.Ship;
-  // The name a drop finds this ship by (see targeting.ts).
   target: string;
-  // One of your ships that can attack this turn.
   ready?: boolean;
   selected?: boolean;
   targetable?: boolean;
-  // A drag is over this ship and may be dropped on it.
   aimed?: boolean;
-  // You saw it played, so it lands when it first appears.
   landing?: boolean;
   onClick?: () => void;
   onPointerDown?: PointerEventHandler<HTMLElement>;
@@ -158,11 +142,9 @@ export function ShipUnit({
         ship: true,
       })}
       aria-pressed={ready && !targetable ? Boolean(selected) : undefined}
-      // Not `disabled`, so keyboard users can still reach the ship and hear
-      // its stats when it cannot act.
+      // aria-disabled, not disabled, keeps the ship reachable by keyboard.
       aria-disabled={!onClick}
       className={classes}
-      // `data-slide` marks what useBoardMotion moves.
       data-slide={target}
       data-target={target}
       onClick={onClick}
@@ -183,8 +165,6 @@ export function ShipUnit({
       </span>
       <span className="unit-name" title={ship.text || undefined}>
         {ship.name}
-        {/* A ship with abilities is marked beside its name, which shows
-            what they do on hover. */}
         {ship.text && <span aria-hidden="true" className="unit-ability" />}
       </span>
       <span className="unit-stats">
@@ -195,15 +175,10 @@ export function ShipUnit({
   );
 }
 
-// The name and the effect sit in boxes of a fixed size on the card. CSS
-// cannot size type to its box, so each is told how many letters it holds,
-// and its rule in Cards.css shrinks a long one until it fits.
+// CSS cannot fit text to its box, so Cards.css scales by letter count.
 const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
-// The face of a card, top to bottom: the cost in its tab, the emblem, the
-// name, and at the foot a ship's numbers or what a spell does. A ship with
-// abilities has a smaller emblem, with what they do written under it.
 function CardFace({ card }: { card: CardLook }) {
   const ship = card.kind.tag === 'Ship';
   return (
@@ -253,8 +228,6 @@ function CardFace({ card }: { card: CardLook }) {
   );
 }
 
-// The pieces a destroyed ship throws off: which way each flies, as a part
-// of the wreck's width, and how far it turns.
 const FRAGMENTS = [
   { x: -0.9, y: -0.5, turn: -160 },
   { x: -0.3, y: -1.0, turn: 120 },
@@ -266,10 +239,6 @@ const FRAGMENTS = [
   { x: -1.0, y: 0.1, turn: -130 },
 ];
 
-// A ship that has just been destroyed, drawn where it was. Its emblem
-// flares and is gone, a ring in its side's colour bursts out of it, and
-// pieces of it fly off. It waits `delay` milliseconds for whatever
-// destroyed it to arrive. It is not a `.unit`, so nothing can aim at it.
 export function ShipWreck({
   ship,
   box,
@@ -316,8 +285,6 @@ export function ShipWreck({
   );
 }
 
-// The back of a card: the same glass and frame as the face, around the
-// emblem of your fleet.
 function CardBack() {
   return (
     <span className="card">
@@ -331,8 +298,6 @@ function CardBack() {
   );
 }
 
-// Your deck, face down beside your hand. The pile is at most three cards
-// high, and thins out as the deck runs down.
 export function DeckPile({ count }: { count: number }) {
   return (
     <span className="deck-pile">
@@ -343,9 +308,6 @@ export function DeckPile({ count }: { count: number }) {
   );
 }
 
-// The classes that set a card's look (see `.hand-card` in Cards.css). A
-// spell card is tinted red if it does damage and green if not, and a ship
-// card is plain glass. A rare holographic edition of either is foil.
 function lookOf(card: CardLook) {
   return [
     card.kind.tag === 'Spell' && (card.harm ? 'spell harm' : 'spell'),
@@ -353,8 +315,6 @@ function lookOf(card: CardLook) {
   ];
 }
 
-// A card in your hand. A click picks it up, and `onCast` adds the button
-// that casts a picked-up spell with no target.
 export function HandCard({
   card,
   playable,
@@ -367,7 +327,6 @@ export function HandCard({
   card: Types.HandCard;
   playable: boolean;
   armed: boolean;
-  // The card is out of the hand: being carried, or on its way to the server.
   away: boolean;
   onClick: () => void;
   onPointerDown?: PointerEventHandler<HTMLElement>;
@@ -403,8 +362,6 @@ export function HandCard({
   );
 }
 
-// A card on its own over the page, not in the hand: the one you are
-// carrying, or one that has just been played.
 export const LooseCard = forwardRef<
   HTMLSpanElement,
   { card: CardLook; className: string; style?: CSSProperties }
@@ -417,9 +374,7 @@ export const LooseCard = forwardRef<
   );
 });
 
-// The card you are carrying out of your hand. It is drawn over the page
-// instead of moving the card in the hand, because the hand clips whatever
-// leaves it once it scrolls.
+// Drawn over the page because the scrolling hand clips its children.
 export function DraggedCard({
   card,
   drag,

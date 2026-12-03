@@ -7,61 +7,12 @@ import {
   type ReducerCtx,
 } from 'spacetimedb/server';
 
-const MOTHERSHIP_HULL = 20;
-const MAX_ENERGY = 8;
-const STARTING_HAND = 3;
-const MAX_HAND = 7;
-const MAX_SHIPS_IN_PLAY = 5;
-const MAX_MISSED_TURNS = 2;
-const TURN_SECONDS = 45;
-const BOT_JOIN_SECONDS = 5;
-const BOT_THINK_SECONDS = 1.2;
-// The pause between the computer's moves.
-const BOT_MOVE_SECONDS = 1.6;
-const CLEANUP_SECONDS = 60;
-
-// A card is either a ship, which stays in play, or a spell, which takes
-// effect once and is gone. What a card does beyond a ship's attack and hull
-// is in its abilities. Each ability has:
-//
-// A trigger, the moment it goes off:
-// - Play: when the card is played. A spell does everything it does this way.
-// - Destroyed: when the ship is destroyed.
-// - TurnStart, TurnEnd: at the start or end of its player's turn, while the
-//   ship is in play.
-//
-// An action, done `amount` times over:
-// - Damage: deal damage. Shield does not stop it.
-// - Repair: restore hull, up to the most the target can have.
-// - Boost: give a ship +amount attack and +amount hull. It only acts on the
-//   ships the card names, never on a Chosen target.
-// - Draw: draw cards. It has no target.
-//
-// A target:
-// - Chosen: one target the player picks when they cast the spell. Only a
-//   spell can have it, on one ability. A damage ability takes an enemy ship
-//   or the enemy mothership, and a repair one of your ships or your
-//   mothership.
-// - EnemyShips, FriendlyShips: every ship on that side.
-// - RandomEnemy: a random enemy ship, or the enemy mothership if there are
-//   no enemy ships.
-// - EnemyMothership, MyMothership.
-// - Self: the ship that has the ability.
-//
-// A new action or target needs a case in `targetsOf` or `act`, and in
-// `sentence` for the card text. A new action that can take a Chosen target
-// also needs a case in `aimOf`, which says which side the player picks
-// from, and in `act`, which says which side it works against. `act` also
-// adds what it did to the move's effects, which is all the client shows of
-// it. Nothing else changes: the client reads what a card does from the text
-// and `aim` that the server sends with it.
 type Trigger = 'Play' | 'Destroyed' | 'TurnStart' | 'TurnEnd';
 type Target =
   | 'Chosen'
   | 'EnemyShips'
   | 'FriendlyShips'
   | 'RandomEnemy'
-  | 'EnemyMothership'
   | 'MyMothership'
   | 'Self';
 type ShipTarget = 'EnemyShips' | 'FriendlyShips' | 'Self';
@@ -108,18 +59,11 @@ const draw = (trigger: Trigger, amount: number): Ability => ({
   amount,
 });
 
-// Keywords change how a ship plays:
-// - Shield: while a player has a Shield ship in play, the other player's
-//   ships must attack a Shield ship.
-// - Charge: the ship can attack on the turn it arrives.
 type Keyword = 'Shield' | 'Charge';
 
 const CardKind = t.enum('CardKind', ['Ship', 'Spell']);
 type CardKindTag = Infer<typeof CardKind>['tag'];
 
-// What a player picks when they cast a spell: nothing, an enemy ship or the
-// enemy mothership, or one of their ships or their mothership. It follows
-// from the spell's Chosen ability.
 const Aim = t.enum('Aim', ['None', 'Enemy', 'Friendly']);
 type AimTag = Infer<typeof Aim>['tag'];
 
@@ -133,8 +77,6 @@ type CardDef = {
   abilities: Ability[];
 };
 
-// A ship card: its name, cost, attack and hull, then any keywords and
-// abilities.
 function shipCard(
   name: string,
   cost: number,
@@ -169,8 +111,6 @@ function spellCard(
   };
 }
 
-// Every player gets two copies of each card. Each card's drawing is looked up
-// by its name in src/art/Ships.tsx or src/art/Spells.tsx.
 // prettier-ignore
 const CARDS: readonly CardDef[] = [
   shipCard('Scrap Drone', 1, 1, 2, repair('Destroyed', 'MyMothership', 2)),
@@ -185,29 +125,22 @@ const CARDS: readonly CardDef[] = [
   spellCard('Missile Strike', 2, damage('Play', 'Chosen', 3)),
   spellCard('Flak Burst', 4, damage('Play', 'EnemyShips', 2)),
 ];
-const COPIES_PER_CARD = 2;
-// About one card in this many is a holographic edition. It looks special
-// and plays the same.
-const HOLO_ONE_IN = 10;
+
+const isChosen = (ability: Ability) =>
+  ability.action !== 'Draw' && ability.target === 'Chosen';
 
 const aimOf = (def: CardDef): AimTag => {
-  const chosen = def.abilities.find(
-    ability => ability.action !== 'Draw' && ability.target === 'Chosen'
-  );
+  const chosen = def.abilities.find(isChosen);
   if (!chosen) return 'None';
   return chosen.action === 'Damage' ? 'Enemy' : 'Friendly';
 };
 
 const has = (def: CardDef, keyword: Keyword) => def.keywords.includes(keyword);
 
-// A card's text, written from its abilities, so it is always what the card
-// does. A ship's abilities say when they go off; a spell's all go off when it
-// is played.
 const WHOM: Record<Exclude<Target, 'Chosen'>, string> = {
   EnemyShips: 'every enemy ship',
   FriendlyShips: 'your ships',
   RandomEnemy: 'a random enemy',
-  EnemyMothership: 'the enemy mothership',
   MyMothership: 'your mothership',
   Self: 'this ship',
 };
@@ -246,15 +179,10 @@ function textOf(def: CardDef) {
     .join('. ');
 }
 
-// A card that breaks the rules above would do nothing, or something no
-// player could aim, so the module refuses to start with one. Its text must
-// also fit on the card: a ship's under its drawing, a spell's in its foot.
 const ROOM = { Ship: 66, Spell: 50 };
 
 function problemWith(def: CardDef) {
-  const aimed = def.abilities.filter(
-    ability => ability.action !== 'Draw' && ability.target === 'Chosen'
-  );
+  const aimed = def.abilities.filter(isChosen);
   const onSelf = def.abilities.filter(
     ability => ability.action !== 'Draw' && ability.target === 'Self'
   );
@@ -293,8 +221,6 @@ const TimerKind = t.enum('TimerKind', [
   'Cleanup',
 ]);
 
-// Every table but `move` is private. Clients see their own games through
-// the views below.
 const player = table(
   { name: 'player' },
   {
@@ -303,8 +229,6 @@ const player = table(
   }
 );
 
-// One row per match. `deadline` is when the bot joins (Waiting) or when the
-// current turn times out (Playing).
 const game = table(
   { name: 'game' },
   {
@@ -317,9 +241,6 @@ const game = table(
   }
 );
 
-// Each player's mothership and resources. Both players see hand and deck
-// sizes, but not the cards themselves. `fatigue` counts the draws a player has
-// tried with an empty deck; each one costs that much hull.
 const seat = table(
   { name: 'seat' },
   {
@@ -339,9 +260,6 @@ const seat = table(
   }
 );
 
-// Ships in play. Both players see them. Each ship sits
-// in the `slot` of its fleet's row (0 to MAX_SHIPS_IN_PLAY - 1) that its
-// player chose, and stays there until it is destroyed.
 const ship = table(
   { name: 'ship' },
   {
@@ -349,22 +267,18 @@ const ship = table(
     game_id: t.u64().index('btree'),
     seat_index: t.u8(),
     slot: t.u8(),
-    // The card it was played from, in CARDS, which holds its abilities.
     card_index: t.u8(),
     name: t.string(),
     attack: t.u8(),
     hull: t.u8(),
     max_hull: t.u8(),
     shield: t.bool(),
-    // What its abilities do, in words.
     text: t.string(),
     holo: t.bool(),
     ready: t.bool(),
   }
 );
 
-// Cards in decks and hands. This table is private: clients only see their
-// own hand, through the `my_hand` view.
 const card = table(
   { name: 'card' },
   {
@@ -378,8 +292,6 @@ const card = table(
   }
 );
 
-// What it takes to draw a card's face. A card in your hand has these
-// columns, and so does a card that was played.
 const cardFace = () => ({
   name: t.string(),
   cost: t.u8(),
@@ -388,9 +300,7 @@ const cardFace = () => ({
   hull: t.u8(),
   shield: t.bool(),
   charge: t.bool(),
-  // What its abilities do, in words.
   text: t.string(),
-  // It deals damage, so the client draws it in red.
   harm: t.bool(),
   holo: t.bool(),
 });
@@ -410,14 +320,7 @@ function faceOf(def: CardDef, holo: boolean) {
   };
 }
 
-// One thing a move did to a ship, or to the mothership of `seat_index` when
-// there is no `ship_id`:
-// - Damage: `amount` damage was dealt, however much hull was left to take it.
-// - Repair: `amount` hull was restored.
-// - Boost: it got +amount attack and +amount hull.
-// - Destroyed: the ship was destroyed.
-// `source_ship_id` is the ship whose ability did it. It is empty for what a
-// spell or an attack did itself, and for drawing from an empty deck.
+// No `ship_id`: the mothership was hit.
 const EffectKind = t.enum('EffectKind', [
   'Damage',
   'Repair',
@@ -433,9 +336,6 @@ const Effect = t.object('Effect', {
 });
 type Effect = Infer<typeof Effect>;
 
-// What a move was: a card, and the ship it became if it was a ship card; an
-// attack, on the enemy mothership when there is no `target_ship_id`; or the
-// end of a turn, which also starts the next player's.
 const MoveKind = t.enum('MoveKind', {
   Card: t.object('CardMove', {
     card_id: t.u64(),
@@ -449,9 +349,6 @@ const MoveKind = t.enum('MoveKind', {
   TurnEnd: t.unit(),
 });
 
-// Every move, with what it did in the order it happened, so both players can
-// watch it. This is an event table: each row is sent to the clients that are
-// subscribed, and the table never keeps it. The other tables hold the result.
 const move = table(
   { name: 'move', public: true, event: true },
   {
@@ -473,7 +370,28 @@ const gameTimer = table(
   }
 );
 
+const rules = table(
+  { name: 'rules', public: true },
+  {
+    id: t.u8().primaryKey(),
+    mothership_hull: t.u8(),
+    max_energy: t.u8(),
+    starting_hand: t.u8(),
+    max_hand: t.u8(),
+    slots: t.u8(),
+    copies_per_card: t.u8(),
+    holo_one_in: t.u8(),
+    max_missed_turns: t.u8(),
+    turn_seconds: t.u16(),
+    cleanup_seconds: t.u16(),
+    bot_join_seconds: t.f32(),
+    bot_think_seconds: t.f32(),
+    bot_move_seconds: t.f32(),
+  }
+);
+
 const spacetimedb = schema({
+  rules,
   player,
   game,
   seat,
@@ -491,7 +409,6 @@ type TimerKindTag = Infer<typeof TimerKind>['tag'];
 type CardRow = Infer<typeof card.rowType>;
 type ShipRow = Infer<typeof ship.rowType>;
 
-// A card in your hand: its face, and what you pick when you cast it.
 const handCardRow = t.row('HandCard', {
   id: t.u64(),
   game_id: t.u64(),
@@ -516,15 +433,12 @@ export const my_hand = spacetimedb.view(
       })
 );
 
-// What each player sees of their own games. Spacetime works out a view for
-// each player who subscribes to it, and sends them only its rows.
 export const my_player = spacetimedb.view(
   { name: 'my_player', public: true },
   t.array(player.rowType),
   ctx => ctx.from.player.where(row => row.identity.eq(ctx.sender))
 );
 
-// The games you have a seat in.
 export const my_games = spacetimedb.view(
   { name: 'my_games', public: true },
   t.array(game.rowType),
@@ -534,8 +448,7 @@ export const my_games = spacetimedb.view(
       .rightSemijoin(ctx.from.game, (mine, row) => mine.game_id.eq(row.id))
 );
 
-// Every seat in those games, yours and your opponent's. A query cannot join
-// a table to itself, so this view looks the seats up by game instead.
+// A query can't join a table to itself, so this view isn't a query.
 export const my_seats = spacetimedb.view(
   { name: 'my_seats', public: true },
   t.array(seat.rowType),
@@ -545,7 +458,6 @@ export const my_seats = spacetimedb.view(
     ])
 );
 
-// Every ship in those games.
 export const my_ships = spacetimedb.view(
   { name: 'my_ships', public: true },
   t.array(ship.rowType),
@@ -555,26 +467,26 @@ export const my_ships = spacetimedb.view(
       .rightSemijoin(ctx.from.ship, (mine, row) => mine.game_id.eq(row.game_id))
 );
 
-// The game's fixed numbers, for the client to draw the board by. A view is
-// worked out from this code, so a new number here reaches every client on
-// the next publish, with no copy to keep in step.
-const rulesRow = t.row('RuleSet', {
-  mothership_hull: t.u8(),
-  max_energy: t.u8(),
-  slots: t.u8(),
-  turn_seconds: t.u16(),
+export const init = spacetimedb.init(ctx => {
+  ctx.db.rules.insert({
+    id: 0,
+    mothership_hull: 20,
+    max_energy: 8,
+    starting_hand: 3,
+    max_hand: 7,
+    slots: 5,
+    copies_per_card: 2,
+    holo_one_in: 10,
+    max_missed_turns: 2,
+    turn_seconds: 45,
+    cleanup_seconds: 60,
+    bot_join_seconds: 5,
+    bot_think_seconds: 1.2,
+    bot_move_seconds: 1.6,
+  });
 });
 
-export const rules = spacetimedb.anonymousView(
-  { name: 'rules', public: true },
-  t.option(rulesRow),
-  () => ({
-    mothership_hull: MOTHERSHIP_HULL,
-    max_energy: MAX_ENERGY,
-    slots: MAX_SHIPS_IN_PLAY,
-    turn_seconds: TURN_SECONDS,
-  })
-);
+const rulesOf = (ctx: Ctx) => ctx.db.rules.id.find(0)!;
 
 function secondsFromNow(ctx: Ctx, seconds: number) {
   return new Timestamp(
@@ -627,33 +539,29 @@ function addSeat(
     identity,
     name,
     is_bot: isBot,
-    hull: MOTHERSHIP_HULL,
+    hull: rulesOf(ctx).mothership_hull,
     energy: 0,
     max_energy: 0,
     hand_count: 0,
-    deck_count: CARDS.length * COPIES_PER_CARD,
+    deck_count: CARDS.length * rulesOf(ctx).copies_per_card,
     fatigue: 0,
     missed_turns: 0,
   });
   CARDS.forEach((_def, cardIndex) => {
-    for (let copy = 0; copy < COPIES_PER_CARD; copy++) {
+    for (let copy = 0; copy < rulesOf(ctx).copies_per_card; copy++) {
       ctx.db.card.insert({
         id: 0n,
         game_id: gameId,
         owner: identity,
         seat_index: seatIndex,
         card_index: cardIndex,
-        holo: ctx.random.integerInRange(1, HOLO_ONE_IN) === 1,
+        holo: ctx.random.integerInRange(1, rulesOf(ctx).holo_one_in) === 1,
         in_hand: false,
       });
     }
   });
 }
 
-// Decks are never stored in order: each draw picks a random card left in the
-// deck. Drawing from an empty deck damages your mothership instead, a little
-// more each time, so every game ends. A full hand skips the draw but not the
-// damage.
 function drawCard(ctx: Ctx, seatRow: Seat, effects: Effect[]) {
   const deck = [...ctx.db.card.game_id.filter(seatRow.game_id)].filter(
     row => row.seat_index === seatRow.seat_index && !row.in_hand
@@ -671,7 +579,7 @@ function drawCard(ctx: Ctx, seatRow: Seat, effects: Effect[]) {
     );
     return;
   }
-  if (seatRow.hand_count >= MAX_HAND) return;
+  if (seatRow.hand_count >= rulesOf(ctx).max_hand) return;
   const drawn = deck[ctx.random.integerInRange(0, deck.length - 1)]!;
   ctx.db.card.id.update({ ...drawn, in_hand: true });
   ctx.db.seat.id.update({
@@ -681,22 +589,19 @@ function drawCard(ctx: Ctx, seatRow: Seat, effects: Effect[]) {
   });
 }
 
-// Abilities can change anything, so after anything that may set one off,
-// rows are read again rather than reused.
+// Abilities can change any row, so re-read rows after triggering them.
 const seatOf = (ctx: Ctx, gameId: bigint, seatIndex: number) =>
   seatsOf(ctx, gameId)[seatIndex]!;
 const finished = (ctx: Ctx, gameId: bigint) =>
   ctx.db.game.id.find(gameId)?.phase.tag !== 'Playing';
 
 function startGame(ctx: Ctx, gameRow: Game) {
-  for (let i = 0; i < STARTING_HAND; i++) {
+  for (let i = 0; i < rulesOf(ctx).starting_hand; i++) {
     for (const seatRow of seatsOf(ctx, gameRow.id)) drawCard(ctx, seatRow, []);
   }
   startTurn(ctx, gameRow.id, ctx.random.integerInRange(0, 1), 1, []);
 }
 
-// Runs the abilities of every ship a player has in play that go off on
-// `when`, until the game ends.
 function fleetAbilities(
   ctx: Ctx,
   gameId: bigint,
@@ -720,7 +625,7 @@ function startTurn(
   effects: Effect[]
 ) {
   const active = seatOf(ctx, gameId, seatIndex);
-  const maxEnergy = Math.min(active.max_energy + 1, MAX_ENERGY);
+  const maxEnergy = Math.min(active.max_energy + 1, rulesOf(ctx).max_energy);
   drawCard(
     ctx,
     ctx.db.seat.id.update({
@@ -730,7 +635,6 @@ function startTurn(
     }),
     effects
   );
-  // Drawing from an empty deck can end the game.
   const gameRow = ctx.db.game.id.find(gameId)!;
   if (gameRow.phase.tag === 'Finished') return;
   for (const row of shipsOf(ctx, gameId, seatIndex)) {
@@ -741,13 +645,13 @@ function startTurn(
     phase: { tag: 'Playing' },
     active_seat: seatIndex,
     turn,
-    deadline: secondsFromNow(ctx, TURN_SECONDS),
+    deadline: secondsFromNow(ctx, rulesOf(ctx).turn_seconds),
   });
   fleetAbilities(ctx, gameId, seatIndex, 'TurnStart', effects);
   if (finished(ctx, gameId)) return;
-  schedule(ctx, gameId, turn, 'TurnTimeout', TURN_SECONDS);
+  schedule(ctx, gameId, turn, 'TurnTimeout', rulesOf(ctx).turn_seconds);
   if (active.is_bot) {
-    schedule(ctx, gameId, turn, 'BotTurn', BOT_THINK_SECONDS);
+    schedule(ctx, gameId, turn, 'BotTurn', rulesOf(ctx).bot_think_seconds);
   }
 }
 
@@ -766,8 +670,6 @@ function endTurn(ctx: Ctx, gameId: bigint) {
   });
 }
 
-// Ends the game. If one move destroys both motherships, the first to reach
-// 0 hull loses: the game is over by the time the second one does.
 function finishGame(ctx: Ctx, gameId: bigint, winnerSeat: number) {
   const gameRow = ctx.db.game.id.find(gameId);
   if (!gameRow || gameRow.phase.tag === 'Finished') return;
@@ -775,9 +677,8 @@ function finishGame(ctx: Ctx, gameId: bigint, winnerSeat: number) {
     ...gameRow,
     phase: { tag: 'Finished' },
     winner_seat: winnerSeat,
-    deadline: secondsFromNow(ctx, CLEANUP_SECONDS),
   });
-  schedule(ctx, gameId, gameRow.turn, 'Cleanup', CLEANUP_SECONDS);
+  schedule(ctx, gameId, gameRow.turn, 'Cleanup', rulesOf(ctx).cleanup_seconds);
 }
 
 function deleteGame(ctx: Ctx, gameId: bigint) {
@@ -793,8 +694,6 @@ function deleteGame(ctx: Ctx, gameId: bigint) {
   ctx.db.game.id.delete(gameId);
 }
 
-// Finds the caller's game and checks it is their turn. Any move also resets
-// their missed-turn count, so only idle players forfeit.
 function startMove(ctx: Ctx) {
   for (const seatRow of ctx.db.seat.identity.filter(ctx.sender)) {
     const gameRow = ctx.db.game.id.find(seatRow.game_id);
@@ -808,7 +707,6 @@ function startMove(ctx: Ctx) {
   throw new SenderError('You are not in a game');
 }
 
-// Finds a card in the player's hand that they can pay for.
 function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   const row = ctx.db.card.id.find(cardId);
   if (!row || !row.owner.isEqual(me.identity) || row.game_id !== me.game_id) {
@@ -820,7 +718,6 @@ function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   return { row, def };
 }
 
-// Records a card that was played, and the ship it became if it was a ship.
 function recordCard(
   ctx: Ctx,
   me: Seat,
@@ -840,7 +737,6 @@ function recordCard(
   });
 }
 
-// Takes a card out of the hand and pays for it.
 function spend(ctx: Ctx, me: Seat, row: CardRow, def: CardDef) {
   ctx.db.card.id.delete(row.id);
   ctx.db.seat.id.update({
@@ -853,10 +749,11 @@ function spend(ctx: Ctx, me: Seat, row: CardRow, def: CardDef) {
 function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   const { row, def } = cardInHand(ctx, me, cardId);
   if (def.kind !== 'Ship') throw new SenderError('Cast spells with cast_spell');
-  if (slot >= MAX_SHIPS_IN_PLAY) throw new SenderError('There is no such slot');
+  if (slot >= rulesOf(ctx).slots)
+    throw new SenderError('There is no such slot');
   const fleet = shipsOf(ctx, me.game_id, me.seat_index);
-  if (fleet.length >= MAX_SHIPS_IN_PLAY) {
-    throw new SenderError(`You can have at most ${MAX_SHIPS_IN_PLAY} ships`);
+  if (fleet.length >= rulesOf(ctx).slots) {
+    throw new SenderError(`You can have at most ${rulesOf(ctx).slots} ships`);
   }
   if (fleet.some(ship => ship.slot === slot)) {
     throw new SenderError('That slot is taken');
@@ -891,10 +788,6 @@ function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   recordCard(ctx, me, row, def, arrived.id, effects);
 }
 
-// Runs the abilities of `def` that go off on `when`, for the player in seat
-// `seatIndex`, and adds what they do to `effects`. `self` is the ship that
-// has them, if it is a ship, and `chosen` the ship the player picked for a
-// spell, or undefined for a mothership.
 function runAbilities(
   ctx: Ctx,
   gameId: bigint,
@@ -911,8 +804,6 @@ function runAbilities(
   }
 }
 
-// The ships and motherships an ability acts on: ships by id, motherships by
-// seat.
 function targetsOf(
   ctx: Ctx,
   gameId: bigint,
@@ -942,8 +833,6 @@ function targetsOf(
           }
         : { ships: [], motherships: [enemy] };
     }
-    case 'EnemyMothership':
-      return { ships: [], motherships: [enemy] };
     case 'MyMothership':
       return { ships: [], motherships: [seatIndex] };
     case 'Self':
@@ -951,7 +840,6 @@ function targetsOf(
   }
 }
 
-// Does what one ability does, and adds it to `effects`.
 function act(
   ctx: Ctx,
   gameId: bigint,
@@ -979,7 +867,7 @@ function act(
     chosen
   );
   for (const id of targets.ships) {
-    // An earlier hit, or what it set off, may have destroyed the ship.
+    // The ship may already be destroyed.
     const target = ctx.db.ship.id.find(id);
     if (!target) continue;
     switch (ability.action) {
@@ -1020,7 +908,10 @@ function act(
       damageMothership(ctx, gameId, side, amount, self, effects);
     } else {
       const seatRow = seatOf(ctx, gameId, side);
-      const hull = Math.min(MOTHERSHIP_HULL, seatRow.hull + amount);
+      const hull = Math.min(
+        rulesOf(ctx).mothership_hull,
+        seatRow.hull + amount
+      );
       ctx.db.seat.id.update({ ...seatRow, hull });
       effects.push({
         kind: { tag: 'Repair' },
@@ -1033,8 +924,6 @@ function act(
   }
 }
 
-// A ship at 0 hull is destroyed, and its Destroyed abilities go off.
-// `source` is the ship whose ability does the damage, if one does.
 function damageShip(
   ctx: Ctx,
   target: ShipRow,
@@ -1060,7 +949,6 @@ function damageShip(
   runAbilities(ctx, game_id, seat_index, def, 'Destroyed', effects, id);
 }
 
-// A mothership at 0 hull loses the game.
 function damageMothership(
   ctx: Ctx,
   gameId: bigint,
@@ -1082,9 +970,6 @@ function damageMothership(
   if (hull === 0) finishGame(ctx, gameId, 1 - seatIndex);
 }
 
-// Casts a spell from the player's hand. `targetShipId` is the ship the
-// player picked for the spell's Chosen ability; leave it out to pick the
-// mothership on that side instead, or for a spell that takes no aim.
 function castSpell(
   ctx: Ctx,
   me: Seat,
@@ -1128,7 +1013,6 @@ function castSpell(
 
 function resolveAttack(
   ctx: Ctx,
-  gameRow: Game,
   me: Seat,
   shipId: bigint,
   targetShipId: bigint | undefined
@@ -1136,7 +1020,7 @@ function resolveAttack(
   const attacker = ctx.db.ship.id.find(shipId);
   if (
     !attacker ||
-    attacker.game_id !== gameRow.id ||
+    attacker.game_id !== me.game_id ||
     attacker.seat_index !== me.seat_index
   ) {
     throw new SenderError('That ship is not yours');
@@ -1144,13 +1028,13 @@ function resolveAttack(
   if (!attacker.ready) throw new SenderError('That ship cannot attack yet');
 
   const enemySeat = 1 - me.seat_index;
-  const shieldUp = shipsOf(ctx, gameRow.id, enemySeat).some(row => row.shield);
+  const shieldUp = shipsOf(ctx, me.game_id, enemySeat).some(row => row.shield);
   const target =
     targetShipId === undefined ? undefined : ctx.db.ship.id.find(targetShipId);
   if (targetShipId !== undefined) {
     if (
       !target ||
-      target.game_id !== gameRow.id ||
+      target.game_id !== me.game_id ||
       target.seat_index !== enemySeat
     ) {
       throw new SenderError('Pick an enemy ship to attack');
@@ -1164,16 +1048,15 @@ function resolveAttack(
   const effects: Effect[] = [];
   const dealt = attacker.attack;
   if (!target) {
-    damageMothership(ctx, gameRow.id, enemySeat, dealt, undefined, effects);
+    damageMothership(ctx, me.game_id, enemySeat, dealt, undefined, effects);
   } else {
-    // Ships trade damage. What the first blow sets off may already have
-    // destroyed the attacker.
+    // The attacker may already be destroyed.
     damageShip(ctx, target, dealt, undefined, effects);
     const after = ctx.db.ship.id.find(attacker.id);
     if (after) damageShip(ctx, after, target.attack, undefined, effects);
   }
   ctx.db.move.insert({
-    game_id: gameRow.id,
+    game_id: me.game_id,
     seat_index: me.seat_index,
     kind: {
       tag: 'Attack',
@@ -1183,12 +1066,7 @@ function resolveAttack(
   });
 }
 
-// Where the computer would aim a spell now, or null to keep it for later.
-// A target of undefined is a mothership, or no target for a spell that
-// takes none. It destroys the strongest enemy ship a damage spell can, or
-// else hits the mothership; repairs its mothership once that has lost
-// enough hull, or else a ship that has; and keeps a spell that hits every
-// enemy ship until there are two.
+// null: keep the spell. undefined: a mothership, or no target.
 function botAim(
   ctx: Ctx,
   gameId: bigint,
@@ -1197,10 +1075,7 @@ function botAim(
 ): { target: bigint | undefined } | null {
   const enemyShips = shipsOf(ctx, gameId, 1 - me.seat_index);
   const myShips = shipsOf(ctx, gameId, me.seat_index);
-  const amount =
-    def.abilities.find(
-      ability => ability.action !== 'Draw' && ability.target === 'Chosen'
-    )?.amount ?? 0;
+  const amount = def.abilities.find(isChosen)?.amount ?? 0;
   switch (aimOf(def)) {
     case 'None': {
       const sweep = def.abilities.some(
@@ -1215,36 +1090,37 @@ function botAim(
       return { target: kill?.id };
     }
     case 'Friendly': {
-      if (me.hull <= MOTHERSHIP_HULL - amount) return { target: undefined };
+      if (me.hull <= rulesOf(ctx).mothership_hull - amount)
+        return { target: undefined };
       const hurt = myShips.find(row => row.max_hull - row.hull >= amount);
       return hurt ? { target: hurt.id } : null;
     }
   }
 }
 
-// Where the computer puts a new ship: the free slot nearest the middle.
 function botSlot(ctx: Ctx, gameId: bigint, seatIndex: number) {
   const taken = shipsOf(ctx, gameId, seatIndex).map(ship => ship.slot);
-  const middle = (MAX_SHIPS_IN_PLAY - 1) / 2;
-  return Array.from({ length: MAX_SHIPS_IN_PLAY }, (_, slot) => slot)
+  const middle = (rulesOf(ctx).slots - 1) / 2;
+  return Array.from({ length: rulesOf(ctx).slots }, (_, slot) => slot)
     .filter(slot => !taken.includes(slot))
     .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0]!;
 }
 
-// The computer opponent makes one move at a time, a little apart, so the
-// other player can watch each one. It plays the most expensive card it has a
-// use for, then attacks with each ready ship, at a Shield ship while there is
-// one, then ends its turn.
 function playBotMove(ctx: Ctx, gameRow: Game) {
   const seatIndex = gameRow.active_seat;
-  // Like a player's move, each of the computer's moves resets its missed
-  // turns, so a long turn cut short by the timer never forfeits the game.
+  // Otherwise a long bot turn cut short by the timer counts as missed.
   const me = ctx.db.seat.id.update({
     ...seatOf(ctx, gameRow.id, seatIndex),
     missed_turns: 0,
   });
   const nextMove = () =>
-    schedule(ctx, gameRow.id, gameRow.turn, 'BotTurn', BOT_MOVE_SECONDS);
+    schedule(
+      ctx,
+      gameRow.id,
+      gameRow.turn,
+      'BotTurn',
+      rulesOf(ctx).bot_move_seconds
+    );
 
   const hand = [...ctx.db.card.game_id.filter(gameRow.id)]
     .filter(row => row.seat_index === seatIndex && row.in_hand)
@@ -1253,7 +1129,7 @@ function playBotMove(ctx: Ctx, gameRow: Game) {
     const def = CARDS[row.card_index]!;
     if (def.cost > me.energy) continue;
     if (def.kind === 'Ship') {
-      if (shipsOf(ctx, gameRow.id, seatIndex).length >= MAX_SHIPS_IN_PLAY) {
+      if (shipsOf(ctx, gameRow.id, seatIndex).length >= rulesOf(ctx).slots) {
         continue;
       }
       playCard(ctx, me, row.id, botSlot(ctx, gameRow.id, seatIndex));
@@ -1271,7 +1147,7 @@ function playBotMove(ctx: Ctx, gameRow: Game) {
     const shield = shipsOf(ctx, gameRow.id, 1 - seatIndex).find(
       row => row.shield
     );
-    resolveAttack(ctx, gameRow, me, attacker.id, shield?.id);
+    resolveAttack(ctx, me, attacker.id, shield?.id);
     nextMove();
     return;
   }
@@ -1291,8 +1167,6 @@ export const set_name = spacetimedb.reducer(
   }
 );
 
-// Join a player who is waiting, or wait for one. If nobody joins within a
-// few seconds, the computer takes the empty seat.
 export const find_game = spacetimedb.reducer(ctx => {
   const me = ctx.db.player.identity.find(ctx.sender);
   if (!me) throw new SenderError('Choose a name first');
@@ -1318,14 +1192,13 @@ export const find_game = spacetimedb.reducer(ctx => {
     phase: { tag: 'Waiting' },
     active_seat: 0,
     turn: 0,
-    deadline: secondsFromNow(ctx, BOT_JOIN_SECONDS),
+    deadline: secondsFromNow(ctx, rulesOf(ctx).bot_join_seconds),
     winner_seat: undefined,
   });
   addSeat(ctx, created.id, 0, ctx.sender, me.name, false);
-  schedule(ctx, created.id, 0, 'BotJoin', BOT_JOIN_SECONDS);
+  schedule(ctx, created.id, 0, 'BotJoin', rulesOf(ctx).bot_join_seconds);
 });
 
-// `slot` is where the ship goes in your row, from 0 on the left.
 export const play_card = spacetimedb.reducer(
   { card_id: t.u64(), slot: t.u8() },
   (ctx, { card_id, slot }) => {
@@ -1334,9 +1207,6 @@ export const play_card = spacetimedb.reducer(
   }
 );
 
-// Leave out `target_ship_id` to aim the spell at a mothership: the enemy's
-// for Missile Strike, yours for Repair Drones. A spell whose card has no
-// Chosen target, such as Flak Burst, takes none.
 export const cast_spell = spacetimedb.reducer(
   { card_id: t.u64(), target_ship_id: t.u64().optional() },
   (ctx, { card_id, target_ship_id }) => {
@@ -1345,12 +1215,11 @@ export const cast_spell = spacetimedb.reducer(
   }
 );
 
-// Leave out `target_ship_id` to attack the enemy mothership.
 export const attack = spacetimedb.reducer(
   { ship_id: t.u64(), target_ship_id: t.u64().optional() },
   (ctx, { ship_id, target_ship_id }) => {
-    const { gameRow, me } = startMove(ctx);
-    resolveAttack(ctx, gameRow, me, ship_id, target_ship_id);
+    const { me } = startMove(ctx);
+    resolveAttack(ctx, me, ship_id, target_ship_id);
   }
 );
 
@@ -1398,10 +1267,10 @@ export const run_timer = spacetimedb.reducer(
       case 'TurnTimeout': {
         if (gameRow.phase.tag !== 'Playing' || gameRow.turn !== arg.turn)
           return;
-        const active = seatsOf(ctx, gameRow.id)[gameRow.active_seat]!;
+        const active = seatOf(ctx, gameRow.id, gameRow.active_seat);
         const missed = active.missed_turns + 1;
         ctx.db.seat.id.update({ ...active, missed_turns: missed });
-        if (missed >= MAX_MISSED_TURNS) {
+        if (missed >= rulesOf(ctx).max_missed_turns) {
           finishGame(ctx, gameRow.id, 1 - active.seat_index);
         } else {
           endTurn(ctx, gameRow.id);

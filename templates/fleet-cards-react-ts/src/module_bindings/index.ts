@@ -66,6 +66,23 @@ const tablesSchema = __schema({
     },
     MoveRow
   ),
+  rules: __table(
+    {
+      name: 'rules',
+      indexes: [
+        {
+          accessor: 'id',
+          name: 'rules_id_idx_btree',
+          algorithm: 'btree',
+          columns: ['id'],
+        },
+      ],
+      constraints: [
+        { name: 'rules_id_key', constraint: 'unique', columns: ['id'] },
+      ],
+    },
+    RulesRow
+  ),
   myGames: __table(
     {
       name: 'my_games',
@@ -105,14 +122,6 @@ const tablesSchema = __schema({
       constraints: [],
     },
     MyShipsRow
-  ),
-  rules: __table(
-    {
-      name: 'rules',
-      indexes: [],
-      constraints: [],
-    },
-    RulesRow
   ),
 });
 

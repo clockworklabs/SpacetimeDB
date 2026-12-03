@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './GameMenu.css';
 
-// The gear in the top right corner. It opens a menu that holds the moves
-// you rarely make, so they sit away from the turn controls.
 export function GameMenu({
   canConcede,
   onConcede,
@@ -14,13 +12,6 @@ export function GameMenu({
   const menu = useRef<HTMLDivElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
 
-  // The end of the game closes the menu.
-  useEffect(() => {
-    if (!canConcede) setOpen(false);
-  }, [canConcede]);
-
-  // A press anywhere else, or Escape, closes the menu. Escape puts the
-  // focus back on the gear.
   useEffect(() => {
     if (!open) return;
     const pressed = (event: PointerEvent) => {
