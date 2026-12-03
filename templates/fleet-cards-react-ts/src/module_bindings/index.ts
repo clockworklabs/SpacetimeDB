@@ -45,35 +45,18 @@ import SetNameReducer from './set_name_reducer';
 // Import all procedure arg schemas
 
 // Import all table schema definitions
-import GameRow from './game_table';
 import MoveRow from './move_table';
+import MyGamesRow from './my_games_table';
 import MyHandRow from './my_hand_table';
-import PlayerRow from './player_table';
+import MyPlayerRow from './my_player_table';
+import MySeatsRow from './my_seats_table';
+import MyShipsRow from './my_ships_table';
 import RulesRow from './rules_table';
-import SeatRow from './seat_table';
-import ShipRow from './ship_table';
 
 /** Type-only namespace exports for generated type groups. */
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
-  game: __table(
-    {
-      name: 'game',
-      indexes: [
-        {
-          accessor: 'id',
-          name: 'game_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['id'],
-        },
-      ],
-      constraints: [
-        { name: 'game_id_key', constraint: 'unique', columns: ['id'] },
-      ],
-    },
-    GameRow
-  ),
   move: __table(
     {
       name: 'move',
@@ -83,78 +66,13 @@ const tablesSchema = __schema({
     },
     MoveRow
   ),
-  player: __table(
+  myGames: __table(
     {
-      name: 'player',
-      indexes: [
-        {
-          accessor: 'identity',
-          name: 'player_identity_idx_btree',
-          algorithm: 'btree',
-          columns: ['identity'],
-        },
-      ],
-      constraints: [
-        {
-          name: 'player_identity_key',
-          constraint: 'unique',
-          columns: ['identity'],
-        },
-      ],
+      name: 'my_games',
+      indexes: [],
+      constraints: [],
     },
-    PlayerRow
-  ),
-  seat: __table(
-    {
-      name: 'seat',
-      indexes: [
-        {
-          accessor: 'game_id',
-          name: 'seat_game_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['gameId'],
-        },
-        {
-          accessor: 'id',
-          name: 'seat_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['id'],
-        },
-        {
-          accessor: 'identity',
-          name: 'seat_identity_idx_btree',
-          algorithm: 'btree',
-          columns: ['identity'],
-        },
-      ],
-      constraints: [
-        { name: 'seat_id_key', constraint: 'unique', columns: ['id'] },
-      ],
-    },
-    SeatRow
-  ),
-  ship: __table(
-    {
-      name: 'ship',
-      indexes: [
-        {
-          accessor: 'game_id',
-          name: 'ship_game_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['gameId'],
-        },
-        {
-          accessor: 'id',
-          name: 'ship_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['id'],
-        },
-      ],
-      constraints: [
-        { name: 'ship_id_key', constraint: 'unique', columns: ['id'] },
-      ],
-    },
-    ShipRow
+    MyGamesRow
   ),
   myHand: __table(
     {
@@ -163,6 +81,30 @@ const tablesSchema = __schema({
       constraints: [],
     },
     MyHandRow
+  ),
+  myPlayer: __table(
+    {
+      name: 'my_player',
+      indexes: [],
+      constraints: [],
+    },
+    MyPlayerRow
+  ),
+  mySeats: __table(
+    {
+      name: 'my_seats',
+      indexes: [],
+      constraints: [],
+    },
+    MySeatsRow
+  ),
+  myShips: __table(
+    {
+      name: 'my_ships',
+      indexes: [],
+      constraints: [],
+    },
+    MyShipsRow
   ),
   rules: __table(
     {
@@ -193,11 +135,31 @@ type __SchemaWithTableAccessorAliases = Omit<
   'tables'
 > & {
   tables: typeof tablesSchema.schemaType.tables & {
+    /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
+    readonly my_games: Omit<
+      (typeof tablesSchema.schemaType.tables)['myGames'],
+      'accessorName'
+    > & { readonly accessorName: 'my_games' };
     /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
     readonly my_hand: Omit<
       (typeof tablesSchema.schemaType.tables)['myHand'],
       'accessorName'
     > & { readonly accessorName: 'my_hand' };
+    /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
+    readonly my_player: Omit<
+      (typeof tablesSchema.schemaType.tables)['myPlayer'],
+      'accessorName'
+    > & { readonly accessorName: 'my_player' };
+    /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
+    readonly my_seats: Omit<
+      (typeof tablesSchema.schemaType.tables)['mySeats'],
+      'accessorName'
+    > & { readonly accessorName: 'my_seats' };
+    /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
+    readonly my_ships: Omit<
+      (typeof tablesSchema.schemaType.tables)['myShips'],
+      'accessorName'
+    > & { readonly accessorName: 'my_ships' };
   };
 };
 
@@ -217,7 +179,11 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
+  my_games: 'myGames',
   my_hand: 'myHand',
+  my_player: 'myPlayer',
+  my_seats: 'mySeats',
+  my_ships: 'myShips',
 } as const;
 
 function __withTableAccessorAliases<T extends object>(
@@ -246,8 +212,16 @@ export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>['db'];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
+  /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
+  readonly my_games: __TablesBase['myGames'];
   /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
   readonly my_hand: __TablesBase['myHand'];
+  /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
+  readonly my_player: __TablesBase['myPlayer'];
+  /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
+  readonly my_seats: __TablesBase['mySeats'];
+  /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
+  readonly my_ships: __TablesBase['myShips'];
 };
 
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */

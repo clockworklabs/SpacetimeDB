@@ -6,7 +6,11 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useSpacetimeDB } from 'spacetimedb/react';
-import type { DbConnection, EventContext } from '../module_bindings';
+import {
+  tables,
+  type DbConnection,
+  type EventContext,
+} from '../module_bindings';
 import type * as Types from '../module_bindings/types';
 import { viewOf, type View } from '../view';
 import { STRIKE_MS } from './animate';
@@ -46,10 +50,11 @@ function timingOf({ move, mine }: Step) {
 // Shows a game's moves one at a time, in the order they were made.
 //
 // `move` is an event table: it never keeps its rows, so `useTable` has none
-// to give, and each one is only seen by a callback as it arrives. The
-// server sends it together with the rows the move changed, and the SDK
-// stores those before it runs any callback. So the board the callback reads
-// is the board just after that move.
+// to give, and each one is only seen by a callback as it arrives. It is
+// public, because a view cannot read an event table yet, so this subscribes
+// to this game's moves alone. The server sends a move together with the
+// rows it changed, and the SDK stores those before it runs any callback. So
+// the board the callback reads is the board just after that move.
 //
 // The moves go through `useSyncExternalStore`, as rows do inside `useTable`,
 // so that React draws a move and the board it changed together. With
@@ -70,8 +75,16 @@ export function useMoves(gameId: bigint, live: View) {
       if (!connection) return () => {};
       const { db } = connection;
       const read = () =>
-        viewOf(db.seat.iter(), db.ship.iter(), gameId, seatIndex);
+        viewOf(db.mySeats.iter(), db.myShips.iter(), gameId, seatIndex);
       let board = read();
+      // A move made before the subscription starts is not shown, but the
+      // board it changed is where the next move starts from.
+      const moves = connection
+        .subscriptionBuilder()
+        .onApplied(() => {
+          board = read();
+        })
+        .subscribe(tables.move.where(row => row.gameId.eq(gameId)));
       const onMove = (_ctx: EventContext, move: Types.Move) => {
         if (move.gameId !== gameId) return;
         const before = board;
@@ -83,7 +96,10 @@ export function useMoves(gameId: bigint, live: View) {
         changed();
       };
       db.move.onInsert(onMove);
-      return () => db.move.removeOnInsert(onMove);
+      return () => {
+        db.move.removeOnInsert(onMove);
+        moves.unsubscribe();
+      };
     },
     [connection, gameId, seatIndex]
   );

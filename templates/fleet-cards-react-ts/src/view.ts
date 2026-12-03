@@ -9,7 +9,7 @@ export type View = {
   enemyShips: Types.Ship[];
 };
 
-// Picks one game out of the tables. There is no board until both players
+// Picks one game out of your seats and ships. There is no board until both players
 // have a seat.
 export function viewOf(
   seats: Iterable<Types.Seat>,

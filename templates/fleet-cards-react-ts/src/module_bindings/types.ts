@@ -156,8 +156,20 @@ export const MoveKind = __t.enum('MoveKind', {
 });
 export type MoveKind = __Infer<typeof MoveKind>;
 
+export const MyGames = __t.object('MyGames', {});
+export type MyGames = __Infer<typeof MyGames>;
+
 export const MyHand = __t.object('MyHand', {});
 export type MyHand = __Infer<typeof MyHand>;
+
+export const MyPlayer = __t.object('MyPlayer', {});
+export type MyPlayer = __Infer<typeof MyPlayer>;
+
+export const MySeats = __t.object('MySeats', {});
+export type MySeats = __Infer<typeof MySeats>;
+
+export const MyShips = __t.object('MyShips', {});
+export type MyShips = __Infer<typeof MyShips>;
 
 export const Player = __t.object('Player', {
   identity: __t.identity(),

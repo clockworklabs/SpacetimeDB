@@ -62,7 +62,7 @@ my-spacetime-app/
 │   ├── Mothership.tsx        # A mothership with its hull and energy meters
 │   ├── Cards.tsx             # Ships in play and cards in hand
 │   ├── useTimeLeft.ts        # The turn countdown
-│   ├── view.ts               # One game's board, picked out of the tables
+│   ├── view.ts               # One game's board, picked out of your seats and ships
 │   ├── motion/               # Showing each move
 │   │   ├── useMoves.ts       # Receives each move and shows them one at a time
 │   │   ├── useSentCards.ts   # Your own played cards, until they reach what they hit
@@ -111,9 +111,9 @@ cd my-spacetime-app
 spacetime call set_name '"Ada"'
 spacetime call find_game
 
-# Inspect the public board and your private hand
-spacetime sql "SELECT * FROM game"
-spacetime sql "SELECT * FROM seat"
+# Inspect your game, the board, and your hand
+spacetime sql "SELECT * FROM my_games"
+spacetime sql "SELECT * FROM my_seats"
 spacetime sql "SELECT * FROM my_hand"
 ```
 
@@ -121,16 +121,16 @@ spacetime sql "SELECT * FROM my_hand"
 
 A card game needs information that only one player can see. The module keeps it on the server:
 
-- `game`, `seat`, and `ship` are public. Both players see the board, each mothership's hull and energy, and how many cards each player holds.
-- `move` is public too. It is an event table: a row is sent to the clients once, and the table never keeps it. See [Understand moves](#understand-moves).
-- `card` is private. Clients cannot subscribe to it.
-- `my_hand` is a view that returns only the caller's own cards in hand. Your opponent's hand never leaves the server.
+- Every table but `move` is private. Clients cannot subscribe to them, and get what they may see through views instead. A view runs on the server for each player who subscribes to it.
+- `my_player`, `my_games`, `my_seats` and `my_ships` return your own name, the games you have a seat in, and the seats and ships in those games. Both players see the board, each mothership's hull and energy, and how many cards each player holds.
+- `my_hand` returns only your own cards in hand. Your opponent's hand never leaves the server.
+- `move` is the one public table, because a view cannot read an event table yet. It is an event table: a row is sent to the clients once, and the table never keeps it. The client subscribes only to its own game's moves, but any client could subscribe to every game's, so a move holds only what both players see. See [Understand moves](#understand-moves).
 - Decks are not stored in order. Each draw picks a random card left in the deck with `ctx.random`.
 - `game_timer` is a schedule table. It runs `run_timer` to end a turn after 45 seconds, to seat the computer player, to play the computer's turn, and to delete a finished game after a minute. Two timed-out turns in a row lose the game.
 
 ## Understand moves
 
-The public tables hold the board as it is now. They don't say how it got that way, so an attack that destroys a ship would only make the ship disappear. The `move` table says what happened. Each reducer that makes a move inserts one row, with everything the move did in order:
+The tables hold the board as it is now. They don't say how it got that way, so an attack that destroys a ship would only make the ship disappear. The `move` table says what happened. Each reducer that makes a move inserts one row, with everything the move did in order:
 
 ```typescript
 const move = table(
@@ -146,9 +146,12 @@ const move = table(
 
 With `event: true`, Spacetime sends each row to the subscribed clients and the table never keeps it, so there is nothing to clean up. A player who opens the page in the middle of a game sees the current board, and no old moves.
 
-The client subscribes to it with `useTable`, like any other table, but gets no rows back. It hears of each row in a callback instead:
+`useMoves` subscribes to its game's moves. It gets no rows back, and hears of each row in a callback instead:
 
 ```typescript
+connection
+  .subscriptionBuilder()
+  .subscribe(tables.move.where(row => row.gameId.eq(gameId)));
 connection.db.move.onInsert((ctx, move) => {
   // Show the move.
 });

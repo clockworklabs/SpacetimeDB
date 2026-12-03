@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Identity } from 'spacetimedb';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
@@ -70,44 +69,19 @@ function Lobby({
 
 function App() {
   const { identity, isActive: connected } = useSpacetimeDB();
-
-  // Who you are, and the games you have a seat in. A new game arrives
-  // together with your seat in it.
-  const me = identity ?? Identity.zero();
-  const known = { enabled: identity !== undefined };
-  const mine = tables.seat.where(row => row.identity.eq(me));
-  const [[player], playerReady] = useTable(
-    tables.player.where(row => row.identity.eq(me)),
-    known
-  );
-  const [mySeats, mySeatsReady] = useTable(mine, known);
-  const [games, gamesReady] = useTable(
-    mine.rightSemijoin(tables.game, (seat, game) => seat.gameId.eq(game.id)),
-    known
-  );
-
-  // Your game is the newest one you have a seat in. Only its rows are
-  // subscribed to, so nobody else's game reaches this client.
-  const mySeat = [...mySeats].sort((a, b) => Number(b.gameId - a.gameId))[0];
-  const game = games.find(row => row.id === mySeat?.gameId);
-  const gameId = mySeat?.gameId ?? 0n;
-  const inGame = { enabled: mySeat !== undefined };
-  const [seats, seatsReady] = useTable(
-    tables.seat.where(row => row.gameId.eq(gameId)),
-    inGame
-  );
-  const [ships, shipsReady] = useTable(
-    tables.ship.where(row => row.gameId.eq(gameId)),
-    inGame
-  );
-  // An event table has no rows to keep. This subscribes to it, so that
-  // useMoves hears of each move.
-  const [, movesReady] = useTable(
-    tables.move.where(row => row.gameId.eq(gameId)),
-    inGame
-  );
-
+  // Views of your own games. The server works each one out for you, so
+  // nobody else's game reaches this client.
+  const [[player], playerReady] = useTable(tables.myPlayer);
+  const [games, gamesReady] = useTable(tables.myGames);
+  const [seats, seatsReady] = useTable(tables.mySeats);
+  const [ships, shipsReady] = useTable(tables.myShips);
   const [hand, handReady] = useTable(tables.myHand);
+
+  // Your game is the newest one you have a seat in.
+  const mySeat = seats
+    .filter(row => identity?.isEqual(row.identity))
+    .sort((a, b) => Number(b.gameId - a.gameId))[0];
+  const game = games.find(row => row.id === mySeat?.gameId);
   const [[rules]] = useTable(tables.rules);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);
@@ -137,17 +111,17 @@ function App() {
     }
   };
 
-  const connecting = <Lobby line={<p className="status">Connecting</p>} />;
   if (
     !connected ||
     !identity ||
     !rules ||
     !playerReady ||
-    !mySeatsReady ||
     !gamesReady ||
+    !seatsReady ||
+    !shipsReady ||
     !handReady
   ) {
-    return connecting;
+    return <Lobby line={<p className="status">Connecting</p>} />;
   }
 
   if (!player) {
@@ -207,7 +181,7 @@ function App() {
   }
 
   const live = viewOf(seats, ships, game.id, mySeat.seatIndex);
-  if (!live || !seatsReady || !shipsReady || !movesReady) return connecting;
+  if (!live) return null;
   const finished = game.phase.tag === 'Finished';
   const won = game.winnerSeat === mySeat.seatIndex;
 

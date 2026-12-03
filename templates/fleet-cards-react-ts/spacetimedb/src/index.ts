@@ -293,8 +293,10 @@ const TimerKind = t.enum('TimerKind', [
   'Cleanup',
 ]);
 
+// Every table but `move` is private. Clients see their own games through
+// the views below.
 const player = table(
-  { name: 'player', public: true },
+  { name: 'player' },
   {
     identity: t.identity().primaryKey(),
     name: t.string(),
@@ -304,7 +306,7 @@ const player = table(
 // One row per match. `deadline` is when the bot joins (Waiting) or when the
 // current turn times out (Playing).
 const game = table(
-  { name: 'game', public: true },
+  { name: 'game' },
   {
     id: t.u64().primaryKey().autoInc(),
     phase: GamePhase,
@@ -315,11 +317,11 @@ const game = table(
   }
 );
 
-// Each player's mothership and resources. Hand and deck sizes are public;
-// the cards themselves are not. `fatigue` counts the draws a player has
+// Each player's mothership and resources. Both players see hand and deck
+// sizes, but not the cards themselves. `fatigue` counts the draws a player has
 // tried with an empty deck; each one costs that much hull.
 const seat = table(
-  { name: 'seat', public: true },
+  { name: 'seat' },
   {
     id: t.u64().primaryKey().autoInc(),
     game_id: t.u64().index('btree'),
@@ -337,11 +339,11 @@ const seat = table(
   }
 );
 
-// Ships in play are public, so both players see the board. Each ship sits
+// Ships in play. Both players see them. Each ship sits
 // in the `slot` of its fleet's row (0 to MAX_SHIPS_IN_PLAY - 1) that its
 // player chose, and stays there until it is destroyed.
 const ship = table(
-  { name: 'ship', public: true },
+  { name: 'ship' },
   {
     id: t.u64().primaryKey().autoInc(),
     game_id: t.u64().index('btree'),
@@ -512,6 +514,45 @@ export const my_hand = spacetimedb.view(
           aim: { tag: aimOf(def) },
         };
       })
+);
+
+// What each player sees of their own games. Spacetime works out a view for
+// each player who subscribes to it, and sends them only its rows.
+export const my_player = spacetimedb.view(
+  { name: 'my_player', public: true },
+  t.array(player.rowType),
+  ctx => ctx.from.player.where(row => row.identity.eq(ctx.sender))
+);
+
+// The games you have a seat in.
+export const my_games = spacetimedb.view(
+  { name: 'my_games', public: true },
+  t.array(game.rowType),
+  ctx =>
+    ctx.from.seat
+      .where(row => row.identity.eq(ctx.sender))
+      .rightSemijoin(ctx.from.game, (mine, row) => mine.game_id.eq(row.id))
+);
+
+// Every seat in those games, yours and your opponent's. A query cannot join
+// a table to itself, so this view looks the seats up by game instead.
+export const my_seats = spacetimedb.view(
+  { name: 'my_seats', public: true },
+  t.array(seat.rowType),
+  ctx =>
+    [...ctx.db.seat.identity.filter(ctx.sender)].flatMap(mine => [
+      ...ctx.db.seat.game_id.filter(mine.game_id),
+    ])
+);
+
+// Every ship in those games.
+export const my_ships = spacetimedb.view(
+  { name: 'my_ships', public: true },
+  t.array(ship.rowType),
+  ctx =>
+    ctx.from.seat
+      .where(row => row.identity.eq(ctx.sender))
+      .rightSemijoin(ctx.from.ship, (mine, row) => mine.game_id.eq(row.game_id))
 );
 
 // The game's fixed numbers, for the client to draw the board by. A view is
