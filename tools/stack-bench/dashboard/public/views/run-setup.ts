@@ -35,7 +35,7 @@ export function leaderboardRun(catalog: RunSetupCatalog, current: RunSetupReques
   if (!run || current?.workload !== run.workload) return run;
   const w = catalog.workloads.find(w => w.id === run.workload)!;
   const agents = current.agents.filter(a => !a.model).map(a => ({ index: a.index, effort: w.agents[a.index]!.effort ?? 'medium' }));
-  return { ...run, key: current.key, stacks: current.stacks, agents };
+  return { ...run, key: current.key, stacks: current.stacks, agents, credentials: current.credentials };
 }
 
 export function selectGuidance(conditions: RunSetupCatalog['workloads'][number]['conditions'], sdk: string, dev: string): string[] {

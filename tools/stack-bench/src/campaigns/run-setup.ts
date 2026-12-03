@@ -180,7 +180,7 @@ export function prepareRun(results: string, input: unknown, env: NodeJS.ProcessE
   for (const { adapter } of plan.agents) {
     if (request.credentials.default || request.credentials.adapters?.[adapter]) continue;
     const matches = profiles.filter(p => p.provider === AGENT_ADAPTER_REGISTRY.get(adapter).provider);
-    if (matches.length > 1) throw new Error(`Choose an account for ${adapter} under Run name and accounts.`);
+    if (matches.length > 1) throw new Error(`Choose an account for ${adapter} under Custom settings, More settings.`);
     if (matches.length === 1) {
       (request.credentials.adapters ??= {})[adapter] = matches[0]!.id;
     }

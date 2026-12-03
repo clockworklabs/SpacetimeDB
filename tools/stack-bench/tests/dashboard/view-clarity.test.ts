@@ -251,7 +251,7 @@ test('the batches list shows each batch with its models, stacks, best score, cos
     { key: 'broken', title: 'broken', status: 'unreadable', error: 'plan.json is not a plan' },
   ] });
   assert.match(html, /<th>Batch<\/th><th>Models<\/th><th>Stacks<\/th><th>Best score<\/th><th>Cost<\/th><th>Status<\/th>/);
-  assert.match(html, /<td>2<\/td><td>3<\/td><td>86%<\/td><td>\$4\.50 <span class="spend-pending/);
+  assert.match(html, /<td>2<\/td><td>3<\/td><td>86\.1%<\/td><td>\$4\.50 <span class="spend-pending/);
   assert.match(html, /<td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td><span class="state warn">/);
   assert.doesNotMatch(html, /Page 1 of 1/, 'one page needs no pager');
 });

@@ -44,7 +44,7 @@ function overviewCampaign(directory: string): { plan: CompiledCampaignPlan; camp
   const scores = rows.flatMap((_, row) => plan.stacks.flatMap(stack =>
     boardCellFor(runs.filter(run => run.stack === stack.id), row)?.score ?? []));
   return { plan, campaign: { key: basename(resolve(directory)), title: plan.title, status: state.status,
-    createdAt: state.createdAt, models: rows.length, stacks: plan.stacks.length,
+    createdAt: state.createdAt, models: new Set(plan.agents.map(agent => agent.model)).size, stacks: plan.stacks.length,
     best: scores.length ? Math.max(...scores) : null,
     cost: executionSpend(inspected.map(attempt => ({ cost: attempt.spend, knownCostUsd: attempt.spend.knownCostUsd }))) } };
 }

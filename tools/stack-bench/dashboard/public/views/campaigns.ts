@@ -1,7 +1,7 @@
 // The batch history, newest first, with any reference run in progress above it.
 
 import type { OverviewCampaign, OverviewEntry, OverviewPage } from '../../dashboard-overview.js';
-import { DASH, esc, pct, since, spend } from '../format.js';
+import { DASH, esc, score, since, spend } from '../format.js';
 import { batchStatus } from './campaign.js';
 import type { ReferenceRun } from '../../dashboard-reference-runs.js';
 
@@ -21,7 +21,7 @@ function row(campaign: OverviewEntry): string {
   return `<tr data-key="${esc(campaign.key)}"><td class="name">`
     + `<a href="/c/${encodeURIComponent(campaign.key)}">${esc(campaign.title)}</a></td>`
     + `<td>${summary ? summary.models : DASH}</td><td>${summary ? summary.stacks : DASH}</td>`
-    + `<td>${summary ? pct(summary.best === null ? null : summary.best * 100) : DASH}</td>`
+    + `<td>${summary?.best != null ? score(summary.best) : DASH}</td>`
     + `<td>${summary ? spend(summary.cost, summary.status === 'running') : DASH}</td>`
     + `<td><span class="state ${tone(campaign.status)}">${esc(batchStatus(campaign.status))}</span></td>`
     + `<td class="when">${summary ? esc(since(summary.createdAt)) : DASH}</td></tr>`;
