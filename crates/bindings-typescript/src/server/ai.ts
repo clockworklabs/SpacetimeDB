@@ -59,10 +59,6 @@ export type EmbedReply = {
   body: JsonValue;
 };
 
-/** Sends the call straight to a provider with the developer's own key, instead of through the gateway.
- *  `model` must then be the provider's own model name. */
-export type OwnKey = { baseURL: string; apiKey: string };
-
 /** A refused or failed call. */
 export class AiError extends Error {
   constructor(
@@ -76,12 +72,19 @@ export class AiError extends Error {
   }
 }
 
-export interface Ai {
-  chat(req: ChatRequest, key?: OwnKey): ChatReply;
-  embed(req: EmbedRequest, key?: OwnKey): EmbedReply;
+export interface AiCalls {
+  chat(req: ChatRequest): ChatReply;
+  embed(req: EmbedRequest): EmbedReply;
+}
+
+export interface Ai extends AiCalls {
+  /** Calls OpenRouter straight with the developer's own key, instead of through the gateway.
+   *  Read the key from `ctx.env`. */
+  openrouter(apiKey: string): AiCalls;
 }
 
 const GATEWAY_BASE_URL = 'https://ai.spacetime.internal/v1';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 /** Longer than any ceiling; the host clamps it to its request-timeout ceiling. */
 const REQUEST_TIMEOUT = TimeDuration.fromMillis(24 * 60 * 60 * 1000);
 const KNOWN_CODES = new Set([
@@ -93,23 +96,32 @@ const KNOWN_CODES = new Set([
   'upstream_error',
 ]);
 
-function errorFromReply(status: number, reply: any): AiError {
-  // Google's compatibility endpoint wraps the error in a one-element array.
-  if (Array.isArray(reply) && reply.length === 1) reply = reply[0];
+/** The host and the gateway send string codes. OpenRouter sends a numeric code,
+ *  so its errors map by status. */
+function errorFromReply(
+  status: number,
+  reply: any,
+  openrouter: boolean
+): AiError {
   const message = reply?.error?.message ?? 'The call failed.';
   const given = reply?.error?.code;
   const code =
     typeof given === 'string' && KNOWN_CODES.has(given)
       ? given
-      : status === 402
-        ? 'insufficient_quota'
-        : status === 408
-          ? 'timeout'
-          : status === 400 || status === 404 || status === 413 || status === 422
-            ? 'invalid_request'
-            : status === 429
-              ? 'rate_limit_exceeded'
-              : 'upstream_error';
+      : openrouter && status === 401
+        ? 'invalid_key'
+        : status === 402
+          ? 'insufficient_quota'
+          : status === 408
+            ? 'timeout'
+            : status === 400 ||
+                status === 404 ||
+                status === 413 ||
+                status === 422
+              ? 'invalid_request'
+              : status === 429
+                ? 'rate_limit_exceeded'
+                : 'upstream_error';
   return new AiError(code, message);
 }
 
@@ -179,13 +191,13 @@ function parseChatReply(body: any): ChatReply {
 }
 
 export function makeAi(http: HttpClient): Ai {
-  /** Sends one call. The gateway retries failed calls, so the library doesn't. */
-  function call(path: string, body: JsonValue, key?: OwnKey): any {
-    const base = key ? key.baseURL.replace(/\/+$/, '') : GATEWAY_BASE_URL;
+  /** Sends one call, without retrying. With `apiKey`, it goes straight to OpenRouter. */
+  function call(path: string, body: JsonValue, apiKey?: string): any {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
     };
-    if (key) headers.authorization = `Bearer ${key.apiKey}`;
+    if (apiKey !== undefined) headers.authorization = `Bearer ${apiKey}`;
+    const base = apiKey !== undefined ? OPENROUTER_BASE_URL : GATEWAY_BASE_URL;
     let response;
     try {
       response = http.fetch(base + path, {
@@ -207,34 +219,64 @@ export function makeAi(http: HttpClient): Ai {
       reply = null;
     }
     if (response.ok) return reply;
-    throw errorFromReply(response.status, reply);
+    throw errorFromReply(response.status, reply, apiKey !== undefined);
+  }
+
+  /** Marks the error, so an empty OpenRouter balance isn't mistaken for a Spacetime cap. */
+  function fromOpenRouter<T>(f: () => T): T {
+    try {
+      return f();
+    } catch (e) {
+      if (!(e instanceof AiError)) throw e;
+      throw new AiError(e.code, `OpenRouter: ${e.message}`);
+    }
+  }
+
+  function calls(apiKey?: string): AiCalls {
+    return Object.freeze({
+      chat(req: ChatRequest): ChatReply {
+        if (req.extra?.stream === true) {
+          throw new AiError(
+            'invalid_request',
+            "Streamed replies aren't supported."
+          );
+        }
+        return parseChatReply(call('/chat/completions', chatBody(req), apiKey));
+      },
+      embed(req: EmbedRequest): EmbedReply {
+        const { extra, ...named } = req;
+        const body: JsonObject = {};
+        for (const [k, v] of Object.entries(named)) {
+          if (v !== undefined) body[k] = v as JsonValue;
+        }
+        const reply = call('/embeddings', { ...body, ...extra }, apiKey);
+        if (!Array.isArray(reply?.data)) {
+          throw new AiError(
+            'upstream_error',
+            "The provider's reply could not be read: no data."
+          );
+        }
+        return {
+          embeddings: reply.data.map((d: any) => d.embedding),
+          usage: {
+            prompt_tokens: reply.usage?.prompt_tokens ?? 0,
+            energy_tev: reply.usage?.energy_tev ?? 0,
+          },
+          body: reply,
+        };
+      },
+    });
   }
 
   return Object.freeze({
-    chat(req: ChatRequest, key?: OwnKey): ChatReply {
-      return parseChatReply(call('/chat/completions', chatBody(req), key));
-    },
-    embed(req: EmbedRequest, key?: OwnKey): EmbedReply {
-      const { extra, ...named } = req;
-      const body: JsonObject = {};
-      for (const [k, v] of Object.entries(named)) {
-        if (v !== undefined) body[k] = v as JsonValue;
-      }
-      const reply = call('/embeddings', { ...body, ...extra }, key);
-      if (!Array.isArray(reply?.data)) {
-        throw new AiError(
-          'upstream_error',
-          "The provider's reply could not be read: no data."
-        );
-      }
-      return {
-        embeddings: reply.data.map((d: any) => d.embedding),
-        usage: {
-          prompt_tokens: reply.usage?.prompt_tokens ?? 0,
-          energy_tev: reply.usage?.energy_tev ?? 0,
-        },
-        body: reply,
-      };
+    ...calls(),
+    openrouter(apiKey: string): AiCalls {
+      // An unset `ctx.env` key must still go to OpenRouter, where it's refused.
+      const direct = calls(apiKey ?? '');
+      return Object.freeze({
+        chat: (req: ChatRequest) => fromOpenRouter(() => direct.chat(req)),
+        embed: (req: EmbedRequest) => fromOpenRouter(() => direct.embed(req)),
+      });
     },
   });
 }

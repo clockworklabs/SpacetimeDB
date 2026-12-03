@@ -135,14 +135,57 @@ describe('ctx.ai.chat', () => {
     ]);
   });
 
-  test('sends an own-key call straight to the provider', () => {
+  test('sends an OpenRouter-key call straight to OpenRouter', () => {
     const { http, sent } = fakeHttp(200, echo);
-    makeAi(http).chat(
-      { model: 'm', messages: [] },
-      { baseURL: 'https://api.example.com/v1/', apiKey: 'k' }
-    );
-    expect(sent[0].url).toBe('https://api.example.com/v1/chat/completions');
+    makeAi(http).openrouter('k').chat({ model: 'm', messages: [] });
+    expect(sent[0].url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(sent[0].init.headers.authorization).toBe('Bearer k');
+  });
+
+  test('marks OpenRouter errors and reports a refused key', () => {
+    const { http } = fakeHttp(401, { error: { code: 401, message: 'nope' } });
+    const error = thrown(() =>
+      makeAi(http).openrouter('k').chat({ model: 'm', messages: [] })
+    );
+    expect(error.code).toBe('invalid_key');
+    expect(error.message).toBe('OpenRouter: nope');
+
+    const gateway = fakeHttp(401, {
+      error: { code: 'invalid_token', message: 'bad token' },
+    });
+    expect(
+      thrown(() => makeAi(gateway.http).chat({ model: 'm', messages: [] })).code
+    ).toBe('upstream_error');
+  });
+
+  test('sends an unset key to OpenRouter, not the gateway', () => {
+    const { http, sent } = fakeHttp(401, null);
+    const unset = undefined as unknown as string;
+    const error = thrown(() =>
+      makeAi(http)
+        .openrouter(unset)
+        .embed({ model: 'e', input: ['a'] })
+    );
+    expect(sent[0].url).toBe('https://openrouter.ai/api/v1/embeddings');
+    expect(error.code).toBe('invalid_key');
+  });
+
+  test('marks an unreadable OpenRouter reply', () => {
+    const { http } = fakeHttp(200, {});
+    expect(
+      thrown(() =>
+        makeAi(http).openrouter('k').chat({ model: 'm', messages: [] })
+      ).message
+    ).toBe("OpenRouter: The provider's reply could not be read: no choices.");
+  });
+
+  test('refuses a streamed reply without sending', () => {
+    const { http, sent } = fakeHttp(200, echo);
+    const error = thrown(() =>
+      makeAi(http).chat({ model: 'm', messages: [], extra: { stream: true } })
+    );
+    expect(error.code).toBe('invalid_request');
+    expect(sent).toHaveLength(0);
   });
 
   test('throws AiError once, without retrying', () => {
@@ -154,7 +197,7 @@ describe('ctx.ai.chat', () => {
       ],
       [429, { error: { code: 429, message: 'slow' } }, 'rate_limit_exceeded'],
       [402, null, 'insufficient_quota'],
-      [400, [{ error: { code: 400, message: 'bad' } }], 'invalid_request'],
+      [400, { error: { code: 400, message: 'bad' } }, 'invalid_request'],
       [408, null, 'timeout'],
     ] as const) {
       const { http, sent } = fakeHttp(status, reply);

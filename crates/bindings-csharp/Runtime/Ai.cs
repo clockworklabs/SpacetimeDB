@@ -8,7 +8,8 @@ using System.Text.Json.Nodes;
 // Model calls from procedures: `ctx.Ai.Chat` and `ctx.Ai.Embed`.
 //
 // Requests go to the reserved address `https://ai.spacetime.internal/v1`, which the host
-// sends to the Spacetime AI gateway, or straight to a provider with the developer's own key.
+// sends to the Spacetime AI gateway. `ctx.Ai.OpenRouter(key)` sends them straight to OpenRouter
+// with the developer's own key instead.
 
 public enum ChatRole
 {
@@ -133,14 +134,38 @@ public sealed class EmbedReply
 }
 
 /// <summary>
-/// Sends the call straight to a provider with the developer's own key, instead of through the gateway.
-/// <c>Model</c> must then be the provider's own model name.
+/// Calls OpenRouter straight with the developer's own key, instead of through the gateway.
+/// Get one with <c>ctx.Ai.OpenRouter(key)</c>.
 /// </summary>
-public sealed record OwnKey(string BaseUrl, string ApiKey);
+public sealed class OpenRouterAi
+{
+    private readonly Ai ai;
+    private readonly string apiKey;
+
+    internal OpenRouterAi(Ai ai, string? apiKey)
+    {
+        this.ai = ai;
+        // An unset `ctx.Env` key must still go to OpenRouter, where it's refused.
+        this.apiKey = apiKey ?? "";
+    }
+
+    public Result<ChatReply, AiError> Chat(ChatRequest request) =>
+        ai.ChatCall(request, apiKey)
+            .Match(Result<ChatReply, AiError>.Ok, FromOpenRouter<ChatReply>);
+
+    public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
+        ai.EmbedCall(request, apiKey)
+            .Match(Result<EmbedReply, AiError>.Ok, FromOpenRouter<EmbedReply>);
+
+    /// <summary>Marks the error, so an empty OpenRouter balance isn't mistaken for a Spacetime cap.</summary>
+    private static Result<T, AiError> FromOpenRouter<T>(AiError error) =>
+        Result<T, AiError>.Err(new AiError(error.Code, $"OpenRouter: {error.Message}"));
+}
 
 /// <summary>
 /// A refused or failed call. <c>Code</c> is one of <c>not_enabled</c>, <c>insufficient_quota</c>,
-/// <c>rate_limit_exceeded</c>, <c>invalid_request</c>, <c>timeout</c> or <c>upstream_error</c>.
+/// <c>rate_limit_exceeded</c>, <c>invalid_request</c>, <c>timeout</c>, <c>upstream_error</c>, or
+/// <c>invalid_key</c> when OpenRouter refuses the developer's own key.
 /// </summary>
 public sealed class AiError(string code, string message) : Exception(message)
 {
@@ -154,6 +179,7 @@ public sealed class AiError(string code, string message) : Exception(message)
 public sealed class Ai
 {
     private const string GatewayBaseUrl = "https://ai.spacetime.internal/v1";
+    private const string OpenRouterBaseUrl = "https://openrouter.ai/api/v1";
 
     /// <summary>The longest timeout the host allows; it clamps longer ones.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(180);
@@ -172,17 +198,35 @@ public sealed class Ai
 
     internal Ai(HttpClient http) => this.http = http;
 
-    public Result<ChatReply, AiError> Chat(ChatRequest request, OwnKey? key = null)
+    public Result<ChatReply, AiError> Chat(ChatRequest request) => ChatCall(request, null);
+
+    public Result<EmbedReply, AiError> Embed(EmbedRequest request) => EmbedCall(request, null);
+
+    /// <summary>
+    /// Calls OpenRouter straight with the developer's own key. Read the key from <c>ctx.Env</c>.
+    /// </summary>
+    public OpenRouterAi OpenRouter(string apiKey) => new(this, apiKey);
+
+    internal Result<ChatReply, AiError> ChatCall(ChatRequest request, string? apiKey)
     {
-        return Call("/chat/completions", ChatBody(request), key)
+        if (AsksForStream(request.Extra))
+        {
+            return Result<ChatReply, AiError>.Err(
+                new AiError("invalid_request", "Streamed replies aren't supported.")
+            );
+        }
+        return Call("/chat/completions", ChatBody(request), apiKey)
             .Match(ParseChatReply, Result<ChatReply, AiError>.Err);
     }
 
-    public Result<EmbedReply, AiError> Embed(EmbedRequest request, OwnKey? key = null)
+    internal Result<EmbedReply, AiError> EmbedCall(EmbedRequest request, string? apiKey)
     {
-        return Call("/embeddings", EmbedBody(request), key)
+        return Call("/embeddings", EmbedBody(request), apiKey)
             .Match(ParseEmbedReply, Result<EmbedReply, AiError>.Err);
     }
+
+    internal static bool AsksForStream(JsonObject? extra) =>
+        extra?["stream"] is JsonValue stream && stream.TryGetValue<bool>(out var on) && on;
 
     internal static JsonObject EmbedBody(EmbedRequest request)
     {
@@ -226,17 +270,17 @@ public sealed class Ai
         );
     }
 
-    /// <summary>Sends one call. The gateway retries failed calls, so the library doesn't.</summary>
-    private Result<JsonNode, AiError> Call(string path, JsonObject body, OwnKey? key)
+    /// <summary>Sends one call, without retrying. With <c>apiKey</c>, it goes straight to OpenRouter.</summary>
+    private Result<JsonNode, AiError> Call(string path, JsonObject body, string? apiKey)
     {
-        var baseUrl = key is null ? GatewayBaseUrl : key.BaseUrl.TrimEnd('/');
+        var baseUrl = apiKey is null ? GatewayBaseUrl : OpenRouterBaseUrl;
         var headers = new List<HttpHeader> { new("content-type", "application/json") };
-        if (key is not null)
+        if (apiKey is not null)
         {
             headers.Add(
                 new HttpHeader(
                     "authorization",
-                    System.Text.Encoding.ASCII.GetBytes($"Bearer {key.ApiKey}"),
+                    System.Text.Encoding.ASCII.GetBytes($"Bearer {apiKey}"),
                     true
                 )
             );
@@ -272,16 +316,17 @@ public sealed class Ai
         {
             return Result<JsonNode, AiError>.Ok(reply);
         }
-        return Result<JsonNode, AiError>.Err(ErrorFromReply(response.StatusCode, reply));
+        return Result<JsonNode, AiError>.Err(
+            ErrorFromReply(response.StatusCode, reply, apiKey is not null)
+        );
     }
 
-    internal static AiError ErrorFromReply(ushort status, JsonNode? reply)
+    /// <summary>
+    /// The host and the gateway send string codes. OpenRouter sends a numeric code, so its
+    /// errors map by status.
+    /// </summary>
+    internal static AiError ErrorFromReply(ushort status, JsonNode? reply, bool openRouter)
     {
-        // Google's compatibility endpoint wraps the error in a one-element array.
-        if (reply is JsonArray { Count: 1 } wrapped)
-        {
-            reply = wrapped[0];
-        }
         var error = reply?["error"] as JsonObject;
         var message = StringOf(error?["message"]) ?? "The call failed.";
         var given = StringOf(error?["code"]);
@@ -290,6 +335,7 @@ public sealed class Ai
                 ? given
                 : status switch
                 {
+                    401 when openRouter => "invalid_key",
                     402 => "insufficient_quota",
                     408 => "timeout",
                     400 or 404 or 413 or 422 => "invalid_request",

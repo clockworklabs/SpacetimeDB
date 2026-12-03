@@ -321,7 +321,8 @@ private:
 };
 
 /// A refused or failed call. `code` is one of `not_enabled`, `insufficient_quota`,
-/// `rate_limit_exceeded`, `invalid_request`, `timeout` or `upstream_error`.
+/// `rate_limit_exceeded`, `invalid_request`, `timeout`, `upstream_error`, or `invalid_key`
+/// when OpenRouter refuses the developer's own key.
 struct AiError {
     std::string code;
     std::string message;
@@ -444,13 +445,6 @@ struct EmbedReply {
     Json body;
 };
 
-/// Sends the call straight to a provider with the developer's own key, instead of through the gateway.
-/// `model` must then be the provider's own model name.
-struct OwnKey {
-    std::string base_url;
-    std::string api_key;
-};
-
 namespace detail {
 
 inline AiError bad_reply(const std::string& what) {
@@ -479,13 +473,14 @@ inline void merge_extra(Json& body, const std::optional<Json>& extra) {
     for (const auto& [name, value] : extra->members()) body.set(name, value);
 }
 
-inline AiError error_from_reply(uint16_t status, Json reply) {
-    // Google's compatibility endpoint wraps the error in a one-element array.
-    // Copy the element out first: assigning it straight over the array that holds it frees it mid-copy.
-    if (const auto* items = reply.as_array(); items && items->size() == 1) {
-        Json first = (*items)[0];
-        reply = std::move(first);
-    }
+inline bool asks_for_stream(const std::optional<Json>& extra) {
+    const Json* stream = extra ? extra->get("stream") : nullptr;
+    return stream && stream->dump() == "true";
+}
+
+/// The host and the gateway send string codes. OpenRouter sends a numeric code, so its
+/// errors map by status.
+inline AiError error_from_reply(uint16_t status, const Json& reply, bool openrouter) {
     const Json* error = reply.get("error");
     const std::string* message = error && error->get("message") ? error->get("message")->as_string() : nullptr;
     const std::string* given = error && error->get("code") ? error->get("code")->as_string() : nullptr;
@@ -498,7 +493,8 @@ inline AiError error_from_reply(uint16_t status, Json reply) {
         }
     }
     if (code.empty()) {
-        code = status == 402                                                    ? "insufficient_quota"
+        code = openrouter && status == 401                                     ? "invalid_key"
+               : status == 402                                                  ? "insufficient_quota"
                : status == 408                                                  ? "timeout"
                : status == 400 || status == 404 || status == 413 || status == 422 ? "invalid_request"
                : status == 429                                                  ? "rate_limit_exceeded"

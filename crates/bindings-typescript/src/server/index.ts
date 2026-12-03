@@ -49,12 +49,12 @@ export { AiError } from './ai.ts';
 export type { JsonObject, JsonValue } from '../lib/reducers.ts';
 export type {
   Ai,
+  AiCalls,
   ChatMessage,
   ChatReply,
   ChatRequest,
   EmbedReply,
   EmbedRequest,
-  OwnKey,
   Tool,
   ToolCall,
 } from './ai.ts';

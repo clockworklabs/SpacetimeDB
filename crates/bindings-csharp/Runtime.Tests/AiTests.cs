@@ -141,7 +141,7 @@ public class AiTests
         "cap"
     )]
     [InlineData(429, """{"error":{"code":429,"message":"slow"}}""", "rate_limit_exceeded", "slow")]
-    [InlineData(400, """[{"error":{"code":400,"message":"bad"}}]""", "invalid_request", "bad")]
+    [InlineData(400, """{"error":{"code":400,"message":"bad"}}""", "invalid_request", "bad")]
     [InlineData(408, "null", "timeout", "The call failed.")]
     [InlineData(500, "null", "upstream_error", "The call failed.")]
     public void ErrorsKeepOurCodesAndMapOthersByStatus(
@@ -151,8 +151,25 @@ public class AiTests
         string message
     )
     {
-        var error = Ai.ErrorFromReply(status, JsonNode.Parse(reply));
+        var error = Ai.ErrorFromReply(status, JsonNode.Parse(reply), false);
         Assert.Equal(code, error.Code);
         Assert.Equal(message, error.Message);
+    }
+
+    [Fact]
+    public void ARefusedKeyIsInvalidKeyOnlyFromOpenRouter()
+    {
+        var gateway = JsonNode.Parse("""{"error":{"code":"invalid_token","message":"bad"}}""");
+        Assert.Equal("upstream_error", Ai.ErrorFromReply(401, gateway, false).Code);
+        Assert.Equal("invalid_key", Ai.ErrorFromReply(401, null, true).Code);
+        Assert.Equal("upstream_error", Ai.ErrorFromReply(403, null, true).Code);
+    }
+
+    [Fact]
+    public void OnlyStreamTrueIsRefused()
+    {
+        Assert.True(Ai.AsksForStream(new JsonObject { ["stream"] = true }));
+        Assert.False(Ai.AsksForStream(new JsonObject { ["stream"] = false }));
+        Assert.False(Ai.AsksForStream(null));
     }
 }

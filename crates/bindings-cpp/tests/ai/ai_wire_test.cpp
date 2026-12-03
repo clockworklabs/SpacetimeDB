@@ -163,17 +163,27 @@ static void embeddings_round_trip() {
 }
 
 static void errors_keep_our_codes_and_map_others_by_status() {
-    auto ours = detail::error_from_reply(402, *Json::parse(R"({"error":{"code":"insufficient_quota","message":"cap"}})"));
+    auto ours = detail::error_from_reply(402, *Json::parse(R"({"error":{"code":"insufficient_quota","message":"cap"}})"), false);
     CHECK_EQ(ours.code, "insufficient_quota");
     CHECK_EQ(ours.message, "cap");
-    CHECK_EQ(detail::error_from_reply(429, *Json::parse(R"({"error":{"code":429}})")).code, "rate_limit_exceeded");
-    auto google = detail::error_from_reply(400, *Json::parse(R"([{"error":{"code":400,"message":"bad"}}])"));
-    CHECK_EQ(google.code, "invalid_request");
-    CHECK_EQ(google.message, "bad");
-    CHECK_EQ(detail::error_from_reply(408, Json()).code, "timeout");
-    CHECK_EQ(detail::error_from_reply(413, Json()).code, "invalid_request");
-    CHECK_EQ(detail::error_from_reply(500, Json()).code, "upstream_error");
-    CHECK_EQ(detail::error_from_reply(503, Json()).message, "The call failed.");
+    CHECK_EQ(detail::error_from_reply(429, *Json::parse(R"({"error":{"code":429}})"), true).code, "rate_limit_exceeded");
+    CHECK_EQ(detail::error_from_reply(408, Json(), false).code, "timeout");
+    CHECK_EQ(detail::error_from_reply(413, Json(), false).code, "invalid_request");
+    CHECK_EQ(detail::error_from_reply(500, Json(), false).code, "upstream_error");
+    CHECK_EQ(detail::error_from_reply(503, Json(), false).message, "The call failed.");
+}
+
+static void a_refused_key_is_invalid_key_only_from_openrouter() {
+    auto gateway = *Json::parse(R"({"error":{"code":"invalid_token","message":"bad"}})");
+    CHECK_EQ(detail::error_from_reply(401, gateway, false).code, "upstream_error");
+    CHECK_EQ(detail::error_from_reply(401, Json(), true).code, "invalid_key");
+    CHECK_EQ(detail::error_from_reply(403, Json(), true).code, "upstream_error");
+}
+
+static void only_stream_true_is_refused() {
+    CHECK(detail::asks_for_stream(Json::object({{"stream", true}})));
+    CHECK(!detail::asks_for_stream(Json::object({{"stream", false}})));
+    CHECK(!detail::asks_for_stream(std::nullopt));
 }
 
 int main() {
@@ -188,6 +198,8 @@ int main() {
     chat_reply_reads_text_tool_calls_and_energy();
     embeddings_round_trip();
     errors_keep_our_codes_and_map_others_by_status();
+    a_refused_key_is_invalid_key_only_from_openrouter();
+    only_stream_true_is_refused();
     if (failures) {
         std::printf("%d check(s) failed\n", failures);
         return 1;

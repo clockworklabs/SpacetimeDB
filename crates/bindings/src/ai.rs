@@ -1,7 +1,8 @@
 //! Model calls from procedures: `ctx.ai.chat` and `ctx.ai.embed`.
 //!
 //! Requests go to the reserved address `https://ai.spacetime.internal/v1`, which the host
-//! sends to the Spacetime AI gateway, or straight to a provider with the developer's own key.
+//! sends to the Spacetime AI gateway. `ctx.ai.openrouter(key)` sends them straight to OpenRouter
+//! with the developer's own key instead.
 
 use crate::http::{HttpClient, Request, Timeout};
 use spacetimedb_lib::TimeDuration;
@@ -14,6 +15,7 @@ pub use serde_json::Value as Json;
 pub type JsonObject = serde_json::Map<String, Json>;
 
 const GATEWAY_BASE_URL: &str = "https://ai.spacetime.internal/v1";
+const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 /// Longer than any ceiling; the host clamps it to its request-timeout ceiling.
 const REQUEST_TIMEOUT_SECS: i64 = 24 * 60 * 60;
 
@@ -170,12 +172,28 @@ pub struct EmbedUsage {
     pub energy_tev: f64,
 }
 
-/// Sends the call straight to a provider with the developer's own key, instead of through the gateway.
-/// `model` must then be the provider's own model name.
-#[derive(Clone, Debug)]
-pub struct OwnKey {
-    pub base_url: String,
-    pub api_key: String,
+/// Calls OpenRouter straight with the developer's own key, instead of through the gateway.
+/// Get one with [`Ai::openrouter`].
+pub struct OpenRouter<'a> {
+    ai: &'a Ai,
+    api_key: String,
+}
+
+impl OpenRouter<'_> {
+    pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
+        self.ai.chat_inner(req, Some(&self.api_key)).map_err(from_openrouter)
+    }
+    pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
+        self.ai.embed_inner(req, Some(&self.api_key)).map_err(from_openrouter)
+    }
+}
+
+/// Marks the error, so an empty OpenRouter balance isn't mistaken for a Spacetime cap.
+fn from_openrouter(error: AiError) -> AiError {
+    AiError {
+        message: format!("OpenRouter: {}", error.message),
+        ..error
+    }
 }
 
 /// A refused or failed call.
@@ -197,36 +215,47 @@ impl Ai {
     pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
         self.chat_inner(req, None)
     }
-    pub fn chat_with_key(&self, req: &ChatRequest, key: &OwnKey) -> Result<ChatReply, AiError> {
-        self.chat_inner(req, Some(key))
-    }
     pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
         self.embed_inner(req, None)
     }
-    pub fn embed_with_key(&self, req: &EmbedRequest, key: &OwnKey) -> Result<EmbedReply, AiError> {
-        self.embed_inner(req, Some(key))
+    /// Calls OpenRouter straight with the developer's own key. Read the key from `ctx.env`.
+    pub fn openrouter(&self, api_key: impl Into<String>) -> OpenRouter<'_> {
+        OpenRouter {
+            ai: self,
+            api_key: api_key.into(),
+        }
     }
 
-    fn chat_inner(&self, req: &ChatRequest, key: Option<&OwnKey>) -> Result<ChatReply, AiError> {
+    fn chat_inner(&self, req: &ChatRequest, key: Option<&str>) -> Result<ChatReply, AiError> {
+        if asks_for_stream(&req.extra) {
+            return Err(AiError {
+                code: "invalid_request".into(),
+                message: "Streamed replies aren't supported.".into(),
+            });
+        }
         let body = self.call("/chat/completions", chat_request_json(req), key)?;
         parse_chat_reply(body)
     }
 
-    fn embed_inner(&self, req: &EmbedRequest, key: Option<&OwnKey>) -> Result<EmbedReply, AiError> {
+    fn embed_inner(&self, req: &EmbedRequest, key: Option<&str>) -> Result<EmbedReply, AiError> {
         let body = self.call("/embeddings", embed_request_json(req), key)?;
         parse_embed_reply(body)
     }
 
-    /// Sends one call. The gateway retries failed calls, so the library doesn't.
-    fn call(&self, path: &str, body: Json, key: Option<&OwnKey>) -> Result<Json, AiError> {
-        let base = key.map_or(GATEWAY_BASE_URL, |k| k.base_url.trim_end_matches('/'));
+    /// Sends one call, without retrying. With `key`, it goes straight to OpenRouter.
+    fn call(&self, path: &str, body: Json, key: Option<&str>) -> Result<Json, AiError> {
+        let base = if key.is_some() {
+            OPENROUTER_BASE_URL
+        } else {
+            GATEWAY_BASE_URL
+        };
         let mut builder = Request::builder()
             .method("POST")
             .uri(format!("{base}{path}"))
             .header("content-type", "application/json")
             .extension(Timeout(TimeDuration::from_micros(REQUEST_TIMEOUT_SECS * 1_000_000)));
         if let Some(k) = key {
-            builder = builder.header("authorization", format!("Bearer {}", k.api_key));
+            builder = builder.header("authorization", format!("Bearer {k}"));
         }
         let request = builder.body(body.to_string()).map_err(|e| AiError {
             code: "invalid_request".into(),
@@ -240,7 +269,7 @@ impl Ai {
                 if (200..300).contains(&status) {
                     Ok(reply)
                 } else {
-                    Err(error_from_reply(status, &reply))
+                    Err(error_from_reply(status, &reply, key.is_some()))
                 }
             }
             // A dropped connection or other transport failure.
@@ -266,9 +295,9 @@ fn bad_reply(what: &str) -> AiError {
 
 /// Maps an error reply to an [`AiError`].
 ///
-/// The host and the gateway send string codes. OpenRouter and other providers may send
-/// a numeric code or none, so those map by status.
-fn error_from_reply(status: u16, reply: &Json) -> AiError {
+/// The host and the gateway send string codes. OpenRouter sends a numeric code, so its
+/// errors map by status.
+fn error_from_reply(status: u16, reply: &Json, openrouter: bool) -> AiError {
     const KNOWN: [&str; 6] = [
         "not_enabled",
         "insufficient_quota",
@@ -277,11 +306,6 @@ fn error_from_reply(status: u16, reply: &Json) -> AiError {
         "timeout",
         "upstream_error",
     ];
-    // Google's compatibility endpoint wraps the error in a one-element array.
-    let reply = match reply {
-        Json::Array(items) if items.len() == 1 => &items[0],
-        other => other,
-    };
     let message = reply
         .pointer("/error/message")
         .and_then(Json::as_str)
@@ -291,6 +315,7 @@ fn error_from_reply(status: u16, reply: &Json) -> AiError {
     let code = match given {
         Some(c) if KNOWN.contains(&c) => c,
         _ => match status {
+            401 if openrouter => "invalid_key",
             402 => "insufficient_quota",
             408 => "timeout",
             400 | 404 | 413 | 422 => "invalid_request",
@@ -302,6 +327,10 @@ fn error_from_reply(status: u16, reply: &Json) -> AiError {
         code: code.to_owned(),
         message,
     }
+}
+
+fn asks_for_stream(extra: &Option<JsonObject>) -> bool {
+    extra.as_ref().and_then(|e| e.get("stream")) == Some(&Json::Bool(true))
 }
 
 fn merge_extra(obj: &mut JsonObject, extra: &Option<JsonObject>) {
@@ -611,19 +640,32 @@ mod tests {
     #[test]
     fn errors_keep_our_codes_and_map_others_by_status() {
         let ours = json!({ "error": { "code": "insufficient_quota", "message": "cap" } });
-        assert_eq!(error_from_reply(402, &ours).code, "insufficient_quota");
-        assert_eq!(error_from_reply(402, &ours).message, "cap");
+        assert_eq!(error_from_reply(402, &ours, false).code, "insufficient_quota");
+        assert_eq!(error_from_reply(402, &ours, false).message, "cap");
 
         let numeric = json!({ "error": { "code": 429, "message": "slow down" } });
-        assert_eq!(error_from_reply(429, &numeric).code, "rate_limit_exceeded");
-
-        let google = json!([{ "error": { "code": 400, "message": "bad" } }]);
-        assert_eq!(error_from_reply(400, &google).code, "invalid_request");
-        assert_eq!(error_from_reply(400, &google).message, "bad");
+        assert_eq!(error_from_reply(429, &numeric, true).code, "rate_limit_exceeded");
 
         for (status, code) in [(408, "timeout"), (413, "invalid_request"), (500, "upstream_error")] {
-            assert_eq!(error_from_reply(status, &Json::Null).code, code);
+            assert_eq!(error_from_reply(status, &Json::Null, false).code, code);
         }
-        assert_eq!(error_from_reply(503, &Json::Null).message, "The call failed.");
+        assert_eq!(error_from_reply(503, &Json::Null, false).message, "The call failed.");
+    }
+
+    #[test]
+    fn a_refused_key_is_invalid_key_only_from_openrouter() {
+        let gateway = json!({ "error": { "code": "invalid_token", "message": "bad token" } });
+        assert_eq!(error_from_reply(401, &gateway, false).code, "upstream_error");
+        assert_eq!(error_from_reply(401, &Json::Null, true).code, "invalid_key");
+        // OpenRouter also sends 403 for a prompt its moderation flagged.
+        assert_eq!(error_from_reply(403, &Json::Null, true).code, "upstream_error");
+    }
+
+    #[test]
+    fn only_stream_true_is_refused() {
+        let with = |v: Json| Some(JsonObject::from_iter([("stream".to_owned(), v)]));
+        assert!(asks_for_stream(&with(json!(true))));
+        assert!(!asks_for_stream(&with(json!(false))));
+        assert!(!asks_for_stream(&None));
     }
 }
