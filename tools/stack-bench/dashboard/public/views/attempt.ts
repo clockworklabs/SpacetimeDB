@@ -45,6 +45,27 @@ function locate(sheet: CampaignSheet, attemptId: string): {
 
 const CATEGORY = { feature: 'Feature', production: 'Production', interface: 'Interface', unknown: 'Unclassified' };
 
+// Production check groups, read from the check's spec group in its key. A few checks whose key
+// names their feature instead are listed by key. Unmatched production checks stay "Production".
+const PRODUCTION_GROUPS: Array<[string, RegExp]> = [
+  ['Live updates', /\.live-state\./],
+  ['Outside changes', /\.external-data-sync\./],
+  ['Security', /access-control|access-specifications|operations-access/],
+  ['Concurrent use', /concurrency-safety|transactional-integrity|inventory-operations|integrity-specifications|conservation/],
+  ['Restarts', /state-durability|server-time/],
+];
+const PRODUCTION_GROUP_OF: Record<string, string> = {
+  'ecommerce.feature.accounts.accounts.1b': 'Security',
+  'ecommerce.l3.deferred-access.scheduled-work-access.317a': 'Security',
+  'ecommerce.returns-pricing.cancellation-and-return.3a': 'Concurrent use',
+  'ecommerce.returns-pricing.refund-accounting.203a': 'Concurrent use',
+  'ecommerce.l3.scheduled-restocks.scheduled-restocks.306a': 'Concurrent use',
+  'ecommerce.spec.search-ordering.search-ordering.402b': 'Concurrent use',
+  'ecommerce.l3.deferred-integrity.exactly-once.311a': 'Restarts',
+};
+const categoryOf = (check: AttemptCheck): string => check.category !== 'production' ? CATEGORY[check.category ?? 'unknown']
+  : PRODUCTION_GROUP_OF[check.key] ?? PRODUCTION_GROUPS.find(([, pattern]) => pattern.test(check.key))?.[0] ?? CATEGORY.production;
+
 function checkRow(check: AttemptCheck, grades: AttemptChecks['grades']): string {
   return `<tr><td class="k">${esc(check.id)}</td>`
     + `<td class="d"><details class="check-evidence" data-key="${esc(check.key)}">`
@@ -62,7 +83,7 @@ function checkRow(check: AttemptCheck, grades: AttemptChecks['grades']): string 
             ? '<p>No observation details were recorded.</p>' : '')
         + '</section>';
     }).join('') + '</details></td>'
-    + `<td>${CATEGORY[check.category ?? 'unknown']}</td><td class="h">`
+    + `<td>${categoryOf(check)}</td><td class="h">`
     + `${check.history.map((outcome, index) => `<span title="Grade ${index + 1}: ${esc(check.observations[index]?.status ?? 'NO RESULT')}"`
       + ` aria-label="Grade ${index + 1}: ${esc(check.observations[index]?.status ?? 'NO RESULT')}">${GLYPH[outcome] ?? GLYPH['not-run']}</span>`).join('')}`
     + '</td></tr>';

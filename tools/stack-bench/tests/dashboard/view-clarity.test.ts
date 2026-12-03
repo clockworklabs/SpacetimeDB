@@ -151,6 +151,11 @@ test('run pages keep evidence tabs and controls', () => {
         { status: 'PASS', summary: null, expected: null, actual: null },
       ] }] } });
   assert.match(categorized, /<td>Production<\/td>/);
+  const grouped = (key: string): string => attemptPage({ sheet, attemptId: attempt.id, tab: 'features', evidence: null, log: '',
+    checks: { attemptId: attempt.id, stack: 'spacetime', grades: [], checks: [{ id: 'p', key, description: 'Check', feature: 'Orders',
+      node: null, points: 1, category: 'production', outcome: 'pass', regressed: false, history: [], observations: [] }] } });
+  assert.match(grouped('ecommerce.spec.live-state.fulfilment-queue.1a'), /<td>Live updates<\/td>/);
+  assert.match(grouped('ecommerce.l3.deferred-integrity.exactly-once.311a'), /<td>Restarts<\/td>/);
   assert.match(categorized, /1 \/ 2/);
   assert.match(categorized, /Expected<\/div><pre>1 order/);
   assert.match(categorized, /Observed<\/div><pre>2 orders/);
