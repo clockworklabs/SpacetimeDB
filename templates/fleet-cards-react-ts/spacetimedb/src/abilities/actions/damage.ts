@@ -5,8 +5,8 @@ import type { Action } from '../types';
 
 export const damage: Action = {
   side: 'Enemy',
-  sentence: (amount, whom) =>
-    `deal ${amount} damage${whom ? ` to ${whom}` : ''}`,
+  text: (amount, target) =>
+    `deal ${amount} damage${target ? ` to ${target}` : ''}`,
   run({ ctx, gameId, self, effects }, amount, { ships, motherships }) {
     const wrecks: ShipRow[] = [];
     for (const id of ships) {

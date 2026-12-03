@@ -65,7 +65,7 @@ function parseAbility(value: unknown, i: number): Ability {
   if (side !== undefined && target === undefined) {
     fail(`${name}: ${actionName} needs a target`);
   }
-  if (shipsOnly && target !== undefined && !TARGETS[target].ships) {
+  if (shipsOnly && target !== undefined && !TARGETS[target].shipsOnly) {
     fail(`${name}: ${actionName} needs a ship target`);
   }
   return {
@@ -98,9 +98,9 @@ function problemWith(type: CardType, abilities: Ability[]) {
 function textOf(type: CardType, abilities: Ability[]) {
   return abilities
     .map(ability => {
-      const words = actionOf(ability).sentence(
+      const words = actionOf(ability).text(
         ability.amount,
-        targetOf(ability)?.whom
+        targetOf(ability)?.text
       );
       return type === 'Spell'
         ? words[0]!.toUpperCase() + words.slice(1)

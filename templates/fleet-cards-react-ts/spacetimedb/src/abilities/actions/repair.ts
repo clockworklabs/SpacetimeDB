@@ -4,8 +4,8 @@ import type { Action } from '../types';
 
 export const repair: Action = {
   side: 'Friendly',
-  sentence: (amount, whom) =>
-    `restore ${amount} hull${whom ? ` to ${whom}` : ''}`,
+  text: (amount, target) =>
+    `restore ${amount} hull${target ? ` to ${target}` : ''}`,
   run({ ctx, gameId, self, effects }, amount, { ships, motherships }) {
     for (const id of ships) {
       const target = ctx.db.ship.id.find(id);

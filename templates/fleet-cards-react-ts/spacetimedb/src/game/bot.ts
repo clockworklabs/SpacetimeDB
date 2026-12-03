@@ -23,11 +23,12 @@ function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
   };
   const aimed = def.abilities.find(ability => targetOf(ability)?.chosen);
   if (aimed) return actionOf(aimed).botTarget?.(use, aimed.amount) ?? {};
-  const sweep = def.abilities.some(
-    ability => targetOf(ability)?.sweep && actionOf(ability).side === 'Enemy'
-  );
-  const enemies = shipsOf(ctx, me.game_id, 1 - me.seat_index).length;
-  return sweep && enemies < 2 ? null : {};
+  // Wait until the spell hits two ships or a mothership.
+  const weak = def.abilities
+    .filter(ability => actionOf(ability).side === 'Enemy')
+    .map(ability => targetOf(ability)!.pick(use, 'Enemy'))
+    .some(picked => picked.motherships.length === 0 && picked.ships.length < 2);
+  return weak ? null : {};
 }
 
 export function playBotMove(ctx: Ctx, gameRow: Game) {

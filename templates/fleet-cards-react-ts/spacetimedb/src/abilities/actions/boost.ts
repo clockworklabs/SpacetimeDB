@@ -4,7 +4,7 @@ import type { Action } from '../types';
 export const boost: Action = {
   side: 'Friendly',
   shipsOnly: true,
-  sentence: (amount, whom) => `give ${whom ?? 'a ship'} +${amount}/+${amount}`,
+  text: (amount, target) => `give ${target ?? 'a ship'} +${amount}/+${amount}`,
   run({ ctx, self, effects }, amount, { ships }) {
     for (const id of ships) {
       const target = ctx.db.ship.id.find(id);

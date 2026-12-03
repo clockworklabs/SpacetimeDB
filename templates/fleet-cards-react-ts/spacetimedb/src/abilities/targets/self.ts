@@ -1,9 +1,9 @@
 import type { Target } from '../types';
 
 export const self: Target = {
-  whom: 'this ship',
+  text: 'this ship',
   self: true,
-  ships: true,
+  shipsOnly: true,
   pick: ({ self }) => ({
     ships: self !== undefined ? [self] : [],
     motherships: [],
