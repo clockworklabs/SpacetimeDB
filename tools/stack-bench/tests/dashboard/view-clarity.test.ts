@@ -156,6 +156,7 @@ test('run pages keep evidence tabs and controls', () => {
       node: null, points: 1, category: 'production', outcome: 'pass', regressed: false, history: [], observations: [] }] } });
   assert.match(grouped('ecommerce.spec.live-state.fulfilment-queue.1a'), /<td>Live updates<\/td>/);
   assert.match(grouped('ecommerce.l3.deferred-integrity.exactly-once.311a'), /<td>Restarts<\/td>/);
+  assert.match(grouped('ecommerce.spec.transactional-integrity.server-price.104a'), /<td>Security<\/td>/);
   assert.match(categorized, /1 \/ 2/);
   assert.match(categorized, /Expected<\/div><pre>1 order/);
   assert.match(categorized, /Observed<\/div><pre>2 orders/);

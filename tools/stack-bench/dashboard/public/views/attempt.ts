@@ -57,6 +57,7 @@ const PRODUCTION_GROUPS: Array<[string, RegExp]> = [
 const PRODUCTION_GROUP_OF: Record<string, string> = {
   'ecommerce.feature.accounts.accounts.1b': 'Security',
   'ecommerce.l3.deferred-access.scheduled-work-access.317a': 'Security',
+  'ecommerce.spec.transactional-integrity.server-price.104a': 'Security',
   'ecommerce.returns-pricing.cancellation-and-return.3a': 'Concurrent use',
   'ecommerce.returns-pricing.refund-accounting.203a': 'Concurrent use',
   'ecommerce.l3.scheduled-restocks.scheduled-restocks.306a': 'Concurrent use',
