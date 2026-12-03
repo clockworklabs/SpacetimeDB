@@ -22,6 +22,10 @@ fn tracked_files(dir: &str) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut files = BTreeMap::new();
     for path in output.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let path = String::from_utf8(path.to_vec())?;
+        // A file deleted from the working tree but still in the index counts as absent.
+        if !Path::new(&path).exists() {
+            continue;
+        }
         let rel = path.strip_prefix(&format!("{dir}/")).unwrap_or(&path).to_owned();
         files.insert(rel, fs::read(Path::new(&path))?);
     }
