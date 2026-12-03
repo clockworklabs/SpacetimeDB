@@ -52,12 +52,18 @@ const STATIC = new Map<string, readonly [file: string, contentType: string]>([
   ['/views/plans.js', ['views/plans.js', 'text/javascript; charset=utf-8']],
   ['/views/run-setup.js', ['views/run-setup.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
-  ['/spacetimedb-mark.svg', ['spacetimedb-mark.svg', 'image/svg+xml']],
+  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
   // The brand faces are served from here rather than a CDN: the dashboard's own
   // content-security-policy allows 'self' only, and the appliance has no
   // outbound access to fetch them at view time.
-  ['/fonts/inter-latin-variable.woff2', ['fonts/inter-latin-variable.woff2', 'font/woff2']],
-  ['/fonts/source-code-pro-latin-variable.woff2', ['fonts/source-code-pro-latin-variable.woff2', 'font/woff2']],
+  ['/fonts/source-sans-3-latin-400-normal.woff2', ['fonts/source-sans-3-latin-400-normal.woff2', 'font/woff2']],
+  ['/fonts/source-sans-3-latin-500-normal.woff2', ['fonts/source-sans-3-latin-500-normal.woff2', 'font/woff2']],
+  ['/fonts/source-sans-3-latin-600-normal.woff2', ['fonts/source-sans-3-latin-600-normal.woff2', 'font/woff2']],
+  ['/fonts/ibm-plex-mono-latin-400-normal.woff2', ['fonts/ibm-plex-mono-latin-400-normal.woff2', 'font/woff2']],
+  ['/fonts/ibm-plex-mono-latin-500-normal.woff2', ['fonts/ibm-plex-mono-latin-500-normal.woff2', 'font/woff2']],
+  ['/fonts/ibm-plex-mono-latin-600-normal.woff2', ['fonts/ibm-plex-mono-latin-600-normal.woff2', 'font/woff2']],
+  ['/fonts/newsreader-latin-500-normal.woff2', ['fonts/newsreader-latin-500-normal.woff2', 'font/woff2']],
+  ['/fonts/newsreader-latin-600-normal.woff2', ['fonts/newsreader-latin-600-normal.woff2', 'font/woff2']],
 ]);
 
 interface DashboardArgs {

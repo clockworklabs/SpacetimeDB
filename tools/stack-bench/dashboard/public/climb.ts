@@ -57,9 +57,9 @@ export function bigClimb(series: readonly ClimbPoint[], stage: (level: number) =
   const first = plots[0]!;
   const last = plots.at(-1)!;
   const best = plots.reduce((top1, item) => item.y < top1.y ? item : top1, first);
-  const label = (item: Plot, tone: string): string =>
+  const label = (item: Plot, tone: 'past' | 'now'): string =>
     `<text x="${item.x}" y="${item.y - 8 < top + 4 ? item.y + 16 : item.y - 8}" `
-    + `text-anchor="middle" fill="${tone}">`
+    + `text-anchor="middle" class="${tone}">`
     + `${Math.round(item.point.max ? 100 * item.point.score / item.point.max : 0)}</text>`;
   return `<div class="chart-scroll" role="region" aria-label="Score history" tabindex="0"><svg class="bigclimb" viewBox="0 0 1060 170" role="img" aria-label="Weighted score by completed grade" preserveAspectRatio="xMidYMid meet"><title>Weighted score by completed grade. Each grade can cover a different scope.</title>${bands.join('')}`
     + [0, 50, 100].map(value => {
@@ -72,6 +72,6 @@ export function bigClimb(series: readonly ClimbPoint[], stage: (level: number) =
     + plots.map(item => `<circle class="ev${item.point.unaided || item === first ? ' first' : ''}`
       + `${item === last ? ' now' : ''}" cx="${item.x}" cy="${item.y}" r="${
         item.point.unaided || item === last ? 4.5 : 3.5}">${pointTitle(item.point)}</circle>`).join('')
-    + label(first, '#b6c0cf') + (best === first || best === last ? '' : label(best, '#b6c0cf'))
-    + (last === first ? '' : label(last, '#e6e9f0')) + '</svg></div>';
+    + label(first, 'past') + (best === first || best === last ? '' : label(best, 'past'))
+    + (last === first ? '' : label(last, 'now')) + '</svg></div>';
 }

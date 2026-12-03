@@ -44,7 +44,7 @@ export function topbar({ page, key, canStart, resumable, controllerOwner, error,
   const nav = (on: boolean, label: string, href: string): string =>
     `<a class="${on ? 'on' : ''}" href="${href}">${label}</a>`;
   return '<div class="topbar"><a class="brand" href="/">'
-    + '<img src="/spacetimedb-mark.svg" alt="" width="26" height="24"><b>STACK BENCH</b></a>'
+    + '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><g transform="scale(1 -1) translate(0 -32)"><path d="M21.6 24.7954L16 27.2L10.4 24.7954V20.6103L16 23.0149L21.6 20.6102V24.7954Z"/><path d="M24.4 18.2768L16 21.8837L7.6 18.2768V14.0916L16 17.6986L24.4 14.0916V18.2768Z"/><path d="M27.2 9.60922V11.6508L16 16.46L4.8 11.6508V9.60922L16 4.8L27.2 9.60922Z"/></g></svg><b>StackBench</b></a>'
     + `<nav class="nav">${nav(page === 'campaigns' || page === 'campaign', 'Campaigns', '/')}`
     + `${nav(page === 'check-guide', 'Checks', '/checks')}</nav><div class="tools">${stop}${resume}${files}`
     + '<a class="btn primary" href="/new">New run</a></div></div>';

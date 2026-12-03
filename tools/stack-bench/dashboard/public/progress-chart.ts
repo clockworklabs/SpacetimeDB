@@ -63,10 +63,11 @@ export function progressChart(sheet: CampaignSheet, progression: CampaignProgres
     + '</div></div>';
   const valueLabel = (value: number, upper = false, decimals = 1) => metric === 'cost'
     ? `${upper ? '≤' : ''}$${value.toFixed(2)}` : `${value.toFixed(decimals)}%`;
-  const brandColors: Record<string, string> = { spacetime: '#4cf490', mongodb: '#b45af2', postgres: '#336791',
-    supabase: '#1f9d6a' };
-  const color = (stack: string) => brandColors[stack]
-    ?? `hsl(${Array.from(stack).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 360, 0)},65%,65%)`;
+  // The stack colors of stackbench.org.
+  const stackColors: Record<string, string> = { spacetime: '#7b6fd4', postgres: '#2f78cf', mongodb: '#1f8a62',
+    convex: '#d35050', supabase: '#c2447a', firebase: '#b37600' };
+  const color = (stack: string) => stackColors[stack]
+    ?? `hsl(${Array.from(stack).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 360, 0)},55%,36%)`;
   const marker = (repetition: number, x: number, y: number, title = '') => {
     const shape = (repetition - 1) % 3;
     return shape === 1 ? `<rect x="${x - 3}" y="${y - 3}" width="6" height="6">${title}</rect>`
