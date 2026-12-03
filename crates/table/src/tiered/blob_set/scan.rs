@@ -5,10 +5,7 @@ use spacetimedb_data_structures::map::IntMap;
 
 use crate::{
     blob_store::BlobHash,
-    tiered::{
-        blob_set::BlobEntry, map::BlobHashWrapper, BlobHandle, BudgetPermit, ObjectBytes, ObjectStoreError,
-        TieredStorage,
-    },
+    tiered::{blob_set::BlobEntry, map::BlobHashWrapper, BlobHandle, ObjectBytes, ObjectStoreError, TieredStorage},
 };
 
 pub struct ScannedBlob<'a> {
@@ -22,11 +19,17 @@ impl<'a> ScannedBlob<'a> {
     pub fn data(&self) -> Result<impl AsRef<[u8]>, ObjectStoreError> {
         match &self.thunk {
             ScannedBlobThunk::Resident(bytes) => Ok(ScannedBlobData::Resident(bytes.clone())),
-            ScannedBlobThunk::Stored { size } => {
-                let permit = self.storage.acquire_local_permit_without_eviction(*size)?;
+            ScannedBlobThunk::Stored { .. } => {
                 let bytes = self.storage.read(self.hash.into())?;
-                Ok(ScannedBlobData::Stored(StoredBlobData { bytes, permit }))
+                Ok(ScannedBlobData::Stored(StoredBlobData { bytes }))
             }
+        }
+    }
+
+    pub fn size(&self) -> u64 {
+        match &self.thunk {
+            ScannedBlobThunk::Resident(handle) => handle.size(),
+            ScannedBlobThunk::Stored { size } => *size,
         }
     }
 }
@@ -52,16 +55,13 @@ impl AsRef<[u8]> for ScannedBlobData {
 
 struct StoredBlobData {
     bytes: ObjectBytes,
-    #[allow(unused)]
-    permit: BudgetPermit,
 }
 
 /// Provides iteration over all blobs in the set.
 ///
 /// Yields the [BlobHandle] of resident blobs, and loads non-resident blobs from
-/// storage when requested. Loading non-resident blobs is subject to budget
-/// accounting; to avoid exhaustion, yielded blobs should be dropped before
-/// advancing the iterator.
+/// storage when requested. Loading non-resident blobs is **not** subject to
+/// budget accounting.
 ///
 /// **NOTE** that values of this type hold a read lock of the entry map. A
 /// [BlobScan] must be dropped before entering a section that may trigger
