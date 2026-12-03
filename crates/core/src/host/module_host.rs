@@ -2278,14 +2278,15 @@ impl ModuleHost {
 
     pub async fn disconnect_client(&self, client_id: ClientActorId) {
         log::trace!("disconnecting client {client_id}");
-        if let Err(e) = call_instance!(
+        if let Err(e @ NoSuchModule) = call_instance!(
             self,
             "disconnect_client",
             client_id,
             |client_id, inst| inst.disconnect_client(client_id),
             |client_id, inst| inst.disconnect_client(client_id).await,
         ) {
-            log::error!("Error from client_disconnected transaction: {e}");
+            // Skipping client disconnect callback: module host is already closed.
+            log::warn!("Error from client_disconnected transaction: {e}");
         }
     }
 
