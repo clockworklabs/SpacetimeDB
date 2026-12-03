@@ -61,12 +61,12 @@ export function runDestroyed(ctx: Ctx, wreck: ShipRow, effects: Effect[]) {
   runAbilities(
     {
       ctx,
-      gameId: wreck.game_id,
-      seatIndex: wreck.seat_index,
+      gameId: wreck.gameId,
+      seatIndex: wreck.seatIndex,
       self: wreck.id,
       effects,
     },
-    definitionOf(ctx, wreck.definition_id),
+    definitionOf(ctx, wreck.definitionId),
     TriggerCode.Destroyed
   );
 }

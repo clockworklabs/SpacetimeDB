@@ -7,12 +7,12 @@ import { damageMothership, damageShip } from './effects';
 
 export function startMove(ctx: Ctx) {
   for (const seatRow of ctx.db.seat.identity.filter(ctx.sender)) {
-    const gameRow = ctx.db.game.id.find(seatRow.game_id);
+    const gameRow = ctx.db.game.id.find(seatRow.gameId);
     if (!gameRow || gameRow.phase.tag !== 'Playing') continue;
-    if (gameRow.active_seat !== seatRow.seat_index) {
+    if (gameRow.activeSeat !== seatRow.seatIndex) {
       throw new SenderError('It is not your turn');
     }
-    const me = ctx.db.seat.id.update({ ...seatRow, missed_turns: 0 });
+    const me = ctx.db.seat.id.update({ ...seatRow, missedTurns: 0 });
     return { gameRow, me };
   }
   throw new SenderError('You are not in a game');
@@ -20,11 +20,11 @@ export function startMove(ctx: Ctx) {
 
 function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   const row = ctx.db.card.id.find(cardId);
-  if (!row || !row.owner.isEqual(me.identity) || row.game_id !== me.game_id) {
+  if (!row || !row.owner.isEqual(me.identity) || row.gameId !== me.gameId) {
     throw new SenderError('That card is not yours');
   }
-  if (!row.in_hand) throw new SenderError('That card is not in your hand');
-  const def = definitionOf(ctx, row.definition_id);
+  if (!row.inHand) throw new SenderError('That card is not in your hand');
+  const def = definitionOf(ctx, row.definitionId);
   if (def.cost > me.energy) throw new SenderError('Not enough energy');
   return { row, def };
 }
@@ -34,7 +34,7 @@ function spend(ctx: Ctx, me: Seat, row: CardRow, def: CardDefinition) {
   ctx.db.seat.id.update({
     ...me,
     energy: me.energy - def.cost,
-    hand_count: me.hand_count - 1,
+    handCount: me.handCount - 1,
   });
 }
 
@@ -47,11 +47,11 @@ function recordCard(
   effects: Effect[]
 ) {
   ctx.db.move.insert({
-    game_id: me.game_id,
-    seat_index: me.seat_index,
+    gameId: me.gameId,
+    seatIndex: me.seatIndex,
     kind: {
       tag: 'Card',
-      value: { card_id: row.id, ...faceOf(def, row.holo), ship_id: shipId },
+      value: { cardId: row.id, ...faceOf(def, row.holo), shipId: shipId },
     },
     effects,
   });
@@ -64,7 +64,7 @@ export function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   }
   const { slots } = rulesOf(ctx);
   if (slot >= slots) throw new SenderError('There is no such slot');
-  const fleet = shipsOf(ctx, me.game_id, me.seat_index);
+  const fleet = shipsOf(ctx, me.gameId, me.seatIndex);
   if (fleet.length >= slots) {
     throw new SenderError(`You can have at most ${slots} ships`);
   }
@@ -75,14 +75,14 @@ export function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   spend(ctx, me, row, def);
   const arrived = ctx.db.ship.insert({
     id: 0n,
-    game_id: me.game_id,
-    seat_index: me.seat_index,
+    gameId: me.gameId,
+    seatIndex: me.seatIndex,
     slot,
-    definition_id: def.id,
+    definitionId: def.id,
     name: def.name,
     attack: def.attack,
     hull: def.hull,
-    max_hull: def.hull,
+    maxHull: def.hull,
     shield: def.shield,
     text: def.text,
     holo: row.holo,
@@ -92,8 +92,8 @@ export function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   runAbilities(
     {
       ctx,
-      gameId: me.game_id,
-      seatIndex: me.seat_index,
+      gameId: me.gameId,
+      seatIndex: me.seatIndex,
       self: arrived.id,
       effects,
     },
@@ -119,12 +119,8 @@ export function castSpell(
   }
   if (targetShipId !== undefined) {
     const target = ctx.db.ship.id.find(targetShipId);
-    const wanted = aim === 'Enemy' ? 1 - me.seat_index : me.seat_index;
-    if (
-      !target ||
-      target.game_id !== me.game_id ||
-      target.seat_index !== wanted
-    ) {
+    const wanted = aim === 'Enemy' ? 1 - me.seatIndex : me.seatIndex;
+    if (!target || target.gameId !== me.gameId || target.seatIndex !== wanted) {
       throw new SenderError(
         aim === 'Enemy' ? 'Pick an enemy ship' : 'Pick one of your ships'
       );
@@ -136,8 +132,8 @@ export function castSpell(
   runAbilities(
     {
       ctx,
-      gameId: me.game_id,
-      seatIndex: me.seat_index,
+      gameId: me.gameId,
+      seatIndex: me.seatIndex,
       chosen: targetShipId,
       effects,
     },
@@ -156,22 +152,22 @@ export function resolveAttack(
   const attacker = ctx.db.ship.id.find(shipId);
   if (
     !attacker ||
-    attacker.game_id !== me.game_id ||
-    attacker.seat_index !== me.seat_index
+    attacker.gameId !== me.gameId ||
+    attacker.seatIndex !== me.seatIndex
   ) {
     throw new SenderError('That ship is not yours');
   }
   if (!attacker.ready) throw new SenderError('That ship cannot attack yet');
 
-  const enemySeat = 1 - me.seat_index;
-  const shieldUp = shipsOf(ctx, me.game_id, enemySeat).some(row => row.shield);
+  const enemySeat = 1 - me.seatIndex;
+  const shieldUp = shipsOf(ctx, me.gameId, enemySeat).some(row => row.shield);
   const target =
     targetShipId === undefined ? undefined : ctx.db.ship.id.find(targetShipId);
   if (targetShipId !== undefined) {
     if (
       !target ||
-      target.game_id !== me.game_id ||
-      target.seat_index !== enemySeat
+      target.gameId !== me.gameId ||
+      target.seatIndex !== enemySeat
     ) {
       throw new SenderError('Pick an enemy ship to attack');
     }
@@ -184,7 +180,7 @@ export function resolveAttack(
   const effects: Effect[] = [];
   const dealt = attacker.attack;
   if (!target) {
-    damageMothership(ctx, me.game_id, enemySeat, dealt, undefined, effects);
+    damageMothership(ctx, me.gameId, enemySeat, dealt, undefined, effects);
   } else {
     const hit = damageShip(ctx, target, dealt, undefined, effects);
     if (hit) runDestroyed(ctx, hit, effects);
@@ -195,11 +191,11 @@ export function resolveAttack(
     if (struck) runDestroyed(ctx, struck, effects);
   }
   ctx.db.move.insert({
-    game_id: me.game_id,
-    seat_index: me.seat_index,
+    gameId: me.gameId,
+    seatIndex: me.seatIndex,
     kind: {
       tag: 'Attack',
-      value: { ship_id: attacker.id, target_ship_id: target?.id },
+      value: { shipId: attacker.id, targetShipId: target?.id },
     },
     effects,
   });

@@ -154,9 +154,9 @@ export const cards: Kind = {
   },
   check(ctx) {
     for (const table of [ctx.db.card, ctx.db.ship]) {
-      for (const { definition_id } of table.iter()) {
-        if (!ctx.db.cardDefinition.id.find(definition_id)) {
-          fail(`card ${nameOf(CardCode, definition_id)} is in a game`);
+      for (const { definitionId } of table.iter()) {
+        if (!ctx.db.cardDefinition.id.find(definitionId)) {
+          fail(`card ${nameOf(CardCode, definitionId)} is in a game`);
         }
       }
     }

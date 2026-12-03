@@ -10,7 +10,7 @@ export function faceOf(def: CardDefinition, holo: boolean) {
   const { id, name, cost, type, attack, hull, shield, charge, text, harm } =
     def;
   return {
-    definition_id: id,
+    definitionId: id,
     name,
     cost,
     type,
@@ -38,19 +38,19 @@ export function schedule(
   seconds: number
 ) {
   ctx.db.gameTimer.insert({
-    scheduled_id: 0n,
-    scheduled_at: ScheduleAt.time(
+    scheduledId: 0n,
+    scheduledAt: ScheduleAt.time(
       secondsFromNow(ctx, seconds).microsSinceUnixEpoch
     ),
-    game_id: gameId,
+    gameId: gameId,
     turn,
     kind: { tag: kind },
   });
 }
 
 export function seatsOf(ctx: Ctx, gameId: bigint) {
-  return [...ctx.db.seat.game_id.filter(gameId)].sort(
-    (a, b) => a.seat_index - b.seat_index
+  return [...ctx.db.seat.gameId.filter(gameId)].sort(
+    (a, b) => a.seatIndex - b.seatIndex
   );
 }
 
@@ -59,8 +59,8 @@ export const seatOf = (ctx: Ctx, gameId: bigint, seatIndex: number) =>
   seatsOf(ctx, gameId)[seatIndex]!;
 
 export function shipsOf(ctx: Ctx, gameId: bigint, seatIndex: number) {
-  return [...ctx.db.ship.game_id.filter(gameId)].filter(
-    row => row.seat_index === seatIndex
+  return [...ctx.db.ship.gameId.filter(gameId)].filter(
+    row => row.seatIndex === seatIndex
   );
 }
 

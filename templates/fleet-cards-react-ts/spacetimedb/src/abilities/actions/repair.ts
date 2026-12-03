@@ -18,9 +18,9 @@ export const repair: Action = {
   },
   botTarget({ ctx, gameId, seatIndex }, amount) {
     const me = seatOf(ctx, gameId, seatIndex);
-    if (me.hull <= rulesOf(ctx).mothership_hull - amount) return {};
+    if (me.hull <= rulesOf(ctx).mothershipHull - amount) return {};
     const hurt = shipsOf(ctx, gameId, seatIndex).find(
-      row => row.max_hull - row.hull >= amount
+      row => row.maxHull - row.hull >= amount
     );
     return hurt ? { target: hurt.id } : null;
   },

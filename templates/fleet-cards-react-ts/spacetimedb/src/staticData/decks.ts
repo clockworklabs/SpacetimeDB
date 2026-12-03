@@ -18,13 +18,13 @@ export const decks: Kind = {
     const cards = list(file.cards, 'cards').map((value, i) => {
       const name = `cards[${i}]`;
       const row = only(record(value, name), name, ['card', 'copies']);
-      const card_id = code(row.card, `${name}.card`, CardCode, 65535);
-      if (!ctx.db.cardDefinition.id.find(card_id)) {
-        fail(`${name}: there is no card ${nameOf(CardCode, card_id)}`);
+      const cardId = code(row.card, `${name}.card`, CardCode, 65535);
+      if (!ctx.db.cardDefinition.id.find(cardId)) {
+        fail(`${name}: there is no card ${nameOf(CardCode, cardId)}`);
       }
-      return { card_id, copies: whole(row.copies, `${name}.copies`, 1) };
+      return { cardId, copies: whole(row.copies, `${name}.copies`, 1) };
     });
-    const ids = cards.map(card => card.card_id);
+    const ids = cards.map(card => card.cardId);
     const twice = ids.find((card, i) => ids.indexOf(card) !== i);
     if (twice) fail(`card ${nameOf(CardCode, twice)} is listed twice`);
     const size = cards.reduce((sum, card) => sum + card.copies, 0);

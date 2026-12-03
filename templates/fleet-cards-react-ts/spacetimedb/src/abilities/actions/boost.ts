@@ -13,14 +13,14 @@ export const boost: Action = {
         ...target,
         attack: Math.min(255, target.attack + amount),
         hull: Math.min(255, target.hull + amount),
-        max_hull: Math.min(255, target.max_hull + amount),
+        maxHull: Math.min(255, target.maxHull + amount),
       });
       effects.push({
         kind: { tag: 'Boost' },
-        seat_index: target.seat_index,
-        ship_id: id,
+        seatIndex: target.seatIndex,
+        shipId: id,
         amount,
-        source_ship_id: self,
+        sourceShipId: self,
       });
     }
     return [];

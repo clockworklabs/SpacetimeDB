@@ -18,12 +18,12 @@ export const init = spacetimedb.init(ctx => {
   ctx.db.admin.insert({ identity: ctx.sender });
 });
 
-export const clear_staged_data = spacetimedb.reducer(ctx => {
+export const clearStagedData = spacetimedb.reducer(ctx => {
   requireAdmin(ctx);
   ctx.db.stagedData.clear();
 });
 
-export const stage_data = spacetimedb.reducer(
+export const stageData = spacetimedb.reducer(
   { files: t.array(StagedFile) },
   (ctx, { files }) => {
     requireAdmin(ctx);
@@ -32,7 +32,7 @@ export const stage_data = spacetimedb.reducer(
 );
 
 // Replaces all game data at once, or changes nothing.
-export const commit_staged_data = spacetimedb.reducer(ctx => {
+export const commitStagedData = spacetimedb.reducer(ctx => {
   requireAdmin(ctx);
   for (const file of ctx.db.stagedData.iter()) {
     if (!KINDS[file.kind]) {

@@ -17,8 +17,8 @@ function botSlot(ctx: Ctx, gameId: bigint, seatIndex: number) {
 function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
   const use = {
     ctx,
-    gameId: me.game_id,
-    seatIndex: me.seat_index,
+    gameId: me.gameId,
+    seatIndex: me.seatIndex,
     effects: [],
   };
   const aimed = def.abilities.find(ability => targetOf(ability)?.chosen);
@@ -32,11 +32,11 @@ function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
 }
 
 export function playBotMove(ctx: Ctx, gameRow: Game) {
-  const seatIndex = gameRow.active_seat;
+  const seatIndex = gameRow.activeSeat;
   // Otherwise a long bot turn cut short by the timer counts as missed.
   const me = ctx.db.seat.id.update({
     ...seatOf(ctx, gameRow.id, seatIndex),
-    missed_turns: 0,
+    missedTurns: 0,
   });
   const nextMove = () =>
     schedule(
@@ -44,12 +44,12 @@ export function playBotMove(ctx: Ctx, gameRow: Game) {
       gameRow.id,
       gameRow.turn,
       'BotTurn',
-      rulesOf(ctx).bot_move_seconds
+      rulesOf(ctx).botMoveSeconds
     );
 
-  const hand = [...ctx.db.card.game_id.filter(gameRow.id)]
-    .filter(row => row.seat_index === seatIndex && row.in_hand)
-    .map(row => ({ row, def: definitionOf(ctx, row.definition_id) }))
+  const hand = [...ctx.db.card.gameId.filter(gameRow.id)]
+    .filter(row => row.seatIndex === seatIndex && row.inHand)
+    .map(row => ({ row, def: definitionOf(ctx, row.definitionId) }))
     .sort((a, b) => b.def.cost - a.def.cost);
   for (const { row, def } of hand) {
     if (def.cost > me.energy) continue;

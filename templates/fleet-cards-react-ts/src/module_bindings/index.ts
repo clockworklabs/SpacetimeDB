@@ -134,78 +134,22 @@ const reducersSchema = __reducers(
 const proceduresSchema = __procedures(
 );
 
-type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
-  tables: typeof tablesSchema.schemaType.tables & {
-    /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
-    readonly "my_games": Omit<typeof tablesSchema.schemaType.tables["myGames"], "accessorName"> & { readonly accessorName: "my_games" };
-    /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
-    readonly "my_hand": Omit<typeof tablesSchema.schemaType.tables["myHand"], "accessorName"> & { readonly accessorName: "my_hand" };
-    /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
-    readonly "my_player": Omit<typeof tablesSchema.schemaType.tables["myPlayer"], "accessorName"> & { readonly accessorName: "my_player" };
-    /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
-    readonly "my_seats": Omit<typeof tablesSchema.schemaType.tables["mySeats"], "accessorName"> & { readonly accessorName: "my_seats" };
-    /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
-    readonly "my_ships": Omit<typeof tablesSchema.schemaType.tables["myShips"], "accessorName"> & { readonly accessorName: "my_ships" };
-  };
-};
-
 /** The remote SpacetimeDB module schema, both runtime and type information. */
 const REMOTE_MODULE = {
   versionInfo: {
     cliVersion: "2.17.0" as const,
   },
-  tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
+  tables: tablesSchema.schemaType.tables,
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
-  __SchemaWithTableAccessorAliases,
+  typeof tablesSchema.schemaType,
   typeof reducersSchema.reducersType,
   typeof proceduresSchema
 >;
 
-const tableAccessorAliases = {
-  "my_games": "myGames",
-  "my_hand": "myHand",
-  "my_player": "myPlayer",
-  "my_seats": "mySeats",
-  "my_ships": "myShips",
-} as const;
-
-function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
-  const out = Object.create(Object.getPrototypeOf(target)) as T & Record<string, unknown>;
-  Object.defineProperties(out, Object.getOwnPropertyDescriptors(target));
-  for (const [deprecatedAccessor, targetAccessor] of Object.entries(tableAccessorAliases)) {
-    if (deprecatedAccessor in out) {
-      continue;
-    }
-    Object.defineProperty(out, deprecatedAccessor, {
-      enumerable: true,
-      configurable: false,
-      get: () => out[targetAccessor],
-    });
-  }
-  return freeze ? Object.freeze(out) : out;
-}
-
-export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
-
-type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
-export type Tables = __TablesBase & {
-  /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
-  readonly "my_games": __TablesBase["myGames"];
-  /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
-  readonly "my_hand": __TablesBase["myHand"];
-  /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
-  readonly "my_player": __TablesBase["myPlayer"];
-  /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
-  readonly "my_seats": __TablesBase["mySeats"];
-  /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
-  readonly "my_ships": __TablesBase["myShips"];
-};
-
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */
-const tablesBase: __TablesBase = __makeQueryBuilder(tablesSchema.schemaType);
-export const tables: Tables = __withTableAccessorAliases(tablesBase, true) as Tables;
+export const tables: __QueryBuilder<typeof tablesSchema.schemaType> = __makeQueryBuilder(tablesSchema.schemaType);
 
 /** The reducers available in this remote SpacetimeDB module. */
 export const reducers = __convertToAccessorMap(reducersSchema.reducersType.reducers);
@@ -232,11 +176,6 @@ export class DbConnectionBuilder extends __DbConnectionBuilder<DbConnection> {}
 
 /** The typed database connection to manage connections to the remote SpacetimeDB instance. This class has type information specific to the generated module. */
 export class DbConnection extends __DbConnectionImpl<typeof REMOTE_MODULE> {
-  constructor(config: __DbConnectionConfig<typeof REMOTE_MODULE>) {
-    super(config);
-    this.db = __withTableAccessorAliases(this.db);
-  }
-
   /** Creates a new {@link DbConnectionBuilder} to configure and connect to the remote SpacetimeDB instance. */
   static builder = (): DbConnectionBuilder => {
     return new DbConnectionBuilder(REMOTE_MODULE, (config: __DbConnectionConfig<typeof REMOTE_MODULE>) => new DbConnection(config));

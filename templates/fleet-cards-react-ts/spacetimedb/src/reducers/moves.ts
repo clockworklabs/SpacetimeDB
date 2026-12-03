@@ -1,27 +1,27 @@
 import { t } from 'spacetimedb/server';
-import { castSpell, playCard, resolveAttack, startMove } from '../game/moves';
+import * as moves from '../game/moves';
 import spacetimedb from '../schema';
 
-export const play_card = spacetimedb.reducer(
-  { card_id: t.u64(), slot: t.u8() },
-  (ctx, { card_id, slot }) => {
-    const { me } = startMove(ctx);
-    playCard(ctx, me, card_id, slot);
+export const playCard = spacetimedb.reducer(
+  { cardId: t.u64(), slot: t.u8() },
+  (ctx, { cardId, slot }) => {
+    const { me } = moves.startMove(ctx);
+    moves.playCard(ctx, me, cardId, slot);
   }
 );
 
-export const cast_spell = spacetimedb.reducer(
-  { card_id: t.u64(), target_ship_id: t.u64().optional() },
-  (ctx, { card_id, target_ship_id }) => {
-    const { me } = startMove(ctx);
-    castSpell(ctx, me, card_id, target_ship_id);
+export const castSpell = spacetimedb.reducer(
+  { cardId: t.u64(), targetShipId: t.u64().optional() },
+  (ctx, { cardId, targetShipId }) => {
+    const { me } = moves.startMove(ctx);
+    moves.castSpell(ctx, me, cardId, targetShipId);
   }
 );
 
 export const attack = spacetimedb.reducer(
-  { ship_id: t.u64(), target_ship_id: t.u64().optional() },
-  (ctx, { ship_id, target_ship_id }) => {
-    const { me } = startMove(ctx);
-    resolveAttack(ctx, me, ship_id, target_ship_id);
+  { shipId: t.u64(), targetShipId: t.u64().optional() },
+  (ctx, { shipId, targetShipId }) => {
+    const { me } = moves.startMove(ctx);
+    moves.resolveAttack(ctx, me, shipId, targetShipId);
   }
 );

@@ -1,7 +1,7 @@
 import { SenderError, t } from 'spacetimedb/server';
 import spacetimedb from '../schema';
 
-export const set_name = spacetimedb.reducer(
+export const setName = spacetimedb.reducer(
   { name: t.string() },
   (ctx, { name }) => {
     const trimmed = name.trim();
