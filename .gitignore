@@ -271,6 +271,7 @@ nul
 # Local Claude Code state (the rest of .claude is tracked; see `cargo ci agents-claude-sync`)
 .claude/worktrees/
 .claude/*.lock
+.claude/settings.local.json
 
 # Any local file
 *.local
