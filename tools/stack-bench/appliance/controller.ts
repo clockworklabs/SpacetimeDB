@@ -107,6 +107,7 @@ export function controllerChildEnvironment(source: NodeJS.ProcessEnv = process.e
   // clearing credentials belonging to other providers.
   if (source.STACK_BENCH_CREDENTIAL_PROFILES_FILE) {
     const selected = modes[source.STACK_BENCH_AGENT_AUTH ?? 'subscription-token'];
+    if (requireAgentAuth && !selected) throw new Error(`STACK_BENCH_AGENT_AUTH must be ${Object.keys(modes).join(' or ')}`);
     if (selected && source[selected[0]]?.trim()) env[selected[1]] = source[selected[0]]!.trim();
     return env;
   }

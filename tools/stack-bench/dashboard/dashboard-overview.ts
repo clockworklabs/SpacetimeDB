@@ -19,7 +19,7 @@ export interface OverviewCampaign {
   createdAt: string;
   models: number;
   stacks: number;
-  // The best model-on-stack score in the batch, from 0 to 1, scored as on the batch page.
+  // The best model-on-stack score in the study, from 0 to 1, scored as on the study page.
   best: number | null;
   cost: CampaignSheet['spend'];
 }
@@ -35,7 +35,7 @@ export type OverviewEntry = OverviewCampaign | UnreadableOverviewCampaign;
 
 const overviewCache = new Map<string, { fingerprint: string; plan: CompiledCampaignPlan; campaign: OverviewCampaign }>();
 
-// No logs and no grading qualification: those are read when the batch is opened.
+// No logs and no grading qualification: those are read when the study is opened.
 function overviewCampaign(directory: string): { plan: CompiledCampaignPlan; campaign: OverviewCampaign } {
   const { plan, state } = dashboardCampaignState(directory);
   const { rows, index } = sheetRows(plan);
@@ -49,7 +49,7 @@ function overviewCampaign(directory: string): { plan: CompiledCampaignPlan; camp
     cost: executionSpend(inspected.map(attempt => ({ cost: attempt.spend, knownCostUsd: attempt.spend.knownCostUsd }))) } };
 }
 
-// Unchanged evidence is not read again. A controller that stopped mid-batch needs attention.
+// Unchanged evidence is not read again. A controller that stopped mid-study needs attention.
 function cachedOverviewCampaign(directory: string, options: ViewOptions): OverviewCampaign {
   const fingerprint = campaignFingerprint(directory, [CAMPAIGN_FILE.plan, CAMPAIGN_FILE.state], [ARTIFACT_FILE.run]);
   const cached = overviewCache.get(directory);
@@ -59,7 +59,7 @@ function cachedOverviewCampaign(directory: string, options: ViewOptions): Overvi
     ? { ...fresh.campaign, status: 'attention-required' } : fresh.campaign;
 }
 
-// Newest first, twenty to a page. Only the batches on the page are read.
+// Newest first, twenty to a page. Only the studies on the page are read.
 export function overviewPage(resultsRoot: string, requestedPage = 1, options: ViewOptions = {}) {
   const campaignsRoot = join(resultsRoot, 'campaigns');
   const index: Array<{ key: string; createdAt: string }> = [];

@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readGrokLogin } from '../src/agents/grok-login.js';
 import { readAgyLogin } from '../src/agents/agy-login.js';
+import { readCodexLogin } from '../src/agents/codex-login.js';
 import { resolveContainerImage } from '../src/runtime/container-image.js';
 import { DATABASE_IMAGES } from '../src/stacks/database-containers.js';
 import { stackReleaseImages } from '../src/stacks/stack-identities.js';
@@ -78,23 +80,37 @@ function checkSecretName(name: string | undefined): void {
   if (!SECRET_NAMES.includes(name ?? '')) throw new Error(`secret name must be ${SECRET_NAMES.join(', ')}`);
 }
 
-export function writeStateSecret(name: string | undefined, input: string,
-  root = '/state'): void {
+/** The value as stored: one line, with account logins compacted from their JSON file. */
+export function normalizeStateSecret(name: string | undefined, input: string): string {
   checkSecretName(name);
   let value = input.trim();
   if (name === 'codex_auth' || name === 'grok_auth' || name === 'agy_auth') {
     try { value = JSON.stringify(JSON.parse(value)); }
     catch { throw new Error(`${name} must be valid JSON from the agent's account login`); }
+    if (name === 'codex_auth') readCodexLogin(value);
     if (name === 'grok_auth') readGrokLogin(value);
     if (name === 'agy_auth') readAgyLogin(value);
   }
   if (!value || /[\r\n]/.test(value)) {
     throw new Error('secret must be one non-empty line');
   }
+  return value;
+}
+
+// A reader never sees a half-written file: the value lands in a temporary file that replaces the old one.
+export function writeStateFile(path: string, contents: string): void {
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, contents, { mode: 0o600, flag: 'wx' });
+  try { renameSync(temporary, path); }
+  catch (error) { rmSync(temporary, { force: true }); throw error; }
+}
+
+export function writeStateSecret(name: string | undefined, input: string,
+  root = '/state'): void {
+  const value = normalizeStateSecret(name, input);
   mkdirSync(join(root, 'secrets'), { recursive: true, mode: 0o700 });
   chmodSync(join(root, 'secrets'), 0o700);
-  writeFileSync(join(root, 'secrets', name!), `${value}\n`, { mode: 0o600 });
-  chmodSync(join(root, 'secrets', name!), 0o600);
+  writeStateFile(join(root, 'secrets', name!), `${value}\n`);
 }
 
 // At a terminal, ask for the one line and do not echo it; piped input is read whole.

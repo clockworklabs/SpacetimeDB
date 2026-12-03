@@ -3,6 +3,8 @@
 import type { readExecutionJob } from '../../src/campaigns/execution-jobs.js';
 import type { RunSetupCatalog, RunSetupRequest, RunSetupReview } from '../../src/campaigns/run-setup.js';
 import { initialRun, leaderboardRun, readRunForm, runSetupPage } from './views/run-setup.js';
+import type { AccountStatus } from '../../appliance/accounts.js';
+import { accountsPage, type AccountsView } from './views/accounts.js';
 import type { TranscriptPage } from '../dashboard-transcript.js';
 import type { referenceRuns } from '../dashboard-reference-runs.js';
 
@@ -34,6 +36,7 @@ interface Route {
   attempt: string;
   plans: boolean;
   newRun: boolean;
+  accounts: boolean;
   page: number;
   view: QuestlineView;
   model: number;
@@ -54,6 +57,12 @@ const state = {
   setupRequest: null as RunSetupRequest | null,
   setupReview: null as RunSetupReview | null,
   setupCustom: false,
+  accounts: null as AccountStatus[] | null,
+  accountModes: {} as AccountsView['modes'],
+  accountConflict: null as AccountsView['conflict'],
+  accountError: '',
+  // A save or removal waiting for "Replace anyway". It is kept in memory only.
+  pendingAccount: null as { path: string; payload: Record<string, unknown> } | null,
   canStart: false,
   csrfToken: '',
   readError: '',
@@ -90,6 +99,7 @@ function route(): Route {
     attempt: parts[2] === 'a' ? parts[3] ?? '' : '',
     plans: parts[0] === 'plans' || parts[0] === 'new',
     newRun: parts[0] === 'new',
+    accounts: parts[0] === 'accounts',
     page: /^\d+$/.test(url.searchParams.get('page') ?? '1') && Number.isSafeInteger(Number(url.searchParams.get('page') ?? 1))
       ? Math.max(1, Number(url.searchParams.get('page') ?? 1)) : 1,
     view: pick(VIEWS, 'questlines', 'grid'),
@@ -112,7 +122,7 @@ async function read<Payload>(url: string): Promise<Payload | null> {
     const payload = await response.json() as Payload;
     return version === loadVersion ? payload : null;
   } catch {
-    if (version === loadVersion) state.readError = 'The dashboard did not respond. Check its connection and try again.';
+    if (version === loadVersion) state.readError = 'The dashboard did not respond.';
     return null;
   }
 }
@@ -140,7 +150,7 @@ async function readLog(current: Route): Promise<void> {
 
 function chrome(current: Route): string {
   const sheet = state.sheets.get(current.key) ?? null;
-  const page: Page = current.plans ? 'plans'
+  const page: Page = current.accounts ? 'accounts' : current.plans ? 'plans'
     : current.key && !current.attempt ? 'campaign' : 'campaigns';
   return topbar({ page, key: current.key, canStart: state.canStart, error: state.form.error,
     reportFiles: sheet?.reportFiles,
@@ -152,12 +162,14 @@ function page(current: Route): string {
   const sheet = state.sheets.get(current.key) ?? null;
   const pending = state.pendingJobs.get(current.key);
   if (pending) return `<div class="page"><h2>${esc(pending.pendingJob.job.key)}</h2><p>${esc(pending.pendingJob.status)}</p>`
-    + `<p>${esc(pending.dispatchError ?? pending.pendingJob.error ?? pending.pendingJob.capacityWait?.reason ?? 'Waiting for the batch to start. This page updates automatically.')}</p>`
+    + `<p>${esc(pending.dispatchError ?? pending.pendingJob.error ?? pending.pendingJob.capacityWait?.reason ?? 'Waiting for the study to start. This page updates automatically.')}</p>`
     + (state.canStart && ['queued', 'running'].includes(pending.pendingJob.status)
-      ? '<form data-run="job-cancel"><button class="btn" type="submit">Cancel batch</button></form>' : '')
+      ? '<form data-run="job-cancel"><button class="btn" type="submit">Cancel study</button></form>' : '')
     + (state.canStart && pending.pendingJob.status === 'queued' && pending.dispatchError
       ? '<form data-run="job-start"><button class="btn" type="submit">Retry worker</button></form>' : '')
     + (state.form.error ? `<p class="err">${esc(state.form.error)}</p>` : '') + '</div>';
+  if (current.accounts) return accountsPage({ accounts: state.accounts, modes: state.accountModes,
+    conflict: state.accountConflict, error: state.accountError, canSave: state.canStart });
   if (current.newRun) return runSetupPage(state.setup, state.setupRequest, state.setupReview, state.form.error, state.canStart, state.setupCustom);
   if (current.plans) {
     return plansPage({ plans: state.plans,
@@ -169,7 +181,7 @@ function page(current: Route): string {
       references: state.references,
       loading: loading && (!state.overviewLoaded || state.overviewQuery !== String(current.page)) });
   }
-  if (!sheet) return `<div class="page"><div class="crumbs"><a href="/">Batches</a> / `
+  if (!sheet) return `<div class="page"><div class="crumbs"><a href="/">Studies</a> / `
     + `<b>${esc(current.key)}</b></div></div>`;
   if (current.attempt) {
     return attemptPage({ sheet, progression: state.progression.get(current.key) ?? null,
@@ -241,8 +253,9 @@ function render(): void {
   const ready = current.plans ? state.plansLoaded : current.key
     ? state.sheets.has(current.key) : state.overviewLoaded;
   next.innerHTML = `${chrome(current)}<main aria-busy="${loading}">`
-    + (state.readError ? `<div class="page err" role="alert">${esc(state.readError)} <button type="button" data-retry>Retry</button></div>` : '')
-    + (loading && !ready && current.key ? `<div class="page"><div class="title"><h2>${current.attempt ? 'Run' : 'Batch'}</h2></div>`
+    + (state.readError ? `<div class="page read-error"><div class="issue" role="alert"><span>${esc(state.readError)}</span>`
+      + '<button class="btn" type="button" data-retry>Retry</button></div></div>' : '')
+    + (loading && !ready && current.key ? `<div class="page"><div class="title"><h2>${current.attempt ? 'Run' : 'Study'}</h2></div>`
       + '<div class="loading" role="status">Loading…</div></div>' : page(current))
     + '</main>';
   const transcript = root.querySelector<HTMLElement>('.transcript');
@@ -269,7 +282,7 @@ function render(): void {
       if (submit) submit.textContent = form.dataset.run === 'setup-review' ? 'Preparing review…' : 'Starting…';
     }
     for (const button of form.querySelectorAll<HTMLButtonElement>('button[type=submit]')) {
-      button.disabled = submitting || (!state.canStart && form.dataset.run?.startsWith('setup-')) || (form.dataset.run === 'grant-time'
+      button.disabled = submitting || (!state.canStart && (form.dataset.run?.startsWith('setup-') || form.dataset.run === 'account-save')) || (form.dataset.run === 'grant-time'
         && (state.timeBudgets.get(current.attempt)?.grants.some(grant => grant.disposition === 'pending') ?? false));
     }
   }
@@ -344,7 +357,20 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
     else if (current.attempt && current.tab === 'log') await readLog(current);
     return;
   }
-  const setupRequest = current.newRun && !state.setupRequest ? read<RunSetupCatalog>('/api/run-setup').then(catalog => {
+  if (current.accounts) {
+    if (!state.csrfToken) {
+      const session = await read<{ canStart: boolean; csrfToken: string }>('/api/session');
+      if (version !== loadVersion) return;
+      if (session) Object.assign(state, session);
+    }
+    const accounts = await read<AccountStatus[]>('/api/accounts');
+    if (version !== loadVersion) return;
+    if (accounts) state.accounts = accounts;
+    else { state.accountError = state.readError; state.readError = ''; }
+    render();
+    return;
+  }
+  const setupRequest = current.newRun && !state.setup ? read<RunSetupCatalog>('/api/run-setup').then(catalog => {
     if (catalog && version === loadVersion) {
       state.setup = catalog; state.setupRequest ??= initialRun(catalog); state.plansLoaded = true; render();
     }
@@ -413,8 +439,14 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
   render();
 }
 
+// A message or a held secret from the Accounts page does not outlive it.
+function leaveAccounts(): void {
+  state.accountError = ''; state.accountConflict = null; state.pendingAccount = null;
+}
+
 function go(href: string): void {
   history.pushState(null, '', href);
+  leaveAccounts();
   void load(true);
 }
 
@@ -517,6 +549,37 @@ document.addEventListener('click', event => {
   go(href.startsWith('?') ? `${location.pathname}${href}` : href);
 });
 
+// Saves or removes an account. A secret is sent once and never kept in the page's state,
+// except while the user decides whether to replace an account a running study uses.
+async function sendAccount(path: string, payload: Record<string, unknown>): Promise<void> {
+  if (submitting) return;
+  submitting = true; state.accountError = ''; state.accountConflict = null; render();
+  try {
+    const response = await fetch(path, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-stack-bench-token': state.csrfToken },
+      body: JSON.stringify(payload) });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 409) {
+      state.pendingAccount = { path, payload };
+      state.accountConflict = { provider: String(payload.provider), studies: result.studies ?? [] };
+      return;
+    }
+    state.pendingAccount = null;
+    if (!response.ok) {
+      state.accountError = result.error ?? `Request failed (${response.status})`;
+      if (response.status === 403) { state.csrfToken = ''; void load(); }
+      return;
+    }
+    state.accounts = result as AccountStatus[];
+    delete state.accountModes[payload.provider as AccountStatus['provider']];
+    document.querySelector<HTMLFormElement>(`form[data-run="account-save"][data-provider="${String(payload.provider)}"]`)?.reset();
+    // New study reads which models can run again, and keeps the models and stacks already chosen.
+    state.setup = null; state.setupReview = null;
+    if (state.setupRequest) state.setupRequest = { ...state.setupRequest, credentials: {} };
+  } catch { state.accountError = 'Could not reach the dashboard. Check the account and try again.'; }
+  finally { submitting = false; render(); }
+}
+
 // Controls require the browser token and same origin; the server re-reads the plan.
 async function post(form: HTMLFormElement): Promise<void> {
   if (submitting) return;
@@ -525,6 +588,12 @@ async function post(form: HTMLFormElement): Promise<void> {
   const action = form.dataset.run;
   // A response belongs to this form, even if the user leaves before it arrives.
   const submittedForm = state.form = { error: '' };
+  if (action === 'account-save') {
+    const field = form.elements.namedItem('secret') as HTMLInputElement;
+    const secret = field.type === 'file' ? await field.files?.[0]?.text() ?? '' : field.value;
+    await sendAccount('/api/accounts', { provider: form.dataset.provider, mode: data.get('mode'), secret });
+    return;
+  }
   if (action === 'setup-review' || action === 'setup-start') {
     if (action === 'setup-review') state.setupRequest = readRunForm(form, state.setup!);
     submitting = true; render();
@@ -543,7 +612,7 @@ async function post(form: HTMLFormElement): Promise<void> {
       }
       if (action === 'setup-review') state.setupReview = result as RunSetupReview;
       else {
-        state.setupReview = null; state.setupRequest = null; state.setupCustom = false;
+        state.setup = null; state.setupReview = null; state.setupRequest = null; state.setupCustom = false;
         go(`/c/${encodeURIComponent(result.campaignKey)}`);
       }
     } catch { submittedForm.error = 'Could not confirm the request. Retry with the same setup; it cannot create a second job.'; }
@@ -583,10 +652,10 @@ async function post(form: HTMLFormElement): Promise<void> {
     if (response.status === 403) { state.csrfToken = ''; void load(); }
     submittedForm.error =
       (timeAccepted ? 'Time was added, but resume failed. ' : '')
-      + (failure.error || `Request failed (HTTP ${response.status}). Check the batch status before retrying.`);
+      + (failure.error || `Request failed (HTTP ${response.status}). Check the study status before retrying.`);
   } catch {
     submittedForm.error = (timeAccepted ? 'Time was added. Could not confirm resume. ' : 'Could not confirm the request. ')
-      + 'Check the batch status before retrying.';
+      + 'Check the study status before retrying.';
   } finally {
     submitting = false;
     render();
@@ -603,6 +672,16 @@ document.addEventListener('submit', event => {
 // Keep typed settings across background refreshes.
 document.addEventListener('input', event => {
   const field = event.target as HTMLInputElement;
+  if (field.form?.dataset.run === 'account-save') {
+    // Replace anyway sends what was refused, so it goes once the form changes.
+    const stale = state.pendingAccount !== null;
+    state.pendingAccount = null; state.accountConflict = null;
+    if (field.name === 'mode') {
+      state.accountModes[field.form.dataset.provider as AccountStatus['provider']] = field.value as 'api-key' | 'subscription-token';
+    }
+    if (stale || field.name === 'mode') render();
+    return;
+  }
   if (field.form?.dataset.run === 'setup-review') {
     state.setupRequest = field.name === 'workload' ? initialRun(state.setup!, field.value) : readRunForm(field.form, state.setup!);
     if (field.name === 'workload' || field.name === 'level') render();
@@ -641,7 +720,7 @@ window.setInterval(() => {
     clock.textContent = elapsed(clock.dataset.startedAt ?? null, null);
   }
 }, 1000);
-window.addEventListener('popstate', () => void load(true));
+window.addEventListener('popstate', () => { leaveAccounts(); void load(true); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     // Hidden tabs must not consume the browser's limited HTTP connections.
@@ -716,6 +795,13 @@ document.addEventListener('click', event => {
 document.addEventListener('click', event => {
   if (event.target instanceof Element && event.target.closest('[data-setup-edit]')) {
     state.setupReview = null; state.form.error = ''; render();
+  }
+  const remove = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-account-remove]') : null;
+  if (remove) void sendAccount('/api/accounts/remove', { provider: remove.dataset.accountRemove });
+  const replace = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-account-replace]') : null;
+  if (replace && state.pendingAccount) {
+    const { path, payload } = state.pendingAccount;
+    void sendAccount(path, { ...payload, replace: true });
   }
   const mode = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-setup-mode]') : null;
   const form = document.querySelector<HTMLFormElement>('form[data-run="setup-review"]');

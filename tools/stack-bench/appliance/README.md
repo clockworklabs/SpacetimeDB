@@ -53,8 +53,14 @@ docker compose --env-file operator.env -f appliance/docker-compose.yaml run --rm
 
 ### Provider credentials
 
-Secrets are read from the terminal and stored in the volume. They never appear
-in a command line, the environment file, or a plan:
+The dashboard's **Accounts** page stores one account each for Anthropic, OpenAI,
+xAI, and Google, and New study can use them without a restart. Choose API key or
+the plan, then paste the key or token, or choose the login file from the table
+below. Saving a different account while a queued or running study uses the old
+one asks first, because those runs stop.
+
+`set-secret` stores the same secrets from a terminal. It prompts for the value,
+so a secret never appears in a command line, the environment file, or a plan:
 
 ```sh
 docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret <secret-name>
@@ -102,8 +108,10 @@ bound. The spending cap applies to priced spend only.
 ### Named credential profiles
 
 Jobs can pick an account per adapter or per attempt instead of using the
-environment. Set `STACK_BENCH_CREDENTIAL_PROFILES_FILE` to a JSON file in
-controller storage:
+environment. `STACK_BENCH_CREDENTIAL_PROFILES_FILE` names a JSON file in
+controller storage. By default it is `secrets/accounts.json` in the volume, the
+file the Accounts page writes; the page shows profiles it did not write as
+read-only.
 
 ```json
 {

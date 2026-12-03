@@ -12,9 +12,9 @@ test('OpenAI account auth extracts only an unexpired access token and rejects AP
   assert.deepEqual(resolveContainerAuth(options), { provider: 'openai', mode: 'subscription-token',
     credential: token, accountId: 'account' });
   assert.throws(() => resolveContainerAuth({ ...options, apiKey: 'key' }), /only one/);
-  assert.throws(() => resolveContainerAuth({ ...options, read: () => '{broken' }), /valid Codex/);
+  assert.throws(() => resolveContainerAuth({ ...options, read: () => '{broken' }), /written by `codex login`/);
   assert.throws(() => resolveContainerAuth({ ...options, read: () => JSON.stringify({
-    OPENAI_API_KEY: 'key' }) }), /not an API key/);
+    OPENAI_API_KEY: 'key' }) }), /ChatGPT account sign-in/);
   assert.throws(() => resolveContainerAuth({ ...options, read: () => JSON.stringify({ auth_mode: 'chatgpt',
     tokens: { access_token: 'header.eyJleHAiOjF9.signature', account_id: 'account' } }) }), /expired/);
   assert.deepEqual(resolveContainerAuth({ provider: 'openai', env: {}, apiKey: 'key' }),

@@ -1,4 +1,4 @@
-// A batch: the leaderboard for its models and stacks, every run, the feature
+// A study: the leaderboard for its models and stacks, every run, the feature
 // groups for one model at a time, and the settings folded at the bottom.
 
 import type { CampaignSheet, SheetAttempt, SheetRow, SheetStack } from '../../dashboard-campaign-sheet.js';
@@ -52,7 +52,7 @@ export function runName(sheet: CampaignSheet, stack: string, attempt: SheetAttem
 }
 
 
-// The site's leaderboard, for this batch. A cell still waiting on runs is live;
+// The site's leaderboard, for this study. A cell still waiting on runs is live;
 // the best value is marked only when two or more models have one.
 function leaderboard(sheet: CampaignSheet): string {
   const stacks = sheet.stacks;
@@ -283,7 +283,7 @@ function totalCost(sheet: CampaignSheet): string {
   return spend(sheet.spend, pending, live);
 }
 
-export function batchStatus(status: string): string {
+export function studyStatus(status: string): string {
   if (status === 'completed') return 'Finished';
   const word = statusWord(status);
   return `${word[0]?.toUpperCase() ?? ''}${word.slice(1)}`;
@@ -302,12 +302,12 @@ export function campaignPage(input: CampaignPageInput): string {
   const head = [['Level', esc(levelLabel(sheet.mode, sheet.levels))],
     ['Runs each', sheet.repetitions === null ? 'Mixed' : num(sheet.repetitions)], ['Total cost', totalCost(sheet)]]
     .map(([label, value]) => `<div><span class="label">${label}</span><b>${value}</b></div>`).join('');
-  return `<div class="page"><div class="crumbs"><a href="/">Batches</a> / `
+  return `<div class="page"><div class="crumbs"><a href="/">Studies</a> / `
     + `<b>${esc(sheet.key)}</b></div>`
     + `<div class="title"><h2>${esc(sheet.title)}</h2>`
-    + `<span class="state ${stateClass(sheet.status)}">${esc(batchStatus(sheet.status))}</span>`
+    + `<span class="state ${stateClass(sheet.status)}">${esc(studyStatus(sheet.status))}</span>`
     + (sheet.provisional ? '<span class="state warn">Provisional</span>' : '') + '</div>'
-    + `<div class="batch-facts">${head}</div>`
+    + `<div class="study-facts">${head}</div>`
     + leaderboard(sheet)
     + runs(sheet, showRepairs)
     + features(input, showRepairs)

@@ -16,6 +16,12 @@ function modelOrder(w: RunSetupCatalog['workloads'][number]): number[] {
     modelLabel(w.agents[a]!.model).localeCompare(modelLabel(w.agents[b]!.model)));
 }
 
+// The first listed model that can run with the saved accounts.
+function firstModel(w: RunSetupCatalog['workloads'][number]): number {
+  const order = modelOrder(w);
+  return order.find(index => w.agents[index]!.ready) ?? order[0]!;
+}
+
 export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupRequest | null {
   const w = catalog.workloads.find(w => w.id === (id ?? LEADERBOARD_WORKLOAD))
     ?? catalog.workloads.find(w => w.mode === 'dependency' && w.workSelection === 'progressive')
@@ -23,7 +29,7 @@ export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupReque
   if (!w) return null;
   return { key: runName(w.track, new Date()) + '-' + crypto.randomUUID().slice(0, 8),
     workload: w.id, workloadSha256: w.sha256, level: Math.max(...w.levels), stacks: [...w.stacks],
-    agents: [{ index: modelOrder(w)[0]!, effort: w.agents[modelOrder(w)[0]!]!.effort ?? 'medium' }],
+    agents: [firstModel(w)].map(index => ({ index, effort: w.agents[index]!.effort ?? 'medium' })),
     conditions: [(w.conditions.find(c => c.guidance === 'neutral-dev')
       ?? w.conditions.find(c => c.guidance === 'neutral') ?? w.conditions[0])!.id], ...w.defaults,
     maxCostUsd: w.defaults.maxCostUsd ?? 0, productionQuality: true, credentials: {} };
@@ -85,7 +91,7 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
   const integer = (name: string, value: number, min = 1) => `<input name="${name}" type="number" min="${min}" step="1" value="${value}" required>`;
   const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${esc(String(value))}">`;
   const alert = error ? `<p class="err" role="alert">${esc(error)}</p>` : '';
-  const head = '<div class="page setup"><div class="title"><h2>New batch</h2></div>';
+  const head = '<div class="page setup"><div class="title"><h2>New study</h2></div>';
   if (!catalog) return head + '<p role="status">Loading setup…</p>' + alert + '</div>';
   if (!request || !catalog.workloads.length) return head + '<p>No runnable workloads are configured. Run appliance setup to install the workload presets.</p>'
     + catalog.errors.map(error => `<p class="err">${esc(error)}</p>`).join('') + '</div>';
@@ -146,26 +152,27 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
       ['Pause', request.pauseAfterDepth ? `After level ${request.pauseAfterDepth}` : 'None'],
       ['Account', review.authentication.map(a => `${a.adapter}: ${a.profile ? `${a.profile.id} (${a.profile.mode})` : `appliance default (${a.source})`}`).join(', ')],
     ];
-    return head + '<h3>Review batch</h3><dl class="setup-review">' + rows.map(([key, value]) =>
+    return head + '<h3>Review study</h3><dl class="setup-review">' + rows.map(([key, value]) =>
       `<dt>${esc(key!)}</dt><dd>${esc(value!)}</dd>`).join('') + '</dl>'
       + (review.qualification === 'pending' ? '<p class="warning">Grading qualification is pending. Results will be provisional.</p>' : '')
       + '<p class="summary-note">Cost caps use recorded token pricing. Subscription usage is not an invoice charge.</p>'
       + `<details><summary>Recorded pricing and runtime</summary><pre>${esc(JSON.stringify({ pricing: review.pricing, runtime: review.runtime }, null, 2))}</pre></details>`
       + `<form data-run="setup-start" class="setup-actions"><button type="button" class="btn" data-setup-edit>Edit</button>`
-      + '<button class="btn primary" type="submit">Start batch</button></form>' + alert + '</div>';
+      + '<button class="btn primary" type="submit">Start study</button></form>' + alert + '</div>';
   }
   const chosen = (index: number) => request.agents.find(a => a.index === index && !a.model);
   const models = '<fieldset><legend>Models</legend>'
-    + modelOrder(w).map(index => [w.agents[index]!, index] as const).map(([agent, index]) => `<div class="setup-model"><label><input type="checkbox" name="agent" value="${index}"${chosen(index) ? ' checked' : ''}>${esc(modelLabel(agent.model))}</label>`
+    + modelOrder(w).map(index => [w.agents[index]!, index] as const).map(([agent, index]) => `<div class="setup-model"><label><input type="checkbox" name="agent" value="${index}"${chosen(index) ? ' checked' : agent.ready ? '' : ' disabled'}>${esc(modelLabel(agent.model))}</label>`
+      + (agent.ready ? '' : '<a class="setup-account" href="/accounts">Account not ready</a>')
       + (simple ? hidden(`effort-${index}`, agent.effort ?? 'medium')
         : `<select name="effort-${index}" aria-label="Reasoning for ${esc(agent.model)}">${['low', 'medium', 'high', 'xhigh', 'max'].map(e => option(e, e, e === (chosen(index)?.effort ?? agent.effort ?? 'medium'))).join('')}</select>`)
       + '</div>').join('')
     + '</fieldset><fieldset><legend>Stacks</legend><div class="setup-choices">'
     + w.stacks.map(id => `<label><input type="checkbox" name="stack" value="${esc(id)}"${request.stacks.includes(id) ? ' checked' : ''}>${esc(stackLabel(id))}</label>`).join('')
     + '</div></fieldset>';
-  const actions = '<div class="setup-actions"><button class="btn primary" type="submit">Review batch</button></div>' + alert + '</form></div>';
-  const form = head + (canStart ? '' : '<p class="warning">This dashboard is read-only. Start the appliance to start a batch.</p>')
-    + (hasLeaderboard ? `<nav class="chips" aria-label="Batch settings">${modeChip('simple', 'Leaderboard settings')}${modeChip('custom', 'Custom settings')}</nav>` : '')
+  const actions = '<div class="setup-actions"><button class="btn primary" type="submit">Review study</button></div>' + alert + '</form></div>';
+  const form = head + (canStart ? '' : '<p class="warning">This dashboard is read-only. Start the appliance to start a study.</p>')
+    + (hasLeaderboard ? `<nav class="chips" aria-label="Study settings">${modeChip('simple', 'Leaderboard settings')}${modeChip('custom', 'Custom settings')}</nav>` : '')
     + `<form data-run="setup-review" class="setup-form"><input type="hidden" name="workloadSha256" value="${esc(request.workloadSha256)}">`;
   if (simple) return form + models
     + hidden('workload', w.id) + hidden('key', request.key) + hidden('level', request.level)
@@ -195,7 +202,7 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
     + field('Repairs per run', integer('repairs', request.repairs, 0))
     + field('Pause', `<select name="pauseAfterDepth">${option('', 'No pause', request.pauseAfterDepth === null)}`
       + (w.workSelection === 'progressive' ? w.levels.filter(n => n < request.level).map(n => option(n, `After level ${n}`, request.pauseAfterDepth === n)).join('') : '') + '</select>')
-    + field('Batch name', `<input name="key" value="${esc(request.key)}" pattern="[a-z0-9][a-z0-9.-]{2,119}" required>`)
+    + field('Study name', `<input name="key" value="${esc(request.key)}" pattern="[a-z0-9][a-z0-9.-]{2,119}" required>`)
     + [...new Set(w.agents.map(a => a.adapter))].map(adapter => field(`${esc(adapter)} account`, `<select name="credential-${esc(adapter)}">${option('', 'Automatic', !request.credentials.adapters?.[adapter])}`
       + catalog.profiles.filter(p => p.provider === w.agents.find(a => a.adapter === adapter)?.provider).map(p => option(p.id, `${p.id} (${p.mode})`, p.id === request.credentials.adapters?.[adapter])).join('') + '</select>')).join('')
     + '</div>'

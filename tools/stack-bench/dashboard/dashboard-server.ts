@@ -23,6 +23,7 @@ import { referenceRuns } from './dashboard-reference-runs.js';
 import { checkGuidePage } from './check-guide.js';
 import { SAFE_RESULT_NAME, stackBenchResultsRoot } from '../src/runtime/operational-paths.js';
 import { controllerRuntimeCommand, controllerChildEnvironment } from '../appliance/controller.js';
+import { AccountInUseError, accountStatuses, removeAccount, saveAccount } from '../appliance/accounts.js';
 import { requestCampaignCancellation } from '../src/campaigns/campaign-lock.js';
 import { readCampaignTimeBudget, requestCampaignTimeGrant } from '../src/campaigns/campaign-time-grant.js';
 import { redactCredentials } from '../src/evidence/diagnostic-sanitizer.js';
@@ -31,7 +32,7 @@ import { submitExecutionJob, listExecutionJobs, readExecutionJob, cancelExecutio
 
 const DASHBOARD_ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = join(DASHBOARD_ROOT, 'public');
-const SPA_PATH = /^\/(?:new|plans|c\/[^/]+(?:\/a\/[^/]+)?)$/;
+const SPA_PATH = /^\/(?:new|plans|accounts|c\/[^/]+(?:\/a\/[^/]+)?)$/;
 const HEARTBEAT_MS = 25_000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 const STATIC = new Map<string, readonly [file: string, contentType: string]>([
@@ -46,6 +47,7 @@ const STATIC = new Map<string, readonly [file: string, contentType: string]>([
   ['/src/evidence/status-words.js', ['../../src/evidence/status-words.js', 'text/javascript; charset=utf-8']],
   ['/views/attempt.js', ['views/attempt.js', 'text/javascript; charset=utf-8']],
   ['/views/campaign.js', ['views/campaign.js', 'text/javascript; charset=utf-8']],
+  ['/views/accounts.js', ['views/accounts.js', 'text/javascript; charset=utf-8']],
   ['/views/campaigns.js', ['views/campaigns.js', 'text/javascript; charset=utf-8']],
   ['/views/plans.js', ['views/plans.js', 'text/javascript; charset=utf-8']],
   ['/views/run-setup.js', ['views/run-setup.js', 'text/javascript; charset=utf-8']],
@@ -252,6 +254,8 @@ export function createDashboardServer(options: DashboardServerOptions) {
   const token = options.token ?? randomBytes(24).toString('base64url');
   const feed = options.feed ?? createOperationFeed(resultsRoot);
   const launch = options.launch ?? launchCampaign;
+  // The environment a run gets, so readiness and preparation see the accounts it will use.
+  const runEnvironment = (): NodeJS.ProcessEnv => options.launch ? process.env : controllerChildEnvironment(process.env);
   // Plan compilation runs in the reader worker, which keeps its cache.
   const plans = options.plans ?? (() => reader.read('discoverPlans', plansRoot));
   const launchReservations = new Set<string>();
@@ -324,7 +328,30 @@ export function createDashboardServer(options: DashboardServerOptions) {
         return;
       }
       if (request.method === 'GET' && url.pathname === '/api/run-setup') {
-        return json(response, 200, runSetupCatalog(resultsRoot));
+        return json(response, 200, runSetupCatalog(resultsRoot, allowLaunch ? runEnvironment() : process.env));
+      }
+      if (url.pathname === '/api/accounts' || url.pathname === '/api/accounts/remove') {
+        if (!allowLaunch) return json(response, 503, { error: 'Accounts need the appliance.' });
+        if (request.method === 'GET' && url.pathname === '/api/accounts') {
+          return json(response, 200, accountStatuses(process.env, runEnvironment()));
+        }
+        if (request.method !== 'POST') return json(response, 405, { error: 'Method not allowed' });
+        if (!controlAuthorized(request, request.headers.host, token)) {
+          return json(response, 403, { error: 'The account request is not authorized.' });
+        }
+        if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+          return json(response, 415, { error: 'Account requests must use JSON.' });
+        }
+        // Errors name the step that failed and never repeat the request, which holds the secret.
+        try {
+          const input = await body(request);
+          if (url.pathname.endsWith('/remove')) removeAccount(process.env, resultsRoot, input);
+          else saveAccount(process.env, resultsRoot, input);
+          return json(response, 200, accountStatuses(process.env, runEnvironment()));
+        } catch (error) {
+          if (error instanceof AccountInUseError) return json(response, 409, { error: error.message, studies: error.studies });
+          return json(response, 400, { error: errorMessage(error) });
+        }
       }
       if (request.method === 'GET' && url.pathname === '/api/run-setup/models') {
         if (!allowLaunch) return json(response, 503, { error: 'Model discovery requires the appliance.' });
@@ -347,10 +374,10 @@ export function createDashboardServer(options: DashboardServerOptions) {
         }
         try {
           const input = await body(request);
-          if (url.pathname.endsWith('/prepare')) return json(response, 200, prepareRun(resultsRoot, input, options.launch ? process.env : controllerChildEnvironment(process.env)));
+          if (url.pathname.endsWith('/prepare')) return json(response, 200, prepareRun(resultsRoot, input, runEnvironment()));
           // Validate dispatch configuration before publishing a job for workers.
           if (!options.launch) controllerRuntimeCommand(['job', 'work'], process.env);
-          const job = submitPreparedRun(resultsRoot, input, options.launch ? process.env : controllerChildEnvironment(process.env));
+          const job = submitPreparedRun(resultsRoot, input, runEnvironment());
           return json(response, 202, dispatchJob(job));
         } catch (error) { return json(response, 400, { error: errorMessage(error) }); }
       }

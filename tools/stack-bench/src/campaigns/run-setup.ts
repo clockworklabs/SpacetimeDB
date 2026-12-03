@@ -65,12 +65,29 @@ function presets(results: string) {
   return { entries, errors };
 }
 
+/** Whether each adapter can run with the accounts saved now, decided the way prepareRun decides. */
+export function adapterReadiness(adapters: readonly string[], env: NodeJS.ProcessEnv): Record<string, boolean> {
+  const profiles = listCredentialProfiles(env);
+  return Object.fromEntries([...new Set(adapters)].map(adapter => {
+    try {
+      const matches = profiles.filter(p => p.provider === AGENT_ADAPTER_REGISTRY.get(adapter).provider);
+      // Several accounts for one provider are chosen at review, so the model can still run.
+      if (matches.length > 1) return [adapter, true];
+      const { env: resolved } = resolveExecutionCredentials(adapter, '',
+        matches.length ? { adapters: { [adapter]: matches[0]!.id } } : {}, env);
+      return [adapter, credentialReady(AGENT_ADAPTER_REGISTRY.get(adapter), resolved, homedir(), existsSync).ok];
+    } catch { return [adapter, false]; }
+  }));
+}
+
 export function runSetupCatalog(results: string, env: NodeJS.ProcessEnv = process.env) {
   const { entries, errors } = presets(results);
+  const ready = adapterReadiness(entries.flatMap(({ definition }) => definition.agents.map(a => a.adapter)), env);
   return { workloads: entries.map(({ definition: d }) => ({
     id: d.id, sha256: sha256(canonicalDefinitionJson(d)), title: d.title, track: d.track, mode: d.mode.id,
     workSelection: d.mode.workSelection, levels: d.levels,
-    stacks: d.stacks.map(stack => stack.id), agents: d.agents.map(a => ({ ...a, provider: AGENT_ADAPTER_REGISTRY.get(a.adapter).provider })),
+    stacks: d.stacks.map(stack => stack.id), agents: d.agents.map(a => ({ ...a, provider: AGENT_ADAPTER_REGISTRY.get(a.adapter).provider,
+      ready: ready[a.adapter] ?? false })),
     conditions: d.conditions.map(condition => {
       const skills = resolveGuidanceProfile(condition.guidanceProfile, d.stacks.map(s => s.id)).skills.spacetime?.ids ?? [];
       return { id: condition.id, guidance: condition.guidanceProfile,
@@ -177,6 +194,12 @@ export function prepareRun(results: string, input: unknown, env: NodeJS.ProcessE
   } finally { rmSync(scratch, { recursive: true, force: true }); }
   // Resolve profile metadata now, before a job can spend money. Secrets stay server-side.
   const profiles = listCredentialProfiles(env);
+  // An account chosen for a model that is no longer selected has nothing to do.
+  if (request.credentials.adapters) {
+    const used = new Set(plan.agents.map(agent => agent.adapter));
+    request.credentials.adapters = Object.fromEntries(Object.entries(request.credentials.adapters)
+      .filter(([adapter]) => used.has(adapter)));
+  }
   for (const { adapter } of plan.agents) {
     if (request.credentials.default || request.credentials.adapters?.[adapter]) continue;
     const matches = profiles.filter(p => p.provider === AGENT_ADAPTER_REGISTRY.get(adapter).provider);

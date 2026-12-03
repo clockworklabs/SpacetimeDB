@@ -7,24 +7,27 @@ itself.
 
 ## Pages
 
-- **Batches** (`/`): one row per batch, newest first, with its models, stacks,
+- **Studies** (`/`): one row per study, newest first, with its models, stacks,
   best score, cost, and status.
-- **Batch** (`/c/:key`): each model's score and cost by stack, scored as on
+- **Study** (`/c/:key`): each model's score and cost by stack, scored as on
   stackbench.org, then the runs, the features
   (`?questlines=grid|graph|replay`, `&model=N` for another model), and the
-  batch settings.
+  study settings.
 - **Run** (`/c/:key/a/:attemptId`): the run's score, features, cost, time, and
   status, and `?tab=features|transcript|screenshots|files|log`. Features lists
   each feature's status and opens to its checks, with each check's expected
   value and observation; `&questlines=graph` shows the dependency graph.
   Transcript shows the agent's sessions, including tool calls. Log shows the
   controller's output.
-- **New batch** (`/new`): choose models and stacks, review the run count and
+- **New study** (`/new`): choose models and stacks, review the run count and
   cost cap, and start. Leaderboard settings runs them with the settings of the
   StackBench 1.2 leaderboard runs, from the `stackbench-1-2` preset. Custom
   settings adds level, runs each, cost cap, and time limit, with the workload,
   guidance, repairs, and the rest under More settings. Its values start from the
   chosen preset under `results/run-presets/`.
+- **Accounts** (`/accounts`): one account for each model provider, an API key
+  or a plan login, that New study uses. Models without one show
+  **Account not ready**.
 - **Saved plans** (`/plans`): the exact configuration behind each run.
 - **Checks** (`/checks`): search the installed check definitions and inspect
   their steps, waits, and pass rules.
@@ -57,7 +60,7 @@ rates. The final receipt replaces it, and estimates never enter scores or budget
 | route | returns |
 | --- | --- |
 | `GET /api/health` | `read-only` or `controller` |
-| `GET /api/overview?page=N` | batch summaries, 20 per page |
+| `GET /api/overview?page=N` | study summaries, 20 per page |
 | `GET /api/campaigns/:key` | the campaign sheet |
 | `GET /api/campaigns/:key/live` | live spend, activity, and phase |
 | `GET /api/campaigns/:key/progression` | the dependency graph and its replay |
@@ -74,6 +77,8 @@ rates. The final receipt replaces it, and estimates never enter scores or budget
 | `GET /api/run-setup` | workload choices and defaults |
 | `POST /api/runs/prepare` | the review of a run setup |
 | `POST /api/runs` | start a reviewed run |
+| `GET /api/accounts` | each provider's account and whether it is ready |
+| `POST /api/accounts`, `POST /api/accounts/remove` | save or remove an account |
 | `GET /api/reference-runs` | reference qualification runs |
 | `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs/:id/start`, `POST /api/jobs/:id/cancel` | the job queue |
 | `POST /api/campaigns/:key/resume` | run scheduled dependency work |

@@ -32,52 +32,29 @@ it reports completion or an error, then open
 
 ## Run a model
 
-After a new install, **New batch** in the dashboard offers the leaderboard's
-models. These steps run a Claude model. Another model needs its adapter's
-credential; see [set up for model runs](appliance/README.md#set-up-for-model-runs).
-
-1. Store a Claude credential. The command prompts for it and does not show it.
-   - **Claude plan:** run `claude setup-token` with Claude Code installed, then
-     paste the token it prints into:
-
-     ```sh
-     docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret claude_subscription_token
-     ```
-
-   - **Anthropic API key:** store the key:
-
-     ```sh
-     docker run --rm -it --mount type=volume,source=stack-bench-state,target=/state stack-bench-controller:local set-secret anthropic_api_key
-     ```
-
-     Create `operator.env`, following
-     [set up for model runs](appliance/README.md#set-up-for-model-runs). Change its
-     `STACK_BENCH_AGENT_AUTH` line to `STACK_BENCH_AGENT_AUTH=api-key`. Then
-     restart the dashboard from `tools/stack-bench`:
-
-     ```sh
-     docker compose --env-file operator.env -f appliance/docker-compose.yaml --profile dashboard up -d dashboard
-     ```
-
-     Running the demo again sets the dashboard back to the Claude plan. Run this
-     command again afterwards.
-2. In the dashboard, open **New batch** and choose models and stacks. With
-   **Leaderboard settings**, the batch runs the way the StackBench 1.2
-   leaderboard runs did: levels 1 to 3, three runs on each stack, a 100 USD cost
-   cap and a 240-minute time limit per run, and no repairs. **Custom settings**
-   shows the full form with the same values. Its **Production-quality app**
-   setting is under **More settings**. It is on by default and recorded with the batch; it is the production-quality
+1. In the dashboard, open **Accounts**. For each provider whose models you want
+   to run, choose API key or the plan, paste the key or token, or choose the
+   login file, then select **Save**. For a Claude plan, the token is the one
+   `claude setup-token` prints. The other plans' files are listed in
+   [provider credentials](appliance/README.md#provider-credentials).
+2. Open **New study** and choose models and stacks. A model whose provider has
+   no account shows **Account not ready**. With **Leaderboard settings**, the
+   study runs the way the StackBench 1.2 leaderboard runs did: levels 1 to 3,
+   three runs on each stack, a 100 USD cost cap and a 240-minute time limit per
+   run, and no repairs. **Custom settings** shows the full form with the same
+   values. Its **Production-quality app** setting is under **More settings**. It
+   is on by default and recorded with the study; it is the production-quality
    line described in [prompting](docs/prompting.md). In a `job prepare`
    selections file, the field is `productionQuality`.
-3. Select **Review batch** and check the total cost cap.
-4. Select **Start batch**, then open the batch to follow it. Model work spends
+3. Select **Review study** and check the total cost cap.
+4. Select **Start study**, then open the study to follow it. Model work spends
    provider credit.
 
 The CLI runs the same flow; see [jobs](appliance/README.md#jobs).
 
 ## Read and keep results
 
-Open a batch, then a run, to see its features, checks, logs, and transcript. Keeping
+Open a study, then a run, to see its features, checks, logs, and transcript. Keeping
 and exporting results is in
 [results and cleanup](appliance/README.md#results-and-cleanup).
 

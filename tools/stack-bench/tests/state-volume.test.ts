@@ -148,8 +148,10 @@ test('secret input is restricted to named private files and never needs a shell 
     assert.throws(() => writeStateSecret('../other', 'secret', root), /secret name/);
     assert.throws(() => writeStateSecret('anthropic_api_key', 'a\nb', root), /one non-empty line/);
     assert.throws(() => writeStateSecret('codex_auth', '{invalid', root), /valid JSON/);
-    writeStateSecret('codex_auth', '{\n  "auth_mode": "chatgpt"\n}', root);
-    assert.equal(readFileSync(join(root, 'secrets', 'codex_auth'), 'utf8'), '{"auth_mode":"chatgpt"}\n');
+    assert.throws(() => writeStateSecret('codex_auth', '{"OPENAI_API_KEY":"test-key"}', root), /ChatGPT account sign-in/);
+    writeStateSecret('codex_auth', '{\n  "auth_mode": "chatgpt",\n  "tokens": {"access_token": "t", "account_id": "a"}\n}', root);
+    assert.equal(readFileSync(join(root, 'secrets', 'codex_auth'), 'utf8'),
+      '{"auth_mode":"chatgpt","tokens":{"access_token":"t","account_id":"a"}}\n');
     writeStateSecret('openrouter_api_key', 'test-openrouter', root);
     assert.equal(readFileSync(join(root, 'secrets', 'openrouter_api_key'), 'utf8'), 'test-openrouter\n');
     writeStateSecret('openai_api_key', 'test-openai', root);

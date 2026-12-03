@@ -4,6 +4,7 @@ import type { PathLike } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { readGrokLogin } from '../src/agents/grok-login.js';
 import { readAgyLogin } from '../src/agents/agy-login.js';
+import { readCodexLogin } from '../src/agents/codex-login.js';
 import type { AnthropicUpstream } from './credential-broker-accounting.js';
 
 export const SUBSCRIPTION_TOKEN_ENVIRONMENT = 'CLAUDE_CODE_OAUTH_TOKEN';
@@ -70,24 +71,15 @@ export function resolveContainerAuth({ provider = 'anthropic', apiKey = '', env 
     if (!authFile) throw new Error('OpenAI requires an API key or an explicit CODEX_AUTH_FILE');
     if (!isAbsolute(authFile)) throw new Error('CODEX_AUTH_FILE must be an absolute path');
     if (!exists(authFile)) throw new Error('CODEX_AUTH_FILE does not exist');
-    let auth: { auth_mode?: string; OPENAI_API_KEY?: unknown;
-      tokens?: { access_token?: unknown; account_id?: unknown } };
-    try { auth = JSON.parse(read(authFile, 'utf8')); }
-    catch { throw new Error('CODEX_AUTH_FILE must contain valid Codex login JSON'); }
-    if (!auth || auth.OPENAI_API_KEY || auth.auth_mode !== 'chatgpt'
-      || typeof auth.tokens?.access_token !== 'string' || !auth.tokens.access_token.trim()
-      || typeof auth.tokens.account_id !== 'string' || !auth.tokens.account_id.trim()) {
-      throw new Error('CODEX_AUTH_FILE must contain ChatGPT account login tokens, not an API key');
-    }
+    const { token, accountId } = readCodexLogin(read(authFile, 'utf8'));
     let expiry: unknown;
-    try { expiry = JSON.parse(Buffer.from(auth.tokens.access_token.split('.')[1]!, 'base64url').toString()).exp; }
+    try { expiry = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()).exp; }
     catch { throw new Error('Codex account access token has no valid expiry; log in again'); }
     if (typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry * 1000 <= Date.now()) {
       throw new Error('Codex account access token is expired; log in again and replace CODEX_AUTH_FILE');
     }
     // Each broker uses an access-token snapshot. It never rotates shared refresh tokens.
-    return { provider, mode: 'subscription-token', credential: auth.tokens.access_token,
-      accountId: auth.tokens.account_id };
+    return { provider, mode: 'subscription-token', credential: token, accountId };
   }
   const token = String(env[SUBSCRIPTION_TOKEN_ENVIRONMENT] ?? '').trim();
   const tokenFileValue = String(env[`${SUBSCRIPTION_TOKEN_ENVIRONMENT}_FILE`] ?? '').trim();

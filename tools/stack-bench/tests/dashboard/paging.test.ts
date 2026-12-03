@@ -12,7 +12,7 @@ import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
 import { createCampaignState, claimNextAttempt, finishCampaignExecution } from '../../src/campaigns/campaign-scheduler.js';
 import { EXAMPLE_CAMPAIGN, writeCampaign } from '../fixtures/dashboard-fixture.js';
 
-test('batch paging lists every batch but reads only the evidence on the visible page; reads do not block HTTP', async t => {
+test('study paging lists every study but reads only the evidence on the visible page; reads do not block HTTP', async t => {
   const root = fs.mkdtempSync(join(tmpdir(), 'dashboard-paging-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const plan = compileCampaignFile(EXAMPLE_CAMPAIGN);
@@ -42,14 +42,14 @@ test('batch paging lists every batch but reads only the evidence on the visible 
   assert.equal(first.pages, 2);
   const pageOne = first.campaigns.map(item => `campaigns${sep}${item.key}${sep}`);
   assert.ok(reads.length > 0 && reads.every(path => pageOne.some(prefix => path.includes(prefix))),
-    'only the visible batches are read');
+    'only the visible studies are read');
   const second = overviewPage(root, 2, options);
   assert.equal(second.campaigns.length, 3);
   assert.equal(new Set([...first.campaigns, ...second.campaigns].map(item => item.key)).size, 23);
   assert.equal(second.campaigns.at(-1)!.status, 'unreadable');
   assert.equal(overviewPage(root, 99, options).page, 2);
   const html = campaignsPage({ campaigns: first.campaigns, pagination: first });
-  assert.match(html, /Page 1 of 2 · 23 batches/);
+  assert.match(html, /Page 1 of 2 · 23 studies/);
   assert.match(html, /href="\/\?page=2">Next/);
   const completed = finishCampaignExecution(state, execution.id, { exitCode: 0, run: { outcome: { kind: 'passed' } } });
   writeCampaign(join(root, 'campaigns', 'sample-00'), plan, completed);
@@ -60,7 +60,7 @@ test('batch paging lists every batch but reads only the evidence on the visible 
   fs.writeFileSync(join(root, 'campaigns', outside.key, execution.output, 'run.json'), '{"changed":true}');
   reads.length = 0;
   overviewPage(root, 1, options);
-  assert.equal(reads.length, 0); // Unchanged batches are cached, and changed evidence on another page is not read.
+  assert.equal(reads.length, 0); // Unchanged studies are cached, and changed evidence on another page is not read.
   t.mock.restoreAll(); syncBuiltinESMExports();
 
   const { server } = createDashboardServer({ resultsRoot: root, plansRoot: join(root, 'plans') });

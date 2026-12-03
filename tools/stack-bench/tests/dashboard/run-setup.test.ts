@@ -115,7 +115,7 @@ test('the four-stack L1–L3 preset exposes Convex and prepares only supported l
   const first = initialRun(catalog)!;
   assert.deepEqual([first.level, first.stacks, first.repetitions, first.maxCostUsd, first.timeoutMinutes],
     [3, catalog.workloads[0]!.stacks, preset.repetitions,
-      preset.budgets.maxCostUsdPerAttempt, preset.budgets.attemptTimeoutMinutes], 'a batch starts from its preset');
+      preset.budgets.maxCostUsdPerAttempt, preset.budgets.attemptTimeoutMinutes], 'a study starts from its preset');
   const request = { ...first, key: 'convex-setup', stacks: ['convex'], maxCostUsd: 12 };
   assert.match(runSetupPage(catalog, request, null, '', true), /value="convex" checked>Convex/);
   const review = prepareRun(root, request, {});
@@ -128,7 +128,7 @@ test('the four-stack L1–L3 preset exposes Convex and prepares only supported l
   assert.equal(existsSync(join(root, 'jobs')), false, 'preparation must not launch work');
 });
 
-test('the simple view runs a batch with the leaderboard settings', t => {
+test('the simple view runs a study with the leaderboard settings', t => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-leaderboard-setup-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   seedPlans(root, `sha256:${'a'.repeat(64)}`, `sha256:${'b'.repeat(64)}`);
@@ -184,6 +184,13 @@ test('automatic accounts are explicit in the review and ambiguous accounts requi
   assert.equal(prepareRun(root, review.request, env).reviewId, review.reviewId);
   assert.deepEqual(request.credentials, {});
   assert.doesNotMatch(JSON.stringify(review), /SYNTHETIC_ONLY/);
+  const claudeOnly = { STACK_BENCH_CREDENTIAL_PROFILES_FILE: join(root, 'claude-only.json') };
+  writeFileSync(claudeOnly.STACK_BENCH_CREDENTIAL_PROFILES_FILE, JSON.stringify({ claude: profiles.claude }));
+  assert.deepEqual(Object.fromEntries(runSetupCatalog(root, claudeOnly).workloads[0]!.agents
+    .map(agent => [agent.adapter, agent.ready])), { 'claude-code': true, codex: false });
+  const claude = catalog.workloads[0]!.agents.findIndex(agent => agent.adapter === 'claude-code');
+  assert.deepEqual(prepareRun(root, { ...review.request, key: 'claude-only', agents: [{ index: claude, effort: 'medium' }] },
+    env).request.credentials.adapters, { 'claude-code': 'claude' }, 'an account for an unticked model is dropped');
   writeFileSync(registry, JSON.stringify({ ...profiles, other: profiles.openai }));
   const saved = readdirSync(join(root, 'plans'));
   assert.throws(() => prepareRun(root, request, env), /Choose an account for codex/);

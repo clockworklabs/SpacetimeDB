@@ -1118,7 +1118,7 @@ test('the client renders controls, evidence links, and every supported page', ()
   assert.ok(invalid?.[1] && invalid[1] !== 'invalid');
   // New run stays reachable read-only; its page explains that starting is unavailable.
   assert.match(topbar({ page: 'campaigns', key: '', canStart: false, resumable: false, error: '' }),
-    /href="\/new">New batch</);
+    /href="\/new">New study</);
 });
 
 

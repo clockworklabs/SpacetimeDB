@@ -10,7 +10,7 @@ import { graph } from '../graph.js';
 import { bigClimb } from '../climb.js';
 import { DASH, duration, executionClock, esc, excludedLabel, metricLabel, spend, pct, phrase, ratio, score, statusWord }
   from '../format.js';
-import { type QuestlineView, batchStatus, rowDetail, runName } from './campaign.js';
+import { type QuestlineView, studyStatus, rowDetail, runName } from './campaign.js';
 
 export type AttemptTab = 'features' | 'screenshots' | 'files' | 'log' | 'transcript';
 
@@ -105,7 +105,7 @@ function featureList(progression: CampaignProgression, attempt: SheetAttempt, ch
     return `<details class="feature" data-key="feature:${esc(id)}"><summary>`
       + `<span class="feature-name"><b>${esc(title)}</b><small>${esc(group)}</small></span>`
       + `<span class="dots">${items.map(check => `<i class="dot ${DOT[check.outcome] ?? 'o'}"></i>`).join('')}</span>`
-      + `<span class="feature-state ${FEATURE_TONE[state] ?? ''}">${esc(batchStatus(state))}</span></summary>`
+      + `<span class="feature-state ${FEATURE_TONE[state] ?? ''}">${esc(studyStatus(state))}</span></summary>`
       + (items.length ? `<div class="wrap"><table class="checks">${CHECK_HEAD}<tbody>`
         + items.map(check => checkRow(check, checks!.grades)).join('') + '</tbody></table></div>'
         : `<p class="summary-note">${checks ? 'No checks have run for this feature.' : 'Loading checks…'}</p>`)
@@ -142,7 +142,7 @@ function artifacts(evidence: AttemptPackage | null, key: string, visual: boolean
 export function attemptPage({ sheet, attemptId, tab, view = 'grid', checks, evidence, log, transcript,
   progression, timeBudget, canControl = false, controlError = '' }: AttemptPageInput): string {
   const found = locate(sheet, attemptId);
-  const crumbs = (tail: string): string => `<div class="crumbs"><a href="/">Batches</a> / `
+  const crumbs = (tail: string): string => `<div class="crumbs"><a href="/">Studies</a> / `
     + `<a href="/c/${encodeURIComponent(sheet.key)}">${esc(sheet.title)}</a> / `
     + `<b>${esc(tail)}</b></div>`;
   if (!found) {

@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { AGENT_ADAPTER_REGISTRY } from './agent-adapters.js';
 import { sha256 } from '../evidence/provenance.js';
 import { readGrokLogin } from './grok-login.js';
 import { readAgyLogin } from './agy-login.js';
+import { readCodexLogin } from './codex-login.js';
 import { ANTHROPIC_UPSTREAM_IDS } from '../../container/credential-broker-accounting.js';
 
 const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
@@ -22,7 +23,7 @@ export const assignmentSchema = z.object({
   upstream: z.enum(ANTHROPIC_UPSTREAM_IDS).optional(),
 }).strict();
 export type CredentialAssignment = z.infer<typeof assignmentSchema>;
-const profileSchema = assignmentSchema.omit({ id: true }).extend({
+export const profileSchema = assignmentSchema.omit({ id: true }).extend({
   secretFile: z.string().refine(isAbsolute, 'secretFile must be absolute'),
 }).strict().refine(profile => profile.provider !== 'openrouter' || profile.mode === 'api-key',
   'OpenRouter requires api-key mode').refine(profile => !profile.upstream
@@ -41,7 +42,7 @@ const authenticationVariables = {
 /** Public selection metadata. Never return credential paths or values to a client. */
 export function listCredentialProfiles(env: NodeJS.ProcessEnv = process.env): CredentialAssignment[] {
   const path = env[PROFILE_FILE];
-  if (!path) return [];
+  if (!path || !existsSync(path)) return [];
   const values = z.record(label, profileSchema).parse(JSON.parse(readFileSync(path, 'utf8')));
   return Object.entries(values).map(([id, { version, provider, mode, upstream }]) =>
     ({ id, version, provider, mode, ...(upstream ? { upstream } : {}) }));
@@ -63,11 +64,16 @@ function readProfile(id: string, env: NodeJS.ProcessEnv) {
   try { secret = readFileSync(profile.secretFile, 'utf8').trim(); }
   catch { throw new Error(`Credential profile ${id} secret file cannot be read`); }
   if (!secret) throw new Error(`Credential profile ${id} secret file is empty`);
-  // Grok and Google sign-ins rotate their tokens in place, so the account is what stays fixed.
+  return { profile, secret, fingerprint: credentialFingerprint(profile, secret) };
+}
+
+/** What must stay the same for a running attempt. ChatGPT, Grok and Google sign-ins get new tokens
+ * for the same account, so for them it is the signed-in account. */
+export function credentialFingerprint(profile: Pick<CredentialAssignment, 'provider' | 'mode'>, secret: string): string {
   const account = profile.mode === 'subscription-token';
-  const fingerprint = account && profile.provider === 'xai' ? readGrokLogin(secret).identity
-    : account && profile.provider === 'google' ? readAgyLogin(secret).identity : sha256(secret);
-  return { profile, secret, fingerprint };
+  return account && profile.provider === 'xai' ? readGrokLogin(secret).identity
+    : account && profile.provider === 'google' ? readAgyLogin(secret).identity
+      : account && profile.provider === 'openai' ? sha256(readCodexLogin(secret).accountId) : sha256(secret);
 }
 
 export function resolveExecutionCredentials(adapterId: string, attemptId: string,

@@ -13,10 +13,12 @@ test('named execution credentials select explicitly, preserve other providers, a
     const secretFile = join(root, 'secret');
     const registry = join(root, 'profiles.json');
     writeFileSync(secretFile, 'SYNTHETIC_SECRET_ONE');
+    const codexFile = join(root, 'codex');
+    writeFileSync(codexFile, JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'SYNTHETIC', account_id: 'account' } }));
     const profiles = {
       first: { provider: 'anthropic', mode: 'subscription-token', secretFile, version: 'v1' },
       second: { provider: 'anthropic', mode: 'api-key', secretFile, version: 'v2' },
-      openai: { provider: 'openai', mode: 'subscription-token', secretFile, version: 'v1' },
+      openai: { provider: 'openai', mode: 'subscription-token', secretFile: codexFile, version: 'v1' },
       router: { provider: 'openrouter', mode: 'api-key', secretFile, version: 'v1' },
     };
     writeFileSync(registry, JSON.stringify(profiles));
@@ -55,7 +57,7 @@ test('named execution credentials select explicitly, preserve other providers, a
 
     assert.equal(resolveExecutionCredentials('claude-code', 'b', { default: 'first',
       adapters: { 'claude-code': 'second' } }, source).assignment?.id, 'second');
-    assert.equal(resolveExecutionCredentials('codex', 'a', { default: 'openai' }, source).env.CODEX_AUTH_FILE, secretFile);
+    assert.equal(resolveExecutionCredentials('codex', 'a', { default: 'openai' }, source).env.CODEX_AUTH_FILE, codexFile);
     assert.equal(resolveExecutionCredentials('openrouter', 'a', { default: 'router' }, source).env.OPENROUTER_API_KEY_FILE, secretFile);
     assert.throws(() => resolveExecutionCredentials('codex', 'a', { default: 'first' }, source), /does not match/);
     assert.throws(() => resolveExecutionCredentials('claude-code', 'a', { default: 'absent' }, source), /not registered/);

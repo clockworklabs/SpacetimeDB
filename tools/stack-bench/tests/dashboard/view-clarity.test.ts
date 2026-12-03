@@ -59,7 +59,7 @@ const cells = (page: string): string[] => [...page.split('<table class="board">'
 // The site's rules: excluded and unfinished runs stay out of a cell, a cell with
 // no valid run is a dash, cost is blank when a run's cost is unknown, and the
 // best value is marked only when two or more models have one.
-test('the batch leaderboard follows the published leaderboard rules', () => {
+test('the study leaderboard follows the published leaderboard rules', () => {
   const board = (passed: number, costUsd: number | null = 2) => ({ features: { passed, total: 20 }, costUsd });
   const sheet = exampleSheet([
     { stack: 'spacetime', attempts: [
@@ -114,7 +114,7 @@ test('the model picker selects that model\'s runs, and same-model rows say how t
   assert.match(second, /aria-current="page" href="\?model=1">Claude Opus 5\.5 \(Claude Code, max\)</);
 });
 
-test('repair columns appear only when the batch used or planned repairs', () => {
+test('repair columns appear only when the study used or planned repairs', () => {
   const plain = exampleSheet([{ stack: 'spacetime', attempts: [sheetAttempt({ id: 'a1' })] }], [ROWS[0]!]);
   assert.doesNotMatch(campaignPage({ sheet: plain, progression: null, view: 'grid', step: 0 }), />First build</);
   const repaired = exampleSheet([{ stack: 'spacetime', attempts: [
@@ -244,13 +244,13 @@ test('pending cost has an accessible activity dot without changing the amount', 
   assert.doesNotMatch(spend(unknown, true), /so far|partial/);
 });
 
-test('the batches list shows each batch with its models, stacks, best score, cost and status', () => {
+test('the studies list shows each study with its models, stacks, best score, cost and status', () => {
   const html = campaignsPage({ campaigns: [
     { key: 'level-1', title: 'Level 1', status: 'running', createdAt: new Date().toISOString(),
       models: 2, stacks: 3, best: 0.861, cost: { status: 'exact', costUsd: 4.5 } },
     { key: 'broken', title: 'broken', status: 'unreadable', error: 'plan.json is not a plan' },
   ] });
-  assert.match(html, /<th>Batch<\/th><th>Models<\/th><th>Stacks<\/th><th>Best score<\/th><th>Cost<\/th><th>Status<\/th>/);
+  assert.match(html, /<th>Study<\/th><th>Models<\/th><th>Stacks<\/th><th>Best score<\/th><th>Cost<\/th><th>Status<\/th>/);
   assert.match(html, /<td>2<\/td><td>3<\/td><td>86\.1%<\/td><td>\$4\.50 <span class="spend-pending/);
   assert.match(html, /<td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td><span class="state warn">/);
   assert.doesNotMatch(html, /Page 1 of 1/, 'one page needs no pager');

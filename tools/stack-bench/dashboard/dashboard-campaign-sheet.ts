@@ -46,13 +46,13 @@ export interface SheetAttempt {
   effort?: string;
   liveSpend?: number;
   id: string;
-  // Index into the batch's rows: one model, agent and effort (and guidance,
-  // when the batch has more than one).
+  // Index into the study's rows: one model, agent and effort (and guidance,
+  // when the study has more than one).
   row: number;
   // Present only for a finished run that counts toward the leaderboard: features
-  // in a dependency batch, check points in a levels batch.
+  // in a dependency study, check points in a levels study.
   board: BoardRun | null;
-  // Levels batches only.
+  // Levels studies only.
   levels: SheetLevel[] | null;
   questlines: SheetQuestline[] | null;
   repetition: number;
@@ -193,7 +193,7 @@ function sheetQuestlines(dependency: DependencyProgress): SheetQuestline[] {
 }
 
 // One row per agent, model and effort, in plan order. Guidance splits rows only
-// when the batch compares it.
+// when the study compares it.
 function rowKey(plan: CompiledCampaignPlan, agent: { adapter: string; model: string; effort?: string },
   condition: { id: string }): string {
   return JSON.stringify([agent.adapter, agent.model, agent.effort ?? null,
@@ -223,7 +223,7 @@ export function sheetRows(plan: CompiledCampaignPlan): { rows: SheetRow[]; index
   return { rows, index };
 }
 
-// Where a run sits on the batch leaderboard: its model's row, and what publishing
+// Where a run sits on the study leaderboard: its model's row, and what publishing
 // would count for it (the final features or check points, and the cost of the
 // execution that produced them).
 export function leaderboardRun(plan: CompiledCampaignPlan, inspected: InspectedAttempt,

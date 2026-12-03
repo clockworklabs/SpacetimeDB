@@ -130,7 +130,7 @@ export function boardCell(runs: readonly BoardRun[]): BoardCell | null {
       ? costs.reduce((sum, cost) => sum + cost!, 0) / costs.length : null };
 }
 
-// One model's cell on one stack: rows are the batch's models, in plan order.
+// One model's cell on one stack: rows are the study's models, in plan order.
 export function boardCellFor(attempts: ReadonlyArray<{ row: number; board: BoardRun | null }>,
   row: number): BoardCell | null {
   return boardCell(attempts.flatMap(attempt => attempt.row === row && attempt.board ? [attempt.board] : []));
