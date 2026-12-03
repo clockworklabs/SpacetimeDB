@@ -256,11 +256,6 @@ result
 # Python venv directories
 venv/
 
-# Claude Code (only the copies of .agents are tracked; see `cargo ci agents-claude-sync`)
-.claude/*
-!.claude/skills/
-!.claude/plugins/
-
 # Windows null device artifact
 nul
 
