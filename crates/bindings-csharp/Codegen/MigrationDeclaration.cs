@@ -16,10 +16,21 @@ internal record MigrationDeclaration
 
     private readonly Scope scope;
 
-    /// <summary>Whether the migration and its Dropped class are static partial, so they can be extended.</summary>
+    /// <summary>Whether the migration is partial, so <c>MigrationContext</c> can be added to it.</summary>
     private readonly bool canExtend;
 
-    private readonly Accessibility droppedAccessibility;
+    /// <summary>
+    /// How the extension declares Dropped to add <c>Local</c> to it: the whole class if the
+    /// migration doesn't declare one, or another part if it's partial. Null if it can't be
+    /// extended.
+    /// </summary>
+    private readonly string? droppedDeclaration;
+
+    /// <summary>
+    /// The visibility of <c>MigrationContext.Dropped</c>, or null if Dropped can't be extended or
+    /// is too private for the property to expose.
+    /// </summary>
+    private readonly string? droppedVisibility;
 
     public MigrationDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
@@ -43,7 +54,28 @@ internal record MigrationDeclaration
             IsValid = false;
         }
 
+        // `MigrationContext` is generated even when the migration is invalid, so that `Migrate`
+        // doesn't add errors of its own. That only needs the migration to be partial.
+        canExtend = IsPartial(migration);
+
         var dropped = migration.GetTypeMembers("Dropped").FirstOrDefault();
+        (droppedDeclaration, droppedVisibility) = dropped switch
+        {
+            null => ("internal static partial class Dropped", "internal"),
+            _ when dropped.TypeKind != Microsoft.CodeAnalysis.TypeKind.Class || !IsPartial(dropped) => (
+                null,
+                null
+            ),
+            _ => (
+                "partial class Dropped",
+                dropped.DeclaredAccessibility switch
+                {
+                    Accessibility.Public => "public",
+                    Accessibility.Internal => "internal",
+                    _ => null,
+                }
+            ),
+        };
         // `MigrationContext.Dropped` can't be more accessible than `Dropped`, and has to be visible
         // to `Migrate`.
         if (
@@ -54,11 +86,6 @@ internal record MigrationDeclaration
         {
             diag.Report(ErrorDescriptor.MigrationDroppedNotStaticPartial, (migration, dropped));
             IsValid = false;
-        }
-        else
-        {
-            canExtend = IsStaticPartialClass(migration);
-            droppedAccessibility = dropped.DeclaredAccessibility;
         }
 
         var migrate = migration.GetMembers("Migrate").OfType<IMethodSymbol>().ToArray();
@@ -74,7 +101,9 @@ internal record MigrationDeclaration
 
     /// <summary>
     /// Generates <c>MigrationContext</c> and the <c>Dropped.Local</c> class that dropped tables add
-    /// their handles to. Nothing is generated if the classes can't be extended, which is reported.
+    /// their handles to, as much of them as the migration's declarations allow. An invalid
+    /// migration is reported, and still gets them so that <c>Migrate</c> only fails on what's
+    /// actually wrong.
     /// </summary>
     public IEnumerable<Scope.Extensions> ToExtensions()
     {
@@ -82,9 +111,13 @@ internal record MigrationDeclaration
         {
             yield break;
         }
-        // A public property can't expose an internal Dropped class.
-        var droppedVisibility =
-            droppedAccessibility == Accessibility.Public ? "public" : "internal";
+        var droppedProperty = droppedVisibility is null
+            ? ""
+            : $$"""
+
+                /// <summary>The old schema's tables that this migration drops. They're read-only.</summary>
+                {{droppedVisibility}} global::{{FullName}}.Dropped.Local Dropped { get; } = new();
+            """;
         var extensions = new Scope.Extensions(scope, FullName);
         extensions.Contents.Append(
             $$"""
@@ -93,23 +126,29 @@ internal record MigrationDeclaration
             {
                 /// <summary>The new schema's tables, to copy the old rows into.</summary>
                 public global::SpacetimeDB.Local Db { get; } = new();
-
-                /// <summary>The old schema's tables that this migration drops. They're read-only.</summary>
-                {{droppedVisibility}} global::{{FullName}}.Dropped.Local Dropped { get; } = new();
+            {{droppedProperty}}
 
                 internal MigrationContext() { }
             }
-
-            static partial class Dropped
-            {
-                /// <summary>Read-only handles for the old schema's tables.</summary>
-                public sealed partial class Local
-                {
-                    internal Local() { }
-                }
-            }
             """
         );
+        if (droppedDeclaration is not null)
+        {
+            extensions.Contents.Append(
+                $$"""
+
+
+                {{droppedDeclaration}}
+                {
+                    /// <summary>Read-only handles for the old schema's tables.</summary>
+                    public sealed partial class Local
+                    {
+                        internal Local() { }
+                    }
+                }
+                """
+            );
+        }
         yield return extensions;
     }
 
@@ -218,8 +257,10 @@ internal record MigrationDeclaration
         c is (>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F');
 
     private static bool IsStaticPartialClass(INamedTypeSymbol type) =>
-        type.IsStatic
-        && type.DeclaringSyntaxReferences.Any(reference =>
+        type.IsStatic && IsPartial(type);
+
+    private static bool IsPartial(INamedTypeSymbol type) =>
+        type.DeclaringSyntaxReferences.Any(reference =>
             reference.GetSyntax() is TypeDeclarationSyntax declaration
             && declaration.Modifiers.Any(SyntaxKind.PartialKeyword)
         );
