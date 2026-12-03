@@ -2309,6 +2309,9 @@ jobs:
       - name: Check global.json policy
         run: cargo ci global-json-policy
 
+      - name: Check .claude matches .agents
+        run: cargo ci agents-claude-sync
+
       - name: Check that no npm lockfiles are committed
         run: cargo ci lockfile-policy
 
