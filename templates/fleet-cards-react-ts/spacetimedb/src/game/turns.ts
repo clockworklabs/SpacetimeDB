@@ -29,9 +29,9 @@ export function addSeat(
     for (let copy = 0; copy < copies; copy++) {
       ctx.db.card.insert({
         id: 0n,
-        gameId: gameId,
+        gameId,
         owner: identity,
-        seatIndex: seatIndex,
+        seatIndex,
         definitionId: cardId,
         holo: ctx.random.integerInRange(1, rules.holoOneIn) === 1,
         inHand: false,
@@ -41,16 +41,16 @@ export function addSeat(
   }
   ctx.db.seat.insert({
     id: 0n,
-    gameId: gameId,
-    seatIndex: seatIndex,
+    gameId,
+    seatIndex,
     identity,
     name,
-    isBot: isBot,
+    isBot,
     hull: rules.mothershipHull,
     energy: 0,
     maxEnergy: 0,
     handCount: 0,
-    deckCount: deckCount,
+    deckCount,
     fatigue: 0,
     missedTurns: 0,
   });
@@ -95,7 +95,7 @@ function startTurn(
     ctx,
     ctx.db.seat.id.update({
       ...active,
-      maxEnergy: maxEnergy,
+      maxEnergy,
       energy: maxEnergy,
     }),
     effects
@@ -128,7 +128,7 @@ export function endTurn(ctx: Ctx, gameId: bigint) {
     startTurn(ctx, gameId, 1 - activeSeat, turn + 1, effects);
   }
   ctx.db.move.insert({
-    gameId: gameId,
+    gameId,
     seatIndex: activeSeat,
     kind: { tag: 'TurnEnd' },
     effects,

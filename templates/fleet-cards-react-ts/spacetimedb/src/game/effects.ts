@@ -34,7 +34,7 @@ export function damageMothership(
   ctx.db.seat.id.update({ ...seatRow, hull });
   effects.push({
     kind: { tag: 'Damage' },
-    seatIndex: seatIndex,
+    seatIndex,
     shipId: undefined,
     amount,
     sourceShipId: source,
@@ -74,7 +74,7 @@ export function repairMothership(
   ctx.db.seat.id.update({ ...seatRow, hull });
   effects.push({
     kind: { tag: 'Repair' },
-    seatIndex: seatIndex,
+    seatIndex,
     shipId: undefined,
     amount: hull - seatRow.hull,
     sourceShipId: source,
@@ -114,7 +114,7 @@ export function finishGame(ctx: Ctx, gameId: bigint, winnerSeat: number) {
   ctx.db.game.id.update({
     ...gameRow,
     phase: { tag: 'Finished' },
-    winnerSeat: winnerSeat,
+    winnerSeat,
   });
   schedule(ctx, gameId, gameRow.turn, 'Cleanup', rulesOf(ctx).cleanupSeconds);
 }

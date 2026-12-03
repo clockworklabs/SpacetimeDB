@@ -42,7 +42,7 @@ export function schedule(
     scheduledAt: ScheduleAt.time(
       secondsFromNow(ctx, seconds).microsSinceUnixEpoch
     ),
-    gameId: gameId,
+    gameId,
     turn,
     kind: { tag: kind },
   });

@@ -51,7 +51,7 @@ function recordCard(
     seatIndex: me.seatIndex,
     kind: {
       tag: 'Card',
-      value: { cardId: row.id, ...faceOf(def, row.holo), shipId: shipId },
+      value: { cardId: row.id, ...faceOf(def, row.holo), shipId },
     },
     effects,
   });
