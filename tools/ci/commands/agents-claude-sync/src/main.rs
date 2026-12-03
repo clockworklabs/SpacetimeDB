@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-/// Verify that the git-tracked files under `.claude` are identical to those under `.agents`.
+/// Verify that the git-tracked files under `.claude/skills` are identical to those under `.agents/skills`.
 ///
-/// `.agents` is the source of truth. Claude Code only discovers skills under `.claude`, so `.claude`
+/// `.agents` is the source of truth. Claude Code only discovers skills under `.claude`, so `.claude/skills`
 /// holds a literal copy (not symlinks, which break on Windows checkouts).
 #[derive(Parser)]
 struct Cli {}
@@ -35,31 +35,31 @@ fn main() -> Result<()> {
     Cli::parse();
     ensure_repo_root()?;
 
-    let agents = tracked_files(".agents")?;
-    let claude = tracked_files(".claude")?;
+    let agents = tracked_files(".agents/skills")?;
+    let claude = tracked_files(".claude/skills")?;
 
     let mut ok = true;
     for (path, contents) in &agents {
         match claude.get(path) {
             None => {
-                eprintln!("Error: .agents/{path} has no counterpart in .claude");
+                eprintln!("Error: .agents/skills/{path} has no counterpart in .claude/skills");
                 ok = false;
             }
             Some(other) if other != contents => {
-                eprintln!("Error: .claude/{path} differs from .agents/{path}");
+                eprintln!("Error: .claude/skills/{path} differs from .agents/skills/{path}");
                 ok = false;
             }
             Some(_) => {}
         }
     }
     for path in claude.keys().filter(|p| !agents.contains_key(*p)) {
-        eprintln!("Error: .claude/{path} has no counterpart in .agents");
+        eprintln!("Error: .claude/skills/{path} has no counterpart in .agents/skills");
         ok = false;
     }
 
     if !ok {
-        bail!(".claude does not match .agents (.agents is the source of truth)");
+        bail!(".claude/skills does not match .agents/skills (.agents is the source of truth)");
     }
-    println!("OK: .claude matches .agents ({} files)", agents.len());
+    println!("OK: .claude/skills matches .agents/skills ({} files)", agents.len());
     Ok(())
 }
