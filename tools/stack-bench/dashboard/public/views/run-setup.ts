@@ -173,7 +173,8 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
     + hidden('timeoutMinutes', request.timeoutMinutes) + hidden('parallelism', request.parallelism)
     + hidden('repairs', request.repairs) + hidden('pauseAfterDepth', '')
     + request.conditions.map(id => hidden('condition', id)).join('')
-    + (request.productionQuality ? hidden('productionQuality', 'on') : '') + actions;
+    + (request.productionQuality ? hidden('productionQuality', 'on') : '')
+    + Object.entries(request.credentials.adapters ?? {}).map(([adapter, id]) => hidden(`credential-${adapter}`, id)).join('') + actions;
   return form + models + '<div class="setup-fields">'
     + field('Level', `<select name="level">${w.levels.map(n => option(n, String(n), n === request.level)).join('')}</select>`)
     + field('Runs each', integer('repetitions', request.repetitions))

@@ -152,8 +152,11 @@ test('the simple view runs a batch with the leaderboard settings', t => {
     conditions: [['neutral-dev', true]], agents: [['claude-fable-5-2', 'medium']] });
   const custom = { ...first, level: 1, maxCostUsd: 5, repetitions: 1, stacks: ['convex'],
     agents: [{ index: 2, effort: 'high' as const }] };
-  assert.deepEqual(leaderboardRun(catalog, custom), { ...first, key: first.key, stacks: ['convex'],
-    agents: [{ index: 2, effort: 'medium' }] }, 'switching back keeps the choices and restores the settings');
+  const kept = leaderboardRun(catalog, { ...custom, credentials: { adapters: { codex: 'openai-work' } } })!;
+  assert.deepEqual(kept, { ...first, key: first.key, stacks: ['convex'], agents: [{ index: 2, effort: 'medium' }],
+    credentials: { adapters: { codex: 'openai-work' } } }, 'switching back keeps the choices and restores the settings');
+  assert.match(runSetupPage(catalog, kept, null, '', true), /<input type="hidden" name="credential-codex" value="openai-work">/,
+    'the simple view sends the chosen account');
 });
 
 test('automatic accounts are explicit in the review and ambiguous accounts require selection', t => {
