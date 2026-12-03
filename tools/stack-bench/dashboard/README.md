@@ -20,7 +20,8 @@ itself.
   Transcript shows the agent's sessions, including tool calls. Log shows the
   controller's output.
 - **New study** (`/new`): choose models and stacks, review the run count and
-  cost cap, and start. Leaderboard settings runs them with the settings of the
+  cost cap, and start. Try it, the default, runs level 1 once on one stack
+  within a 20 USD cap. Leaderboard settings runs them with the settings of the
   StackBench 1.2 leaderboard runs, from the `stackbench-1-2` preset. Custom
   settings adds level, runs each, cost cap, and time limit, with the workload,
   guidance, repairs, and the rest under More settings. Its values start from the

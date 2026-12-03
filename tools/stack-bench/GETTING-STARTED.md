@@ -38,11 +38,13 @@ it reports completion or an error, then open
    `claude setup-token` prints. The other plans' files are listed in
    [provider credentials](appliance/README.md#provider-credentials).
 2. Open **New study** and choose models and stacks. A model whose provider has
-   no account shows **Account not ready**. With **Leaderboard settings**, the
-   study runs the way the StackBench 1.2 leaderboard runs did: levels 1 to 3,
-   three runs on each stack, a 100 USD cost cap and a 240-minute time limit per
-   run, and no repairs. **Custom settings** shows the full form with the same
-   values. Its **Production-quality app** setting is under **More settings**. It
+   no account shows **Account not ready**. **Try it**, the default, runs level
+   1 once on one stack with a 20 USD cost cap and a 120-minute time limit.
+   **Leaderboard settings** runs the study the way the StackBench 1.2
+   leaderboard runs did: levels 1 to 3, three runs on each stack, a 100 USD
+   cost cap and a 240-minute time limit per run, and no repairs. **Custom
+   settings** shows the full form with the chosen values. Its
+   **Production-quality app** setting is under **More settings**. It
    is on by default and recorded with the study; it is the production-quality
    line described in [prompting](docs/prompting.md). In a `job prepare`
    selections file, the field is `productionQuality`.

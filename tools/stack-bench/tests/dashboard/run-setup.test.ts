@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { prepareRun, runSetupCatalog, submitPreparedRun } from '../../src/campaigns/run-setup.js';
 import { createDashboardServer, type LaunchInput } from '../../dashboard/dashboard-server.js';
-import { initialRun, leaderboardRun, runSetupPage, selectGuidance } from '../../dashboard/public/views/run-setup.js';
+import { initialRun, leaderboardRun, tryRun, runSetupPage, selectGuidance } from '../../dashboard/public/views/run-setup.js';
 import { seedPlans } from '../../appliance/seed-plans.js';
 import { writePlanFixtures } from '../fixtures/dashboard-fixture.js';
 import { STACK_BENCH_ROOT } from '../../src/package-root.js';
@@ -136,11 +136,11 @@ test('the simple view runs a study with the leaderboard settings', t => {
   const catalog = runSetupCatalog(results, {});
   const first = initialRun(catalog)!;
   assert.equal(first.workload, 'stackbench-1-2');
-  const simple = runSetupPage(catalog, first, null, '', true);
-  assert.match(simple, /aria-pressed="true" data-setup-mode="simple"/);
+  const simple = runSetupPage(catalog, first, null, '', true, 'leaderboard');
+  assert.match(simple, /aria-pressed="true" data-setup-mode="leaderboard"/);
   assert.match(simple, /value="\d" checked>Claude Fable 5\.2/);
   assert.doesNotMatch(simple, /<select|More settings/);
-  assert.match(runSetupPage(catalog, first, null, '', true, true), /<select name="level">/);
+  assert.match(runSetupPage(catalog, first, null, '', true, 'custom'), /<select name="level">/);
   const review = prepareRun(results, { ...first, key: 'leaderboard-setup' }, { CLAUDE_CODE_OAUTH_TOKEN: 'test' });
   const saved = JSON.parse(readFileSync(review.planFile, 'utf8'));
   assert.deepEqual({ levels: saved.levels, work: saved.mode.workSelection, stacks: saved.stacks.length,
@@ -155,8 +155,19 @@ test('the simple view runs a study with the leaderboard settings', t => {
   const kept = leaderboardRun(catalog, { ...custom, credentials: { adapters: { codex: 'openai-work' } } })!;
   assert.deepEqual(kept, { ...first, key: first.key, stacks: ['convex'], agents: [{ index: 2, effort: 'medium' }],
     credentials: { adapters: { codex: 'openai-work' } } }, 'switching back keeps the choices and restores the settings');
-  assert.match(runSetupPage(catalog, kept, null, '', true), /<input type="hidden" name="credential-codex" value="openai-work">/,
+  assert.match(runSetupPage(catalog, kept, null, '', true, 'leaderboard'), /<input type="hidden" name="credential-codex" value="openai-work">/,
     'the simple view sends the chosen account');
+  const tried = tryRun(catalog, null)!;
+  assert.deepEqual([tried.workload, tried.level, tried.stacks.length, tried.repetitions, tried.parallelism, tried.maxCostUsd, tried.timeoutMinutes],
+    ['stackbench-1-2', 1, 1, 1, 1, 20, 120], 'a first study starts small');
+  const tryPage = runSetupPage(catalog, tried, null, '', true);
+  assert.match(tryPage, /aria-pressed="true" data-setup-mode="try"/);
+  assert.match(tryPage, /name="maxCostUsd" value="20"/);
+  assert.doesNotMatch(tryPage, /<select|More settings/);
+  assert.deepEqual(tryRun(catalog, kept)!.agents, kept.agents, 'switching to Try it keeps the chosen models');
+  assert.deepEqual(leaderboardRun(catalog, tried, false)!.stacks, first.stacks, 'leaving Try it restores the leaderboard stacks');
+  const small = prepareRun(results, { ...tried, key: 'try-it-setup' }, { CLAUDE_CODE_OAUTH_TOKEN: 'test' });
+  assert.deepEqual([small.attempts, small.maxCostUsd], [1, 20]);
 });
 
 test('automatic accounts are explicit in the review and ambiguous accounts require selection', t => {

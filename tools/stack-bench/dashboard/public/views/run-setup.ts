@@ -7,8 +7,10 @@ const guidanceLabel = (id: string) => ({ neutral: 'Standard skills',
   'neutral-dev': 'Standard skills + dev workflow',
   'neutral-dev-no-sdk': 'Dev workflow without SDK skills' } as Record<string, string>)[id] ?? id;
 
-// The preset that holds the leaderboard's settings. The simple view always runs with them.
+// The preset that holds the leaderboard's settings. The simple views run with them or the try-it settings.
 export const LEADERBOARD_WORKLOAD = 'stackbench-1-2';
+
+export type SetupMode = 'try' | 'leaderboard' | 'custom';
 
 // Models in the order the form lists them: by name, not the preset's canonical order.
 function modelOrder(w: RunSetupCatalog['workloads'][number]): number[] {
@@ -36,12 +38,23 @@ export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupReque
 }
 
 // Back to the leaderboard's settings, keeping the models and stacks already chosen from it.
-export function leaderboardRun(catalog: RunSetupCatalog, current: RunSetupRequest | null): RunSetupRequest | null {
+// Coming from Try it, the stacks go back to the leaderboard's: one stack is a Try it setting.
+export function leaderboardRun(catalog: RunSetupCatalog, current: RunSetupRequest | null, keepStacks = true): RunSetupRequest | null {
   const run = initialRun(catalog, LEADERBOARD_WORKLOAD);
   if (!run || current?.workload !== run.workload) return run;
   const w = catalog.workloads.find(w => w.id === run.workload)!;
   const agents = current.agents.filter(a => !a.model).map(a => ({ index: a.index, effort: w.agents[a.index]!.effort ?? 'medium' }));
-  return { ...run, key: current.key, stacks: current.stacks, agents, credentials: current.credentials };
+  return { ...run, key: current.key, stacks: keepStacks ? current.stacks : run.stacks, agents, credentials: current.credentials };
+}
+
+// A first study is cheap: the lowest level, one stack and one run, within a small cap.
+export function tryRun(catalog: RunSetupCatalog, current: RunSetupRequest | null): RunSetupRequest | null {
+  if (!catalog.workloads.some(w => w.id === LEADERBOARD_WORKLOAD)) return initialRun(catalog);
+  const run = leaderboardRun(catalog, current);
+  if (!run) return null;
+  const w = catalog.workloads.find(w => w.id === run.workload)!;
+  return { ...run, level: Math.min(...w.levels), stacks: run.stacks.slice(0, 1),
+    repetitions: 1, parallelism: 1, timeoutMinutes: 120, maxCostUsd: 20, pauseAfterDepth: null };
 }
 
 export function selectGuidance(conditions: RunSetupCatalog['workloads'][number]['conditions'], sdk: string, dev: string): string[] {
@@ -84,7 +97,7 @@ export function readRunForm(form: HTMLFormElement, catalog: RunSetupCatalog): Ru
 }
 
 export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupRequest | null,
-  review: RunSetupReview | null, error: string, canStart: boolean, custom = false): string {
+  review: RunSetupReview | null, error: string, canStart: boolean, mode: SetupMode = 'try'): string {
   const field = (label: string, input: string) => `<label><span>${label}</span>${input}</label>`;
   const option = (value: string | number, label: string, selected: boolean) =>
     `<option value="${esc(String(value))}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
@@ -97,9 +110,10 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
     + catalog.errors.map(error => `<p class="err">${esc(error)}</p>`).join('') + '</div>';
   const w = catalog.workloads.find(w => w.id === request.workload)!;
   const hasLeaderboard = catalog.workloads.some(w => w.id === LEADERBOARD_WORKLOAD);
-  const simple = !custom && w.id === LEADERBOARD_WORKLOAD;
-  const modeChip = (mode: 'simple' | 'custom', label: string) => `<button type="button" class="chip sm${simple === (mode === 'simple') ? ' on' : ''}"`
-    + ` aria-pressed="${simple === (mode === 'simple')}" data-setup-mode="${mode}">${label}</button>`;
+  const simple = mode !== 'custom' && w.id === LEADERBOARD_WORKLOAD;
+  const shown: SetupMode = simple ? mode : 'custom';
+  const modeChip = (chip: SetupMode, label: string) => `<button type="button" class="chip sm${shown === chip ? ' on' : ''}"`
+    + ` aria-pressed="${shown === chip}" data-setup-mode="${chip}">${label}</button>`;
   const delivery = { progressive: 'Progressive dependency graph', feature: 'One ready feature at a time',
     'all-at-once': 'Full graph in one build' }[w.workSelection as string] ?? w.workSelection;
   const splitGuidance = w.conditions.length === 4
@@ -145,7 +159,7 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
       ['Models', request.agents.map(a => `${modelLabel(a.model ?? model(a.index).model)} (${a.effort})`).join(', ')],
       ['Guidance', request.conditions.map(id => guidanceLabel(w.conditions.find(c => c.id === id)!.guidance)).join(', ')],
       ['Production-quality app', request.productionQuality ? 'Requested' : 'Not requested'],
-      ['Runs', `${review.attempts} runs · ${request.repetitions} each · ${review.parallelism} at once`],
+      ['Runs', `${review.attempts} ${review.attempts === 1 ? 'run' : 'runs'} · ${request.repetitions} each · ${review.parallelism} at once`],
       ['Repairs', `${request.repairs} per run`],
       ['Limits', `${request.timeoutMinutes} minutes and ${money(request.maxCostUsd)} per run`],
       ['Total cost cap', money(review.maxCostUsd)],
@@ -172,7 +186,7 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
     + '</div></fieldset>';
   const actions = '<div class="setup-actions"><button class="btn primary" type="submit">Review study</button></div>' + alert + '</form></div>';
   const form = head + (canStart ? '' : '<p class="warning">This dashboard is read-only. Start the appliance to start a study.</p>')
-    + (hasLeaderboard ? `<nav class="chips" aria-label="Study settings">${modeChip('simple', 'Leaderboard settings')}${modeChip('custom', 'Custom settings')}</nav>` : '')
+    + (hasLeaderboard ? `<nav class="chips" aria-label="Study settings">${modeChip('try', 'Try it')}${modeChip('leaderboard', 'Leaderboard settings')}${modeChip('custom', 'Custom settings')}</nav>` : '')
     + `<form data-run="setup-review" class="setup-form"><input type="hidden" name="workloadSha256" value="${esc(request.workloadSha256)}">`;
   if (simple) return form + models
     + hidden('workload', w.id) + hidden('key', request.key) + hidden('level', request.level)
