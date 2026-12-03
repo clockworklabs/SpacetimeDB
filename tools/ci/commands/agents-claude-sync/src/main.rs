@@ -12,7 +12,6 @@ use std::path::Path;
 ///
 /// `.agents` is the source of truth. Claude Code only discovers skills under `.claude`, so `.claude`
 /// holds a literal copy (not symlinks, which break on Windows checkouts).
-/// To fix a mismatch, run `rm -rf .claude && cp -r .agents .claude` and commit the result.
 #[derive(Parser)]
 struct Cli {}
 
@@ -59,7 +58,7 @@ fn main() -> Result<()> {
     }
 
     if !ok {
-        bail!(".claude does not match .agents. `.agents` is the source of truth; fix with: rm -rf .claude && cp -r .agents .claude");
+        bail!(".claude does not match .agents (.agents is the source of truth)");
     }
     println!("OK: .claude matches .agents ({} files)", agents.len());
     Ok(())
