@@ -94,6 +94,12 @@ test('setup installs the starter plans and never rebinds a plan or preset bound 
         assert.deepEqual(preset.stacks.map((stack: { id: string }) => stack.id), stacks);
       }
     }
+    const leaderboardPath = join(root, 'results/run-presets/stackbench-1-2.json');
+    bound.set(leaderboardPath, readFileSync(leaderboardPath, 'utf8'));
+    const leaderboard = JSON.parse(bound.get(leaderboardPath)!);
+    assert.equal(leaderboard.runtime.controllerImage, controller);
+    assert.deepEqual(leaderboard.budgets, { attemptTimeoutMinutes: 240, maxCostUsdPerAttempt: 100 });
+    assert.equal(compileCampaignFile(leaderboardPath).state, 'frozen');
     writeFileSync(join(root, 'results/plans/demo.json'), '{}');
     seedPlans(root, `sha256:${'c'.repeat(64)}`, build);
     for (const [path, bytes] of bound) assert.equal(readFileSync(path, 'utf8'), bytes, path);

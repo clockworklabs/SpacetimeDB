@@ -405,3 +405,6 @@ details.settings .facts { margin-top: 12px; }
 .feature > .wrap, .feature > .summary-note { margin: 0; padding: 0 0 4px; }
 .feature > .summary-note { padding: 10px 14px; }
 .setup-more{display:grid;gap:24px}
+.setup nav.chips { display: flex; gap: 6px; margin-bottom: 16px; }
+button.chip { cursor: pointer; }
+button.chip:not(.on) { background: transparent; }

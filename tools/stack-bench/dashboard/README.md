@@ -19,11 +19,12 @@ itself.
   value and observation; `&questlines=graph` shows the dependency graph.
   Transcript shows the agent's sessions, including tool calls. Log shows the
   controller's output.
-- **New batch** (`/new`): choose models, stacks, level, runs each, cost cap,
-  and time limit, with guidance, repairs, and the rest under More settings;
-  review the run count and cost cap; start. The form starts at level 1 on one
-  stack; other defaults come from the installed presets under
-  `results/run-presets/`.
+- **New batch** (`/new`): choose models and stacks, review the run count and
+  cost cap, and start. Leaderboard settings runs them with the settings of the
+  StackBench 1.2 leaderboard runs, from the `stackbench-1-2` preset. Custom
+  settings adds level, runs each, cost cap, and time limit, with the workload,
+  guidance, repairs, and the rest under More settings. Its values start from the
+  chosen preset under `results/run-presets/`.
 - **Saved plans** (`/plans`): the exact configuration behind each run.
 - **Checks** (`/checks`): search the installed check definitions and inspect
   their steps, waits, and pass rules.

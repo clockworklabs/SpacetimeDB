@@ -32,9 +32,9 @@ it reports completion or an error, then open
 
 ## Run a model
 
-After a new install, **New batch** in the dashboard offers Claude Code. To run
-another adapter, store its credential, write a [plan](appliance/README.md#plans),
-and [run the campaign](appliance/README.md#run-a-campaign).
+After a new install, **New batch** in the dashboard offers the leaderboard's
+models. These steps run a Claude model. Another model needs its adapter's
+credential; see [set up for model runs](appliance/README.md#set-up-for-model-runs).
 
 1. Store a Claude credential. The command prompts for it and does not show it.
    - **Claude plan:** run `claude setup-token` with Claude Code installed, then
@@ -61,10 +61,12 @@ and [run the campaign](appliance/README.md#run-a-campaign).
 
      Running the demo again sets the dashboard back to the Claude plan. Run this
      command again afterwards.
-2. In the dashboard, open **New batch**. The form starts with one model on one
-   stack at level 1, one run, a 20 USD cost cap per run, and a 120-minute time
-   limit. The **Production-quality app** setting is under **More settings**. It
-   is on by default and recorded with the batch; it is the production-quality
+2. In the dashboard, open **New batch** and choose models and stacks. With
+   **Leaderboard settings**, the batch runs the way the StackBench 1.2
+   leaderboard runs did: levels 1 to 3, three runs on each stack, a 100 USD cost
+   cap and a 240-minute time limit per run, and no repairs. **Custom settings**
+   shows the full form with the same values. Its **Production-quality app**
+   setting is under **More settings**. It is on by default and recorded with the batch; it is the production-quality
    line described in [prompting](docs/prompting.md). In a `job prepare`
    selections file, the field is `productionQuality`.
 3. Select **Review batch** and check the total cost cap.

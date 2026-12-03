@@ -7,7 +7,8 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { prepareRun, runSetupCatalog, submitPreparedRun } from '../../src/campaigns/run-setup.js';
 import { createDashboardServer, type LaunchInput } from '../../dashboard/dashboard-server.js';
-import { initialRun, runSetupPage, selectGuidance } from '../../dashboard/public/views/run-setup.js';
+import { initialRun, leaderboardRun, runSetupPage, selectGuidance } from '../../dashboard/public/views/run-setup.js';
+import { seedPlans } from '../../appliance/seed-plans.js';
 import { writePlanFixtures } from '../fixtures/dashboard-fixture.js';
 import { STACK_BENCH_ROOT } from '../../src/package-root.js';
 
@@ -112,10 +113,10 @@ test('the four-stack L1–L3 preset exposes Convex and prepares only supported l
   writeFileSync(join(root, 'run-presets', `${preset.id}.json`), JSON.stringify(preset));
   const catalog = runSetupCatalog(root, {});
   const first = initialRun(catalog)!;
-  assert.deepEqual([first.level, first.stacks.length, first.repetitions, first.maxCostUsd, first.timeoutMinutes],
-    [1, 1, 1, 20, 120], 'a first batch starts small');
-  const request = { ...first, key: 'convex-setup', level: 3, stacks: ['convex'], maxCostUsd: 12,
-    repetitions: preset.repetitions };
+  assert.deepEqual([first.level, first.stacks, first.repetitions, first.maxCostUsd, first.timeoutMinutes],
+    [3, catalog.workloads[0]!.stacks, preset.repetitions,
+      preset.budgets.maxCostUsdPerAttempt, preset.budgets.attemptTimeoutMinutes], 'a batch starts from its preset');
+  const request = { ...first, key: 'convex-setup', stacks: ['convex'], maxCostUsd: 12 };
   assert.match(runSetupPage(catalog, request, null, '', true), /value="convex" checked>Convex/);
   const review = prepareRun(root, request, {});
   assert.deepEqual(review.request.stacks, ['convex']);
@@ -125,6 +126,34 @@ test('the four-stack L1–L3 preset exposes Convex and prepares only supported l
   assert.deepEqual(saved.levels, [1, 2, 3]);
   assert.throws(() => prepareRun(root, { ...request, level: 4 }, {}), /Target level is not in this workload/);
   assert.equal(existsSync(join(root, 'jobs')), false, 'preparation must not launch work');
+});
+
+test('the simple view runs a batch with the leaderboard settings', t => {
+  const root = mkdtempSync(join(tmpdir(), 'stack-bench-leaderboard-setup-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  seedPlans(root, `sha256:${'a'.repeat(64)}`, `sha256:${'b'.repeat(64)}`);
+  const results = join(root, 'results');
+  const catalog = runSetupCatalog(results, {});
+  const first = initialRun(catalog)!;
+  assert.equal(first.workload, 'stackbench-1-2');
+  const simple = runSetupPage(catalog, first, null, '', true);
+  assert.match(simple, /aria-pressed="true" data-setup-mode="simple"/);
+  assert.match(simple, /value="\d" checked>Claude Fable 5\.2/);
+  assert.doesNotMatch(simple, /<select|More settings/);
+  assert.match(runSetupPage(catalog, first, null, '', true, true), /<select name="level">/);
+  const review = prepareRun(results, { ...first, key: 'leaderboard-setup' }, { CLAUDE_CODE_OAUTH_TOKEN: 'test' });
+  const saved = JSON.parse(readFileSync(review.planFile, 'utf8'));
+  assert.deepEqual({ levels: saved.levels, work: saved.mode.workSelection, stacks: saved.stacks.length,
+    repetitions: saved.repetitions, budgets: saved.budgets, repairs: saved.repair.budget.total,
+    conditions: saved.conditions.map((c: { guidanceProfile: string; productionQuality: boolean }) => [c.guidanceProfile, c.productionQuality]),
+    agents: saved.agents.map((a: { model: string; effort: string }) => [a.model, a.effort]) }, {
+    levels: [1, 2, 3], work: 'progressive', stacks: 5, repetitions: 3,
+    budgets: { attemptTimeoutMinutes: 240, maxCostUsdPerAttempt: 100 }, repairs: 0,
+    conditions: [['neutral-dev', true]], agents: [['claude-fable-5-2', 'medium']] });
+  const custom = { ...first, level: 1, maxCostUsd: 5, repetitions: 1, stacks: ['convex'],
+    agents: [{ index: 2, effort: 'high' as const }] };
+  assert.deepEqual(leaderboardRun(catalog, custom), { ...first, key: first.key, stacks: ['convex'],
+    agents: [{ index: 2, effort: 'medium' }] }, 'switching back keeps the choices and restores the settings');
 });
 
 test('automatic accounts are explicit in the review and ambiguous accounts require selection', t => {

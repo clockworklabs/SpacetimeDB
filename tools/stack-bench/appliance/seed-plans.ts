@@ -33,6 +33,8 @@ export function seedPlans(root: string, controllerImage: string, buildImage: str
   };
   const paid = readPlan('paid-l1.json');
   install(join(root, 'results/plans/paid-l1.json'), paid);
+  // The leaderboard's own settings and models, which the New batch form starts from.
+  install(join(root, 'results/run-presets/stackbench-1-2.json'), readPlan('stackbench-1.2.json'));
   for (const { id, plan, title } of PRESETS) {
     const preset = readPlan(plan);
     install(join(root, 'results/run-presets', `${id}.json`), {

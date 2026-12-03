@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 import type { readExecutionJob } from '../../src/campaigns/execution-jobs.js';
 import type { RunSetupCatalog, RunSetupRequest, RunSetupReview } from '../../src/campaigns/run-setup.js';
-import { initialRun, readRunForm, runSetupPage } from './views/run-setup.js';
+import { initialRun, leaderboardRun, readRunForm, runSetupPage } from './views/run-setup.js';
 import type { TranscriptPage } from '../dashboard-transcript.js';
 import type { referenceRuns } from '../dashboard-reference-runs.js';
 
@@ -53,6 +53,7 @@ const state = {
   setup: null as RunSetupCatalog | null,
   setupRequest: null as RunSetupRequest | null,
   setupReview: null as RunSetupReview | null,
+  setupCustom: false,
   canStart: false,
   csrfToken: '',
   readError: '',
@@ -157,7 +158,7 @@ function page(current: Route): string {
     + (state.canStart && pending.pendingJob.status === 'queued' && pending.dispatchError
       ? '<form data-run="job-start"><button class="btn" type="submit">Retry worker</button></form>' : '')
     + (state.form.error ? `<p class="err">${esc(state.form.error)}</p>` : '') + '</div>';
-  if (current.newRun) return runSetupPage(state.setup, state.setupRequest, state.setupReview, state.form.error, state.canStart);
+  if (current.newRun) return runSetupPage(state.setup, state.setupRequest, state.setupReview, state.form.error, state.canStart, state.setupCustom);
   if (current.plans) {
     return plansPage({ plans: state.plans,
       loading: loading && !state.plansLoaded });
@@ -542,7 +543,7 @@ async function post(form: HTMLFormElement): Promise<void> {
       }
       if (action === 'setup-review') state.setupReview = result as RunSetupReview;
       else {
-        state.setupReview = null; state.setupRequest = null;
+        state.setupReview = null; state.setupRequest = null; state.setupCustom = false;
         go(`/c/${encodeURIComponent(result.campaignKey)}`);
       }
     } catch { submittedForm.error = 'Could not confirm the request. Retry with the same setup; it cannot create a second job.'; }
@@ -715,6 +716,14 @@ document.addEventListener('click', event => {
 document.addEventListener('click', event => {
   if (event.target instanceof Element && event.target.closest('[data-setup-edit]')) {
     state.setupReview = null; state.form.error = ''; render();
+  }
+  const mode = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-setup-mode]') : null;
+  const form = document.querySelector<HTMLFormElement>('form[data-run="setup-review"]');
+  if (mode && form && state.setup) {
+    state.setupRequest = readRunForm(form, state.setup);
+    state.setupCustom = mode.dataset.setupMode === 'custom';
+    if (!state.setupCustom) state.setupRequest = leaderboardRun(state.setup, state.setupRequest);
+    state.form.error = ''; render();
   }
 });
 

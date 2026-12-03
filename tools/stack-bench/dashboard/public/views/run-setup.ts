@@ -7,19 +7,35 @@ const guidanceLabel = (id: string) => ({ neutral: 'Standard skills',
   'neutral-dev': 'Standard skills + dev workflow',
   'neutral-dev-no-sdk': 'Dev workflow without SDK skills' } as Record<string, string>)[id] ?? id;
 
+// The preset that holds the leaderboard's settings. The simple view always runs with them.
+export const LEADERBOARD_WORKLOAD = 'stackbench-1-2';
+
+// Models in the order the form lists them: by name, not the preset's canonical order.
+function modelOrder(w: RunSetupCatalog['workloads'][number]): number[] {
+  return w.agents.map((_, index) => index).sort((a, b) =>
+    modelLabel(w.agents[a]!.model).localeCompare(modelLabel(w.agents[b]!.model)));
+}
+
 export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupRequest | null {
-  const w = catalog.workloads.find(w => w.id === id)
+  const w = catalog.workloads.find(w => w.id === (id ?? LEADERBOARD_WORKLOAD))
     ?? catalog.workloads.find(w => w.mode === 'dependency' && w.workSelection === 'progressive')
     ?? catalog.workloads[0];
   if (!w) return null;
-  // A first batch is cheap: the lowest level, one stack and one run, within a small cap.
   return { key: runName(w.track, new Date()) + '-' + crypto.randomUUID().slice(0, 8),
-    workload: w.id, workloadSha256: w.sha256, level: Math.min(...w.levels), stacks: w.stacks.slice(0, 1),
-    agents: [{ index: 0, effort: w.agents[0]!.effort ?? 'medium' }],
+    workload: w.id, workloadSha256: w.sha256, level: Math.max(...w.levels), stacks: [...w.stacks],
+    agents: [{ index: modelOrder(w)[0]!, effort: w.agents[modelOrder(w)[0]!]!.effort ?? 'medium' }],
     conditions: [(w.conditions.find(c => c.guidance === 'neutral-dev')
       ?? w.conditions.find(c => c.guidance === 'neutral') ?? w.conditions[0])!.id], ...w.defaults,
-    repetitions: 1, timeoutMinutes: 120, maxCostUsd: 20, pauseAfterDepth: null,
-    productionQuality: true, credentials: {} };
+    maxCostUsd: w.defaults.maxCostUsd ?? 0, productionQuality: true, credentials: {} };
+}
+
+// Back to the leaderboard's settings, keeping the models and stacks already chosen from it.
+export function leaderboardRun(catalog: RunSetupCatalog, current: RunSetupRequest | null): RunSetupRequest | null {
+  const run = initialRun(catalog, LEADERBOARD_WORKLOAD);
+  if (!run || current?.workload !== run.workload) return run;
+  const w = catalog.workloads.find(w => w.id === run.workload)!;
+  const agents = current.agents.filter(a => !a.model).map(a => ({ index: a.index, effort: w.agents[a.index]!.effort ?? 'medium' }));
+  return { ...run, key: current.key, stacks: current.stacks, agents };
 }
 
 export function selectGuidance(conditions: RunSetupCatalog['workloads'][number]['conditions'], sdk: string, dev: string): string[] {
@@ -62,17 +78,22 @@ export function readRunForm(form: HTMLFormElement, catalog: RunSetupCatalog): Ru
 }
 
 export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupRequest | null,
-  review: RunSetupReview | null, error: string, canStart: boolean): string {
+  review: RunSetupReview | null, error: string, canStart: boolean, custom = false): string {
   const field = (label: string, input: string) => `<label><span>${label}</span>${input}</label>`;
   const option = (value: string | number, label: string, selected: boolean) =>
     `<option value="${esc(String(value))}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
   const integer = (name: string, value: number, min = 1) => `<input name="${name}" type="number" min="${min}" step="1" value="${value}" required>`;
+  const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${esc(String(value))}">`;
   const alert = error ? `<p class="err" role="alert">${esc(error)}</p>` : '';
   const head = '<div class="page setup"><div class="title"><h2>New batch</h2></div>';
   if (!catalog) return head + '<p role="status">Loading setup…</p>' + alert + '</div>';
   if (!request || !catalog.workloads.length) return head + '<p>No runnable workloads are configured. Run appliance setup to install the workload presets.</p>'
     + catalog.errors.map(error => `<p class="err">${esc(error)}</p>`).join('') + '</div>';
   const w = catalog.workloads.find(w => w.id === request.workload)!;
+  const hasLeaderboard = catalog.workloads.some(w => w.id === LEADERBOARD_WORKLOAD);
+  const simple = !custom && w.id === LEADERBOARD_WORKLOAD;
+  const modeChip = (mode: 'simple' | 'custom', label: string) => `<button type="button" class="chip sm${simple === (mode === 'simple') ? ' on' : ''}"`
+    + ` aria-pressed="${simple === (mode === 'simple')}" data-setup-mode="${mode}">${label}</button>`;
   const delivery = { progressive: 'Progressive dependency graph', feature: 'One ready feature at a time',
     'all-at-once': 'Full graph in one build' }[w.workSelection as string] ?? w.workSelection;
   const splitGuidance = w.conditions.length === 4
@@ -133,14 +154,27 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
       + `<form data-run="setup-start" class="setup-actions"><button type="button" class="btn" data-setup-edit>Edit</button>`
       + '<button class="btn primary" type="submit">Start batch</button></form>' + alert + '</div>';
   }
-  return head + (canStart ? '' : '<p class="warning">This dashboard is read-only. Start the appliance to start a batch.</p>')
-    + `<form data-run="setup-review" class="setup-form"><input type="hidden" name="workloadSha256" value="${esc(request.workloadSha256)}">`
-    + '<fieldset><legend>Models</legend>'
-    + w.agents.map((agent, index) => `<div class="setup-model"><label><input type="checkbox" name="agent" value="${index}"${request.agents.some(a => a.index === index && !a.model) ? ' checked' : ''}>${esc(modelLabel(agent.model))}</label>`
-      + `<select name="effort-${index}" aria-label="Reasoning for ${esc(agent.model)}">${['low', 'medium', 'high', 'xhigh', 'max'].map(e => option(e, e, e === (request.agents.find(a => a.index === index && !a.model)?.effort ?? agent.effort ?? 'medium'))).join('')}</select></div>`).join('')
+  const chosen = (index: number) => request.agents.find(a => a.index === index && !a.model);
+  const models = '<fieldset><legend>Models</legend>'
+    + modelOrder(w).map(index => [w.agents[index]!, index] as const).map(([agent, index]) => `<div class="setup-model"><label><input type="checkbox" name="agent" value="${index}"${chosen(index) ? ' checked' : ''}>${esc(modelLabel(agent.model))}</label>`
+      + (simple ? hidden(`effort-${index}`, agent.effort ?? 'medium')
+        : `<select name="effort-${index}" aria-label="Reasoning for ${esc(agent.model)}">${['low', 'medium', 'high', 'xhigh', 'max'].map(e => option(e, e, e === (chosen(index)?.effort ?? agent.effort ?? 'medium'))).join('')}</select>`)
+      + '</div>').join('')
     + '</fieldset><fieldset><legend>Stacks</legend><div class="setup-choices">'
     + w.stacks.map(id => `<label><input type="checkbox" name="stack" value="${esc(id)}"${request.stacks.includes(id) ? ' checked' : ''}>${esc(stackLabel(id))}</label>`).join('')
-    + '</div></fieldset><div class="setup-fields">'
+    + '</div></fieldset>';
+  const actions = '<div class="setup-actions"><button class="btn primary" type="submit">Review batch</button></div>' + alert + '</form></div>';
+  const form = head + (canStart ? '' : '<p class="warning">This dashboard is read-only. Start the appliance to start a batch.</p>')
+    + (hasLeaderboard ? `<nav class="chips" aria-label="Batch settings">${modeChip('simple', 'Leaderboard settings')}${modeChip('custom', 'Custom settings')}</nav>` : '')
+    + `<form data-run="setup-review" class="setup-form"><input type="hidden" name="workloadSha256" value="${esc(request.workloadSha256)}">`;
+  if (simple) return form + models
+    + hidden('workload', w.id) + hidden('key', request.key) + hidden('level', request.level)
+    + hidden('repetitions', request.repetitions) + hidden('maxCostUsd', request.maxCostUsd)
+    + hidden('timeoutMinutes', request.timeoutMinutes) + hidden('parallelism', request.parallelism)
+    + hidden('repairs', request.repairs) + hidden('pauseAfterDepth', '')
+    + request.conditions.map(id => hidden('condition', id)).join('')
+    + (request.productionQuality ? hidden('productionQuality', 'on') : '') + actions;
+  return form + models + '<div class="setup-fields">'
     + field('Level', `<select name="level">${w.levels.map(n => option(n, String(n), n === request.level)).join('')}</select>`)
     + field('Runs each', integer('repetitions', request.repetitions))
     + field('Cost cap per run (USD)', `<input name="maxCostUsd" type="number" min="0.01" step="0.01" value="${request.maxCostUsd}" required>`)
@@ -165,6 +199,5 @@ export function runSetupPage(catalog: RunSetupCatalog | null, request: RunSetupR
       + catalog.profiles.filter(p => p.provider === w.agents.find(a => a.adapter === adapter)?.provider).map(p => option(p.id, `${p.id} (${p.mode})`, p.id === request.credentials.adapters?.[adapter])).join('') + '</select>')).join('')
     + '</div>'
     + [...new Set(w.agents.filter(a => a.provider).map(a => a.adapter))].map(customRow).join('')
-    + '</div></details><div class="setup-actions">'
-    + '<button class="btn primary" type="submit">Review batch</button></div>' + alert + '</form></div>';
+    + '</div></details>' + actions;
 }
