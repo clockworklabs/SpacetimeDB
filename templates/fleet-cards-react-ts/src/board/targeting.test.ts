@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CardCode } from '../../spacetimedb/src/codes';
 import type * as Types from '../module_bindings/types';
 import {
   aimOf,
@@ -20,7 +21,7 @@ const ship = (
   gameId: 1n,
   seatIndex,
   slot,
-  definitionId: 'laser-scout',
+  definitionId: CardCode.LaserScout,
   name: 'Laser Scout',
   attack: 2,
   hull: 2,
@@ -39,6 +40,7 @@ const card = (
 ): Types.HandCard => ({
   id,
   gameId: 1n,
+  definitionId: CardCode.LaserScout,
   name: 'Card',
   cost: 1,
   type: { tag: type },

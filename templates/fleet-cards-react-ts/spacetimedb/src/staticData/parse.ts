@@ -51,6 +51,19 @@ export function seconds(value: unknown, name: string) {
   return value;
 }
 
+export function code<T extends number>(
+  value: unknown,
+  name: string,
+  codes: Record<string, T>,
+  max = 255
+) {
+  whole(value, name, 1, max);
+  if (!Object.values(codes).includes(value as T)) {
+    fail(`${name}: ${value} is not a known code`);
+  }
+  return value as T;
+}
+
 export function oneOf<T extends string>(
   value: unknown,
   name: string,

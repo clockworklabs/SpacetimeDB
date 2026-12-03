@@ -43,7 +43,7 @@ export const commit_staged_data = spacetimedb.reducer(ctx => {
   for (const [name, kind] of Object.entries(KINDS)) {
     for (const file of ctx.db.stagedData.kind.filter(name)) {
       try {
-        kind.load(ctx, file.key, JSON.parse(file.json));
+        kind.load(ctx, JSON.parse(file.json));
       } catch (error) {
         const message = error instanceof Error ? error.message : error;
         throw new SenderError(`${name}/${file.key}: ${message}`);

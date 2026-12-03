@@ -22,6 +22,7 @@ function weightClass(cost: number) {
 
 export type CardLook = Pick<
   Types.HandCard,
+  | 'definitionId'
   | 'name'
   | 'cost'
   | 'type'
@@ -160,7 +161,7 @@ export function ShipUnit({
           shield={ship.shield}
           holo={ship.holo}
         >
-          <ShipArt name={ship.name} />
+          <ShipArt card={ship.definitionId} />
         </Emblem>
       </span>
       <span className="unit-name" title={ship.text || undefined}>
@@ -196,11 +197,11 @@ function CardFace({ card }: { card: CardLook }) {
             shield={card.shield}
             holo={card.holo}
           >
-            <ShipArt name={card.name} />
+            <ShipArt card={card.definitionId} />
           </Emblem>
         ) : (
           <Emblem seed={card.name} spell holo={card.holo}>
-            <SpellArt name={card.name} />
+            <SpellArt card={card.definitionId} />
           </Emblem>
         )}
       </span>
@@ -268,7 +269,7 @@ export function ShipWreck({
           maxHull={ship.maxHull}
           holo={ship.holo}
         >
-          <ShipArt name={ship.name} />
+          <ShipArt card={ship.definitionId} />
         </Emblem>
       </span>
       <span className="wreck-burst" />

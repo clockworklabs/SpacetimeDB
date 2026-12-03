@@ -1,5 +1,6 @@
 import { SenderError } from 'spacetimedb/server';
 import { runAbilities, runDestroyed } from '../abilities';
+import { TriggerCode } from '../codes';
 import type { CardDefinition, CardRow, Ctx, Effect, Seat } from '../schema';
 import { definitionOf, faceOf, rulesOf, shipsOf } from './board';
 import { damageMothership, damageShip } from './effects';
@@ -97,7 +98,7 @@ export function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
       effects,
     },
     def,
-    'Play'
+    TriggerCode.Play
   );
   recordCard(ctx, me, row, def, arrived.id, effects);
 }
@@ -141,7 +142,7 @@ export function castSpell(
       effects,
     },
     def,
-    'Play'
+    TriggerCode.Play
   );
   recordCard(ctx, me, row, def, undefined, effects);
 }

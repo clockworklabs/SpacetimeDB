@@ -10,14 +10,15 @@ const TimerKind = t.enum('TimerKind', [
   'TurnTimeout',
   'Cleanup',
 ]);
+// Trigger, action and target are codes from `codes.ts`.
 const Ability = t.object('Ability', {
-  trigger: t.string(),
-  action: t.string(),
-  target: t.string().optional(),
+  trigger: t.u8(),
+  action: t.u8(),
+  target: t.u8().optional(),
   amount: t.u8(),
 });
 const DeckCard = t.object('DeckCard', {
-  card_id: t.string(),
+  card_id: t.u16(),
   copies: t.u8(),
 });
 
@@ -37,7 +38,7 @@ const rules = table(
   { name: 'rules', public: true },
   {
     id: t.u8().primaryKey(),
-    deck: t.string(),
+    deck: t.u16(),
     mothership_hull: t.u8(),
     max_energy: t.u8(),
     starting_hand: t.u8(),
@@ -56,7 +57,7 @@ const rules = table(
 const cardDefinition = table(
   { name: 'card_definition' },
   {
-    id: t.string().primaryKey(),
+    id: t.u16().primaryKey(),
     name: t.string(),
     type: CardType,
     cost: t.u8(),
@@ -74,7 +75,7 @@ const cardDefinition = table(
 const deckDefinition = table(
   { name: 'deck_definition' },
   {
-    id: t.string().primaryKey(),
+    id: t.u16().primaryKey(),
     cards: t.array(DeckCard),
   }
 );
@@ -125,7 +126,7 @@ const ship = table(
     game_id: t.u64().index('btree'),
     seat_index: t.u8(),
     slot: t.u8(),
-    definition_id: t.string(),
+    definition_id: t.u16(),
     name: t.string(),
     attack: t.u8(),
     hull: t.u8(),
@@ -144,13 +145,14 @@ const card = table(
     game_id: t.u64().index('btree'),
     owner: t.identity().index('btree'),
     seat_index: t.u8(),
-    definition_id: t.string(),
+    definition_id: t.u16(),
     holo: t.bool(),
     in_hand: t.bool(),
   }
 );
 
 export const cardFace = () => ({
+  definition_id: t.u16(),
   name: t.string(),
   cost: t.u8(),
   type: CardType,

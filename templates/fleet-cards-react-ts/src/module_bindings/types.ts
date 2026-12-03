@@ -11,9 +11,9 @@ import {
 } from "spacetimedb";
 
 export const Ability = __t.object("Ability", {
-  trigger: __t.string(),
-  action: __t.string(),
-  target: __t.option(__t.string()),
+  trigger: __t.u8(),
+  action: __t.u8(),
+  target: __t.option(__t.u8()),
   amount: __t.u8(),
 });
 export type Ability = __Infer<typeof Ability>;
@@ -42,14 +42,14 @@ export const Card = __t.object("Card", {
   gameId: __t.u64(),
   owner: __t.identity(),
   seatIndex: __t.u8(),
-  definitionId: __t.string(),
+  definitionId: __t.u16(),
   holo: __t.bool(),
   inHand: __t.bool(),
 });
 export type Card = __Infer<typeof Card>;
 
 export const CardDefinition = __t.object("CardDefinition", {
-  id: __t.string(),
+  id: __t.u16(),
   name: __t.string(),
   get type() {
     return CardType;
@@ -72,6 +72,7 @@ export type CardDefinition = __Infer<typeof CardDefinition>;
 
 export const CardMove = __t.object("CardMove", {
   cardId: __t.u64(),
+  definitionId: __t.u16(),
   name: __t.string(),
   cost: __t.u8(),
   get type() {
@@ -96,13 +97,13 @@ export const CardType = __t.enum("CardType", {
 export type CardType = __Infer<typeof CardType>;
 
 export const DeckCard = __t.object("DeckCard", {
-  cardId: __t.string(),
+  cardId: __t.u16(),
   copies: __t.u8(),
 });
 export type DeckCard = __Infer<typeof DeckCard>;
 
 export const DeckDefinition = __t.object("DeckDefinition", {
-  id: __t.string(),
+  id: __t.u16(),
   get cards() {
     return __t.array(DeckCard);
   },
@@ -163,6 +164,7 @@ export type GameTimer = __Infer<typeof GameTimer>;
 export const HandCard = __t.object("HandCard", {
   id: __t.u64(),
   gameId: __t.u64(),
+  definitionId: __t.u16(),
   name: __t.string(),
   cost: __t.u8(),
   get type() {
@@ -228,7 +230,7 @@ export type Player = __Infer<typeof Player>;
 
 export const Rules = __t.object("Rules", {
   id: __t.u8(),
-  deck: __t.string(),
+  deck: __t.u16(),
   mothershipHull: __t.u8(),
   maxEnergy: __t.u8(),
   startingHand: __t.u8(),
@@ -266,7 +268,7 @@ export const Ship = __t.object("Ship", {
   gameId: __t.u64(),
   seatIndex: __t.u8(),
   slot: __t.u8(),
-  definitionId: __t.string(),
+  definitionId: __t.u16(),
   name: __t.string(),
   attack: __t.u8(),
   hull: __t.u8(),

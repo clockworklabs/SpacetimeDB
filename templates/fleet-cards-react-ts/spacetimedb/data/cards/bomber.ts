@@ -1,6 +1,13 @@
-import type { CardFile } from '../../src/staticData/cards';
+import {
+  ActionCode,
+  CardCode,
+  TargetCode,
+  TriggerCode,
+} from '../../src/codes.ts';
+import type { CardFile } from '../../src/staticData/cards.ts';
 
 export default {
+  id: CardCode.Bomber,
   name: 'Bomber',
   type: 'Ship',
   cost: 6,
@@ -8,9 +15,9 @@ export default {
   hull: 5,
   abilities: [
     {
-      trigger: 'Play',
-      action: 'Damage',
-      target: 'EnemyShips',
+      trigger: TriggerCode.Play,
+      action: ActionCode.Damage,
+      target: TargetCode.EnemyShips,
       amount: 1,
     },
   ],

@@ -1,15 +1,19 @@
-import type { DeckFile } from '../../src/staticData/decks';
+import { CardCode, DeckCode } from '../../src/codes.ts';
+import type { DeckFile } from '../../src/staticData/decks.ts';
 
 export default {
-  'scrap-drone': 2,
-  'laser-scout': 2,
-  'shotgun-corvette': 2,
-  'shield-tender': 2,
-  'missile-frigate': 2,
-  sniper: 2,
-  'armored-cruiser': 2,
-  bomber: 2,
-  'repair-drones': 2,
-  'missile-strike': 2,
-  'flak-burst': 2,
+  id: DeckCode.Starter,
+  cards: [
+    { card: CardCode.ScrapDrone, copies: 2 },
+    { card: CardCode.LaserScout, copies: 2 },
+    { card: CardCode.ShotgunCorvette, copies: 2 },
+    { card: CardCode.ShieldTender, copies: 2 },
+    { card: CardCode.MissileFrigate, copies: 2 },
+    { card: CardCode.Sniper, copies: 2 },
+    { card: CardCode.ArmoredCruiser, copies: 2 },
+    { card: CardCode.Bomber, copies: 2 },
+    { card: CardCode.RepairDrones, copies: 2 },
+    { card: CardCode.MissileStrike, copies: 2 },
+    { card: CardCode.FlakBurst, copies: 2 },
+  ],
 } satisfies DeckFile;

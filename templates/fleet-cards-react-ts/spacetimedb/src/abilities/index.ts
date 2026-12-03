@@ -1,3 +1,4 @@
+import { ActionCode, TargetCode, TriggerCode } from '../codes';
 import { definitionOf, finished } from '../game/board';
 import type { Ability, CardDefinition, Ctx, Effect, ShipRow } from '../schema';
 import { boost } from './actions/boost';
@@ -12,40 +13,37 @@ import { randomEnemy } from './targets/randomEnemy';
 import { self } from './targets/self';
 import type { Action, Target, Use } from './types';
 
-export const ACTIONS = {
-  Damage: damage,
-  Repair: repair,
-  Boost: boost,
-  Draw: draw,
-} satisfies Record<string, Action>;
-export type ActionKind = keyof typeof ACTIONS;
-
-export const TARGETS = {
-  Chosen: chosen,
-  EnemyShips: enemyShips,
-  FriendlyShips: friendlyShips,
-  RandomEnemy: randomEnemy,
-  MyMothership: myMothership,
-  Self: self,
-} satisfies Record<string, Target>;
-export type TargetKind = keyof typeof TARGETS;
-
-export const TRIGGERS = {
-  Play: 'Played',
-  Destroyed: 'Destroyed',
-  TurnStart: 'Turn start',
-  TurnEnd: 'Turn end',
+export const ACTIONS: Record<ActionCode, Action> = {
+  [ActionCode.Damage]: damage,
+  [ActionCode.Repair]: repair,
+  [ActionCode.Boost]: boost,
+  [ActionCode.Draw]: draw,
 };
-export type Trigger = keyof typeof TRIGGERS;
 
-export const actionOf = (ability: Ability): Action =>
-  ACTIONS[ability.action as ActionKind];
+export const TARGETS: Record<TargetCode, Target> = {
+  [TargetCode.Chosen]: chosen,
+  [TargetCode.EnemyShips]: enemyShips,
+  [TargetCode.FriendlyShips]: friendlyShips,
+  [TargetCode.RandomEnemy]: randomEnemy,
+  [TargetCode.MyMothership]: myMothership,
+  [TargetCode.Self]: self,
+};
+
+export const TRIGGER_TEXT: Record<TriggerCode, string> = {
+  [TriggerCode.Play]: 'Played',
+  [TriggerCode.Destroyed]: 'Destroyed',
+  [TriggerCode.TurnStart]: 'Turn start',
+  [TriggerCode.TurnEnd]: 'Turn end',
+};
+
+export const actionOf = (ability: Ability) =>
+  ACTIONS[ability.action as ActionCode];
 export const targetOf = (ability: Ability): Target | undefined =>
   ability.target === undefined
     ? undefined
-    : TARGETS[ability.target as TargetKind];
+    : TARGETS[ability.target as TargetCode];
 
-export function runAbilities(use: Use, def: CardDefinition, when: Trigger) {
+export function runAbilities(use: Use, def: CardDefinition, when: TriggerCode) {
   for (const ability of def.abilities) {
     if (ability.trigger !== when || finished(use.ctx, use.gameId)) continue;
     const action = actionOf(ability);
@@ -69,6 +67,6 @@ export function runDestroyed(ctx: Ctx, wreck: ShipRow, effects: Effect[]) {
       effects,
     },
     definitionOf(ctx, wreck.definition_id),
-    'Destroyed'
+    TriggerCode.Destroyed
   );
 }

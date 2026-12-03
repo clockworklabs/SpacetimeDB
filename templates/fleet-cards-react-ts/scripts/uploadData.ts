@@ -7,7 +7,7 @@ import { loadEnv } from 'vite';
 const DATA_DIR = 'spacetimedb/data';
 const BATCH_BYTES = 1_000_000;
 
-// A folder's name is the kind of its files. A file's name is its key.
+// A folder's name is the kind of its files. A top-level file is its own kind.
 function* dataFiles() {
   for (const entry of readdirSync(DATA_DIR, { withFileTypes: true })) {
     const path = join(DATA_DIR, entry.name);

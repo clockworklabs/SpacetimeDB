@@ -1,6 +1,13 @@
-import type { CardFile } from '../../src/staticData/cards';
+import {
+  ActionCode,
+  CardCode,
+  TargetCode,
+  TriggerCode,
+} from '../../src/codes.ts';
+import type { CardFile } from '../../src/staticData/cards.ts';
 
 export default {
+  id: CardCode.Sniper,
   name: 'Sniper',
   type: 'Ship',
   cost: 4,
@@ -8,9 +15,9 @@ export default {
   hull: 2,
   abilities: [
     {
-      trigger: 'Play',
-      action: 'Boost',
-      target: 'FriendlyShips',
+      trigger: TriggerCode.Play,
+      action: ActionCode.Boost,
+      target: TargetCode.FriendlyShips,
       amount: 1,
     },
   ],

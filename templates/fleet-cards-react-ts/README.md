@@ -41,6 +41,7 @@ my-spacetime-app/
 │   ├── data/                 # Rules, decks, and one file per card
 │   └── src/
 │       ├── index.ts          # Exports reducers and views
+│       ├── codes.ts          # Ids for cards, decks and abilities
 │       ├── schema.ts         # Tables
 │       ├── views.ts          # What each player sees
 │       ├── reducers/         # Player actions, timers, and data upload
@@ -110,7 +111,8 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 ## Understand game data
 
 - `pnpm dev` uploads `spacetimedb/data` when it starts. After an edit, run `pnpm upload-data`.
-- Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`. In a folder, a file's name is its id.
+- Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`.
+- Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Tables store the number, so an id never changes once used.
 - Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.
 - Files are staged in batches. `commit_staged_data` checks them and replaces all game data in one transaction, so a bad file changes nothing.
 - Only admins can upload. `init` makes the publisher an admin.
@@ -122,10 +124,10 @@ A card is a Ship or a Spell. Passives, such as Shield, are always on. Each abili
 
 ## Customize the game
 
-- Cards, decks and rules are in `spacetimedb/data/`.
-- A new action or target is a file in `spacetimedb/src/abilities/`, added to `abilities/index.ts`.
+- Cards, decks and rules are in `spacetimedb/data/`. A new card or deck also needs an id in `codes.ts`. A change to `codes.ts` needs a publish before the upload; `spacetime dev` publishes on save.
+- A new action or target is a file in `spacetimedb/src/abilities/`, with an id in `codes.ts` and a line in `abilities/index.ts`.
 - `spacetimedb/src/game/bot.ts` is the computer player.
-- Card art is matched by name in `src/art/`. A card without art gets a placeholder.
+- Card art is matched by card id in `src/art/`. A card without art gets a placeholder.
 
 ## Next steps
 

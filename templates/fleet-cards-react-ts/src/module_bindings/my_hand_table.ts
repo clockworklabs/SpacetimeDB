@@ -18,6 +18,7 @@ import {
 export default __t.row({
   id: __t.u64(),
   gameId: __t.u64().name("game_id"),
+  definitionId: __t.u16().name("definition_id"),
   name: __t.string(),
   cost: __t.u8(),
   get type() {

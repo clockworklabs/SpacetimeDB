@@ -1,7 +1,8 @@
-import type { RulesFile } from '../src/staticData/rules';
+import { DeckCode } from '../src/codes.ts';
+import type { RulesFile } from '../src/staticData/rules.ts';
 
 export default {
-  deck: 'starter',
+  deck: DeckCode.Starter,
   mothership_hull: 20,
   max_energy: 8,
   starting_hand: 3,

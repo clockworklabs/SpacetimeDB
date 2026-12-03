@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CardCode } from '../../spacetimedb/src/codes';
 import './art.css';
 
 export function Mirrored({
@@ -217,15 +218,15 @@ function Bomber() {
   );
 }
 
-const SHIPS: Record<string, () => ReactNode> = {
-  'Scrap Drone': ScrapDrone,
-  'Laser Scout': LaserScout,
-  'Shotgun Corvette': ShotgunCorvette,
-  'Shield Tender': ShieldTender,
-  'Missile Frigate': MissileFrigate,
-  Sniper: Sniper,
-  'Armored Cruiser': ArmoredCruiser,
-  Bomber: Bomber,
+const SHIPS: Partial<Record<CardCode, () => ReactNode>> = {
+  [CardCode.ScrapDrone]: ScrapDrone,
+  [CardCode.LaserScout]: LaserScout,
+  [CardCode.ShotgunCorvette]: ShotgunCorvette,
+  [CardCode.ShieldTender]: ShieldTender,
+  [CardCode.MissileFrigate]: MissileFrigate,
+  [CardCode.Sniper]: Sniper,
+  [CardCode.ArmoredCruiser]: ArmoredCruiser,
+  [CardCode.Bomber]: Bomber,
 };
 
 function UnknownShip() {
@@ -237,8 +238,8 @@ function UnknownShip() {
   );
 }
 
-export function ShipArt({ name }: { name: string }) {
-  const Drawing = SHIPS[name] ?? UnknownShip;
+export function ShipArt({ card }: { card: number }) {
+  const Drawing = SHIPS[card as CardCode] ?? UnknownShip;
   return (
     <svg className="ship-art" viewBox="0 0 120 120" aria-hidden="true">
       <Drawing />

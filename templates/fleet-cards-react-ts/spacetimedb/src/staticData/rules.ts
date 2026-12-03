@@ -1,17 +1,18 @@
-import { fail, record, seconds, text, whole } from './parse';
+import { DeckCode, nameOf } from '../codes';
 import type { Rules } from '../schema';
+import { code, fail, record, seconds, whole } from './parse';
 import type { Kind } from './types';
 
-export type RulesFile = Omit<Rules, 'id'>;
+export type RulesFile = Omit<Rules, 'id' | 'deck'> & { deck: DeckCode };
 
 export const rules: Kind = {
   clear: ctx => ctx.db.rules.clear(),
-  load(ctx, _key, value) {
+  load(ctx, value) {
     if (ctx.db.rules.id.find(0)) fail('there can be one rules file');
     const file = record(value, 'rules');
     ctx.db.rules.insert({
       id: 0,
-      deck: text(file.deck, 'deck'),
+      deck: code(file.deck, 'deck', DeckCode, 65535),
       mothership_hull: whole(file.mothership_hull, 'mothership_hull', 1),
       max_energy: whole(file.max_energy, 'max_energy', 1),
       starting_hand: whole(file.starting_hand, 'starting_hand'),
@@ -30,7 +31,7 @@ export const rules: Kind = {
     const row = ctx.db.rules.id.find(0);
     if (!row) fail('rules: missing');
     if (!ctx.db.deckDefinition.id.find(row.deck)) {
-      fail(`rules: there is no deck ${row.deck}`);
+      fail(`rules: there is no deck ${nameOf(DeckCode, row.deck)}`);
     }
   },
 };

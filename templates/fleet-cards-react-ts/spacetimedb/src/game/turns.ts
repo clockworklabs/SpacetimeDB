@@ -1,5 +1,6 @@
 import type { Identity } from 'spacetimedb';
-import { runAbilities, type Trigger } from '../abilities';
+import { runAbilities } from '../abilities';
+import { TriggerCode } from '../codes';
 import type { Ctx, Effect, Game } from '../schema';
 import {
   definitionOf,
@@ -66,7 +67,7 @@ function fleetAbilities(
   ctx: Ctx,
   gameId: bigint,
   seatIndex: number,
-  when: Trigger,
+  when: TriggerCode,
   effects: Effect[]
 ) {
   for (const { id } of shipsOf(ctx, gameId, seatIndex)) {
@@ -111,7 +112,7 @@ function startTurn(
     turn,
     deadline: secondsFromNow(ctx, rules.turn_seconds),
   });
-  fleetAbilities(ctx, gameId, seatIndex, 'TurnStart', effects);
+  fleetAbilities(ctx, gameId, seatIndex, TriggerCode.TurnStart, effects);
   if (finished(ctx, gameId)) return;
   schedule(ctx, gameId, turn, 'TurnTimeout', rules.turn_seconds);
   if (active.is_bot) {
@@ -122,7 +123,7 @@ function startTurn(
 export function endTurn(ctx: Ctx, gameId: bigint) {
   const { active_seat, turn } = ctx.db.game.id.find(gameId)!;
   const effects: Effect[] = [];
-  fleetAbilities(ctx, gameId, active_seat, 'TurnEnd', effects);
+  fleetAbilities(ctx, gameId, active_seat, TriggerCode.TurnEnd, effects);
   if (!finished(ctx, gameId)) {
     startTurn(ctx, gameId, 1 - active_seat, turn + 1, effects);
   }

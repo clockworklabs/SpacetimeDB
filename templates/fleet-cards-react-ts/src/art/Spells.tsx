@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CardCode } from '../../spacetimedb/src/codes';
 import './art.css';
 import { Mirrored } from './Ships';
 
@@ -79,10 +80,10 @@ function RepairDrones() {
   );
 }
 
-const SPELLS: Record<string, () => ReactNode> = {
-  'Missile Strike': MissileStrike,
-  'Flak Burst': FlakBurst,
-  'Repair Drones': RepairDrones,
+const SPELLS: Partial<Record<CardCode, () => ReactNode>> = {
+  [CardCode.MissileStrike]: MissileStrike,
+  [CardCode.FlakBurst]: FlakBurst,
+  [CardCode.RepairDrones]: RepairDrones,
 };
 
 function UnknownSpell() {
@@ -95,8 +96,8 @@ function UnknownSpell() {
   );
 }
 
-export function SpellArt({ name }: { name: string }) {
-  const Drawing = SPELLS[name] ?? UnknownSpell;
+export function SpellArt({ card }: { card: number }) {
+  const Drawing = SPELLS[card as CardCode] ?? UnknownSpell;
   return (
     <svg className="ship-art" viewBox="0 0 120 120" aria-hidden="true">
       <Drawing />

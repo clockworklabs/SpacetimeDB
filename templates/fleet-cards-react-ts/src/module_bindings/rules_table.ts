@@ -12,7 +12,7 @@ import {
 
 export default __t.row({
   id: __t.u8().primaryKey(),
-  deck: __t.string(),
+  deck: __t.u16(),
   mothershipHull: __t.u8().name("mothership_hull"),
   maxEnergy: __t.u8().name("max_energy"),
   startingHand: __t.u8().name("starting_hand"),

@@ -1,16 +1,19 @@
 import {
   ACTIONS,
   TARGETS,
-  TRIGGERS,
+  TRIGGER_TEXT,
   actionOf,
   targetOf,
-  type ActionKind,
-  type TargetKind,
-  type Trigger,
 } from '../abilities';
-import type { Action, Target } from '../abilities/types';
+import {
+  ActionCode,
+  CardCode,
+  TargetCode,
+  TriggerCode,
+  nameOf,
+} from '../codes';
 import type { Ability } from '../schema';
-import { fail, list, oneOf, only, record, text, whole } from './parse';
+import { code, fail, list, oneOf, only, record, text, whole } from './parse';
 import type { Kind } from './types';
 
 type CardType = 'Ship' | 'Spell';
@@ -21,12 +24,13 @@ const ROOM: Record<CardType, number> = { Ship: 66, Spell: 50 };
 const SHIP_FIELDS = ['attack', 'hull', 'passives'];
 
 export type CardFile = {
+  id: CardCode;
   name: string;
   cost: number;
   abilities?: {
-    trigger: Trigger;
-    action: ActionKind;
-    target?: TargetKind;
+    trigger: TriggerCode;
+    action: ActionCode;
+    target?: TargetCode;
     amount: number;
   }[];
 } & (
@@ -47,33 +51,22 @@ function parseAbility(value: unknown, i: number): Ability {
     'target',
     'amount',
   ]);
-  const trigger = oneOf(
-    row.trigger,
-    `${name}.trigger`,
-    Object.keys(TRIGGERS) as Trigger[]
-  );
-  const action = oneOf(
-    row.action,
-    `${name}.action`,
-    Object.keys(ACTIONS) as ActionKind[]
-  );
+  const trigger = code(row.trigger, `${name}.trigger`, TriggerCode);
+  const action = code(row.action, `${name}.action`, ActionCode);
   const target =
     row.target === undefined
       ? undefined
-      : oneOf(
-          row.target,
-          `${name}.target`,
-          Object.keys(TARGETS) as TargetKind[]
-        );
-  const { side, shipsOnly } = ACTIONS[action] as Action;
+      : code(row.target, `${name}.target`, TargetCode);
+  const { side, shipsOnly } = ACTIONS[action];
+  const actionName = nameOf(ActionCode, action);
   if (side === undefined && target !== undefined) {
-    fail(`${name}: ${action} takes no target`);
+    fail(`${name}: ${actionName} takes no target`);
   }
   if (side !== undefined && target === undefined) {
-    fail(`${name}: ${action} needs a target`);
+    fail(`${name}: ${actionName} needs a target`);
   }
-  if (shipsOnly && target && !(TARGETS[target] as Target).ships) {
-    fail(`${name}: ${action} needs a ship target`);
+  if (shipsOnly && target !== undefined && !TARGETS[target].ships) {
+    fail(`${name}: ${actionName} needs a ship target`);
   }
   return {
     trigger,
@@ -90,13 +83,13 @@ function problemWith(type: CardType, abilities: Ability[]) {
     return 'only a spell can have a Chosen target';
   }
   if (aimed.length > 1) return 'a spell can have one Chosen target at most';
-  if (type === 'Spell' && abilities.some(a => a.trigger !== 'Play')) {
+  if (type === 'Spell' && abilities.some(a => a.trigger !== TriggerCode.Play)) {
     return 'a spell only acts when it is played';
   }
   if (type === 'Spell' && onSelf.length > 0) {
     return 'a spell cannot act on Self';
   }
-  if (onSelf.some(ability => ability.trigger === 'Destroyed')) {
+  if (onSelf.some(ability => ability.trigger === TriggerCode.Destroyed)) {
     return 'a destroyed ship cannot act on Self';
   }
   return undefined;
@@ -111,18 +104,22 @@ function textOf(type: CardType, abilities: Ability[]) {
       );
       return type === 'Spell'
         ? words[0]!.toUpperCase() + words.slice(1)
-        : `${TRIGGERS[ability.trigger as Trigger]}: ${words}`;
+        : `${TRIGGER_TEXT[ability.trigger as TriggerCode]}: ${words}`;
     })
     .join('. ');
 }
 
 export const cards: Kind = {
   clear: ctx => ctx.db.cardDefinition.clear(),
-  load(ctx, id, value) {
+  load(ctx, value) {
     const file = record(value, 'card');
+    const id = code(file.id, 'id', CardCode, 65535);
+    const used = ctx.db.cardDefinition.id.find(id);
+    if (used) fail(`id ${nameOf(CardCode, id)} is also used by ${used.name}`);
     const type = oneOf(file.type, 'type', ['Ship', 'Spell'] as const);
     const ship = type === 'Ship';
     only(file, 'card', [
+      'id',
       'name',
       'type',
       'cost',
@@ -159,7 +156,7 @@ export const cards: Kind = {
     for (const table of [ctx.db.card, ctx.db.ship]) {
       for (const { definition_id } of table.iter()) {
         if (!ctx.db.cardDefinition.id.find(definition_id)) {
-          fail(`cards/${definition_id} is in a game`);
+          fail(`card ${nameOf(CardCode, definition_id)} is in a game`);
         }
       }
     }

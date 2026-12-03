@@ -1,5 +1,6 @@
 import type { Timestamp } from 'spacetimedb';
 import { MothershipArt } from './art/Motherships';
+import { CardCode } from '../spacetimedb/src/codes';
 import { ShipArt } from './art/Ships';
 import { useTimeLeft } from './board/useTimeLeft';
 
@@ -8,19 +9,19 @@ export function Lockup({ hidden }: { hidden?: boolean }) {
     <div className={hidden ? 'lockup hidden' : 'lockup'}>
       <div className="lockup-fleet" aria-hidden="true">
         <span className="escort outer">
-          <ShipArt name="Laser Scout" />
+          <ShipArt card={CardCode.LaserScout} />
         </span>
         <span className="escort inner">
-          <ShipArt name="Missile Frigate" />
+          <ShipArt card={CardCode.MissileFrigate} />
         </span>
         <span className="flagship">
           <MothershipArt />
         </span>
         <span className="escort inner right">
-          <ShipArt name="Armored Cruiser" />
+          <ShipArt card={CardCode.ArmoredCruiser} />
         </span>
         <span className="escort outer right">
-          <ShipArt name="Sniper" />
+          <ShipArt card={CardCode.Sniper} />
         </span>
       </div>
       <h1 className="title">

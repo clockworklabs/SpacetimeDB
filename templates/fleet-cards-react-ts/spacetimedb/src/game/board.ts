@@ -3,12 +3,25 @@ import type { CardDefinition, Ctx, TimerKindTag } from '../schema';
 
 export const rulesOf = (ctx: Ctx) => ctx.db.rules.id.find(0)!;
 
-export const definitionOf = (ctx: Ctx, id: string) =>
+export const definitionOf = (ctx: Ctx, id: number) =>
   ctx.db.cardDefinition.id.find(id)!;
 
 export function faceOf(def: CardDefinition, holo: boolean) {
-  const { name, cost, type, attack, hull, shield, charge, text, harm } = def;
-  return { name, cost, type, attack, hull, shield, charge, text, harm, holo };
+  const { id, name, cost, type, attack, hull, shield, charge, text, harm } =
+    def;
+  return {
+    definition_id: id,
+    name,
+    cost,
+    type,
+    attack,
+    hull,
+    shield,
+    charge,
+    text,
+    harm,
+    holo,
+  };
 }
 
 export function secondsFromNow(ctx: Ctx, seconds: number) {
