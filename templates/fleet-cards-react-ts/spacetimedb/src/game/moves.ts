@@ -2,25 +2,25 @@ import { SenderError } from 'spacetimedb/server';
 import { runAbilities, runDestroyed } from '../abilities';
 import { TriggerCode } from '../codes';
 import type { CardDefinition, CardRow, Ctx, Effect, Seat } from '../schema';
-import { definitionOf, faceOf, rulesOf, shipsOf } from './board';
+import { currentGame, definitionOf, faceOf, rulesOf, shipsOf } from './board';
 import { damageMothership, damageShip } from './effects';
 
 export function startMove(ctx: Ctx) {
-  for (const seatRow of ctx.db.seat.identity.filter(ctx.sender)) {
-    const gameRow = ctx.db.game.id.find(seatRow.gameId);
-    if (!gameRow || gameRow.phase.tag !== 'Playing') continue;
-    if (gameRow.activeSeat !== seatRow.seatIndex) {
-      throw new SenderError('It is not your turn');
-    }
-    const me = ctx.db.seat.id.update({ ...seatRow, missedTurns: 0 });
-    return { gameRow, me };
+  const current = currentGame(ctx);
+  if (current?.gameRow.phase.tag !== 'Playing') {
+    throw new SenderError('You are not in a game');
   }
-  throw new SenderError('You are not in a game');
+  const { seatRow, gameRow } = current;
+  if (gameRow.activeSeat !== seatRow.seatIndex) {
+    throw new SenderError('It is not your turn');
+  }
+  const me = ctx.db.seat.id.update({ ...seatRow, missedTurns: 0 });
+  return { gameRow, me };
 }
 
 function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   const row = ctx.db.card.id.find(cardId);
-  if (!row || !row.owner.isEqual(me.identity) || row.gameId !== me.gameId) {
+  if (!row || !row.identity.isEqual(me.identity) || row.gameId !== me.gameId) {
     throw new SenderError('That card is not yours');
   }
   if (!row.inHand) throw new SenderError('That card is not in your hand');
@@ -143,7 +143,7 @@ export function castSpell(
   recordCard(ctx, me, row, def, undefined, effects);
 }
 
-export function resolveAttack(
+export function attack(
   ctx: Ctx,
   me: Seat,
   shipId: bigint,

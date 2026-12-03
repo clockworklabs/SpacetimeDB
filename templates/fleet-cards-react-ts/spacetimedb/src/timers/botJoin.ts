@@ -1,4 +1,4 @@
-import { addSeat, startGame } from '../game/turns';
+import { addSeat, startGame } from '../game/games';
 import type { Timer } from './types';
 
 export const botJoin: Timer = (ctx, gameRow) => {

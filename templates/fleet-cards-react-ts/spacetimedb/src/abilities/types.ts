@@ -1,6 +1,6 @@
-import type { Ctx, Effect, ShipRow } from '../schema';
+import type { AimTag, Ctx, Effect, ShipRow } from '../schema';
 
-export type Use = {
+export type AbilityUse = {
   ctx: Ctx;
   gameId: bigint;
   seatIndex: number;
@@ -9,9 +9,9 @@ export type Use = {
   effects: Effect[];
 };
 
-export type Side = 'Enemy' | 'Friendly';
+type Side = Exclude<AimTag, 'None'>;
 
-export type Picked = { ships: bigint[]; motherships: number[] };
+type Picked = { ships: bigint[]; motherships: number[] };
 
 export type Action = {
   // The side a target is picked from. No side: the action takes no target.
@@ -19,15 +19,17 @@ export type Action = {
   shipsOnly?: true;
   text(amount: number, target: string | undefined): string;
   // Returns the ships it destroyed.
-  run(use: Use, amount: number, picked: Picked): ShipRow[];
+  run(use: AbilityUse, amount: number, picked: Picked): ShipRow[];
   // null: the computer keeps the card. No target: a mothership.
-  botTarget?(use: Use, amount: number): { target?: bigint } | null;
+  botTarget?(use: AbilityUse, amount: number): { target?: bigint } | null;
 };
 
 export type Target = {
+  // No side: the action's side.
+  side?: Side;
   text?: string;
   chosen?: true;
   self?: true;
   shipsOnly?: true;
-  pick(use: Use, side: Side): Picked;
+  pick(use: AbilityUse, side: Side): Picked;
 };

@@ -1,7 +1,7 @@
 import type { Infer } from 'spacetimedb';
 import { schema, t, table, type ReducerCtx } from 'spacetimedb/server';
 
-export const CardType = t.enum('CardType', ['Ship', 'Spell']);
+const CardType = t.enum('CardType', ['Ship', 'Spell']);
 export const Aim = t.enum('Aim', ['None', 'Enemy', 'Friendly']);
 const GamePhase = t.enum('GamePhase', ['Waiting', 'Playing', 'Finished']);
 const TimerKind = t.enum('TimerKind', [
@@ -18,7 +18,7 @@ const Ability = t.object('Ability', {
   amount: t.u8(),
 });
 const DeckCard = t.object('DeckCard', {
-  cardId: t.u16(),
+  definitionId: t.u16(),
   copies: t.u8(),
 });
 
@@ -126,7 +126,7 @@ const ship = table(
     gameId: t.u64().index('btree'),
     seatIndex: t.u8(),
     slot: t.u8(),
-    definitionId: t.u16(),
+    definitionId: t.u16().index('hash'),
     name: t.string(),
     attack: t.u8(),
     hull: t.u8(),
@@ -143,9 +143,9 @@ const card = table(
   {
     id: t.u64().primaryKey().autoInc(),
     gameId: t.u64().index('btree'),
-    owner: t.identity().index('btree'),
+    identity: t.identity().index('btree'),
     seatIndex: t.u8(),
-    definitionId: t.u16(),
+    definitionId: t.u16().index('hash'),
     holo: t.bool(),
     inHand: t.bool(),
   }
@@ -174,7 +174,7 @@ const EffectKind = t.enum('EffectKind', [
 const Effect = t.object('Effect', {
   kind: EffectKind,
   seatIndex: t.u8(),
-  // None: the mothership was hit.
+  // None: the mothership.
   shipId: t.u64().optional(),
   amount: t.u8(),
   sourceShipId: t.u64().optional(),
@@ -235,10 +235,11 @@ export type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
 export type Rules = Infer<typeof rules.rowType>;
 export type CardDefinition = Infer<typeof cardDefinition.rowType>;
 export type Ability = Infer<typeof Ability>;
-export type DeckCard = Infer<typeof DeckCard>;
 export type Game = Infer<typeof game.rowType>;
 export type Seat = Infer<typeof seat.rowType>;
 export type ShipRow = Infer<typeof ship.rowType>;
 export type CardRow = Infer<typeof card.rowType>;
 export type Effect = Infer<typeof Effect>;
+export type CardTypeTag = Infer<typeof CardType>['tag'];
+export type AimTag = Infer<typeof Aim>['tag'];
 export type TimerKindTag = Infer<typeof TimerKind>['tag'];

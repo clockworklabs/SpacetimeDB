@@ -1,5 +1,6 @@
 import type { Ctx, Effect, Seat, ShipRow } from '../schema';
-import { rulesOf, schedule, seatOf } from './board';
+import { schedule } from '../timers/schedule';
+import { rulesOf, seatOf } from './board';
 
 export function damageShip(
   ctx: Ctx,
@@ -49,7 +50,7 @@ export function repairShip(
   source: bigint | undefined,
   effects: Effect[]
 ) {
-  const hull = Math.min(target.maxHull, Math.min(255, target.hull + amount));
+  const hull = Math.min(target.maxHull, target.hull + amount);
   ctx.db.ship.id.update({ ...target, hull });
   effects.push({
     kind: { tag: 'Repair' },

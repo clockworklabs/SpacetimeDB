@@ -29,7 +29,7 @@ Open [http://localhost:5173](http://localhost:5173). If nobody else joins, you p
 - Enemy Shield ships must be attacked first.
 - Drag a card or ship to its target, or click both.
 - Hover a ship's name to read its abilities.
-- Turns are timed. Time out twice in a row and you lose.
+- Turns are timed. Time out too often in a row and you lose.
 
 ## Explore the project structure
 
@@ -52,7 +52,7 @@ my-spacetime-app/
 ├── scripts/uploadData.ts     # Uploads spacetimedb/data
 ├── src/                      # React frontend
 │   ├── App.tsx               # Subscriptions and screens
-│   ├── Screens.tsx           # Title and matchmaking
+│   ├── Screens.tsx           # Name entry, title and matchmaking
 │   ├── board/                # Board, cards, targeting, and dragging
 │   ├── motion/               # Move animations
 │   ├── art/                  # SVG drawings
@@ -68,7 +68,7 @@ Tables hold game state, and only reducers change it. There is one reducer per pl
 
 ```bash
 cd my-spacetime-app
-spacetime call set_name '"Ada"'
+spacetime call set_name Ada
 spacetime call find_game
 ```
 
@@ -80,7 +80,7 @@ spacetime sql "SELECT * FROM my_seats"
 spacetime sql "SELECT * FROM my_hand"
 ```
 
-With no moves, you forfeit after two timed-out turns.
+With no moves, your turns time out until you forfeit.
 
 ## Understand hidden hands and turns
 
@@ -112,7 +112,7 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 - `pnpm dev` uploads `spacetimedb/data` when it starts. After an edit, run `pnpm upload-data`.
 - Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`.
-- Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Tables store the number, so an id never changes once used.
+- Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Never change an id once used, because tables store the number.
 - Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.
 - Files are staged in batches. `commit_staged_data` checks them and replaces all game data in one transaction, so a bad file changes nothing.
 - Only admins can upload. `init` makes the publisher an admin.

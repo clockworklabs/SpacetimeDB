@@ -13,7 +13,7 @@ export const myHand = spacetimedb.view(
   { name: 'my_hand', public: true },
   t.array(handCardRow),
   ctx =>
-    [...ctx.db.card.owner.filter(ctx.sender)]
+    [...ctx.db.card.identity.filter(ctx.sender)]
       .filter(row => row.inHand)
       .map(row => {
         const def = ctx.db.cardDefinition.id.find(row.definitionId)!;

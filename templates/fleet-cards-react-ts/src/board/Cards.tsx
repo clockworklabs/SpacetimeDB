@@ -20,20 +20,7 @@ function weightClass(cost: number) {
   return 3;
 }
 
-export type CardLook = Pick<
-  Types.HandCard,
-  | 'definitionId'
-  | 'name'
-  | 'cost'
-  | 'type'
-  | 'attack'
-  | 'hull'
-  | 'shield'
-  | 'charge'
-  | 'text'
-  | 'harm'
-  | 'holo'
->;
+export type CardLook = Omit<Types.HandCard, 'id' | 'gameId' | 'aim'>;
 
 function describe({
   name,

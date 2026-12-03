@@ -1,5 +1,5 @@
 import { ActionCode, TargetCode, TriggerCode } from '../codes';
-import { definitionOf, finished } from '../game/board';
+import { definitionOf, gameOver } from '../game/board';
 import type { Ability, CardDefinition, Ctx, Effect, ShipRow } from '../schema';
 import { boost } from './actions/boost';
 import { damage } from './actions/damage';
@@ -11,7 +11,7 @@ import { friendlyShips } from './targets/friendlyShips';
 import { myMothership } from './targets/myMothership';
 import { randomEnemy } from './targets/randomEnemy';
 import { self } from './targets/self';
-import type { Action, Target, Use } from './types';
+import type { AbilityUse, Action, Target } from './types';
 
 export const ACTIONS: Record<ActionCode, Action> = {
   [ActionCode.Damage]: damage,
@@ -43,9 +43,13 @@ export const targetOf = (ability: Ability): Target | undefined =>
     ? undefined
     : TARGETS[ability.target as TargetCode];
 
-export function runAbilities(use: Use, def: CardDefinition, when: TriggerCode) {
+export function runAbilities(
+  use: AbilityUse,
+  def: CardDefinition,
+  when: TriggerCode
+) {
   for (const ability of def.abilities) {
-    if (ability.trigger !== when || finished(use.ctx, use.gameId)) continue;
+    if (ability.trigger !== when || gameOver(use.ctx, use.gameId)) continue;
     const action = actionOf(ability);
     const picked = targetOf(ability)?.pick(use, action.side!) ?? {
       ships: [],

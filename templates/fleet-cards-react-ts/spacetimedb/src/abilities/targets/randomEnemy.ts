@@ -2,6 +2,7 @@ import { shipsOf } from '../../game/board';
 import type { Target } from '../types';
 
 export const randomEnemy: Target = {
+  side: 'Enemy',
   text: 'a random enemy',
   pick: ({ ctx, gameId, seatIndex }) => {
     const ships = shipsOf(ctx, gameId, 1 - seatIndex);

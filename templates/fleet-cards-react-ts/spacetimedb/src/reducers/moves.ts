@@ -22,6 +22,6 @@ export const attack = spacetimedb.reducer(
   { shipId: t.u64(), targetShipId: t.u64().optional() },
   (ctx, { shipId, targetShipId }) => {
     const { me } = moves.startMove(ctx);
-    moves.resolveAttack(ctx, me, shipId, targetShipId);
+    moves.attack(ctx, me, shipId, targetShipId);
   }
 );

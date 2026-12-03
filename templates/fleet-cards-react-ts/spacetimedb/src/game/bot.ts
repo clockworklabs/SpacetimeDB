@@ -1,7 +1,8 @@
 import { actionOf, targetOf } from '../abilities';
 import type { CardDefinition, Ctx, Game, Seat } from '../schema';
-import { definitionOf, rulesOf, schedule, seatOf, shipsOf } from './board';
-import { castSpell, playCard, resolveAttack } from './moves';
+import { schedule } from '../timers/schedule';
+import { definitionOf, rulesOf, seatOf, shipsOf } from './board';
+import { attack, castSpell, playCard } from './moves';
 import { endTurn } from './turns';
 
 function botSlot(ctx: Ctx, gameId: bigint, seatIndex: number) {
@@ -22,7 +23,10 @@ function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
     effects: [],
   };
   const aimed = def.abilities.find(ability => targetOf(ability)?.chosen);
-  if (aimed) return actionOf(aimed).botTarget?.(use, aimed.amount) ?? {};
+  if (aimed) {
+    const { botTarget } = actionOf(aimed);
+    return botTarget ? botTarget(use, aimed.amount) : {};
+  }
   // Wait until the spell hits two ships.
   const weak = def.abilities
     .filter(
@@ -74,7 +78,7 @@ export function playBotMove(ctx: Ctx, gameRow: Game) {
     const shield = shipsOf(ctx, gameRow.id, 1 - seatIndex).find(
       row => row.shield
     );
-    resolveAttack(ctx, me, attacker.id, shield?.id);
+    attack(ctx, me, attacker.id, shield?.id);
     nextMove();
     return;
   }

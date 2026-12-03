@@ -1,6 +1,6 @@
 import { DeckCode, nameOf } from '../codes';
 import type { Rules } from '../schema';
-import { code, fail, record, seconds, whole } from './parse';
+import { code, fail, only, record, seconds, whole } from './parse';
 import type { Kind } from './types';
 
 export type RulesFile = Omit<Rules, 'id' | 'deck'> & { deck: DeckCode };
@@ -10,7 +10,7 @@ export const rules: Kind = {
   load(ctx, value) {
     if (ctx.db.rules.id.find(0)) fail('there can be one rules file');
     const file = record(value, 'rules');
-    ctx.db.rules.insert({
+    const row = {
       id: 0,
       deck: code(file.deck, 'deck', DeckCode, 65535),
       mothershipHull: whole(file.mothershipHull, 'mothershipHull', 1),
@@ -25,7 +25,13 @@ export const rules: Kind = {
       botJoinSeconds: seconds(file.botJoinSeconds, 'botJoinSeconds'),
       botThinkSeconds: seconds(file.botThinkSeconds, 'botThinkSeconds'),
       botMoveSeconds: seconds(file.botMoveSeconds, 'botMoveSeconds'),
-    });
+    };
+    only(
+      file,
+      'rules',
+      Object.keys(row).filter(key => key !== 'id')
+    );
+    ctx.db.rules.insert(row);
   },
   check(ctx) {
     const row = ctx.db.rules.id.find(0);

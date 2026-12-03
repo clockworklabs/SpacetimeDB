@@ -1,62 +1,15 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
 import { MothershipArt } from './art/Motherships';
 import { Board } from './board/Board';
 import { GameMenu } from './board/GameMenu';
 import { reducers, tables } from './module_bindings';
-import { Lockup, Radar } from './Screens';
+import { Lobby, NameForm, Radar } from './Screens';
 import { viewOf } from './board/view';
 
 function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
-}
-
-function NameForm({ onSubmit }: { onSubmit: (name: string) => void }) {
-  const [name, setName] = useState('');
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onSubmit(name);
-  };
-  return (
-    <form className="name-form" onSubmit={submit}>
-      <input
-        id="name"
-        maxLength={20}
-        onChange={event => setName(event.target.value)}
-        value={name}
-      />
-      <button disabled={name.trim().length === 0} type="submit">
-        Enter
-      </button>
-    </form>
-  );
-}
-
-function Lobby({
-  radar,
-  line,
-  control,
-  error,
-}: {
-  radar?: ReactNode;
-  line: ReactNode;
-  control?: ReactNode;
-  error?: string;
-}) {
-  return (
-    <main className="screen">
-      <div className="stage">
-        <Lockup hidden={Boolean(radar)} />
-        {radar}
-      </div>
-      <div className="lobby-line">{line}</div>
-      <div className="lobby-control">{control}</div>
-      <p className="error" role={error ? 'alert' : undefined}>
-        {error}
-      </p>
-    </main>
-  );
 }
 
 function App() {

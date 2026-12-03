@@ -1,5 +1,4 @@
-import { ScheduleAt, Timestamp } from 'spacetimedb';
-import type { CardDefinition, Ctx, TimerKindTag } from '../schema';
+import type { CardDefinition, Ctx } from '../schema';
 
 export const rulesOf = (ctx: Ctx) => ctx.db.rules.id.find(0)!;
 
@@ -24,30 +23,6 @@ export function faceOf(def: CardDefinition, holo: boolean) {
   };
 }
 
-export function secondsFromNow(ctx: Ctx, seconds: number) {
-  return new Timestamp(
-    ctx.timestamp.microsSinceUnixEpoch + BigInt(Math.round(seconds * 1e6))
-  );
-}
-
-export function schedule(
-  ctx: Ctx,
-  gameId: bigint,
-  turn: number,
-  kind: TimerKindTag,
-  seconds: number
-) {
-  ctx.db.gameTimer.insert({
-    scheduledId: 0n,
-    scheduledAt: ScheduleAt.time(
-      secondsFromNow(ctx, seconds).microsSinceUnixEpoch
-    ),
-    gameId,
-    turn,
-    kind: { tag: kind },
-  });
-}
-
 export function seatsOf(ctx: Ctx, gameId: bigint) {
   return [...ctx.db.seat.gameId.filter(gameId)].sort(
     (a, b) => a.seatIndex - b.seatIndex
@@ -64,5 +39,17 @@ export function shipsOf(ctx: Ctx, gameId: bigint, seatIndex: number) {
   );
 }
 
-export const finished = (ctx: Ctx, gameId: bigint) =>
+// False only while the game is being played.
+export const gameOver = (ctx: Ctx, gameId: bigint) =>
   ctx.db.game.id.find(gameId)?.phase.tag !== 'Playing';
+
+// The caller's game that has not finished.
+export function currentGame(ctx: Ctx) {
+  for (const seatRow of ctx.db.seat.identity.filter(ctx.sender)) {
+    const gameRow = ctx.db.game.id.find(seatRow.gameId);
+    if (gameRow && gameRow.phase.tag !== 'Finished') {
+      return { seatRow, gameRow };
+    }
+  }
+  return undefined;
+}

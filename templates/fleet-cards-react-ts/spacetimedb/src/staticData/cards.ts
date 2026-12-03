@@ -12,14 +12,13 @@ import {
   TriggerCode,
   nameOf,
 } from '../codes';
-import type { Ability } from '../schema';
+import type { Ability, CardTypeTag } from '../schema';
 import { code, fail, list, oneOf, only, record, text, whole } from './parse';
 import type { Kind } from './types';
 
-type CardType = 'Ship' | 'Spell';
-
 const PASSIVES = ['Shield', 'Charge'] as const;
-const ROOM: Record<CardType, number> = { Ship: 66, Spell: 50 };
+// The most letters that fit on the client's card.
+const MAX_TEXT_LENGTH: Record<CardTypeTag, number> = { Ship: 66, Spell: 50 };
 
 const SHIP_FIELDS = ['attack', 'hull', 'passives'];
 
@@ -68,6 +67,10 @@ function parseAbility(value: unknown, i: number): Ability {
   if (shipsOnly && target !== undefined && !TARGETS[target].shipsOnly) {
     fail(`${name}: ${actionName} needs a ship target`);
   }
+  const targetSide = target === undefined ? undefined : TARGETS[target].side;
+  if (targetSide !== undefined && targetSide !== side) {
+    fail(`${name}: ${actionName} cannot target ${nameOf(TargetCode, target!)}`);
+  }
   return {
     trigger,
     action,
@@ -76,7 +79,7 @@ function parseAbility(value: unknown, i: number): Ability {
   };
 }
 
-function problemWith(type: CardType, abilities: Ability[]) {
+function problemWith(type: CardTypeTag, abilities: Ability[]) {
   const aimed = abilities.filter(ability => targetOf(ability)?.chosen);
   const onSelf = abilities.filter(ability => targetOf(ability)?.self);
   if (type === 'Ship' && aimed.length > 0) {
@@ -95,7 +98,7 @@ function problemWith(type: CardType, abilities: Ability[]) {
   return undefined;
 }
 
-function textOf(type: CardType, abilities: Ability[]) {
+function textOf(type: CardTypeTag, abilities: Ability[]) {
   return abilities
     .map(ability => {
       const words = actionOf(ability).text(
@@ -110,7 +113,26 @@ function textOf(type: CardType, abilities: Ability[]) {
 }
 
 export const cards: Kind = {
-  clear: ctx => ctx.db.cardDefinition.clear(),
+  clear(ctx) {
+    const staged = new Set(
+      [...ctx.db.stagedData.kind.filter('cards')].map(file => {
+        // load reports a bad file with its name.
+        try {
+          return JSON.parse(file.json)?.id;
+        } catch {
+          return undefined;
+        }
+      })
+    );
+    for (const { id } of ctx.db.cardDefinition.iter()) {
+      if (staged.has(id)) continue;
+      const inGame =
+        !ctx.db.card.definitionId.filter(id).next().done ||
+        !ctx.db.ship.definitionId.filter(id).next().done;
+      if (inGame) fail(`card ${nameOf(CardCode, id)} is in a game`);
+    }
+    ctx.db.cardDefinition.clear();
+  },
   load(ctx, value) {
     const file = record(value, 'card');
     const id = code(file.id, 'id', CardCode, 65535);
@@ -133,8 +155,10 @@ export const cards: Kind = {
     const problem = problemWith(type, abilities);
     if (problem) fail(problem);
     const cardText = textOf(type, abilities);
-    if (cardText.length > ROOM[type]) {
-      fail(`the text is longer than the ${ROOM[type]} letters that fit`);
+    if (cardText.length > MAX_TEXT_LENGTH[type]) {
+      fail(
+        `the text is longer than the ${MAX_TEXT_LENGTH[type]} letters that fit`
+      );
     }
     const aimed = abilities.find(ability => targetOf(ability)?.chosen);
     ctx.db.cardDefinition.insert({
@@ -151,14 +175,5 @@ export const cards: Kind = {
       harm: abilities.some(a => actionOf(a).side === 'Enemy'),
       aim: { tag: aimed ? actionOf(aimed).side! : 'None' },
     });
-  },
-  check(ctx) {
-    for (const table of [ctx.db.card, ctx.db.ship]) {
-      for (const { definitionId } of table.iter()) {
-        if (!ctx.db.cardDefinition.id.find(definitionId)) {
-          fail(`card ${nameOf(CardCode, definitionId)} is in a game`);
-        }
-      }
-    }
   },
 };

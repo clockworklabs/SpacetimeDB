@@ -1,4 +1,4 @@
-import { deleteGame } from '../game/turns';
+import { deleteGame } from '../game/games';
 import type { Timer } from './types';
 
 export const cleanup: Timer = (ctx, gameRow) => {

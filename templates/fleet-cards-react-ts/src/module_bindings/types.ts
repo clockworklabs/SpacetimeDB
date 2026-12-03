@@ -40,7 +40,7 @@ export type AttackMove = __Infer<typeof AttackMove>;
 export const Card = __t.object("Card", {
   id: __t.u64(),
   gameId: __t.u64(),
-  owner: __t.identity(),
+  identity: __t.identity(),
   seatIndex: __t.u8(),
   definitionId: __t.u16(),
   holo: __t.bool(),
@@ -97,7 +97,7 @@ export const CardType = __t.enum("CardType", {
 export type CardType = __Infer<typeof CardType>;
 
 export const DeckCard = __t.object("DeckCard", {
-  cardId: __t.u16(),
+  definitionId: __t.u16(),
   copies: __t.u8(),
 });
 export type DeckCard = __Infer<typeof DeckCard>;
