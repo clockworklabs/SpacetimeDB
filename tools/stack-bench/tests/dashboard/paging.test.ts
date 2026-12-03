@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { overviewPage } from '../../dashboard/dashboard-overview.js';
@@ -12,7 +12,7 @@ import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
 import { createCampaignState, claimNextAttempt, finishCampaignExecution } from '../../src/campaigns/campaign-scheduler.js';
 import { EXAMPLE_CAMPAIGN, writeCampaign } from '../fixtures/dashboard-fixture.js';
 
-test('campaign paging filters the full population but inspects only visible evidence; reads do not block HTTP', async t => {
+test('batch paging lists every batch but reads only the evidence on the visible page; reads do not block HTTP', async t => {
   const root = fs.mkdtempSync(join(tmpdir(), 'dashboard-paging-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const plan = compileCampaignFile(EXAMPLE_CAMPAIGN);
@@ -36,35 +36,31 @@ test('campaign paging filters the full population but inspects only visible evid
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const options = { controllerActive: () => true };
-  const first = overviewPage(join(root, 'campaigns'), 1, 'all', options);
+  const first = overviewPage(root, 1, options);
   assert.equal(first.campaigns.length, 20);
   assert.equal(first.total, 23);
   assert.equal(first.pages, 2);
-  const second = overviewPage(join(root, 'campaigns'), 2, 'all', options);
+  const pageOne = first.campaigns.map(item => `campaigns${sep}${item.key}${sep}`);
+  assert.ok(reads.length > 0 && reads.every(path => pageOne.some(prefix => path.includes(prefix))),
+    'only the visible batches are read');
+  const second = overviewPage(root, 2, options);
   assert.equal(second.campaigns.length, 3);
   assert.equal(new Set([...first.campaigns, ...second.campaigns].map(item => item.key)).size, 23);
   assert.equal(second.campaigns.at(-1)!.status, 'unreadable');
-  assert.equal(overviewPage(join(root, 'campaigns'), 99, 'all', options).page, 2);
-  const ready = overviewPage(join(root, 'campaigns'), 2, 'ready', options);
-  assert.equal(ready.total, 1);
-  assert.equal(ready.page, 1);
-  assert.equal(ready.counts.all, 23);
-  assert.equal(ready.counts.attention, 1);
-  const html = campaignsPage({ campaigns: first.campaigns, filter: 'all', pagination: first });
-  assert.match(html, /Page 1 of 2 · 23 campaigns/);
-  assert.match(html, /href="\/\?filter=all&page=2">Next/);
-  assert.equal(reads.length, 0); // Running attempts have no comparable final score.
+  assert.equal(overviewPage(root, 99, options).page, 2);
+  const html = campaignsPage({ campaigns: first.campaigns, pagination: first });
+  assert.match(html, /Page 1 of 2 · 23 batches/);
+  assert.match(html, /href="\/\?page=2">Next/);
   const completed = finishCampaignExecution(state, execution.id, { exitCode: 0, run: { outcome: { kind: 'passed' } } });
   writeCampaign(join(root, 'campaigns', 'sample-00'), plan, completed);
-  const updated = overviewPage(join(root, 'campaigns'), 1, 'all', options);
-  assert.ok(reads.length > 0); // Completed scores still require valid evidence.
-  const invalid = updated.campaigns.find(item => item.key === 'sample-00');
-  assert.ok(invalid && 'scores' in invalid);
-  assert.ok(Object.values(invalid.scores).every(score => score === null));
-  fs.writeFileSync(join(root, 'campaigns', 'sample-00', execution.output, 'run.json'), '{"changed":true}');
+  const invalid = overviewPage(root, 1, options).campaigns.find(item => item.key === 'sample-00');
+  assert.ok(invalid && 'best' in invalid);
+  assert.equal(invalid.best, null); // A run without valid evidence has no score.
+  const outside = second.campaigns.find(item => item.status !== 'unreadable')!;
+  fs.writeFileSync(join(root, 'campaigns', outside.key, execution.output, 'run.json'), '{"changed":true}');
   reads.length = 0;
-  overviewPage(join(root, 'campaigns'), 1, 'attention', options);
-  assert.equal(reads.length, 0); // Changed evidence outside this page is not inspected.
+  overviewPage(root, 1, options);
+  assert.equal(reads.length, 0); // Unchanged batches are cached, and changed evidence on another page is not read.
   t.mock.restoreAll(); syncBuiltinESMExports();
 
   const { server } = createDashboardServer({ resultsRoot: root, plansRoot: join(root, 'plans') });
@@ -80,20 +76,16 @@ test('campaign paging filters the full population but inspects only visible evid
   assert.equal(finished, false);
   assert.equal((await overview).campaigns.length, 20);
   assert.equal((await fetch(`${origin}/api/overview?page=0`)).status, 400);
-  assert.equal((await fetch(`${origin}/api/overview?filter=unknown`)).status, 400);
-  const empty = await (await fetch(`${origin}/api/overview?filter=completed`)).json();
-  assert.equal(empty.total, 0);
-  assert.deepEqual(empty.campaigns, []);
 });
 
 test('a campaign with an unknown mode is listed as unreadable', t => {
   const root = fs.mkdtempSync(join(tmpdir(), 'dashboard-unknown-mode-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const plan = compileCampaignFile(EXAMPLE_CAMPAIGN);
-  writeCampaign(join(root, 'unknown-mode'), { ...plan,
+  writeCampaign(join(root, 'campaigns', 'unknown-mode'), { ...plan,
     definition: { ...plan.definition, mode: { id: 'other' } } }, createCampaignState(plan));
-  const [campaign] = overviewPage(root, 1, 'all', { controllerActive: () => true }).campaigns;
+  const [campaign] = overviewPage(root, 1, { controllerActive: () => true }).campaigns;
   assert.equal(campaign?.status, 'unreadable');
   assert.match(campaign && 'error' in campaign ? campaign.error : '', /selects unknown other/);
-  assert.match(campaignsPage({ campaigns: [campaign!], filter: 'all' }), /unreadable/i);
+  assert.match(campaignsPage({ campaigns: [campaign!] }), /unreadable/i);
 });

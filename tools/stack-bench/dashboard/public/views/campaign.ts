@@ -5,7 +5,7 @@ import type { CampaignSheet, SheetAttempt, SheetRow, SheetStack } from '../../da
 import type { CampaignProgression, ProgressionStep } from '../../dashboard-progression.js';
 import { DASH, agentLabel, executionClock, esc, levelLabel, modelLabel, num, pct, phrase, ratio, score,
   spend, stackLabel, statusWord } from '../format.js';
-import { boardCell, boardRow, type BoardCell } from '../metrics.js';
+import { boardCellFor, boardRow } from '../metrics.js';
 import { graph } from '../graph.js';
 
 export type QuestlineView = 'grid' | 'graph' | 'replay';
@@ -51,15 +51,12 @@ function runName(sheet: CampaignSheet, stack: string, attempt: SheetAttempt): st
   return `${row ? rowName(sheet, row) : DASH} on ${stackLabel(stack)}`;
 }
 
-function cellOf(stack: SheetStack, row: number): BoardCell | null {
-  return boardCell(stack.attempts.flatMap(attempt => attempt.row === row && attempt.board ? [attempt.board] : []));
-}
 
 // The site's leaderboard, for this batch. A cell still waiting on runs is live;
 // the best value is marked only when two or more models have one.
 function leaderboard(sheet: CampaignSheet): string {
   const stacks = sheet.stacks;
-  const cells = sheet.rows.map((_, row) => stacks.map(stack => cellOf(stack, row)));
+  const cells = sheet.rows.map((_, row) => stacks.map(stack => boardCellFor(stack.attempts, row)));
   const totals = cells.map(boardRow);
   const waiting = (row: number, stack: SheetStack): boolean => stack.attempts.some(attempt =>
     attempt.row === row && (attempt.status === 'running' || attempt.status === 'pending'));

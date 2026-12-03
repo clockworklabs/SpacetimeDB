@@ -212,7 +212,7 @@ function sameRepetitions(plan: CompiledCampaignPlan): number | null {
   return counts.size === 1 ? [...counts][0]! : null;
 }
 
-function sheetRows(plan: CompiledCampaignPlan): { rows: SheetRow[]; index: Map<string, number> } {
+export function sheetRows(plan: CompiledCampaignPlan): { rows: SheetRow[]; index: Map<string, number> } {
   const rows: SheetRow[] = [];
   const index = new Map<string, number>();
   for (const agent of plan.agents) for (const condition of plan.conditions) {
@@ -225,16 +225,21 @@ function sheetRows(plan: CompiledCampaignPlan): { rows: SheetRow[]; index: Map<s
   return { rows, index };
 }
 
-// What publishing would count for this run: the final features (or check points)
-// and the cost of the execution that produced them.
-function boardRun(inspected: InspectedAttempt, excluded: string | null,
-  metrics: ReturnType<typeof attemptMetrics>): BoardRun | null {
-  if (excluded || inspected.status !== 'completed' || !metrics) return null;
+// Where a run sits on the batch leaderboard: its model's row, and what publishing
+// would count for it (the final features or check points, and the cost of the
+// execution that produced them).
+export function leaderboardRun(plan: CompiledCampaignPlan, inspected: InspectedAttempt,
+  rows: Map<string, number>): { row: number; board: BoardRun | null } {
+  const planned = plan.attempts.find(entry => entry.id === inspected.id);
+  const row = planned ? rows.get(attemptRowKey(plan, planned)) ?? 0 : 0;
+  const metrics = attemptMetrics(inspected);
+  if (attemptExcluded(inspected, new Set(plan.definition.attemptPolicy.excludeFromAnalysis))
+    || inspected.status !== 'completed' || !metrics) return { row, board: null };
   const completion = inspected.dependency?.featureCompletion;
   const features = completion ? { passed: completion.passed, total: completion.selected }
     : metrics.raw.final ? { passed: metrics.raw.final.score, total: metrics.raw.final.max } : null;
   const cost = inspected.measuredCost;
-  return features && { features, costUsd: cost?.status === 'unknown' ? null : cost?.costUsd ?? null };
+  return { row, board: features && { features, costUsd: cost?.status === 'unknown' ? null : cost?.costUsd ?? null } };
 }
 
 function sheetAttemptView(plan: CompiledCampaignPlan, state: CampaignAttemptState,
@@ -285,8 +290,7 @@ function sheetAttemptView(plan: CompiledCampaignPlan, state: CampaignAttemptStat
       checkCategories: inspected.dependency?.checkCategories ?? null,
       model: inspected.model,
       effort: planned?.effort,
-      row: planned ? rows.get(attemptRowKey(plan, planned)) ?? 0 : 0,
-      board: boardRun(inspected, excluded, metrics),
+      ...leaderboardRun(plan, inspected, rows),
       levels: inspected.dependency ? null : sheetLevels(inspected),
       questlines: inspected.dependency ? sheetQuestlines(inspected.dependency) : null,
       climb: progress.series,

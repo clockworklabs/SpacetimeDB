@@ -101,13 +101,6 @@ export function phrase(attempt: SheetAttempt, now = Date.now()): string {
 }
 
 // depth 3 · 1×  /  L1–L3 · 3×
-export function shape(mode: string, levels: readonly number[], repetitions: number): string {
-  const depth = levels.length ? Math.max(...levels) : 0;
-  const span = mode === 'dependency' ? `depth ${depth}`
-    : levels.length > 1 ? `L${Math.min(...levels)}–L${depth}` : `L${depth}`;
-  return `${span} · ${repetitions}×`;
-}
-
 // claude-opus-5-5 reads Claude Opus 5.5; other ids read as written.
 export function modelLabel(model?: string): string {
   const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(model ?? '');

@@ -47,35 +47,6 @@ export interface AttemptMetrics {
   };
 }
 
-export interface ComparisonEntry<Attempt extends MetricAttempt> {
-  stack: string;
-  runs: Array<{ attempt: Attempt; metrics: AttemptMetrics }>;
-  excluded: Array<{ attempt: Attempt; reason: string }>;
-  pending: number;
-  spendSoFar: number | null;
-  abortedFirst: number;
-}
-
-export type ComparisonRow<Attempt extends MetricAttempt> = ComparisonEntry<Attempt> & {
-  n: number; scopes: string[]; first: number | null; final: number | null;
-  repairs: number | null; spend: number | null; duration: number | null;
-  costPerValidRun: number | null;
-  firstRange: { min: number; max: number } | null;
-  spendRange: { min: number; max: number } | null;
-  durationRange: { min: number; max: number } | null;
-};
-
-export function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-}
-
-export function attemptSpend(attempt: MetricAttempt): number | null {
-  return attempt.spend?.status === 'exact' ? attempt.spend.costUsd : null;
-}
-
 // An ungraded first build has no score; it is not a zero.
 export function attemptMetrics(attempt: MetricAttempt): AttemptMetrics | null {
   const run = attempt.result;
@@ -159,6 +130,12 @@ export function boardCell(runs: readonly BoardRun[]): BoardCell | null {
       ? costs.reduce((sum, cost) => sum + cost!, 0) / costs.length : null };
 }
 
+// One model's cell on one stack: rows are the batch's models, in plan order.
+export function boardCellFor(attempts: ReadonlyArray<{ row: number; board: BoardRun | null }>,
+  row: number): BoardCell | null {
+  return boardCell(attempts.flatMap(attempt => attempt.row === row && attempt.board ? [attempt.board] : []));
+}
+
 // Average and cost cover the stacks a model has results on, weighted by runs.
 export function boardRow(cells: ReadonlyArray<BoardCell | null>): { average: number | null; costUsd: number | null } {
   const present = cells.filter((cell): cell is BoardCell => cell !== null);
@@ -167,60 +144,6 @@ export function boardRow(cells: ReadonlyArray<BoardCell | null>): { average: num
   return { average: present.reduce((sum, cell) => sum + cell.score * cell.runs, 0) / runs,
     costUsd: present.every(cell => cell.costUsd !== null)
       ? present.reduce((sum, cell) => sum + cell.costUsd! * cell.runs, 0) / runs : null };
-}
-
-// Compare results only when they share the same recorded test plan.
-export function compareCampaign<Attempt extends MetricAttempt>(campaign: {
-  attempts?: readonly Attempt[];
-}): { rows: Array<ComparisonRow<Attempt>>; usable: Array<ComparisonRow<Attempt>>;
-  priced: Array<ComparisonRow<Attempt>>; burn: Map<string, number | null>;
-  mixedScope: boolean; comparable: boolean } {
-  const byStack = new Map<string, ComparisonEntry<Attempt>>();
-  const unknownSpend = new Set<string>();
-  for (const attempt of campaign.attempts ?? []) {
-    const entry = byStack.get(attempt.stack)
-      ?? { stack: attempt.stack, runs: [], excluded: [], pending: 0, spendSoFar: null, abortedFirst: 0 };
-    byStack.set(attempt.stack, entry);
-    // Excluded attempts still contribute to actual spend.
-    const incurred = attemptSpend(attempt);
-    if (incurred === null) unknownSpend.add(attempt.stack);
-    else entry.spendSoFar = (entry.spendSoFar ?? 0) + incurred;
-    const reason = attemptExcluded(attempt);
-    if (reason) { entry.excluded.push({ attempt, reason }); continue; }
-    const metrics = attempt.status === 'completed' ? attemptMetrics(attempt) : null;
-    if (metrics) {
-      entry.runs.push({ attempt, metrics });
-      entry.abortedFirst += metrics.abortedFirst;
-    } else entry.pending += 1;
-  }
-  const rows = [...byStack.values()]
-    .map(entry => {
-      const pick = (key: 'first' | 'final' | 'repairs' | 'spend' | 'duration'): number[] =>
-        entry.runs.map(run => run.metrics[key]).filter((value): value is number => value !== null);
-      const range = (values: readonly number[]): { min: number; max: number } | null =>
-        values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
-      const spend = pick('spend');
-      const duration = pick('duration');
-      const first = pick('first');
-      const scopes = [...new Set(entry.runs.map(run => run.metrics.scope))].sort();
-      return { ...entry, spendSoFar: unknownSpend.has(entry.stack) ? null : entry.spendSoFar,
-        n: entry.runs.length, scopes,
-        first: scopes.length === 1 ? median(first) : null, firstRange: range(first),
-        final: scopes.length === 1 ? median(pick('final')) : null,
-        repairs: scopes.length === 1 ? median(pick('repairs')) : null,
-        spend: scopes.length === 1 ? median(spend) : null, spendRange: scopes.length === 1 ? range(spend) : null,
-        costPerValidRun: scopes.length === 1 && spend.length > 0 && spend.length === entry.runs.length
-          ? spend.reduce((total, cost) => total + cost, 0) / spend.length : null,
-        duration: scopes.length === 1 ? median(duration) : null,
-        durationRange: scopes.length === 1 ? range(duration) : null };
-    });
-  const usable = rows.filter(row => row.n > 0);
-  const scopes = new Set(usable.flatMap(row => row.scopes));
-  const priced = usable.filter(row => row.spend != null);
-  return { rows, usable, priced,
-    burn: new Map(rows.map(entry => [entry.stack, entry.spendSoFar])),
-    mixedScope: scopes.size > 1,
-    comparable: priced.length > 1 && scopes.size === 1 };
 }
 
 export function outputSilentMinutes(attempt: Pick<MetricAttempt,

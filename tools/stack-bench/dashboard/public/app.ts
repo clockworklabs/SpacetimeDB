@@ -20,7 +20,7 @@ import type { DashboardPlan } from '../dashboard-model.js';
 import type { readCampaignTimeBudget } from '../../src/campaigns/campaign-time-grant.js';
 import { type QuestlineView, campaignPage, replayTimeline, selectedProgression } from './views/campaign.js';
 import { type AttemptTab, attemptPage } from './views/attempt.js';
-import { type CampaignFilter, campaignsPage } from './views/campaigns.js';
+import { campaignsPage } from './views/campaigns.js';
 import { type Page, type RunForm, plansPage, topbar }
   from './views/plans.js';
 import { duration, elapsed, esc } from './format.js';
@@ -28,14 +28,12 @@ import { duration, elapsed, esc } from './format.js';
 const FALLBACK_MS = 15_000;
 const TABS: readonly AttemptTab[] = ['checks', 'transcript', 'screenshots', 'files', 'log'];
 const VIEWS: readonly QuestlineView[] = ['grid', 'graph', 'replay'];
-const FILTERS: readonly CampaignFilter[] = ['all', 'attention', 'completed', 'ready'];
 
 interface Route {
   key: string;
   attempt: string;
   plans: boolean;
   newRun: boolean;
-  filter: CampaignFilter;
   page: number;
   view: QuestlineView;
   model: number;
@@ -91,7 +89,6 @@ function route(): Route {
     attempt: parts[2] === 'a' ? parts[3] ?? '' : '',
     plans: parts[0] === 'plans' || parts[0] === 'new',
     newRun: parts[0] === 'new',
-    filter: pick(FILTERS, 'filter', 'all'),
     page: /^\d+$/.test(url.searchParams.get('page') ?? '1') && Number.isSafeInteger(Number(url.searchParams.get('page') ?? 1))
       ? Math.max(1, Number(url.searchParams.get('page') ?? 1)) : 1,
     view: pick(VIEWS, 'questlines', 'grid'),
@@ -166,10 +163,10 @@ function page(current: Route): string {
       loading: loading && !state.plansLoaded });
   }
   if (!current.key) {
-    return campaignsPage({ campaigns: state.overview, filter: current.filter,
+    return campaignsPage({ campaigns: state.overview,
       pagination: state.overviewPage ?? undefined,
       references: state.references,
-      loading: loading && (!state.overviewLoaded || state.overviewQuery !== `${current.filter}:${current.page}`) });
+      loading: loading && (!state.overviewLoaded || state.overviewQuery !== String(current.page)) });
   }
   if (!sheet) return `<div class="page"><div class="crumbs"><a href="/">Batches</a> / `
     + `<b>${esc(current.key)}</b></div></div>`;
@@ -365,10 +362,10 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
   }
   if (!current.key && !current.plans && (refreshOverview || !state.csrfToken)) {
     const overview = await read<OverviewPage & { canStart: boolean;
-      csrfToken: string; }>(`/api/overview?filter=${current.filter}&page=${current.page}`);
+      csrfToken: string; }>(`/api/overview?page=${current.page}`);
     if (version !== loadVersion) return;
     if (overview) Object.assign(state, { overview: overview.campaigns, overviewLoaded: true,
-      overviewPage: overview, overviewQuery: `${current.filter}:${current.page}`,
+      overviewPage: overview, overviewQuery: String(current.page),
       canStart: overview.canStart, csrfToken: overview.csrfToken });
     render();
   }

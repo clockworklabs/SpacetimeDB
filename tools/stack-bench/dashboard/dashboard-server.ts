@@ -16,7 +16,6 @@ import { contained, readCampaignArtifactBody,
 } from './dashboard-model.js';
 import type { DashboardPlan } from './dashboard-model.js';
 import { createDashboardReader } from './dashboard-reader.js';
-import type { CampaignFilter } from './dashboard-overview.js';
 import { watchCampaigns } from './dashboard-events.js';
 import type { CampaignChange, CampaignWatcher } from './dashboard-events.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
@@ -360,11 +359,10 @@ export function createDashboardServer(options: DashboardServerOptions) {
       }
       if (request.method === 'GET' && url.pathname === '/api/overview') {
         const page = Number(url.searchParams.get('page') ?? 1);
-        const filter = url.searchParams.get('filter') ?? 'all';
-        if (!Number.isSafeInteger(page) || page < 1 || !['all', 'attention', 'completed', 'ready'].includes(filter)) {
-          return json(response, 400, { error: 'Use a positive page number and a valid campaign filter.' });
+        if (!Number.isSafeInteger(page) || page < 1) {
+          return json(response, 400, { error: 'Use a positive page number.' });
         }
-        return json(response, 200, { ...await reader.read('overviewPage', campaignsRoot, page, filter as CampaignFilter),
+        return json(response, 200, { ...await reader.read('overviewPage', resultsRoot, page),
           canStart: allowLaunch, csrfToken: token });
       }
       if (request.method === 'GET' && url.pathname === '/api/reference-runs') {

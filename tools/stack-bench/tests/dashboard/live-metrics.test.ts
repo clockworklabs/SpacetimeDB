@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseRunProgress } from '../../dashboard/dashboard-model.js';
 import { elapsed, executionClock } from '../../dashboard/public/format.js';
-import { attemptMetrics, compareCampaign, outputSilentMinutes, type MetricAttempt } from '../../dashboard/public/metrics.js';
+import { attemptMetrics, outputSilentMinutes, type MetricAttempt } from '../../dashboard/public/metrics.js';
 import { recordedExecutionSpend } from '../../src/evidence/run-checkpoints.js';
 import { runCostEvidence } from '../../src/evidence/cost-proof.js';
 import { campaignActiveDurationMs, campaignFirstBuildRate, campaignMeasuredRunCost,
@@ -32,12 +32,12 @@ test('dashboard and export share retry, prior-repair, wait and pause definitions
         finalScore: { score: 10, max: 10 }, used: 1, repairStatus: null, outcome: null,
         durationSec: 100, costUsd: 3, cost, failures: [], repairs: null, continued: false }],
     } };
-  const row = compareCampaign({ attempts: [attempt] }).rows[0]!;
+  const row = attemptMetrics(attempt)!;
   assert.equal(row.first, report.firstBuildScoreRate);
   assert.equal(row.duration, report.totalDurationMs! / 1000);
   assert.equal(report.totalTokens, 2_400_000);
-  assert.equal(row.costPerValidRun, report.totalCostUsd);
-  assert.equal(row.costPerValidRun, 3); assert.equal(row.spendSoFar, 5);
+  assert.equal(row.spend, report.totalCostUsd);
+  assert.equal(row.spend, 3); assert.equal(spend.costUsd, 5);
   assert.equal(attemptMetrics({ ...attempt, result: { ...attempt.result!, firstBuildRate: null } })!.raw.first, null);
   const resumed = { id: 'resumed', progressionResume: { priorRunId: 'measured', inheritedLevels: [1, 2] },
     totals: { currentExecutionCostUsd: 1, currentExecutionCostComplete: true }, levels: [{ level: 3, buildSessions: [session(1)] }] };
@@ -47,8 +47,7 @@ test('dashboard and export share retry, prior-repair, wait and pause definitions
   const continued = { ...resumed, totals: { ...resumed.totals, durationSec: 50 } };
   const chainMs = campaignMeasuredRunWork(continued, [measured, continued]).durationMs!;
   assert.equal(chainMs, 120_000);
-  const chainRow = compareCampaign({ attempts: [{ ...attempt, id: 'continued',
-    measuredDurationSec: chainMs / 1000 }] }).rows[0]!;
+  const chainRow = attemptMetrics({ ...attempt, id: 'continued', measuredDurationSec: chainMs / 1000 })!;
   assert.equal(chainRow.duration, 120);
 });
 
@@ -75,31 +74,6 @@ test('live spend validates recorded sessions without treating them as final exec
   assert.equal(recordedExecutionSpend({ ...run, checkpoints: [
     { executionCost: { status: 'unknown', costUsd: null } },
   ] }).status, 'unknown');
-});
-
-test('cost per valid run uses only completed comparable runs with complete exact costs', () => {
-  const run: MetricAttempt = {
-    id: 'valid', stack: 'example', status: 'completed', execution: null, dependency: null,
-    spend: { status: 'exact', costUsd: 2 }, measuredCost: { status: 'exact', costUsd: 2 }, result: { levels: [{
-      level: 1, firstScore: null, firstAbort: null, finalScore: { score: 5, max: 10 },
-      used: 0, repairStatus: null, outcome: null, durationSec: null, costUsd: 2,
-      cost: { status: 'exact', costUsd: 2 }, failures: [], repairs: null, continued: false,
-    }] },
-  };
-  const second = { ...run, id: 'second', spend: { status: 'exact' as const, costUsd: 10 }, measuredCost: { status: 'exact' as const, costUsd: 10 } };
-  const attempts = [run, second,
-    { ...run, id: 'invalid', status: 'invalid', spend: { status: 'exact' as const, costUsd: 100 } },
-    { ...run, id: 'running', status: 'running', spend: { status: 'exact' as const, costUsd: 50 } }];
-  const row = compareCampaign({ attempts }).rows[0]!;
-  assert.equal(row.n, 2);
-  assert.equal(row.costPerValidRun, 6);
-  assert.equal(row.spendSoFar, 162);
-  for (const spend of [{ status: 'unknown' as const, costUsd: null },
-    { status: 'upper-bound' as const, costUsd: 10 }]) {
-    assert.equal(compareCampaign({ attempts: [run, { ...second, measuredCost: spend }] }).rows[0]!.costPerValidRun, null);
-  }
-  assert.equal(compareCampaign({ attempts: [run, { ...second, comparisonKey: 'different' }] }).rows[0]!.costPerValidRun, null);
-  assert.equal(compareCampaign({ attempts: [{ ...run, status: 'running' }] }).rows[0]!.costPerValidRun, null);
 });
 
 test('execution elapsed time uses the execution clock, and stops at completion', () => {

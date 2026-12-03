@@ -6,6 +6,7 @@ import type { CampaignProgression } from '../../dashboard/dashboard-progression.
 import { campaignPage, replayTimeline, selectedProgression } from '../../dashboard/public/views/campaign.js';
 import { attemptPage } from '../../dashboard/public/views/attempt.js';
 import { topbar } from '../../dashboard/public/views/plans.js';
+import { campaignsPage } from '../../dashboard/public/views/campaigns.js';
 
 test('report links appear only for files present in the campaign', () => {
   const input = { page: 'campaign' as const, key: 'example', canStart: false, resumable: false, error: '' };
@@ -245,4 +246,16 @@ test('pending cost has an accessible activity dot without changing the amount', 
   assert.equal(spend(unknown), 'Unknown');
   assert.match(spend(unknown, true), /Unknown.*aria-label="Cost still updating"/);
   assert.doesNotMatch(spend(unknown, true), /so far|partial/);
+});
+
+test('the batches list shows each batch with its models, stacks, best score, cost and status', () => {
+  const html = campaignsPage({ campaigns: [
+    { key: 'level-1', title: 'Level 1', status: 'running', createdAt: new Date().toISOString(),
+      models: 2, stacks: 3, best: 0.861, cost: { status: 'exact', costUsd: 4.5 } },
+    { key: 'broken', title: 'broken', status: 'unreadable', error: 'plan.json is not a plan' },
+  ] });
+  assert.match(html, /<th>Batch<\/th><th>Models<\/th><th>Stacks<\/th><th>Best score<\/th><th>Cost<\/th><th>Status<\/th>/);
+  assert.match(html, /<td>2<\/td><td>3<\/td><td>86%<\/td><td>\$4\.50 <span class="spend-pending/);
+  assert.match(html, /<td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td><span class="state warn">/);
+  assert.doesNotMatch(html, /Page 1 of 1/, 'one page needs no pager');
 });

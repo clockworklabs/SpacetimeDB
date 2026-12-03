@@ -11,15 +11,14 @@ import test, { after, before } from 'node:test';
 
 import { ARTIFACT_FILE, emptyArtifactIdentities, writeArtifact } from '../../src/evidence/artifacts.js';
 import { compileCampaignFile } from '../../src/campaigns/campaign-compiler.js';
-import type { CampaignAttemptPlan, CompiledCampaignPlan } from '../../src/campaigns/campaign-compiler.js';
-import { campaignComparisonKey } from '../../src/campaigns/campaign-report.js';
+import type { CompiledCampaignPlan } from '../../src/campaigns/campaign-compiler.js';
 import { claimNextAttempt, finishCampaignExecution }
   from '../../src/campaigns/campaign-scheduler.js';
 import { canonicalDefinitionJson } from '../../src/composition/definition-plan.js';
 import { attemptChecks, attemptPackage } from '../../dashboard/dashboard-attempt.js';
 import { campaignSheet } from '../../dashboard/dashboard-campaign-sheet.js';
 import { campaignLiveUpdate } from '../../dashboard/dashboard-live.js';
-import { overviewPage, overviewSummary } from '../../dashboard/dashboard-overview.js';
+import { overviewPage } from '../../dashboard/dashboard-overview.js';
 import { campaignProgression } from '../../dashboard/dashboard-progression.js';
 import { parseRunProgress, attemptPause,
   discoverPlans, readCampaignArtifactBody, readJsonLines,
@@ -27,7 +26,7 @@ import { parseRunProgress, attemptPause,
 } from '../../dashboard/dashboard-model.js';
 import { checkpointRegressions, firstGradeAbort, inspectCampaignSummary }
   from '../../src/campaigns/campaign-inspection.js';
-import { attemptExcluded, compareCampaign } from '../../dashboard/public/metrics.js';
+import { attemptExcluded } from '../../dashboard/public/metrics.js';
 import { createDashboardServer, parseDashboardArgs } from '../../dashboard/dashboard-server.js';
 import type { DashboardOperation, LaunchInput } from '../../dashboard/dashboard-server.js';
 import { sha256 } from '../../src/evidence/provenance.js';
@@ -99,33 +98,6 @@ test('dashboard run progress reports only completed grades while the next repair
   assert.equal(progress.level, 1);
   assert.deepEqual(progress.repair, { round: 2, budget: 3 });
   assert.equal(progress.phase, 'Grading L1 after repair 2 of 3');
-});
-
-test('dashboard compares the declared stack treatments but separates changed models, guidance, and scope', () => {
-  const inspected = inspectCampaignSummary(join(shared.completed, 'campaigns', 'fixture-run-0'));
-  const attempts = inspected.attempts.map(attempt => ({ ...attempt,
-    spend: { status: 'exact' as const, costUsd: 1 },
-    measuredCost: { status: 'exact' as const, costUsd: 1 } }));
-  const comparison = compareCampaign({ attempts });
-  assert.equal(comparison.rows.length, 3);
-  assert.equal(comparison.mixedScope, false);
-  assert.equal(comparison.comparable, true);
-  assert.equal(campaignSheet(shared.completed, 'fixture-run-0').mixedScope, false);
-  const source = examplePlan().attempts.find(attempt => attempt.id === attempts[0]!.id)!;
-  for (const change of [
-    (attempt: CampaignAttemptPlan) => { attempt.model = 'another-model'; },
-    (attempt: CampaignAttemptPlan) => { attempt.guidance = 'another-guidance'; },
-    (attempt: CampaignAttemptPlan) => { attempt.condition.contentSha256 = 'a'.repeat(64); },
-    (attempt: CampaignAttemptPlan) => { attempt.levels = [1, 2]; },
-  ]) {
-    const changed = structuredClone(source);
-    change(changed);
-    const result = compareCampaign({ attempts: attempts.map((attempt, index) => index === 0
-      ? { ...attempt, comparisonKey: campaignComparisonKey(changed) } : attempt) });
-    assert.equal(result.mixedScope, true);
-    assert.equal(result.comparable, false);
-    assert.equal(result.rows.find(row => row.stack === changed.stack)?.final, null);
-  }
 });
 
 test('dashboard operation feed ignores only a truncated final write', t => {
@@ -365,7 +337,7 @@ test('dashboard overview defers historical evidence validation until the sheet i
   mkdirSync(output, { recursive: true });
   writeFileSync(join(output, 'run.json'), '{"not":"a benchmark run"}\n');
 
-  const overview = overviewPage(join(resultsRoot, 'campaigns')).campaigns[0];
+  const overview = overviewPage(resultsRoot).campaigns[0];
   assert.equal(overview?.status, 'completed');
 
   const sheet = campaignSheet(resultsRoot, key);
@@ -568,20 +540,19 @@ test('host development mode is read-only even with a valid browser request', asy
 
 test('the overview stays a summary and the sheet stays one campaign at appliance scale', () => {
   const resultsRoot = shared.completed;
-  const campaignsRoot = join(resultsRoot, 'campaigns');
   const controllerActive = (): boolean => true;
 
-  const overview = overviewSummary(campaignsRoot, { controllerActive });
+  const overview = overviewPage(resultsRoot, 1, { controllerActive }).campaigns;
   const first = overview.find(campaign => campaign.key === 'fixture-run-0');
-  assert.ok(first && 'scores' in first);
-  assert.equal(Object.keys(first.scores).length, 3);
-  assert.equal(first.attempts.total, 9);
-  assert.ok(Object.values(first.scores).every(score => score !== null));
+  assert.ok(first && 'cost' in first);
+  assert.equal(first.models, 1);
+  assert.equal(first.stacks, 3);
+  assert.notEqual(first.best, null);
   assert.equal(JSON.stringify(overview).includes('process.stdout.log'), false);
   const overviewBytes = Buffer.byteLength(JSON.stringify(overview));
   assert.ok(overviewBytes < 12 * 1024, `overview payload is ${overviewBytes} bytes`);
   const startedAt = performance.now();
-  overviewSummary(campaignsRoot, { controllerActive });
+  overviewPage(resultsRoot, 1, { controllerActive });
   const warmMs = performance.now() - startedAt;
   assert.ok(warmMs < 150, `warm overview took ${warmMs.toFixed(1)}ms`);
 
@@ -609,9 +580,9 @@ test('a liveness probe that cannot answer still reads the campaign', () => {
     throw new Error('failed to connect to the docker API at unix:///var/run/docker.sock');
   };
 
-  const campaign = overviewSummary(join(resultsRoot, 'campaigns'), { controllerActive })
+  const campaign = overviewPage(resultsRoot, 1, { controllerActive }).campaigns
     .find(entry => entry.key === 'fixture-run-0');
-  assert.ok(campaign && 'scores' in campaign);
+  assert.ok(campaign && 'cost' in campaign);
   assert.equal(campaign.status, 'running');
   assert.equal(campaignSheet(resultsRoot, 'fixture-run-0', { controllerActive }).status, 'running');
 });
@@ -621,10 +592,10 @@ test('the overview caches a running campaign until its evidence changes', () => 
   const campaignsRoot = join(resultsRoot, 'campaigns');
   const controllerActive = (): boolean => true;
 
-  const first = overviewSummary(campaignsRoot, { controllerActive })
+  const first = overviewPage(resultsRoot, 1, { controllerActive }).campaigns
     .find(campaign => campaign.key === 'fixture-run-0');
-  assert.ok(first && 'scores' in first && first.status === 'running');
-  const cached = overviewSummary(campaignsRoot, { controllerActive })
+  assert.ok(first && 'cost' in first && first.status === 'running');
+  const cached = overviewPage(resultsRoot, 1, { controllerActive }).campaigns
     .find(campaign => campaign.key === 'fixture-run-0');
   assert.equal(cached, first);
 
@@ -634,7 +605,7 @@ test('the overview caches a running campaign until its evidence changes', () => 
   const run = join(attempts, attempt, 'execution-1', 'run.json');
   const later = new Date(Date.now() + 5000);
   utimesSync(run, later, later);
-  const refreshed = overviewSummary(campaignsRoot, { controllerActive })
+  const refreshed = overviewPage(resultsRoot, 1, { controllerActive }).campaigns
     .find(campaign => campaign.key === 'fixture-run-0');
   assert.ok(refreshed);
   assert.notEqual(refreshed, first);
@@ -1106,7 +1077,7 @@ test('Stop requires the browser token and cannot cancel a successor controller',
 test('the client renders controls, evidence links, and every supported page', () => {
   const resultsRoot = shared.completed;
   const controllerActive = (): boolean => true;
-  const overview = overviewSummary(join(resultsRoot, 'campaigns'), { controllerActive });
+  const overview = overviewPage(resultsRoot, 1, { controllerActive }).campaigns;
   const completed = campaignSheet(resultsRoot, 'fixture-run-0', { controllerActive });
   const dependency = campaignSheet(resultsRoot, 'progression-run', { controllerActive });
   const progression = campaignProgression(resultsRoot, 'progression-run');
@@ -1119,9 +1090,7 @@ test('the client renders controls, evidence links, and every supported page', ()
     contentType: 'image/png', size: 8 });
   const plans = discoverPlans(join(resultsRoot, 'plans'));
   const pages: Array<[string, string]> = [
-    ['campaigns', campaignsPage({ campaigns: overview, filter: 'all' })],
-    ['campaigns filtered',
-      campaignsPage({ campaigns: overview, filter: 'completed' })],
+    ['campaigns', campaignsPage({ campaigns: overview })],
     ['campaign completed',
       campaignPage({ sheet: completed, progression: null, view: 'grid', step: 0 })],
     ['campaign grid', campaignPage({ sheet: dependency, progression, view: 'grid', step: 0 })],
