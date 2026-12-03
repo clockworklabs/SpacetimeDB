@@ -52,7 +52,7 @@ export function playBotMove(ctx: Ctx, gameRow: Game) {
     .sort((a, b) => b.def.cost - a.def.cost);
   for (const { row, def } of hand) {
     if (def.cost > me.energy) continue;
-    if (def.kind.tag === 'Ship') {
+    if (def.type.tag === 'Ship') {
       if (shipsOf(ctx, gameRow.id, seatIndex).length >= rulesOf(ctx).slots) {
         continue;
       }

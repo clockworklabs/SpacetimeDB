@@ -31,160 +31,130 @@ import {
   type RemoteModule as __RemoteModule,
   type SubscriptionEventContextInterface as __SubscriptionEventContextInterface,
   type SubscriptionHandleImpl as __SubscriptionHandleImpl,
-} from 'spacetimedb';
+} from "spacetimedb";
 
 // Import all reducer arg schemas
-import AttackReducer from './attack_reducer';
-import CastSpellReducer from './cast_spell_reducer';
-import ClearStagedDataReducer from './clear_staged_data_reducer';
-import CommitStagedDataReducer from './commit_staged_data_reducer';
-import ConcedeReducer from './concede_reducer';
-import EndTurnReducer from './end_turn_reducer';
-import FindGameReducer from './find_game_reducer';
-import PlayCardReducer from './play_card_reducer';
-import SetNameReducer from './set_name_reducer';
-import StageDataReducer from './stage_data_reducer';
+import AttackReducer from "./attack_reducer";
+import CastSpellReducer from "./cast_spell_reducer";
+import ClearStagedDataReducer from "./clear_staged_data_reducer";
+import CommitStagedDataReducer from "./commit_staged_data_reducer";
+import ConcedeReducer from "./concede_reducer";
+import EndTurnReducer from "./end_turn_reducer";
+import FindGameReducer from "./find_game_reducer";
+import PlayCardReducer from "./play_card_reducer";
+import SetNameReducer from "./set_name_reducer";
+import StageDataReducer from "./stage_data_reducer";
 
 // Import all procedure arg schemas
 
 // Import all table schema definitions
-import MoveRow from './move_table';
-import MyGamesRow from './my_games_table';
-import MyHandRow from './my_hand_table';
-import MyPlayerRow from './my_player_table';
-import MySeatsRow from './my_seats_table';
-import MyShipsRow from './my_ships_table';
-import RulesRow from './rules_table';
+import MoveRow from "./move_table";
+import MyGamesRow from "./my_games_table";
+import MyHandRow from "./my_hand_table";
+import MyPlayerRow from "./my_player_table";
+import MySeatsRow from "./my_seats_table";
+import MyShipsRow from "./my_ships_table";
+import RulesRow from "./rules_table";
 
 /** Type-only namespace exports for generated type groups. */
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
-  move: __table(
-    {
-      name: 'move',
-      indexes: [],
-      constraints: [],
-      event: true,
-    },
-    MoveRow
-  ),
-  rules: __table(
-    {
-      name: 'rules',
-      indexes: [
-        {
-          accessor: 'id',
-          name: 'rules_id_idx_btree',
-          algorithm: 'btree',
-          columns: ['id'],
-        },
-      ],
-      constraints: [
-        { name: 'rules_id_key', constraint: 'unique', columns: ['id'] },
-      ],
-    },
-    RulesRow
-  ),
-  myGames: __table(
-    {
-      name: 'my_games',
-      indexes: [],
-      constraints: [],
-    },
-    MyGamesRow
-  ),
-  myHand: __table(
-    {
-      name: 'my_hand',
-      indexes: [],
-      constraints: [],
-    },
-    MyHandRow
-  ),
-  myPlayer: __table(
-    {
-      name: 'my_player',
-      indexes: [],
-      constraints: [],
-    },
-    MyPlayerRow
-  ),
-  mySeats: __table(
-    {
-      name: 'my_seats',
-      indexes: [],
-      constraints: [],
-    },
-    MySeatsRow
-  ),
-  myShips: __table(
-    {
-      name: 'my_ships',
-      indexes: [],
-      constraints: [],
-    },
-    MyShipsRow
-  ),
+  move: __table({
+    name: 'move',
+    indexes: [
+    ],
+    constraints: [
+    ],
+    event: true,
+  }, MoveRow),
+  rules: __table({
+    name: 'rules',
+    indexes: [
+      { accessor: 'id', name: 'rules_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'rules_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, RulesRow),
+  myGames: __table({
+    name: 'my_games',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, MyGamesRow),
+  myHand: __table({
+    name: 'my_hand',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, MyHandRow),
+  myPlayer: __table({
+    name: 'my_player',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, MyPlayerRow),
+  mySeats: __table({
+    name: 'my_seats',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, MySeatsRow),
+  myShips: __table({
+    name: 'my_ships',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, MyShipsRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
-  __reducerSchema('attack', AttackReducer),
-  __reducerSchema('cast_spell', CastSpellReducer),
-  __reducerSchema('clear_staged_data', ClearStagedDataReducer),
-  __reducerSchema('commit_staged_data', CommitStagedDataReducer),
-  __reducerSchema('concede', ConcedeReducer),
-  __reducerSchema('end_turn', EndTurnReducer),
-  __reducerSchema('find_game', FindGameReducer),
-  __reducerSchema('play_card', PlayCardReducer),
-  __reducerSchema('set_name', SetNameReducer),
-  __reducerSchema('stage_data', StageDataReducer)
+  __reducerSchema("attack", AttackReducer),
+  __reducerSchema("cast_spell", CastSpellReducer),
+  __reducerSchema("clear_staged_data", ClearStagedDataReducer),
+  __reducerSchema("commit_staged_data", CommitStagedDataReducer),
+  __reducerSchema("concede", ConcedeReducer),
+  __reducerSchema("end_turn", EndTurnReducer),
+  __reducerSchema("find_game", FindGameReducer),
+  __reducerSchema("play_card", PlayCardReducer),
+  __reducerSchema("set_name", SetNameReducer),
+  __reducerSchema("stage_data", StageDataReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
-const proceduresSchema = __procedures();
+const proceduresSchema = __procedures(
+);
 
-type __SchemaWithTableAccessorAliases = Omit<
-  typeof tablesSchema.schemaType,
-  'tables'
-> & {
+type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
   tables: typeof tablesSchema.schemaType.tables & {
     /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
-    readonly my_games: Omit<
-      (typeof tablesSchema.schemaType.tables)['myGames'],
-      'accessorName'
-    > & { readonly accessorName: 'my_games' };
+    readonly "my_games": Omit<typeof tablesSchema.schemaType.tables["myGames"], "accessorName"> & { readonly accessorName: "my_games" };
     /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
-    readonly my_hand: Omit<
-      (typeof tablesSchema.schemaType.tables)['myHand'],
-      'accessorName'
-    > & { readonly accessorName: 'my_hand' };
+    readonly "my_hand": Omit<typeof tablesSchema.schemaType.tables["myHand"], "accessorName"> & { readonly accessorName: "my_hand" };
     /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
-    readonly my_player: Omit<
-      (typeof tablesSchema.schemaType.tables)['myPlayer'],
-      'accessorName'
-    > & { readonly accessorName: 'my_player' };
+    readonly "my_player": Omit<typeof tablesSchema.schemaType.tables["myPlayer"], "accessorName"> & { readonly accessorName: "my_player" };
     /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
-    readonly my_seats: Omit<
-      (typeof tablesSchema.schemaType.tables)['mySeats'],
-      'accessorName'
-    > & { readonly accessorName: 'my_seats' };
+    readonly "my_seats": Omit<typeof tablesSchema.schemaType.tables["mySeats"], "accessorName"> & { readonly accessorName: "my_seats" };
     /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
-    readonly my_ships: Omit<
-      (typeof tablesSchema.schemaType.tables)['myShips'],
-      'accessorName'
-    > & { readonly accessorName: 'my_ships' };
+    readonly "my_ships": Omit<typeof tablesSchema.schemaType.tables["myShips"], "accessorName"> & { readonly accessorName: "my_ships" };
   };
 };
 
 /** The remote SpacetimeDB module schema, both runtime and type information. */
 const REMOTE_MODULE = {
   versionInfo: {
-    cliVersion: '2.17.0' as const,
+    cliVersion: "2.17.0" as const,
   },
-  tables: tablesSchema.schemaType
-    .tables as __SchemaWithTableAccessorAliases['tables'],
+  tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -194,23 +164,17 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
-  my_games: 'myGames',
-  my_hand: 'myHand',
-  my_player: 'myPlayer',
-  my_seats: 'mySeats',
-  my_ships: 'myShips',
+  "my_games": "myGames",
+  "my_hand": "myHand",
+  "my_player": "myPlayer",
+  "my_seats": "mySeats",
+  "my_ships": "myShips",
 } as const;
 
-function __withTableAccessorAliases<T extends object>(
-  target: T,
-  freeze = false
-): T {
-  const out = Object.create(Object.getPrototypeOf(target)) as T &
-    Record<string, unknown>;
+function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
+  const out = Object.create(Object.getPrototypeOf(target)) as T & Record<string, unknown>;
   Object.defineProperties(out, Object.getOwnPropertyDescriptors(target));
-  for (const [deprecatedAccessor, targetAccessor] of Object.entries(
-    tableAccessorAliases
-  )) {
+  for (const [deprecatedAccessor, targetAccessor] of Object.entries(tableAccessorAliases)) {
     if (deprecatedAccessor in out) {
       continue;
     }
@@ -223,33 +187,28 @@ function __withTableAccessorAliases<T extends object>(
   return freeze ? Object.freeze(out) : out;
 }
 
-export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>['db'];
+export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
   /** @deprecated Use `myGames` instead. This alias will be removed in the next major version. */
-  readonly my_games: __TablesBase['myGames'];
+  readonly "my_games": __TablesBase["myGames"];
   /** @deprecated Use `myHand` instead. This alias will be removed in the next major version. */
-  readonly my_hand: __TablesBase['myHand'];
+  readonly "my_hand": __TablesBase["myHand"];
   /** @deprecated Use `myPlayer` instead. This alias will be removed in the next major version. */
-  readonly my_player: __TablesBase['myPlayer'];
+  readonly "my_player": __TablesBase["myPlayer"];
   /** @deprecated Use `mySeats` instead. This alias will be removed in the next major version. */
-  readonly my_seats: __TablesBase['mySeats'];
+  readonly "my_seats": __TablesBase["mySeats"];
   /** @deprecated Use `myShips` instead. This alias will be removed in the next major version. */
-  readonly my_ships: __TablesBase['myShips'];
+  readonly "my_ships": __TablesBase["myShips"];
 };
 
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */
 const tablesBase: __TablesBase = __makeQueryBuilder(tablesSchema.schemaType);
-export const tables: Tables = __withTableAccessorAliases(
-  tablesBase,
-  true
-) as Tables;
+export const tables: Tables = __withTableAccessorAliases(tablesBase, true) as Tables;
 
 /** The reducers available in this remote SpacetimeDB module. */
-export const reducers = __convertToAccessorMap(
-  reducersSchema.reducersType.reducers
-);
+export const reducers = __convertToAccessorMap(reducersSchema.reducersType.reducers);
 
 /** The procedures available in this remote SpacetimeDB module. */
 export const procedures = __convertToAccessorMap(proceduresSchema.procedures);
@@ -257,22 +216,16 @@ export const procedures = __convertToAccessorMap(proceduresSchema.procedures);
 /** The context type returned in callbacks for all possible events. */
 export type EventContext = __EventContextInterface<typeof REMOTE_MODULE>;
 /** The context type returned in callbacks for reducer events. */
-export type ReducerEventContext = __ReducerEventContextInterface<
-  typeof REMOTE_MODULE
->;
+export type ReducerEventContext = __ReducerEventContextInterface<typeof REMOTE_MODULE>;
 /** The context type returned in callbacks for subscription events. */
-export type SubscriptionEventContext = __SubscriptionEventContextInterface<
-  typeof REMOTE_MODULE
->;
+export type SubscriptionEventContext = __SubscriptionEventContextInterface<typeof REMOTE_MODULE>;
 /** The context type returned in callbacks for error events. */
 export type ErrorContext = __ErrorContextInterface<typeof REMOTE_MODULE>;
 /** The subscription handle type to manage active subscriptions created from a {@link SubscriptionBuilder}. */
 export type SubscriptionHandle = __SubscriptionHandleImpl<typeof REMOTE_MODULE>;
 
 /** Builder class to configure a new subscription to the remote SpacetimeDB instance. */
-export class SubscriptionBuilder extends __SubscriptionBuilderImpl<
-  typeof REMOTE_MODULE
-> {}
+export class SubscriptionBuilder extends __SubscriptionBuilderImpl<typeof REMOTE_MODULE> {}
 
 /** Builder class to configure a new database connection to the remote SpacetimeDB instance. */
 export class DbConnectionBuilder extends __DbConnectionBuilder<DbConnection> {}
@@ -286,11 +239,7 @@ export class DbConnection extends __DbConnectionImpl<typeof REMOTE_MODULE> {
 
   /** Creates a new {@link DbConnectionBuilder} to configure and connect to the remote SpacetimeDB instance. */
   static builder = (): DbConnectionBuilder => {
-    return new DbConnectionBuilder(
-      REMOTE_MODULE,
-      (config: __DbConnectionConfig<typeof REMOTE_MODULE>) =>
-        new DbConnection(config)
-    );
+    return new DbConnectionBuilder(REMOTE_MODULE, (config: __DbConnectionConfig<typeof REMOTE_MODULE>) => new DbConnection(config));
   };
 
   /** Creates a new {@link SubscriptionBuilder} to configure a subscription to the remote SpacetimeDB instance. */
@@ -298,3 +247,4 @@ export class DbConnection extends __DbConnectionImpl<typeof REMOTE_MODULE> {
     return new SubscriptionBuilder(this);
   };
 }
+

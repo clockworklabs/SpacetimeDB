@@ -8,9 +8,11 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
+} from "spacetimedb";
 
-import { StagedFile } from './types';
+import {
+  StagedFile,
+} from "./types";
 
 export default {
   get files() {

@@ -110,14 +110,15 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 ## Understand game data
 
 - `pnpm dev` uploads `spacetimedb/data` when it starts. After an edit, run `pnpm upload-data`.
-- A folder's name is the kind of its files. A file's name is its id.
+- Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`. In a folder, a file's name is its id.
+- Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.
 - Files are staged in batches. `commit_staged_data` checks them and replaces all game data in one transaction, so a bad file changes nothing.
 - Only admins can upload. `init` makes the publisher an admin.
 - `card_definition` is private. Your hand, ships and moves carry the card faces.
 
 ## Understand cards and abilities
 
-Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload, so the client has no card logic.
+A card is a Ship or a Spell. Passives, such as Shield, are always on. Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload, so the client has no card logic.
 
 ## Customize the game
 

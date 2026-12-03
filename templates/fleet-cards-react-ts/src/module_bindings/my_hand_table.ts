@@ -8,16 +8,20 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
-import { CardKind, Aim } from './types';
+} from "spacetimedb";
+import {
+  CardType,
+  Aim,
+} from "./types";
+
 
 export default __t.row({
   id: __t.u64(),
-  gameId: __t.u64().name('game_id'),
+  gameId: __t.u64().name("game_id"),
   name: __t.string(),
   cost: __t.u8(),
-  get kind() {
-    return CardKind;
+  get type() {
+    return CardType;
   },
   attack: __t.u8(),
   hull: __t.u8(),

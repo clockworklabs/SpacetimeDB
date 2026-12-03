@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { loadEnv } from 'vite';
 
 const DATA_DIR = 'spacetimedb/data';
@@ -11,12 +12,12 @@ function* dataFiles() {
   for (const entry of readdirSync(DATA_DIR, { withFileTypes: true })) {
     const path = join(DATA_DIR, entry.name);
     if (entry.isDirectory()) {
-      for (const file of readdirSync(path).filter(f => f.endsWith('.json'))) {
-        const key = basename(file, '.json');
+      for (const file of readdirSync(path).filter(f => f.endsWith('.ts'))) {
+        const key = basename(file, '.ts');
         yield { kind: entry.name, key, path: join(path, file) };
       }
-    } else if (entry.name.endsWith('.json')) {
-      const key = basename(entry.name, '.json');
+    } else if (entry.name.endsWith('.ts')) {
+      const key = basename(entry.name, '.ts');
       yield { kind: key, key, path };
     }
   }
@@ -51,7 +52,16 @@ export async function uploadData(env: Record<string, string>) {
   let bytes = 0;
   let count = 0;
   for (const { kind, key, path } of dataFiles()) {
-    const json = readFileSync(path, 'utf8');
+    // The version makes a long-running dev server import an edited file again.
+    const url = `${pathToFileURL(resolve(path))}?v=${statSync(path).mtimeMs}`;
+    const value = await import(url).then(
+      module => module.default,
+      (error: Error) => {
+        throw new Error(`${path}: ${error.message}`);
+      }
+    );
+    if (value === undefined) throw new Error(`${path}: no default export`);
+    const json = JSON.stringify(value);
     batch.push({ kind, key, json });
     bytes += json.length;
     count++;

@@ -8,20 +8,20 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
+} from "spacetimedb";
 
 export default __t.row({
   id: __t.u64().primaryKey(),
-  gameId: __t.u64().name('game_id'),
-  seatIndex: __t.u8().name('seat_index'),
+  gameId: __t.u64().name("game_id"),
+  seatIndex: __t.u8().name("seat_index"),
   identity: __t.identity(),
   name: __t.string(),
-  isBot: __t.bool().name('is_bot'),
+  isBot: __t.bool().name("is_bot"),
   hull: __t.u8(),
   energy: __t.u8(),
-  maxEnergy: __t.u8().name('max_energy'),
-  handCount: __t.u8().name('hand_count'),
-  deckCount: __t.u8().name('deck_count'),
+  maxEnergy: __t.u8().name("max_energy"),
+  handCount: __t.u8().name("hand_count"),
+  deckCount: __t.u8().name("deck_count"),
   fatigue: __t.u8(),
-  missedTurns: __t.u8().name('missed_turns'),
+  missedTurns: __t.u8().name("missed_turns"),
 });

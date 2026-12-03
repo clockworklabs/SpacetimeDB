@@ -165,7 +165,7 @@ export function Board({
     const card = hand.find(row => row.id === source.id);
     if (!card) return;
     const slot = targetSlot(target);
-    if (card.kind.tag === 'Ship' && slot === undefined) return;
+    if (card.type.tag === 'Ship' && slot === undefined) return;
     if (slot !== undefined) placing.current = slot;
     send(
       card,
@@ -427,7 +427,7 @@ export function Board({
         <span className="bay" aria-hidden="true" />
         <div className="hand">
           {hand.map(card => {
-            const isShip = card.kind.tag === 'Ship';
+            const isShip = card.type.tag === 'Ship';
             const play: Source = { kind: 'card', id: card.id };
             const aimingWithCard = aimingWith('card', card.id);
             const playable =

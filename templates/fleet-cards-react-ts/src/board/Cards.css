@@ -556,15 +556,15 @@
   font-size: 0.8125rem;
 }
 
-.card-foot:has(.card-keyword) {
+.card-foot:has(.card-passive) {
   gap: 7px;
 }
 
-.card-foot:has(.card-keyword) .stat {
+.card-foot:has(.card-passive) .stat {
   gap: 4px;
 }
 
-.card-keyword {
+.card-passive {
   color: var(--teal);
   font-family: var(--mono);
   font-size: 0.5625rem;

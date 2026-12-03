@@ -8,12 +8,16 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
-import { MoveKind, Effect } from './types';
+} from "spacetimedb";
+import {
+  MoveKind,
+  Effect,
+} from "./types";
+
 
 export default __t.row({
-  gameId: __t.u64().name('game_id'),
-  seatIndex: __t.u8().name('seat_index'),
+  gameId: __t.u64().name("game_id"),
+  seatIndex: __t.u8().name("seat_index"),
   get kind() {
     return MoveKind;
   },

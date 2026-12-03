@@ -7,8 +7,8 @@ export const definitionOf = (ctx: Ctx, id: string) =>
   ctx.db.cardDefinition.id.find(id)!;
 
 export function faceOf(def: CardDefinition, holo: boolean) {
-  const { name, cost, kind, attack, hull, shield, charge, text, harm } = def;
-  return { name, cost, kind, attack, hull, shield, charge, text, harm, holo };
+  const { name, cost, type, attack, hull, shield, charge, text, harm } = def;
+  return { name, cost, type, attack, hull, shield, charge, text, harm, holo };
 }
 
 export function secondsFromNow(ctx: Ctx, seconds: number) {

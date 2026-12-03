@@ -2,17 +2,42 @@ import {
   ACTIONS,
   TARGETS,
   TRIGGERS,
+  actionOf,
   targetOf,
+  type ActionKind,
+  type TargetKind,
   type Trigger,
 } from '../abilities';
+import type { Action, Target } from '../abilities/types';
 import type { Ability } from '../schema';
 import { fail, list, oneOf, only, record, text, whole } from './parse';
 import type { Kind } from './types';
 
-type CardKind = 'Ship' | 'Spell';
+type CardType = 'Ship' | 'Spell';
 
-const KEYWORDS = ['Shield', 'Charge'] as const;
-const ROOM: Record<CardKind, number> = { Ship: 66, Spell: 50 };
+const PASSIVES = ['Shield', 'Charge'] as const;
+const ROOM: Record<CardType, number> = { Ship: 66, Spell: 50 };
+
+const SHIP_FIELDS = ['attack', 'hull', 'passives'];
+
+export type CardFile = {
+  name: string;
+  cost: number;
+  abilities?: {
+    trigger: Trigger;
+    action: ActionKind;
+    target?: TargetKind;
+    amount: number;
+  }[];
+} & (
+  | {
+      type: 'Ship';
+      attack: number;
+      hull: number;
+      passives?: (typeof PASSIVES)[number][];
+    }
+  | { type: 'Spell' }
+);
 
 function parseAbility(value: unknown, i: number): Ability {
   const name = `abilities[${i}]`;
@@ -22,19 +47,32 @@ function parseAbility(value: unknown, i: number): Ability {
     'target',
     'amount',
   ]);
-  const trigger = oneOf(row.trigger, `${name}.trigger`, Object.keys(TRIGGERS));
-  const action = oneOf(row.action, `${name}.action`, Object.keys(ACTIONS));
+  const trigger = oneOf(
+    row.trigger,
+    `${name}.trigger`,
+    Object.keys(TRIGGERS) as Trigger[]
+  );
+  const action = oneOf(
+    row.action,
+    `${name}.action`,
+    Object.keys(ACTIONS) as ActionKind[]
+  );
   const target =
     row.target === undefined
       ? undefined
-      : oneOf(row.target, `${name}.target`, Object.keys(TARGETS));
-  if (ACTIONS[action]!.side === undefined && target !== undefined) {
+      : oneOf(
+          row.target,
+          `${name}.target`,
+          Object.keys(TARGETS) as TargetKind[]
+        );
+  const { side, shipsOnly } = ACTIONS[action] as Action;
+  if (side === undefined && target !== undefined) {
     fail(`${name}: ${action} takes no target`);
   }
-  if (ACTIONS[action]!.side !== undefined && target === undefined) {
+  if (side !== undefined && target === undefined) {
     fail(`${name}: ${action} needs a target`);
   }
-  if (ACTIONS[action]!.shipsOnly && target && !TARGETS[target]!.ships) {
+  if (shipsOnly && target && !(TARGETS[target] as Target).ships) {
     fail(`${name}: ${action} needs a ship target`);
   }
   return {
@@ -45,17 +83,17 @@ function parseAbility(value: unknown, i: number): Ability {
   };
 }
 
-function problemWith(kind: CardKind, abilities: Ability[]) {
+function problemWith(type: CardType, abilities: Ability[]) {
   const aimed = abilities.filter(ability => targetOf(ability)?.chosen);
   const onSelf = abilities.filter(ability => targetOf(ability)?.self);
-  if (kind === 'Ship' && aimed.length > 0) {
+  if (type === 'Ship' && aimed.length > 0) {
     return 'only a spell can have a Chosen target';
   }
   if (aimed.length > 1) return 'a spell can have one Chosen target at most';
-  if (kind === 'Spell' && abilities.some(a => a.trigger !== 'Play')) {
+  if (type === 'Spell' && abilities.some(a => a.trigger !== 'Play')) {
     return 'a spell only acts when it is played';
   }
-  if (kind === 'Spell' && onSelf.length > 0) {
+  if (type === 'Spell' && onSelf.length > 0) {
     return 'a spell cannot act on Self';
   }
   if (onSelf.some(ability => ability.trigger === 'Destroyed')) {
@@ -64,14 +102,14 @@ function problemWith(kind: CardKind, abilities: Ability[]) {
   return undefined;
 }
 
-function textOf(kind: CardKind, abilities: Ability[]) {
+function textOf(type: CardType, abilities: Ability[]) {
   return abilities
     .map(ability => {
-      const words = ACTIONS[ability.action]!.sentence(
+      const words = actionOf(ability).sentence(
         ability.amount,
         targetOf(ability)?.whom
       );
-      return kind === 'Spell'
+      return type === 'Spell'
         ? words[0]!.toUpperCase() + words.slice(1)
         : `${TRIGGERS[ability.trigger as Trigger]}: ${words}`;
     })
@@ -81,41 +119,40 @@ function textOf(kind: CardKind, abilities: Ability[]) {
 export const cards: Kind = {
   clear: ctx => ctx.db.cardDefinition.clear(),
   load(ctx, id, value) {
-    const file = only(record(value, 'card'), 'card', [
+    const file = record(value, 'card');
+    const type = oneOf(file.type, 'type', ['Ship', 'Spell'] as const);
+    const ship = type === 'Ship';
+    only(file, 'card', [
       'name',
-      'kind',
+      'type',
       'cost',
-      'attack',
-      'hull',
-      'keywords',
       'abilities',
+      ...(ship ? SHIP_FIELDS : []),
     ]);
-    const kind = oneOf(file.kind, 'kind', ['Ship', 'Spell'] as const);
-    const ship = kind === 'Ship';
-    const keywords = list(file.keywords ?? [], 'keywords').map(keyword =>
-      oneOf(keyword, 'keywords', KEYWORDS)
+    const passives = list(file.passives ?? [], 'passives').map(passive =>
+      oneOf(passive, 'passives', PASSIVES)
     );
     const abilities = list(file.abilities ?? [], 'abilities').map(parseAbility);
-    const problem = problemWith(kind, abilities);
+    const problem = problemWith(type, abilities);
     if (problem) fail(problem);
-    const cardText = textOf(kind, abilities);
-    if (cardText.length > ROOM[kind]) {
-      fail(`the text is longer than the ${ROOM[kind]} letters that fit`);
+    const cardText = textOf(type, abilities);
+    if (cardText.length > ROOM[type]) {
+      fail(`the text is longer than the ${ROOM[type]} letters that fit`);
     }
     const aimed = abilities.find(ability => targetOf(ability)?.chosen);
     ctx.db.cardDefinition.insert({
       id,
       name: text(file.name, 'name'),
-      kind: { tag: kind },
+      type: { tag: type },
       cost: whole(file.cost, 'cost'),
       attack: ship ? whole(file.attack, 'attack') : 0,
       hull: ship ? whole(file.hull, 'hull', 1) : 0,
-      shield: keywords.includes('Shield'),
-      charge: keywords.includes('Charge'),
+      shield: passives.includes('Shield'),
+      charge: passives.includes('Charge'),
       abilities,
       text: cardText,
-      harm: abilities.some(a => ACTIONS[a.action]!.side === 'Enemy'),
-      aim: { tag: aimed ? ACTIONS[aimed.action]!.side! : 'None' },
+      harm: abilities.some(a => actionOf(a).side === 'Enemy'),
+      aim: { tag: aimed ? actionOf(aimed).side! : 'None' },
     });
   },
   check(ctx) {

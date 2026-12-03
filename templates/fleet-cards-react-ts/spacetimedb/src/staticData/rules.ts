@@ -1,5 +1,8 @@
 import { fail, record, seconds, text, whole } from './parse';
+import type { Rules } from '../schema';
 import type { Kind } from './types';
+
+export type RulesFile = Omit<Rules, 'id'>;
 
 export const rules: Kind = {
   clear: ctx => ctx.db.rules.clear(),

@@ -8,16 +8,19 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
-import { GamePhase } from './types';
+} from "spacetimedb";
+import {
+  GamePhase,
+} from "./types";
+
 
 export default __t.row({
   id: __t.u64().primaryKey(),
   get phase() {
     return GamePhase;
   },
-  activeSeat: __t.u8().name('active_seat'),
+  activeSeat: __t.u8().name("active_seat"),
   turn: __t.u32(),
   deadline: __t.timestamp(),
-  winnerSeat: __t.option(__t.u8()).name('winner_seat'),
+  winnerSeat: __t.option(__t.u8()).name("winner_seat"),
 });

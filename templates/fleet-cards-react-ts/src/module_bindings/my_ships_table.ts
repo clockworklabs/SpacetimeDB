@@ -8,18 +8,18 @@ import {
   t as __t,
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
-} from 'spacetimedb';
+} from "spacetimedb";
 
 export default __t.row({
   id: __t.u64().primaryKey(),
-  gameId: __t.u64().name('game_id'),
-  seatIndex: __t.u8().name('seat_index'),
+  gameId: __t.u64().name("game_id"),
+  seatIndex: __t.u8().name("seat_index"),
   slot: __t.u8(),
-  definitionId: __t.string().name('definition_id'),
+  definitionId: __t.string().name("definition_id"),
   name: __t.string(),
   attack: __t.u8(),
   hull: __t.u8(),
-  maxHull: __t.u8().name('max_hull'),
+  maxHull: __t.u8().name("max_hull"),
   shield: __t.bool(),
   text: __t.string(),
   holo: __t.bool(),

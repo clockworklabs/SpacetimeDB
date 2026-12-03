@@ -1,6 +1,9 @@
 import { fail, record, whole } from './parse';
 import type { Kind } from './types';
 
+// Card id to copies.
+export type DeckFile = Record<string, number>;
+
 export const decks: Kind = {
   clear: ctx => ctx.db.deckDefinition.clear(),
   load(ctx, id, value) {

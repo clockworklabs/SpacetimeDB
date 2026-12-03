@@ -58,7 +58,7 @@ function recordCard(
 
 export function playCard(ctx: Ctx, me: Seat, cardId: bigint, slot: number) {
   const { row, def } = cardInHand(ctx, me, cardId);
-  if (def.kind.tag !== 'Ship') {
+  if (def.type.tag !== 'Ship') {
     throw new SenderError('Cast spells with cast_spell');
   }
   const { slots } = rulesOf(ctx);
@@ -109,7 +109,7 @@ export function castSpell(
   targetShipId: bigint | undefined
 ) {
   const { row, def } = cardInHand(ctx, me, cardId);
-  if (def.kind.tag !== 'Spell') {
+  if (def.type.tag !== 'Spell') {
     throw new SenderError('Play ships with play_card');
   }
   const aim = def.aim.tag;

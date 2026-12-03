@@ -1,8 +1,0 @@
-{
-  "name": "Laser Scout",
-  "kind": "Ship",
-  "cost": 1,
-  "attack": 2,
-  "hull": 1,
-  "keywords": ["Charge"]
-}

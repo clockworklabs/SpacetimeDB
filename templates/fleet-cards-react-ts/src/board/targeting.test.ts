@@ -34,14 +34,14 @@ const ship = (
 
 const card = (
   id: bigint,
-  kind: Types.CardKind['tag'],
+  type: Types.CardType['tag'],
   aim: Types.Aim['tag']
 ): Types.HandCard => ({
   id,
   gameId: 1n,
   name: 'Card',
   cost: 1,
-  kind: { tag: kind },
+  type: { tag: type },
   attack: 0,
   hull: 0,
   shield: false,

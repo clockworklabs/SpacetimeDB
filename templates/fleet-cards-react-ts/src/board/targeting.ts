@@ -59,7 +59,7 @@ export function aimOf(
 
   const card = hand.find(row => row.id === source.id);
   if (!card) return { targets: new Set(), harm: false, arrow: false };
-  if (card.kind.tag === 'Ship') {
+  if (card.type.tag === 'Ship') {
     const free = Array.from({ length: slots }, (_, slot) => slot).filter(
       slot => !myShips.some(ship => ship.slot === slot)
     );

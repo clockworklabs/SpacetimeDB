@@ -1,7 +1,7 @@
 import type { Infer } from 'spacetimedb';
 import { schema, t, table, type ReducerCtx } from 'spacetimedb/server';
 
-export const CardKind = t.enum('CardKind', ['Ship', 'Spell']);
+export const CardType = t.enum('CardType', ['Ship', 'Spell']);
 export const Aim = t.enum('Aim', ['None', 'Enemy', 'Friendly']);
 const GamePhase = t.enum('GamePhase', ['Waiting', 'Playing', 'Finished']);
 const TimerKind = t.enum('TimerKind', [
@@ -58,7 +58,7 @@ const cardDefinition = table(
   {
     id: t.string().primaryKey(),
     name: t.string(),
-    kind: CardKind,
+    type: CardType,
     cost: t.u8(),
     attack: t.u8(),
     hull: t.u8(),
@@ -153,7 +153,7 @@ const card = table(
 export const cardFace = () => ({
   name: t.string(),
   cost: t.u8(),
-  kind: CardKind,
+  type: CardType,
   attack: t.u8(),
   hull: t.u8(),
   shield: t.bool(),

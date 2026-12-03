@@ -25,7 +25,7 @@ export function PlayedCard({
   onGone?: () => void;
 }) {
   const element = useRef<HTMLSpanElement>(null);
-  const kind = card.kind.tag;
+  const type = card.type.tag;
 
   const lying = (): Box => {
     const { offsetLeft, offsetTop, offsetWidth, offsetHeight } =
@@ -61,7 +61,7 @@ export function PlayedCard({
     sentOff.current = true;
     const el = element.current!;
     const targets = aim();
-    if (kind === 'Ship' && targets[0] && !calm()) {
+    if (type === 'Ship' && targets[0] && !calm()) {
       const ship = centreOf(targets[0]);
       const size = lying().width * 0.45;
       const landed = drawnAt(lying(), {
@@ -83,7 +83,7 @@ export function PlayedCard({
       ).onfinish = () => onGone?.();
     } else {
       const layer = el.closest<HTMLElement>('.board');
-      if (kind !== 'Ship' && layer) {
+      if (type !== 'Ship' && layer) {
         const tone = card.harm ? 'var(--red)' : 'var(--green)';
         for (const target of targets) {
           fireBolt(layer, el.getBoundingClientRect(), target, tone);

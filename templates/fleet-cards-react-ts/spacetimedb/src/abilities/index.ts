@@ -12,21 +12,23 @@ import { randomEnemy } from './targets/randomEnemy';
 import { self } from './targets/self';
 import type { Action, Target, Use } from './types';
 
-export const ACTIONS: Record<string, Action> = {
+export const ACTIONS = {
   Damage: damage,
   Repair: repair,
   Boost: boost,
   Draw: draw,
-};
+} satisfies Record<string, Action>;
+export type ActionKind = keyof typeof ACTIONS;
 
-export const TARGETS: Record<string, Target> = {
+export const TARGETS = {
   Chosen: chosen,
   EnemyShips: enemyShips,
   FriendlyShips: friendlyShips,
   RandomEnemy: randomEnemy,
   MyMothership: myMothership,
   Self: self,
-};
+} satisfies Record<string, Target>;
+export type TargetKind = keyof typeof TARGETS;
 
 export const TRIGGERS = {
   Play: 'Played',
@@ -36,9 +38,12 @@ export const TRIGGERS = {
 };
 export type Trigger = keyof typeof TRIGGERS;
 
-export const actionOf = (ability: Ability) => ACTIONS[ability.action]!;
-export const targetOf = (ability: Ability) =>
-  ability.target === undefined ? undefined : TARGETS[ability.target];
+export const actionOf = (ability: Ability): Action =>
+  ACTIONS[ability.action as ActionKind];
+export const targetOf = (ability: Ability): Target | undefined =>
+  ability.target === undefined
+    ? undefined
+    : TARGETS[ability.target as TargetKind];
 
 export function runAbilities(use: Use, def: CardDefinition, when: Trigger) {
   for (const ability of def.abilities) {

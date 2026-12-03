@@ -24,7 +24,7 @@ export type CardLook = Pick<
   Types.HandCard,
   | 'name'
   | 'cost'
-  | 'kind'
+  | 'type'
   | 'attack'
   | 'hull'
   | 'shield'
@@ -180,7 +180,7 @@ const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
 function CardFace({ card }: { card: CardLook }) {
-  const ship = card.kind.tag === 'Ship';
+  const ship = card.type.tag === 'Ship';
   return (
     <span className={ship && card.text ? 'card has-ability' : 'card'}>
       <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
@@ -216,8 +216,8 @@ function CardFace({ card }: { card: CardLook }) {
         <span className="card-foot">
           <Stat kind="attack" value={card.attack} />
           <Stat kind="hull" value={card.hull} />
-          {card.shield && <span className="card-keyword">Shield</span>}
-          {card.charge && <span className="card-keyword">Charge</span>}
+          {card.shield && <span className="card-passive">Shield</span>}
+          {card.charge && <span className="card-passive">Charge</span>}
         </span>
       ) : (
         <span className="card-foot card-text" style={lettersOf(card.text)}>
@@ -310,7 +310,7 @@ export function DeckPile({ count }: { count: number }) {
 
 function lookOf(card: CardLook) {
   return [
-    card.kind.tag === 'Spell' && (card.harm ? 'spell harm' : 'spell'),
+    card.type.tag === 'Spell' && (card.harm ? 'spell harm' : 'spell'),
     card.holo && 'holo',
   ];
 }
@@ -343,7 +343,7 @@ export function HandCard({
   return (
     <span className="hand-slot" data-slide={`card:${card.id}`}>
       <button
-        aria-label={describe({ ...card, ship: card.kind.tag === 'Ship' })}
+        aria-label={describe({ ...card, ship: card.type.tag === 'Ship' })}
         aria-pressed={armed}
         className={classes}
         disabled={!playable}
