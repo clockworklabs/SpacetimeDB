@@ -72,7 +72,7 @@ test('dependency setup does not require or forward agent credentials', () => {
 test('read-only and model-free controller commands do not require agent credentials', () => {
   const scope = ['--backend', 'spacetime,postgres,mongodb', '--levels', '1', '--smoke'];
   const modelFree: Array<[string, string[]]> = [
-    ['init-deps', []], ['verify-deps', []], ['test', []], ['dashboard', []], ['demo', []],
+    ['init-deps', []], ['verify-deps', []], ['test', []], ['dashboard', []], ['start', []],
     ['qualify-reference', []], ['qualify-null', []], ['qualification', ['status']],
     ['pack-budget', ['recommend']], ['campaign', ['validate']], ['campaign', ['show']],
     ['campaign', ['trial']], ['campaign', ['status']], ['campaign', ['stop']],

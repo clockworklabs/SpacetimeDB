@@ -6,13 +6,13 @@ and StackBench scores how many of its features hold up under production
 conditions. Every run happens in an isolated Docker sandbox, every check is
 scripted, and the evidence behind every result is kept.
 
-The demo needs only Git and Docker. From the repository root:
+StackBench needs only Git and Docker. From the repository root:
 
 ```sh
-docker compose -f tools/stack-bench/appliance/demo.compose.yaml run --build --rm demo
+docker compose -f tools/stack-bench/appliance/start.compose.yaml run --build --rm start
 ```
 
-[Getting started](GETTING-STARTED.md) explains the demo and the first model run.
+[Getting started](GETTING-STARTED.md) explains the first run.
 
 ## What it covers
 

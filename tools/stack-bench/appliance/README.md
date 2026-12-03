@@ -4,7 +4,7 @@ StackBench runs as one Docker appliance. Docker runs the controller, the coding
 sessions, the databases, the grading browser, and a package cache. The host needs
 Git and Docker and nothing else.
 
-Host requirements and the demo are in [Getting started](../GETTING-STARTED.md).
+Host requirements and the start command are in [Getting started](../GETTING-STARTED.md).
 The controller manages containers through the Docker socket and keeps all state
 in the `stack-bench-state` volume; its isolation is described in
 [system design](../docs/system-design.md#appliance-isolation).
@@ -14,13 +14,13 @@ in the `stack-bench-state` volume; its isolation is described in
 Every command from here on runs from `tools/stack-bench` and needs
 `operator.env`, the Compose environment file that `setup` writes.
 
-If you ran the demo, copy its saved setup:
+If you ran the start command, copy its saved setup:
 
 ```sh
-docker run --rm --mount type=volume,source=stack-bench-state,target=/state,readonly --entrypoint cat stack-bench-controller:local /state/controller-home/demo.env > operator.env
+docker run --rm --mount type=volume,source=stack-bench-state,target=/state,readonly --entrypoint cat stack-bench-controller:local /state/controller-home/operator.env > operator.env
 ```
 
-For a new installation without the demo, build the images and run setup from
+For a new installation without the start command, build the images and run setup from
 the repository root:
 
 ```sh

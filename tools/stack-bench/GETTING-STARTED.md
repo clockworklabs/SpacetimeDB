@@ -12,23 +12,22 @@
 
 Docker keeps the images and results on its configured disk; pick that disk in
 Docker Desktop before the first build if the system drive is short of space.
-Run one StackBench installation per Docker daemon; the demo shares its state
-volume, container names, and ports.
+Run one StackBench installation per Docker daemon; installations share the
+state volume, container names, and ports.
 
-## Run the demo
+## Start StackBench
 
 From the repository root:
 
 ```sh
-docker compose -f tools/stack-bench/appliance/demo.compose.yaml run --build --rm demo
+docker compose -f tools/stack-bench/appliance/start.compose.yaml run --build --rm start
 ```
 
-The command builds the images, prepares the state volume, starts the dashboard,
-and grades the supplied reference apps on five stacks. It makes no model calls
-and needs no credentials. The first run downloads the base images, the Spacetime
-release, npm packages, and the database images. Leave the command running until
-it reports completion or an error, then open
-[localhost:7331](http://localhost:7331).
+The command builds the images, prepares the state volume, and starts the
+dashboard. The first run downloads the base images, the Spacetime release, npm
+packages, and the database images. When it prints the dashboard address, open
+[localhost:7331](http://localhost:7331). Run the same command after a restart or
+an upgrade; it keeps saved accounts and results.
 
 ## Run a model
 

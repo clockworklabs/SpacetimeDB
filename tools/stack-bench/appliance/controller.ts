@@ -15,7 +15,7 @@ import { stateVolumeCommand } from './state-volume.js';
 const RUNTIME_ROOT = join(STACK_BENCH_ROOT, 'dist');
 
 const COMMANDS = Object.freeze({
-  'demo': [join(RUNTIME_ROOT, 'appliance', 'demo.js')],
+  'start': [join(RUNTIME_ROOT, 'appliance', 'start.js')],
   'init-deps': [join(RUNTIME_ROOT, 'appliance', 'dependency-volume.js'), 'init'],
   'verify-deps': [join(RUNTIME_ROOT, 'appliance', 'dependency-volume.js'), 'verify'],
   'preflight': [join(RUNTIME_ROOT, 'commands', 'preflight.js')],

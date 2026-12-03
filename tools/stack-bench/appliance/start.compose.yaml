@@ -1,4 +1,4 @@
-name: stack-bench-demo
+name: stack-bench-start
 
 services:
   build-image:
@@ -8,7 +8,7 @@ services:
       context: ../container
       dockerfile: Dockerfile
     entrypoint: ["/bin/true"]
-  demo:
+  start:
     image: stack-bench-controller:local
     platform: linux/amd64
     build:
@@ -18,7 +18,7 @@ services:
       build-image:
         condition: service_completed_successfully
     init: true
-    command: ["demo"]
+    command: ["start"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - state:/state

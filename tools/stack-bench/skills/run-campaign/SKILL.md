@@ -18,8 +18,8 @@ docker compose --env-file operator.env -f appliance/docker-compose.yaml run --rm
 
 ## Before the first campaign
 
-1. Run the demo once so the images and the `stack-bench-state` volume exist
-   ([GETTING-STARTED.md](../../GETTING-STARTED.md)).
+1. Run the start command once so the images and the `stack-bench-state`
+   volume exist ([GETTING-STARTED.md](../../GETTING-STARTED.md)).
 2. Create `operator.env`
    ([set up for model runs](../../appliance/README.md#set-up-for-model-runs)).
 3. Store the model provider's credential and set `STACK_BENCH_AGENT_AUTH`
