@@ -692,8 +692,10 @@ impl UpdateEffects {
     fn after_migration(result: crate::db::update::UpdateResult, tx: &MutTxId) -> Result<Self, DatastoreError> {
         use crate::db::update::UpdateResult;
         Ok(Self {
-            refresh_views: matches!(result, UpdateResult::EvaluateSubscribedViews)
-                || tx.views_for_refresh()?.next().is_some(),
+            refresh_views: matches!(
+                result,
+                UpdateResult::EvaluateSubscribedViews | UpdateResult::RequiresClientDisconnect
+            ) || tx.views_for_refresh()?.next().is_some(),
             disconnect_clients: matches!(result, UpdateResult::RequiresClientDisconnect),
         })
     }
@@ -2398,6 +2400,21 @@ mod tests {
     use spacetimedb_sats::product;
     use spacetimedb_sats::raw_identifier::RawIdentifier;
     use spacetimedb_schema::def::ModuleDef;
+
+    #[test]
+    fn disconnecting_migration_refreshes_views_without_writes() -> anyhow::Result<()> {
+        use super::UpdateEffects;
+        use crate::db::update::UpdateResult;
+
+        let db = TestDB::in_memory()?;
+        let tx = begin_mut_tx(&db);
+        let effects = UpdateEffects::after_migration(UpdateResult::RequiresClientDisconnect, &tx)?;
+
+        assert!(effects.disconnect_clients);
+        assert!(effects.refresh_views);
+        let _ = db.rollback_mut_tx(tx);
+        Ok(())
+    }
 
     #[test]
     fn breaking_migration_preserves_disconnect_and_refreshes_surviving_environment_view() -> anyhow::Result<()> {
