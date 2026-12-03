@@ -357,34 +357,69 @@ fn no_fetch() -> impl ObjectProvider {
 
 #[tokio::test]
 async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow::Result<()> {
+    struct Test {
+        bytes: &'static [u8],
+        original: Snapshot,
+        provider: Arc<WritableSnapshot>,
+    }
+
+    impl Test {
+        async fn run(&self, parent_version: Version, child_version: Version) -> anyhow::Result<()> {
+            let target = tempdir()?;
+            let root = SnapshotsPath::from_path_unchecked(target.path());
+            let parent = at_version(&self.original, parent_version, OFFSET);
+            // Seed the target with the parent snapshot.
+            synchronize_snapshot(self.provider.clone(), root.clone(), parent).await?;
+            let child = at_version(&self.original, child_version, OFFSET + 1);
+
+            let stats = if matches!((parent_version, child_version), (Version::V1, Version::V0)) {
+                let stats = synchronize_snapshot(self.provider.clone(), root.clone(), child.clone()).await?;
+                // V1 -> V0 should not perform hardlinking
+                assert_eq!(stats.objects_hardlinked, 0);
+                assert_eq!(stats.objects_written, 2);
+                stats
+            } else {
+                // All other combinations should hardlink, so use `no_fetch()`
+                // as the provider, which always fails.
+                let stats = synchronize_snapshot(no_fetch(), root.clone(), child.clone()).await?;
+                assert_eq!(stats.objects_hardlinked, 2);
+                assert_eq!(stats.objects_written, 0);
+                stats
+            };
+
+            assert_eq!(stats.objects_skipped, 0);
+            assert_layout(&root, &child, child_version)?;
+            assert_restored(&root, OFFSET + 1, self.bytes, 123)?;
+
+            // Transfer again. All objects are already present, so nothing
+            // should be written nor hardlinked.
+            let stats = synchronize_snapshot(no_fetch(), root.clone(), child).await?;
+            assert_eq!(stats.objects_skipped, 2);
+            assert_eq!(stats.objects_hardlinked, 0);
+            assert_eq!(stats.objects_written, 0);
+
+            Ok(())
+        }
+    }
+
     let bytes = b"a blob shared across snapshot formats";
     let source = tempdir()?;
     let source_root = SnapshotsPath::from_path_unchecked(source.path());
     let original = capture(&source_root, Version::V1, OFFSET, bytes, 123)?;
     let provider = Arc::new(original.clone().into_writable(&source_root.snapshot_dir(OFFSET))?);
+
+    let test = Test {
+        bytes,
+        original,
+        provider,
+    };
     for parent_version in VERSIONS {
         for child_version in VERSIONS {
-            let target = tempdir()?;
-            let root = SnapshotsPath::from_path_unchecked(target.path());
-            let parent = at_version(&original, parent_version, OFFSET);
-            synchronize_snapshot(provider.clone(), root.clone(), parent).await?;
-            let child = at_version(&original, child_version, OFFSET + 1);
-
-            // A provider that always fails proves both layouts can reuse a
-            // parent without silently fetching objects into the target layout.
-            let stats = synchronize_snapshot(no_fetch(), root.clone(), child.clone()).await?;
-            assert_eq!(stats.objects_hardlinked, 2);
-            assert_eq!(stats.objects_written, 0);
-            assert_eq!(stats.objects_skipped, 0);
-            assert_layout(&root, &child, child_version)?;
-            assert_restored(&root, OFFSET + 1, bytes, 123)?;
-
-            let stats = synchronize_snapshot(no_fetch(), root.clone(), child).await?;
-            assert_eq!(stats.objects_skipped, 2);
-            assert_eq!(stats.objects_hardlinked, 0);
-            assert_eq!(stats.objects_written, 0);
+            test.run(parent_version, child_version).await?;
         }
     }
+
+    drop(source);
 
     Ok(())
 }
