@@ -19,7 +19,7 @@ namespace MyModule.Migrations
             internal MigrationContext() { }
         }
 
-        static partial class Dropped
+        partial class Dropped
         {
             /// <summary>Read-only handles for the old schema's tables.</summary>
             public sealed partial class Local
