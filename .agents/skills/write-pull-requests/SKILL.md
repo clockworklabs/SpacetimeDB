@@ -21,7 +21,7 @@ On an existing PR, work from the current body. Edit only the requested lines and
 
 ## Description of Changes
 
-Write the shortest text that tells the reviewer why the change exists and what it does. Give each point its own short paragraph:
+Write the shortest text that tells the reviewer why the change exists and what it does. Give each point its own paragraph of at most one to three short sentences:
 
 1. Why: the problem, and what it requires.
 2. What: the one thing this PR adds or changes, named the way a reviewer would invoke or see it.
