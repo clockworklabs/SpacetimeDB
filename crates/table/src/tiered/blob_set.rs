@@ -1,10 +1,7 @@
-use std::{
-    num::NonZeroUsize,
-    ops::Deref,
-    sync::{Arc, Mutex},
-};
+use super::metrics::{CacheTier, EvictionDirection, ObjectType};
+use std::{num::NonZeroUsize, ops::Deref, sync::Arc};
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use spacetimedb_data_structures::{
     map::{hash_map, IntMap},
     small_map::SmallHashMap,
@@ -18,11 +15,11 @@ use crate::{
     page::Page,
     row_type_visitor::VarLenVisitorProgram,
     tiered::{
-        error::{BlobError, ObjectStoreError},
-        map::{BlobHashWrapper, ObjectKey, ObjectMap},
-        mem::{self, BlobEvictionCandidate, BlobFrame, ReservedBlob},
-        storage::Object,
-        ByteBudget, ByteBudgetUsage, ResidentObjects, TieredStorage,
+        error::{BlobError, EvictionError, ObjectStoreError},
+        map::{BlobHashWrapper, ObjectKey},
+        mem::{self, BlobEvictionCandidate, BlobFrame, EvictionSource, ReservedBlob},
+        storage::{DiskObject, DiskRetention, Object},
+        ByteBudget, ByteBudgetUsage, EvictionPolicy, TieredStorage,
     },
     var_len::VarLenMembers,
 };
@@ -34,42 +31,44 @@ use crate::{
 /// that get evicted from memory are handed off to the shared [TieredStorage].
 #[derive(Debug)]
 pub struct BlobSet {
+    inner: Arc<BlobSetInner>,
+}
+
+impl Deref for BlobSet {
+    type Target = BlobSetInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+#[derive(Debug)]
+pub struct BlobSetInner {
     resident: Arc<mem::ResidentObjects>,
     storage: Arc<TieredStorage>,
     entries: RwLock<IntMap<BlobHashWrapper, BlobEntry>>,
+    /// Scratch allocation for collecting eviction candidates.
     evictable: Mutex<Vec<BlobEvictionCandidate>>,
 }
 
 impl BlobSet {
     /// Create a new, empty [BlobSet].
     pub fn new(resident: Arc<mem::ResidentObjects>, storage: Arc<TieredStorage>) -> Self {
-        Self {
+        Self::from_inner(BlobSetInner {
             resident,
             storage,
             entries: <_>::default(),
             evictable: <_>::default(),
-        }
+        })
     }
 
-    /// Create a new [BlobSet] from a catalog of entries.
-    ///
-    /// The blobs in the catalog will be faulted in lazily as they are accessed.
-    pub fn from_catalog(
-        resident: Arc<ResidentObjects>,
-        storage: Arc<TieredStorage>,
-        catalog: impl IntoIterator<Item = CatalogEntry>,
-    ) -> Self {
-        let entries = catalog
-            .into_iter()
-            .map(|CatalogEntry { hash, uses, size }| (hash, BlobEntry::NonResident { uses, size }))
-            .collect();
+    fn from_inner(inner: BlobSetInner) -> Self {
+        let inner = Arc::new(inner);
+        inner
+            .resident
+            .register_eviction_source(EvictionSource::Blobs(Arc::downgrade(&inner)));
 
-        Self {
-            resident,
-            storage,
-            entries: RwLock::new(entries),
-            evictable: <_>::default(),
-        }
+        Self { inner }
     }
 
     /// Create a new [BlobSet] from externally loaded blobs.
@@ -85,17 +84,20 @@ impl BlobSet {
                 key,
                 BlobEntry::Resident {
                     uses: uses.get(),
+                    pins: 0,
                     blob: BlobHandle { frame },
+                    backing: None,
+                    disk_pins: 0,
                 },
             );
         }
 
-        Self {
+        Self::from_inner(BlobSetInner {
             resident,
             storage,
             entries: RwLock::new(entries),
             evictable: <_>::default(),
-        }
+        })
     }
 
     pub fn new_for_test() -> Self {
@@ -105,91 +107,101 @@ impl BlobSet {
         )
     }
 
-    /// Attempt to evict resident blobs in this set that have no external
-    /// references.
-    pub fn evict(&self) -> Result<ByteBudgetUsage, BlobError> {
-        let mut candidates = self.evictable.lock().unwrap();
-        self.resident.evictable_blobs(&mut candidates);
-        for candidate in candidates.drain(..) {
-            let maybe_resident = self.entries.read().get(&candidate.key).and_then(|entry| {
-                let BlobEntry::Resident { blob, .. } = entry else {
-                    return None;
-                };
-                Some(blob.clone())
-            });
-
-            if let Some(blob) = maybe_resident {
-                let key = self.storage.write(Object::from(&blob))?;
-                assert_eq!(
-                    key.as_blob_hash().expect("storage key to be a blob hash"),
-                    &candidate.key
-                );
-
-                let mut entries = self.entries.write();
-                let Some(entry) = entries.get_mut(&candidate.key) else {
-                    continue;
-                };
-                let BlobEntry::Resident { uses, blob: current } = entry else {
-                    continue;
-                };
-                // Eviction may proceed concurrent to blob set access, in
-                // particular we're not holding an entries lock while writing to
-                // the tiered storage. Therefore, ensure that the entry is still
-                // the same allocation.
-                //
-                // An evictable frame must have exactly two references: one in
-                // `entries` + the clone of `blob` that was done above.
-                if !Arc::ptr_eq(&blob.frame, &current.frame) || Arc::strong_count(&blob.frame) != 2 {
-                    continue;
-                };
-
-                *entry = BlobEntry::NonResident {
-                    uses: *uses,
-                    size: blob.size(),
-                };
-                drop(blob);
-                self.resident.evict_blob(candidate);
-                drop(entries);
-            }
-        }
-
-        Ok(self.resident.usage())
+    /// Attempt to evict blobs from this set until the budget's low watermark is
+    /// met.
+    ///
+    /// See also: [Self::evict].
+    fn trim(&self) -> Result<u64, EvictionError> {
+        self.resident.trim()
     }
 
-    fn reserve(&self, bytes: &[u8]) -> Result<ReservedBlob, BlobError> {
+    /// Attempt to evict resident blobs in this set that have no external
+    /// references, until `target_usage` is met.
+    ///
+    /// Eviction will stop once the usage is at or below `target_usage`. No
+    /// blobs may, however, be eligible for eviction. As the budget is shared,
+    /// resident pages may also prevent the usage to meet the target.
+    ///
+    /// Returns the number of bytes freed.
+    pub fn evict(&self, target_usage: u64) -> Result<u64, EvictionError> {
+        let timer = self.resident.metrics().timer();
+        let result = self.inner.evict(target_usage);
+        self.resident
+            .metrics()
+            .eviction(EvictionDirection::MemoryToDisk, timer.nanos());
+        result
+    }
+
+    #[inline]
+    pub fn resident_usage(&self) -> ByteBudgetUsage {
+        self.resident.usage()
+    }
+
+    fn reserve(
+        &self,
+        hash: BlobHashWrapper,
+        bytes: &[u8],
+        memory_limit_exempt: bool,
+    ) -> Result<ReservedBlob, BlobError> {
+        debug_assert_eq!(hash, BlobHashWrapper::hash_from_bytes(bytes));
         let size = bytes.len() as u64;
-        self.resident.reserve_blob(size, || bytes.into()).or_else(|_| {
-            self.evict()?;
-            self.resident
-                .reserve_blob(size, || bytes.into())
-                .map_err(BlobError::from)
-        })
+        self.resident
+            .reserve_blob(size, hash, memory_limit_exempt, || bytes.into())
+            .or_else(|_| {
+                self.trim()?;
+                self.resident
+                    .reserve_blob(size, hash, memory_limit_exempt, || bytes.into())
+                    .map_err(BlobError::from)
+            })
     }
 
     /// Insert `bytes` into this set, making it a resident blob.
     ///
     /// Subject to the memory budget.
-    pub fn insert(&self, bytes: &[u8]) -> Result<BlobHandle, BlobError> {
-        self.insert_with_uses(NonZeroUsize::MIN, bytes)
+    pub fn insert(&self, eviction_policy: EvictionPolicy, bytes: &[u8]) -> Result<BlobHandle, BlobError> {
+        self.insert_with_memory_limit_exemption(eviction_policy, bytes, false)
     }
 
-    fn insert_with_uses(&self, uses: NonZeroUsize, bytes: &[u8]) -> Result<BlobHandle, BlobError> {
+    pub(crate) fn insert_with_memory_limit_exemption(
+        &self,
+        eviction_policy: EvictionPolicy,
+        bytes: &[u8],
+        memory_limit_exempt: bool,
+    ) -> Result<BlobHandle, BlobError> {
+        let uses = NonZeroUsize::MIN;
         let hash = BlobHashWrapper::hash_from_bytes(bytes);
+        // Memory pins -- disk pins are handled below.
+        let pins = match eviction_policy {
+            EvictionPolicy::Never => 1,
+            EvictionPolicy::Memory | EvictionPolicy::Disk => 0,
+        };
         {
             let mut entries = self.entries.write();
             if let Some(BlobEntry::Resident {
                 uses: current_uses,
+                pins: current_pins,
                 blob,
+                backing,
+                disk_pins,
             }) = entries.get_mut(&hash)
             {
                 *current_uses += uses.get();
+                *current_pins += pins;
+
+                if DiskRetention::is_required(eviction_policy) {
+                    *disk_pins = disk_pins.checked_add(1).expect("disk pin count overflow");
+                    if let Some(backing) = backing {
+                        backing.pin();
+                    }
+                }
+
                 return Ok(blob.clone());
             }
         }
         // Entry needs to be faulted or created. Reserve before modifying the
         // catalog. Note that this may trigger eviction, so we must release the
         // lock.
-        let reservation = self.reserve(bytes)?;
+        let reservation = self.reserve(hash, bytes, memory_limit_exempt)?;
         let mut entries = self.entries.write();
         match entries.entry(hash) {
             hash_map::Entry::Vacant(entry) => {
@@ -197,7 +209,10 @@ impl BlobSet {
                 let handle = BlobHandle { frame };
                 entry.insert(BlobEntry::Resident {
                     uses: uses.get(),
+                    pins,
                     blob: handle.clone(),
+                    backing: None,
+                    disk_pins: DiskRetention::is_required(eviction_policy).into(),
                 });
                 Ok(handle)
             }
@@ -206,19 +221,47 @@ impl BlobSet {
                 // Drop the reservation and update the entry's refcount.
                 BlobEntry::Resident {
                     uses: current_uses,
+                    pins: current_pins,
                     blob,
+                    backing,
+                    disk_pins,
                 } => {
                     *current_uses += uses.get();
+                    *current_pins += pins;
+
+                    if DiskRetention::is_required(eviction_policy) {
+                        *disk_pins = disk_pins.checked_add(1).expect("disk pin count overflow");
+                        if let Some(backing) = backing {
+                            backing.pin();
+                        }
+                    }
+
                     Ok(blob.clone())
                 }
-                BlobEntry::NonResident { uses: current_uses, .. } => {
+                BlobEntry::NonResident {
+                    uses: current_uses,
+                    backing,
+                    ..
+                } => {
                     let new_uses = *current_uses + uses.get();
                     let frame = self.resident.redeem_blob(reservation);
                     let handle = BlobHandle { frame };
+
+                    let mut backing = backing.clone();
+                    let mut disk_pins = backing.pins();
+                    if DiskRetention::is_required(eviction_policy) {
+                        disk_pins = disk_pins.checked_add(1).expect("disk pin count overflow");
+                        backing.pin();
+                    }
+
                     entry.insert(BlobEntry::Resident {
                         uses: new_uses,
                         blob: handle.clone(),
+                        pins,
+                        backing: Some(backing),
+                        disk_pins,
                     });
+
                     Ok(handle)
                 }
             },
@@ -237,27 +280,41 @@ impl BlobSet {
                 entry.get_mut().inc_uses();
                 Ok(())
             }
-            hash_map::Entry::Vacant(_) => Err(BlobError::MissingBlob(hash.into())),
+            hash_map::Entry::Vacant(_) => Err(BlobError::MissingBlob(Box::new(hash.into()))),
         }
     }
 
     /// Decrement the reference count of the blob with content address `hash`.
     ///
-    /// If the refcount is zero of decrementing, the entry is removed from the
-    /// entry catalog.
+    /// If the refcount is zero after decrementing, the entry is removed from
+    /// the entry catalog.
+    ///
+    /// If `eviction_policy` is [EvictionPolicy::NeverEvict], the pin count for
+    /// the blob is decremented, too. The caller must ensure that the same
+    /// policy is used for creating and freeing the blob -- i.e. the eviction
+    /// policy of the table containing the blob's row.
     ///
     /// Returns [BlobError::MissingBlob] if no such blob is in this blob set's
     /// entry catalog.
     ///
     /// On success returns the size in bytes of the blob.
-    pub fn free_ref(&self, hash: BlobHashWrapper) -> Result<u64, BlobError> {
+    pub fn free_ref(&self, hash: BlobHashWrapper, eviction_policy: EvictionPolicy) -> Result<u64, BlobError> {
         let mut entries = self.entries.write();
         match entries.entry(hash) {
             hash_map::Entry::Vacant(_) => Err(BlobError::MissingBlob(Box::new(hash.into()))),
             hash_map::Entry::Occupied(mut entry) => {
-                let size = entry.get().size();
-                entry.get_mut().dec_uses();
-                if entry.get().uses() == 0 {
+                {
+                    let blob_entry = entry.get_mut();
+                    blob_entry.dec_uses();
+                    match eviction_policy {
+                        EvictionPolicy::Never => blob_entry.unpin_mem(),
+                        EvictionPolicy::Memory => blob_entry.unpin_disk(),
+                        EvictionPolicy::Disk => {}
+                    }
+                }
+                let blob_entry = entry.get();
+                let size = blob_entry.size();
+                if blob_entry.uses() == 0 {
                     entry.remove();
                 }
 
@@ -272,13 +329,22 @@ impl BlobSet {
     /// Subject to the memory budget. Note that the blob will remain resident as
     /// long as the returned [BlobHandle] is live.
     pub fn get(&self, hash: BlobHashWrapper) -> Result<BlobHandle, BlobError> {
+        let mut fault = None;
         let blob_or_bytes = {
             let entries = self.entries.read();
-            let entry = entries.get(&hash).ok_or_else(|| BlobError::MissingBlob(hash.into()))?;
+            let entry = entries
+                .get(&hash)
+                .ok_or_else(|| BlobError::MissingBlob(Box::new(hash.into())))?;
+            self.resident.metrics().lookup(
+                ObjectType::Blob,
+                CacheTier::Memory,
+                matches!(entry, BlobEntry::Resident { .. }),
+            );
             match entry {
                 BlobEntry::Resident { blob, .. } => Ok::<_, BlobError>(Ok(blob.clone())),
                 BlobEntry::NonResident { .. } => {
-                    let bytes = self.storage.read(hash.into())?;
+                    let fault_guard = fault.insert(self.resident.metrics().fault(ObjectType::Blob));
+                    let bytes = self.storage.read_with_source(hash.into(), &mut fault_guard.source)?;
                     Ok(Err(bytes))
                 }
             }
@@ -286,19 +352,22 @@ impl BlobSet {
         let handle = match blob_or_bytes {
             Ok(blob) => Ok::<_, BlobError>(blob),
             Err(bytes) => {
-                let reservation = self.reserve(&bytes)?;
+                let reservation = self.reserve(hash, &bytes, false)?;
                 let mut entries = self.entries.write();
                 let entry = entries
                     .get_mut(&hash)
                     .ok_or_else(|| BlobError::MissingBlob(Box::new(hash.into())))?;
                 match entry {
                     BlobEntry::Resident { blob, .. } => Ok(blob.clone()),
-                    BlobEntry::NonResident { uses, .. } => {
+                    BlobEntry::NonResident { uses, backing, .. } => {
                         let frame = self.resident.redeem_blob(reservation);
                         let handle = BlobHandle { frame };
                         *entry = BlobEntry::Resident {
                             uses: *uses,
+                            pins: 0,
                             blob: handle.clone(),
+                            disk_pins: backing.pins(),
+                            backing: Some(backing.clone()),
                         };
                         Ok(handle)
                     }
@@ -307,37 +376,135 @@ impl BlobSet {
         }?;
         assert_eq!(hash, handle.hash());
         self.resident.touch_blob(&handle.frame);
+        if let Some(fault) = &mut fault {
+            fault.success = true;
+        }
 
         Ok(handle)
     }
 
-    /// Merge the blobs in `other` with this blob set.
+    /// Fault all blobs in this set and return their pin handles.
     ///
-    /// Subject to the memory budget, all blobs in `other` will be made resident
-    /// and a [BlobHandle] will be returned for each.
+    /// This is intended to be used on a transaction's blob set during
+    /// preparation, not the entire database's blob storage.
     ///
-    /// This is used during transaction planning to insert and pin the blobs
-    /// from the transaction- into the committed-state.
-    pub fn extend_from(&self, other: &Self) -> Result<Box<[BlobHandle]>, BlobError> {
-        let mut handles = Vec::new();
-        let entries = other.entries.read();
-        for (&hash, entry) in entries.iter() {
-            match entry {
-                BlobEntry::Resident { uses, blob, .. } => {
-                    let handle = self.insert_with_uses(n_or_one(*uses), blob)?;
-                    assert_eq!(hash.as_bytes(), &handle.hash().data);
-                    handles.push(handle);
-                }
-                BlobEntry::NonResident { uses, .. } => {
-                    let bytes = other.storage.read(hash.into())?;
-                    let handle = self.insert_with_uses(n_or_one(*uses), &bytes)?;
-                    assert_eq!(hash.as_bytes(), &handle.hash().data);
-                    handles.push(handle);
-                }
+    /// Subject to the resident memory budget.
+    pub fn fault_all(&self) -> Result<Box<[BlobHandle]>, BlobError> {
+        let hashes: Box<[_]> = self
+            .entries
+            .read()
+            .iter()
+            .filter_map(|(&hash, entry)| (entry.uses() > 0).then_some(hash))
+            .collect();
+        hashes.into_iter().map(|hash| self.get(hash)).collect()
+    }
+
+    /// Fault the blob at `hash` and install a [EvictionPolicy::Never]
+    /// requirement.
+    ///
+    /// This protects resident bytes; if the object is present in local backing
+    /// storage, it remains evictable there.
+    ///
+    /// Must be called for every reference to the blob, without deduplication.
+    ///
+    /// Faulting is subject to the resident memory budget.
+    ///
+    /// The blob must be in this blob set, otherwise a [BlobError::MissingBlob]
+    /// is returned.
+    pub fn pin(&self, hash: BlobHashWrapper) -> Result<(), BlobError> {
+        self.get(hash).and_then(|handle| self.pin_handle(&handle))
+    }
+
+    /// Install a [EvictionPolicy::Never] for the supplied blob.
+    ///
+    /// This protects resident bytes; if the object is present in local backing
+    /// storage, it remains evictable there.
+    ///
+    /// Must be called for every reference to the blob, without deduplication.
+    ///
+    /// The blob must be in this blob set, otherwise a [BlobError::MissingBlob]
+    /// is returned.
+    pub fn pin_handle(&self, handle: &BlobHandle) -> Result<(), BlobError> {
+        let mut entries = self.entries.write();
+        let entry = entries
+            .get_mut(&handle.hash())
+            .ok_or_else(|| BlobError::MissingBlob(Box::new(handle.hash().into())))?;
+        let BlobEntry::Resident { pins, .. } = entry else {
+            unreachable!("blob must be resident because its handle is in scope")
+        };
+        *pins += 1;
+
+        Ok(())
+    }
+
+    /// Release one in-memory row reference's protection against eviction.
+    /// The blob's logical reference count is unchanged.
+    pub(crate) fn unpin(&self, hash: BlobHashWrapper) {
+        let mut entries = self.entries.write();
+        let Some(BlobEntry::Resident { pins, .. }) = entries.get_mut(&hash) else {
+            unreachable!("a policy pin keeps the blob resident")
+        };
+        assert!(*pins > 0, "each in-memory reference owns a policy pin");
+        *pins -= 1;
+    }
+
+    /// Prevent the object at `hash` from being evicted from local backing
+    /// storage.
+    ///
+    /// This does not fault the blob if it is already evicted, or not yet
+    /// written to local backing storage.
+    ///
+    /// Must be called for every reference to the blob, without deduplication.
+    pub(crate) fn pin_disk(&self, hash: BlobHashWrapper) {
+        self.entries
+            .write()
+            .get_mut(&hash)
+            .expect("blob to disk-pin must exist")
+            .pin_disk()
+    }
+
+    /// Release one object's local backing storage pin.
+    pub(crate) fn unpin_disk(&self, hash: BlobHashWrapper) {
+        self.entries
+            .write()
+            .get_mut(&hash)
+            .expect("blob to disk-pin must exist")
+            .unpin_disk();
+    }
+
+    /// If the blob at `hash` has a backing object, ensures that the backing
+    /// object is present on disk and eviction is prevented. Otherwise, the
+    /// memory-resident blob's [BlobHandle] is retained, preventing memory
+    /// eviction.
+    pub(crate) fn ensure_disk(&self, hash: BlobHashWrapper) -> Result<DiskPinnedBlobHandle, ObjectStoreError> {
+        let mut entries = self.entries.write();
+        let Some(entry) = entries.get_mut(&hash) else {
+            return Err(ObjectStoreError::UnknownObject(hash.into()));
+        };
+        match entry {
+            BlobEntry::Resident { blob, backing, .. } => {
+                let backing = backing
+                    .clone()
+                    .map(|mut backing| -> Result<DiskObject, ObjectStoreError> {
+                        self.storage.ensure_local(&mut backing)?;
+                        Ok(backing)
+                    })
+                    .transpose()?;
+
+                Ok(DiskPinnedBlobHandle {
+                    blob: backing.is_none().then(|| blob.clone()),
+                    backing,
+                })
+            }
+            BlobEntry::NonResident { backing, .. } => {
+                let mut backing = backing.clone();
+                self.storage.ensure_local(&mut backing)?;
+                Ok(DiskPinnedBlobHandle {
+                    blob: None,
+                    backing: Some(backing),
+                })
             }
         }
-
-        Ok(handles.into())
     }
 
     /// Apply a fallible operation to each blob in this set.
@@ -369,12 +536,18 @@ impl BlobSet {
         Ok(())
     }
 
-    /// Sums size + hash bytes of each blob in the set.
-    pub fn physical_bytes_used_by_blobs(&self) -> u64 {
+    /// Sums size + hash bytes of each resident blob in the set.
+    pub fn resident_bytes_used_by_blobs(&self) -> u64 {
         self.entries
             .read()
             .iter()
-            .map(|(_, entry)| entry.size() + std::mem::size_of::<ObjectKey>() as u64)
+            .filter_map(|(_, entry)| {
+                if let BlobEntry::Resident { blob, .. } = entry {
+                    Some(blob.size() + (ObjectKey::SIZE as u64))
+                } else {
+                    None
+                }
+            })
             .sum()
     }
 
@@ -390,6 +563,12 @@ impl BlobSet {
     /// The number of blobs in the set's entry catalog.
     pub fn num_blobs(&self) -> usize {
         self.entries.read().len()
+    }
+
+    /// The number of references a blob has,
+    /// or `None` if the blob is not in the set.
+    pub fn uses(&self, hash: BlobHashWrapper) -> Option<usize> {
+        Some(self.entries.read().get(&hash)?.uses())
     }
 }
 
@@ -410,36 +589,45 @@ impl BlobSet {
 
 impl MemoryUsage for BlobSet {
     fn heap_usage(&self) -> usize {
-        let arc = std::mem::size_of::<usize>() * 2;
-        (3 * arc)
-            + std::mem::size_of::<mem::ResidentObjects>()
-            + std::mem::size_of::<TieredStorage>()
-            + std::mem::size_of::<RwLock<ObjectMap<BlobEntry>>>()
-            + std::mem::size_of::<Mutex<Vec<BlobEvictionCandidate>>>()
-            + (self.physical_bytes_used_by_blobs() as usize)
+        // Cache and backing store are counted by `TieredDatabaseStorage`.
+        self.inner.heap_usage()
     }
 }
 
-/// A catalog entry is metadata about a blob, without the blob's content.
-///
-/// Can be used to instantiate a [BlobSet] without any resident blobs (see:
-/// [BlobSet::from_catalog]).
-pub struct CatalogEntry {
-    pub hash: BlobHashWrapper,
-    pub uses: usize,
-    pub size: u64,
+impl MemoryUsage for BlobSetInner {
+    fn heap_usage(&self) -> usize {
+        let scratch = self.evictable.lock().capacity() * size_of::<BlobEvictionCandidate>();
+        scratch + self.entries.read().heap_usage()
+    }
+}
+
+/// Created by [BlobSet::ensure_disk], ownership of this handle guarantees that
+/// a blob is either pinned to memory, or present and pinned to the local
+/// storage tier.
+#[allow(unused)]
+pub(crate) struct DiskPinnedBlobHandle {
+    blob: Option<BlobHandle>,
+    backing: Option<DiskObject>,
 }
 
 #[derive(Debug)]
 enum BlobEntry {
     Resident {
         uses: usize,
+        pins: usize,
         blob: BlobHandle,
+        /// `Some` if the entry has been written to local disk.
+        backing: Option<DiskObject>,
+        /// Disk retention requirements exist before any backing object has been
+        /// written. When `backing` is `Some`, its local pin contribution
+        /// matches this value.
+        disk_pins: u64,
     },
     #[allow(unused)]
     NonResident {
         uses: usize,
         size: u64,
+        backing: DiskObject,
     },
 }
 
@@ -468,6 +656,55 @@ impl BlobEntry {
         match self {
             Self::NonResident { size, .. } => *size,
             Self::Resident { blob, .. } => blob.size(),
+        }
+    }
+
+    fn unpin_mem(&mut self) {
+        match self {
+            Self::NonResident { .. } => {
+                unreachable!("attempt to decrement pin count on non-resident blob")
+            }
+            Self::Resident { pins, .. } if *pins == 0 => {
+                panic!("attempt to decrement pin count already at zero")
+            }
+            Self::Resident { pins, .. } => {
+                *pins -= 1;
+            }
+        }
+    }
+
+    fn pin_disk(&mut self) {
+        match self {
+            Self::Resident { backing, disk_pins, .. } => {
+                *disk_pins = disk_pins.checked_add(1).expect("disk pin count overflow");
+                if let Some(backing) = backing {
+                    backing.pin();
+                }
+            }
+            Self::NonResident { backing, .. } => backing.pin(),
+        }
+    }
+
+    fn unpin_disk(&mut self) {
+        match self {
+            Self::Resident { backing, disk_pins, .. } => {
+                *disk_pins = disk_pins
+                    .checked_sub(1)
+                    .expect("attempt to decrement disk pin count already at zero");
+                if let Some(backing) = backing {
+                    backing.unpin();
+                }
+            }
+            Self::NonResident { backing, .. } => backing.unpin(),
+        }
+    }
+}
+
+impl MemoryUsage for BlobEntry {
+    fn heap_usage(&self) -> usize {
+        match self {
+            BlobEntry::Resident { blob, .. } => blob.heap_usage(),
+            BlobEntry::NonResident { .. } => 0,
         }
     }
 }
@@ -499,14 +736,22 @@ impl Deref for BlobHandle {
     }
 }
 
+impl MemoryUsage for BlobHandle {
+    fn heap_usage(&self) -> usize {
+        self.frame.heap_usage()
+    }
+}
+
 /// A set of resident blobs for a specific row.
 ///
 /// Essentially just a set of [BlobHandle]s that guarantees that those blobs are
 /// resident. Used to perform operations such as equality checking that cannot
 /// be fallible due to faults.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BlobReadSet {
-    inner: SmallHashMap<BlobHashWrapper, BlobHandle, 4, 16>,
+    // Rows without external blobs need no Arc allocation or reference counting.
+    // Non-empty sets share their pins when a RowRef is cloned.
+    inner: Option<Arc<SmallHashMap<BlobHashWrapper, BlobHandle, 4, 16>>>,
 }
 
 impl BlobReadSet {
@@ -527,7 +772,9 @@ impl BlobReadSet {
             inner.insert(blob_hash, blob);
         }
 
-        Ok(Self { inner })
+        Ok(Self {
+            inner: (!inner.is_empty()).then(|| Arc::new(inner)),
+        })
     }
 
     /// Create an empty read set.
@@ -538,12 +785,12 @@ impl BlobReadSet {
     /// Get the blob with content address `hash`, or `None` if it is not in the
     /// read set.
     pub fn get(&self, hash: &BlobHashWrapper) -> Option<&BlobHandle> {
-        self.inner.get(hash)
+        self.inner.as_ref()?.get(hash)
     }
 
     /// Iterator over all entries in the read set.
     pub fn iter(&self) -> impl Iterator<Item = (&BlobHashWrapper, &BlobHandle)> {
-        self.inner.iter()
+        self.inner.iter().flat_map(|inner| inner.iter())
     }
 }
 
@@ -562,31 +809,217 @@ impl BlobMap {
         debug_assert_eq!(hash, &BlobHash::hash_from_bytes(&blob));
         self.inner.insert((*hash).into(), BlobMapEntry { uses, blob });
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&BlobHashWrapper, &BlobMapEntry)> {
+        self.into_iter()
+    }
 }
 
-struct BlobMapEntry {
-    uses: NonZeroUsize,
-    blob: Box<[u8]>,
+pub struct BlobMapEntry {
+    pub uses: NonZeroUsize,
+    pub blob: Box<[u8]>,
 }
 
-fn n_or_one(x: usize) -> NonZeroUsize {
-    NonZeroUsize::new(x).unwrap_or(NonZeroUsize::MIN)
+impl<'a> IntoIterator for &'a BlobMap {
+    type Item = (&'a BlobHashWrapper, &'a BlobMapEntry);
+    type IntoIter = <&'a IntMap<BlobHashWrapper, BlobMapEntry> as IntoIterator>::IntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (&self.inner).into_iter()
+    }
+}
+
+impl IntoIterator for BlobMap {
+    type Item = (BlobHashWrapper, BlobMapEntry);
+    type IntoIter = <IntMap<BlobHashWrapper, BlobMapEntry> as IntoIterator>::IntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.inner.into_iter()
+    }
+}
+
+impl BlobSetInner {
+    pub(super) fn evict(&self, target_usage: u64) -> Result<u64, EvictionError> {
+        let mut bytes_freed = 0;
+
+        if self.resident.usage().accounted_bytes() <= target_usage {
+            return Ok(bytes_freed);
+        }
+
+        let mut candidates = self.evictable.lock();
+        self.resident.evictable_blobs(&mut candidates);
+        for candidate in candidates.drain(..) {
+            let maybe_resident = self.entries.read().get(&candidate.key).and_then(|entry| match entry {
+                BlobEntry::Resident { blob, pins, .. } => (pins == &0).then(|| blob.clone()),
+                BlobEntry::NonResident { .. } => None,
+            });
+
+            if let Some(blob) = maybe_resident {
+                let mut backing = self
+                    .storage
+                    .write(Object::from(&blob), DiskRetention::Required)
+                    .map_err(Box::new)?;
+                assert_eq!(
+                    backing.key().as_blob_hash().expect("storage key to be a blob hash"),
+                    &candidate.key
+                );
+
+                let mut entries = self.entries.write();
+                let Some(entry) = entries.get_mut(&candidate.key) else {
+                    continue;
+                };
+                let BlobEntry::Resident {
+                    uses,
+                    blob: current,
+                    pins,
+                    disk_pins,
+                    ..
+                } = entry
+                else {
+                    continue;
+                };
+                // Skip pinned entries.
+                if *pins > 0 {
+                    continue;
+                }
+                // Eviction may proceed concurrent to blob set access, in
+                // particular we're not holding an entries lock while writing to
+                // the tiered storage. Therefore, ensure that the entry is still
+                // the same allocation.
+                //
+                // An evictable frame must have exactly two references: one in
+                // `entries` + the clone of `blob` that was done above.
+                if !Arc::ptr_eq(&blob.frame, &current.frame) || Arc::strong_count(&blob.frame) != 2 {
+                    continue;
+                };
+
+                let size = blob.size();
+                backing.set_pins(*disk_pins);
+                *entry = BlobEntry::NonResident {
+                    uses: *uses,
+                    size,
+                    backing,
+                };
+                self.resident
+                    .metrics()
+                    .evicted(ObjectType::Blob, EvictionDirection::MemoryToDisk, size);
+                drop(blob);
+                self.resident.evict_blob(candidate);
+                drop(entries);
+                bytes_freed += size;
+
+                if self.resident.usage().accounted_bytes() <= target_usage {
+                    break;
+                }
+            }
+        }
+
+        Ok(bytes_freed)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, sync::Arc};
+    use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
     use proptest::{collection::vec, prelude::*};
 
     use crate::{
         blob_store::BlobHash,
         tiered::{
-            map::BlobHashWrapper, BlobError, BlobSet, ByteBudget, ByteBudgetConfig, ResidentObjects, TieredStorage,
+            map::BlobHashWrapper, metrics::CacheTier, BlobError, BlobMap, BlobSet, ByteBudget, ByteBudgetConfig,
+            EvictionPolicy, ResidentObjects, TieredStorage,
         },
     };
 
     proptest! {
+        #[test]
+        fn global_eviction_reclaims_another_catalog_and_preserves_it_after_rollback(
+            first in vec(any::<u8>(), 1..2048),
+            second in vec(any::<u8>(), 1..2048),
+            restored in any::<bool>(),
+        ) {
+            let first_hash = BlobHash::hash_from_bytes(&first);
+            let second_hash = BlobHash::hash_from_bytes(&second);
+            prop_assume!(first_hash != second_hash);
+
+            // The shared budget can hold either blob, but never both. Exercise
+            // registration both for ordinary catalogs and snapshot restoration.
+            let limit = first.len().max(second.len()) as u64;
+            let budget = ByteBudget::new(ByteBudgetConfig {
+                tier: CacheTier::Memory,
+                low_water_bytes: 0,
+                soft_limit_bytes: limit,
+                hard_limit_bytes: limit,
+            }).unwrap();
+            let resident = Arc::new(ResidentObjects::new(budget));
+            let storage = Arc::new(TieredStorage::new_for_test());
+            let committed = if restored {
+                let mut map = BlobMap::default();
+                map.insert_with_uses(&first_hash, NonZeroUsize::MIN, first.clone().into_boxed_slice());
+                BlobSet::from_blob_map(resident.clone(), storage.clone(), map)
+            } else {
+                let set = BlobSet::new(resident.clone(), storage.clone());
+                drop(set.insert(EvictionPolicy::Memory, &first).unwrap());
+                set
+            };
+            let transaction = BlobSet::new(resident.clone(), storage);
+
+            // Allocation in an empty transaction must reclaim committed memory.
+            // Faulting either catalog back in must also be able to evict the other.
+            drop(transaction.insert(EvictionPolicy::Memory, &second).unwrap());
+            prop_assert_eq!(committed.resident_bytes_used_by_blobs(), 0);
+            prop_assert_eq!(&*committed.get(first_hash.into()).unwrap(), first.as_slice());
+            prop_assert_eq!(transaction.resident_bytes_used_by_blobs(), 0);
+            prop_assert_eq!(&*transaction.get(second_hash.into()).unwrap(), second.as_slice());
+            prop_assert_eq!(committed.resident_bytes_used_by_blobs(), 0);
+
+            // Discarding the transaction must not discard or change the committed
+            // catalog, even though it evicted the committed blob during execution.
+            drop(transaction);
+            prop_assert_eq!(resident.usage().accounted_bytes(), 0);
+            prop_assert_eq!(committed.num_blobs(), 1);
+            prop_assert_eq!(committed.uses(first_hash.into()), Some(1));
+            prop_assert_eq!(&*committed.get(first_hash.into()).unwrap(), first.as_slice());
+            prop_assert_eq!(resident.usage().accounted_bytes(), first.len() as u64);
+        }
+
+        #[test]
+        fn global_eviction_respects_a_handle_in_another_catalog(
+            first in vec(any::<u8>(), 1..2048),
+            second in vec(any::<u8>(), 1..2048),
+        ) {
+            prop_assume!(BlobHash::hash_from_bytes(&first) != BlobHash::hash_from_bytes(&second));
+            let limit = first.len().max(second.len()) as u64;
+            let budget = ByteBudget::new(ByteBudgetConfig {
+                tier: CacheTier::Memory,
+                low_water_bytes: 0,
+                soft_limit_bytes: limit,
+                hard_limit_bytes: limit,
+            }).unwrap();
+            let resident = Arc::new(ResidentObjects::new(budget));
+            let storage = Arc::new(TieredStorage::new_for_test());
+            let committed = BlobSet::new(resident.clone(), storage.clone());
+            let transaction = BlobSet::new(resident.clone(), storage);
+            let pin = committed.insert(EvictionPolicy::Memory, &first).unwrap();
+
+            // A global sweep must preserve a live handle and leave no partial
+            // catalog entry behind when the allocation still cannot fit.
+            prop_assert!(matches!(
+                transaction.insert(EvictionPolicy::Memory, &second),
+                Err(BlobError::MemoryLimitExceeded(_))
+            ));
+            prop_assert_eq!(&*pin, first.as_slice());
+            prop_assert_eq!(transaction.num_blobs(), 0);
+            prop_assert_eq!(resident.usage().accounted_bytes(), first.len() as u64);
+
+            // Releasing the handle makes the same request succeed across catalogs.
+            drop(pin);
+            let inserted = transaction.insert(EvictionPolicy::Memory, &second).unwrap();
+            prop_assert_eq!(&*inserted, second.as_slice());
+            prop_assert_eq!(committed.resident_bytes_used_by_blobs(), 0);
+        }
+
         #[test]
         fn insertion_deduplicates_content_and_tracks_reference_counts(
             blobs in vec(vec(any::<u8>(), 0..1024), 0..100),
@@ -595,7 +1028,7 @@ mod tests {
             let mut model = HashMap::<BlobHash, (Vec<u8>, usize)>::new();
 
             for bytes in &blobs {
-                let handle = set.insert(bytes).unwrap();
+                let handle = set.insert(EvictionPolicy::Memory, bytes).unwrap();
                 let hash = BlobHash::hash_from_bytes(bytes);
                 prop_assert_eq!(handle.hash(), hash.into());
                 prop_assert_eq!(&*handle, bytes.as_slice());
@@ -609,7 +1042,7 @@ mod tests {
                 model.values().map(|(bytes, uses)| bytes.len() as u64 * *uses as u64).sum::<u64>(),
             );
             prop_assert_eq!(
-                set.physical_bytes_used_by_blobs(),
+                set.resident_bytes_used_by_blobs(),
                 model.values().map(|(bytes, _)| (bytes.len() + BlobHash::SIZE) as u64).sum::<u64>(),
             );
             let usage_counter = set.usage_counter();
@@ -621,11 +1054,11 @@ mod tests {
 
             for bytes in blobs {
                 let hash = BlobHash::hash_from_bytes(&bytes);
-                prop_assert_eq!(set.free_ref(hash.into()).unwrap(), bytes.len() as u64);
+                prop_assert_eq!(set.free_ref(hash.into(), EvictionPolicy::Memory).unwrap(), bytes.len() as u64);
             }
             prop_assert_eq!(set.num_blobs(), 0);
             prop_assert_eq!(set.bytes_used_by_blobs(), 0);
-            prop_assert_eq!(set.physical_bytes_used_by_blobs(), 0);
+            prop_assert_eq!(set.resident_bytes_used_by_blobs(), 0);
         }
 
         #[test]
@@ -640,6 +1073,7 @@ mod tests {
             // Make the hardlimit fit only one blob.
             let hard_limit_bytes = first.len().max(second.len()) as u64;
             let budget = ByteBudget::new(ByteBudgetConfig {
+                tier: CacheTier::Memory,
                 low_water_bytes: 0,
                 soft_limit_bytes: hard_limit_bytes,
                 hard_limit_bytes,
@@ -648,9 +1082,9 @@ mod tests {
             let storage = Arc::new(TieredStorage::new_for_test());
             let set = BlobSet::new(resident.clone(), storage);
 
-            set.insert(&first).map(drop).unwrap();
+            set.insert(EvictionPolicy::Memory, &first).map(drop).unwrap();
             // This should evict `first`, as there is no external handle.
-            set.insert(&second).map(drop).unwrap();
+            set.insert(EvictionPolicy::Memory, &second).map(drop).unwrap();
 
             prop_assert_eq!(set.num_blobs(), 2);
             // The catalog knows both entries, but only the second is resident
@@ -678,6 +1112,7 @@ mod tests {
             // Make the hardlimit fit only one blob.
             let hard_limit_bytes = first.len().max(second.len()) as u64;
             let budget = ByteBudget::new(ByteBudgetConfig {
+                tier: CacheTier::Memory,
                 low_water_bytes: 0,
                 soft_limit_bytes: hard_limit_bytes,
                 hard_limit_bytes,
@@ -686,9 +1121,167 @@ mod tests {
             let storage = Arc::new(TieredStorage::new_for_test());
             let set = BlobSet::new(resident.clone(), storage);
 
-            let _first_handle = set.insert(&first).unwrap();
-            prop_assert!(matches!(set.insert(&second), Err(BlobError::MemoryLimitExceeded(_))));
+            let _first_handle = set.insert(EvictionPolicy::Memory, &first).unwrap();
+            prop_assert!(matches!(set.insert(EvictionPolicy::Memory, &second), Err(BlobError::MemoryLimitExceeded(_))));
         }
+    }
 
+    #[test]
+    fn preparing_blobs_consumes_budget_once() {
+        let bytes = b"prepared blob";
+        let budget = ByteBudget::new(ByteBudgetConfig {
+            tier: CacheTier::Memory,
+            low_water_bytes: 0,
+            soft_limit_bytes: bytes.len() as u64,
+            hard_limit_bytes: bytes.len() as u64,
+        })
+        .unwrap();
+        let resident = Arc::new(ResidentObjects::new(budget));
+        let storage = Arc::new(TieredStorage::new_for_test());
+
+        let transaction = BlobSet::new(resident.clone(), storage.clone());
+        let committed = BlobSet::new(resident.clone(), storage);
+
+        // Emulate transaction prepare.
+        transaction.insert(EvictionPolicy::Memory, bytes).map(drop).unwrap();
+        let pins = transaction.fault_all().unwrap();
+
+        // Emulate transaction commit.
+        // The shared [ResidentObjects] notices that it's the same object, so
+        // reuses the already-held budget permit.
+        assert!(committed.usage_counter().is_empty());
+        committed.insert(EvictionPolicy::Memory, bytes).map(drop).unwrap();
+
+        assert_eq!(committed.usage_counter().get(&pins[0].hash()), Some(&1));
+        assert_eq!(resident.usage().accounted_bytes(), bytes.len() as u64);
+    }
+
+    #[test]
+    fn never_evict_policy_survives_deduplication_in_either_order() {
+        for policies in [
+            [EvictionPolicy::Never, EvictionPolicy::Memory],
+            [EvictionPolicy::Memory, EvictionPolicy::Never],
+        ] {
+            let bytes = b"shared blob";
+            let budget = ByteBudget::new(ByteBudgetConfig {
+                tier: CacheTier::Memory,
+                low_water_bytes: 0,
+                soft_limit_bytes: bytes.len() as u64,
+                hard_limit_bytes: bytes.len() as u64,
+            })
+            .unwrap();
+            let resident = Arc::new(ResidentObjects::new(budget));
+            let set = BlobSet::new(resident.clone(), Arc::new(TieredStorage::new_for_test()));
+            let hash = BlobHashWrapper::hash_from_bytes(bytes);
+
+            // Table order must not matter: either owner can introduce the blob
+            // first, and an evictable owner must never downgrade its policy.
+            for policy in policies {
+                drop(set.insert(policy, bytes).unwrap());
+            }
+            assert_eq!(set.num_blobs(), 1);
+            assert_eq!(set.usage_counter().get(&hash), Some(&2));
+            set.evict(0).unwrap();
+            assert_eq!(set.resident.usage().accounted_bytes(), bytes.len() as u64);
+
+            // All caller handles are gone. Only the table policy now prevents
+            // another blob from reclaiming this one's entire memory allowance.
+            assert!(matches!(
+                set.insert(EvictionPolicy::Memory, b"replacement"),
+                Err(BlobError::MemoryLimitExceeded(_))
+            ));
+            assert_eq!(set.num_blobs(), 1);
+            assert_eq!(&*set.get(hash).unwrap(), bytes);
+
+            // Removing every logical owner must still release the pinned frame.
+            for policy in policies {
+                set.free_ref(hash, policy).unwrap();
+            }
+            assert_eq!(resident.usage().accounted_bytes(), 0);
+            assert!(set.insert(EvictionPolicy::Memory, b"replacement").is_ok());
+        }
+    }
+
+    #[test]
+    fn never_evict_insert_promotes_a_nonresident_shared_blob() {
+        let set = BlobSet::new_for_test();
+        let bytes = b"previously evicted";
+        let hash = BlobHashWrapper::hash_from_bytes(bytes);
+        drop(set.insert(EvictionPolicy::Memory, bytes).unwrap());
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), 0);
+
+        // This uses the nonresident insertion path, rather than updating an
+        // existing resident entry. Both paths must preserve the new policy.
+        drop(set.insert(EvictionPolicy::Never, bytes).unwrap());
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), bytes.len() as u64);
+        assert_eq!(set.usage_counter().get(&hash), Some(&2));
+        assert_eq!(&*set.get(hash).unwrap(), bytes);
+    }
+
+    #[test]
+    fn explicit_pin_faults_a_blob_without_adding_a_logical_reference() {
+        let set = BlobSet::new_for_test();
+        let bytes = b"restored blob";
+        let hash = BlobHashWrapper::hash_from_bytes(bytes);
+        drop(set.insert(EvictionPolicy::Memory, bytes).unwrap());
+        drop(set.insert(EvictionPolicy::Memory, bytes).unwrap());
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), 0);
+
+        // Snapshot recovery assigns a pin to each of the two existing logical
+        // references. Neither pin() call may add another logical reference.
+        set.pin(hash).unwrap();
+        set.pin(hash).unwrap();
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), bytes.len() as u64);
+        assert_eq!(set.usage_counter().get(&hash), Some(&2));
+        assert_eq!(&*set.get(hash).unwrap(), bytes);
+
+        // Releasing one restored owner must retain the other owner's pin.
+        set.free_ref(hash, EvictionPolicy::Never).unwrap();
+        assert_eq!(set.usage_counter().get(&hash), Some(&1));
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), bytes.len() as u64);
+        set.free_ref(hash, EvictionPolicy::Never).unwrap();
+        set.evict(0).unwrap();
+        assert_eq!(set.resident.usage().accounted_bytes(), 0);
+        assert!(matches!(set.pin(hash), Err(BlobError::MissingBlob(_))));
+    }
+
+    proptest! {
+        #[test]
+        fn removing_memory_row_allows_shared_blob_disk_eviction(
+            bytes in vec(any::<u8>(), 1..128),
+        ) {
+            use crate::tiered::{BackingStore, MemoryObjectStore};
+
+            let storage = Arc::new(TieredStorage::empty(
+                BackingStore {
+                    object_store: Box::new(MemoryObjectStore::default()),
+                    budget: ByteBudget::unlimited(),
+                },
+                Some(BackingStore {
+                    object_store: Box::new(MemoryObjectStore::default()),
+                    budget: ByteBudget::unlimited(),
+                }),
+            ));
+            let resident = Arc::new(ResidentObjects::new(ByteBudget::unlimited()));
+            let blobs = BlobSet::new(resident, storage.clone());
+            let hash = BlobHashWrapper::hash_from_bytes(&bytes);
+            drop(blobs.insert(EvictionPolicy::Memory, &bytes).unwrap());
+            drop(blobs.insert(EvictionPolicy::Disk, &bytes).unwrap());
+            blobs.evict(0).unwrap();
+
+            // Memory protects the shared disk copy until that row is released.
+            prop_assert_eq!(storage.evict(0).unwrap(), 0);
+            blobs.free_ref(hash, EvictionPolicy::Memory).unwrap();
+
+            // The remaining Disk row permits remote eviction and must remain readable.
+            prop_assert_eq!(storage.evict(0).unwrap(), bytes.len() as u64);
+            let recovered = blobs.get(hash).unwrap();
+            prop_assert_eq!(&*recovered, bytes.as_slice());
+        }
     }
 }
