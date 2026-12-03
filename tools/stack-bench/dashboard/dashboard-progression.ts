@@ -1,13 +1,8 @@
-import { canonicalDefinitionJson } from '../src/composition/definition-plan.js';
-import { sha256 } from '../src/evidence/provenance.js';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { DependencyPromptSelection, DependencyState } from '../src/progression/dependency-mode.js';
 import type { ProgressionState } from '../src/progression/progression-state.js';
-import type { CostEvidence } from '../src/evidence/cost-proof.js';
-import type { RunCheckpoint } from '../src/evidence/run-checkpoints.js';
-import { scoreDependencyState, dependencyCompletionBreakdown } from '../src/progression/dependency-score.js';
-import { ARTIFACT_FILE, readArtifact } from '../src/evidence/artifacts.js';
+import { ARTIFACT_FILE } from '../src/evidence/artifacts.js';
 import { CAMPAIGN_FILE } from '../src/campaigns/campaign-path.js';
 import { campaignProgressionOwner } from '../src/campaigns/campaign-compiler.js';
 import { compileProgressionInput, dependencyRuntimeDefinition }
@@ -15,7 +10,6 @@ import { compileProgressionInput, dependencyRuntimeDefinition }
 import { progressionEngine } from '../src/progression/progression-engine.js';
 import { readProgressionState } from '../src/progression/progression-state.js';
 import { contained } from './dashboard-model.js';
-import { gradeDirectories } from './dashboard-attempt.js';
 import { campaignDirectory, campaignFingerprint, dashboardCampaignState }
   from './dashboard-campaign-files.js';
 
@@ -29,9 +23,6 @@ export interface ProgressionCatalogNode {
 
 export interface ProgressionStep {
   sequence: number;
-  completedAt?: string | null;
-  completion?: number | null;
-  featureCompletion?: number | null;
   action: 'build' | 'repair' | 'grant';
   targets: string[];
   // Node status after the event, index-aligned with `nodes`.
@@ -41,12 +32,10 @@ export interface ProgressionStep {
 }
 
 export interface ProgressionTrack {
-  liveCosts?: Array<{ completedAt: string; costUsd: number }>;
   stack: string;
   attemptId: string;
   updatedAt: string;
   steps: ProgressionStep[];
-  costs?: Array<{ completedAt: string; cost: CostEvidence }>;
 }
 
 export interface CampaignProgression {
@@ -71,7 +60,7 @@ function progressionSnapshot(state: ProgressionState, nodeIds: readonly string[]
   };
 }
 
-function progressionSteps(state: DependencyState, nodeIds: readonly string[], times: Map<string, string | null>): ProgressionStep[] {
+function progressionSteps(state: DependencyState, nodeIds: readonly string[]): ProgressionStep[] {
   let replay = progressionEngine.initialize(state.definition);
   return state.events.map(event => {
     const action = progressionEngine.nextAction(replay);
@@ -85,10 +74,7 @@ function progressionSteps(state: DependencyState, nodeIds: readonly string[], ti
     const repair = action.type === 'repair';
     replay = progressionEngine.recordResult(replay, event.result);
     return { sequence: event.sequence, action: repair ? 'repair' as const : 'build' as const,
-      targets, ...progressionSnapshot(replay, nodeIds),
-      completedAt: event.result.evidence ? times.get(`${event.result.evidence.id}:${event.result.evidence.sha256}`) ?? null : null,
-      completion: scoreDependencyState(replay as DependencyState).completion.rate,
-      featureCompletion: dependencyCompletionBreakdown(replay as DependencyState).featureCompletion.rate };
+      targets, ...progressionSnapshot(replay, nodeIds) };
   });
 }
 
@@ -102,7 +88,7 @@ export function campaignProgression(resultsRoot: string, key: string): CampaignP
   if (plan.definition.mode?.id !== 'dependency' || !plan.featureCatalog
     || !plan.dependencyPolicy) return null;
   const fingerprint = campaignFingerprint(directory, [CAMPAIGN_FILE.plan, CAMPAIGN_FILE.state],
-    [ARTIFACT_FILE.progressionState, ARTIFACT_FILE.run]);
+    [ARTIFACT_FILE.progressionState]);
   const cached = progressionCache.get(directory);
   if (cached?.fingerprint === fingerprint) return cached.view;
   const progression = compileProgressionInput(dependencyRuntimeDefinition(
@@ -123,35 +109,9 @@ export function campaignProgression(resultsRoot: string, key: string): CampaignP
       dependencyPolicyIdentity: plan.dependencyPolicy.identity,
       owner: campaignProgressionOwner(plan, attempt.plan, { workspace: true }),
     });
-    const executionDirectory = contained(directory, execution.output, 'campaign execution');
-    const times = new Map<string, string | null>();
-    for (const grade of gradeDirectories(executionDirectory)) {
-      const bundlePath = join(executionDirectory, grade.id, ARTIFACT_FILE.gradeBundle);
-      if (!existsSync(bundlePath)) continue;
-      try {
-        const bundle = readArtifact(bundlePath, { expectedKind: 'grade_bundle' });
-        times.set(`${bundle.id}:${sha256(canonicalDefinitionJson(bundle))}`, bundle.timestamps.completedAt);
-      } catch { /* Missing or invalid evidence must not invent a chart timestamp. */ }
-    }
-    const costs: NonNullable<ProgressionTrack['costs']> = [];
-    try {
-      const run = readArtifact(join(executionDirectory, ARTIFACT_FILE.run), { expectedKind: 'benchmark_run' });
-      if (run.attempt.parentId !== attempt.plan.id) throw new Error('Run belongs to another attempt');
-      const checkpoints = (run.payload as { checkpoints?: RunCheckpoint[] }).checkpoints ?? [];
-      for (const checkpoint of checkpoints) {
-        try {
-          const evidencePath = contained(executionDirectory, checkpoint.evidence.path, 'cost checkpoint');
-          if (sha256(readFileSync(evidencePath)) !== checkpoint.evidence.sha256) continue;
-          const grade = readArtifact(evidencePath, { expectedKind: 'grade_bundle' });
-          if (grade.timestamps.completedAt && checkpoint.executionCost.status !== 'unknown') {
-            costs.push({ completedAt: grade.timestamps.completedAt, cost: checkpoint.executionCost });
-          }
-        } catch { /* Missing evidence does not establish a timed cost. */ }
-      }
-    } catch { /* A run may not have saved its first checkpoint yet. */ }
     stacks.push({ stack: attempt.plan.stack, attemptId: attempt.plan.id,
-      updatedAt: new Date(statSync(path).mtimeMs).toISOString(), costs,
-      steps: progressionSteps(stored.state as DependencyState, nodeIds, times) });
+      updatedAt: new Date(statSync(path).mtimeMs).toISOString(),
+      steps: progressionSteps(stored.state as DependencyState, nodeIds) });
   }
   const view: CampaignProgression = {
     key: basename(resolve(directory)),

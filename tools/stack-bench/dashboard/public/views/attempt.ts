@@ -101,7 +101,7 @@ function artifacts(evidence: AttemptPackage | null, key: string, visual: boolean
 export function attemptPage({ sheet, attemptId, tab, checks, evidence, log, transcript,
   progression, timeBudget, canControl = false, controlError = '' }: AttemptPageInput): string {
   const found = locate(sheet, attemptId);
-  const crumbs = (tail: string): string => `<div class="crumbs"><a href="/">Campaigns</a> / `
+  const crumbs = (tail: string): string => `<div class="crumbs"><a href="/">Batches</a> / `
     + `<a href="/c/${encodeURIComponent(sheet.key)}">${esc(sheet.title)}</a> / `
     + `<b>${esc(tail)}</b></div>`;
   if (!found) {

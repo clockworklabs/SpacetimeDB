@@ -30,6 +30,11 @@ export function metricLabel(label: string, description: string | undefined): str
     + `<div class="metric-tooltip" id="${esc(id)}" popover role="tooltip">${esc(description)}</div>`;
 }
 
+// A score as the leaderboard prints it: a share, to one decimal place.
+export function score(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 export function pct(value: number | null | undefined): string {
   return value == null ? DASH : `${Math.round(value)}%`;
 }
@@ -103,8 +108,24 @@ export function shape(mode: string, levels: readonly number[], repetitions: numb
   return `${span} · ${repetitions}×`;
 }
 
+// claude-opus-5-5 reads Claude Opus 5.5; other ids read as written.
 export function modelLabel(model?: string): string {
-  return ({ 'claude-sonnet-5': 'Sonnet 5', 'claude-fable-5-1': 'Fable 5.1', 'claude-opus-5': 'Opus 5', 'gpt-5.6-sol': 'Sol', 'gpt-6-astra': 'Astra' } as Record<string, string>)[model ?? ''] ?? model ?? '';
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(model ?? '');
+  if (!claude) return model ?? '';
+  return `Claude ${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`;
+}
+
+const AGENT_LABEL: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex',
+  'grok-build': 'Grok Build', antigravity: 'Antigravity', openrouter: 'OpenRouter' };
+
+export function agentLabel(adapter: string): string {
+  return AGENT_LABEL[adapter] ?? adapter;
+}
+
+export function levelLabel(mode: string, levels: readonly number[]): string {
+  if (!levels.length) return DASH;
+  const top = Math.max(...levels);
+  return mode === 'dependency' || levels.length === 1 ? String(top) : `${Math.min(...levels)}–${top}`;
 }
 
 // A finished attempt that does not count shows why instead of its completion.

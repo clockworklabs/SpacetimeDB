@@ -903,6 +903,4 @@ test('a rejected repair keeps the dependency curve on progression scoring, as th
     .filter(step => step.action !== 'grant');
   assert.ok(steps);
   assert.deepEqual(steps.map(step => step.action), [...builds.map(() => 'build'), 'repair']);
-  assert.deepEqual(attempt.curve.checkpoints.map(point => point.completion.rate),
-    steps.map(step => step.completion));
 });

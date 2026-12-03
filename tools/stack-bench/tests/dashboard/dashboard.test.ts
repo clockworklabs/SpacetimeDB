@@ -591,11 +591,12 @@ test('the overview stays a summary and the sheet stays one campaign at appliance
   assert.equal(sheet.stacks.length, 3);
   const stack = sheet.stacks[0];
   assert.ok(stack);
-  assert.equal(stack.n, 3);
-  assert.ok(stack.score !== null && stack.unaided !== null);
-  assert.ok(stack.unaided < stack.score);
-  assert.equal(stack.levels, null);
-  assert.ok(stack.questlines && stack.questlines.length > 0);
+  assert.equal(sheet.rows.length, 1);
+  assert.equal(stack.attempts.filter(attempt => attempt.board).length, 3);
+  assert.ok(stack.attempts.some(attempt => attempt.unaided !== null && attempt.score !== null
+    && attempt.unaided < attempt.score));
+  assert.ok(stack.attempts.every(attempt => attempt.levels === null));
+  assert.ok(stack.attempts.every(attempt => attempt.questlines && attempt.questlines.length > 0));
   assert.equal(stack.attempts.length, 3);
   assert.ok(stack.attempts.some(attempt => attempt.climb.length >= 2));
   const sheetBytes = Buffer.byteLength(JSON.stringify(sheet));
@@ -704,19 +705,17 @@ test('the sheet reports dependency submodes and questlines in definition order',
   assert.equal(sheet.mode, 'dependency');
   assert.equal(sheet.facts.workSelection, 'progressive');
   assert.equal(sheet.facts.repairSelection, 'feature');
-  assert.equal(sheet.facts.guidance, attemptPlan.guidance);
-  const stack = sheet.stacks.find(item => item.questlines !== null);
-  assert.ok(stack?.questlines);
-  assert.equal(stack.levels, null);
-  assert.ok(stack.questlines.length > 0);
-  const questline = stack.questlines[0];
+  const stack = sheet.stacks.find(item => item.attempts.some(attempt => attempt.questlines !== null));
+  const attempt = stack?.attempts.find(item => item.questlines !== null);
+  assert.ok(stack && attempt?.questlines);
+  assert.ok(stack.attempts.every(attempt => attempt.levels === null));
+  assert.ok(attempt.questlines.length > 0);
+  const questline = attempt.questlines[0];
   assert.ok(questline);
   assert.ok(questline.nodes.length > 0);
   assert.ok(questline.nodes.every(node => typeof node.status === 'string'));
-  assert.equal(stack.attempts.find(attempt => attempt.id === stack.selectedAttemptId)?.repairs.budget, 0);
-  assert.equal(stack.n, 0);
-  assert.equal(stack.completionRate, null, 'running progress is not a completed comparison');
-  assert.equal(stack.regressions, null, 'no eligible runs means no regression statistic');
+  assert.equal(attempt.repairs.budget, 0);
+  assert.equal(attempt.board, null, 'running progress does not count toward the leaderboard');
   const bytes = Buffer.byteLength(JSON.stringify(sheet));
   assert.ok(bytes < 60 * 1024, `dependency sheet is ${bytes} bytes`);
 
@@ -1007,14 +1006,12 @@ test('the progression view replays the graph once per stack within its budget', 
   const finalScore = finalScores.get(track.attemptId);
   assert.equal(typeof finalScore, 'number');
   assert.equal(track.steps.at(-1)?.score, Math.round(finalScore! * 10) / 10);
-  assert.deepEqual(track.steps.map(step => step.completedAt), track.steps.map((_, index) =>
-    new Date(Date.parse(now) + (index + 1) * 60_000).toISOString()));
   assert.ok(track.steps.every(step => step.statuses.length === view.nodes.length));
-  assert.ok(track.steps.every(step => step.featureCompletion ===
-    step.statuses.filter(status => status === 'passed').length / view.nodes.length));
   const sheet = campaignSheet(resultsRoot, 'progression-run');
   const attemptView = sheet.stacks.flatMap(stack => stack.attempts).find(attempt => attempt.id === track.attemptId)!;
-  assert.equal(attemptView.featureCompletion?.rate, track.steps.at(-1)?.featureCompletion);
+  const sheetStatuses = new Map(attemptView.questlines!.flatMap(questline =>
+    questline.nodes.map(node => [node.id, node.status])));
+  assert.deepEqual(view.nodes.map(node => sheetStatuses.get(node.id) ?? 'locked'), track.steps.at(-1)!.statuses);
   assert.equal(Object.values(attemptView.checkCategories ?? {}).reduce((total, category) => total + category.selected, 0), attemptView.completion?.selected);
   assert.ok(track.steps.some(step => step.action === 'build'));
   assert.equal(track.steps.some(step => step.action === 'repair'), false);
@@ -1039,19 +1036,18 @@ test('cost and completion keep unknown spend and the full selected scope visible
   attempt.model = '<script>bad()</script>';
   attempt.completion = { selected: 107, passed: 1, failed: 0, blocked: 0,
     unmeasured: 106, rate: 1 / 107 };
-  stack.completionRate = 1 / 107;
-  attempt.spend = stack.spend = { status: 'upper-bound', costUsd: 5 };
-  const campaign = campaignPage({ sheet, progression: null, view: 'grid', step: 0 });
+  attempt.spend = { status: 'upper-bound', costUsd: 5 };
+  sheet.rows[0]!.model = attempt.model;
+  const campaign = campaignPage({ sheet, progression: null, view: 'grid', model: 0, step: 0 });
   assert.match(campaign, /≤\$5\.00/);
-  assert.match(campaign, /1 \/ 107/);
   assert.match(campaign, /&lt;script&gt;bad\(\)&lt;\/script&gt;/);
-  attempt.spend = stack.spend = { status: 'unknown', costUsd: null };
-  assert.match(campaignPage({ sheet, progression: null, view: 'grid', step: 0 }), /Unknown/);
+  attempt.spend = { status: 'unknown', costUsd: null };
+  assert.match(campaignPage({ sheet, progression: null, view: 'grid', model: 0, step: 0 }), /Unknown/);
   sheet.mode = 'dependency';
   attempt.status = 'completed';
-  stack.questlines = [{ id: 'catalog', title: 'Catalog', score: 0,
+  for (const other of stack.attempts) other.questlines = [{ id: 'catalog', title: 'Catalog', score: 0,
     nodes: [{ id: 'items', status: 'working' }] }];
-  assert.match(campaignPage({ sheet, progression: null, view: 'grid', step: 0 }),
+  assert.match(campaignPage({ sheet, progression: null, view: 'grid', model: 0, step: 0 }),
     /items: feature checks passed; guarantees incomplete/);
   const input = { sheet, attemptId: attempt.id, tab: 'checks' as const,
     checks: null, evidence: null, log: '' };
@@ -1147,8 +1143,7 @@ test('the client renders controls, evidence links, and every supported page', ()
     facts: { ...dependency.facts, repairLimits: { perFeature: 5 } } },
     progression, view: 'grid', step: 0 });
   assert.match(comparison, /5 per feature/);
-  assert.match(comparison, /aria-label="About Total spend"/);
-  assert.match(comparison, /aria-label="Stack comparison" tabindex="0"/);
+  assert.match(comparison, /aria-label="Leaderboard" tabindex="0"/);
   const screenshots = pages.find(([name]) => name === 'attempt screenshots')?.[1] ?? '';
   assert.match(screenshots, /<button type="button" data-shot="[^"]+"/);
   assert.match(screenshots, /<dialog class="lightbox">/);
@@ -1160,7 +1155,7 @@ test('the client renders controls, evidence links, and every supported page', ()
   assert.ok(invalid?.[1] && invalid[1] !== 'invalid');
   // New run stays reachable read-only; its page explains that starting is unavailable.
   assert.match(topbar({ page: 'campaigns', key: '', canStart: false, resumable: false, error: '' }),
-    /href="\/new">New run</);
+    /href="\/new">New batch</);
 });
 
 

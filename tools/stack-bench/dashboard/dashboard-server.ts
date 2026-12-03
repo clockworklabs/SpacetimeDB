@@ -41,7 +41,6 @@ const STATIC = new Map<string, readonly [file: string, contentType: string]>([
   ['/check-guide.js', ['check-guide.js', 'text/javascript; charset=utf-8']],
   ['/climb.js', ['climb.js', 'text/javascript; charset=utf-8']],
   ['/format.js', ['format.js', 'text/javascript; charset=utf-8']],
-  ['/progress-chart.js', ['progress-chart.js', 'text/javascript; charset=utf-8']],
   ['/graph.js', ['graph.js', 'text/javascript; charset=utf-8']],
   ['/metrics.js', ['metrics.js', 'text/javascript; charset=utf-8']],
   // Shared with the CLI so a state has one name on every surface.
@@ -600,7 +599,7 @@ export function createDashboardServer(options: DashboardServerOptions) {
           if (!rest) return json(response, 200, await reader.read('campaignLiveSheet', resultsRoot, key));
           if (rest === 'live') return json(response, 200, await reader.read('campaignLiveUpdate', resultsRoot, key));
           if (rest === 'progression') {
-            const progression = await reader.read('campaignLiveProgression', resultsRoot, key);
+            const progression = await reader.read('campaignProgression', resultsRoot, key);
             return progression
               ? json(response, 200, progression)
               : json(response, 404, { error: 'Progression is recorded for dependency campaigns only.' });

@@ -29,49 +29,109 @@ test('invalid completion is not displayed as a low application score', () => {
   assert.equal(completionLabel({ ...attempt, status: 'completed' }, features), 'Excluded');
 });
 
-// Distinct aggregate and selected values catch accidental cross-repetition labels.
-test('campaign separates aggregate scores from selected evidence and explains pending tabs', () => {
-  const attempt: SheetAttempt = {
-    id: 'selected', repetition: 2, status: 'running', phase: 'building', stalling: false,
-    excluded: null, continued: false, logUpdatedAt: null, score: null, unaided: null,
-    repairs: { used: 2, budget: 10 }, timeSec: null, executionStartedAt: null,
-    executionCompletedAt: null, spendPending: true, spend: { status: 'unknown', costUsd: null },
-    completion: null, variant: 'neutral', climb: [],
-  };
-  const sheet: CampaignSheet = {
+const SPEND = { status: 'exact' as const, costUsd: 2 };
+
+function sheetAttempt(fields: Partial<SheetAttempt> & Pick<SheetAttempt, 'id'>): SheetAttempt {
+  return { repetition: 1, status: 'completed', phase: 'done', stalling: false, excluded: null,
+    logUpdatedAt: null, score: null, unaided: null, repairs: { used: 0, budget: 0 },
+    timeSec: null, executionStartedAt: '2026-12-01T00:00:00.000Z', executionCompletedAt: null,
+    spendPending: false, spend: SPEND, completion: null, climb: [], row: 0,
+    board: null, levels: null, questlines: null, ...fields };
+}
+
+function exampleSheet(stacks: CampaignSheet['stacks'], rows: CampaignSheet['rows']): CampaignSheet {
+  return {
     key: 'example', id: 'example', title: 'Example', status: 'running', mode: 'dependency',
     levels: [1], repetitions: 2, provisional: true, mixedScope: false, executions: 1,
-    resumable: false, createdAt: '', updatedAt: '',
+    resumable: false, createdAt: '', updatedAt: '', spend: SPEND, rows,
     facts: { mode: 'dependency', workSelection: 'progressive', repairSelection: 'feature',
-      repairLimits: { perFeature: 5 }, agent: null, model: null,
-      guidance: 'neutral', productionQuality: false, recipes: [], timeLimitMinutes: 240, spendLimitUsd: 50,
-      controllerImage: null, buildImage: null, planSha256: 'example', grading: 'pending', gradingReasons: [] },
-    stacks: [{ stack: 'spacetime', costPerValidRun: 6, selectedAttemptId: attempt.id, score: 82, points: null,
-      unaided: null, continued: false, regressions: 0,
-      timeSec: null, spend: attempt.spend, spendPending: true, completionRate: null, n: 1,
-      attempts: [attempt], levels: null,
-      questlines: [{ id: 'catalog', title: 'Catalog', score: 20, nodes: [] }] }],
+      repairLimits: { perFeature: 5 }, productionQuality: false, recipes: [], timeLimitMinutes: 240, spendLimitUsd: 50,
+      controllerImage: null, buildImage: null, planSha256: 'example', grading: 'pending' },
+    stacks,
   };
+}
+
+const ROWS: CampaignSheet['rows'] = [
+  { model: 'claude-opus-5-5', agent: 'claude-code', effort: 'high', guidance: null },
+  { model: 'gpt-6.2-sol', agent: 'codex', effort: 'medium', guidance: null },
+];
+
+const cells = (page: string): string[] => [...page.split('<table class="board">')[1]!.split('</table>')[0]!
+  .matchAll(/<td class="([^"]*)">([^<]*)<\/td>/g)].map(match => `${match[2]}|${match[1]}`);
+
+// The site's rules: excluded and unfinished runs stay out of a cell, a cell with
+// no valid run is a dash, cost is blank when a run's cost is unknown, and the
+// best value is marked only when two or more models have one.
+test('the batch leaderboard follows the published leaderboard rules', () => {
+  const board = (passed: number, costUsd: number | null = 2) => ({ features: { passed, total: 20 }, costUsd });
+  const sheet = exampleSheet([
+    { stack: 'spacetime', attempts: [
+      sheetAttempt({ id: 'a1', board: board(10, 1) }),
+      sheetAttempt({ id: 'a2', repetition: 2, board: board(20, 3) }),
+      sheetAttempt({ id: 'b1', row: 1, board: board(16) }),
+      sheetAttempt({ id: 'b2', row: 1, repetition: 2, status: 'invalid', excluded: 'harness_failure',
+        spend: { status: 'exact', costUsd: 50 } }),
+    ] },
+    { stack: 'postgres', attempts: [
+      sheetAttempt({ id: 'a3', board: board(5, null) }),
+      sheetAttempt({ id: 'a4', repetition: 2, status: 'running', phase: 'Building catalog search' }),
+      sheetAttempt({ id: 'b3', row: 1, status: 'pending', executionStartedAt: null }),
+    ] },
+  ], ROWS);
   const page = campaignPage({ sheet, progression: null, view: 'grid', step: 0 });
-  const selected = page.slice(page.indexOf('feature-progress'), page.indexOf('<h3>Results</h3>'));
-  assert.match(page, /82%/);
-  assert.match(selected, /20%/);
-  assert.match(selected, /2 \/ 10/);
-  assert.doesNotMatch(selected, /82%|9 \/ 10|Questline average/);
-  assert.match(page, /Valid runs/);
-  const metricsTable = page.split('<h3>Results</h3>')[1]!.split('</table>')[0]!;
-  assert.match(metricsTable, /\$6\.00/);
-  const noRepairSheet = { ...sheet, repetitions: 1, stacks: sheet.stacks.map(stack => ({
-    ...stack, attempts: [{ ...attempt, model: 'gpt-6-astra', effort: 'medium', repairs: { used: 0, budget: 0 },
-      featureCompletion: { passed: 20, selected: 27, rate: 20 / 27 },
-      completion: { passed: 98, selected: 111, failed: 13, blocked: 0, unmeasured: 0, rate: 98 / 111 } }],
-  })) };
-  const noRepairPage = campaignPage({ sheet: noRepairSheet, progression: null, view: 'grid', step: 0 });
-  assert.doesNotMatch(noRepairPage, /<th>Repairs<|Before repairs|<small>Rep 1/);
-  assert.match(noRepairPage, /Astra[^(]*\(medium\)/);
-  assert.match(noRepairPage, /Features passed/);
-  assert.match(noRepairPage, /Checks passed/);
-  assert.match(noRepairPage, /<td>20 \/ 27<\/td><td>98 \/ 111<\/td>/);
+  // Opus: Spacetime 30/40 = 75%, Postgres 5/20 = 25% (still running), average by runs 58.3%,
+  // cost blank because Postgres has an unknown cost. Sol: Spacetime 80%, Postgres no valid run.
+  assert.deepEqual(cells(page), [
+    '58.3%|num strong', '—|num divide', '75.0%|num', '25.0%|num live',
+    '80.0%|num strong best', '$2.00|num divide', '80.0%|num best', '—|num live',
+  ]);
+  assert.match(page, /Claude Opus 5\.5<\/b><span>Claude Code, high/);
+  assert.match(page, /Excluded: harness failure/);
+  assert.match(page, /Building catalog search/);
+  assert.match(page, /Provisional/);
+  const single = exampleSheet([sheet.stacks[0]!], [ROWS[0]!]);
+  single.stacks[0]!.attempts = single.stacks[0]!.attempts.filter(attempt => attempt.row === 0);
+  const one = campaignPage({ sheet: single, progression: null, view: 'grid', step: 0 });
+  assert.doesNotMatch(one, />Average</);
+  assert.deepEqual(cells(one), ['$2.00|num divide', '75.0%|num strong']);
+  assert.doesNotMatch(one, /aria-label="Model"/, 'one model needs no picker');
+  assert.match(page, /aria-label="Model"/);
+  assert.match(page, /Runs each<\/span><b>2</);
+  const mixed = campaignPage({ sheet: { ...sheet, repetitions: null }, progression: null, view: 'grid', step: 0 });
+  assert.match(mixed, /Runs each<\/span><b>Mixed</, 'stacks that set different run counts');
+});
+
+test('the model picker selects that model\'s runs, and same-model rows say how they differ', () => {
+  const group = (score: number) => [{ id: 'catalog', title: 'Catalog', score, nodes: [] }];
+  const rows = [ROWS[0]!, { ...ROWS[0]!, effort: 'max' }];
+  const sheet = exampleSheet([{ stack: 'spacetime', attempts: [
+    sheetAttempt({ id: 'a1', questlines: group(40) }),
+    sheetAttempt({ id: 'b1', row: 1, questlines: group(70) }),
+  ] }], rows);
+  const first = campaignPage({ sheet, progression: null, view: 'grid', step: 0 });
+  const second = campaignPage({ sheet, progression: null, view: 'grid', step: 0, model: 1 });
+  assert.match(first, />40%</);
+  assert.match(second, />70%</);
+  assert.doesNotMatch(second, />40%</);
+  assert.match(second, /Claude Opus 5\.5 \(Claude Code, max\) on Spacetime/);
+  assert.match(second, /aria-current="page" href="\?model=1">Claude Opus 5\.5 \(Claude Code, max\)</);
+});
+
+test('repair columns appear only when the batch used or planned repairs', () => {
+  const plain = exampleSheet([{ stack: 'spacetime', attempts: [sheetAttempt({ id: 'a1' })] }], [ROWS[0]!]);
+  assert.doesNotMatch(campaignPage({ sheet: plain, progression: null, view: 'grid', step: 0 }), />First build</);
+  const repaired = exampleSheet([{ stack: 'spacetime', attempts: [
+    sheetAttempt({ id: 'a1', repairs: { used: 1, budget: 5 } })] }], [ROWS[0]!]);
+  const page = campaignPage({ sheet: repaired, progression: null, view: 'grid', step: 0 });
+  assert.match(page, />First build</);
+  assert.match(page, /<th class="num">Repairs<\/th>/);
+});
+
+test('run pages keep evidence tabs and controls', () => {
+  const attempt = sheetAttempt({ id: 'selected', repetition: 2, status: 'running', phase: 'building',
+    repairs: { used: 2, budget: 10 }, executionStartedAt: null, spendPending: true,
+    spend: { status: 'unknown', costUsd: null } });
+  const sheet = exampleSheet([{ stack: 'spacetime', attempts: [attempt] }], [ROWS[0]!]);
   for (const tab of ['checks', 'screenshots', 'files', 'log'] as const) {
     const detail = attemptPage({ sheet, attemptId: attempt.id, tab, checks: null, evidence: null, log: '' });
     assert.match(detail, /Earlier fixes and feedback are retained/);
@@ -143,8 +203,11 @@ test('campaign separates aggregate scores from selected evidence and explains pe
     nodes: [{ id: 'item', title: 'Item', questline: 'catalog', depth: 1, dependencies: [] }],
     stacks: [],
   };
+  // The third run has not started, so the second is each stack's selected run.
   sheet.stacks = ['spacetime', 'postgres', 'mongodb', 'custom-sql', 'custom-kv'].map(stack => ({
-    ...sheet.stacks[0]!, stack, selectedAttemptId: `${stack}-2`,
+    stack, attempts: [1, 2, 3].map(repetition => sheetAttempt({
+      id: `${stack}-${repetition}`, repetition, status: 'running',
+      executionStartedAt: repetition === 3 ? null : '2026-12-01T00:00:00.000Z' })),
   }));
   progression.stacks = sheet.stacks.flatMap(stack => [1, 2, 3].map(repetition => ({
     stack: stack.stack, attemptId: `${stack.stack}-${repetition}`, updatedAt: '',
@@ -159,7 +222,7 @@ test('campaign separates aggregate scores from selected evidence and explains pe
   assert.equal((detail.match(/class="d f"/g) ?? []).length, 1);
   assert.doesNotMatch(detail, /class="d p"/);
   assert.match(detail, /Feature dependency graph/);
-  const selectedTracks = selectedProgression(progression, sheet);
+  const selectedTracks = selectedProgression(progression, sheet, 0);
   const gridPage = campaignPage({ sheet, progression, view: 'grid', step: 0 });
   const comparison = gridPage.split('<table class="sheet">')[1]!.split('</table>')[0]!;
   assert.equal((comparison.split('</thead>')[0]!.match(/scope="col"/g) ?? []).length, 6);

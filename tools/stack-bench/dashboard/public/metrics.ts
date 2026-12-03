@@ -126,13 +126,47 @@ export function attemptMetrics(attempt: MetricAttempt): AttemptMetrics | null {
   };
 }
 
-export function attemptExcluded(attempt: MetricAttempt): string | null {
+// The plan's own exclusion list decides, as it does when results are published.
+export function attemptExcluded(attempt: MetricAttempt,
+  excludedOutcomes: ReadonlySet<string> = EXCLUDED_OUTCOMES): string | null {
   const outcome = attempt.execution?.outcome ?? attempt.result?.outcome;
   if (attempt.status === 'invalid') return attempt.execution?.reason ?? outcome ?? 'excluded';
   if (attempt.result?.unreadable && attempt.status !== 'running') return `Result validation failed: ${attempt.result.unreadable}`;
   // 'ungraded' on an attempt still running means "not yet", not "thrown out".
-  if (outcome && EXCLUDED_OUTCOMES.has(outcome) && attempt.status === 'completed') return outcome;
+  if (outcome && excludedOutcomes.has(outcome) && attempt.status === 'completed') return outcome;
   return null;
+}
+
+// The leaderboard's score, as stackbench.org computes it: the features passed
+// over the features selected, across a model's finished valid runs on a stack.
+export interface BoardRun {
+  features: { passed: number; total: number };
+  costUsd: number | null;
+}
+
+export interface BoardCell {
+  runs: number;
+  score: number;
+  costUsd: number | null;
+}
+
+export function boardCell(runs: readonly BoardRun[]): BoardCell | null {
+  if (!runs.length || new Set(runs.map(run => run.features.total)).size > 1) return null;
+  const passed = runs.reduce((sum, run) => sum + run.features.passed, 0);
+  const costs = runs.map(run => run.costUsd);
+  return { runs: runs.length, score: passed / (runs.length * runs[0]!.features.total),
+    costUsd: costs.every(cost => cost !== null)
+      ? costs.reduce((sum, cost) => sum + cost!, 0) / costs.length : null };
+}
+
+// Average and cost cover the stacks a model has results on, weighted by runs.
+export function boardRow(cells: ReadonlyArray<BoardCell | null>): { average: number | null; costUsd: number | null } {
+  const present = cells.filter((cell): cell is BoardCell => cell !== null);
+  const runs = present.reduce((sum, cell) => sum + cell.runs, 0);
+  if (!runs) return { average: null, costUsd: null };
+  return { average: present.reduce((sum, cell) => sum + cell.score * cell.runs, 0) / runs,
+    costUsd: present.every(cell => cell.costUsd !== null)
+      ? present.reduce((sum, cell) => sum + cell.costUsd! * cell.runs, 0) / runs : null };
 }
 
 // Compare results only when they share the same recorded test plan.

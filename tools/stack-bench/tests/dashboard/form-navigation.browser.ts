@@ -21,20 +21,20 @@ test('form errors stay on their page, including responses received after navigat
   await page.goto(`${origin}/new`);
   await page.getByRole('button', { name: 'Review run', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Navigation test: no account' }).waitFor();
-  await page.getByRole('link', { name: 'Campaigns', exact: true }).first().click();
-  await page.getByRole('link', { name: 'New run', exact: true }).click();
+  await page.getByRole('link', { name: 'Batches', exact: true }).first().click();
+  await page.getByRole('link', { name: 'New batch', exact: true }).click();
   assert.equal(await page.getByText('Navigation test: no account', { exact: true }).count(), 0);
 
   delayed = true;
   const submitted = page.waitForRequest('**/api/runs/prepare');
   await page.getByRole('button', { name: 'Review run', exact: true }).click();
   await submitted;
-  await page.getByRole('link', { name: 'Campaigns', exact: true }).first().click();
+  await page.getByRole('link', { name: 'Batches', exact: true }).first().click();
   const received = page.waitForResponse('**/api/runs/prepare');
   assert.ok(release, 'the review request reached the interceptor');
   release();
   await received;
-  await page.getByRole('link', { name: 'New run', exact: true }).click();
+  await page.getByRole('link', { name: 'New batch', exact: true }).click();
   await page.getByRole('button', { name: 'Review run', exact: true }).waitFor();
   assert.equal(await page.getByText('Navigation test: no account', { exact: true }).count(), 0);
 });

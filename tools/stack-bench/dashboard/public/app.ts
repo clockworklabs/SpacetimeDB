@@ -38,8 +38,7 @@ interface Route {
   filter: CampaignFilter;
   page: number;
   view: QuestlineView;
-  chart: 'completion' | 'cost' | 'distribution';
-  unit: 'checks' | 'features';
+  model: number;
   step: number;
   tab: AttemptTab;
 }
@@ -62,7 +61,6 @@ const state = {
   form: { error: '' } as RunForm,
   sheets: new Map<string, CampaignSheet>(),
   progression: new Map<string, CampaignProgression | null>(),
-  hiddenChartRuns: new Map<string, Set<string>>(),
   checks: new Map<string, AttemptChecks>(),
   evidence: new Map<string, AttemptPackage>(),
   timeBudgets: new Map<string, ReturnType<typeof readCampaignTimeBudget>>(),
@@ -97,8 +95,7 @@ function route(): Route {
     page: /^\d+$/.test(url.searchParams.get('page') ?? '1') && Number.isSafeInteger(Number(url.searchParams.get('page') ?? 1))
       ? Math.max(1, Number(url.searchParams.get('page') ?? 1)) : 1,
     view: pick(VIEWS, 'questlines', 'grid'),
-    chart: pick(['completion', 'cost', 'distribution'] as const, 'chart', 'completion'),
-    unit: pick(['checks', 'features'] as const, 'unit', 'features'),
+    model: /^\d+$/.test(url.searchParams.get('model') ?? '') ? Number(url.searchParams.get('model')) : 0,
     step: Math.max(0, Number(url.searchParams.get('step') ?? 0)),
     tab: pick(TABS, 'tab', 'checks'),
   };
@@ -157,9 +154,9 @@ function page(current: Route): string {
   const sheet = state.sheets.get(current.key) ?? null;
   const pending = state.pendingJobs.get(current.key);
   if (pending) return `<div class="page"><h2>${esc(pending.pendingJob.job.key)}</h2><p>${esc(pending.pendingJob.status)}</p>`
-    + `<p>${esc(pending.dispatchError ?? pending.pendingJob.error ?? pending.pendingJob.capacityWait?.reason ?? 'Waiting for the campaign to start. This page updates automatically.')}</p>`
+    + `<p>${esc(pending.dispatchError ?? pending.pendingJob.error ?? pending.pendingJob.capacityWait?.reason ?? 'Waiting for the batch to start. This page updates automatically.')}</p>`
     + (state.canStart && ['queued', 'running'].includes(pending.pendingJob.status)
-      ? '<form data-run="job-cancel"><button class="btn" type="submit">Cancel run</button></form>' : '')
+      ? '<form data-run="job-cancel"><button class="btn" type="submit">Cancel batch</button></form>' : '')
     + (state.canStart && pending.pendingJob.status === 'queued' && pending.dispatchError
       ? '<form data-run="job-start"><button class="btn" type="submit">Retry worker</button></form>' : '')
     + (state.form.error ? `<p class="err">${esc(state.form.error)}</p>` : '') + '</div>';
@@ -174,7 +171,7 @@ function page(current: Route): string {
       references: state.references,
       loading: loading && (!state.overviewLoaded || state.overviewQuery !== `${current.filter}:${current.page}`) });
   }
-  if (!sheet) return `<div class="page"><div class="crumbs"><a href="/">Campaigns</a> / `
+  if (!sheet) return `<div class="page"><div class="crumbs"><a href="/">Batches</a> / `
     + `<b>${esc(current.key)}</b></div></div>`;
   if (current.attempt) {
     return attemptPage({ sheet, progression: state.progression.get(current.key) ?? null,
@@ -187,8 +184,7 @@ function page(current: Route): string {
       log: state.log.attempt === current.attempt ? state.log.text : '' });
   }
   return campaignPage({ sheet, progression: state.progression.get(current.key) ?? null,
-    view: current.view, step: current.step, chart: current.chart, unit: current.unit,
-    hiddenChartRuns: state.hiddenChartRuns.get(current.key) });
+    view: current.view, model: Math.min(current.model, Math.max(0, sheet.rows.length - 1)), step: current.step });
 }
 
 function sync(current: Element, next: Element): void {
@@ -248,7 +244,7 @@ function render(): void {
     ? state.sheets.has(current.key) : state.overviewLoaded;
   next.innerHTML = `${chrome(current)}<main aria-busy="${loading}">`
     + (state.readError ? `<div class="page err" role="alert">${esc(state.readError)} <button type="button" data-retry>Retry</button></div>` : '')
-    + (loading && !ready && current.key ? `<div class="page"><div class="title"><h2>${current.attempt ? 'Run details' : 'Campaign'}</h2></div>`
+    + (loading && !ready && current.key ? `<div class="page"><div class="title"><h2>${current.attempt ? 'Run' : 'Batch'}</h2></div>`
       + '<div class="loading" role="status">Loading…</div></div>' : page(current))
     + '</main>';
   const transcript = root.querySelector<HTMLElement>('.transcript');
@@ -335,21 +331,13 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
         void load(); // Evidence changed while a log refresh was in flight.
         return;
       }
-      const progression = state.progression.get(key);
       for (const stack of sheet.stacks) {
         const fresh = update.stacks.find(entry => entry.stack === stack.stack);
-        stack.liveSpend = fresh?.liveSpend ?? undefined;
         for (const attempt of stack.attempts) {
           const live = fresh?.attempts.find(entry => entry.id === attempt.id);
           if (!live) continue;
-          const { liveCosts, liveSpend, ...fields } = live;
+          const { liveSpend, ...fields } = live;
           Object.assign(attempt, fields, { liveSpend: liveSpend ?? undefined });
-          let track = progression?.stacks.find(entry => entry.attemptId === attempt.id);
-          if (!track && progression && liveCosts.length) {
-            track = { stack: stack.stack, attemptId: attempt.id, updatedAt: update.updatedAt, steps: [], costs: [] };
-            progression.stacks.push(track);
-          }
-          if (track) track.liveCosts = liveCosts.length ? liveCosts : undefined;
         }
       }
     }));
@@ -437,7 +425,8 @@ function stepTo(offset: number): void {
   const progression = state.progression.get(current.key) ?? null;
   const sheet = state.sheets.get(current.key);
   if (!progression || !sheet) return;
-  const total = replayTimeline(selectedProgression(progression, sheet)).length;
+  const total = replayTimeline(selectedProgression(progression, sheet,
+    Math.min(current.model, Math.max(0, sheet.rows.length - 1)))).length;
   const next = Math.min(Math.max(0, current.step + offset), Math.max(0, total - 1));
   const url = new URL(location.href);
   url.searchParams.set('step', String(next));
@@ -488,18 +477,6 @@ function subscribe(): void {
 }
 
 let helpClose = 0;
-for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) document.addEventListener(type, event => {
-  if (!(event.target instanceof Element)) return;
-  const series = event.target.closest<HTMLElement>('[data-chart-series]');
-  if (!series) return;
-  const lines = [...series.closest('.page')?.querySelectorAll<HTMLElement>('[data-chart-series]') ?? []];
-  const active = (type === 'pointerover' || type === 'focusin')
-    && lines.some(line => line.dataset.chartSeries === series.dataset.chartSeries);
-  for (const line of lines) {
-    line.classList.toggle('is-muted', active && line.dataset.chartSeries !== series.dataset.chartSeries);
-    line.classList.toggle('is-highlighted', active && line.dataset.chartSeries === series.dataset.chartSeries);
-  }
-});
 for (const type of ['pointerover', 'focusin']) document.addEventListener(type, event => {
   if (!(event.target instanceof Element)) return;
   if (!event.target.closest('.metric-help, .metric-tooltip')) return;
@@ -520,19 +497,6 @@ for (const type of ['pointerout', 'focusout']) document.addEventListener(type, e
 document.addEventListener('click', event => {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
     || event.shiftKey || event.altKey) return;
-  const chartToggle = (event.target as Element | null)?.closest<HTMLElement>('[data-chart-run], [data-chart-stack]');
-  if (chartToggle) {
-    const key = route().key;
-    const hidden = state.hiddenChartRuns.get(key) ?? new Set<string>();
-    const ids = chartToggle.dataset.chartRun !== undefined ? [chartToggle.dataset.chartRun]
-      : state.sheets.get(key)?.stacks.find(stack => stack.stack === chartToggle.dataset.chartStack)
-        ?.attempts.map(attempt => attempt.id) ?? [];
-    const hide = ids.some(id => !hidden.has(id));
-    for (const id of ids) { if (hide) hidden.add(id); else hidden.delete(id); }
-    state.hiddenChartRuns.set(key, hidden);
-    render();
-    return;
-  }
   if ((event.target as Element | null)?.closest('[data-retry]')) {
     void load(true);
     return;
@@ -621,10 +585,10 @@ async function post(form: HTMLFormElement): Promise<void> {
     if (response.status === 403) { state.csrfToken = ''; void load(); }
     submittedForm.error =
       (timeAccepted ? 'Time was added, but resume failed. ' : '')
-      + (failure.error || `Request failed (HTTP ${response.status}). Check campaign status before retrying.`);
+      + (failure.error || `Request failed (HTTP ${response.status}). Check the batch status before retrying.`);
   } catch {
     submittedForm.error = (timeAccepted ? 'Time was added. Could not confirm resume. ' : 'Could not confirm the request. ')
-      + 'Check campaign status before retrying.';
+      + 'Check the batch status before retrying.';
   } finally {
     submitting = false;
     render();

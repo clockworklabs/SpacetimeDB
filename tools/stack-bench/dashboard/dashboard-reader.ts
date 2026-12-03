@@ -1,10 +1,11 @@
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { attemptChecks, attemptPackage, attemptTranscript, attemptLogSlice } from './dashboard-attempt.js';
-import { campaignLiveSheet, campaignLiveUpdate, campaignLiveProgression } from './dashboard-live.js';
+import { campaignLiveSheet, campaignLiveUpdate } from './dashboard-live.js';
+import { campaignProgression } from './dashboard-progression.js';
 import { overviewPage } from './dashboard-overview.js';
 import { discoverPlans } from './dashboard-model.js';
 
-const reads = { overviewPage, campaignLiveSheet, campaignLiveUpdate, campaignLiveProgression,
+const reads = { overviewPage, campaignLiveSheet, campaignLiveUpdate, campaignProgression,
   attemptChecks, attemptPackage, attemptTranscript, attemptLogSlice, discoverPlans };
 type ReadName = keyof typeof reads;
 
