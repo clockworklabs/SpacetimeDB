@@ -1,6 +1,7 @@
 import {
   forwardRef,
   type CSSProperties,
+  type PointerEvent,
   type PointerEventHandler,
 } from 'react';
 import { CardFrame } from '../art/CardFrame';
@@ -11,7 +12,7 @@ import { FleetMark } from '../art/Motherships';
 import { ShipArt } from '../art/Ships';
 import { SpellArt } from '../art/Spells';
 import type * as Types from '../module_bindings/types';
-import type { Box } from '../motion/animate';
+import { PIECES, type Box } from '../motion/animate';
 import type { Drag } from './useDrag';
 
 function weightClass(cost: number) {
@@ -230,17 +231,6 @@ function CardFace({ card }: { card: CardLook }) {
   );
 }
 
-const FRAGMENTS = [
-  { x: -0.9, y: -0.5, turn: -160 },
-  { x: -0.3, y: -1.0, turn: 120 },
-  { x: 0.5, y: -0.9, turn: 200 },
-  { x: 1.0, y: -0.2, turn: -90 },
-  { x: 0.8, y: 0.7, turn: 150 },
-  { x: 0.1, y: 1.0, turn: -200 },
-  { x: -0.7, y: 0.8, turn: 110 },
-  { x: -1.0, y: 0.1, turn: -130 },
-];
-
 export function ShipWreck({
   ship,
   box,
@@ -253,13 +243,14 @@ export function ShipWreck({
   return (
     <span
       aria-hidden="true"
-      className="wreck"
+      className={ship.holo ? 'wreck holo' : 'wreck'}
       style={
         {
           left: box.left,
           top: box.top,
           width: box.width,
           '--delay': `${delay}ms`,
+          '--power': Math.min(1, ship.maxHull / 6),
         } as CSSProperties
       }
     >
@@ -273,8 +264,10 @@ export function ShipWreck({
           <ShipArt card={ship.definitionId} />
         </Emblem>
       </span>
+      <span className="wreck-glow" />
       <span className="wreck-burst" />
-      {FRAGMENTS.map(({ x, y, turn }, index) => (
+      <span className="wreck-shock" />
+      {PIECES.map(({ x, y, turn }, index) => (
         <span
           className="wreck-piece"
           key={index}
@@ -317,6 +310,22 @@ function lookOf(card: CardLook) {
   ];
 }
 
+// Where the mouse is on a holo card, from 0 to 1, for its tilt and sheen.
+function lean(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType !== 'mouse') return;
+  const card = event.currentTarget;
+  const box = card.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  card.style.setProperty('--lean-x', x.toFixed(3));
+  card.style.setProperty('--lean-y', y.toFixed(3));
+}
+
+function straighten(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty('--lean-x');
+  event.currentTarget.style.removeProperty('--lean-y');
+}
+
 export function HandCard({
   card,
   playable,
@@ -351,6 +360,8 @@ export function HandCard({
         disabled={!playable}
         onClick={onClick}
         onPointerDown={onPointerDown}
+        onPointerMove={card.holo ? lean : undefined}
+        onPointerLeave={card.holo ? straighten : undefined}
         type="button"
       >
         <CardFace card={card} />

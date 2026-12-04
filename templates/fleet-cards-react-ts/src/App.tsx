@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useReducer, useSpacetimeDB, useTable } from 'spacetimedb/react';
 import './App.css';
-import { MothershipArt } from './art/Motherships';
 import { Board } from './board/Board';
 import { GameMenu } from './board/GameMenu';
 import { reducers, tables } from './module_bindings';
-import { Lobby, NameForm, Radar } from './Screens';
+import { Lobby, NameForm, Radar, Result } from './Screens';
 import { boardOf } from './board/boardState';
 
 function messageFor(error: unknown) {
@@ -165,17 +164,7 @@ function App() {
           run(() => attack({ shipId, targetShipId }))
         }
         onEndTurn={() => run(() => endTurn())}
-        result={
-          finished && (
-            <section className={won ? 'result ally' : 'result enemy'}>
-              <MothershipArt enemy={!won} />
-              <h2>{won ? 'Victory' : 'Defeat'}</h2>
-              <button className="large" onClick={find} type="button">
-                Play again
-              </button>
-            </section>
-          )
-        }
+        result={finished && <Result won={won} onPlayAgain={find} />}
       />
     </main>
   );

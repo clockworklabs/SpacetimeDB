@@ -175,11 +175,16 @@
   opacity: 1;
 }
 
+/* `--power`, from 0 to 1, makes the explosion bigger. */
 .wreck {
   aspect-ratio: 1;
   pointer-events: none;
   position: fixed;
   z-index: 3;
+}
+
+.wreck.blast {
+  z-index: 35;
 }
 
 .wreck-ship {
@@ -202,6 +207,37 @@
   }
 }
 
+.wreck-glow {
+  animation: wreck-glow 0.5s var(--delay) ease-out both;
+  background: radial-gradient(
+    circle,
+    #fff 0 12%,
+    color-mix(in srgb, var(--yellow) 80%, transparent) 30%,
+    color-mix(in srgb, var(--side) 40%, transparent) 52%,
+    transparent 70%
+  );
+  border-radius: 50%;
+  inset: -40%;
+  mix-blend-mode: screen;
+  position: absolute;
+}
+
+@keyframes wreck-glow {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    scale: calc(1 + var(--power) * 0.6);
+  }
+}
+
 .wreck-burst {
   animation: wreck-burst 0.55s calc(var(--delay) + 0.12s) ease-out both;
   border: 3px solid var(--side);
@@ -221,11 +257,34 @@
 
   to {
     opacity: 0;
-    scale: 1.7;
+    scale: calc(1.4 + var(--power) * 0.8);
+  }
+}
+
+.wreck-shock {
+  animation: wreck-shock 0.7s calc(var(--delay) + 0.05s) ease-out both;
+  border: 2px solid rgb(255 255 255 / 85%);
+  border-radius: 50%;
+  inset: 30%;
+  position: absolute;
+}
+
+@keyframes wreck-shock {
+  from {
+    opacity: 1;
+    scale: 0.2;
+  }
+
+  to {
+    border-width: 0.5px;
+    opacity: 0;
+    scale: calc(3 + var(--power) * 2.5);
   }
 }
 
 .wreck-piece {
+  --reach: calc(700% + var(--power) * 700%);
+
   animation: wreck-piece 0.75s calc(var(--delay) + 0.12s)
     cubic-bezier(0.1, 0.7, 0.3, 1) both;
   background: var(--ring-grey);
@@ -243,6 +302,12 @@
   width: 9%;
 }
 
+/* Every third piece is still burning. */
+.wreck-piece:nth-child(3n) {
+  background: var(--yellow);
+  box-shadow: 0 0 6px var(--yellow);
+}
+
 @keyframes wreck-piece {
   from {
     opacity: 0;
@@ -254,8 +319,130 @@
 
   to {
     opacity: 0;
-    transform: translate(calc(var(--x) * 900%), calc(var(--y) * 900%))
+    transform: translate(
+        calc(var(--x) * var(--reach)),
+        calc(var(--y) * var(--reach))
+      )
       rotate(var(--turn));
+  }
+}
+
+/* A holo ship's wreck folds into a line and breaks into pixels. */
+.wreck.holo .wreck-ship {
+  animation: wreck-derez 0.45s var(--delay) linear both;
+}
+
+@keyframes wreck-derez {
+  15% {
+    opacity: 0.3;
+    translate: 5px 0;
+  }
+
+  28% {
+    opacity: 1;
+    translate: -4px 0;
+  }
+
+  40% {
+    filter: brightness(2) drop-shadow(0 0 8px var(--side));
+    opacity: 0.6;
+    scale: 1.04 0.9;
+    translate: 0;
+  }
+
+  72% {
+    filter: brightness(5) drop-shadow(0 0 10px var(--side));
+    opacity: 1;
+    scale: 1.25 0.03;
+  }
+
+  to {
+    filter: brightness(5) drop-shadow(0 0 10px var(--side));
+    opacity: 0;
+    scale: 0 0.03;
+  }
+}
+
+.wreck.holo .wreck-glow {
+  animation-delay: calc(var(--delay) + 0.3s);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--side) 50%, #fff) 0 15%,
+    color-mix(in srgb, var(--side) 35%, transparent) 50%,
+    transparent
+  );
+  border-radius: 0;
+  inset: 30% -40%;
+}
+
+.wreck.holo .wreck-burst {
+  animation: wreck-scanline 0.4s calc(var(--delay) + 0.3s) ease-out both;
+  background: linear-gradient(90deg, transparent, #fff, transparent);
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 0 14px 2px var(--side);
+  height: 3%;
+  inset: 48.5% -25% auto;
+}
+
+@keyframes wreck-scanline {
+  from {
+    opacity: 0;
+    scale: 0.3 1;
+  }
+
+  35% {
+    opacity: 1;
+    scale: 1 1;
+  }
+
+  to {
+    opacity: 0;
+    scale: calc(1.3 + var(--power) * 0.6) 0.4;
+  }
+}
+
+.wreck.holo .wreck-shock {
+  animation-delay: calc(var(--delay) + 0.3s);
+  border-color: color-mix(in srgb, var(--side) 60%, #fff);
+}
+
+.wreck.holo .wreck-piece {
+  animation: wreck-pixel 0.75s calc(var(--delay) + 0.32s)
+    cubic-bezier(0.1, 0.7, 0.3, 1) both;
+  background: var(--side);
+  box-shadow: 0 0 6px var(--side);
+  clip-path: none;
+  height: 6%;
+  width: 6%;
+}
+
+.wreck.holo .wreck-piece:nth-child(odd) {
+  background: color-mix(in srgb, var(--side) 35%, #fff);
+  height: 4%;
+  width: 4%;
+}
+
+@keyframes wreck-pixel {
+  from {
+    opacity: 0;
+  }
+
+  10%,
+  55% {
+    opacity: 1;
+  }
+
+  40% {
+    opacity: 0.4;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(
+      calc(var(--x) * var(--reach)),
+      calc(var(--y) * var(--reach))
+    );
   }
 }
 
@@ -418,6 +605,42 @@
 
 .hand-card.holo .card-name {
   color: color-mix(in srgb, var(--glyph) 40%, #fff);
+}
+
+.hand-slot .hand-card.holo {
+  transform: perspective(700px)
+    rotateX(calc((var(--lean-y, 0.5) - 0.5) * -18deg))
+    rotateY(calc((var(--lean-x, 0.5) - 0.5) * 22deg));
+  transition:
+    translate 0.18s,
+    scale 0.18s,
+    filter 0.18s,
+    transform 0.12s;
+}
+
+.hand-slot .hand-card.holo:hover:not(:disabled) .card::after {
+  background:
+    radial-gradient(
+      circle at calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%),
+      rgb(255 255 255 / 28%),
+      transparent 38%
+    ),
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+    ),
+    linear-gradient(
+        115deg,
+        rgb(255 76 76 / 42%),
+        rgb(251 220 142 / 42%),
+        rgb(76 244 144 / 42%),
+        rgb(2 190 250 / 42%),
+        rgb(176 123 255 / 42%),
+        rgb(255 76 76 / 42%)
+      )
+      calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%) / 300%
+      300%;
 }
 
 /* A sideways swipe scrolls the hand; any other drag moves the card. */
@@ -759,18 +982,32 @@
     animation: none !important;
   }
 
-  .wreck-ship {
+  .wreck-ship,
+  .wreck.holo .wreck-ship {
     animation-name: fade-away;
   }
 
+  .wreck-glow,
   .wreck-burst,
+  .wreck-shock,
   .wreck-piece {
     display: none;
   }
 
+  @keyframes fade-away {
+    to {
+      opacity: 0;
+    }
+  }
+
   .unit,
   .unit-ring,
-  .hand-card {
+  .hand-card,
+  .hand-slot .hand-card.holo {
     transition: none;
+  }
+
+  .hand-slot .hand-card.holo {
+    transform: none;
   }
 }

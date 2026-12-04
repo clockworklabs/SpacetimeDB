@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './GameMenu.css';
+import { isMuted, setMuted } from '../motion/sound';
 
 export function GameMenu({
   canConcede,
@@ -9,6 +10,7 @@ export function GameMenu({
   onConcede: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [sound, setSound] = useState(!isMuted());
   const menu = useRef<HTMLDivElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
 
@@ -49,6 +51,17 @@ export function GameMenu({
       </button>
       {open && canConcede && (
         <div className="game-menu-list" id="game-menu-list">
+          <button
+            aria-pressed={sound}
+            className="switch"
+            onClick={() => {
+              setMuted(sound);
+              setSound(!sound);
+            }}
+            type="button"
+          >
+            Sound
+          </button>
           <button
             className="danger"
             onClick={() => {

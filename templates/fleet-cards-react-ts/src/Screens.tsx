@@ -1,8 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import type { Timestamp } from 'spacetimedb';
 import { MothershipArt } from './art/Motherships';
 import { CardCode } from '../spacetimedb/src/codes';
 import { ShipArt } from './art/Ships';
+import { play } from './motion/sound';
 import { useTimeLeft } from './board/useTimeLeft';
 
 function Lockup({ hidden }: { hidden?: boolean }) {
@@ -87,5 +94,49 @@ export function Lobby({
         {error}
       </p>
     </main>
+  );
+}
+
+// Confetti for a victory, wreckage for a defeat: `x` is percent across the
+// screen, `wait` and `fall` are seconds.
+const FALLING = Array.from({ length: 36 }, (_, index) => ({
+  x: (index * 37) % 100,
+  wait: ((index * 7) % 23) / 10,
+  fall: 2.6 + ((index * 5) % 11) / 5,
+  turn: index % 2 ? 540 : -540,
+}));
+
+export function Result({
+  won,
+  onPlayAgain,
+}: {
+  won: boolean;
+  onPlayAgain: () => void;
+}) {
+  useEffect(() => play(won ? 'win' : 'lose'), [won]);
+  return (
+    <section className={won ? 'result ally' : 'result enemy'}>
+      <span aria-hidden="true" className="result-sky">
+        {FALLING.slice(0, won ? 36 : 16).map((piece, index) => (
+          <span
+            className="result-piece"
+            key={index}
+            style={
+              {
+                left: `${piece.x}%`,
+                animationDelay: `${piece.wait}s`,
+                animationDuration: `${won ? piece.fall : piece.fall * 1.8}s`,
+                '--turn': `${piece.turn}deg`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </span>
+      <MothershipArt enemy={!won} />
+      <h2>{won ? 'Victory' : 'Defeat'}</h2>
+      <button className="large" onClick={onPlayAgain} type="button">
+        Play again
+      </button>
+    </section>
   );
 }

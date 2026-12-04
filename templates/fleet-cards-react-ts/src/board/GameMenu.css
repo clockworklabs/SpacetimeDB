@@ -52,6 +52,30 @@
   text-align: left;
 }
 
+/* A light, not a new label, so the menu keeps its width. */
+.game-menu-list button.switch {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.game-menu-list button.switch::after {
+  background: var(--n5);
+  border-radius: 50%;
+  content: '';
+  height: 8px;
+  width: 8px;
+}
+
+.game-menu-list button.switch[aria-pressed='true']::after {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+.game-menu-list button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
 .game-menu-list button.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--red) 14%, transparent);
   color: var(--red);

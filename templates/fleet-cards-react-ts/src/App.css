@@ -248,9 +248,78 @@
   gap: 1.5rem;
   inset: 0;
   justify-items: center;
+  overflow: hidden;
   padding: 1rem;
   position: fixed;
   z-index: 50;
+}
+
+.result.ally::before {
+  animation: rays 24s linear infinite;
+  background: repeating-conic-gradient(
+    color-mix(in srgb, var(--side) 16%, transparent) 0 9deg,
+    transparent 9deg 18deg
+  );
+  content: '';
+  height: 200vmax;
+  left: calc(50% - 100vmax);
+  mask-image: radial-gradient(circle, #000 5%, transparent 45%);
+  position: absolute;
+  top: calc(50% - 100vmax);
+  width: 200vmax;
+  z-index: -1;
+}
+
+@keyframes rays {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.result-sky {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+
+.result-piece {
+  animation: fall linear infinite backwards;
+  background: var(--green);
+  height: 14px;
+  position: absolute;
+  top: 0;
+  width: 7px;
+}
+
+.result-piece:nth-child(4n + 1) {
+  background: var(--blue);
+}
+
+.result-piece:nth-child(4n + 2) {
+  background: var(--yellow);
+}
+
+.result-piece:nth-child(4n + 3) {
+  background: var(--text);
+}
+
+@keyframes fall {
+  from {
+    transform: translateY(-20px) rotate(0);
+  }
+
+  to {
+    transform: translateY(calc(100vh + 20px)) rotate(var(--turn));
+  }
+}
+
+.result.enemy .result-piece {
+  background: linear-gradient(135deg, var(--ring-grey), #6b2a2a);
+  clip-path: polygon(0 20%, 70% 0, 100% 60%, 30% 100%);
+  height: 18px;
+  opacity: 0.7;
+  width: 18px;
 }
 
 .result .mothership-art {
@@ -271,8 +340,58 @@
   padding: 0 0.06em 0.08em;
 }
 
+.result.ally h2 {
+  animation:
+    slam 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) 0.15s backwards,
+    shine 3s linear 0.8s infinite;
+  background:
+    linear-gradient(
+        100deg,
+        transparent 40%,
+        rgb(255 255 255 / 90%) 50%,
+        transparent 60%
+      ) -200%
+      0 / 200% 100% no-repeat,
+    linear-gradient(
+      #fff 0%,
+      color-mix(in srgb, var(--side) 30%, #fff) 45%,
+      #0b3a22 50%,
+      var(--side) 56%,
+      #fff 100%
+    );
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 #06261a)
+    drop-shadow(0 0 24px color-mix(in srgb, var(--side) 60%, transparent));
+  font-style: italic;
+  font-weight: 800;
+}
+
+@keyframes slam {
+  from {
+    opacity: 0;
+    scale: 3;
+  }
+}
+
+@keyframes shine {
+  to {
+    background-position:
+      300% 0,
+      0 0;
+  }
+}
+
 .result.enemy {
   --side: var(--red);
+
+  animation-duration: 1.4s;
+}
+
+.result.enemy .mothership-art {
+  animation-duration: 2.4s;
+  filter: grayscale(0.6)
+    drop-shadow(0 0 36px color-mix(in srgb, var(--side) 45%, transparent));
 }
 
 .result button {
@@ -306,9 +425,14 @@
   .radar-sweep,
   .radar-blip,
   .result,
-  .result * {
+  .result *,
+  .result::before {
     /* Beats the more specific .result rules above. */
     animation: none !important;
+  }
+
+  .result-sky {
+    display: none;
   }
 
   .radar-sweep {

@@ -8,6 +8,7 @@ import {
   IMPACT_MS,
   type Box,
 } from './animate';
+import { play } from './sound';
 
 export function PlayedCard({
   card,
@@ -61,6 +62,8 @@ export function PlayedCard({
     sentOff.current = true;
     const el = element.current!;
     const targets = aim();
+    if (type === 'Ship') play('whoosh');
+    else if (card.harm) play('zap');
     if (type === 'Ship' && targets[0] && !calm()) {
       const ship = centreOf(targets[0]);
       const size = lying().width * 0.45;
@@ -86,7 +89,7 @@ export function PlayedCard({
       if (type !== 'Ship' && layer) {
         const tone = card.harm ? 'var(--red)' : 'var(--green)';
         for (const target of targets) {
-          fireBolt(layer, el.getBoundingClientRect(), target, tone);
+          fireBolt(layer, el.getBoundingClientRect(), target, tone, card.harm);
         }
       }
       el.animate([{ opacity: 1, offset: 0.4 }, { opacity: 0 }], {

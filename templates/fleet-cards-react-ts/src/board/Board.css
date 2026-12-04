@@ -235,7 +235,10 @@
   display: grid;
   gap: 16px;
   grid-template-columns: 300px 1fr auto;
+  /* The turn banner must not widen the page. */
+  overflow-x: clip;
   padding: 4px 16px;
+  position: relative;
 }
 
 .turn-bar.turn-ally {
@@ -275,6 +278,58 @@
 .turn-enemy .turn-label::before {
   border-bottom-color: var(--side);
   margin-bottom: 6px;
+}
+
+.turn-banner {
+  animation: banner 1.5s cubic-bezier(0.3, 0.8, 0.4, 1) both;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--side) 22%, var(--space)) 20% 80%,
+    transparent
+  );
+  border-block: 2px solid var(--side);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--side) 35%, transparent);
+  color: var(--side);
+  font-family: var(--mono);
+  font-size: clamp(0.9rem, 3.4vw, 3rem);
+  font-style: italic;
+  font-weight: 800;
+  left: 0;
+  letter-spacing: 0.2em;
+  padding: 0.3em 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  text-align: center;
+  text-shadow: 0 0 18px var(--side);
+  text-transform: uppercase;
+  top: 50%;
+  translate: 0 -50%;
+  white-space: nowrap;
+  z-index: 20;
+}
+
+@keyframes banner {
+  from {
+    opacity: 0;
+    transform: translateX(-60%) skewX(-20deg);
+  }
+
+  22% {
+    opacity: 1;
+    transform: translateX(0) skewX(-8deg);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateX(2%) skewX(-8deg);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(60%) skewX(-20deg);
+  }
 }
 
 @keyframes turn-change {
@@ -472,5 +527,21 @@
   .turn-label,
   .timer.urgent .timer-value {
     animation: none !important;
+  }
+
+  .turn-banner {
+    animation-name: banner-fade;
+  }
+
+  @keyframes banner-fade {
+    from,
+    to {
+      opacity: 0;
+    }
+
+    20%,
+    70% {
+      opacity: 1;
+    }
   }
 }

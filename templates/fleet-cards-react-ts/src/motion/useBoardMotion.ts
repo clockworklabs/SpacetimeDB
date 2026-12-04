@@ -1,19 +1,23 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type * as Types from '../module_bindings/types';
 import {
+  BIG_HIT,
   calm,
   centreOf,
   drawnAt,
   flash,
   glide,
+  hitStop,
   IMPACT_MS,
   STRIKE_MS,
   jolt,
+  lightUp,
   recoil,
   shake,
   strike,
   type Box,
 } from './animate';
+import { play } from './sound';
 import { shipTarget, targetOf } from '../board/targeting';
 import type { BoardState } from '../board/boardState';
 import type { Step } from './useMoves';
@@ -35,6 +39,10 @@ type Pop = {
 
 const LEFTOVER_MS = 1300;
 const POP_GAP_MS = 350;
+// `.wreck.holo` in Cards.css flares this long after it starts.
+const HOLO_FLARE_MS = 300;
+const flaresAt = ({ ship, delay }: Destroyed) =>
+  delay + (ship.holo ? HOLO_FLARE_MS : 0);
 
 type Place = { x: number; y: number; art: Box };
 
@@ -44,25 +52,45 @@ function artOf(holder: Element): Box {
   return box && box.width > 0 ? box : holder.getBoundingClientRect();
 }
 
+// A drawn card flies from the pile and turns face up, while a copy of the
+// pile's top card turns away over it.
 function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
   const timing = {
     delay: order * 70,
-    duration: 420,
+    duration: 460,
     easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)',
     fill: 'backwards' as const,
   };
-  const from = pile?.getBoundingClientRect();
+  const pileBox = pile?.getBoundingClientRect();
+  const back = pile?.lastElementChild;
+  const card = slot.querySelector<HTMLElement>('.hand-card');
   if (calm()) {
     slot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
-  } else if (from && from.width > 0) {
-    slot.animate(
-      [
-        { transform: drawnAt(slot.getBoundingClientRect(), from) },
-        { transform: 'translateY(-36px) scale(1.12)', offset: 0.6 },
-        { transform: 'none' },
-      ],
-      timing
-    );
+  } else if (pileBox && pileBox.width > 0 && back && card) {
+    const at = card.getBoundingClientRect();
+    const path = (from: number, to: number) => [
+      {
+        transform: `${drawnAt(at, pileBox)} perspective(900px) rotateY(${from}deg)`,
+      },
+      {
+        transform: `translate(0, -36px) scale(1.12) perspective(900px) rotateY(${to + (from - to) / 3}deg)`,
+        offset: 0.55,
+      },
+      {
+        transform: `translate(0, 0) scale(1) perspective(900px) rotateY(${to}deg)`,
+      },
+    ];
+    card.style.backfaceVisibility = 'hidden';
+    card.animate(path(180, 0), timing).onfinish = () => {
+      card.style.backfaceVisibility = '';
+    };
+    const copy = document.createElement('span');
+    copy.className = 'drawn-back';
+    copy.style.cssText = `left: ${at.left}px; top: ${at.top}px; width: ${at.width}px; height: ${at.height}px`;
+    copy.append(back.cloneNode(true));
+    pile!.parentElement!.append(copy);
+    copy.animate(path(0, -180), { ...timing, fill: 'both' }).onfinish = () =>
+      copy.remove();
   } else {
     slot.animate(
       [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1 }],
@@ -85,7 +113,7 @@ export function useBoardMotion(
     step: Step;
     from: Box;
     reach: { x: number; y: number };
-    animation: Animation | undefined;
+    animations: Animation[];
   }>();
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
@@ -117,7 +145,8 @@ export function useBoardMotion(
       if (old) {
         glide(element, place.x - old.x, place.y - old.y);
       } else if (!opening && key.startsWith('card:')) {
-        dealIn(element, root.querySelector('.deck-pile'), dealt++);
+        dealIn(element, root.querySelector('.deck-pile'), dealt);
+        window.setTimeout(() => play('draw'), dealt++ * 70);
       }
     }
     for (const mothership of root.querySelectorAll('.mothership')) {
@@ -141,6 +170,7 @@ export function useBoardMotion(
           .querySelector(`[data-target="${shipTarget(what.value.shipId)}"]`)
           ?.closest<HTMLElement>('.lane');
         if (lane) jolt(lane);
+        window.setTimeout(() => play('land'), IMPACT_MS);
       }
       const diesAway = effects.some(
         effect =>
@@ -189,9 +219,11 @@ export function useBoardMotion(
       }
       if (!attack) continue;
       if (flown) {
-        const { animation, reach } = flown;
-        if (animation && Number(animation.currentTime) < STRIKE_MS) {
-          animation.currentTime = STRIKE_MS;
+        const { animations, reach } = flown;
+        for (const animation of animations) {
+          if (Number(animation.currentTime) < STRIKE_MS) {
+            animation.currentTime = STRIKE_MS;
+          }
         }
         const struck = root.querySelector<HTMLElement>(
           `[data-target="${targetOf(attack.targetShipId, !step.mine)}"] :is(.unit-art, .hull-core)`
@@ -206,6 +238,43 @@ export function useBoardMotion(
       }
     }
     animated.current = landed;
+
+    // One sound for all of it, when the first blow lands. A heavy blow or a
+    // destroyed ship also stops everything for a moment.
+    const hits = newPops.filter(pop => pop.kind === 'Damage');
+    const damage = hits.reduce((sum, pop) => sum + pop.amount, 0);
+    const first =
+      newWrecks.length > 0
+        ? newWrecks.map(flaresAt)
+        : newPops.map(pop => pop.delay);
+    // The finale has its own sound for a destroyed mothership.
+    const over = drawnBoard.me.hull <= 0 || drawnBoard.enemy.hull <= 0;
+    if (first.length > 0) {
+      const at = Math.min(...first);
+      if (!over)
+        window.setTimeout(
+          () =>
+            newWrecks.length > 0
+              ? play('boom', 1 + damage / 6)
+              : hits.length > 0
+                ? play('hit', 1 + damage / 4)
+                : play('repair'),
+          at
+        );
+      if (newWrecks.length > 0 || hits.some(pop => pop.amount >= BIG_HIT)) {
+        hitStop(root, at + 40);
+      }
+    }
+    for (const enemySide of new Set(newWrecks.map(wreck => wreck.enemy))) {
+      const lane = root.querySelector<HTMLElement>(
+        `.zone.${enemySide ? 'enemy' : 'ally'} .lane`
+      );
+      const at = Math.min(
+        ...newWrecks.filter(wreck => wreck.enemy === enemySide).map(flaresAt)
+      );
+      if (lane) lightUp(lane, at);
+    }
+
     if (newWrecks.length > 0 || newPops.length > 0) {
       setWrecks(all => [...all, ...newWrecks]);
       setPops(all => [...all, ...newPops]);
@@ -240,8 +309,9 @@ export function useBoardMotion(
       x: dx * (1 - short / length),
       y: dy * (1 - short / length),
     };
-    const animation = strike(attacker, reach);
-    slam.current = { step: pending, from, reach, animation };
+    const animations = strike(attacker, reach);
+    play('whoosh');
+    slam.current = { step: pending, from, reach, animations };
   }, [board, pending]);
 
   return { wrecks, pops, locate };

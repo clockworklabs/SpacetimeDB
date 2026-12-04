@@ -1,81 +1,235 @@
 .pop {
-  animation: pop-out 1.15s ease-out both;
-  color: var(--green);
+  --tone: var(--red);
+
   display: grid;
-  font-family: var(--mono);
-  font-size: 1.75rem;
-  font-weight: 700;
-  height: 64px;
-  margin: -32px 0 0 -32px;
+  font-family: var(--sans);
+  font-size: 2.25rem;
+  font-weight: 900;
+  height: 72px;
+  margin: -36px 0 0 -36px;
   place-items: center;
   pointer-events: none;
   position: fixed;
-  text-shadow:
-    0 0 3px var(--space),
-    0 0 10px currentcolor;
-  width: 64px;
+  width: 72px;
   z-index: 32;
 }
 
+.pop-number {
+  animation: pop-number 0.95s var(--delay) both;
+  color: #fff;
+  grid-area: 1 / 1;
+  paint-order: stroke fill;
+  position: relative;
+  text-shadow: 0 0 18px var(--tone);
+  -webkit-text-stroke: 0.18em var(--space);
+}
+
+.pop.repair {
+  --tone: var(--green);
+}
+
 .pop.boost {
-  color: var(--blue);
-  font-size: 1.25rem;
-  text-shadow:
-    0 0 3px var(--space),
-    0 0 4px var(--space),
-    0 0 8px var(--space);
+  --tone: var(--blue);
+
+  font-size: 1.5rem;
 }
 
-.pop.damage {
-  color: var(--text);
-  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+/* `BIG_HIT` in animate.ts. */
+.pop.big {
+  font-size: 3.25rem;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  width: 104px;
 }
 
-.pop.damage::before {
-  background: var(--red);
-  clip-path: polygon(
-    50% 0,
-    64% 24%,
-    96% 20%,
-    80% 50%,
-    96% 80%,
-    64% 76%,
-    50% 100%,
-    36% 76%,
-    4% 80%,
-    20% 50%,
-    4% 20%,
-    36% 24%
-  );
-  content: '';
-  inset: 0;
-  position: absolute;
-  z-index: -1;
-}
-
-@keyframes pop-out {
+/* Hidden while it waits for `--delay`. */
+@keyframes pop-number {
   from {
     opacity: 0;
-    transform: scale(0.3);
   }
 
-  12% {
+  0.1% {
+    animation-timing-function: ease-out;
     opacity: 1;
-    transform: scale(1.35);
+    scale: 1.6;
   }
 
-  22% {
-    transform: scale(1);
+  11% {
+    scale: 1;
   }
 
-  75% {
+  58% {
+    animation-timing-function: ease-in;
     opacity: 1;
-    transform: scale(1);
+    translate: 0;
   }
 
   to {
     opacity: 0;
-    transform: translateY(-12px) scale(0.9);
+    translate: 0 -28px;
+  }
+}
+
+.pop-burst {
+  animation: burst 0.95s var(--delay) both;
+  grid-area: 1 / 1;
+  height: 100%;
+  position: relative;
+  rotate: var(--spin);
+  width: 100%;
+}
+
+.pop-burst::before,
+.pop-burst::after {
+  clip-path: polygon(
+    50% 0,
+    57% 24%,
+    68% 18%,
+    67% 33%,
+    90% 27%,
+    78% 42%,
+    83% 50%,
+    74% 56%,
+    92% 74%,
+    70% 70%,
+    70% 85%,
+    56% 72%,
+    50% 94%,
+    43% 76%,
+    33% 80%,
+    32% 68%,
+    8% 74%,
+    27% 56%,
+    12% 50%,
+    22% 42%,
+    11% 27%,
+    32% 32%,
+    33% 21%,
+    43% 24%
+  );
+  content: '';
+  inset: 0;
+  position: absolute;
+}
+
+.pop-burst::before {
+  background: var(--tone);
+  scale: 1.12;
+}
+
+.pop-burst::after {
+  background: radial-gradient(
+    circle,
+    #ff9a6b 0 14%,
+    var(--red) 40%,
+    #6e0d13 72%
+  );
+}
+
+.big .pop-burst::after {
+  background: radial-gradient(
+    circle,
+    #ffe08a 0 12%,
+    #ff8a3d 28%,
+    var(--red) 48%,
+    #6e0d13 74%
+  );
+}
+
+/* Repairs and boosts glow instead of bursting. */
+.pop:not(.damage) .pop-burst::before,
+.pop:not(.damage) .pop-burst::after {
+  border-radius: 50%;
+  clip-path: none;
+}
+
+.pop:not(.damage) .pop-burst::before {
+  background: none;
+  border: 2px solid var(--tone);
+  inset: 14%;
+  scale: 1;
+}
+
+.pop:not(.damage) .pop-burst::after {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--tone) 70%, transparent) 0 22%,
+    color-mix(in srgb, var(--tone) 30%, transparent) 46%,
+    transparent 70%
+  );
+}
+
+@keyframes burst {
+  from {
+    opacity: 0;
+  }
+
+  0.1% {
+    animation-timing-function: ease-out;
+    filter: brightness(2.6) drop-shadow(0 0 16px var(--tone));
+    opacity: 1;
+    rotate: calc(var(--spin) - 25deg);
+    scale: 0.3;
+  }
+
+  7% {
+    scale: 1.18;
+  }
+
+  16% {
+    filter: brightness(1) drop-shadow(0 0 8px var(--tone));
+    rotate: var(--spin);
+    scale: 1;
+  }
+
+  58% {
+    animation-timing-function: ease-in;
+    opacity: 1;
+    rotate: calc(var(--spin) + 8deg);
+    scale: 1;
+  }
+
+  to {
+    filter: brightness(1) drop-shadow(0 0 8px var(--tone));
+    opacity: 0;
+    rotate: calc(var(--spin) + 14deg);
+    scale: 0.5;
+  }
+}
+
+.pop-spark {
+  --length: 14px;
+  --reach: 46px;
+
+  animation: spark 0.22s ease-out var(--delay) both;
+  background: #fff;
+  box-shadow: 0 0 4px var(--red);
+  height: 2px;
+  left: 50%;
+  position: absolute;
+  top: calc(50% - 1px);
+  transform-origin: 0 50%;
+  width: var(--length);
+}
+
+.big .pop-spark {
+  --length: 20px;
+  --reach: 70px;
+}
+
+@keyframes spark {
+  from {
+    opacity: 0;
+    transform: rotate(var(--turn)) translateX(18px);
+  }
+
+  1% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: rotate(var(--turn)) translateX(var(--reach)) scaleX(0);
   }
 }
 
@@ -92,6 +246,87 @@
   transform-origin: 100% 50%;
   width: 64px;
   z-index: 31;
+}
+
+.smoke {
+  animation: smoke 1.1s ease-out both;
+  background: radial-gradient(
+    circle,
+    rgb(210 214 222 / 80%),
+    rgb(130 136 146 / 40%) 50%,
+    transparent 70%
+  );
+  border-radius: 50%;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  pointer-events: none;
+  position: fixed;
+  width: 36px;
+  z-index: 30;
+}
+
+@keyframes smoke {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-20px) scale(2.6);
+  }
+}
+
+.impact {
+  animation: impact 0.35s ease-out both;
+  background: radial-gradient(
+    circle,
+    #fff 0 15%,
+    var(--yellow) 30%,
+    color-mix(in srgb, var(--red) 60%, transparent) 50%,
+    transparent 70%
+  );
+  border-radius: 50%;
+  height: 90px;
+  margin: -45px 0 0 -45px;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  position: fixed;
+  width: 90px;
+  z-index: 31;
+}
+
+@keyframes impact {
+  from {
+    opacity: 0;
+  }
+
+  1% {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+.drawn-back {
+  backface-visibility: hidden;
+  pointer-events: none;
+  position: fixed;
+  transform-origin: 50% 100%;
+  z-index: 30;
+}
+
+.drawn-back .card {
+  height: 100%;
+  width: 100%;
 }
 
 .played-card {
@@ -131,11 +366,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pop {
-    animation-name: fade-away;
+  .pop-number,
+  .pop-burst {
+    animation: pop-fade 0.95s var(--delay) both;
   }
 
-  @keyframes fade-away {
+  .pop-spark {
+    display: none;
+  }
+
+  @keyframes pop-fade {
+    from {
+      opacity: 0;
+    }
+
+    0.1%,
+    58% {
+      opacity: 1;
+    }
+
     to {
       opacity: 0;
     }

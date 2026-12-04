@@ -54,7 +54,7 @@ my-spacetime-app/
 │   ├── App.tsx               # Subscriptions and screens
 │   ├── Screens.tsx           # Name entry, title and matchmaking
 │   ├── board/                # Board, cards, targeting, and dragging
-│   ├── motion/               # Move animations
+│   ├── motion/               # Move animations and sound
 │   ├── art/                  # SVG drawings
 │   └── module_bindings/      # Auto-generated types
 └── package.json
