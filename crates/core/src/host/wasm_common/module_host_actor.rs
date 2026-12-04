@@ -824,7 +824,7 @@ impl InstanceCommon {
                         .finish(stdb, &mut tx, system_logger)
                         .map_err(MigrationExecutionError::Other),
                     Err(e) => Err(match e {
-                        ExecutionError::User(user) => MigrationExecutionError::User(user),
+                        ExecutionError::User(user) => MigrationExecutionError::User(user.into()),
                         ExecutionError::Recoverable(error) | ExecutionError::Trap(error) => error.into(),
                     }),
                 }
@@ -840,7 +840,7 @@ impl InstanceCommon {
                         system_logger.warn(&format!("Database update failed: {e:#}"));
                     }
                     MigrationExecutionError::User(e) => {
-                        system_logger.warn(&format!("Database update failed: the migration returned an error: {e}"));
+                        system_logger.warn(&format!("Database update failed: {e}"));
                     }
                 }
                 let (_, tx_metrics, reducer) = stdb.rollback_mut_tx(tx);
