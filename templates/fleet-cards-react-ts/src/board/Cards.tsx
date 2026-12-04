@@ -154,7 +154,7 @@ export function ShipUnit({
       <span
         className="unit-name"
         style={lettersOf(ship.name)}
-        title={ship.text || undefined}
+        title={ship.text ? `${ship.name}: ${ship.text}` : ship.name}
       >
         <span className="unit-name-text">{ship.name}</span>
         {ship.text && <span aria-hidden="true" className="unit-ability" />}
