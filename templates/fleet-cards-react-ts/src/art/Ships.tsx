@@ -218,15 +218,17 @@ function Bomber() {
   );
 }
 
-const SHIPS: Partial<Record<CardCode, () => ReactNode>> = {
-  [CardCode.ScrapDrone]: ScrapDrone,
-  [CardCode.LaserScout]: LaserScout,
-  [CardCode.ShotgunCorvette]: ShotgunCorvette,
-  [CardCode.ShieldTender]: ShieldTender,
-  [CardCode.MissileFrigate]: MissileFrigate,
-  [CardCode.Sniper]: Sniper,
-  [CardCode.ArmoredCruiser]: ArmoredCruiser,
-  [CardCode.Bomber]: Bomber,
+type Size = 'light' | 'heavy';
+
+const SHIPS: Partial<Record<CardCode, [() => ReactNode, Size?]>> = {
+  [CardCode.ScrapDrone]: [ScrapDrone, 'light'],
+  [CardCode.LaserScout]: [LaserScout, 'light'],
+  [CardCode.ShotgunCorvette]: [ShotgunCorvette, 'light'],
+  [CardCode.ShieldTender]: [ShieldTender, 'light'],
+  [CardCode.MissileFrigate]: [MissileFrigate],
+  [CardCode.Sniper]: [Sniper],
+  [CardCode.ArmoredCruiser]: [ArmoredCruiser],
+  [CardCode.Bomber]: [Bomber, 'heavy'],
 };
 
 function UnknownShip() {
@@ -239,9 +241,13 @@ function UnknownShip() {
 }
 
 export function ShipArt({ card }: { card: number }) {
-  const Drawing = SHIPS[card as CardCode] ?? UnknownShip;
+  const [Drawing, size] = SHIPS[card as CardCode] ?? [UnknownShip];
   return (
-    <svg className="ship-art" viewBox="0 0 120 120" aria-hidden="true">
+    <svg
+      className={size ? `ship-art ${size}` : 'ship-art'}
+      viewBox="0 0 120 120"
+      aria-hidden="true"
+    >
       <Drawing />
     </svg>
   );

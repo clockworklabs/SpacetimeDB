@@ -79,6 +79,23 @@
   overflow: hidden;
 }
 
+/* A ship crosses its hull ring. */
+.emblem.ship .emblem-mark {
+  inset: 0;
+}
+
+.emblem.ship .ship-art {
+  scale: 0.84;
+}
+
+.emblem.ship .ship-art.light {
+  scale: 0.74;
+}
+
+.emblem.ship .ship-art.heavy {
+  scale: 0.92;
+}
+
 .emblem.holo .ship-art {
   filter: drop-shadow(
     0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
@@ -110,23 +127,31 @@
 .emblem.holo .emblem-mark::after {
   animation: hologram-sweep 7s linear infinite;
   background: linear-gradient(
-    transparent,
-    rgb(255 255 255 / 30%) 50%,
-    transparent
-  );
-  height: 36%;
-  inset: auto 0 100%;
+      transparent,
+      rgb(255 255 255 / 30%) 50%,
+      transparent
+    )
+    no-repeat 0 -57% / 100% 36%;
+  border-radius: 50%;
+  inset: 0;
 }
 
 @keyframes hologram-sweep {
   0%,
   72% {
-    transform: none;
+    background-position: 0 -57%;
   }
 
   100% {
-    transform: translateY(380%);
+    background-position: 0 157%;
   }
+}
+
+/* Inside the hull ring. */
+.emblem.ship.holo .emblem-mark::before,
+.emblem.ship.holo .emblem-mark::after {
+  border-radius: 50%;
+  inset: 16%;
 }
 
 .emblem-glyphs {
@@ -159,13 +184,14 @@
   stroke-width: 4;
 }
 
-.emblem-ring.lost {
-  stroke: color-mix(in srgb, var(--red) 75%, transparent);
+.emblem-hull {
+  fill: none;
+  stroke: var(--ring-grey);
+  stroke-width: 2.75;
 }
 
-.emblem-ring.hollow {
-  stroke: #120b0c;
-  stroke-width: 4.3;
+.emblem-hull.lost {
+  stroke: var(--red);
 }
 
 .emblem-shield {

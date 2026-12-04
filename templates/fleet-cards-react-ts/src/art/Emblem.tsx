@@ -4,6 +4,7 @@ import './art.css';
 const CENTRE = 60;
 const GLYPHS = 48;
 const RING = 40.25;
+const HULL_RING = 42.5;
 
 const at = (radius: number, degrees: number) => {
   const angle = (degrees * Math.PI) / 180;
@@ -62,18 +63,17 @@ function HullRing({ hull, maxHull }: { hull: number; maxHull: number }) {
   const step = 360 / maxHull;
   return Array.from({ length: maxHull }, (_, index) => {
     const segment = arc(
-      RING,
+      HULL_RING,
       -90 + step * index + gap / 2,
       // SVG cannot draw a full circle as one arc.
       -90 + step * (index + 1) - gap / 2 - (maxHull === 1 ? 0.01 : 0)
     );
-    return index < hull ? (
-      <path className="emblem-ring" d={segment} key={index} />
-    ) : (
-      <g key={index}>
-        <path className="emblem-ring lost" d={segment} />
-        <path className="emblem-ring hollow" d={segment} />
-      </g>
+    return (
+      <path
+        className={index < hull ? 'emblem-hull' : 'emblem-hull lost'}
+        d={segment}
+        key={index}
+      />
     );
   });
 }
@@ -113,8 +113,9 @@ export function Emblem({
   holo?: boolean;
   children: ReactNode;
 }) {
+  const classes = ['emblem', hull !== undefined && 'ship', holo && 'holo'];
   return (
-    <span className={holo ? 'emblem holo' : 'emblem'}>
+    <span className={classes.filter(Boolean).join(' ')}>
       <svg viewBox="0 0 120 120" aria-hidden="true">
         {shield && (
           <path
