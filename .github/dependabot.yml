@@ -1,0 +1,28 @@
+# Dependabot opens security update PRs only. Version updates are off
+# (open-pull-requests-limit: 0); the limit does not apply to security updates.
+# All security fixes for an ecosystem are grouped into one PR per directory.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/demo/Blackholio/client-ts"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directories:
+      - "/"
+      - "/crates/bindings-typescript/test-wire-name-app/server"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
