@@ -70,9 +70,11 @@ pub(crate) fn migration_impl(args: MigrationArgs, mod_: &mut syn::ItemMod) -> Re
     let mut extra_items: Vec<TokenStream> = vec![];
 
     for item in &mut *content {
-        match process_item(item, &mut migration_data) {
-            Ok(tokens) => extra_items.push(tokens),
-            Err(e) => add_error(e),
+        for result in process_item(item, &mut migration_data).unwrap_or_else(|e| vec![Err(e)]) {
+            match result {
+                Ok(tokens) => extra_items.push(tokens),
+                Err(e) => add_error(e),
+            }
         }
     }
 
@@ -114,22 +116,22 @@ pub(crate) fn migration_impl(args: MigrationArgs, mod_: &mut syn::ItemMod) -> Re
     Ok(quote!(use #mod_ident::#db_view_ident; #error))
 }
 
-fn process_item(item: &mut syn::Item, migration: &mut MigrationData) -> Result<TokenStream> {
+fn process_item(item: &mut syn::Item, migration: &mut MigrationData) -> Result<Vec<Result<TokenStream>>> {
     let syn::Item::Struct(struc) = item else {
         return Err(syn::Error::new_spanned(item, "must be struct"));
     };
     if let syn::Visibility::Inherited = struc.vis {
         struc.vis = parse_quote!(pub(super));
     }
-    let Some(attr) = struc
+    let attrs = struc
         .attrs
         .extract_if(.., |attr| {
             attr.path().segments.last().is_some_and(|x| x.ident == "table")
         })
-        .next()
-    else {
+        .collect::<Vec<_>>();
+    if attrs.is_empty() {
         return Ok(Default::default());
-    };
+    }
 
     let derive_table_helper = super::derive_table_helper_attr();
     if !struc.attrs.contains(&derive_table_helper) {
@@ -137,7 +139,12 @@ fn process_item(item: &mut syn::Item, migration: &mut MigrationData) -> Result<T
     }
 
     let sats_ty = sats::extract_sats_type_from_item_struct(struc, quote!(spacetimedb::spacetimedb_lib))?;
-    let args = attr.meta.require_list()?.tokens.clone();
-    let args = crate::table::TableArgs::parse(args, attr.bracket_token.span.join(), &struc.ident)?;
-    crate::table::table_impl_inner(args, &struc.vis, sats_ty, Some(migration))
+    Ok(attrs
+        .into_iter()
+        .map(|attr| {
+            let args = attr.meta.require_list()?.tokens.clone();
+            let args = crate::table::TableArgs::parse(args, attr.bracket_token.span.join(), &struc.ident)?;
+            crate::table::table_impl_inner(args, &struc.vis, &sats_ty, Some(migration))
+        })
+        .collect())
 }
