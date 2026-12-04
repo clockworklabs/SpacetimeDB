@@ -1646,8 +1646,18 @@ pub enum UpdateDatabaseResult {
 
 #[derive(Debug)]
 pub enum MigrationExecutionError {
-    User(Box<str>),
+    User(UserMigrationExecutionError),
     Other(anyhow::Error),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the migration returned an error: {0}")]
+pub struct UserMigrationExecutionError(pub Box<str>);
+
+impl From<Box<str>> for UserMigrationExecutionError {
+    fn from(msg: Box<str>) -> Self {
+        Self(msg)
+    }
 }
 
 impl From<anyhow::Error> for MigrationExecutionError {
