@@ -13,13 +13,28 @@
 //   server, as published on GitHub. The page decompresses it in the browser.
 // - debian.erofs: the Debian image from the unkernel release that matches the
 //   unkernel npm package. The page reads it lazily with range requests.
-// - tutorial.tar.gz: the tutorial's starting TypeScript project, with its
-//   node_modules installed, since the guest has no network.
+// - project.tar.gz: the starting TypeScript project, with its node_modules
+//   installed, since the guest has no network.
+// - spacetimedb-types.json: the `spacetimedb` package's type definitions, for
+//   the editor's completions and type errors.
+// - monaco/: the Monaco editor, served from the docs instead of a CDN.
 //
 // The script skips files that already match the pinned versions.
 
 import { execFileSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, renameSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -32,9 +47,10 @@ const SPACETIME_VERSION = '2.17.0';
 
 const docsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(docsDir, 'static', 'playground');
-const unkernelVersion = JSON.parse(
-  readFileSync(join(docsDir, 'node_modules', 'unkernel', 'package.json'), 'utf8')
-).version;
+const versionOf = (pkg) =>
+  JSON.parse(readFileSync(join(docsDir, 'node_modules', pkg, 'package.json'), 'utf8')).version;
+const unkernelVersion = versionOf('unkernel');
+const monacoVersion = versionOf('monaco-editor');
 
 const assets = {
   'spacetime.tar.gz': {
@@ -45,9 +61,17 @@ const assets = {
     version: unkernelVersion,
     url: `https://github.com/pithings/unkernel/releases/download/v${unkernelVersion}/debian.erofs`,
   },
-  'tutorial.tar.gz': {
+  'project.tar.gz': {
     version: SPACETIME_VERSION,
-    build: buildTutorialProject,
+    outputs: ['project.tar.gz', 'spacetimedb-types.json'],
+    build: buildProject,
+  },
+  monaco: {
+    version: monacoVersion,
+    build: (path) => {
+      rmSync(path, { recursive: true, force: true });
+      cpSync(join(docsDir, 'node_modules', 'monaco-editor', 'min', 'vs'), join(path, 'vs'), { recursive: true });
+    },
   },
 };
 
@@ -57,7 +81,8 @@ mkdirSync(outDir, { recursive: true });
 
 for (const [name, asset] of Object.entries(assets)) {
   const path = join(outDir, name);
-  if (manifest[name] === asset.version && existsSync(path)) {
+  const outputs = (asset.outputs ?? [name]).map((o) => join(outDir, o));
+  if (manifest[name] === asset.version && outputs.every((o) => existsSync(o))) {
     console.log(`${name}: up to date (${asset.version})`);
     continue;
   }
@@ -75,19 +100,20 @@ async function download(url, path) {
   renameSync(path + '.part', path);
 }
 
-// The project the reader starts from: the module's package.json and
+// The project the playground starts from: the module's package.json and
 // tsconfig.json, its dependencies, and an empty src/ (the page writes the
-// editor's contents to src/index.ts).
-async function buildTutorialProject(path) {
+// editor's contents to src/index.ts). Also collects the `spacetimedb`
+// package's type definitions for the editor.
+async function buildProject(path) {
   const work = mkdtempSync(join(tmpdir(), 'stdb-playground-'));
   try {
-    const project = join(work, 'tutorial');
+    const project = join(work, 'playground');
     mkdirSync(join(project, 'src'), { recursive: true });
     writeFileSync(
       join(project, 'package.json'),
       JSON.stringify(
         {
-          name: 'tutorial',
+          name: 'playground',
           private: true,
           type: 'module',
           dependencies: { spacetimedb: SPACETIME_VERSION },
@@ -131,11 +157,35 @@ async function buildTutorialProject(path) {
     );
     chmodSync(tsc, 0o755);
 
-    const tarArgs = ['-czf', path, '-C', work, 'tutorial'];
+    writeFileSync(join(outDir, 'spacetimedb-types.json'), JSON.stringify(collectTypes(project)));
+
+    const tarArgs = ['-czf', path, '-C', work, 'playground'];
     // macOS tar otherwise adds extended attributes that GNU tar warns about.
     if (process.platform === 'darwin') tarArgs.unshift('--no-xattrs');
     execFileSync('tar', tarArgs, { env: { ...process.env, COPYFILE_DISABLE: '1' } });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+// The package's package.json and .d.ts files, keyed by their path under
+// node_modules/spacetimedb. The framework bindings are left out, since a
+// module never imports them.
+function collectTypes(project) {
+  const root = join(project, 'node_modules', 'spacetimedb');
+  const skip = new Set(['angular', 'react', 'solid', 'svelte', 'tanstack', 'vue']);
+  const files = { 'package.json': readFileSync(join(root, 'package.json'), 'utf8') };
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (rel === 'dist' && skip.has(entry.name)) continue;
+        walk(join(dir, entry.name), relPath);
+      } else if (entry.name.endsWith('.d.ts')) {
+        files[relPath] = readFileSync(join(dir, entry.name), 'utf8');
+      }
+    }
+  };
+  walk(join(root, 'dist'), 'dist');
+  return files;
 }

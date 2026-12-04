@@ -5,13 +5,13 @@ id: interactive
 hide_table_of_contents: true
 ---
 
-import { PlaygroundLayout, EditorCode, Run } from '@site/src/components/Playground';
+import { OpenPlayground, EditorCode, Run } from '@site/src/components/Playground';
 
-<PlaygroundLayout>
+<OpenPlayground />
 
 In this tutorial, we'll learn the three ideas that every SpacetimeDB app is built on: tables, which store your data; reducers, functions that run inside the database to change it; and subscriptions, which keep clients up to date as the data changes.
 
-The playground runs a real SpacetimeDB server in this tab. Press **Start SpacetimeDB**, then follow along: **Run in terminal** types a command for you, and **Load into editor** replaces the module with the code below it.
+The playground on the right runs a real SpacetimeDB server in this tab. Press **Start SpacetimeDB**, then follow along: **Run in terminal** types a command for you, and **Load into editor** replaces the module with the code below it. You can open the playground from any docs page with its **Playground** button.
 
 :::note
 The CLI's default server here is the one in this tab, so the commands don't need `--server`. You can ignore the `UNSTABLE` warnings that `call`, `sql` and `subscribe` print.
@@ -21,7 +21,7 @@ The CLI's default server here is the one in this tab, so the commands don't need
 
 A SpacetimeDB database stores its data in tables. You define them in a module, the code that you publish to create a database. The editor starts with this module:
 
-<EditorCode initial>
+<EditorCode>
 
 ```typescript
 import { schema, table, t } from 'spacetimedb/server';
@@ -45,12 +45,12 @@ export const add = spacetimedb.reducer({ name: t.string() }, (ctx, { name }) => 
 
 [`table`](../../00200-core-concepts/00300-tables.md#defining-tables) declares a table named `person`, with one column, `name`, that holds a string. `public: true` lets clients read its rows; [tables are private by default](../../00200-core-concepts/00300-tables/00400-access-permissions.md). `schema` collects the module's tables, and exporting it as the default makes them part of the module. We'll come back to `add` in the next section.
 
-Publish the module to create a database named `tutorial`. Press **Publish** above the editor, or run:
+Publish the module to create a database named `playground`. Press **Publish** in the playground, or run:
 
 <Run>
 
 ```bash
-spacetime publish tutorial
+spacetime publish playground
 ```
 
 </Run>
@@ -58,7 +58,7 @@ spacetime publish tutorial
 The CLI builds the module, uploads it to the server, and creates the database:
 
 ```
-Created new database with name: tutorial, identity: c200…
+Created new database with name: playground, identity: c200…
 ```
 
 The `person` table exists, but it has no rows yet. Query it with SQL:
@@ -66,7 +66,7 @@ The `person` table exists, but it has no rows yet. Query it with SQL:
 <Run>
 
 ```bash
-spacetime sql tutorial "SELECT * FROM person"
+spacetime sql playground "SELECT * FROM person"
 ```
 
 </Run>
@@ -78,7 +78,7 @@ Clients don't write to tables directly. Instead, they call [reducers](../../0020
 <Run>
 
 ```bash
-spacetime call tutorial add Ada
+spacetime call playground add Ada
 ```
 
 </Run>
@@ -86,7 +86,7 @@ spacetime call tutorial add Ada
 <Run>
 
 ```bash
-spacetime call tutorial add Grace
+spacetime call playground add Grace
 ```
 
 </Run>
@@ -96,7 +96,7 @@ Then query the table again:
 <Run>
 
 ```bash
-spacetime sql tutorial "SELECT * FROM person"
+spacetime sql playground "SELECT * FROM person"
 ```
 
 </Run>
@@ -145,7 +145,7 @@ Press **Publish** to update the database. Then call `add` with an empty name:
 <Run>
 
 ```bash
-spacetime call tutorial add ""
+spacetime call playground add ""
 ```
 
 </Run>
@@ -161,7 +161,7 @@ Error: Response text: Names must not be empty
 <Run>
 
 ```bash
-spacetime sql tutorial "SELECT * FROM person"
+spacetime sql playground "SELECT * FROM person"
 ```
 
 </Run>
@@ -173,7 +173,7 @@ spacetime sql tutorial "SELECT * FROM person"
 <Run>
 
 ```bash
-spacetime call tutorial add Linus
+spacetime call playground add Linus
 ```
 
 </Run>
@@ -181,7 +181,7 @@ spacetime call tutorial add Linus
 <Run>
 
 ```bash
-spacetime logs tutorial
+spacetime logs playground
 ```
 
 </Run>
@@ -245,7 +245,7 @@ Clients that were built for the old version of the table don't know about the ne
 <Run>
 
 ```bash
-spacetime sql tutorial "SELECT * FROM person"
+spacetime sql playground "SELECT * FROM person"
 ```
 
 </Run>
@@ -261,7 +261,7 @@ Subscribe to the `person` table in terminal 2:
 <Run terminal={2}>
 
 ```bash
-spacetime subscribe tutorial "SELECT * FROM person" --print-initial-update
+spacetime subscribe playground "SELECT * FROM person" --print-initial-update
 ```
 
 </Run>
@@ -271,7 +271,7 @@ The first update holds the rows that are already in the table. `--print-initial-
 <Run>
 
 ```bash
-spacetime call tutorial add Margaret
+spacetime call playground add Margaret
 ```
 
 </Run>
@@ -287,7 +287,7 @@ A subscription can also filter rows. This one stops the first subscription with 
 <Run terminal={2} interrupt>
 
 ```bash
-spacetime subscribe tutorial "SELECT * FROM person WHERE name = 'Barbara'"
+spacetime subscribe playground "SELECT * FROM person WHERE name = 'Barbara'"
 ```
 
 </Run>
@@ -297,7 +297,7 @@ Add two people, and only one of them shows up in terminal 2:
 <Run>
 
 ```bash
-spacetime call tutorial add Alan
+spacetime call playground add Alan
 ```
 
 </Run>
@@ -305,7 +305,7 @@ spacetime call tutorial add Alan
 <Run>
 
 ```bash
-spacetime call tutorial add Barbara
+spacetime call playground add Barbara
 ```
 
 </Run>
@@ -314,12 +314,11 @@ The database sends each subscriber only the changes to rows that its query match
 
 ## What's next?
 
-You've defined a table, changed its rows with reducers, migrated it to a new schema, and watched changes arrive through a subscription. The database runs in this tab, so reloading the page starts it over.
+You've defined a table, changed its rows with reducers, migrated it to a new schema, and watched changes arrive through a subscription. The database runs in this tab: it keeps running as you move between docs pages, and reloading starts it over.
 
 :::note
-The playground doesn't type-check your module: `spacetime build` normally runs the TypeScript compiler, which the playground can't run. Install SpacetimeDB on your computer to get type errors.
+In the playground, `spacetime build` doesn't type-check your module, because the playground can't run the TypeScript compiler. The editor underlines type errors instead.
 :::
 
 In a real app, the client is your own code, using one of SpacetimeDB's SDKs to call reducers and subscribe to queries. To build one, start with a quickstart, such as the [TypeScript quickstart](../00200-quickstarts/00400-typescript.md) or the [React quickstart](../00200-quickstarts/00100-react.md). To learn more about each idea in this tutorial, read [Tables](../../00200-core-concepts/00300-tables.md), [Reducers](../../00200-core-concepts/00200-functions/00300-reducers/00300-reducers.md) and [Subscriptions](../../00200-core-concepts/00400-subscriptions.md).
 
-</PlaygroundLayout>

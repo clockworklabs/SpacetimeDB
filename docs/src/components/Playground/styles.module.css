@@ -1,55 +1,111 @@
-/* Page layout: the lesson on the left, the playground pinned on the right. */
+/* The drawer: pinned to the right edge, below the navbar. Beside a wide
+   page it narrows the page's content (see the :global rules below); on
+   narrow screens it covers it. */
 
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 2.5rem;
-  align-items: start;
+.drawer {
+  position: fixed;
+  top: var(--ifm-navbar-height);
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--ifm-z-index-fixed) + 10);
+  display: flex;
+  width: var(--playground-width, 640px);
+  max-width: 100vw;
+  border-left: 1px solid var(--clockworklabs-color-shade1);
+  background: var(--clockworklabs-code-background-color);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.22s ease-out, visibility 0s linear 0.22s;
 }
 
-.lesson {
-  min-width: 0;
+.drawerOpen {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.22s ease-out, visibility 0s;
 }
 
-.aside {
-  position: sticky;
-  top: calc(var(--ifm-navbar-height) + 1.25rem);
-  /* Leaves room below for the floating Ask AI button. */
-  height: calc(100vh - var(--ifm-navbar-height) - 6rem);
-  min-height: 32rem;
-}
-
-@media (max-width: 1200px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 996px) {
+  .drawer {
+    width: 100vw;
+    border-left: none;
   }
-  /* On narrow screens, the playground comes first and scrolls with the page. */
-  .aside {
-    order: -1;
-    position: static;
-    height: 80vh;
-  }
 }
 
-/* The panel: one surface, like the docs' code blocks. */
+:global(html[data-playground='open']) :global(.main-wrapper),
+:global(html[data-playground='open']) :global(.footer) {
+  margin-right: var(--playground-width);
+}
+
+/* The page is narrower, so its table of contents makes way for the content. */
+:global(html[data-playground='open']) :global(.theme-doc-toc-desktop) {
+  display: none;
+}
+
+:global(html[data-playground='open']) :global(main .row > .col--3) {
+  display: none;
+}
+
+:global(html[data-playground='open']) :global(main .row > [class*='docItemCol']) {
+  max-width: 100% !important;
+}
+
+/* The drawer covers the Ask AI button's corner; the sidebar's Ask AI Chat still works. */
+:global(html[data-playground='open']) :global([id^='inkeep-shadow']) {
+  display: none;
+}
+
+:global(html[data-playground-resizing]) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+:global(html[data-playground-resizing]) .drawer {
+  transition: none;
+}
+
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.resizer:hover,
+.resizer:focus-visible {
+  outline: none;
+  background: linear-gradient(to right, transparent 2px, var(--ifm-color-primary) 2px, var(--ifm-color-primary) 4px, transparent 4px);
+}
+
+@media (max-width: 996px) {
+  .resizer {
+    display: none;
+  }
+}
 
 .panel {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  border: 1px solid var(--clockworklabs-color-shade1);
-  border-radius: 10px;
-  background: var(--clockworklabs-code-background-color);
+  min-width: 0;
 }
 
 .header {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   height: 2.75rem;
   padding: 0 0.5rem 0 1rem;
   border-bottom: 1px solid var(--clockworklabs-color-shade4);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 .fileName {
@@ -85,6 +141,29 @@
   cursor: default;
 }
 
+.close {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--clockworklabs-color-n4);
+  cursor: pointer;
+}
+
+.close svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.close:hover {
+  background: var(--clockworklabs-color-shade4);
+  color: var(--clockworklabs-color-n1);
+}
+
 .editor {
   flex: 1 1 42%;
   min-height: 0;
@@ -93,8 +172,8 @@
 
 .terminalPane {
   display: flex;
-  flex-direction: column;
   flex: 1 1 29%;
+  flex-direction: column;
   min-height: 0;
   border-top: 1px solid var(--clockworklabs-color-shade4);
 }
@@ -155,8 +234,10 @@
 }
 
 .publish:focus-visible,
+.close:focus-visible,
 .startButton:focus-visible,
-.tab:focus-visible {
+.tab:focus-visible,
+.fab:focus-visible {
   outline: 2px solid var(--ifm-color-primary);
   outline-offset: 2px;
 }
@@ -211,7 +292,45 @@
   border: none;
 }
 
-/* Lesson code blocks with an action: a tab on the block's top edge. */
+/* The floating button: the same shape and colors as the Ask AI button, just above it. */
+
+.fab {
+  position: fixed;
+  right: 24px;
+  bottom: 83px;
+  z-index: calc(var(--ifm-z-index-fixed) + 5);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 47px;
+  padding: 0 1rem 0 1.25rem;
+  border: none;
+  border-radius: 999px;
+  background: #3a3a3a;
+  color: #fff;
+  font-family: var(--ifm-font-family-base);
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.fab:hover {
+  background: #474747;
+}
+
+.fabHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fabIcon {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--ifm-color-primary);
+}
+
+/* Docs code blocks with an action: a tab on the block's top edge. */
 
 .codeAction {
   position: relative;
@@ -238,13 +357,8 @@
   cursor: pointer;
 }
 
-.tab:hover:not(:disabled) {
+.tab:hover {
   color: var(--ifm-color-primary);
-}
-
-.tab:disabled {
-  color: var(--clockworklabs-color-n5);
-  cursor: default;
 }
 
 .icon {
@@ -253,6 +367,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .drawerOpen,
+  .fab,
   .terminalLabel,
   .progressFill {
     transition: none;
