@@ -6,7 +6,7 @@ import { Board } from './board/Board';
 import { GameMenu } from './board/GameMenu';
 import { reducers, tables } from './module_bindings';
 import { Lobby, NameForm, Radar } from './Screens';
-import { viewOf } from './board/view';
+import { boardOf } from './board/boardState';
 
 function messageFor(error: unknown) {
   return error instanceof Error ? error.message : 'The request failed.';
@@ -124,7 +124,7 @@ function App() {
     );
   }
 
-  const live = viewOf(seats, ships, game.id, mySeat.seatIndex);
+  const live = boardOf(seats, ships, game.id, mySeat.seatIndex);
   if (!live || !rules) return null;
   const finished = game.phase.tag === 'Finished';
   const won = game.winnerSeat === mySeat.seatIndex;

@@ -6,7 +6,7 @@ export const runTimer = spacetimedb.reducer(
   { onSchedule: gameTimer },
   { arg: gameTimer.rowType },
   (ctx, { arg }) => {
-    if (!ctx.sender.isEqual(ctx.identity)) {
+    if (!ctx.sender.isEqual(ctx.databaseIdentity)) {
       throw new SenderError('Timers can only be run by the scheduler');
     }
     const gameRow = ctx.db.game.id.find(arg.gameId);

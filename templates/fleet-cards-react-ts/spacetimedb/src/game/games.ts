@@ -54,14 +54,8 @@ export function startGame(ctx: Ctx, gameRow: Game) {
 }
 
 export function deleteGame(ctx: Ctx, gameId: bigint) {
-  for (const row of [...ctx.db.card.gameId.filter(gameId)]) {
-    ctx.db.card.id.delete(row.id);
-  }
-  for (const row of [...ctx.db.ship.gameId.filter(gameId)]) {
-    ctx.db.ship.id.delete(row.id);
-  }
-  for (const row of [...ctx.db.seat.gameId.filter(gameId)]) {
-    ctx.db.seat.id.delete(row.id);
-  }
+  ctx.db.card.gameId.delete(gameId);
+  ctx.db.ship.gameId.delete(gameId);
+  ctx.db.seat.gameId.delete(gameId);
   ctx.db.game.id.delete(gameId);
 }

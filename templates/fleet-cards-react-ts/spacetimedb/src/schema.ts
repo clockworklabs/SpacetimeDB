@@ -1,5 +1,11 @@
 import type { Infer } from 'spacetimedb';
-import { schema, t, table, type ReducerCtx } from 'spacetimedb/server';
+import {
+  schema,
+  t,
+  table,
+  type InferSchema,
+  type ReducerCtx,
+} from 'spacetimedb/server';
 
 const CardType = t.enum('CardType', ['Ship', 'Spell']);
 export const Aim = t.enum('Aim', ['None', 'Enemy', 'Friendly']);
@@ -231,7 +237,7 @@ const spacetimedb = schema({
 export default spacetimedb;
 
 export { player, game, seat, ship };
-export type Ctx = ReducerCtx<typeof spacetimedb.schemaType>;
+export type Ctx = ReducerCtx<InferSchema<typeof spacetimedb>>;
 export type Rules = Infer<typeof rules.rowType>;
 export type CardDefinition = Infer<typeof cardDefinition.rowType>;
 export type Ability = Infer<typeof Ability>;

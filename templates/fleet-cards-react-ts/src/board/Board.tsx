@@ -31,7 +31,7 @@ import {
 } from './targeting';
 import { useDrag } from './useDrag';
 import { useTimeLeft } from './useTimeLeft';
-import type { View } from './view';
+import type { BoardState } from './boardState';
 // Imported after the component stylesheets so the aiming rules win.
 import './Board.css';
 
@@ -109,7 +109,7 @@ function EmptySlot({
 type BoardProps = {
   game: Types.Game;
   rules: Types.Rules;
-  live: View;
+  live: BoardState;
   hand: Types.HandCard[];
   onPlayCard: (cardId: bigint, slot: number) => Promise<boolean>;
   onCastSpell: (cardId: bigint, targetShipId?: bigint) => Promise<boolean>;
@@ -132,8 +132,11 @@ export function Board({
   const playing = game.phase.tag === 'Playing';
   const myTurn = playing && game.activeSeat === live.me.seatIndex;
 
-  const { steps, current, pending, landed, view } = useMoves(game.id, live);
-  const { me, enemy, myShips, enemyShips } = view;
+  const { steps, current, pending, landed, drawnBoard } = useMoves(
+    game.id,
+    live
+  );
+  const { me, enemy, myShips, enemyShips } = drawnBoard;
   // Aim from the live board, because the drawn board can lag behind.
   const fleets = {
     myShips: live.myShips,
@@ -144,7 +147,7 @@ export function Board({
   const board = useRef<HTMLElement>(null);
   const { wrecks, pops, locate } = useBoardMotion(
     board,
-    view,
+    drawnBoard,
     hand,
     steps,
     landed,

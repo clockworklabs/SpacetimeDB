@@ -29,6 +29,20 @@ function cardInHand(ctx: Ctx, me: Seat, cardId: bigint) {
   return { row, def };
 }
 
+function shipInSeat(
+  ctx: Ctx,
+  gameId: bigint,
+  seatIndex: number,
+  shipId: bigint,
+  error: string
+) {
+  const row = ctx.db.ship.id.find(shipId);
+  if (row?.gameId !== gameId || row.seatIndex !== seatIndex) {
+    throw new SenderError(error);
+  }
+  return row;
+}
+
 function spend(ctx: Ctx, me: Seat, row: CardRow, def: CardDefinition) {
   ctx.db.card.id.delete(row.id);
   ctx.db.seat.id.update({
@@ -118,13 +132,14 @@ export function castSpell(
     throw new SenderError(`${def.name} does not take a target`);
   }
   if (targetShipId !== undefined) {
-    const target = ctx.db.ship.id.find(targetShipId);
-    const wanted = aim === 'Enemy' ? 1 - me.seatIndex : me.seatIndex;
-    if (!target || target.gameId !== me.gameId || target.seatIndex !== wanted) {
-      throw new SenderError(
-        aim === 'Enemy' ? 'Pick an enemy ship' : 'Pick one of your ships'
-      );
-    }
+    const enemy = aim === 'Enemy';
+    shipInSeat(
+      ctx,
+      me.gameId,
+      enemy ? 1 - me.seatIndex : me.seatIndex,
+      targetShipId,
+      enemy ? 'Pick an enemy ship' : 'Pick one of your ships'
+    );
   }
 
   spend(ctx, me, row, def);
@@ -149,29 +164,27 @@ export function attack(
   shipId: bigint,
   targetShipId: bigint | undefined
 ) {
-  const attacker = ctx.db.ship.id.find(shipId);
-  if (
-    !attacker ||
-    attacker.gameId !== me.gameId ||
-    attacker.seatIndex !== me.seatIndex
-  ) {
-    throw new SenderError('That ship is not yours');
-  }
+  const attacker = shipInSeat(
+    ctx,
+    me.gameId,
+    me.seatIndex,
+    shipId,
+    'That ship is not yours'
+  );
   if (!attacker.ready) throw new SenderError('That ship cannot attack yet');
 
   const enemySeat = 1 - me.seatIndex;
   const shieldUp = shipsOf(ctx, me.gameId, enemySeat).some(row => row.shield);
   const target =
-    targetShipId === undefined ? undefined : ctx.db.ship.id.find(targetShipId);
-  if (targetShipId !== undefined) {
-    if (
-      !target ||
-      target.gameId !== me.gameId ||
-      target.seatIndex !== enemySeat
-    ) {
-      throw new SenderError('Pick an enemy ship to attack');
-    }
-  }
+    targetShipId === undefined
+      ? undefined
+      : shipInSeat(
+          ctx,
+          me.gameId,
+          enemySeat,
+          targetShipId,
+          'Pick an enemy ship to attack'
+        );
   if (shieldUp && !target?.shield) {
     throw new SenderError('Destroy the Shield ships first');
   }

@@ -12,7 +12,7 @@ import {
   type EventContext,
 } from '../module_bindings';
 import type * as Types from '../module_bindings/types';
-import { viewOf, type View } from '../board/view';
+import { boardOf, type BoardState } from '../board/boardState';
 import { STRIKE_MS } from './animate';
 
 const SHOW_MS = 1100;
@@ -22,8 +22,8 @@ const AFTER_MS = 700;
 export type Step = {
   move: Types.Move;
   mine: boolean;
-  before: View;
-  after: View;
+  before: BoardState;
+  after: BoardState;
 };
 
 function timingOf({ move, mine }: Step) {
@@ -43,7 +43,7 @@ function timingOf({ move, mine }: Step) {
 // Views cannot read event tables yet, so `move` is subscribed to directly.
 // The SDK applies the rows a move changed before running its callback.
 // useSyncExternalStore renders a move together with the rows it changed.
-export function useMoves(gameId: bigint, live: View) {
+export function useMoves(gameId: bigint, live: BoardState) {
   const connection = useSpacetimeDB().getConnection() as DbConnection | null;
   const seatIndex = live.me.seatIndex;
   const arrived = useRef<Step[]>([]);
@@ -53,7 +53,7 @@ export function useMoves(gameId: bigint, live: View) {
       if (!connection) return () => {};
       const { db } = connection;
       const read = () =>
-        viewOf(db.mySeats.iter(), db.myShips.iter(), gameId, seatIndex);
+        boardOf(db.mySeats.iter(), db.myShips.iter(), gameId, seatIndex);
       let board = read();
       const moves = connection
         .subscriptionBuilder()
@@ -109,6 +109,6 @@ export function useMoves(gameId: bigint, live: View) {
     current,
     pending: landed ? undefined : current,
     landed: current && landed ? at + 1 : at,
-    view: !current ? live : landed ? current.after : current.before,
+    drawnBoard: !current ? live : landed ? current.after : current.before,
   };
 }

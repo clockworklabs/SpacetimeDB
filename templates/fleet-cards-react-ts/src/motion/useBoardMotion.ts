@@ -15,7 +15,7 @@ import {
   type Box,
 } from './animate';
 import { shipTarget, targetOf } from '../board/targeting';
-import type { View } from '../board/view';
+import type { BoardState } from '../board/boardState';
 import type { Step } from './useMoves';
 
 type Destroyed = {
@@ -73,14 +73,14 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
 
 export function useBoardMotion(
   board: RefObject<HTMLElement>,
-  view: View,
+  drawnBoard: BoardState,
   hand: Types.HandCard[],
   steps: Step[],
   landed: number,
   pending: Step | undefined
 ) {
   const places = useRef(new Map<string, Place>());
-  const drawn = useRef(0);
+  const animated = useRef(0);
   const slam = useRef<{
     step: Step;
     from: Box;
@@ -90,7 +90,7 @@ export function useBoardMotion(
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
   const nextKey = useRef(0);
-  const mySeat = view.me.seatIndex;
+  const mySeat = drawnBoard.me.seatIndex;
 
   const locate = (target: string): Box | undefined => {
     const holder = board.current?.querySelector(`[data-target="${target}"]`);
@@ -131,7 +131,7 @@ export function useBoardMotion(
 
     const newWrecks: Destroyed[] = [];
     const newPops: Pop[] = [];
-    for (const step of steps.slice(drawn.current, landed)) {
+    for (const step of steps.slice(animated.current, landed)) {
       const { kind: what, effects } = step.move;
       const attack = what.tag === 'Attack' ? what.value : undefined;
       const flown = slam.current?.step === step ? slam.current : undefined;
@@ -205,7 +205,7 @@ export function useBoardMotion(
         shake(lane, Math.max(0, ...blows));
       }
     }
-    drawn.current = landed;
+    animated.current = landed;
     if (newWrecks.length > 0 || newPops.length > 0) {
       setWrecks(all => [...all, ...newWrecks]);
       setPops(all => [...all, ...newPops]);
@@ -217,7 +217,7 @@ export function useBoardMotion(
         setPops(all => all.filter(entry => !newPops.includes(entry)));
       }, longest + LEFTOVER_MS);
     }
-  }, [board, view, hand, steps, landed, mySeat]);
+  }, [board, drawnBoard, hand, steps, landed, mySeat]);
 
   useLayoutEffect(() => {
     const root = board.current;

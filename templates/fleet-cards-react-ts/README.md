@@ -25,7 +25,7 @@ Open [http://localhost:5173](http://localhost:5173). If nobody else joins, you p
 
 - Destroy the enemy mothership to win.
 - Cards cost energy, which grows each turn.
-- Ships stay in play and attack once per turn, from the turn after they arrive. Spells take effect once.
+- Ships stay in play and attack once per turn, from the turn after they arrive. Charge ships can attack the turn they arrive. Spells take effect once.
 - Enemy Shield ships must be attacked first.
 - Drag a card or ship to its target, or click both.
 - Hover a ship's name to read its abilities.
@@ -110,7 +110,7 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 ## Understand game data
 
-- `pnpm dev` uploads `spacetimedb/data` when it starts. After an edit, run `pnpm upload-data`.
+- The dev server uploads `spacetimedb/data` when it starts. After an edit, run `npm run upload-data`.
 - Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`.
 - Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Never change an id once used, because tables store the number.
 - Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.

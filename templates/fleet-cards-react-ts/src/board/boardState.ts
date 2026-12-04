@@ -1,18 +1,18 @@
 import type * as Types from '../module_bindings/types';
 
-export type View = {
+export type BoardState = {
   me: Types.Seat;
   enemy: Types.Seat;
   myShips: Types.Ship[];
   enemyShips: Types.Ship[];
 };
 
-export function viewOf(
+export function boardOf(
   seats: Iterable<Types.Seat>,
   ships: Iterable<Types.Ship>,
   gameId: bigint,
   seatIndex: number
-): View | undefined {
+): BoardState | undefined {
   const inGame = [...seats].filter(row => row.gameId === gameId);
   const me = inGame.find(row => row.seatIndex === seatIndex);
   const enemy = inGame.find(row => row.seatIndex !== seatIndex);
