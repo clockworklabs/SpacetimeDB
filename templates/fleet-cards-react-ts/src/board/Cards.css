@@ -534,10 +534,10 @@
 }
 
 .card-art {
-  left: 17px;
+  left: 21px;
   position: absolute;
   top: 53px;
-  width: 116px;
+  width: 108px;
 }
 
 /* The constant is the box width over a letter's width per px of font size. */
@@ -547,8 +547,8 @@
   font-family: var(--mono);
   font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
   font-weight: 700;
-  height: 22px;
-  inset: 174px 20px auto;
+  height: 20px;
+  inset: 164px 20px auto;
   letter-spacing: 0.05em;
   line-height: 1.1;
   position: absolute;
@@ -561,8 +561,8 @@
   align-items: center;
   display: flex;
   gap: 12px;
-  height: 20px;
-  inset: 197px 23px auto;
+  height: 18px;
+  inset: 190px 23px auto;
   justify-content: center;
   position: absolute;
 }
@@ -589,9 +589,9 @@
 }
 
 .card.has-ability .card-art {
-  left: 39px;
+  left: 41px;
   top: 56px;
-  width: 72px;
+  width: 68px;
 }
 
 .card-ability {
@@ -602,7 +602,7 @@
   font-size: clamp(0.4375rem, 470px / var(--letters), 0.5rem);
   font-weight: 700;
   height: 30px;
-  inset: 134px 20px auto;
+  inset: 126px 20px auto;
   letter-spacing: 0.05em;
   line-height: 1.1;
   position: absolute;
@@ -619,7 +619,7 @@
   font-size: clamp(0.4375rem, 360px / var(--letters), 0.5625rem);
   font-weight: 700;
   height: 18px;
-  inset-block-start: 195px;
+  inset-block-start: 190px;
   inset-inline: 13px;
   letter-spacing: 0.05em;
   line-height: 1;
