@@ -2163,7 +2163,7 @@ mod tests {
         dummy_actor_state_with_config(<_>::default())
     }
 
-    fn dummy_actor_state_with_config(config: WebSocketOptions) -> ActorState {
+    pub(super) fn dummy_actor_state_with_config(config: WebSocketOptions) -> ActorState {
         ActorState::new(Identity::ZERO, dummy_client_id(), config, None)
     }
 
@@ -2173,7 +2173,7 @@ mod tests {
         Identity::from_be_byte_array(bytes)
     }
 
-    fn actor_state_with_disconnect_recorder(byte: u8, config: WebSocketOptions) -> ActorState {
+    pub(super) fn actor_state_with_disconnect_recorder(byte: u8, config: WebSocketOptions) -> ActorState {
         let database = test_database(byte);
         ActorState::new(
             database,
@@ -2183,7 +2183,7 @@ mod tests {
         )
     }
 
-    fn disconnect_count(database: Identity, cause: ClientDisconnectCause) -> u64 {
+    pub(super) fn disconnect_count(database: Identity, cause: ClientDisconnectCause) -> u64 {
         WORKER_METRICS
             .ws_client_disconnections
             .with_label_values(&database, cause.as_str())
@@ -2197,7 +2197,7 @@ mod tests {
             .get()
     }
 
-    fn assert_disconnect_count_incremented(database: Identity, cause: ClientDisconnectCause, before: u64) {
+    pub(super) fn assert_disconnect_count_incremented(database: Identity, cause: ClientDisconnectCause, before: u64) {
         assert_eq!(disconnect_count(database, cause), before + 1);
     }
 
