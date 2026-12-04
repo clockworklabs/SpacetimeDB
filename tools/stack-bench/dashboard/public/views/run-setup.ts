@@ -19,9 +19,10 @@ function modelOrder(w: RunSetupCatalog['workloads'][number]): number[] {
 }
 
 // The first listed model that can run with the saved accounts.
-function firstModel(w: RunSetupCatalog['workloads'][number]): number {
-  const order = modelOrder(w);
-  return order.find(index => w.agents[index]!.ready) ?? order[0]!;
+// No model is chosen until an account is ready: a model without one cannot run.
+function readyModel(w: RunSetupCatalog['workloads'][number]): number[] {
+  const index = modelOrder(w).find(index => w.agents[index]!.ready);
+  return index === undefined ? [] : [index];
 }
 
 export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupRequest | null {
@@ -31,7 +32,7 @@ export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupReque
   if (!w) return null;
   return { key: runName(w.track, new Date()) + '-' + crypto.randomUUID().slice(0, 8),
     workload: w.id, workloadSha256: w.sha256, level: Math.max(...w.levels), stacks: [...w.stacks],
-    agents: [firstModel(w)].map(index => ({ index, effort: w.agents[index]!.effort ?? 'medium' })),
+    agents: readyModel(w).map(index => ({ index, effort: w.agents[index]!.effort ?? 'medium' })),
     conditions: [(w.conditions.find(c => c.guidance === 'neutral-dev')
       ?? w.conditions.find(c => c.guidance === 'neutral') ?? w.conditions[0])!.id], ...w.defaults,
     maxCostUsd: w.defaults.maxCostUsd ?? 0, productionQuality: true, credentials: {} };
@@ -56,6 +57,8 @@ export function tryRun(catalog: RunSetupCatalog, current: RunSetupRequest | null
   return { ...run, level: Math.min(...w.levels), stacks: run.stacks.slice(0, 1),
     repetitions: 1, parallelism: 1, timeoutMinutes: 120, maxCostUsd: 20, pauseAfterDepth: null };
 }
+
+export const canReview = (request: RunSetupRequest): boolean => request.agents.length > 0 && request.stacks.length > 0;
 
 export function selectGuidance(conditions: RunSetupCatalog['workloads'][number]['conditions'], sdk: string, dev: string): string[] {
   return conditions.filter(c => c.sdkSkills === (sdk === 'on')

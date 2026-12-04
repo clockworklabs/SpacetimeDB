@@ -133,7 +133,9 @@ test('the simple view runs a study with the leaderboard settings', t => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   seedPlans(root, `sha256:${'a'.repeat(64)}`, `sha256:${'b'.repeat(64)}`);
   const results = join(root, 'results');
-  const catalog = runSetupCatalog(results, {});
+  const noAccounts = runSetupCatalog(results, {});
+  assert.deepEqual([initialRun(noAccounts)!.agents, tryRun(noAccounts, null)!.agents], [[], []], 'no model is chosen without an account');
+  const catalog = runSetupCatalog(results, { CLAUDE_CODE_OAUTH_TOKEN: 'test' });
   const first = initialRun(catalog)!;
   assert.equal(first.workload, 'stackbench-1-2');
   const simple = runSetupPage(catalog, first, null, '', true, 'leaderboard');

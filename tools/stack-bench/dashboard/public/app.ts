@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 import type { readExecutionJob } from '../../src/campaigns/execution-jobs.js';
 import type { RunSetupCatalog, RunSetupRequest, RunSetupReview } from '../../src/campaigns/run-setup.js';
-import { initialRun, leaderboardRun, readRunForm, runSetupPage, tryRun, type SetupMode } from './views/run-setup.js';
+import { canReview, initialRun, leaderboardRun, readRunForm, runSetupPage, tryRun, type SetupMode } from './views/run-setup.js';
 import type { AccountStatus } from '../../appliance/accounts.js';
 import { accountsPage, type AccountsView } from './views/accounts.js';
 import type { TranscriptPage } from '../dashboard-transcript.js';
@@ -282,7 +282,8 @@ function render(): void {
       if (submit) submit.textContent = form.dataset.run === 'setup-review' ? 'Preparing review…' : 'Starting…';
     }
     for (const button of form.querySelectorAll<HTMLButtonElement>('button[type=submit]')) {
-      button.disabled = submitting || (!state.canStart && (form.dataset.run?.startsWith('setup-') || form.dataset.run === 'account-save')) || (form.dataset.run === 'grant-time'
+      button.disabled = submitting || (!state.canStart && (form.dataset.run?.startsWith('setup-') || form.dataset.run === 'account-save'))
+        || (form.dataset.run === 'setup-review' && state.setupRequest !== null && !canReview(state.setupRequest)) || (form.dataset.run === 'grant-time'
         && (state.timeBudgets.get(current.attempt)?.grants.some(grant => grant.disposition === 'pending') ?? false));
     }
   }
@@ -372,7 +373,11 @@ async function loadData(version: number, refreshOverview: boolean): Promise<void
   }
   const setupRequest = current.newRun && !state.setup ? read<RunSetupCatalog>('/api/run-setup').then(catalog => {
     if (catalog && version === loadVersion) {
-      state.setup = catalog; state.setupRequest ??= tryRun(catalog, null); state.plansLoaded = true; render();
+      state.setup = catalog;
+      // With no model chosen, the first model whose account is ready, such as one just added.
+      const request = state.setupRequest ?? tryRun(catalog, null);
+      state.setupRequest = request?.agents.length === 0 ? { ...request, agents: initialRun(catalog, request.workload)?.agents ?? [] } : request;
+      state.plansLoaded = true; render();
     }
   }) : null;
   const plansRequest = current.plans && !current.newRun ? read<DashboardPlan[]>('/api/plans').then(plans => {
@@ -683,8 +688,10 @@ document.addEventListener('input', event => {
     return;
   }
   if (field.form?.dataset.run === 'setup-review') {
-    state.setupRequest = field.name === 'workload' ? initialRun(state.setup!, field.value) : readRunForm(field.form, state.setup!);
-    if (field.name === 'workload' || field.name === 'level') render();
+    if (field.name === 'workload') { state.setupRequest = initialRun(state.setup!, field.value); render(); return; }
+    const request = state.setupRequest = readRunForm(field.form, state.setup!);
+    if (field.name === 'level') render();
+    else field.form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = submitting || !state.canStart || !canReview(request);
     return;
   }
 
