@@ -15,9 +15,19 @@ If you cannot create verified commits, alert the user promptly, explicitly tell 
 
 ## Write for the reviewer
 
-Use the [PR template](../../../.github/pull_request_template.md). Keep and complete every section, including the prescribed wording for inapplicable sections. Replace placeholders with facts from the change. Lead the description with what changes and why it matters. For a test-only PR, identify the behavior being protected. Reserve the evidence for Testing.
+Use the [PR template](../../../.github/pull_request_template.md). Keep and complete every section, including the prescribed wording for inapplicable sections. Replace placeholders with facts from the change.
 
 On an existing PR, work from the current body. Edit only the requested lines and preserve every section, the author's wording elsewhere, and the state of their checkboxes.
+
+## Description of Changes
+
+Write the shortest text that tells the reviewer why the change exists and what it does. Give each point its own paragraph of at most one to three short sentences:
+
+1. Why: the problem, and what it requires.
+2. What: the one thing this PR adds or changes, named the way a reviewer would invoke or see it.
+3. Optionally, what else now differs in the repository or product, stated as its end state.
+
+The diff already shows the mechanics, so leave them there: where a step is wired, error and log output, config and ignore-file edits, and invariants the first two paragraphs imply. Mention a mechanic only when it affects rollout or risk. For a test-only PR, the why is the behavior being protected. Reserve the evidence for Testing.
 
 ## Testing
 
