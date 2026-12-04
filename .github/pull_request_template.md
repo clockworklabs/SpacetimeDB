@@ -17,7 +17,7 @@ Otherwise, list every prerequisite PR that must be included in a release before 
 Consider whether this PR:
 - newly writes to a previously introduced but unused ControlDB table or reducer, system table, or on-disk data format.
 - clears, deletes, incompatibly changes, or renders unsupported a previously available ControlDB table or reducer, system table, or on-disk data format.
-- adds or changes the module API (including table/reducer/type options or other module-facing features). Rolling back must not break a user's existing module: if a module that uses the new API would fail after a rollback, this PR is not rollback safe. Consider shipping the API without its backing implementation first, so rolling back can't break modules that have already adopted it.
+- adds or changes the module API (including table/reducer/type options or other module-facing features). Rolling back must not break a user's existing module: if a module that uses the new API would fail after a rollback, this PR is not rollback safe. Where possible, consider shipping the API with a backward-compatible fallback implementation before introducing the full implementation, such that modules adopting the new API continue to function correctly after a rollback.
 -->
 
 # Expected complexity level and risk
