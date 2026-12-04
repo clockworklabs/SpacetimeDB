@@ -6594,16 +6594,11 @@ sealed class view_def_ienumerable_return_from_filterViewDispatcher
             >().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefIEnumerableReturnFromFilter(
-                (SpacetimeDB.ViewContext)ctx
-            );
+            var returnValue = Module.ViewDefIEnumerableReturnFromFilter(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<
                 TestScheduleIssues,
                 TestScheduleIssues.BSATN
@@ -6644,14 +6639,11 @@ sealed class view_def_ienumerable_return_from_iterViewDispatcher
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefIEnumerableReturnFromIter((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefIEnumerableReturnFromIter(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -6688,14 +6680,11 @@ sealed class view_def_no_contextViewDispatcher : global::SpacetimeDB.Internal.IV
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefNoContext((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefNoContext(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -6730,14 +6719,11 @@ sealed class view_def_no_publicViewDispatcher : global::SpacetimeDB.Internal.IVi
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefNoPublic((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefNoPublic(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -6772,14 +6758,11 @@ sealed class view_def_wrong_contextViewDispatcher : global::SpacetimeDB.Internal
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefWrongContext((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefWrongContext(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -6812,14 +6795,11 @@ sealed class view_def_wrong_returnViewDispatcher : global::SpacetimeDB.Internal.
             ReturnType: new Player.BSATN().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefWrongReturn((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefWrongReturn(ctx);
             Player.BSATN returnRW = new();
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
             var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
@@ -6853,14 +6833,11 @@ sealed class view_no_deleteViewDispatcher : global::SpacetimeDB.Internal.IView
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewNoDelete((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewNoDelete(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 Player,
                 Player.BSATN
@@ -6898,14 +6875,11 @@ sealed class view_no_insertViewDispatcher : global::SpacetimeDB.Internal.IView
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewNoInsert((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewNoInsert(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 Player,
                 Player.BSATN
@@ -6943,14 +6917,11 @@ sealed class view_primary_key_missing_columnViewDispatcher : global::SpacetimeDB
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewPrimaryKeyMissingColumn((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewPrimaryKeyMissingColumn(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -6987,14 +6958,11 @@ sealed class view_primary_key_non_equatable_columnViewDispatcher
             >().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewPrimaryKeyNonEquatableColumn((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewPrimaryKeyNonEquatableColumn(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<
                 NonEquatableViewPrimaryKeyRow,
                 NonEquatableViewPrimaryKeyRow.BSATN
@@ -7036,16 +7004,11 @@ sealed class view_primary_key_uses_non_bsatn_partial_fieldViewDispatcher
             >().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewPrimaryKeyUsesNonBsatnPartialField(
-                (SpacetimeDB.ViewContext)ctx
-            );
+            var returnValue = Module.ViewPrimaryKeyUsesNonBsatnPartialField(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<
                 ViewPrimaryKeyPartialRow,
                 ViewPrimaryKeyPartialRow.BSATN
@@ -7087,16 +7050,11 @@ sealed class view_primary_key_uses_wrong_source_nameViewDispatcher
             >().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewPrimaryKeyUsesWrongSourceName(
-                (SpacetimeDB.ViewContext)ctx
-            );
+            var returnValue = Module.ViewPrimaryKeyUsesWrongSourceName(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<
                 ViewPrimaryKeyRenamedRow,
                 ViewPrimaryKeyRenamedRow.BSATN
@@ -7136,14 +7094,11 @@ sealed class view_def_index_no_mutationViewDispatcher : global::SpacetimeDB.Inte
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.AnonymousViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefIndexNoMutation((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.ViewDefIndexNoMutation(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 Player,
                 Player.BSATN
@@ -7181,14 +7136,11 @@ sealed class view_def_no_anon_identityViewDispatcher : global::SpacetimeDB.Inter
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.AnonymousViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefNoAnonIdentity((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.ViewDefNoAnonIdentity(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 Player,
                 Player.BSATN
@@ -7226,14 +7178,11 @@ sealed class view_def_no_iterViewDispatcher : global::SpacetimeDB.Internal.IAnon
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.AnonymousViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefNoIter((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.ViewDefNoIter(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 Player,
                 Player.BSATN
@@ -7273,16 +7222,11 @@ sealed class view_def_returns_not_a_spacetime_typeViewDispatcher
             >().GetAlgebraicType(registrar)
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.AnonymousViewContext ctx)
     {
         try
         {
-            var returnValue = Module.ViewDefReturnsNotASpacetimeType(
-                (SpacetimeDB.AnonymousViewContext)ctx
-            );
+            var returnValue = Module.ViewDefReturnsNotASpacetimeType(ctx);
             var listSerializer = SpacetimeDB.BSATN.ValueOption<
                 NotSpacetimeType,
                 NotSpacetimeType.BSATN
@@ -8274,9 +8218,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.__ReducerWithReservedPrefix((SpacetimeDB.ReducerContext)ctx);
+            Reducers.__ReducerWithReservedPrefix(ctx);
         }
     }
 
@@ -8305,13 +8249,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.AmbiguousOutbox(
-                (SpacetimeDB.ReducerContext)ctx,
-                rowRW.Read(reader),
-                resultRW.Read(reader)
-            );
+            OnResultIssues.AmbiguousOutbox(ctx, rowRW.Read(reader), resultRW.Read(reader));
         }
     }
 
@@ -8332,12 +8272,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            TestScheduleIssues.DummyScheduledReducer(
-                (SpacetimeDB.ReducerContext)ctx,
-                tableRW.Read(reader)
-            );
+            TestScheduleIssues.DummyScheduledReducer(ctx, tableRW.Read(reader));
         }
     }
 
@@ -8366,13 +8303,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.FirstResult(
-                (SpacetimeDB.ReducerContext)ctx,
-                rowRW.Read(reader),
-                resultRW.Read(reader)
-            );
+            OnResultIssues.FirstResult(ctx, rowRW.Read(reader), resultRW.Read(reader));
         }
     }
 
@@ -8402,13 +8335,9 @@ static class ModuleRegistration
         public SpacetimeDB.Internal.Lifecycle? Lifecycle =>
             SpacetimeDB.Internal.Lifecycle.OnConnect;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.LifecycleResult(
-                (SpacetimeDB.ReducerContext)ctx,
-                rowRW.Read(reader),
-                resultRW.Read(reader)
-            );
+            OnResultIssues.LifecycleResult(ctx, rowRW.Read(reader), resultRW.Read(reader));
         }
     }
 
@@ -8427,9 +8356,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.OnReducerWithReservedPrefix((SpacetimeDB.ReducerContext)ctx);
+            Reducers.OnReducerWithReservedPrefix(ctx);
         }
     }
 
@@ -8458,13 +8387,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.SecondResult(
-                (SpacetimeDB.ReducerContext)ctx,
-                rowRW.Read(reader),
-                resultRW.Read(reader)
-            );
+            OnResultIssues.SecondResult(ctx, rowRW.Read(reader), resultRW.Read(reader));
         }
     }
 
@@ -8483,9 +8408,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => SpacetimeDB.Internal.Lifecycle.Init;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.TestDuplicateReducerKind1((SpacetimeDB.ReducerContext)ctx);
+            Reducers.TestDuplicateReducerKind1(ctx);
         }
     }
 
@@ -8504,9 +8429,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => SpacetimeDB.Internal.Lifecycle.Init;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.TestDuplicateReducerKind2((SpacetimeDB.ReducerContext)ctx);
+            Reducers.TestDuplicateReducerKind2(ctx);
         }
     }
 
@@ -8525,9 +8450,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.TestDuplicateReducerName((SpacetimeDB.ReducerContext)ctx);
+            Reducers.TestDuplicateReducerName(ctx);
         }
     }
 
@@ -8546,9 +8471,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.TestReducerReturnType((SpacetimeDB.ReducerContext)ctx);
+            Reducers.TestReducerReturnType(ctx);
         }
     }
 
@@ -8567,7 +8492,7 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
             throw new System.InvalidOperationException();
         }
@@ -8598,13 +8523,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.UnknownTable(
-                (SpacetimeDB.ReducerContext)ctx,
-                rowRW.Read(reader),
-                resultRW.Read(reader)
-            );
+            OnResultIssues.UnknownTable(ctx, rowRW.Read(reader), resultRW.Read(reader));
         }
     }
 
@@ -8625,9 +8546,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            OnResultIssues.WrongSignature((SpacetimeDB.ReducerContext)ctx, rowRW.Read(reader));
+            OnResultIssues.WrongSignature(ctx, rowRW.Read(reader));
         }
     }
 

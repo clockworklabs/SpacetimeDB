@@ -254,8 +254,8 @@ public partial struct TestDefaultFieldValues
   },
   {/*
         try {
-            var returnValue = Module.ViewDefWrongContext((SpacetimeDB.ViewContext)ctx);
-                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            var returnValue = Module.ViewDefWrongContext(ctx);
+                                                         ^^^
                 var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
 */
     Message: Argument 1: cannot convert from 'SpacetimeDB.ViewContext' to 'SpacetimeDB.ReducerContext',
@@ -323,7 +323,7 @@ public partial struct TestDefaultFieldValues
   },
   {/*
         try {
-            var returnValue = Module.ViewDefNoContext((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefNoContext(ctx);
                                      ^^^^^^^^^^^^^^^^
                 var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
 */
@@ -552,7 +552,7 @@ public partial struct TestDefaultFieldValues
     }
   },
   {/*
-            var returnValue = Module.ViewDefReturnsNotASpacetimeType((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.ViewDefReturnsNotASpacetimeType(ctx);
                 var listSerializer = SpacetimeDB.BSATN.ValueOption<NotSpacetimeType, NotSpacetimeType.BSATN>.GetListSerializer();
                                                                                                       ^^^^^
     var listValue = ModuleRegistration.ToListOrEmpty(returnValue);
