@@ -5,7 +5,7 @@ expression: code
 // A migration from the database schema with hash
 // HASH.
 //
-// Include it in your module with `mod migration_558e9511352016b3;`, then fill in `migrate`.
+// Include it in your module with `mod migration_bdab3160c8e12b10;`, then fill in `migrate`.
 //
 // When this module is published to a database with that schema,
 // every table that the new schema removes or changes incompatibly is moved under `dropped`,
