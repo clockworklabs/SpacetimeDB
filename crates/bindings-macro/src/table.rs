@@ -52,6 +52,7 @@ struct ScheduledArg {
 }
 
 struct OutboxArg {
+    span: Span,
     receiver_reducer: Path,
 }
 
@@ -226,6 +227,7 @@ If you're migrating from SpacetimeDB 1.*, replace `name = {name_str_value:?}` wi
 
 impl OutboxArg {
     fn parse_meta(meta: ParseNestedMeta) -> syn::Result<Self> {
+        let span = meta.path.span();
         let mut receiver_reducer = None;
 
         meta.parse_nested_meta(|meta| {
@@ -236,7 +238,7 @@ impl OutboxArg {
 
         let receiver_reducer = receiver_reducer
             .ok_or_else(|| meta.error("must specify outbox receiver reducer: outbox(receiver::reducer)"))?;
-        Ok(Self { receiver_reducer })
+        Ok(Self { span, receiver_reducer })
     }
 }
 
@@ -696,9 +698,15 @@ impl ValidatedIndex<'_> {
         vis: &syn::Visibility,
         tablehandle_ident: &Ident,
         primary_key_column: Option<&Column<'_>>,
+        migration: bool,
     ) -> TokenStream {
         let index_ident = self.accessor_name;
         let index_name = &self.index_name;
+        let index_name_for_id = if migration {
+            &*["dropped.", index_name].concat()
+        } else {
+            index_name
+        };
 
         let (typeck_direct_index, is_ranged) = match &self.kind {
             ValidatedIndexType::BTree { .. } => (None, true),
@@ -739,7 +747,7 @@ impl ValidatedIndex<'_> {
                 fn index_id() -> spacetimedb::table::IndexId {
                     static INDEX_ID: std::sync::OnceLock<spacetimedb::table::IndexId> = std::sync::OnceLock::new();
                     *INDEX_ID.get_or_init(|| {
-                        spacetimedb::sys::index_id_from_name(#index_name).unwrap()
+                        spacetimedb::sys::index_id_from_name(#index_name_for_id).unwrap()
                     })
                 }
             }
@@ -915,13 +923,13 @@ pub(crate) fn table_impl(args: TableArgs, item: &syn::DeriveInput) -> syn::Resul
     }
 
     let sats_ty = sats::sats_type_from_derive(item, quote!(spacetimedb::spacetimedb_lib))?;
-    table_impl_inner(args, vis, sats_ty, None)
+    table_impl_inner(args, vis, &sats_ty, None)
 }
 
 pub(crate) fn table_impl_inner(
     mut args: TableArgs,
     vis: &syn::Visibility,
-    sats_ty: sats::SatsType<'_>,
+    sats_ty: &sats::SatsType<'_>,
     migration: Option<&mut MigrationData>,
 ) -> syn::Result<TokenStream> {
     let original_struct_ident = sats_ty.ident;
@@ -936,6 +944,7 @@ pub(crate) fn table_impl_inner(
         return Err(syn::Error::new(Span::call_site(), "spacetimedb table must be a struct"));
     };
 
+    // During a migration, the host prefixes dropped tables with `dropped.`, so we need to look them up as such.
     let table_name_for_id = match &migration {
         Some(_) => &*["dropped.", &table_name].concat(),
         None => &table_name,
@@ -1124,7 +1133,14 @@ pub(crate) fn table_impl_inner(
     });
     let index_marker_types: Vec<_> = indices
         .iter()
-        .map(|index| index.marker_type(vis, &tablehandle_ident, primary_key_column.as_ref()))
+        .map(|index| {
+            index.marker_type(
+                vis,
+                &tablehandle_ident,
+                primary_key_column.as_ref(),
+                migration.is_some(),
+            )
+        })
         .collect();
 
     // Generate `integrate_generated_columns`
@@ -1213,10 +1229,13 @@ pub(crate) fn table_impl_inner(
         }
     };
 
-    if migration.is_some()
-        && let Some(scheduled) = &args.scheduled
-    {
-        return Err(syn::Error::new(scheduled.span, "cannot specify schedule in migration"));
+    if migration.is_some() {
+        if let Some(scheduled) = &args.scheduled {
+            return Err(syn::Error::new(scheduled.span, "cannot specify schedule in migration"));
+        }
+        if let Some(outbox) = &args.outbox {
+            return Err(syn::Error::new(outbox.span, "cannot specify outbox in migration"));
+        }
     }
     let (schedule, schedule_typecheck) = args
         .scheduled
