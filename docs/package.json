@@ -12,6 +12,7 @@
     "clear": "docusaurus clear",
     "serve": "docusaurus serve",
     "generate-cli-docs": "node scripts/generate-cli-docs.mjs",
+    "playground-assets": "node scripts/prepare-playground.mjs",
     "generate-llms": "docusaurus build && node scripts/generate-llms.mjs",
     "sync-agent-skills": "node scripts/sync-agent-skills.mjs",
     "rewrite-links": "node scripts/rewrite-doc-links.mjs",
@@ -21,6 +22,11 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@docusaurus/core": "3.10.2",
     "@docusaurus/plugin-client-redirects": "3.10.2",
     "@docusaurus/plugin-content-docs": "3.10.2",
@@ -31,13 +37,17 @@
     "@fontsource-variable/source-code-pro": "^5.2.7",
     "@inkeep/cxkit-docusaurus": "^0.5.98",
     "@inkeep/cxkit-react": "^0.5.101",
+    "@lezer/highlight": "^1.2.5",
     "@mdx-js/react": "^3.0.0",
     "@shikijs/rehype": "^3.3.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "clsx": "^2.0.0",
     "prism-react-renderer": "^2.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "shiki": "^3.3.0"
+    "shiki": "^3.3.0",
+    "unkernel": "0.3.0-261202-b033dc7"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.10.2",
