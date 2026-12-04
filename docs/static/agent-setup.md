@@ -119,10 +119,11 @@ claude plugin marketplace list --json
 claude plugin list --json
 ```
 
-If the `spacetimedb-plugins` marketplace is absent, add it:
+If the `spacetimedb-plugins` marketplace is absent, add it. The sparse paths avoid
+downloading the entire SpacetimeDB repository:
 
 ```sh
-claude plugin marketplace add clockworklabs/SpacetimeDB
+claude plugin marketplace add clockworklabs/SpacetimeDB --sparse .claude-plugin claude-plugin
 ```
 
 If it is already present, confirm that it comes from `clockworklabs/SpacetimeDB`
@@ -342,7 +343,7 @@ or interface actions for the user and report setup as partial.
 - [Install SpacetimeDB](https://spacetimedb.com/install)
 - [SpacetimeDB documentation](https://spacetimedb.com/docs)
 - [Official agent skills](https://github.com/clockworklabs/SpacetimeDB/tree/master/skills)
-- [Claude Code plugin](https://github.com/clockworklabs/SpacetimeDB/tree/master/.claude-plugin)
+- [Claude Code plugin](https://github.com/clockworklabs/SpacetimeDB/tree/master/claude-plugin/plugins/spacetimedb)
 - [Codex plugin](https://github.com/clockworklabs/SpacetimeDB/tree/master/codex-plugin)
 - [MCP reference](https://github.com/clockworklabs/SpacetimeDB/blob/master/docs/docs/00300-resources/00150-mcp.md)
 
