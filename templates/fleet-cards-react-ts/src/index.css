@@ -25,7 +25,6 @@
   color-scheme: dark;
   font-family: var(--sans);
   color: var(--text);
-  background: var(--space);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

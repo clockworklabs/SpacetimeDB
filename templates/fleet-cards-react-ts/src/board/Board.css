@@ -58,6 +58,51 @@
   opacity: 0.8;
 }
 
+/* A deck floor that recedes from each player toward the middle. Tilted,
+   it stays inside the shortest zone. */
+.zone::after {
+  --floor: color-mix(in srgb, var(--side) 20%, transparent);
+  --away: to top;
+
+  background:
+    linear-gradient(90deg, var(--floor) 1px, transparent 1px) calc(50% + 32px)
+      0 / 64px 100%,
+    repeating-linear-gradient(
+      var(--away),
+      var(--floor) 0 1px,
+      transparent 1px 64px
+    );
+  bottom: 0;
+  content: '';
+  height: 720px;
+  inset-inline: 0;
+  mask-composite: intersect;
+  mask-image:
+    linear-gradient(var(--away), #000 15%, transparent),
+    linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent);
+  pointer-events: none;
+  position: absolute;
+  transform: perspective(450px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  z-index: -1;
+}
+
+/* Red reads dimmer than green at the same strength. */
+.zone.enemy::after {
+  --floor: color-mix(in srgb, var(--side) 26%, transparent);
+  --away: to bottom;
+
+  bottom: auto;
+  top: 0;
+  transform: perspective(450px) rotateX(-62deg);
+  transform-origin: 50% 0;
+}
+
+/* The deck floor replaces the page grid. */
+body:has(.board)::before {
+  display: none;
+}
+
 /* Ships and empty slots share one height, so the lane never shifts. */
 .lane {
   --ship: 155px;
@@ -80,7 +125,7 @@
 }
 
 .slot {
-  --ring: color-mix(in srgb, var(--side) 24%, transparent);
+  --ring: color-mix(in srgb, var(--side) 34%, transparent);
 
   flex: none;
   height: var(--ship);
@@ -89,6 +134,7 @@
 }
 
 .slot::before {
+  background: color-mix(in srgb, var(--space) 75%, transparent);
   border: 1px solid var(--ring);
   border-radius: 50%;
   content: '';
@@ -224,7 +270,7 @@
 
 .slot.targetable:hover::before,
 .slot.aimed::before {
-  background: color-mix(in srgb, var(--aim) 10%, transparent);
+  background: color-mix(in srgb, var(--aim) 10%, var(--space));
   box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
 }
 

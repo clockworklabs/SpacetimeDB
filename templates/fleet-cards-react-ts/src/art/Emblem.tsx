@@ -113,7 +113,12 @@ export function Emblem({
   holo?: boolean;
   children: ReactNode;
 }) {
-  const classes = ['emblem', hull !== undefined && 'ship', holo && 'holo'];
+  const classes = [
+    'emblem',
+    hull !== undefined && 'ship',
+    spell && 'spell',
+    holo && 'holo',
+  ];
   return (
     <span className={classes.filter(Boolean).join(' ')}>
       <svg viewBox="0 0 120 120" aria-hidden="true">

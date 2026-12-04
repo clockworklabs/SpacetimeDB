@@ -84,6 +84,10 @@
   inset: 0;
 }
 
+.emblem.spell .emblem-mark {
+  inset: 9%;
+}
+
 .emblem.ship .ship-art {
   scale: 0.84;
 }
@@ -147,11 +151,17 @@
   }
 }
 
-/* Inside the hull ring. */
+/* Inside the ring. */
 .emblem.ship.holo .emblem-mark::before,
 .emblem.ship.holo .emblem-mark::after {
   border-radius: 50%;
   inset: 16%;
+}
+
+.emblem.spell.holo .emblem-mark::before,
+.emblem.spell.holo .emblem-mark::after {
+  border-radius: 50%;
+  inset: 13%;
 }
 
 .emblem-glyphs {

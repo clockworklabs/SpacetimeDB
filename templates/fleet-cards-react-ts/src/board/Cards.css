@@ -809,10 +809,31 @@
   text-transform: uppercase;
 }
 
+.card:not(.card-back) .emblem-disc {
+  fill: color-mix(in srgb, var(--glyph) 16%, var(--disc));
+}
+
 .card.has-ability .card-art {
-  left: 45px;
-  top: 57px;
-  width: 60px;
+  left: 36px;
+  top: 50px;
+  width: 78px;
+}
+
+.hand-card:not(.holo) .has-ability .card-art::before {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--glyph) 35%, transparent),
+    transparent
+  );
+  content: '';
+  inset: -6px -24px;
+  position: absolute;
+}
+
+/* Flat sides up and down, clear of the frame and the text. */
+.card-art .emblem-shield {
+  rotate: 30deg;
+  transform-origin: 60px 60px;
 }
 
 .card-ability {
