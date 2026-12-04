@@ -930,14 +930,14 @@ mod test {
     use spacetimedb_datastore::locking_tx_datastore::PendingSchemaChange;
     use spacetimedb_datastore::system_tables::{
         IdentityViaU256, StOutboundStreamRow, StTableAccessorRow, ST_EVENT_TABLE_ID, ST_OUTBOUND_STREAM_ID,
-        ST_TABLE_ACCESSOR_ID,
+        ST_SCHEDULED_ID, ST_TABLE_ACCESSOR_ID,
     };
     use spacetimedb_lib::{
         db::raw_def::{
             v10::{ExplicitNames, RawMigrationDefV10, RawModuleDefV10Builder, RawModuleDefV10Section, RawSubmoduleV10},
             v9::{btree, direct, RawIndexAlgorithm, RawModuleDefV9Builder, TableAccess},
         },
-        hash_value, Identity,
+        hash_value, Identity, ScheduleAt,
     };
     use spacetimedb_primitives::ColId;
     use spacetimedb_sats::{
@@ -2341,6 +2341,201 @@ mod test {
                 assert_eq!(table_accessors(&tx)?, ["t_canonical"]);
             }
         }
+        Ok(())
+    }
+
+    /// A manual migration can't remove an outbox table that still has pending calls, since the
+    /// IDC actor would stop delivering its stream. Rolling back restores the table and its calls.
+    #[test]
+    fn manual_migration_rejects_removing_outbox_with_pending_calls() -> anyhow::Result<()> {
+        let other_table = |b: &mut RawModuleDefV10Builder| {
+            b.build_table_with_new_type("other", ProductType::from([("x", U64)]), true)
+                .finish();
+        };
+        let module_v1: ModuleDef = {
+            let mut b = outbox_module(AlgebraicType::U32, true);
+            other_table(&mut b);
+            b.finish().try_into()?
+        };
+        let module_v2: ModuleDef = {
+            let mut b = RawModuleDefV10Builder::new();
+            other_table(&mut b);
+            b.add_migration(RawMigrationDefV10 {
+                schema_hash: hash_value(&module_v1),
+                name: "migrate".into(),
+                dropped: outbox_module(AlgebraicType::U32, false).finish(),
+            });
+            b.finish().try_into()?
+        };
+        let stdb = TestDB::durable()?;
+        let target = IdentityViaU256(Identity::ONE);
+        let mut tx = begin_mut_tx(&stdb);
+        for def in module_v1.tables() {
+            create_table_from_def(&stdb, &mut tx, &module_v1, def)?;
+        }
+        let old_id = stdb
+            .table_id_from_name_mut(&tx, "outbound_pings")?
+            .expect("outbox should exist");
+        let pending = insert_outbox_call(&stdb, &mut tx, old_id, product![0u64, target, 10u32])?;
+        stdb.commit_tx(tx)?;
+
+        let mut tx = begin_mut_tx(&stdb);
+        let plan = ponder_migrate(&module_v1, &module_v2)?;
+        let UpdateStep::RunManual(migration) =
+            update_database(&stdb, &mut tx, AuthCtx::for_testing(), plan, &TestLogger)?
+        else {
+            panic!("expected a manual migration");
+        };
+        // The migration can still read the removed outbox.
+        assert_eq!(stdb.table_id_from_name_mut(&tx, "outbound_pings")?, None);
+        assert_eq!(
+            stdb.table_id_from_name_mut(&tx, "dropped.outbound_pings")?,
+            Some(old_id)
+        );
+        let error = migration.finish(&stdb, &mut tx, &TestLogger).unwrap_err().to_string();
+        assert!(
+            error.contains("removes an outbox table that still has 1 pending calls"),
+            "{error}"
+        );
+        let _ = stdb.rollback_mut_tx(tx);
+
+        let tx = begin_mut_tx(&stdb);
+        assert_eq!(stdb.table_id_from_name_mut(&tx, "outbound_pings")?, Some(old_id));
+        assert_eq!(stdb.table_id_from_name_mut(&tx, "dropped.outbound_pings")?, None);
+        assert!(stdb.schema_for_table_mut(&tx, old_id)?.outbox.is_some());
+        let stream = stdb
+            .st_outbound_stream_by_id(&tx, pending.stream_id)?
+            .expect("stream should exist");
+        assert_eq!(stream.outbox_table_id, old_id);
+        let row = stdb
+            .outbox_row(&tx, old_id, pending.msg_id)?
+            .expect("the pending call should still be in the outbox");
+        assert_eq!(row.elements[2], AlgebraicValue::U32(10));
+        Ok(())
+    }
+
+    /// `ticks(scheduled_id, scheduled_at[, extra: u32])`, scheduled to call `tick` if `scheduled`.
+    /// A migration's `dropped` module declares it as a plain table.
+    fn scheduled_module(extra: bool, scheduled: bool) -> RawModuleDefV10Builder {
+        let mut b = RawModuleDefV10Builder::new();
+        let schedule_at = b.add_type::<ScheduleAt>();
+        let columns = if extra {
+            ProductType::from([
+                ("scheduled_id", U64),
+                ("scheduled_at", schedule_at),
+                ("extra", AlgebraicType::U32),
+            ])
+        } else {
+            ProductType::from([("scheduled_id", U64), ("scheduled_at", schedule_at)])
+        };
+        let row_type = b
+            .build_table_with_new_type("ticks", columns, true)
+            .with_auto_inc_primary_key(0)
+            .with_index_no_accessor_name(btree(0), "ticks_scheduled_id_idx_btree")
+            .finish();
+        if scheduled {
+            b.add_reducer("tick", ProductType::from([("row", row_type.into())]));
+            b.add_schedule("ticks", 1, "tick");
+        }
+        b
+    }
+
+    /// A manual migration that recreates a scheduled table moves the schedule to the new table:
+    /// after it, only the new table is scheduled. A rollback keeps the old table's schedule.
+    #[test]
+    fn manual_migration_moves_schedule_to_new_table() -> anyhow::Result<()> {
+        let module_v1: ModuleDef = scheduled_module(false, true).finish().try_into()?;
+        let module_v2: ModuleDef = {
+            let mut b = scheduled_module(true, true);
+            b.add_migration(RawMigrationDefV10 {
+                schema_hash: hash_value(&module_v1),
+                name: "migrate".into(),
+                dropped: scheduled_module(false, false).finish(),
+            });
+            b.finish().try_into()?
+        };
+        let stdb = TestDB::durable()?;
+        let mut tx = begin_mut_tx(&stdb);
+        for def in module_v1.tables() {
+            create_table_from_def(&stdb, &mut tx, &module_v1, def)?;
+        }
+        let old_id = stdb.table_id_from_name_mut(&tx, "ticks")?.expect("ticks should exist");
+        let old_schedule = stdb
+            .schema_for_table_mut(&tx, old_id)?
+            .schedule
+            .clone()
+            .expect("ticks should be scheduled");
+        stdb.commit_tx(tx)?;
+        let scheduled_tables =
+            |tx: &MutTxId| -> anyhow::Result<usize> { Ok(stdb.iter_mut(tx, ST_SCHEDULED_ID)?.count()) };
+
+        for commit in [false, true] {
+            let mut tx = begin_mut_tx(&stdb);
+            let plan = ponder_migrate(&module_v1, &module_v2)?;
+            let UpdateStep::RunManual(migration) =
+                update_database(&stdb, &mut tx, AuthCtx::for_testing(), plan, &TestLogger)?
+            else {
+                panic!("expected a manual migration");
+            };
+            let new_id = stdb.table_id_from_name_mut(&tx, "ticks")?.expect("ticks should exist");
+            assert_ne!(new_id, old_id);
+            let new_schedule = stdb
+                .schema_for_table_mut(&tx, new_id)?
+                .schedule
+                .clone()
+                .expect("the new table should be scheduled");
+            assert_eq!(new_schedule.table_id, new_id);
+            assert_eq!(new_schedule.function_name, old_schedule.function_name);
+
+            if commit {
+                assert_matches!(
+                    migration.finish(&stdb, &mut tx, &TestLogger)?,
+                    UpdateResult::Success | UpdateResult::RequiresClientDisconnect
+                );
+                assert_eq!(scheduled_tables(&tx)?, 1);
+                stdb.commit_tx(tx)?;
+            } else {
+                let _ = stdb.rollback_mut_tx(tx);
+                let tx = begin_mut_tx(&stdb);
+                assert_eq!(stdb.table_id_from_name_mut(&tx, "ticks")?, Some(old_id));
+                let schema = stdb.schema_for_table_mut(&tx, old_id)?;
+                assert_eq!(schema.schedule.as_ref(), Some(&old_schedule));
+                assert_eq!(scheduled_tables(&tx)?, 1);
+            }
+        }
+        Ok(())
+    }
+
+    /// A migration applies only to the schema whose hash it declares. For any other schema the
+    /// plan is an automatic one, which fails if the change needs a manual migration.
+    #[test]
+    fn manual_migration_applies_only_to_its_schema_hash() -> anyhow::Result<()> {
+        let module_v1: ModuleDef = index_accessor_module(AlgebraicType::U8).finish().try_into()?;
+        let module_v2 = |schema_hash| -> anyhow::Result<ModuleDef> {
+            let mut b = index_accessor_module(AlgebraicType::U32);
+            b.add_migration(RawMigrationDefV10 {
+                schema_hash,
+                name: "migrate".into(),
+                dropped: index_accessor_module(AlgebraicType::U8).finish(),
+            });
+            Ok(b.finish().try_into()?)
+        };
+
+        let matching = module_v2(hash_value(&module_v1))?;
+        let plan = ponder_migrate(&module_v1, &matching)?;
+        let manual = plan.manual.as_ref().expect("the migration should apply");
+        assert_eq!(manual.hash, hash_value(&module_v1));
+        assert_eq!(manual.changed_tables.len(), 1);
+
+        let mismatched = module_v2(Hash::ZERO)?;
+        let error = ponder_migrate(&module_v1, &mismatched)
+            .expect_err("a migration for another schema should not apply")
+            .to_string();
+        assert!(error.contains("requires a manual migration"), "{error}");
+
+        // The hash covers the whole schema, so a migration for the new schema doesn't apply either.
+        let for_new_schema = module_v2(hash_value(&module_v2(Hash::ZERO)?))?;
+        assert!(ponder_migrate(&module_v1, &for_new_schema).is_err());
         Ok(())
     }
 
