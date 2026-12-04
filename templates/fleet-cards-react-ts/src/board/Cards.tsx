@@ -151,8 +151,12 @@ export function ShipUnit({
           <ShipArt card={ship.definitionId} />
         </Emblem>
       </span>
-      <span className="unit-name" title={ship.text || undefined}>
-        {ship.name}
+      <span
+        className="unit-name"
+        style={lettersOf(ship.name)}
+        title={ship.text || undefined}
+      >
+        <span className="unit-name-text">{ship.name}</span>
         {ship.text && <span aria-hidden="true" className="unit-ability" />}
       </span>
       <span className="unit-stats">

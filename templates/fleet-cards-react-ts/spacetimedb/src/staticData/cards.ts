@@ -18,6 +18,7 @@ import type { Kind } from './types';
 
 const PASSIVES = ['Shield', 'Charge'] as const;
 // The most letters that fit on the client's card.
+const MAX_NAME_LENGTH = 30;
 const MAX_TEXT_LENGTH: Record<CardTypeTag, number> = { Ship: 66, Spell: 50 };
 
 const SHIP_FIELDS = ['attack', 'hull', 'passives'];
@@ -138,6 +139,10 @@ export const cards: Kind = {
     const id = code(file.id, 'id', CardCode, 65535);
     const used = ctx.db.cardDefinition.id.find(id);
     if (used) fail(`id ${nameOf(CardCode, id)} is also used by ${used.name}`);
+    const name = text(file.name, 'name');
+    if (name.length > MAX_NAME_LENGTH) {
+      fail(`the name is longer than the ${MAX_NAME_LENGTH} letters that fit`);
+    }
     const type = oneOf(file.type, 'type', ['Ship', 'Spell'] as const);
     const ship = type === 'Ship';
     only(file, 'card', [
@@ -163,7 +168,7 @@ export const cards: Kind = {
     const aimed = abilities.find(ability => targetOf(ability)?.chosen);
     ctx.db.cardDefinition.insert({
       id,
-      name: text(file.name, 'name'),
+      name,
       type: { tag: type },
       cost: whole(file.cost, 'cost'),
       attack: ship ? whole(file.attack, 'attack') : 0,
