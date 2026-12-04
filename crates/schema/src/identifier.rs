@@ -243,6 +243,12 @@ impl NamespacedIdentifier {
             _ => None,
         }
     }
+
+    /// Appends `path` to the end of the namespace portion of this path, before the local name.
+    pub fn append_namespace(&self, path: &NamespacePath) -> Self {
+        let (local, namespace) = self.segments.split_last().expect("never empty");
+        Self::from_segments([namespace, path.segments(), std::slice::from_ref(local)].concat())
+    }
 }
 
 impl From<Identifier> for NamespacedIdentifier {
