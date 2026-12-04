@@ -173,8 +173,12 @@ const lettersOf = (text: string) =>
 
 function CardFace({ card }: { card: CardLook }) {
   const ship = card.type.tag === 'Ship';
+  const keywords = ship
+    ? [card.shield && 'Shield', card.charge && 'Charge'].filter(word => word)
+    : [];
+  const written = [...keywords, card.text].filter(word => word).join('. ');
   return (
-    <span className={ship && card.text ? 'card has-ability' : 'card'}>
+    <span className={written ? 'card has-ability' : 'card'}>
       <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
       <span className="card-cost">
         <Stat kind="cost" value={card.cost} />
@@ -196,26 +200,32 @@ function CardFace({ card }: { card: CardLook }) {
           </Emblem>
         )}
       </span>
-      {ship && card.text && (
-        <span className="card-ability" style={lettersOf(card.text)}>
-          {card.text}
+      {written && (
+        <span className="card-ability" style={lettersOf(written)}>
+          <span>
+            {keywords.length > 0 && (
+              <span className="card-keyword">
+                {keywords.join('. ')}
+                {card.text && '. '}
+              </span>
+            )}
+            {card.text}
+          </span>
         </span>
       )}
       <span className="card-name" style={lettersOf(card.name)}>
         {card.name}
       </span>
-      {ship ? (
-        <span className="card-foot">
-          <Stat kind="attack" value={card.attack} />
-          <Stat kind="hull" value={card.hull} />
-          {card.shield && <span className="card-passive">Shield</span>}
-          {card.charge && <span className="card-passive">Charge</span>}
-        </span>
-      ) : (
-        <span className="card-foot card-text" style={lettersOf(card.text)}>
-          {card.text}
-        </span>
-      )}
+      <span className="card-foot">
+        {ship ? (
+          <>
+            <Stat kind="attack" value={card.attack} />
+            <Stat kind="hull" value={card.hull} />
+          </>
+        ) : (
+          <span className="card-type">Spell</span>
+        )}
+      </span>
     </span>
   );
 }
@@ -279,7 +289,7 @@ export function ShipWreck({
 
 function CardBack() {
   return (
-    <span className="card">
+    <span className="card card-back">
       <CardFrame back />
       <span className="card-art">
         <Emblem seed="fleet">

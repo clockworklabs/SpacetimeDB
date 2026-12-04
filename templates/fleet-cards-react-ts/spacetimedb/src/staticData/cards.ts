@@ -19,7 +19,8 @@ import type { Kind } from './types';
 const PASSIVES = ['Shield', 'Charge'] as const;
 // The most letters that fit on the client's card.
 const MAX_NAME_LENGTH = 30;
-const MAX_TEXT_LENGTH: Record<CardTypeTag, number> = { Ship: 66, Spell: 50 };
+// A ship's text starts with its passives, as in "Shield. Turn start: ...".
+const MAX_TEXT_LENGTH = 66;
 
 const SHIP_FIELDS = ['attack', 'hull', 'passives'];
 
@@ -160,10 +161,9 @@ export const cards: Kind = {
     const problem = problemWith(type, abilities);
     if (problem) fail(problem);
     const cardText = textOf(type, abilities);
-    if (cardText.length > MAX_TEXT_LENGTH[type]) {
-      fail(
-        `the text is longer than the ${MAX_TEXT_LENGTH[type]} letters that fit`
-      );
+    const written = [...passives, cardText].filter(Boolean).join('. ');
+    if (written.length > MAX_TEXT_LENGTH) {
+      fail(`the text is longer than the ${MAX_TEXT_LENGTH} letters that fit`);
     }
     const aimed = abilities.find(ability => targetOf(ability)?.chosen);
     ctx.db.cardDefinition.insert({

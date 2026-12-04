@@ -429,7 +429,7 @@
   opacity: 0.42;
 }
 
-.hand-card:disabled :is(.card-name, .card-text, .card-ability, .stat-value) {
+.hand-card:disabled :is(.card-name, .card-ability, .card-keyword, .stat-value) {
   color: var(--n3);
 }
 
@@ -534,10 +534,16 @@
 }
 
 .card-art {
-  left: 21px;
+  left: 25px;
   position: absolute;
-  top: 53px;
-  width: 108px;
+  top: 56px;
+  width: 100px;
+}
+
+.card-back .card-art {
+  left: 17px;
+  top: 54px;
+  width: 116px;
 }
 
 /* The constant is the box width over a letter's width per px of font size. */
@@ -547,7 +553,7 @@
   font-family: var(--mono);
   font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
   font-weight: 700;
-  height: 20px;
+  height: 22px;
   inset: 164px 20px auto;
   letter-spacing: 0.05em;
   line-height: 1.1;
@@ -561,8 +567,8 @@
   align-items: center;
   display: flex;
   gap: 12px;
-  height: 18px;
-  inset: 190px 23px auto;
+  height: 16px;
+  inset: 192px 23px auto;
   justify-content: center;
   position: absolute;
 }
@@ -571,27 +577,19 @@
   font-size: 0.8125rem;
 }
 
-.card-foot:has(.card-passive) {
-  gap: 7px;
-}
-
-.card-foot:has(.card-passive) .stat {
-  gap: 4px;
-}
-
-.card-passive {
-  color: var(--teal);
+.card-type {
+  color: var(--n3);
   font-family: var(--mono);
   font-size: 0.5625rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 
 .card.has-ability .card-art {
-  left: 41px;
-  top: 56px;
-  width: 68px;
+  left: 45px;
+  top: 57px;
+  width: 60px;
 }
 
 .card-ability {
@@ -599,10 +597,10 @@
   color: var(--n1);
   display: grid;
   font-family: var(--mono);
-  font-size: clamp(0.4375rem, 470px / var(--letters), 0.5rem);
+  font-size: clamp(0.4375rem, 400px / var(--letters), 0.5rem);
   font-weight: 700;
-  height: 30px;
-  inset: 126px 20px auto;
+  height: 32px;
+  inset: 122px 20px auto;
   letter-spacing: 0.05em;
   line-height: 1.1;
   position: absolute;
@@ -611,21 +609,8 @@
   text-wrap: balance;
 }
 
-.card-text {
-  align-content: center;
-  color: var(--n1);
-  display: grid;
-  font-family: var(--mono);
-  font-size: clamp(0.4375rem, 360px / var(--letters), 0.5625rem);
-  font-weight: 700;
-  height: 18px;
-  inset-block-start: 190px;
-  inset-inline: 13px;
-  letter-spacing: 0.05em;
-  line-height: 1;
-  text-align: center;
-  text-transform: uppercase;
-  text-wrap: balance;
+.card-keyword {
+  color: var(--teal);
 }
 
 .cast {
