@@ -229,11 +229,20 @@ fn check_pnpm_release_age_policy() -> Result<()> {
     Ok(())
 }
 
-/// Codex plugin ships a copy of `skills/`, because plugin installers do not follow symlinks,
-/// this checks if the copy is in sync
-fn check_codex_plugin_skills_sync() -> Result<()> {
+/// Both plugins ship a copy of `skills/`, because plugin installers do not follow symlinks,
+/// this checks every copy is in sync
+fn check_plugin_skills_sync() -> Result<()> {
+    for copy in [
+        "codex-plugin/plugins/spacetimedb/skills",
+        "claude-plugin/plugins/spacetimedb/skills",
+    ] {
+        check_skills_copy(Path::new(copy))?;
+    }
+    Ok(())
+}
+
+fn check_skills_copy(copy: &Path) -> Result<()> {
     let source = Path::new("skills");
-    let copy = Path::new("codex-plugin/plugins/spacetimedb/skills");
 
     if fs::symlink_metadata(copy)
         .with_context(|| format!("reading {}", copy.display()))?
@@ -249,7 +258,14 @@ fn check_codex_plugin_skills_sync() -> Result<()> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeSet<PathBuf>) -> Result<()> {
         for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                bail!(
+                    "{} is a symlink, plugin installers do not follow symlinks",
+                    entry.path().display()
+                );
+            }
+            if file_type.is_dir() {
                 walk(root, &entry.path(), out)?;
             } else {
                 let rel = entry
@@ -284,8 +300,28 @@ fn check_codex_plugin_skills_sync() -> Result<()> {
 
     if !drift.is_empty() {
         bail!(
-            "codex-plugin skills copy is out of sync with skills/:\n  {}\nRun: node codex-plugin/scripts/check-skills-sync.ts --fix",
+            "{} is out of sync with skills/:\n  {}\nRun: node codex-plugin/scripts/check-skills-sync.ts --fix",
+            copy.display(),
             drift.join("\n  ")
+        );
+    }
+    Ok(())
+}
+
+/// Both plugins release together, so their manifests must carry the same `version`
+fn check_plugin_versions_match() -> Result<()> {
+    let version = |path: &str| -> Result<Option<String>> {
+        let manifest = read_package_json(Path::new(path)).with_context(|| format!("reading {path}"))?;
+        Ok(package_json_string_value(&manifest, "version"))
+    };
+    let codex = version("codex-plugin/plugins/spacetimedb/.codex-plugin/plugin.json")?;
+    let claude = version("claude-plugin/plugins/spacetimedb/.claude-plugin/plugin.json")?;
+
+    if codex.is_none() || codex != claude {
+        bail!(
+            "plugin versions differ, codex-plugin has {} and claude-plugin has {}, bump both to the same value",
+            codex.as_deref().unwrap_or("none"),
+            claude.as_deref().unwrap_or("none")
         );
     }
     Ok(())
@@ -305,7 +341,8 @@ fn main() -> Result<()> {
 
     ensure_repo_root()?;
     check_pnpm_release_age_policy()?;
-    check_codex_plugin_skills_sync()?;
+    check_plugin_skills_sync()?;
+    check_plugin_versions_match()?;
     // `cargo fmt --all` only checks files that Cargo discovers through workspace/package targets.
     // However, we also keep Rust sources in a locations that are tracked but not part of our workspace,
     // so this approach properly catches all the files, where `cargo fmt` does not.
