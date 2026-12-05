@@ -308,7 +308,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                 check_scheduled_functions_exist(&mut tables, &reducers, &procedures)?;
                 change_scheduled_functions_and_lifetimes_visibility(&tables, &mut reducers, &mut procedures)?;
                 attach_view_primary_keys(&mut views, view_primary_keys)?;
-                assign_query_view_primary_keys(&tables, &mut views);
+                assign_query_view_primary_keys(&tables, &mut views, &typespace);
 
                 Ok((tables, types, reducers, procedures, views, http_handlers_and_routes))
             },
@@ -1483,6 +1483,7 @@ fn attach_view_primary_keys(
 
         // Rows from every instance of a parameterized view share one client
         // cache, so the same key can arrive from more than one instance.
+        // Query-builder views inherit one instead, see `assign_query_view_primary_keys`.
         if !view.params.elements.is_empty() {
             errors.push(ValidationError::ViewPrimaryKeyWithParams { view: view_source_name });
             continue;
@@ -1512,36 +1513,40 @@ fn attach_view_primary_keys(
     ValidationErrors::add_extra_errors(Ok(()), errors)
 }
 
-fn assign_query_view_primary_keys(tables: &IdentifierMap<TableDef>, views: &mut IndexMap<Identifier, ViewDef>) {
-    let primary_key_for_product_type_ref = |product_type_ref: AlgebraicTypeRef| {
-        let mut primary_key = None;
-        for table in tables
+/// Give each query-builder view the primary key of the table it reads.
+/// Unlike explicit keys, this includes views with params:
+/// they return table rows unchanged, so the same key is the same row in every call.
+fn assign_query_view_primary_keys(
+    tables: &IdentifierMap<TableDef>,
+    views: &mut IndexMap<Identifier, ViewDef>,
+    typespace: &Typespace,
+) {
+    // We don't know which table a view reads, and the host accepts any table with the same columns.
+    // So a view with params gets a key only if every such table has that key, without params keep the old rule.
+    let columns = |product_type_ref: AlgebraicTypeRef| typespace.resolve(product_type_ref).resolve_refs().ok();
+    let primary_key_for_product_type_ref = |product_type_ref: AlgebraicTypeRef, has_params: bool| {
+        let view_columns = columns(product_type_ref);
+        let mut primary_keys = tables
             .values()
-            .filter(|table| table.product_type_ref == product_type_ref)
-        {
-            let Some(table_primary_key) = table.primary_key else {
-                continue;
-            };
-            match primary_key {
-                Some(existing) if existing != table_primary_key => {
-                    // Ambiguous source table: keep the view without a primary key.
-                    return None;
-                }
-                None => primary_key = Some(table_primary_key),
-                Some(_) => {}
-            }
-        }
-        primary_key
+            .filter(|table| match has_params {
+                true => columns(table.product_type_ref) == view_columns,
+                false => table.product_type_ref == product_type_ref,
+            })
+            .map(|table| table.primary_key)
+            .filter(|primary_key| has_params || primary_key.is_some());
+        let primary_key = primary_keys.next().flatten()?;
+        primary_keys
+            .all(|other| other == Some(primary_key))
+            .then_some(primary_key)
     };
 
     for view in views.values_mut() {
+        let has_params = !view.params.elements.is_empty();
         view.primary_key = match extract_view_return_product_type_ref(&view.return_type) {
             Some((_, ViewKind::Procedural)) => view.primary_key,
-            // Parameterized views don't inherit one, see `attach_view_primary_keys`.
-            Some((_, ViewKind::Query)) if !view.params.elements.is_empty() => view.primary_key,
             Some((product_type_ref, ViewKind::Query)) => view
                 .primary_key
-                .or_else(|| primary_key_for_product_type_ref(product_type_ref)),
+                .or_else(|| primary_key_for_product_type_ref(product_type_ref, has_params)),
             None => view.primary_key,
         };
     }
@@ -3752,7 +3757,7 @@ mod tests {
     }
 
     #[test]
-    fn query_view_with_params_has_no_primary_key() {
+    fn query_view_with_params_inherits_primary_key() {
         let mut builder = RawModuleDefV10Builder::new();
         let person_ref = builder
             .build_table_with_new_type("person", ProductType::from([("id", AlgebraicType::U64)]), true)
@@ -3773,7 +3778,39 @@ mod tests {
 
         let def: ModuleDef = builder.finish().try_into().unwrap();
         assert_eq!(def.view("all_people").unwrap().primary_key, Some(ColId(0)));
-        assert_eq!(def.view("person_by_id").unwrap().primary_key, None);
+        assert_eq!(def.view("person_by_id").unwrap().primary_key, Some(ColId(0)));
+    }
+
+    /// `history_by_id` may read `person_log`, which can repeat an `id`, so it must not inherit `person`'s key.
+    #[test]
+    fn query_view_with_params_and_keyless_table_with_same_columns_has_no_primary_key() {
+        let columns = || ProductType::from([("id", AlgebraicType::U64)]);
+        for shares_row_type in [true, false] {
+            let mut builder = RawModuleDefV10Builder::new();
+            let person_ref = builder
+                .build_table_with_new_type("person", columns(), true)
+                .with_unique_constraint(ColId(0))
+                .with_primary_key(0)
+                .with_index_no_accessor_name(btree(0), "person_id")
+                .finish();
+            match shares_row_type {
+                true => builder.build_table("person_log", person_ref).finish(),
+                false => builder
+                    .build_table_with_new_type("person_log", columns(), true)
+                    .finish(),
+            };
+            let query_type = AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(person_ref))]);
+            builder.add_view("all_history", 0, true, true, ProductType::unit(), query_type.clone());
+            builder.add_view("history_by_id", 1, true, true, columns(), query_type);
+
+            let def: ModuleDef = builder.finish().try_into().unwrap();
+            assert_eq!(def.view("all_history").unwrap().primary_key, Some(ColId(0)));
+            assert_eq!(
+                def.view("history_by_id").unwrap().primary_key,
+                None,
+                "{shares_row_type}"
+            );
+        }
     }
 
     #[test]
