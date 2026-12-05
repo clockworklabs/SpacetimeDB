@@ -104,7 +104,7 @@ Your database will be available at `https://maincloud.spacetimedb.com`.
 
 For [inter-database calls](./00650-inter-database-communication.md), the **sending database** needs module bindings for the **receiving database** whose reducers it calls. These are distinct from the client bindings used by clients. Rust, TypeScript, C#, and C++ modules support receiver bindings.
 
-When the root database in `spacetime.json` declares `dependencies`, `dev` generates those receiver bindings **before** building the sending module, including on rebuilds. It watches receiving module source paths as well as published module sources, even when the receiving modules are outside the sending module directory. Child targets may provide receiving module source settings, but their own dependency arrays are not processed by `dev`.
+When the root database in `spacetime.json` declares `dependencies`, `dev` generates those receiver bindings **before** building the sending module, including on rebuilds. It watches receiving module source paths as well as published module sources, even when the receiving modules are outside the sending module directory. A [published receiver](/cli-reference/spacetime-json#published-receiver) has no source to watch; its schema is fetched again on each rebuild. Child targets may provide receiving module source settings, but their own dependency arrays are not processed by `dev`.
 
 `--skip-generate` skips both receiver and client binding generation and removes receiver-only watch paths; it does not supply missing bindings. `--skip-publish` does not skip generation. See the [receiver dependency reference](/cli-reference/spacetime-json#receiver-dependencies) for configuration and language support.
 
