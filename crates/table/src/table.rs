@@ -1830,20 +1830,33 @@ impl Table {
                 continue;
             };
             let page = page.read();
-            for offset in page.iter_fixed_len(self.row_size()) {
-                let row = page.get_row_data(offset, self.row_size());
-                // SAFETY: The iterator yields live rows of this table,
-                // whose layout matches the table's visitor program.
-                for var_len in
-                    unsafe { self.inner.visitor_prog.visit_var_len(row) }.filter(|var_len| var_len.is_large_blob())
-                {
-                    // SAFETY: A live large-blob reference points to a
-                    // valid granule containing its content hash.
-                    let granule = unsafe { page.iter_var_len_object(var_len.first_granule) }
-                        .next()
-                        .expect("large blob has a hash granule");
-                    visit(granule.blob_hash())?;
-                }
+            // SAFETY: The page belongs to this table, so its rows match the table's layout.
+            unsafe { Self::visit_page_blob_refs(&page, self.row_size(), &self.inner.visitor_prog, &mut visit) }?;
+        }
+        Ok(())
+    }
+
+    /// Visit each blob reference in the live rows of `page`.
+    ///
+    /// # Safety
+    ///
+    /// The live rows of `page` must match `row_size` and `visitor`.
+    unsafe fn visit_page_blob_refs<E>(
+        page: &Page,
+        row_size: Size,
+        visitor: &VarLenVisitorProgram,
+        mut visit: impl FnMut(BlobHash) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for offset in page.iter_fixed_len(row_size) {
+            let row = page.get_row_data(offset, row_size);
+            // SAFETY: The iterator yields live rows, which match `visitor` per the caller.
+            for var_len in unsafe { visitor.visit_var_len(row) }.filter(|var_len| var_len.is_large_blob()) {
+                // SAFETY: A live large-blob reference points to a
+                // valid granule containing its content hash.
+                let granule = unsafe { page.iter_var_len_object(var_len.first_granule) }
+                    .next()
+                    .expect("large blob has a hash granule");
+                visit(granule.blob_hash())?;
             }
         }
         Ok(())
@@ -2336,6 +2349,16 @@ impl Table {
     /// For more details, refer to the documentation of `self.blob_store_bytes`.
     pub fn bytes_occupied_overestimate(&self) -> usize {
         (self.num_pages() * PAGE_DATA_SIZE) + (self.blob_store_bytes.0)
+    }
+
+    /// Logical blob bytes, counting each row's reference to a shared blob.
+    pub fn blob_store_bytes(&self) -> u64 {
+        self.blob_store_bytes.0 as u64
+    }
+
+    /// The policy applied to the table's pages and blob references.
+    pub fn eviction_policy(&self) -> EvictionPolicy {
+        self.eviction_policy
     }
 
     /// Returns the bytes occupied by this table's allocated physical row pages.
@@ -3431,6 +3454,38 @@ impl Table {
         &mut self,
     ) -> impl Iterator<Item = Result<Option<(blake3::Hash, PageRef<'_>)>, PageError>> {
         self.inner.pages.iter_pages_with_hashes()
+    }
+
+    /// Capture each present page and visit its live blob references under the
+    /// same page read guard. The output retains the original page slots.
+    pub fn capture_snapshot_pages<T, E: From<PageError>>(
+        &mut self,
+        mut capture_page: impl FnMut(blake3::Hash, &Page) -> Result<T, E>,
+        mut visit_blob_ref: impl FnMut(BlobHash),
+    ) -> Result<Vec<Option<T>>, E> {
+        let row_size = self.row_size();
+        let visitor = &self.inner.visitor_prog;
+        let has_blob_refs = self.blob_store_bytes.0 != 0;
+        self.inner
+            .pages
+            .iter_pages_with_hashes()
+            .map(|entry| {
+                let Some((hash, page)) = entry? else {
+                    return Ok(None);
+                };
+                let page = page.read();
+                assert_eq!(page.unmodified_hash(), Some(&hash));
+                if has_blob_refs {
+                    let visit = |hash| {
+                        visit_blob_ref(hash);
+                        Ok::<_, E>(())
+                    };
+                    // SAFETY: The page belongs to this table, so its rows match the table's layout.
+                    unsafe { Self::visit_page_blob_refs(&page, row_size, visitor, visit) }?;
+                }
+                capture_page(hash, &page).map(Some)
+            })
+            .collect()
     }
 
     /// Returns the number of pages storing the physical rows of this table.
