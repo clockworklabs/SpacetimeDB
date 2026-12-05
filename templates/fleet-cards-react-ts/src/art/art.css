@@ -1,0 +1,274 @@
+:root {
+  --mark: #f4f6fc;
+  --disc: #090a0c;
+  --ring-grey: #8d929b;
+}
+
+.ship-art,
+.mothership-art {
+  display: block;
+  overflow: visible;
+}
+
+.zone.enemy .ship-art,
+.enemy .mothership-art {
+  transform: rotate(180deg);
+}
+
+.ship-art *,
+.mothership-art * {
+  stroke: var(--disc);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.p1,
+.p2,
+.p3,
+.gun,
+.lamp,
+.field,
+.heat {
+  fill: var(--mark);
+}
+
+.p4,
+.glass {
+  fill: var(--disc);
+}
+
+.seam,
+.charge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 1.7;
+}
+
+.ship-art .ring,
+.ship-art .shock {
+  fill: none;
+  stroke: var(--mark);
+}
+
+.ship-art .ring {
+  stroke-width: 3.2;
+}
+
+.ship-art .shock {
+  stroke-width: 1.8;
+}
+
+.emblem {
+  aspect-ratio: 1;
+  display: block;
+  position: relative;
+}
+
+.emblem > svg {
+  display: block;
+  overflow: visible;
+}
+
+.emblem-mark {
+  inset: 20%;
+  position: absolute;
+}
+
+.emblem.holo .emblem-mark {
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+/* A ship crosses its hull ring. */
+.emblem.ship .emblem-mark {
+  inset: 0;
+}
+
+.emblem.spell .emblem-mark {
+  inset: 9%;
+}
+
+.emblem.ship .ship-art {
+  scale: 0.84;
+}
+
+.emblem.ship .ship-art.light {
+  scale: 0.74;
+}
+
+.emblem.ship .ship-art.heavy {
+  scale: 0.92;
+}
+
+.emblem.holo .ship-art {
+  filter: drop-shadow(
+    0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
+  );
+}
+
+.emblem.holo .emblem-mark::before,
+.emblem.holo .emblem-mark::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.emblem.holo .emblem-mark::before {
+  background:
+    repeating-linear-gradient(
+      transparent 0 2px,
+      color-mix(in srgb, var(--disc) 45%, transparent) 2px 3px
+    ),
+    radial-gradient(
+      circle at 50% 88%,
+      color-mix(in srgb, var(--glyph, var(--green)) 24%, transparent),
+      transparent 60%
+    );
+  inset: 0;
+}
+
+.emblem.holo .emblem-mark::after {
+  animation: hologram-sweep 7s linear infinite;
+  background: linear-gradient(
+      transparent,
+      rgb(255 255 255 / 30%) 50%,
+      transparent
+    )
+    no-repeat 0 -57% / 100% 36%;
+  border-radius: 50%;
+  inset: 0;
+}
+
+@keyframes hologram-sweep {
+  0%,
+  72% {
+    background-position: 0 -57%;
+  }
+
+  100% {
+    background-position: 0 157%;
+  }
+}
+
+/* Inside the ring. */
+.emblem.ship.holo .emblem-mark::before,
+.emblem.ship.holo .emblem-mark::after {
+  border-radius: 50%;
+  inset: 16%;
+}
+
+.emblem.spell.holo .emblem-mark::before,
+.emblem.spell.holo .emblem-mark::after {
+  border-radius: 50%;
+  inset: 13%;
+}
+
+.emblem-glyphs {
+  fill: none;
+  opacity: 0.8;
+  stroke: var(--glyph, var(--green));
+  stroke-width: 0.9;
+}
+
+.emblem.holo .emblem-glyphs {
+  filter: drop-shadow(0 0 2px var(--glyph, var(--green)));
+  opacity: 1;
+}
+
+.emblem-disc {
+  fill: var(--disc);
+}
+
+.emblem-ring {
+  fill: none;
+  stroke: var(--ring-grey);
+  stroke-width: 6.5;
+}
+
+.emblem-ring.thin {
+  stroke-width: 1.2;
+}
+
+.emblem-ring.block {
+  stroke-width: 4;
+}
+
+.emblem-hull {
+  fill: none;
+  stroke: var(--ring-grey);
+  stroke-width: 2.75;
+}
+
+.emblem-hull.lost {
+  stroke: var(--red);
+}
+
+.emblem-shield {
+  animation: shield-hum 2.6s ease-in-out infinite alternate;
+  fill: rgb(0 204 180 / 5%);
+  stroke: var(--teal);
+  stroke-width: 1.3;
+}
+
+@keyframes shield-hum {
+  from {
+    opacity: 0.7;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emblem-shield,
+  .emblem.holo .emblem-mark::after {
+    animation: none;
+  }
+}
+
+.icon {
+  display: block;
+  overflow: visible;
+}
+
+.icon-body {
+  fill: currentcolor;
+}
+
+.icon-facets {
+  fill: none;
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 1.6;
+}
+
+.icon-outline {
+  fill: none;
+  stroke: currentcolor;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+}
+
+.frame-edge {
+  stroke: #7d838d;
+}
+
+.frame-rail {
+  stroke: var(--rail);
+  stroke-width: 3.4;
+}
+
+.frame-channel {
+  stroke: var(--channel);
+  stroke-width: 1.6;
+}
+
+.frame-line {
+  stroke: var(--line);
+}
+
+.frame-line.bars {
+  stroke: var(--n1);
+  stroke-width: 1.4;
+}

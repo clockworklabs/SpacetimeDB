@@ -1,0 +1,593 @@
+.board {
+  --line: rgb(213 216 222 / 55%);
+  --rail: #b9bec6;
+  --channel: #0b0c0e;
+  --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+  --aim: var(--green);
+  --card-w: 150px;
+  --card-h: 224px;
+
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(170px, 1fr) auto minmax(170px, 1fr) auto;
+  min-height: 0;
+}
+
+.zone {
+  --side: var(--green);
+  --glyph: var(--side);
+
+  align-items: center;
+  display: grid;
+  padding: 6px 16px;
+  position: relative;
+}
+
+.zone.enemy {
+  --side: var(--red);
+}
+
+.zone::before {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--side) 7%, transparent),
+    transparent 75%
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
+  content: '';
+  inset: 0;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12%,
+    #000 88%,
+    transparent
+  );
+  opacity: 0.3;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity 0.4s;
+}
+
+.zone.enemy::before {
+  transform: scaleY(-1);
+}
+
+.zone.active::before {
+  opacity: 0.8;
+}
+
+/* A deck floor that recedes from each player toward the middle. Tilted,
+   it stays inside the shortest zone. */
+.zone::after {
+  --floor: color-mix(in srgb, var(--side) 20%, transparent);
+  --away: to top;
+
+  background:
+    linear-gradient(90deg, var(--floor) 1px, transparent 1px) calc(50% + 32px)
+      0 / 64px 100%,
+    repeating-linear-gradient(
+      var(--away),
+      var(--floor) 0 1px,
+      transparent 1px 64px
+    );
+  bottom: 0;
+  content: '';
+  height: 720px;
+  inset-inline: 0;
+  mask-composite: intersect;
+  mask-image:
+    linear-gradient(var(--away), #000 15%, transparent),
+    linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent);
+  pointer-events: none;
+  position: absolute;
+  transform: perspective(450px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  z-index: -1;
+}
+
+/* Red reads dimmer than green at the same strength. */
+.zone.enemy::after {
+  --floor: color-mix(in srgb, var(--side) 26%, transparent);
+  --away: to bottom;
+
+  bottom: auto;
+  top: 0;
+  transform: perspective(450px) rotateX(-62deg);
+  transform-origin: 50% 0;
+}
+
+/* The deck floor replaces the page grid. */
+body:has(.board)::before {
+  display: none;
+}
+
+/* Ships and empty slots share one height, so the lane never shifts. */
+.lane {
+  --ship: 155px;
+  --unit-w: 132px;
+
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  min-width: 0;
+  position: relative;
+}
+
+.deck {
+  --bay: 170px;
+
+  display: grid;
+  grid-template-columns: var(--bay) minmax(0, 1fr) var(--bay);
+  position: relative;
+}
+
+.slot {
+  --ring: color-mix(in srgb, var(--side) 34%, transparent);
+
+  flex: none;
+  height: var(--ship);
+  position: relative;
+  width: var(--unit-w);
+}
+
+.slot::before {
+  background: color-mix(in srgb, var(--space) 75%, transparent);
+  border: 1px solid var(--ring);
+  border-radius: 50%;
+  content: '';
+  height: 78px;
+  left: 50%;
+  position: absolute;
+  top: 13px;
+  translate: -50% 0;
+  width: 78px;
+}
+
+.slot::after {
+  background:
+    linear-gradient(var(--ring), var(--ring)) top / 1px 6px,
+    linear-gradient(var(--ring), var(--ring)) bottom / 1px 6px,
+    linear-gradient(var(--ring), var(--ring)) left / 6px 1px,
+    linear-gradient(var(--ring), var(--ring)) right / 6px 1px;
+  background-repeat: no-repeat;
+  content: '';
+  height: 100px;
+  left: 50%;
+  position: absolute;
+  top: 2px;
+  translate: -50% 0;
+  width: 100px;
+}
+
+.board.harm {
+  --aim: var(--red);
+}
+
+.board.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.unit.can-attack,
+.unit.selected {
+  touch-action: none;
+}
+
+.board.harm .zone.enemy:not(.targetable) .unit:not(.targetable),
+.board.harm .mothership.enemy:not(.targetable) {
+  opacity: 0.38;
+}
+
+.targetable {
+  cursor: crosshair;
+}
+
+.unit.targetable .unit-ring {
+  border-color: var(--aim);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--aim) 55%, transparent);
+}
+
+.mothership.targetable {
+  --trim: var(--aim);
+}
+
+.mothership.targetable .hull-plate {
+  filter: brightness(1)
+    drop-shadow(0 0 14px color-mix(in srgb, var(--aim) 60%, transparent));
+}
+
+.mothership.targetable:hover .hull-plate,
+.mothership.aimed .hull-plate {
+  filter: brightness(1.35)
+    drop-shadow(0 0 20px color-mix(in srgb, var(--aim) 80%, transparent));
+}
+
+.unit.targetable .unit-art::after,
+.mothership.targetable .hull-core::after {
+  --bracket: var(--text);
+
+  animation: lock-on 0.7s ease-in-out infinite alternate;
+  background:
+    linear-gradient(var(--bracket), var(--bracket)) top left / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) top left / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) top right / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom left / 2px 16px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 16px 2px,
+    linear-gradient(var(--bracket), var(--bracket)) bottom right / 2px 16px;
+  background-repeat: no-repeat;
+  content: '';
+  filter: drop-shadow(0 0 4px var(--aim));
+  inset: -6px;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* A finger never hovers, so a drag marks its target with `.aimed`. */
+.targetable:hover .unit-art::after,
+.targetable.aimed .unit-art::after,
+.mothership.targetable:hover .hull-core::after,
+.mothership.targetable.aimed .hull-core::after {
+  --bracket: var(--aim);
+
+  animation: none;
+  inset: 0;
+}
+
+@keyframes lock-on {
+  from {
+    inset: -10px;
+  }
+
+  to {
+    inset: -2px;
+  }
+}
+
+.zone.ally:has(.slot.targetable)::before,
+.zone.enemy.targetable::before {
+  --side: var(--aim);
+
+  opacity: 1;
+}
+
+.zone.aimed::before {
+  filter: brightness(1.5) saturate(1.4);
+}
+
+.slot.targetable {
+  --ring: color-mix(in srgb, var(--aim) 60%, transparent);
+}
+
+.slot.targetable:hover,
+.slot.aimed {
+  --ring: var(--aim);
+}
+
+.slot.targetable:hover::before,
+.slot.aimed::before {
+  background: color-mix(in srgb, var(--aim) 10%, var(--space));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--aim) 45%, transparent);
+}
+
+.turn-bar {
+  --side: var(--n4);
+
+  align-items: center;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 300px 1fr auto;
+  /* The turn banner must not widen the page. */
+  overflow-x: clip;
+  padding: 4px 16px;
+  position: relative;
+}
+
+.turn-bar.turn-ally {
+  --side: var(--green);
+}
+
+.turn-bar.turn-enemy {
+  --side: var(--red);
+}
+
+.turn-label {
+  animation: turn-change 0.7s cubic-bezier(0.2, 0.9, 0.2, 1);
+  align-items: center;
+  color: var(--side);
+  display: flex;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  gap: 10px;
+  height: 20px;
+  letter-spacing: 0.14em;
+  overflow: hidden;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.turn-label::before {
+  border: 6px solid transparent;
+  content: '';
+}
+
+.turn-ally .turn-label::before {
+  border-top-color: var(--side);
+  margin-top: 6px;
+}
+
+.turn-enemy .turn-label::before {
+  border-bottom-color: var(--side);
+  margin-bottom: 6px;
+}
+
+.turn-banner {
+  animation: banner 1.5s cubic-bezier(0.3, 0.8, 0.4, 1) both;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--side) 22%, var(--space)) 20% 80%,
+    transparent
+  );
+  border-block: 2px solid var(--side);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--side) 35%, transparent);
+  color: var(--side);
+  font-family: var(--mono);
+  font-size: clamp(0.9rem, 3.4vw, 3rem);
+  font-style: italic;
+  font-weight: 800;
+  left: 0;
+  letter-spacing: 0.2em;
+  padding: 0.3em 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  text-align: center;
+  text-shadow: 0 0 18px var(--side);
+  text-transform: uppercase;
+  top: 50%;
+  translate: 0 -50%;
+  white-space: nowrap;
+  z-index: 20;
+}
+
+@keyframes banner {
+  from {
+    opacity: 0;
+    transform: translateX(-60%) skewX(-20deg);
+  }
+
+  22% {
+    opacity: 1;
+    transform: translateX(0) skewX(-8deg);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateX(2%) skewX(-8deg);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(60%) skewX(-20deg);
+  }
+}
+
+@keyframes turn-change {
+  from {
+    filter: brightness(2.5);
+    letter-spacing: 0.6em;
+    opacity: 0;
+  }
+}
+
+.timer {
+  align-items: center;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 2.2ch;
+}
+
+.timer-track {
+  background: var(--n6);
+  background-clip: content-box;
+  border-inline: 1px solid var(--line);
+  box-sizing: content-box;
+  height: 2px;
+  padding-block: 5px;
+}
+
+.timer-fill {
+  background: var(--side);
+  box-shadow: 0 0 8px var(--side);
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.timer-value {
+  color: var(--yellow);
+  font-family: var(--mono);
+  font-size: 1.375rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.timer.urgent .timer-value {
+  animation: pulse 0.5s ease-in-out infinite alternate;
+  color: var(--red);
+}
+
+.timer.urgent .timer-fill {
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+}
+
+.hand {
+  display: flex;
+  gap: 10px;
+  justify-content: safe center;
+  min-height: 244px;
+  min-width: 182px;
+  padding: 12px 10px 8px;
+  position: relative;
+}
+
+.bay {
+  align-items: center;
+  display: grid;
+  pointer-events: none;
+}
+
+@media (max-width: 1180px) {
+  .deck {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bay {
+    display: none;
+  }
+
+  .hand {
+    padding-inline: 4px;
+  }
+
+  .lane {
+    --unit-w: 112px;
+  }
+}
+
+@media (max-width: 960px) {
+  .lane {
+    --unit-w: 92px;
+  }
+}
+
+@media (max-width: 960px), (max-width: 1180px) and (max-height: 867px) {
+  .lane {
+    --ship: 135px;
+  }
+
+  .slot::before {
+    height: 64px;
+    top: 10px;
+    width: 64px;
+  }
+
+  .slot::after {
+    height: 82px;
+    top: 1px;
+    width: 82px;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1180px) and (max-height: 867px) {
+  .board {
+    gap: 4px;
+    grid-template-rows: auto minmax(146px, 1fr) auto minmax(146px, 1fr) auto;
+  }
+
+  .zone {
+    padding-block: 4px;
+  }
+
+  .turn-bar {
+    padding-block: 0;
+  }
+
+  .hand {
+    min-height: 234px;
+    padding-block: 6px 4px;
+  }
+}
+
+@media (max-width: 860px) {
+  .board {
+    grid-template-rows: auto minmax(160px, 1fr) auto minmax(160px, 1fr) auto;
+  }
+
+  .zone {
+    padding: 6px 0;
+  }
+
+  .lane {
+    --unit-w: 96px;
+
+    align-items: flex-start;
+    gap: 2px;
+    min-height: calc(var(--unit-w) + 30px);
+  }
+
+  .slot {
+    aspect-ratio: 1;
+    flex: 0 1 var(--unit-w);
+    height: auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .slot::before {
+    height: auto;
+    inset: 12.5%;
+    translate: none;
+    width: auto;
+  }
+
+  .slot::after {
+    height: auto;
+    inset: 2%;
+    translate: none;
+    width: auto;
+  }
+
+  .turn-bar {
+    gap: 8px 10px;
+    grid-template-columns: 1fr auto;
+    padding: 4px 0;
+  }
+
+  .turn-bar .timer {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .turn-bar button {
+    padding: 0.6rem 0.8rem;
+  }
+
+  .hand {
+    margin: 0 -10px;
+    min-height: 240px;
+    overflow-x: auto;
+    padding: 12px 10px 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-label,
+  .timer.urgent .timer-value {
+    animation: none !important;
+  }
+
+  .turn-banner {
+    animation-name: banner-fade;
+  }
+
+  @keyframes banner-fade {
+    from,
+    to {
+      opacity: 0;
+    }
+
+    20%,
+    70% {
+      opacity: 1;
+    }
+  }
+}
