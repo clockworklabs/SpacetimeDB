@@ -15,13 +15,14 @@ use spacetimedb_schema;
 use spacetimedb_schema::def::ModuleDef;
 use std::path::{Path, PathBuf};
 
+use crate::api::{ClientApi, Connection};
 use crate::common_args::parse_optional_dotnet_version;
 use crate::spacetime_config::{
     find_and_load_with_env, CommandConfig, CommandSchema, CommandSchemaBuilder, Key, LoadedConfig, SpacetimeConfig,
 };
 use crate::tasks::csharp::dotnet_format;
 use crate::tasks::rust::rustfmt;
-use crate::util::{detect_module_language, ModuleLanguage, YesOrNo};
+use crate::util::{auth_header_from_saved_token, database_identity, detect_module_language, ModuleLanguage, YesOrNo};
 use crate::Config;
 use crate::{build, common_args};
 use clap::builder::PossibleValue;
@@ -57,6 +58,8 @@ fn build_generate_config_schema(command: &clap::Command) -> Result<CommandSchema
         .key(Key::new("bindings").generate_entry_specific())
         .key(Key::new("dependency_name").config_only().generate_entry_specific())
         .key(Key::new("sender_module_path").config_only().generate_entry_specific())
+        .key(Key::new("published_database").config_only().generate_entry_specific())
+        .key(Key::new("published_server").config_only().generate_entry_specific())
         .exclude("json_module")
         .exclude("force")
         .exclude("no_config")
@@ -209,9 +212,16 @@ pub(super) fn dependency_generate_entries(
 }
 
 fn has_module_source(fields: &HashMap<String, serde_json::Value>) -> bool {
-    ["module-path", "bin-path", "js-path", "wasm-file", "js-file"]
-        .iter()
-        .any(|key| fields.contains_key(*key))
+    [
+        "module-path",
+        "bin-path",
+        "js-path",
+        "wasm-file",
+        "js-file",
+        "published-database",
+    ]
+    .iter()
+    .any(|key| fields.contains_key(*key))
 }
 
 fn get_module_source(fields: &HashMap<String, serde_json::Value>) -> Option<(&str, serde_json::Value)> {
@@ -264,10 +274,30 @@ fn dependency_generate_entry(
         .ok_or_else(|| anyhow::anyhow!("dependency entries require `name`"))?;
     validate_dependency_name(name)?;
 
-    let (source_key, source_value, build_options, dotnet_version) = if let Some(path) = dependency.get("module-path") {
+    let (source, build_options, dotnet_version) = if let Some(server) = dependency.get("server") {
+        // `server` always selects a published database, even if a target in this config has the same name.
+        let server = server
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("dependency `{name}`: `server` must be a string"))?;
+        anyhow::ensure!(
+            !dependency.contains_key("module-path"),
+            "dependency `{name}` sets both `server` and `module-path`; `server` names the server of a published `database`"
+        );
+        let database = dependency
+            .get("database")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("dependency `{name}` sets `server` but no `database`"))?;
         (
-            "module-path",
-            path.clone(),
+            vec![
+                ("published-database", serde_json::json!(database)),
+                ("published-server", serde_json::json!(server)),
+            ],
+            None,
+            None,
+        )
+    } else if let Some(path) = dependency.get("module-path") {
+        (
+            vec![("module-path", path.clone())],
             dependency.get("build-options"),
             dependency.get("dotnet-version"),
         )
@@ -277,7 +307,8 @@ fn dependency_generate_entry(
             .find(|target| target.fields.get("database").and_then(|v| v.as_str()) == Some(database))
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "dependency `{name}` refers to database `{database}`, which is not defined in this spacetime.json"
+                    "dependency `{name}` refers to database `{database}`, which is not defined in this spacetime.json. \
+                     To use a database that is already published, also set `server`."
                 )
             })?;
         let (key, value) = get_module_source(&receiver.fields).ok_or_else(|| {
@@ -285,9 +316,14 @@ fn dependency_generate_entry(
                 "dependency `{name}` refers to database `{database}`, but that database has no module source"
             )
         })?;
+        // Generate's config keys differ from the publish target's source keys.
+        let key = match key {
+            "bin-path" => "wasm-file",
+            "js-path" => "js-file",
+            key => key,
+        };
         (
-            key,
-            value,
+            vec![(key, value)],
             receiver.fields.get("build-options"),
             receiver.fields.get("dotnet-version"),
         )
@@ -295,18 +331,12 @@ fn dependency_generate_entry(
         anyhow::bail!("dependency `{name}` requires `database` or `module-path`");
     };
 
-    // Generate's config keys differ from the publish target's source keys.
-    let source_key = match source_key {
-        "bin-path" => "wasm-file",
-        "js-path" => "js-file",
-        key => key,
-    };
     let mut entry = HashMap::from([
         ("sender-module-path".to_string(), serde_json::json!(sender_module_path)),
         ("bindings".to_string(), serde_json::json!("module")),
         ("dependency-name".to_string(), serde_json::json!(name)),
-        (source_key.to_string(), source_value),
     ]);
+    entry.extend(source.into_iter().map(|(key, value)| (key.to_string(), value)));
     for (key, value) in [
         ("out-dir", dependency.get("out-dir")),
         ("namespace", dependency.get("namespace")),
@@ -471,6 +501,14 @@ pub struct GenerateRunConfig {
     pub import_extension: Option<ImportExtension>,
     pub bindings: BindingKind,
     pub dependency_name: Option<String>,
+    /// Fetch the schema of this published database instead of reading or building a module.
+    pub published: Option<PublishedDatabase>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PublishedDatabase {
+    pub database: String,
+    pub server: String,
 }
 
 fn prepare_generate_run_configs<'a>(
@@ -497,6 +535,14 @@ fn prepare_generate_run_configs<'a>(
         if let Some(name) = &dependency_name {
             validate_dependency_name(name)?;
         }
+        let published = match (
+            command_config.get_one::<String>("published_database")?,
+            command_config.get_one::<String>("published_server")?,
+        ) {
+            (Some(database), Some(server)) => Some(PublishedDatabase { database, server }),
+            (None, None) => None,
+            _ => anyhow::bail!("`published-database` and `published-server` must be set together"),
+        };
         let requested_lang = command_config.get_one::<Language>("language")?;
         let namespace = command_config.get_one::<String>("namespace")?;
         let module_name = command_config.get_one::<String>("unreal_module_name")?;
@@ -529,7 +575,7 @@ fn prepare_generate_run_configs<'a>(
         }
 
         // Validate module source path for source-based generation.
-        if wasm_file.is_none() && js_file.is_none() && !project_path.is_dir() {
+        if published.is_none() && wasm_file.is_none() && js_file.is_none() && !project_path.is_dir() {
             anyhow::bail!(
                 "Could not find module source at '{}'. \
                  If this is not correct, pass --module-path or add module-path in spacetime.json. \
@@ -631,6 +677,7 @@ fn prepare_generate_run_configs<'a>(
             import_extension,
             bindings,
             dependency_name,
+            published,
         });
     }
 
@@ -748,7 +795,43 @@ fn write_remote_bindings_mod(out_dir: &Path, dependency_name: &str) -> anyhow::R
     Ok(())
 }
 
+/// Fetch the schema of a published database from its server's `schema` endpoint.
+///
+/// The request is anonymous: the endpoint does not check ownership, and the saved login
+/// token should not be sent to every server a dependency names.
+async fn fetch_published_module_def(
+    config: &Config,
+    published: &PublishedDatabase,
+    dependency_name: Option<&str>,
+) -> anyhow::Result<ModuleDef> {
+    let PublishedDatabase { database, server } = published;
+    let label = dependency_name
+        .map(|name| format!("dependency `{name}`: "))
+        .unwrap_or_default();
+    let host = config
+        .get_host_url(Some(server))
+        .with_context(|| format!("{label}unknown server `{server}`"))?;
+    let database_identity = database_identity(config, database, Some(server))
+        .await
+        .with_context(|| format!("{label}could not find database `{database}` on {host} (server `{server}`)"))?;
+    println!("Fetching the schema of {database} ({database_identity}) from {host}");
+    let api = ClientApi::new(Connection {
+        host: host.clone(),
+        database_identity,
+        database: database.clone(),
+        auth_header: auth_header_from_saved_token(config, true),
+    });
+    let module_def = api
+        .module_def()
+        .await
+        .with_context(|| format!("{label}could not fetch the schema of `{database}` from {host}"))?;
+    module_def
+        .try_into()
+        .with_context(|| format!("{label}the schema of `{database}` from {host} is invalid"))
+}
+
 pub async fn run_prepared_generate_configs(
+    config: &Config,
     run_configs: Vec<GenerateRunConfig>,
     extract_descriptions: ExtractDescriptions,
     json_module: Option<Vec<PathBuf>>,
@@ -756,11 +839,14 @@ pub async fn run_prepared_generate_configs(
     namespace_from_cli: bool,
 ) -> anyhow::Result<()> {
     for run in run_configs {
+        let source = match &run.published {
+            Some(PublishedDatabase { database, server }) => format!("database {database} on {server}"),
+            None => format!("module {}", run.project_path.display()),
+        };
         println!(
-            "Generating {} {} bindings for module {}",
+            "Generating {} {} bindings for {source}",
             run.lang.display_name(),
             run.bindings.display_name(),
-            run.project_path.display()
         );
 
         if namespace_from_cli && run.lang != Language::Csharp {
@@ -779,6 +865,8 @@ pub async fn run_prepared_generate_configs(
                 serde_json::from_reader(std::io::stdin().lock())?
             };
             module.try_into()?
+        } else if let Some(published) = &run.published {
+            fetch_published_module_def(config, published, run.dependency_name.as_deref()).await?
         } else {
             let path = if let Some(path) = &run.wasm_file {
                 println!("Skipping build. Instead we are inspecting {}", path.display());
@@ -938,7 +1026,7 @@ pub async fn run_prepared_generate_configs(
 
 /// Like `exec`, but lets you specify a custom a function to extract a schema from a file.
 pub async fn exec_ex(
-    _config: Config,
+    config: Config,
     args: &clap::ArgMatches,
     extract_descriptions: ExtractDescriptions,
     quiet_config: bool,
@@ -987,6 +1075,7 @@ pub async fn exec_ex(
     let namespace_from_cli = args.value_source("namespace") == Some(ValueSource::CommandLine);
 
     run_prepared_generate_configs(
+        &config,
         run_configs,
         extract_descriptions,
         json_module,
@@ -999,6 +1088,7 @@ pub async fn exec_ex(
 /// Execute generate from explicit entries without parsing generate CLI arguments
 /// or loading any config files from disk.
 pub async fn exec_from_entries(
+    config: &Config,
     entries: Vec<HashMap<String, serde_json::Value>>,
     extract_descriptions: ExtractDescriptions,
     force: bool,
@@ -1021,7 +1111,7 @@ pub async fn exec_from_entries(
         .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
     let run_configs = prepare_generate_run_configs(generate_configs, true, config_dir)?;
-    run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false).await
+    run_prepared_generate_configs(config, run_configs, extract_descriptions, None, force, false).await
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, serde::Deserialize)]
@@ -1562,7 +1652,12 @@ mod tests {
             assert_eq!(run.out_dir, sender.join(default_out_dir));
             let out_dir = run.out_dir.clone();
 
+            use spacetimedb_paths::FromPathUnchecked;
+            let cli_config = Config::new_with_localhost(spacetimedb_paths::cli::CliTomlPath::from_path_unchecked(
+                temp.path().join("cli.toml"),
+            ));
             let result = run_prepared_generate_configs(
+                &cli_config,
                 runs,
                 |path| {
                     assert!(path.is_absolute());
@@ -1596,6 +1691,87 @@ mod tests {
                 unreachable!("no receiver bindings test for {}", lang.display_name());
             }
         }
+    }
+
+    #[test]
+    fn test_dependency_with_server_uses_published_database() {
+        let cmd = cli();
+        let schema = build_generate_config_schema(&cmd).unwrap();
+        let matches = cmd.clone().get_matches_from(vec!["generate", "sender"]);
+        let temp = tempfile::TempDir::new().unwrap();
+        let sender = temp.path().join("sender");
+        fs::create_dir_all(&sender).unwrap();
+        fs::create_dir_all(temp.path().join("auth")).unwrap();
+        fs::write(sender.join("Cargo.toml"), "").unwrap();
+        let config: SpacetimeConfig = serde_json::from_value(serde_json::json!({
+            "database": "sender",
+            "module-path": "sender",
+            "dependencies": [
+                // `server` selects the published database even though a local target has its name.
+                { "name": "published_auth", "database": "auth-db", "server": "maincloud", "out-dir": "sender/gen" },
+                { "name": "local_auth", "database": "auth-db" }
+            ],
+            "children": [{ "database": "auth-db", "module-path": "auth" }]
+        }))
+        .unwrap();
+        let configs = get_filtered_generate_configs(&config, &cmd, &schema, &matches).unwrap();
+        let runs = prepare_generate_run_configs(configs, true, Some(temp.path())).unwrap();
+        assert_eq!(runs.len(), 2);
+        let run = |name: &str| {
+            runs.iter()
+                .find(|run| run.dependency_name.as_deref() == Some(name))
+                .unwrap()
+        };
+
+        let published = run("published_auth");
+        assert_eq!(
+            published.published,
+            Some(PublishedDatabase {
+                database: "auth-db".into(),
+                server: "maincloud".into(),
+            })
+        );
+        assert_eq!(published.wasm_file, None);
+        assert_eq!(published.js_file, None);
+        assert_eq!(published.lang, Language::Rust);
+        assert_eq!(published.out_dir, temp.path().join("sender/gen"));
+
+        let local = run("local_auth");
+        assert_eq!(local.published, None);
+        assert_eq!(local.project_path, temp.path().join("auth"));
+    }
+
+    #[test]
+    fn test_dependency_server_errors() {
+        let cmd = cli();
+        let schema = build_generate_config_schema(&cmd).unwrap();
+        let matches = cmd.clone().get_matches_from(vec!["generate", "sender"]);
+        let error = |dependency: serde_json::Value| {
+            let config: SpacetimeConfig = serde_json::from_value(serde_json::json!({
+                "database": "sender",
+                "module-path": "sender",
+                "dependencies": [dependency],
+            }))
+            .unwrap();
+            get_filtered_generate_configs(&config, &cmd, &schema, &matches)
+                .expect_err("dependency should be rejected")
+                .to_string()
+        };
+        assert_eq!(
+            error(serde_json::json!({ "name": "auth", "server": "local" })),
+            "dependency `auth` sets `server` but no `database`"
+        );
+        assert_eq!(
+            error(serde_json::json!({ "name": "auth", "database": "auth-db", "server": "local", "module-path": "auth" })),
+            "dependency `auth` sets both `server` and `module-path`; `server` names the server of a published `database`"
+        );
+        assert_eq!(
+            error(serde_json::json!({ "name": "auth", "database": "auth-db", "server": 3000 })),
+            "dependency `auth`: `server` must be a string"
+        );
+        // Without `server`, a database must be a target in this config.
+        assert!(error(serde_json::json!({ "name": "auth", "database": "auth-db" }))
+            .contains("which is not defined in this spacetime.json. To use a database that is already published, also set `server`."));
     }
 
     #[test]
