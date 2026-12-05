@@ -17,7 +17,8 @@ import type { UntypedSchemaDef } from '../lib/schema.ts';
 export class SubscriptionBuilderImpl<RemoteModule extends UntypedRemoteModule> {
   #onApplied?: (ctx: SubscriptionEventContextInterface<RemoteModule>) => void =
     undefined;
-  #onError?: (ctx: ErrorContextInterface<RemoteModule>) => void = undefined;
+  #onError?: (ctx: ErrorContextInterface<RemoteModule>, error: Error) => void =
+    undefined;
   constructor(private db: DbConnectionImpl<RemoteModule>) {}
 
   /**
@@ -48,22 +49,21 @@ export class SubscriptionBuilderImpl<RemoteModule extends UntypedRemoteModule> {
    * - Is unexpectedly removed from our subscribed set.
    *
    * If the subscription had previously started and has been unexpectedly removed,
-   * the database state exposed via the `&EventContext` argument contains no rows
+   * the database state exposed via the `ctx` argument contains no rows
    * from any subscriptions removed within the same error event.
    * As proposed, it must therefore contain no rows.
    *
-   * The event in the `&EventContext` argument is `Event::SubscribeError`,
-   * containing a dynamic error object with a human-readable description of the error
-   * for diagnostic purposes.
+   * The callback receives the error twice: as its second argument, and as
+   * `ctx.event`. Either way it carries a human-readable description of the
+   * error for diagnostic purposes.
    *
-   * Multiple `on_error` callbacks for the same query may coexist.
-   * No mechanism for un-registering `on_error` callbacks is exposed.
+   * Each call replaces the callback set by any earlier call on this builder.
    *
    * @param cb - Callback to run when there is an error in subscription.
    * @returns The current `SubscriptionBuilder` instance.
    */
   onError(
-    cb: (ctx: ErrorContextInterface<RemoteModule>) => void
+    cb: (ctx: ErrorContextInterface<RemoteModule>, error: Error) => void
   ): SubscriptionBuilderImpl<RemoteModule> {
     this.#onError = cb;
     return this;
