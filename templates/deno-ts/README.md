@@ -2,7 +2,7 @@ Get a SpacetimeDB Deno app running in under 5 minutes.
 
 ## Prerequisites
 
-- [Deno](https://deno.land/) installed
+- [Deno](https://deno.land/) 2.8 or later installed
 - [SpacetimeDB CLI](https://spacetimedb.com/install) installed
 
 Install the [SpacetimeDB CLI](https://spacetimedb.com/install) before continuing.
@@ -206,6 +206,8 @@ spacetime logs
 
 ## Deno-specific features
 
+**Configuration:** The client reads `SPACETIMEDB_HOST` and `SPACETIMEDB_DB_NAME`. Deno doesn't load `.env` files on its own, so the `dev` and `start` scripts pass `--env-file=.env.local`, where `spacetime dev` records your database's host and name. Variables set in your shell take precedence over the file.
+
 **Permissions:** Deno requires explicit permissions. The template uses `--allow-net` for WebSocket connections, `--allow-read` and `--allow-write` for token persistence, and `--allow-env` for configuration.
 
 **Sloppy imports:** The `--unstable-sloppy-imports` flag is required because the generated module bindings use extensionless imports (Node.js convention), while Deno requires explicit file extensions. This flag enables Node.js-style module resolution.
@@ -223,14 +225,15 @@ SPACETIMEDB_DB_NAME=my-app \
 pnpm run start
 
 # Or run with explicit permissions
-deno run --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts
+deno run --env-file=.env.local --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts
 
 # package.json defines scripts and the spacetimedb dependency
 cat package.json
 {
   "scripts": {
-    "dev": "deno run --watch --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts",
-    "start": "deno run --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts",
+    "dev": "deno run --watch --env-file=.env.local --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts",
+    "start": "deno run --env-file=.env.local --allow-net --allow-read --allow-write --allow-env --unstable-sloppy-imports src/main.ts",
+    "check": "deno check --unstable-sloppy-imports src/main.ts",
     "spacetime:generate": "spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb"
   },
   "dependencies": {

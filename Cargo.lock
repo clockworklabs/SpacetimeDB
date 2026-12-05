@@ -1196,6 +1196,7 @@ dependencies = [
  "duct",
  "spacetimedb-guard",
  "tempfile",
+ "which 8.0.0",
 ]
 
 [[package]]
