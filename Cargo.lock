@@ -960,6 +960,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ci-agents-claude-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ci-common",
+ "clap 4.5.50",
+ "duct",
+]
+
+[[package]]
 name = "ci-cache-warm"
 version = "0.1.0"
 dependencies = [
