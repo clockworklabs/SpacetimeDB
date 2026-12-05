@@ -64,7 +64,7 @@ fn open_table_storage(
 
 pub use spacetimedb_client_api::routes::subscribe::{BIN_PROTOCOL, TEXT_PROTOCOL};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct StandaloneOptions {
     pub db_config: db::Config,
     pub durability: DurabilityConfig,
@@ -779,7 +779,7 @@ mod tests {
             v8: V8Config::default(),
         };
 
-        let _env = StandaloneEnv::init(config, &ca, data_dir.clone(), JobCores::without_pinned_cores()).await?;
+        let _env = StandaloneEnv::init(config.clone(), &ca, data_dir.clone(), JobCores::without_pinned_cores()).await?;
         // Ensure that we have a lock.
         assert!(
             StandaloneEnv::init(config, &ca, data_dir.clone(), JobCores::without_pinned_cores())

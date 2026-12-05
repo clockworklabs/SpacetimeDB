@@ -1112,27 +1112,35 @@ impl InstanceEnv {
 
         let reqwest = reqwest;
 
-        // Check if we have a blocked IP address, since IP literals bypass DNS resolution.
-        if is_blocked_ip_literal(reqwest.url()) {
+        // Private or special-purpose destinations that the operator explicitly allowed for this database.
+        let allowed_private = self
+            .replica_ctx
+            .module_http
+            .allowed_private_targets(self.database_identity());
+
+        // Check hard-denied and blocked IP literals before DNS resolution.
+        if let Some(ip) = url_literal_ip(reqwest.url())
+            && (crate::config::is_disallowed_target_ip(ip)
+                || (is_blocked_ip(ip) && !is_allowed_private_literal(&allowed_private, reqwest.url())))
+        {
             return Err(NodesError::HttpError(BLOCKED_HTTP_ADDRESS_ERROR.to_string()));
         }
+        let initial_is_public_literal = url_literal_ip(reqwest.url())
+            .is_some_and(|ip| !crate::config::is_disallowed_target_ip(ip) && !is_blocked_ip(ip));
 
-        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-            if is_blocked_ip_literal(attempt.url()) {
-                attempt.error(BLOCKED_HTTP_ADDRESS_ERROR)
-            } else {
-                reqwest::redirect::Policy::default().redirect(attempt)
-            }
-        });
+        // Prevent a public origin from redirecting into an allow-listed private endpoint or network.
+        // Once any hop targets a public address, private allow-list exceptions are disabled for subsequent hops.
+        let allow_private_hops = Arc::new(std::sync::atomic::AtomicBool::new(!initial_is_public_literal));
+        let dns_resolver = Arc::new(FilteredDnsResolver::allowing(
+            allowed_private.clone(),
+            allow_private_hops.clone(),
+        ));
 
         // TODO(procedure-metrics): record size in bytes of response, time spent awaiting response.
 
         // Actually execute the HTTP request!
         // TODO(perf): Stash a long-lived `Client` in the env somewhere, rather than building a new one for each call.
-        let execute_fut = reqwest::Client::builder()
-            .dns_resolver(Arc::new(FilteredDnsResolver))
-            .redirect(redirect_policy)
-            .build()
+        let execute_fut = build_module_http_client(allowed_private, allow_private_hops, dns_resolver)
             .map_err(http_error)?
             .execute(reqwest);
 
@@ -1212,35 +1220,169 @@ const HTTP_MAX_TIMEOUT: Duration = Duration::from_secs(180);
 const MODULE_HTTP_DISABLED_ERROR: &str = "module outbound HTTP requests are disabled";
 const BLOCKED_HTTP_ADDRESS_ERROR: &str = "refusing to connect to private or special-purpose addresses";
 
-struct FilteredDnsResolver;
+fn build_module_http_client<R: reqwest::dns::Resolve + 'static>(
+    allowed_private: Arc<[crate::config::PrivateTarget]>,
+    allow_private_hops: Arc<std::sync::atomic::AtomicBool>,
+    dns_resolver: Arc<R>,
+) -> reqwest::Result<reqwest::Client> {
+    let has_private_exceptions = !allowed_private.is_empty();
+    let redirect_policy = build_redirect_policy(allowed_private, allow_private_hops);
+    let mut builder = reqwest::Client::builder()
+        .dns_resolver(dns_resolver)
+        .redirect(redirect_policy);
+    if has_private_exceptions {
+        // Disable idle keep-alive pooling when private allow-list exceptions are active so a
+        // redirect chain (private-host -> public-host -> private-host) cannot reuse an idle
+        // connection opened before `allow_private_hops` flipped to `false`.
+        builder = builder.pool_max_idle_per_host(0);
+    }
+    builder.build()
+}
+
+fn build_redirect_policy(
+    allowed_private: Arc<[crate::config::PrivateTarget]>,
+    allow_private_hops: Arc<std::sync::atomic::AtomicBool>,
+) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if !should_allow_redirect(
+            attempt.url(),
+            &allowed_private,
+            allow_private_hops.load(std::sync::atomic::Ordering::Acquire),
+        ) {
+            attempt.error(BLOCKED_HTTP_ADDRESS_ERROR)
+        } else {
+            if matches!(attempt.url().host(), Some(url::Host::Ipv4(_) | url::Host::Ipv6(_)))
+                && !is_blocked_ip_literal(attempt.url())
+            {
+                allow_private_hops.store(false, std::sync::atomic::Ordering::Release);
+            }
+            reqwest::redirect::Policy::default().redirect(attempt)
+        }
+    })
+}
+
+fn should_allow_redirect(
+    next_url: &reqwest::Url,
+    allowed_private: &[crate::config::PrivateTarget],
+    allow_private_hops: bool,
+) -> bool {
+    let Some(ip) = url_literal_ip(next_url) else {
+        return true;
+    };
+    if crate::config::is_disallowed_target_ip(ip) {
+        return false;
+    }
+    if !is_blocked_ip(ip) {
+        return true;
+    }
+    allow_private_hops && is_allowed_private_literal(allowed_private, next_url)
+}
+
+struct FilteredDnsResolver {
+    allowed: Arc<[crate::config::PrivateTarget]>,
+    allow_private_hops: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl FilteredDnsResolver {
+    fn allowing(
+        allowed: Arc<[crate::config::PrivateTarget]>,
+        allow_private_hops: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self {
+            allowed,
+            allow_private_hops,
+        }
+    }
+}
+
+fn filter_resolved_addrs(
+    addrs: impl Iterator<Item = SocketAddr>,
+    allowed: &[crate::config::PrivateTarget],
+    allow_private: bool,
+) -> (Vec<SocketAddr>, bool) {
+    let mut filtered = Vec::new();
+    let mut saw_public = false;
+    for addr in addrs {
+        if crate::config::is_disallowed_target_ip(addr.ip()) {
+            continue;
+        }
+        if !is_blocked_ip(addr.ip()) {
+            saw_public = true;
+            filtered.push(addr);
+        } else if allow_private && allowed.iter().any(|target| target.allows(addr.ip(), None)) {
+            filtered.push(addr);
+        }
+    }
+    (filtered, saw_public)
+}
+
+impl FilteredDnsResolver {
+    fn apply_resolved_addrs(&self, addrs: impl Iterator<Item = SocketAddr>) -> std::io::Result<Vec<SocketAddr>> {
+        let allow_private = self.allow_private_hops.load(std::sync::atomic::Ordering::Acquire);
+        let (filtered_addrs, saw_public) = filter_resolved_addrs(addrs, &self.allowed, allow_private);
+
+        if filtered_addrs.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                BLOCKED_HTTP_ADDRESS_ERROR,
+            ));
+        }
+
+        if saw_public {
+            // Any hop whose DNS response includes a public address conservatively disables
+            // private allow-list exceptions for subsequent redirects (even if a mixed answer
+            // also contained an allow-listed private address).
+            self.allow_private_hops
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+
+        Ok(filtered_addrs)
+    }
+}
 
 impl reqwest::dns::Resolve for FilteredDnsResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
+        let resolver = FilteredDnsResolver {
+            allowed: self.allowed.clone(),
+            allow_private_hops: self.allow_private_hops.clone(),
+        };
         Box::pin(async move {
             let addrs = tokio::net::lookup_host((host.as_str(), 0)).await?;
-            let filtered_addrs: Vec<SocketAddr> = addrs.filter(|addr| !is_blocked_ip(addr.ip())).collect();
-
-            if filtered_addrs.is_empty() {
-                return Err(
-                    std::io::Error::new(std::io::ErrorKind::PermissionDenied, BLOCKED_HTTP_ADDRESS_ERROR).into(),
-                );
-            }
-
+            let filtered_addrs = resolver.apply_resolved_addrs(addrs)?;
             Ok(Box::new(filtered_addrs.into_iter()) as reqwest::dns::Addrs)
         })
     }
 }
 
-fn is_blocked_ip_literal(url: &reqwest::Url) -> bool {
+fn url_literal_ip(url: &reqwest::Url) -> Option<IpAddr> {
     match url.host() {
-        Some(url::Host::Ipv4(ip)) => is_blocked_ip(IpAddr::V4(ip)),
-        Some(url::Host::Ipv6(ip)) => is_blocked_ip(IpAddr::V6(ip)),
-        Some(url::Host::Domain(_)) | None => false,
+        Some(url::Host::Ipv4(ip)) => Some(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => Some(IpAddr::V6(ip)),
+        Some(url::Host::Domain(_)) | None => None,
     }
 }
 
+fn is_allowed_private_literal(allowed: &[crate::config::PrivateTarget], url: &reqwest::Url) -> bool {
+    let Some(ip) = url_literal_ip(url) else {
+        return false;
+    };
+    if crate::config::is_disallowed_target_ip(ip) {
+        return false;
+    }
+    allowed
+        .iter()
+        .any(|target| target.allows(ip, url.port_or_known_default()))
+}
+
+fn is_blocked_ip_literal(url: &reqwest::Url) -> bool {
+    url_literal_ip(url).is_some_and(|ip| crate::config::is_disallowed_target_ip(ip) || is_blocked_ip(ip))
+}
+
 fn is_blocked_ip(ip: IpAddr) -> bool {
+    if crate::config::is_disallowed_target_ip(ip) {
+        return true;
+    }
     match ip {
         IpAddr::V4(ip) => is_blocked_ipv4(ip),
         IpAddr::V6(ip) => is_blocked_ipv6(ip),
@@ -1689,7 +1831,13 @@ pub(super) mod test {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
         let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
-        let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
+        let (replica_context, _runtime) = replica_ctx(
+            db,
+            crate::config::ModuleHttpConfig {
+                enabled: false,
+                ..Default::default()
+            },
+        )?;
         let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
         let request = st_http::Request {
             method: st_http::Method::Get,
@@ -1704,6 +1852,468 @@ pub(super) mod test {
             _ => panic!("module HTTP request was not rejected by configuration"),
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn module_http_allows_listed_private_endpoints() -> Result<()> {
+        use crate::config::{AllowPrivateConfig, ModuleHttpConfig, PrivateTarget};
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let port = listener.local_addr()?.port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        let get = |env: &mut InstanceEnv, runtime: &tokio::runtime::Runtime, url: String| {
+            let request = st_http::Request {
+                method: st_http::Method::Get,
+                headers: std::iter::empty().collect(),
+                timeout: None,
+                uri: url,
+                version: st_http::Version::Http11,
+            };
+            runtime.block_on(async { env.http_request(request, bytes::Bytes::new())?.await })
+        };
+        let env_with = |allow_private: Vec<AllowPrivateConfig>| -> Result<(InstanceEnv, tokio::runtime::Runtime)> {
+            let db = relational_db()?;
+            let (scheduler, _) = Scheduler::open(db.clone());
+            let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
+            let config = ModuleHttpConfig {
+                enabled: true,
+                allow_private,
+            };
+            let (replica_context, runtime) = replica_ctx(db, config)?;
+            Ok((
+                InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender),
+                runtime,
+            ))
+        };
+        let is_blocked = |result: Result<(st_http::Response, bytes::Bytes), NodesError>| matches!(result, Err(NodesError::HttpError(message)) if message == BLOCKED_HTTP_ADDRESS_ERROR);
+        let target: PrivateTarget = format!("127.0.0.1:{port}").parse().unwrap();
+
+        // An entry scoped to a different database does not apply to this database.
+        let (mut other_env, other_runtime) = env_with(vec![AllowPrivateConfig {
+            database: Some(Identity::ONE),
+            targets: vec![target, "10.0.5.0/24".parse().unwrap()],
+        }])?;
+        assert!(is_blocked(get(
+            &mut other_env,
+            &other_runtime,
+            "http://10.0.5.1/".to_owned(),
+        )));
+        #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+        assert!(is_blocked(get(
+            &mut other_env,
+            &other_runtime,
+            format!("http://127.0.0.1:{port}/"),
+        )));
+
+        // An entry scoped to this database's exact identity allows its endpoint.
+        let db = relational_db()?;
+        let db_id = db.database_identity();
+        let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db_id);
+        let (replica_context, scoped_runtime) = replica_ctx(
+            db,
+            ModuleHttpConfig {
+                enabled: true,
+                allow_private: vec![AllowPrivateConfig {
+                    database: Some(db_id),
+                    targets: vec![target],
+                }],
+            },
+        )?;
+        let mut scoped_env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
+        let (response, body) = get(&mut scoped_env, &scoped_runtime, format!("http://127.0.0.1:{port}/"))?;
+        assert_eq!(response.code, 200);
+        assert_eq!(&body[..], b"ok");
+
+        // A host-wide entry (database = None) allows the listed endpoint while keeping other targets blocked.
+        let (mut env, runtime) = env_with(vec![AllowPrivateConfig {
+            database: None,
+            targets: vec![target],
+        }])?;
+        let (response, body) = get(&mut env, &runtime, format!("http://127.0.0.1:{port}/"))?;
+        assert_eq!(response.code, 200);
+        assert_eq!(&body[..], b"ok");
+
+        let blocked_urls = vec![
+            "http://10.0.0.1/".to_owned(),
+            "http://169.254.169.254/latest/meta-data/".to_owned(),
+            #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+            format!("http://127.0.0.1:{}/", port.wrapping_add(1).max(1)),
+        ];
+
+        for url in blocked_urls {
+            assert!(is_blocked(get(&mut env, &runtime, url.clone())), "{url}");
+        }
+
+        let _ = server.join();
+        Ok(())
+    }
+
+    #[test]
+    fn module_http_enforces_allow_private_on_redirects() -> Result<()> {
+        use crate::config::{AllowPrivateConfig, ModuleHttpConfig, PrivateTarget};
+        use std::io::{Read, Write};
+
+        let target_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let target_port = target_listener.local_addr()?.port();
+        let target_server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = target_listener.accept() {
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nallowed");
+            }
+        });
+
+        #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+        let unlisted_port = {
+            let unused_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+            unused_listener.local_addr()?.port()
+        };
+
+        let redirect_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let redirect_port = redirect_listener.local_addr()?.port();
+        let redirect_locations = vec![
+            "http://169.254.169.254/latest/meta-data/".to_owned(),
+            "http://10.0.0.1/secret".to_owned(),
+            #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+            format!("http://127.0.0.1:{unlisted_port}/"),
+            format!("http://127.0.0.1:{target_port}/ok"),
+        ];
+        let blocked_count = redirect_locations.len() - 1;
+        let redirect_server = std::thread::spawn(move || {
+            for location in redirect_locations {
+                let Ok((mut stream, _)) = redirect_listener.accept() else {
+                    break;
+                };
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let response = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+
+        let db = relational_db()?;
+        let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
+        let allow_targets: Vec<PrivateTarget> = vec![
+            format!("127.0.0.1:{redirect_port}").parse().unwrap(),
+            format!("127.0.0.1:{target_port}").parse().unwrap(),
+        ];
+        let (replica_context, runtime) = replica_ctx(
+            db,
+            ModuleHttpConfig {
+                enabled: true,
+                allow_private: vec![AllowPrivateConfig {
+                    database: None,
+                    targets: allow_targets,
+                }],
+            },
+        )?;
+        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
+        let get = |env: &mut InstanceEnv| {
+            let request = st_http::Request {
+                method: st_http::Method::Get,
+                headers: std::iter::empty().collect(),
+                timeout: None,
+                uri: format!("http://127.0.0.1:{redirect_port}/"),
+                version: st_http::Version::Http11,
+            };
+            runtime.block_on(async { env.http_request(request, bytes::Bytes::new())?.await })
+        };
+
+        for idx in 0..blocked_count {
+            match get(&mut env) {
+                Err(NodesError::HttpError(message)) => {
+                    assert!(
+                        message.contains(BLOCKED_HTTP_ADDRESS_ERROR),
+                        "redirect case {idx} should fail with blocked-address error, got: {message}"
+                    );
+                }
+                Ok((resp, _)) => panic!("redirect case {idx} should have been refused, got HTTP {}", resp.code),
+                Err(other) => panic!("redirect case {idx} failed with unexpected error: {other:?}"),
+            }
+        }
+
+        // Redirect to a second explicitly allowed private endpoint succeeds.
+        let (response, body) = get(&mut env)?;
+        assert_eq!(response.code, 200);
+        assert_eq!(&body[..], b"allowed");
+
+        let _ = redirect_server.join();
+        let _ = target_server.join();
+        Ok(())
+    }
+
+    #[test]
+    fn filtered_dns_resolver_allows_only_configured_networks() {
+        use crate::config::PrivateTarget;
+
+        let resolved = [
+            SocketAddr::from(([10, 0, 5, 7], 0)),
+            SocketAddr::from(([169, 254, 169, 254], 0)),
+            SocketAddr::from(([192, 168, 1, 10], 0)),
+            SocketAddr::from(([93, 184, 216, 34], 0)),
+        ];
+
+        // With no allow-list, only the public address survives.
+        let (public_only, saw_public) = filter_resolved_addrs(resolved.into_iter(), &[], true);
+        assert_eq!(public_only, vec![SocketAddr::from(([93, 184, 216, 34], 0))]);
+        assert!(saw_public);
+
+        // An endpoint entry never allows a DNS-resolved address because DNS has no port.
+        let endpoint: PrivateTarget = "10.0.5.7:9000".parse().unwrap();
+        let (with_endpoint, saw_public) = filter_resolved_addrs(resolved.into_iter(), &[endpoint], true);
+        assert_eq!(with_endpoint, vec![SocketAddr::from(([93, 184, 216, 34], 0))]);
+        assert!(saw_public);
+
+        // A network entry allows matching private addresses while keeping others and metadata blocked;
+        // mixed public+private answers still flag `saw_public` so subsequent redirects cannot hop to private targets.
+        let network: PrivateTarget = "10.0.5.0/24".parse().unwrap();
+        let (with_network, saw_public) = filter_resolved_addrs(resolved.into_iter(), &[network], true);
+        assert_eq!(
+            with_network,
+            vec![
+                SocketAddr::from(([10, 0, 5, 7], 0)),
+                SocketAddr::from(([93, 184, 216, 34], 0)),
+            ]
+        );
+        assert!(saw_public);
+
+        // A private-only resolution does not set `saw_public`, permitting private-to-private redirects.
+        let (private_only, saw_public) =
+            filter_resolved_addrs([SocketAddr::from(([10, 0, 5, 7], 0))].into_iter(), &[network], true);
+        assert_eq!(private_only, vec![SocketAddr::from(([10, 0, 5, 7], 0))]);
+        assert!(!saw_public);
+
+        // After a public hop (`allow_private == false`), even configured private networks are refused.
+        let (after_public, saw_public) = filter_resolved_addrs(resolved.into_iter(), &[network], false);
+        assert_eq!(after_public, vec![SocketAddr::from(([93, 184, 216, 34], 0))]);
+        assert!(saw_public);
+
+        // Public-origin redirects into an allow-listed private endpoint are refused,
+        // while private-to-private redirects between allow-listed endpoints remain permitted.
+        let private_url = reqwest::Url::parse("http://10.0.5.7:9000/kms").unwrap();
+        assert!(should_allow_redirect(&private_url, &[endpoint], true));
+        assert!(!should_allow_redirect(&private_url, &[endpoint], false));
+
+        // Hard-denied cloud metadata (Alibaba `100.100.100.200`, Oracle `fd00:c1::a9fe:a9fe`,
+        // AWS EC2 `fd00:ec2::254`, GCP `fd20:ce::254`), multicast, and IPv4-compatible IPv6
+        // are always rejected at runtime (both DNS-resolved and literal URLs), even with an empty
+        // `allow_private` list.
+        let hard_denied = [
+            IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200)),
+            IpAddr::V6(Ipv6Addr::new(0xfd00, 0x00c1, 0, 0, 0, 0, 0xa9fe, 0xa9fe)),
+            IpAddr::V6(Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)),
+            IpAddr::V6(Ipv6Addr::new(0xfd20, 0x00ce, 0, 0, 0, 0, 0, 0x0254)),
+            IpAddr::V4(Ipv4Addr::new(224, 0, 0, 1)),
+            IpAddr::V6(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1)),
+            IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0x0102, 0x0304)),
+        ];
+        let ula_subnet: PrivateTarget = "fd12:3456::/32".parse().unwrap();
+        for ip in hard_denied {
+            let (filtered, saw_public) =
+                filter_resolved_addrs([SocketAddr::new(ip, 0)].into_iter(), &[ula_subnet], true);
+            assert!(filtered.is_empty(), "hard-denied {ip} must be dropped from DNS answers");
+            assert!(!saw_public, "hard-denied {ip} must not classify as public");
+            let url = match ip {
+                IpAddr::V4(v4) => reqwest::Url::parse(&format!("http://{v4}:80/")).unwrap(),
+                IpAddr::V6(v6) => reqwest::Url::parse(&format!("http://[{v6}]:80/")).unwrap(),
+            };
+            assert!(is_blocked_ip_literal(&url), "hard-denied {url} must be blocked");
+            assert!(
+                !should_allow_redirect(&url, &[], true),
+                "hard-denied {url} must be refused on redirect even with empty allow_private"
+            );
+        }
+
+        // Resolver-driven public-hop transition: feeding a public DNS answer through
+        // `FilteredDnsResolver::apply_resolved_addrs` clears `allow_private_hops` so a subsequent
+        // redirect into an allow-listed private address is refused on the same request state.
+        let allow_private_hops = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let priv_net: PrivateTarget = "10.0.5.0/24".parse().unwrap();
+        let resolver = FilteredDnsResolver {
+            allowed: Arc::from([priv_net]),
+            allow_private_hops: allow_private_hops.clone(),
+        };
+        let priv_addr = SocketAddr::from(([10, 0, 5, 9], 0));
+        let pub_addr = SocketAddr::from(([93, 184, 216, 34], 0));
+        // Private-only resolution keeps private hops enabled.
+        assert_eq!(
+            resolver.apply_resolved_addrs([priv_addr].into_iter()).unwrap(),
+            vec![priv_addr]
+        );
+        assert!(allow_private_hops.load(std::sync::atomic::Ordering::Acquire));
+        // A public (or mixed public+private) DNS answer clears `allow_private_hops`.
+        let resolved = resolver
+            .apply_resolved_addrs([priv_addr, pub_addr].into_iter())
+            .unwrap();
+        assert_eq!(resolved, vec![priv_addr, pub_addr]);
+        assert!(!allow_private_hops.load(std::sync::atomic::Ordering::Acquire));
+        // Subsequent private-only resolution and private literal redirects are now refused.
+        assert!(resolver.apply_resolved_addrs([priv_addr].into_iter()).is_err());
+        let priv_url = reqwest::Url::parse("http://10.0.5.9:8080/secret").unwrap();
+        assert!(!should_allow_redirect(
+            &priv_url,
+            &[priv_net],
+            allow_private_hops.load(std::sync::atomic::Ordering::Acquire),
+        ));
+    }
+
+    #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+    #[test]
+    fn module_http_blocks_keepalive_redirect_reuse_after_public_hop() -> Result<()> {
+        use crate::config::PrivateTarget;
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        // Keep-alive private server: `/hop1` redirects to an intermediate hop while keeping the TCP
+        // connection open (`Connection: keep-alive`), and `/secret` counts any bypassed second hit.
+        let priv_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let priv_port = priv_listener.local_addr()?.port();
+        let pub_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let pub_port = pub_listener.local_addr()?.port();
+        let secret_hits = Arc::new(AtomicUsize::new(0));
+        let secret_hits_server = secret_hits.clone();
+        let allow_private_hops = Arc::new(AtomicBool::new(true));
+        let allow_private_hops_bounce = allow_private_hops.clone();
+
+        let priv_server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = priv_listener.accept() {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0u8; 2048];
+                if let Ok(n) = stream.read(&mut buf)
+                    && n > 0
+                {
+                    let resp = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{pub_port}/bounce\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                }
+                // Wait briefly to detect whether the client reuses this keep-alive connection for `/secret`.
+                if let Ok(n) = stream.read(&mut buf)
+                    && n > 0
+                {
+                    secret_hits_server.fetch_add(1, Ordering::SeqCst);
+                    let _ =
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nleaked");
+                }
+            }
+        });
+
+        let pub_server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = pub_listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                // Simulate that this intermediate hop traversed a public address, disabling
+                // private allow-list exceptions for subsequent hops before redirecting back.
+                allow_private_hops_bounce.store(false, Ordering::Release);
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://localhost:{priv_port}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let rt = tokio::runtime::Runtime::new()?;
+        let allowed: Arc<[PrivateTarget]> = vec!["127.0.0.1/32".parse().unwrap()].into();
+        let resolver = Arc::new(FilteredDnsResolver::allowing(
+            allowed.clone(),
+            allow_private_hops.clone(),
+        ));
+        let client = build_module_http_client(allowed, allow_private_hops, resolver)?;
+        let res = rt.block_on(client.get(format!("http://localhost:{priv_port}/hop1")).send());
+        let err = res.expect_err("redirect back to private host after public hop must be refused");
+        assert!(
+            format!("{err:?}").contains(BLOCKED_HTTP_ADDRESS_ERROR),
+            "unexpected error: {err:?}"
+        );
+        let _ = pub_server.join();
+        let _ = priv_server.join();
+        assert_eq!(
+            secret_hits.load(Ordering::SeqCst),
+            0,
+            "private server must not receive a second request over a reused keep-alive socket"
+        );
+        Ok(())
+    }
+
+    #[cfg(not(feature = "allow_loopback_http_for_tests"))]
+    #[test]
+    fn module_http_dns_resolution_requires_network_entry() -> Result<()> {
+        use crate::config::{AllowPrivateConfig, ModuleHttpConfig, PrivateTarget};
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let port = listener.local_addr()?.port();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndns-ok");
+            }
+        });
+
+        let get_localhost = |targets: Vec<PrivateTarget>| -> Result<(st_http::Response, bytes::Bytes), NodesError> {
+            let db = relational_db().unwrap();
+            let (scheduler, _) = Scheduler::open(db.clone());
+            let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
+            let (replica_context, runtime) = replica_ctx(
+                db,
+                ModuleHttpConfig {
+                    enabled: true,
+                    allow_private: vec![AllowPrivateConfig {
+                        database: None,
+                        targets,
+                    }],
+                },
+            )
+            .unwrap();
+            let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
+            let request = st_http::Request {
+                method: st_http::Method::Get,
+                headers: std::iter::empty().collect(),
+                timeout: None,
+                uri: format!("http://localhost:{port}/"),
+                version: st_http::Version::Http11,
+            };
+            runtime.block_on(async { env.http_request(request, bytes::Bytes::new())?.await })
+        };
+
+        // An endpoint entry does not authorize DNS-resolved host names.
+        match get_localhost(vec![format!("127.0.0.1:{port}").parse().unwrap()]) {
+            Err(NodesError::HttpError(message)) => {
+                assert!(
+                    message.contains(BLOCKED_HTTP_ADDRESS_ERROR),
+                    "expected blocked-address error, got: {message}"
+                );
+            }
+            Ok((resp, _)) => panic!(
+                "expected localhost with endpoint-only allow-list to fail, got HTTP {}",
+                resp.code
+            ),
+            Err(other) => panic!("expected localhost with endpoint-only allow-list to fail, got: {other:?}"),
+        }
+
+        // A /32 network entry authorizes the resolved 127.0.0.1 address (and filters out ::1).
+        let (response, body) = get_localhost(vec!["127.0.0.1/32".parse().unwrap()])?;
+        assert_eq!(response.code, 200);
+        assert_eq!(&body[..], b"dns-ok");
+
+        let _ = server.join();
         Ok(())
     }
 
