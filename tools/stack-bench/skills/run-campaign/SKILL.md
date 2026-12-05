@@ -1,0 +1,70 @@
+---
+name: run-campaign
+description: Start, watch, stop, and export a StackBench campaign on the Docker appliance
+metadata:
+  author: clockworklabs
+  role: operator
+---
+
+# Run a campaign
+
+A campaign is one plan file run end to end: the models, stacks, repetitions,
+checks, and cost caps it names. Every command below runs from `tools/stack-bench`.
+`controller` means this prefix:
+
+```sh
+docker compose --env-file operator.env -f appliance/docker-compose.yaml run --rm controller
+```
+
+## Before the first campaign
+
+1. Run the start command once so the images and the `stack-bench-state`
+   volume exist ([GETTING-STARTED.md](../../GETTING-STARTED.md)).
+2. Create `operator.env`
+   ([set up for model runs](../../appliance/README.md#set-up-for-model-runs)).
+3. Store the model provider's credential and set `STACK_BENCH_AGENT_AUTH`
+   ([provider credentials](../../appliance/README.md#provider-credentials)).
+
+## Start
+
+Plans live in the state volume under `plans/`. Setup installs the prepared ones.
+
+```sh
+controller campaign run plans/paid-l1.json --out campaigns/campaign-001
+```
+
+The command exits when every attempt has finished. If the host is short of
+memory it stops launching, lets active attempts finish, and exits 2 with the
+rest pending; run `campaign resume` later.
+
+## Watch and control
+
+```sh
+controller campaign status campaigns/campaign-001
+controller campaign inspect campaigns/campaign-001
+controller campaign stop campaigns/campaign-001
+controller campaign resume plans/paid-l1.json --out campaigns/campaign-001
+```
+
+`stop` ends active work and keeps its evidence. `resume` continues pending
+attempts. The dashboard at `localhost:7331` shows the same campaign.
+
+## Export
+
+Rebuild the report, then copy the whole campaign out of the volume:
+
+```sh
+controller campaign report campaigns/campaign-001
+docker create --name stack-bench-result-transfer --mount type=volume,source=stack-bench-state,target=/state,readonly stack-bench-controller:local --help
+docker cp stack-bench-result-transfer:/state/results/campaigns/campaign-001 results/campaign-001
+docker rm stack-bench-result-transfer
+```
+
+Open `results/campaign-001/report/report.html`. Keep the full copy; it is the
+evidence behind every published number. Archive it with
+[archive-evidence](../archive-evidence/SKILL.md).
+
+## If something is interrupted
+
+Do not remove `sb-*` containers by hand. Follow
+[recover-run](../recover-run/SKILL.md) first.

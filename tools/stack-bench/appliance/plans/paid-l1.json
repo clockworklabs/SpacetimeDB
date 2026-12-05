@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 8,
+  "kind": "campaign-manifest",
+  "id": "paid-l1-demo",
+  "version": "2.0.0",
+  "state": "draft",
+  "title": "Level 1 on five stacks",
+  "track": "ecommerce",
+  "mode": {
+    "id": "dependency",
+    "workSelection": "progressive",
+    "retainPriorContracts": true,
+    "unchangedFailureLimit": 7
+  },
+  "repair": {
+    "selection": "feature",
+    "budget": {
+      "total": 0
+    }
+  },
+  "levels": [
+    1
+  ],
+  "featureCatalog": "progression/ecommerce.json",
+  "selection": {
+    "levels": [
+      {
+        "level": 1,
+        "recipe": "ecommerce.progression-catalog"
+      }
+    ]
+  },
+  "stacks": [
+    {
+      "id": "spacetime",
+      "adapterVersion": "1.4.0"
+    },
+    {
+      "id": "convex",
+      "adapterVersion": "1.0.0"
+    },
+    {
+      "id": "supabase",
+      "adapterVersion": "1.0.0"
+    },
+    {
+      "id": "postgres",
+      "adapterVersion": "1.6.0"
+    },
+    {
+      "id": "mongodb",
+      "adapterVersion": "1.5.0"
+    }
+  ],
+  "agents": [
+    {
+      "adapter": "claude-code",
+      "adapterVersion": "1.17.2",
+      "model": "claude-sonnet-5"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "product-request",
+      "productionQuality": true,
+      "guidanceProfile": "neutral-dev",
+      "repairPolicy": "scored-only"
+    }
+  ],
+  "repetitions": 1,
+  "parallelism": 5,
+  "ordering": {
+    "method": "balanced-rotation",
+    "seed": "paid-l1-demo-v2"
+  },
+  "budgets": {
+    "attemptTimeoutMinutes": 60,
+    "maxCostUsdPerAttempt": 10
+  },
+  "attemptPolicy": {
+    "retries": 0,
+    "retryOn": [],
+    "excludeFromAnalysis": [
+      "contaminated",
+      "harness_failure",
+      "inconclusive",
+      "ungraded",
+      "provider_failure"
+    ]
+  },
+  "runtime": {
+    "releaseManifestSha256": null,
+    "controllerImage": null,
+    "buildImage": null,
+    "platform": "linux/amd64"
+  },
+  "pricing": {
+    "currency": "USD",
+    "unit": "USD-per-million-tokens",
+    "capturedAt": "2026-09-05T03:44:22.451Z",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing — verified current Sonnet 5 standard rates; subscription usage is normalized API-equivalent token cost, not an invoice charge",
+    "models": {
+      "claude-sonnet-5": {
+        "input": 2,
+        "output": 10,
+        "cacheWrite5m": 2.5,
+        "cacheWrite1h": 4,
+        "cacheRead": 0.2
+      }
+    }
+  },
+  "analysis": {
+    "primaryMetric": "checkCompletionRate",
+    "secondaryMetrics": [
+      "totalCostUsd",
+      "totalTokens",
+      "firstBuildScoreRate",
+      "totalDurationMs",
+      "invalidAttemptRate"
+    ],
+    "dispersion": "median-iqr",
+    "invalidAttempts": "report-separately",
+    "missingData": "no-imputation",
+    "comparisonUnit": "stack-agent-condition-recipe"
+  }
+}
