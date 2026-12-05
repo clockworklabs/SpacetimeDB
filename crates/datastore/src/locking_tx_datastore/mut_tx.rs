@@ -165,6 +165,7 @@ impl MemoryUsage for ViewInstanceArgs {
 }
 
 #[derive(Debug)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub(super) struct ViewInstanceState {
     pub(super) args: ViewInstanceArgs,
     pub(super) active_subscribers: HashMap<Identity, u64>,
@@ -400,6 +401,7 @@ pub const MAX_VIEW_POINTS_PER_TABLE: usize = 1_000;
 
 /// A data structure for tracking the database rows/keys that are read by views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub struct ViewReadSets {
     tables: IntMap<TableId, TableReadSet>,
     /// The dependencies of each call. Used to remove a call's read set without scanning `tables`.
@@ -599,6 +601,7 @@ type IndexColReadSet = HashMap<ColList, IndexKeyReadSet>;
 
 /// A table-level read set for views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 struct TableReadSet {
     table_scans: HashSet<ViewCallInfo>,
     index_reads: IndexColReadSet,

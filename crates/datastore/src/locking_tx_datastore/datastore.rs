@@ -114,6 +114,23 @@ impl Locking {
         }
     }
 
+    /// Copy the committed state into isolated, in-memory storage for native tests.
+    ///
+    /// Returns an error if a mutable transaction is in progress.
+    #[cfg(any(test, feature = "test"))]
+    pub fn fork_for_test(&self) -> Result<Self> {
+        // A test may call this from inside its own transaction.
+        let state = self
+            .committed_state
+            .try_read()
+            .ok_or_else(|| anyhow!("cannot fork a test datastore with an open mutable transaction"))?;
+        let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+        Ok(Self {
+            committed_state: Arc::new(RwLock::new(state.fork_for_test(storage)?)),
+            database_identity: self.database_identity,
+        })
+    }
+
     /// IMPORTANT! This the most delicate function in the entire codebase.
     /// DO NOT CHANGE UNLESS YOU KNOW WHAT YOU'RE DOING!!!
     pub fn bootstrap(database_identity: Identity, storage_config: TieredStorageConfig) -> Result<Self> {
