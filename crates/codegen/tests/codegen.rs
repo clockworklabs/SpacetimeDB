@@ -60,6 +60,40 @@ fn module_test_fixtures_include_idc_syntax() {
     );
 }
 
+/// A sender can generate receiver bindings from a published database. Its `schema` endpoint serves
+/// the server's `ModuleDef` re-encoded as `RawModuleDefV10`, so the bindings generated from it,
+/// including their signature hashes, must match bindings generated from the receiver's module.
+#[test]
+fn receiver_bindings_from_published_schema_match_bindings_from_module() {
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
+
+    for module in [compiled_module(), compiled_typescript_module()] {
+        let published: ModuleDef = RawModuleDefV10::from(module.clone())
+            .try_into()
+            .expect("re-encoded schema should validate");
+        let languages = || {
+            [
+                ReceiverLanguage::Rust,
+                ReceiverLanguage::TypeScript,
+                ReceiverLanguage::Csharp {
+                    namespace: "RemoteBindings.GameWorld",
+                },
+                ReceiverLanguage::Cpp,
+            ]
+        };
+        for (from_module, from_published) in languages().into_iter().zip(languages()) {
+            let files = |module: &ModuleDef, lang| {
+                generate_receiver_bindings(module, lang, Some("game_world"))
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| (f.filename, f.code))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            };
+            assert_eq!(files(module, from_module), files(&published, from_published));
+        }
+    }
+}
+
 macro_rules! declare_tests {
     ($($name:ident => $lang:expr,)*) => ($(
         #[test]
