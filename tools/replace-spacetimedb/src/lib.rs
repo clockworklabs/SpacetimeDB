@@ -52,6 +52,7 @@ pub fn replace_in_tree(
     // We intentionally DO NOT include a trailing semicolon so we preserve it (or its absence).
     let re_single = Regex::new(r#"}\s*from\s*'spacetimedb'"#).unwrap();
     let re_double = Regex::new(r#"}\s*from\s*"spacetimedb""#).unwrap();
+    let re_schema = Regex::new(r#"(from\s*['"])spacetimedb/schema(['"])"#).unwrap();
 
     let mut builder = WalkBuilder::new(&root);
     builder
@@ -102,8 +103,12 @@ pub fn replace_in_tree(
         let depth = rel_parent.components().count();
 
         // Decide which replacement to use for this file
-        let is_index_ts = depth == 0 && path.file_name().and_then(|n| n.to_str()) == Some("index.ts");
-        let repl = if is_index_ts {
+        let is_entry_point = depth == 0
+            && matches!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some("index.ts" | "module.ts")
+            );
+        let repl = if is_entry_point {
             replacement_index_ts
         } else {
             replacement_other_ts
@@ -130,24 +135,44 @@ pub fn replace_in_tree(
             Err(_) => continue,
         };
 
-        // Count before replacing
-        let matches = re_single.find_iter(&content).count() + re_double.find_iter(&content).count();
+        let matches = re_single.find_iter(&content).count()
+            + re_double.find_iter(&content).count()
+            + re_schema.find_iter(&content).count();
         if matches == 0 {
             continue;
         }
+
+        // The schema entry is beside the root SDK entry, not exported from it.
+        let root_entry = Path::new(replacement_index_ts);
+        let entry_name = root_entry
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "SDK replacement must name an entry file"))?;
+        let schema_entry = root_entry
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join("schema")
+            .join(entry_name);
+        let schema_repl = format!(
+            "{}{}",
+            "../".repeat(depth),
+            schema_entry.to_string_lossy().replace('\\', "/")
+        );
+        let content = re_schema.replace_all(&content, |caps: &regex::Captures<'_>| {
+            format!("{}{schema_repl}{}", &caps[1], &caps[2])
+        });
 
         // Do the replacements, preserving quote style
         let updated1 = re_single.replace_all(&content, format!("}} from '{}'", repl));
         let updated = re_double.replace_all(&updated1, format!("}} from \"{}\"", repl));
 
         if options.dry_run {
-            let which = if is_index_ts { "index.ts" } else { "*.ts" };
+            let which = if is_entry_point { "entry point" } else { "*.ts" };
             println!("[dry-run] {} ({} matches, rule: {})", path.display(), matches, which);
         } else if let Err(err) = fs::write(path, updated.as_ref()) {
             eprintln!("write error {}: {err}", path.display());
             continue;
         } else {
-            let which = if is_index_ts { "index.ts" } else { "*.ts" };
+            let which = if is_entry_point { "entry point" } else { "*.ts" };
             println!("✔ {} ({} matches, rule: {})", path.display(), matches, which);
         }
 

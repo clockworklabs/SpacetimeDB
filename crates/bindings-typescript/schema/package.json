@@ -1,0 +1,8 @@
+{
+  "name": "spacetimedb-schema",
+  "private": true,
+  "description": "Resolution stub for `spacetimedb/schema` in tooling that ignores package.json `exports`.",
+  "main": "../dist/schema/index.cjs",
+  "module": "../dist/schema/index.mjs",
+  "types": "../dist/schema/index.d.ts"
+}

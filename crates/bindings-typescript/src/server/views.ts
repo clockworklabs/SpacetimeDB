@@ -104,7 +104,7 @@ type FlattenedArray<T> = T extends readonly (infer E)[] ? E : never;
 // from those builders so we can inspect column metadata at the type level.
 // Non-row returns collapse to `never`, which makes the primary-key validation
 // below a no-op for unsupported shapes.
-type ViewReturnRow<Ret extends ViewReturnTypeBuilder> =
+export type ViewReturnRow<Ret extends ViewReturnTypeBuilder> =
   Ret extends ArrayBuilder<infer Element>
     ? Element extends RowBuilder<infer Row>
       ? Row
