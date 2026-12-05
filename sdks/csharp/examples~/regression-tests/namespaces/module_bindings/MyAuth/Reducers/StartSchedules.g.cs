@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void StartSchedulesHandler(global::SpacetimeDB.Types.ReducerEventContext ctx);
-        public event StartSchedulesHandler? OnStartSchedules;
-
-        public void StartSchedules()
-        {
-            conn.InternalCallReducer(new Reducer.StartSchedules());
-        }
-
-        public bool InvokeStartSchedules(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.StartSchedules args)
-        {
-            if (OnStartSchedules == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnStartSchedules(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class StartSchedules : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "auth_data.start_schedules";
-        }
+        [SpacetimeDB.Reducer(Name = "start_schedules")]
+        public static partial void StartSchedules(SpacetimeDB.ReducerContext ctx);
     }
 }

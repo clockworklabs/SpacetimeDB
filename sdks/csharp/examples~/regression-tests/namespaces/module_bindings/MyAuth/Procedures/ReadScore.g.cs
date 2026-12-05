@@ -4,73 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteProcedures : RemoteBase
+    public static partial class Module
     {
-        public void ReadScore(uint id, ProcedureCallback<uint> callback)
-        {
-            // Convert the clean callback to the wrapper callback
-            InternalReadScore(id, (ctx, result) =>
-            {
-                if (result.IsSuccess && result.Value != null)
-                {
-                    callback(ctx, ProcedureCallbackResult<uint>.Success(result.Value.Value));
-                }
-                else
-                {
-                    callback(ctx, ProcedureCallbackResult<uint>.Failure(result.Error!));
-                }
-            });
-        }
-
-        private void InternalReadScore(uint id, ProcedureCallback<Procedure.ReadScore> callback)
-        {
-            conn.InternalCallProcedure(new Procedure.ReadScoreArgs(id), callback);
-        }
-
-    }
-
-    public abstract partial class Procedure
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class ReadScore
-        {
-            [DataMember(Name = "Value")]
-            public uint Value;
-
-            public ReadScore(uint Value)
-            {
-                this.Value = Value;
-            }
-
-            public ReadScore()
-            {
-            }
-        }
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class ReadScoreArgs : Procedure, IProcedureArgs
-        {
-            [DataMember(Name = "id")]
-            public uint Id;
-
-            public ReadScoreArgs(uint Id)
-            {
-                this.Id = Id;
-            }
-
-            public ReadScoreArgs()
-            {
-            }
-
-            string IProcedureArgs.ProcedureName => "auth_data.read_score";
-        }
-
+        [SpacetimeDB.Procedure(Name = "read_score")]
+        public static partial uint ReadScore(SpacetimeDB.ProcedureContext ctx, uint id);
     }
 }

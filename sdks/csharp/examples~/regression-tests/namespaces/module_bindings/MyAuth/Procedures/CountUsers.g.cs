@@ -4,61 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteProcedures : RemoteBase
+    public static partial class Module
     {
-        public void CountUsers(ProcedureCallback<ulong> callback)
-        {
-            // Convert the clean callback to the wrapper callback
-            InternalCountUsers((ctx, result) =>
-            {
-                if (result.IsSuccess && result.Value != null)
-                {
-                    callback(ctx, ProcedureCallbackResult<ulong>.Success(result.Value.Value));
-                }
-                else
-                {
-                    callback(ctx, ProcedureCallbackResult<ulong>.Failure(result.Error!));
-                }
-            });
-        }
-
-        private void InternalCountUsers(ProcedureCallback<Procedure.CountUsers> callback)
-        {
-            conn.InternalCallProcedure(new Procedure.CountUsersArgs(), callback);
-        }
-
-    }
-
-    public abstract partial class Procedure
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class CountUsers
-        {
-            [DataMember(Name = "Value")]
-            public ulong Value;
-
-            public CountUsers(ulong Value)
-            {
-                this.Value = Value;
-            }
-
-            public CountUsers()
-            {
-            }
-        }
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class CountUsersArgs : Procedure, IProcedureArgs
-        {
-            string IProcedureArgs.ProcedureName => "auth_data.count_users";
-        }
-
+        [SpacetimeDB.Procedure(Name = "count_users")]
+        public static partial ulong CountUsers(SpacetimeDB.ProcedureContext ctx);
     }
 }

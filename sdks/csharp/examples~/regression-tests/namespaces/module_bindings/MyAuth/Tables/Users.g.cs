@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class UsersHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "auth_data.users";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("auth_data", "users");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            internal UsersHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly UsersHandle Users;
-    }
-
-    public sealed class UsersCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-        public global::SpacetimeDB.Col<User, uint> Score { get; }
-
-        public UsersCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-            Score = new global::SpacetimeDB.Col<User, uint>(tableName, "score");
-        }
-    }
-
-    public sealed class UsersIxCols
-    {
-
-        public UsersIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "Users", Name = "users", Public = true)]
+        public static partial User? Users(SpacetimeDB.ViewContext ctx);
     }
 }

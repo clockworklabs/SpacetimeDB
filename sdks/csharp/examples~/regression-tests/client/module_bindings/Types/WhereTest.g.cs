@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,27 +12,12 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class WhereTest
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public uint Value;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-
-        public WhereTest(
-            uint Id,
-            uint Value,
-            string Name
-        )
-        {
-            this.Id = Id;
-            this.Value = Value;
-            this.Name = Name;
-        }
-
-        public WhereTest()
-        {
-            this.Name = "";
-        }
     }
 }

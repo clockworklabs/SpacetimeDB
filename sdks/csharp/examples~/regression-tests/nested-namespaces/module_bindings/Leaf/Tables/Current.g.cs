@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@Leaf
+namespace SpacetimeDB.Types.Leaf
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class CurrentHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "leaf_data.current";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("leaf_data", "current");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            internal CurrentHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly CurrentHandle Current;
-    }
-
-    public sealed class CurrentCols
-    {
-        public global::SpacetimeDB.Col<User, int> Id { get; }
-        public global::SpacetimeDB.Col<User, int> Value { get; }
-
-        public CurrentCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<User, int>(tableName, "value");
-        }
-    }
-
-    public sealed class CurrentIxCols
-    {
-
-        public CurrentIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "Current", Name = "current", Public = true)]
+        public static partial User? Current(SpacetimeDB.ViewContext ctx);
     }
 }

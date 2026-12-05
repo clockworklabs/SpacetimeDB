@@ -4,56 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryExtraHandle : RemoteTableHandle<EventContext, ExtraRow>
-        {
-            public override string RemoteTableName => "query_extra";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(ExtraRow row) => row.Id;
-
-                public IdUniqueIndex(QueryExtraHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal QueryExtraHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(ExtraRow row) => row.Id;
-        }
-
-        public readonly QueryExtraHandle QueryExtra;
-    }
-
-    public sealed class QueryExtraCols
-    {
-        public global::SpacetimeDB.Col<ExtraRow, uint> Id { get; }
-
-        public QueryExtraCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<ExtraRow, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class QueryExtraIxCols
-    {
-        public global::SpacetimeDB.IxCol<ExtraRow, uint> Id { get; }
-
-        public QueryExtraIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<ExtraRow, uint>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "QueryExtra", Name = "query_extra", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<ExtraRow> QueryExtra(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

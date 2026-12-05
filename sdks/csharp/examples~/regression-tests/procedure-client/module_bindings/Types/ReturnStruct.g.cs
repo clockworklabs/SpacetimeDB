@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -17,19 +16,5 @@ namespace SpacetimeDB.Types
         public uint A;
         [DataMember(Name = "b")]
         public string B;
-
-        public ReturnStruct(
-            uint A,
-            string B
-        )
-        {
-            this.A = A;
-            this.B = B;
-        }
-
-        public ReturnStruct()
-        {
-            this.B = "";
-        }
     }
 }

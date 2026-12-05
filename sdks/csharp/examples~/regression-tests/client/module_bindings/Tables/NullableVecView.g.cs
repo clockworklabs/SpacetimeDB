@@ -4,44 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class NullableVecViewHandle : RemoteTableHandle<EventContext, NullableVec>
-        {
-            public override string RemoteTableName => "nullable_vec_view";
-
-            internal NullableVecViewHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly NullableVecViewHandle NullableVecView;
-    }
-
-    public sealed class NullableVecViewCols
-    {
-        public global::SpacetimeDB.Col<NullableVec, uint> Id { get; }
-        public global::SpacetimeDB.Col<NullableVec, DbVector2> Pos { get; }
-
-        public NullableVecViewCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<NullableVec, uint>(tableName, "id");
-            Pos = new global::SpacetimeDB.Col<NullableVec, DbVector2>(tableName, "pos");
-        }
-    }
-
-    public sealed class NullableVecViewIxCols
-    {
-
-        public NullableVecViewIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "NullableVecView", Name = "nullable_vec_view", Public = true)]
+        public static partial System.Collections.Generic.List<NullableVec> NullableVecView(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

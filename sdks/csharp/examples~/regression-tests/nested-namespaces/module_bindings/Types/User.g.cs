@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,17 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class User
     {
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-
-        public User(string Name)
-        {
-            this.Name = Name;
-        }
-
-        public User()
-        {
-            this.Name = "";
-        }
     }
 }

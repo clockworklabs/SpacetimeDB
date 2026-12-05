@@ -4,42 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class DeepHandle : RemoteTableHandle<EventContext, NestedResult>
-        {
-            public override string RemoteTableName => "deep";
-
-            internal DeepHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly DeepHandle Deep;
-    }
-
-    public sealed class DeepCols
-    {
-        public global::SpacetimeDB.Col<NestedResult, int> Value { get; }
-
-        public DeepCols(string tableName)
-        {
-            Value = new global::SpacetimeDB.Col<NestedResult, int>(tableName, "value");
-        }
-    }
-
-    public sealed class DeepIxCols
-    {
-
-        public DeepIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "Deep", Name = "deep", Public = true)]
+        public static partial NestedResult? Deep(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

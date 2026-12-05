@@ -4,56 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryUsersRightHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "query_users_right";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(QueryUsersRightHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal QueryUsersRightHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly QueryUsersRightHandle QueryUsersRight;
-    }
-
-    public sealed class QueryUsersRightCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-
-        public QueryUsersRightCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class QueryUsersRightIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, uint> Id { get; }
-
-        public QueryUsersRightIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, uint>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "QueryUsersRight", Name = "query_users_right", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<User> QueryUsersRight(SpacetimeDB.ViewContext ctx);
     }
 }

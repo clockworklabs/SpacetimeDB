@@ -4,56 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class ExtraRowHandle : RemoteTableHandle<EventContext, ExtraRow>
-        {
-            public override string RemoteTableName => "extra_row";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(ExtraRow row) => row.Id;
-
-                public IdUniqueIndex(ExtraRowHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal ExtraRowHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(ExtraRow row) => row.Id;
-        }
-
-        public readonly ExtraRowHandle ExtraRow;
-    }
-
-    public sealed class ExtraRowCols
-    {
-        public global::SpacetimeDB.Col<ExtraRow, uint> Id { get; }
-
-        public ExtraRowCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<ExtraRow, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class ExtraRowIxCols
-    {
-        public global::SpacetimeDB.IxCol<ExtraRow, uint> Id { get; }
-
-        public ExtraRowIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<ExtraRow, uint>(tableName, "id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "ExtraRow", Name = "extra_row", Public = true)]
+    public sealed partial class ExtraRow { }
 }

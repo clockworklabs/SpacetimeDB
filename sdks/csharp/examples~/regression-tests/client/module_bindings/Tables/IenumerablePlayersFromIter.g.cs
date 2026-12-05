@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class IenumerablePlayersFromIterHandle : RemoteTableHandle<EventContext, Player>
-        {
-            public override string RemoteTableName => "ienumerable_players_from_iter";
-
-            internal IenumerablePlayersFromIterHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly IenumerablePlayersFromIterHandle IenumerablePlayersFromIter;
-    }
-
-    public sealed class IenumerablePlayersFromIterCols
-    {
-        public global::SpacetimeDB.Col<Player, ulong> Id { get; }
-        public global::SpacetimeDB.Col<Player, SpacetimeDB.Identity> Identity { get; }
-        public global::SpacetimeDB.Col<Player, string> Name { get; }
-
-        public IenumerablePlayersFromIterCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<Player, ulong>(tableName, "id");
-            Identity = new global::SpacetimeDB.Col<Player, SpacetimeDB.Identity>(tableName, "identity");
-            Name = new global::SpacetimeDB.Col<Player, string>(tableName, "name");
-        }
-    }
-
-    public sealed class IenumerablePlayersFromIterIxCols
-    {
-
-        public IenumerablePlayersFromIterIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "IenumerablePlayersFromIter", Name = "ienumerable_players_from_iter", Public = true)]
+        public static partial System.Collections.Generic.List<Player> IenumerablePlayersFromIter(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

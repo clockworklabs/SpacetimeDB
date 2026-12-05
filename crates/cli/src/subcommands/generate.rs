@@ -1,5 +1,7 @@
 #![warn(clippy::uninlined_format_args)]
 
+mod sdk_version;
+
 use anyhow::Context;
 use clap::parser::ValueSource;
 use clap::Arg;
@@ -755,6 +757,15 @@ pub async fn run_prepared_generate_configs(
     force: bool,
     namespace_from_cli: bool,
 ) -> anyhow::Result<()> {
+    // Check every client before building a module or changing any target's bindings.
+    let mut sdk_warnings = Vec::new();
+    for run in &run_configs {
+        if run.bindings == BindingKind::Client
+            && let Some(message) = sdk_version::check(run.lang, &run.out_dir)?
+        {
+            sdk_warnings.push(message);
+        }
+    }
     for run in run_configs {
         println!(
             "Generating {} {} bindings for module {}",
@@ -931,6 +942,9 @@ pub async fn run_prepared_generate_configs(
         }
 
         println!("Generate finished successfully.");
+    }
+    for message in sdk_warnings {
+        sdk_version::print_warning(&message);
     }
 
     Ok(())

@@ -4,61 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@Branch
+namespace SpacetimeDB.Types.Branch
 {
-    public sealed partial class RemoteProcedures : RemoteBase
+    public static partial class Module
     {
-        public void Instance(ProcedureCallback<int> callback)
-        {
-            // Convert the clean callback to the wrapper callback
-            InternalInstance((ctx, result) =>
-            {
-                if (result.IsSuccess && result.Value != null)
-                {
-                    callback(ctx, ProcedureCallbackResult<int>.Success(result.Value.Value));
-                }
-                else
-                {
-                    callback(ctx, ProcedureCallbackResult<int>.Failure(result.Error!));
-                }
-            });
-        }
-
-        private void InternalInstance(ProcedureCallback<Procedure.Instance> callback)
-        {
-            conn.InternalCallProcedure(new Procedure.InstanceArgs(), callback);
-        }
-
-    }
-
-    public abstract partial class Procedure
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Instance
-        {
-            [DataMember(Name = "Value")]
-            public int Value;
-
-            public Instance(int Value)
-            {
-                this.Value = Value;
-            }
-
-            public Instance()
-            {
-            }
-        }
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class InstanceArgs : Procedure, IProcedureArgs
-        {
-            string IProcedureArgs.ProcedureName => "branch_data.instance";
-        }
-
+        [SpacetimeDB.Procedure(Name = "instance")]
+        public static partial int Instance(SpacetimeDB.ProcedureContext ctx);
     }
 }

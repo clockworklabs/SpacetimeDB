@@ -4,61 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@Promoted
+namespace SpacetimeDB.Types.Promoted
 {
-    public sealed partial class RemoteProcedures : RemoteBase
+    public static partial class Module
     {
-        public void Next(ProcedureCallback<int> callback)
-        {
-            // Convert the clean callback to the wrapper callback
-            InternalNext((ctx, result) =>
-            {
-                if (result.IsSuccess && result.Value != null)
-                {
-                    callback(ctx, ProcedureCallbackResult<int>.Success(result.Value.Value));
-                }
-                else
-                {
-                    callback(ctx, ProcedureCallbackResult<int>.Failure(result.Error!));
-                }
-            });
-        }
-
-        private void InternalNext(ProcedureCallback<Procedure.Next> callback)
-        {
-            conn.InternalCallProcedure(new Procedure.NextArgs(), callback);
-        }
-
-    }
-
-    public abstract partial class Procedure
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Next
-        {
-            [DataMember(Name = "Value")]
-            public int Value;
-
-            public Next(int Value)
-            {
-                this.Value = Value;
-            }
-
-            public Next()
-            {
-            }
-        }
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class NextArgs : Procedure, IProcedureArgs
-        {
-            string IProcedureArgs.ProcedureName => "promoted_data.next";
-        }
-
+        [SpacetimeDB.Procedure(Name = "next")]
+        public static partial int Next(SpacetimeDB.ProcedureContext ctx);
     }
 }

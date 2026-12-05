@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void CheckTablesHandler(ReducerEventContext ctx);
-        public event CheckTablesHandler? OnCheckTables;
-
-        public void CheckTables()
-        {
-            conn.InternalCallReducer(new Reducer.CheckTables());
-        }
-
-        public bool InvokeCheckTables(ReducerEventContext ctx, Reducer.CheckTables args)
-        {
-            if (OnCheckTables == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnCheckTables(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class CheckTables : Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "check_tables";
-        }
+        [SpacetimeDB.Reducer(Name = "check_tables")]
+        public static partial void CheckTables(SpacetimeDB.ReducerContext ctx);
     }
 }

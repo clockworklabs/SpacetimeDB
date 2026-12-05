@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@Branch
+namespace SpacetimeDB.Types.Branch
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryChildHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "branch_data.query_child";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("branch_data", "query_child");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            internal QueryChildHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly QueryChildHandle QueryChild;
-    }
-
-    public sealed class QueryChildCols
-    {
-        public global::SpacetimeDB.Col<User, int> Id { get; }
-        public global::SpacetimeDB.Col<User, int> Value { get; }
-
-        public QueryChildCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<User, int>(tableName, "value");
-        }
-    }
-
-    public sealed class QueryChildIxCols
-    {
-
-        public QueryChildIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "QueryChild", Name = "query_child", Public = true)]
+        public static partial SpacetimeDB.IQuery<User> QueryChild(SpacetimeDB.ViewContext ctx);
     }
 }

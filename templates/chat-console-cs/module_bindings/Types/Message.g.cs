@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,27 +12,11 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Message
     {
-        [DataMember(Name = "sender")]
+        [DataMember(Name = "Sender")]
         public SpacetimeDB.Identity Sender;
-        [DataMember(Name = "sent")]
+        [DataMember(Name = "Sent")]
         public SpacetimeDB.Timestamp Sent;
-        [DataMember(Name = "text")]
+        [DataMember(Name = "Text")]
         public string Text;
-
-        public Message(
-            SpacetimeDB.Identity Sender,
-            SpacetimeDB.Timestamp Sent,
-            string Text
-        )
-        {
-            this.Sender = Sender;
-            this.Sent = Sent;
-            this.Text = Text;
-        }
-
-        public Message()
-        {
-            this.Text = "";
-        }
     }
 }

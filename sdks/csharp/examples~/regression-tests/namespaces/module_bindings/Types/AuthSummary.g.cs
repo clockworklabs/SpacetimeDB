@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,16 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class AuthSummary
     {
-        [DataMember(Name = "score")]
+        [DataMember(Name = "Score")]
         public uint Score;
-
-        public AuthSummary(uint Score)
-        {
-            this.Score = Score;
-        }
-
-        public AuthSummary()
-        {
-        }
     }
 }

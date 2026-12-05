@@ -4,44 +4,24 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ScheduleResult
     {
-        [DataMember(Name = "job_id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "JobId")]
         public uint JobId;
-        [DataMember(Name = "payload")]
+        [DataMember(Name = "Payload")]
         public uint Payload;
-        [DataMember(Name = "kind")]
+        [DataMember(Name = "Kind")]
         public string Kind;
-        [DataMember(Name = "executions")]
+        [DataMember(Name = "Executions")]
         public uint Executions;
-        [DataMember(Name = "scheduled_id")]
+        [DataMember(Name = "ScheduledId")]
         public ulong ScheduledId;
-
-        public ScheduleResult(
-            uint JobId,
-            uint Payload,
-            string Kind,
-            uint Executions,
-            ulong ScheduledId
-        )
-        {
-            this.JobId = JobId;
-            this.Payload = Payload;
-            this.Kind = Kind;
-            this.Executions = Executions;
-            this.ScheduledId = ScheduledId;
-        }
-
-        public ScheduleResult()
-        {
-            this.Kind = "";
-        }
     }
 }

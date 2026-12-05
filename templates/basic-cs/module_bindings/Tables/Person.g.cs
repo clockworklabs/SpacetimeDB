@@ -4,42 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class PersonHandle : RemoteTableHandle<EventContext, Person>
-        {
-            public override string RemoteTableName => "Person";
-
-            internal PersonHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly PersonHandle Person;
-    }
-
-    public sealed class PersonCols
-    {
-        public global::SpacetimeDB.Col<Person, string> Name { get; }
-
-        public PersonCols(string tableName)
-        {
-            Name = new global::SpacetimeDB.Col<Person, string>(tableName, "Name");
-        }
-    }
-
-    public sealed class PersonIxCols
-    {
-
-        public PersonIxCols(string tableName)
-        {
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "Person", Name = "person", Public = true)]
+    public sealed partial class Person { }
 }

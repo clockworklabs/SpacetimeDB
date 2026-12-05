@@ -4,60 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@Branch.@Leaf
+namespace SpacetimeDB.Types.Branch.Leaf
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class RefUserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, RefUser>
-        {
-            public override string RemoteTableName => "branch_data.nested_data.ref_user";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName(new string[] { "branch_data", "nested_data" }, "ref_user");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<int>
-            {
-                protected override int GetKey(RefUser row) => row.Id;
-
-                public IdUniqueIndex(RefUserHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal RefUserHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(RefUser row) => row.Id;
-        }
-
-        public readonly RefUserHandle RefUser;
-    }
-
-    public sealed class RefUserCols
-    {
-        public global::SpacetimeDB.Col<RefUser, int> Id { get; }
-        public global::SpacetimeDB.Col<RefUser, int> Value { get; }
-
-        public RefUserCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<RefUser, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<RefUser, int>(tableName, "value");
-        }
-    }
-
-    public sealed class RefUserIxCols
-    {
-        public global::SpacetimeDB.IxCol<RefUser, int> Id { get; }
-
-        public RefUserIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<RefUser, int>(tableName, "id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "RefUser", Name = "ref_user", Public = true)]
+    public sealed partial class RefUser { }
 }

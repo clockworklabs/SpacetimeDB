@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -19,21 +18,5 @@ namespace SpacetimeDB.Types
         public SpacetimeDB.ScheduleAt ScheduledAt;
         [DataMember(Name = "player_id")]
         public int PlayerId;
-
-        public CircleRecombineTimer(
-            ulong ScheduledId,
-            SpacetimeDB.ScheduleAt ScheduledAt,
-            int PlayerId
-        )
-        {
-            this.ScheduledId = ScheduledId;
-            this.ScheduledAt = ScheduledAt;
-            this.PlayerId = PlayerId;
-        }
-
-        public CircleRecombineTimer()
-        {
-            this.ScheduledAt = null!;
-        }
     }
 }

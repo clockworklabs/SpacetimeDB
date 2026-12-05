@@ -4,48 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class UsersNamedAliceHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "users_named_alice";
-
-            internal UsersNamedAliceHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly UsersNamedAliceHandle UsersNamedAlice;
-    }
-
-    public sealed class UsersNamedAliceCols
-    {
-        public global::SpacetimeDB.Col<User, SpacetimeDB.Uuid> Id { get; }
-        public global::SpacetimeDB.Col<User, string> Name { get; }
-        public global::SpacetimeDB.Col<User, bool> IsAdmin { get; }
-        public global::SpacetimeDB.Col<User, byte> Age { get; }
-
-        public UsersNamedAliceCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, SpacetimeDB.Uuid>(tableName, "id");
-            Name = new global::SpacetimeDB.Col<User, string>(tableName, "name");
-            IsAdmin = new global::SpacetimeDB.Col<User, bool>(tableName, "is_admin");
-            Age = new global::SpacetimeDB.Col<User, byte>(tableName, "age");
-        }
-    }
-
-    public sealed class UsersNamedAliceIxCols
-    {
-
-        public UsersNamedAliceIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "UsersNamedAlice", Name = "users_named_alice", Public = true)]
+        public static partial System.Collections.Generic.List<User> UsersNamedAlice(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

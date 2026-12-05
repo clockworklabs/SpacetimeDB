@@ -4,72 +4,10 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class UserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "auth_data.auth_users";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("auth_data", "auth_users");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(UserHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            public sealed class ByScoreIndex : BTreeIndexBase<uint>
-            {
-                protected override uint GetKey(User row) => row.Score;
-
-                public ByScoreIndex(UserHandle table) : base(table) { }
-            }
-
-            public readonly ByScoreIndex ByScore;
-
-            internal UserHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-                ByScore = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly UserHandle User;
-    }
-
-    public sealed class UserCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-        public global::SpacetimeDB.Col<User, uint> Score { get; }
-
-        public UserCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-            Score = new global::SpacetimeDB.Col<User, uint>(tableName, "score");
-        }
-    }
-
-    public sealed class UserIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, uint> Id { get; }
-        public global::SpacetimeDB.IxCol<User, uint> Score { get; }
-
-        public UserIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, uint>(tableName, "id");
-            Score = new global::SpacetimeDB.IxCol<User, uint>(tableName, "score");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "User", Name = "auth_users", Public = true)]
+    [SpacetimeDB.Index.BTree(Accessor = "ByScore", Name = "auth_users_score_idx_btree", Columns = new[] { "Score" })]
+    public sealed partial class User { }
 }

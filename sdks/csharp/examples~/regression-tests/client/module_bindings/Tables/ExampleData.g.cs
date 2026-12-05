@@ -4,70 +4,10 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class ExampleDataHandle : RemoteTableHandle<EventContext, ExampleData>
-        {
-            public override string RemoteTableName => "example_data";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(ExampleData row) => row.Id;
-
-                public IdUniqueIndex(ExampleDataHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            public sealed class IndexedIndex : BTreeIndexBase<uint>
-            {
-                protected override uint GetKey(ExampleData row) => row.Indexed;
-
-                public IndexedIndex(ExampleDataHandle table) : base(table) { }
-            }
-
-            public readonly IndexedIndex Indexed;
-
-            internal ExampleDataHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-                Indexed = new(this);
-            }
-
-            protected override object GetPrimaryKey(ExampleData row) => row.Id;
-        }
-
-        public readonly ExampleDataHandle ExampleData;
-    }
-
-    public sealed class ExampleDataCols
-    {
-        public global::SpacetimeDB.Col<ExampleData, uint> Id { get; }
-        public global::SpacetimeDB.Col<ExampleData, uint> Indexed { get; }
-
-        public ExampleDataCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<ExampleData, uint>(tableName, "id");
-            Indexed = new global::SpacetimeDB.Col<ExampleData, uint>(tableName, "indexed");
-        }
-    }
-
-    public sealed class ExampleDataIxCols
-    {
-        public global::SpacetimeDB.IxCol<ExampleData, uint> Id { get; }
-        public global::SpacetimeDB.IxCol<ExampleData, uint> Indexed { get; }
-
-        public ExampleDataIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<ExampleData, uint>(tableName, "id");
-            Indexed = new global::SpacetimeDB.IxCol<ExampleData, uint>(tableName, "indexed");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "ExampleData", Name = "example_data", Public = true)]
+    [SpacetimeDB.Index.BTree(Accessor = "Indexed", Name = "example_data_indexed_idx_btree", Columns = new[] { "Indexed" })]
+    public sealed partial class ExampleData { }
 }

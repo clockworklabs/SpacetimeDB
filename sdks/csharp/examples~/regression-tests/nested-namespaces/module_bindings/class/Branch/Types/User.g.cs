@@ -4,31 +4,17 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@class.@Branch
+namespace SpacetimeDB.Types.@class.Branch
 {
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class User
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public int Id;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public int Value;
-
-        public User(
-            int Id,
-            int Value
-        )
-        {
-            this.Id = Id;
-            this.Value = Value;
-        }
-
-        public User()
-        {
-        }
     }
 }

@@ -4,58 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class NullStringNonnullableHandle : RemoteTableHandle<EventContext, NullStringNonNullable>
-        {
-            public override string RemoteTableName => "null_string_nonnullable";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
-            {
-                protected override ulong GetKey(NullStringNonNullable row) => row.Id;
-
-                public IdUniqueIndex(NullStringNonnullableHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal NullStringNonnullableHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(NullStringNonNullable row) => row.Id;
-        }
-
-        public readonly NullStringNonnullableHandle NullStringNonnullable;
-    }
-
-    public sealed class NullStringNonnullableCols
-    {
-        public global::SpacetimeDB.Col<NullStringNonNullable, ulong> Id { get; }
-        public global::SpacetimeDB.Col<NullStringNonNullable, string> Name { get; }
-
-        public NullStringNonnullableCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<NullStringNonNullable, ulong>(tableName, "id");
-            Name = new global::SpacetimeDB.Col<NullStringNonNullable, string>(tableName, "name");
-        }
-    }
-
-    public sealed class NullStringNonnullableIxCols
-    {
-        public global::SpacetimeDB.IxCol<NullStringNonNullable, ulong> Id { get; }
-
-        public NullStringNonnullableIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<NullStringNonNullable, ulong>(tableName, "id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "NullStringNonnullable", Name = "null_string_nonnullable", Public = true)]
+    public sealed partial class NullStringNonNullable { }
 }

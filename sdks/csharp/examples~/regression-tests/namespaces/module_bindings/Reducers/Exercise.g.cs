@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void ExerciseHandler(ReducerEventContext ctx);
-        public event ExerciseHandler? OnExercise;
-
-        public void Exercise()
-        {
-            conn.InternalCallReducer(new Reducer.Exercise());
-        }
-
-        public bool InvokeExercise(ReducerEventContext ctx, Reducer.Exercise args)
-        {
-            if (OnExercise == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnExercise(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Exercise : Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "exercise";
-        }
+        [SpacetimeDB.Reducer(Name = "exercise")]
+        public static partial void Exercise(SpacetimeDB.ReducerContext ctx);
     }
 }

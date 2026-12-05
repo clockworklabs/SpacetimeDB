@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,6 +12,7 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Circle
     {
+        [SpacetimeDB.PrimaryKey]
         [DataMember(Name = "entity_id")]
         public int EntityId;
         [DataMember(Name = "player_id")]
@@ -23,25 +23,5 @@ namespace SpacetimeDB.Types
         public float Speed;
         [DataMember(Name = "last_split_time")]
         public SpacetimeDB.Timestamp LastSplitTime;
-
-        public Circle(
-            int EntityId,
-            int PlayerId,
-            DbVector2 Direction,
-            float Speed,
-            SpacetimeDB.Timestamp LastSplitTime
-        )
-        {
-            this.EntityId = EntityId;
-            this.PlayerId = PlayerId;
-            this.Direction = Direction;
-            this.Speed = Speed;
-            this.LastSplitTime = LastSplitTime;
-        }
-
-        public Circle()
-        {
-            this.Direction = new();
-        }
     }
 }

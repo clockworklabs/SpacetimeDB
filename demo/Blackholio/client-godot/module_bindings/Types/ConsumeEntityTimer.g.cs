@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -21,23 +20,5 @@ namespace SpacetimeDB.Types
         public int ConsumedEntityId;
         [DataMember(Name = "consumer_entity_id")]
         public int ConsumerEntityId;
-
-        public ConsumeEntityTimer(
-            ulong ScheduledId,
-            SpacetimeDB.ScheduleAt ScheduledAt,
-            int ConsumedEntityId,
-            int ConsumerEntityId
-        )
-        {
-            this.ScheduledId = ScheduledId;
-            this.ScheduledAt = ScheduledAt;
-            this.ConsumedEntityId = ConsumedEntityId;
-            this.ConsumerEntityId = ConsumerEntityId;
-        }
-
-        public ConsumeEntityTimer()
-        {
-            this.ScheduledAt = null!;
-        }
     }
 }

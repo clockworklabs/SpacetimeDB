@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,31 +12,13 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class PlayerAndLevel
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "identity")]
+        [DataMember(Name = "Identity")]
         public SpacetimeDB.Identity Identity;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-        [DataMember(Name = "level")]
+        [DataMember(Name = "Level")]
         public ulong Level;
-
-        public PlayerAndLevel(
-            ulong Id,
-            SpacetimeDB.Identity Identity,
-            string Name,
-            ulong Level
-        )
-        {
-            this.Id = Id;
-            this.Identity = Identity;
-            this.Name = Name;
-            this.Level = Level;
-        }
-
-        public PlayerAndLevel()
-        {
-            this.Name = "";
-        }
     }
 }

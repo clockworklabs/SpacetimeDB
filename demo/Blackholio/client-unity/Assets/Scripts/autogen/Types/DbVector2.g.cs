@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -17,18 +16,5 @@ namespace SpacetimeDB.Types
         public float X;
         [DataMember(Name = "y")]
         public float Y;
-
-        public DbVector2(
-            float X,
-            float Y
-        )
-        {
-            this.X = X;
-            this.Y = Y;
-        }
-
-        public DbVector2()
-        {
-        }
     }
 }

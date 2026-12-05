@@ -4,44 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class PkUuidHandle : RemoteTableHandle<EventContext, PkUuid>
-        {
-            public override string RemoteTableName => "pk_uuid";
-
-            internal PkUuidHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly PkUuidHandle PkUuid;
-    }
-
-    public sealed class PkUuidCols
-    {
-        public global::SpacetimeDB.Col<PkUuid, SpacetimeDB.Uuid> U { get; }
-        public global::SpacetimeDB.Col<PkUuid, byte> Data { get; }
-
-        public PkUuidCols(string tableName)
-        {
-            U = new global::SpacetimeDB.Col<PkUuid, SpacetimeDB.Uuid>(tableName, "u");
-            Data = new global::SpacetimeDB.Col<PkUuid, byte>(tableName, "data");
-        }
-    }
-
-    public sealed class PkUuidIxCols
-    {
-
-        public PkUuidIxCols(string tableName)
-        {
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "PkUuid", Name = "pk_uuid", Public = true)]
+    public sealed partial class PkUuid { }
 }

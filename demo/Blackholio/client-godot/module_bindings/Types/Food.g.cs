@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,16 +12,8 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Food
     {
+        [SpacetimeDB.PrimaryKey]
         [DataMember(Name = "entity_id")]
         public int EntityId;
-
-        public Food(int EntityId)
-        {
-            this.EntityId = EntityId;
-        }
-
-        public Food()
-        {
-        }
     }
 }

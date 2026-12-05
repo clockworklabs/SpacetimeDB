@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,23 +12,10 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class EqualityPerson
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-
-        public EqualityPerson(
-            uint Id,
-            string Name
-        )
-        {
-            this.Id = Id;
-            this.Name = Name;
-        }
-
-        public EqualityPerson()
-        {
-            this.Name = "";
-        }
     }
 }

@@ -4,48 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class IenumerableAdminsFromFilterHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "ienumerable_admins_from_filter";
-
-            internal IenumerableAdminsFromFilterHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly IenumerableAdminsFromFilterHandle IenumerableAdminsFromFilter;
-    }
-
-    public sealed class IenumerableAdminsFromFilterCols
-    {
-        public global::SpacetimeDB.Col<User, SpacetimeDB.Uuid> Id { get; }
-        public global::SpacetimeDB.Col<User, string> Name { get; }
-        public global::SpacetimeDB.Col<User, bool> IsAdmin { get; }
-        public global::SpacetimeDB.Col<User, byte> Age { get; }
-
-        public IenumerableAdminsFromFilterCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, SpacetimeDB.Uuid>(tableName, "id");
-            Name = new global::SpacetimeDB.Col<User, string>(tableName, "name");
-            IsAdmin = new global::SpacetimeDB.Col<User, bool>(tableName, "is_admin");
-            Age = new global::SpacetimeDB.Col<User, byte>(tableName, "age");
-        }
-    }
-
-    public sealed class IenumerableAdminsFromFilterIxCols
-    {
-
-        public IenumerableAdminsFromFilterIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "IenumerableAdminsFromFilter", Name = "ienumerable_admins_from_filter", Public = true)]
+        public static partial System.Collections.Generic.List<User> IenumerableAdminsFromFilter(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

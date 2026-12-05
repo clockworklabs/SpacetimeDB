@@ -4,60 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class SenderViewPkPlayersBHandle : RemoteTableHandle<EventContext, ViewPkPlayer>
-        {
-            public override string RemoteTableName => "sender_view_pk_players_b";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
-            {
-                protected override ulong GetKey(ViewPkPlayer row) => row.Id;
-
-                public IdUniqueIndex(SenderViewPkPlayersBHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal SenderViewPkPlayersBHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(ViewPkPlayer row) => row.Id;
-        }
-
-        public readonly SenderViewPkPlayersBHandle SenderViewPkPlayersB;
-    }
-
-    public sealed class SenderViewPkPlayersBCols
-    {
-        public global::SpacetimeDB.Col<ViewPkPlayer, ulong> Id { get; }
-        public global::SpacetimeDB.Col<ViewPkPlayer, SpacetimeDB.Identity> Sender { get; }
-        public global::SpacetimeDB.Col<ViewPkPlayer, string> Name { get; }
-
-        public SenderViewPkPlayersBCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<ViewPkPlayer, ulong>(tableName, "id");
-            Sender = new global::SpacetimeDB.Col<ViewPkPlayer, SpacetimeDB.Identity>(tableName, "sender");
-            Name = new global::SpacetimeDB.Col<ViewPkPlayer, string>(tableName, "name");
-        }
-    }
-
-    public sealed class SenderViewPkPlayersBIxCols
-    {
-        public global::SpacetimeDB.IxCol<ViewPkPlayer, ulong> Id { get; }
-
-        public SenderViewPkPlayersBIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<ViewPkPlayer, ulong>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "SenderViewPkPlayersB", Name = "sender_view_pk_players_b", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<ViewPkPlayer> SenderViewPkPlayersB(SpacetimeDB.ViewContext ctx);
     }
 }

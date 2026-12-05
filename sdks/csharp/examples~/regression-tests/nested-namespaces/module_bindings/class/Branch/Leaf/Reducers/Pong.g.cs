@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@class.@Branch.@Leaf
+namespace SpacetimeDB.Types.@class.Branch.Leaf
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void PongHandler(global::SpacetimeDB.Types.ReducerEventContext ctx);
-        public event PongHandler? OnPong;
-
-        public void Pong()
-        {
-            conn.InternalCallReducer(new Reducer.Pong());
-        }
-
-        public bool InvokePong(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.Pong args)
-        {
-            if (OnPong == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnPong(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Pong : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "outer_data.branch_data.nested_data.pong";
-        }
+        [SpacetimeDB.Reducer(Name = "pong")]
+        public static partial void Pong(SpacetimeDB.ReducerContext ctx);
     }
 }

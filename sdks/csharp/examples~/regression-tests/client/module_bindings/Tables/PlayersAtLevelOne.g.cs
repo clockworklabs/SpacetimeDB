@@ -4,48 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class PlayersAtLevelOneHandle : RemoteTableHandle<EventContext, PlayerAndLevel>
-        {
-            public override string RemoteTableName => "players_at_level_one";
-
-            internal PlayersAtLevelOneHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly PlayersAtLevelOneHandle PlayersAtLevelOne;
-    }
-
-    public sealed class PlayersAtLevelOneCols
-    {
-        public global::SpacetimeDB.Col<PlayerAndLevel, ulong> Id { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, SpacetimeDB.Identity> Identity { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, string> Name { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, ulong> Level { get; }
-
-        public PlayersAtLevelOneCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<PlayerAndLevel, ulong>(tableName, "id");
-            Identity = new global::SpacetimeDB.Col<PlayerAndLevel, SpacetimeDB.Identity>(tableName, "identity");
-            Name = new global::SpacetimeDB.Col<PlayerAndLevel, string>(tableName, "name");
-            Level = new global::SpacetimeDB.Col<PlayerAndLevel, ulong>(tableName, "level");
-        }
-    }
-
-    public sealed class PlayersAtLevelOneIxCols
-    {
-
-        public PlayersAtLevelOneIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "PlayersAtLevelOne", Name = "players_at_level_one", Public = true)]
+        public static partial System.Collections.Generic.List<PlayerAndLevel> PlayersAtLevelOne(SpacetimeDB.AnonymousViewContext ctx);
     }
 }
