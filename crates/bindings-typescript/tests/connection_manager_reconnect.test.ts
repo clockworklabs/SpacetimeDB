@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ConnectionId } from '../src';
+import { ClientConnectedRejectedError } from '../src/sdk/db_connection_impl.ts';
 import {
   CONNECTION_MANAGER_RECONNECT_MAX_DELAY_MS,
   connectionManagerReconnectDelayMs,
@@ -1048,5 +1049,34 @@ describe('ConnectionManager session continuity across rebuilds', () => {
     expect(signedIn.connections[1].token).toBe('signed-in-token');
 
     ConnectionManager.release(key);
+  });
+
+  test('does not rebuild after a terminal ClientConnectedRejectedError (4001), including cross-bundle instances', () => {
+    for (const rejection of [
+      new ClientConnectedRejectedError('account banned'),
+      // Emulates an instance constructed in a separate tsup bundle (e.g. root
+      // `spacetimedb` vs `spacetimedb/react`), where `instanceof` returns false.
+      Object.assign(new Error('account banned'), {
+        name: 'ClientConnectedRejectedError',
+        closeCode: 4001,
+      }),
+    ]) {
+      const key = nextKey();
+      const builder = new MockBuilder('caller-token');
+      const first = retainMock(key, builder);
+
+      first.simulateConnectError(rejection);
+
+      const snapshot = ConnectionManager.getSnapshot(key);
+      expect(snapshot.isActive).toBe(false);
+      expect(snapshot.connectionError).toBe(rejection);
+      expect(vi.getTimerCount()).toBe(0);
+
+      vi.advanceTimersByTime(CONNECTION_MANAGER_RECONNECT_MAX_DELAY_MS * 2);
+      expect(builder.connections).toHaveLength(1);
+
+      ConnectionManager.release(key);
+      vi.runAllTimers();
+    }
   });
 });

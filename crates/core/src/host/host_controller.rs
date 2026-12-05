@@ -292,6 +292,7 @@ impl From<ReducerCallResult> for Result<(), anyhow::Error> {
 pub enum ReducerOutcome {
     Committed,
     Failed(Box<Box<str>>),
+    FailedInternal(Box<Box<str>>),
     BudgetExceeded,
 }
 
@@ -299,7 +300,7 @@ impl ReducerOutcome {
     pub fn into_result(self) -> anyhow::Result<()> {
         match self {
             Self::Committed => Ok(()),
-            Self::Failed(e) => Err(anyhow::anyhow!(e)),
+            Self::Failed(e) | Self::FailedInternal(e) => Err(anyhow::anyhow!(e)),
             Self::BudgetExceeded => Err(anyhow::anyhow!("reducer ran out of energy")),
         }
     }
@@ -313,9 +314,8 @@ impl From<&EventStatus> for ReducerOutcome {
     fn from(status: &EventStatus) -> Self {
         match &status {
             EventStatus::Committed(_) => ReducerOutcome::Committed,
-            EventStatus::FailedUser(e) | EventStatus::FailedInternal(e) => {
-                ReducerOutcome::Failed(Box::new((&**e).into()))
-            }
+            EventStatus::FailedUser(e) => ReducerOutcome::Failed(Box::new((&**e).into())),
+            EventStatus::FailedInternal(e) => ReducerOutcome::FailedInternal(Box::new((&**e).into())),
             EventStatus::OutOfEnergy => ReducerOutcome::BudgetExceeded,
         }
     }
@@ -1940,5 +1940,21 @@ mod tests {
         .expect_err("failed init reducer should fail host init");
 
         assert_eq!(HostInitError::metric_cause(&error), ModuleHostInitFailureCause::Other);
+    }
+
+    #[test]
+    fn event_status_distinguishes_user_and_internal_failures() {
+        assert!(matches!(
+            ReducerOutcome::from(&EventStatus::FailedUser("banned".into())),
+            ReducerOutcome::Failed(msg) if &**msg == "banned"
+        ));
+        assert!(matches!(
+            ReducerOutcome::from(&EventStatus::FailedInternal("wasm trap".into())),
+            ReducerOutcome::FailedInternal(msg) if &**msg == "wasm trap"
+        ));
+        assert!(matches!(
+            ReducerOutcome::from(&EventStatus::OutOfEnergy),
+            ReducerOutcome::BudgetExceeded
+        ));
     }
 }

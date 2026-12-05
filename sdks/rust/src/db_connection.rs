@@ -1336,7 +1336,7 @@ enum ParsedMessage<M: SpacetimeModule> {
 
 #[cfg(not(feature = "browser"))]
 fn spawn_parse_loop<M: SpacetimeModule>(
-    raw_message_recv: mpsc::UnboundedReceiver<ws::v2::ServerMessage>,
+    raw_message_recv: mpsc::UnboundedReceiver<crate::Result<ws::v2::ServerMessage>>,
     handle: &runtime::Handle,
     extra_logging: Option<SharedCell<File>>,
 ) -> (tokio::task::JoinHandle<()>, mpsc::UnboundedReceiver<ParsedMessage<M>>) {
@@ -1347,7 +1347,7 @@ fn spawn_parse_loop<M: SpacetimeModule>(
 
 #[cfg(feature = "browser")]
 fn spawn_parse_loop<M: SpacetimeModule>(
-    raw_message_recv: mpsc::UnboundedReceiver<ws::v2::ServerMessage>,
+    raw_message_recv: mpsc::UnboundedReceiver<crate::Result<ws::v2::ServerMessage>>,
     extra_logging: Option<SharedCell<File>>,
 ) -> mpsc::UnboundedReceiver<ParsedMessage<M>> {
     let (parsed_message_send, parsed_message_recv) = mpsc::unbounded();
@@ -1358,11 +1358,23 @@ fn spawn_parse_loop<M: SpacetimeModule>(
 /// A loop which reads raw WS messages from `recv`, parses them into domain types,
 /// and pushes the [`ParsedMessage`]s into `send`.
 async fn parse_loop<M: SpacetimeModule>(
-    mut recv: mpsc::UnboundedReceiver<ws::v2::ServerMessage>,
+    mut recv: mpsc::UnboundedReceiver<crate::Result<ws::v2::ServerMessage>>,
     send: mpsc::UnboundedSender<ParsedMessage<M>>,
     extra_logging: Option<SharedCell<File>>,
 ) {
     while let Some(msg) = recv.next().await {
+        let msg = match msg {
+            Ok(msg) => msg,
+            Err(err) => {
+                debug_log(&extra_logging, |file| {
+                    writeln!(file, "`parse_loop`: Got websocket error: {err:?}")
+                });
+                if send.unbounded_send(ParsedMessage::Error(err)).is_err() {
+                    break;
+                }
+                continue;
+            }
+        };
         debug_log(&extra_logging, |file| {
             writeln!(file, "`parse_loop`: Got raw message: {msg:?}")
         });

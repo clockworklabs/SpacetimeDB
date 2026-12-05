@@ -829,24 +829,17 @@ pub fn call_identity_connected(
         let (reducer_outcome, trapped) = call_reducer(tx, params);
         *trapped_slot = trapped;
 
-        match reducer_outcome.outcome {
-            // If the reducer committed successfully, we're done.
-            // `WasmModuleInstance::call_reducer_with_tx` has already ensured
-            // that `st_client` is updated appropriately.
-            //
-            // It's necessary to spread out the responsibility for updating `st_client` in this way
-            // because it's important that `call_identity_connected` commit at most one transaction.
-            // A naive implementation of this method would just run the reducer first,
-            // then insert into `st_client`,
-            // but if we crashed in between, we'd be left in an inconsistent state
-            // where the reducer had run but `st_client` was not yet updated.
-            ReducerOutcome::Committed => Ok(()),
-
-            // If the reducer returned an error or couldn't run due to insufficient energy,
-            // abort the connection: the module code has decided it doesn't want this client.
-            ReducerOutcome::Failed(message) => Err(ClientConnectedError::Rejected(*message)),
-            ReducerOutcome::BudgetExceeded => Err(ClientConnectedError::OutOfEnergy),
-        }
+        // If the reducer committed successfully, we're done.
+        // `WasmModuleInstance::call_reducer_with_tx` has already ensured
+        // that `st_client` is updated appropriately.
+        //
+        // It's necessary to spread out the responsibility for updating `st_client` in this way
+        // because it's important that `call_identity_connected` commit at most one transaction.
+        // A naive implementation of this method would just run the reducer first,
+        // then insert into `st_client`,
+        // but if we crashed in between, we'd be left in an inconsistent state
+        // where the reducer had run but `st_client` was not yet updated.
+        client_connected_outcome(reducer_outcome.outcome)
     } else {
         // The module doesn't define a client_connected reducer.
         // We need to commit the transaction to update st_clients and st_connection_credentials.
@@ -1903,8 +1896,21 @@ pub enum ClientConnectedError {
     DBError(#[from] Box<DBError>),
     #[error("Connection rejected by `client_connected` reducer: {0}")]
     Rejected(Box<str>),
+    #[error("Internal error running `client_connected` reducer: {0}")]
+    Internal(Box<str>),
     #[error("Insufficient energy balance to run `client_connected` reducer")]
     OutOfEnergy,
+}
+
+fn client_connected_outcome(outcome: ReducerOutcome) -> Result<(), ClientConnectedError> {
+    match outcome {
+        ReducerOutcome::Committed => Ok(()),
+        // If the reducer returned a user error, abort the connection with the module's message.
+        // Host-internal failures stay distinct so callers do not see internal diagnostics as a rejection.
+        ReducerOutcome::Failed(message) => Err(ClientConnectedError::Rejected(*message)),
+        ReducerOutcome::FailedInternal(message) => Err(ClientConnectedError::Internal(*message)),
+        ReducerOutcome::BudgetExceeded => Err(ClientConnectedError::OutOfEnergy),
+    }
 }
 
 pub struct RefInstance<'a, I: WasmInstance> {
@@ -2434,7 +2440,8 @@ impl ModuleHost {
                     fallback()
                 }
                 Ok(ReducerCallResult {
-                    outcome: ReducerOutcome::Failed(_) | ReducerOutcome::BudgetExceeded,
+                    outcome:
+                        ReducerOutcome::Failed(_) | ReducerOutcome::FailedInternal(_) | ReducerOutcome::BudgetExceeded,
                     ..
                 }) => fallback(),
 
@@ -4505,8 +4512,10 @@ mod tests {
             // The first response and retries must agree on the failure's classification.
             assert!(matches!(
                 (status, recorded.result.outcome),
-                (StInboundMsgResultStatus::Err, ReducerOutcome::Failed(_))
-                    | (StInboundMsgResultStatus::BudgetExceeded, ReducerOutcome::BudgetExceeded)
+                (
+                    StInboundMsgResultStatus::Err,
+                    ReducerOutcome::Failed(_) | ReducerOutcome::FailedInternal(_)
+                ) | (StInboundMsgResultStatus::BudgetExceeded, ReducerOutcome::BudgetExceeded)
             ));
             let offset = recorded.tx_offset.await?;
             let IdcReducerCallOutcome::Replayed(replayed) = record(1)? else {
@@ -4722,5 +4731,24 @@ mod tests {
         });
 
         Ok(())
+    }
+
+    #[test]
+    fn client_connected_outcome_keeps_user_and_internal_errors_distinct() {
+        use super::{client_connected_outcome, ClientConnectedError, ReducerOutcome};
+
+        assert!(client_connected_outcome(ReducerOutcome::Committed).is_ok());
+        assert!(matches!(
+            client_connected_outcome(ReducerOutcome::Failed(Box::new(Box::from("denied")))),
+            Err(ClientConnectedError::Rejected(msg)) if &*msg == "denied"
+        ));
+        assert!(matches!(
+            client_connected_outcome(ReducerOutcome::FailedInternal(Box::new(Box::from("trap")))),
+            Err(ClientConnectedError::Internal(msg)) if &*msg == "trap"
+        ));
+        assert!(matches!(
+            client_connected_outcome(ReducerOutcome::BudgetExceeded),
+            Err(ClientConnectedError::OutOfEnergy)
+        ));
     }
 }

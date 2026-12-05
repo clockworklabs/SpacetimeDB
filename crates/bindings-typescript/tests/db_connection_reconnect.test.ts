@@ -20,6 +20,7 @@ import {
   type SubscribeBatch,
 } from '../src/sdk/client_api/types';
 import { WebSocketTokenError } from '../src/sdk/ws';
+import { WebsocketDecompressAdapter } from '../src/sdk/websocket_decompress_adapter';
 import { WebsocketTestAdapterFactory } from '../src/sdk/websocket_test_adapter';
 import { DbConnection } from '../test-app/src/module_bindings';
 import {
@@ -1402,5 +1403,132 @@ describe('handshake and replay boundaries', () => {
     expect(harness.factory.current.closed).toBe(true);
     expect(harness.factory.current.outgoingMessages).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('client_connected rejection and pre-handshake closes', () => {
+  test('client_connected rejection (4001) invokes onConnectError with the module message without automaticReconnect', async () => {
+    const harness = build({ automaticReconnect: false });
+    await settle(harness);
+    harness.factory.current.acceptConnection();
+    // A call queued before the rejection completes receives the definite ClientConnectedRejectedError
+    // because the server rejected client_connected before spawning the client actor.
+    const queuedCall = harness.connection.callReducer(
+      'queued',
+      new Uint8Array()
+    );
+    harness.factory.current.serverClose(
+      4001,
+      'connection rejected by module',
+      true
+    );
+    await expect(queuedCall).rejects.toMatchObject({
+      name: 'ClientConnectedRejectedError',
+      message: 'connection rejected by module',
+    });
+
+    expect(harness.connects).toHaveLength(0);
+    expect(harness.disconnects).toHaveLength(0);
+    expect(harness.connectErrors).toHaveLength(1);
+    expect(harness.connectErrors[0].error?.message).toBe(
+      'connection rejected by module'
+    );
+    expect(harness.connectErrors[0].error?.name).toBe(
+      'ClientConnectedRejectedError'
+    );
+    // Calls issued after a terminal pre-handshake rejection fail immediately instead of hanging.
+    await expect(
+      harness.connection.callReducer('noop', new Uint8Array())
+    ).rejects.toThrow('Not connected to SpacetimeDB');
+  });
+
+  test('client_connected rejection (4001) is terminal with automaticReconnect enabled', async () => {
+    const harness = build({ automaticReconnect: true });
+    await establish(harness);
+    harness.factory.current.close();
+    await runReconnectTimer(harness);
+    harness.factory.current.acceptConnection();
+    harness.factory.current.serverClose(4001, 'account suspended', true);
+    await Promise.resolve();
+
+    expect(harness.connectErrors).toHaveLength(1);
+    expect(harness.connectErrors[0].error?.message).toBe('account suspended');
+    expect(harness.connectErrors[0].nextReconnectAttempt).toBeUndefined();
+    expect(harness.connection.isReconnecting).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('server close before InitialConnection invokes onConnectError without automaticReconnect', async () => {
+    const harness = build({ automaticReconnect: false });
+    await settle(harness);
+    harness.factory.current.acceptConnection();
+    harness.factory.current.serverClose(1006, '', false);
+    await Promise.resolve();
+
+    expect(harness.disconnects).toHaveLength(0);
+    expect(harness.connectErrors).toHaveLength(1);
+    expect(harness.connectErrors[0].error?.message).toContain('code 1006');
+  });
+
+  test('explicit disconnect before InitialConnection still invokes onDisconnect without automaticReconnect', async () => {
+    const harness = build({ automaticReconnect: false });
+    await settle(harness);
+    harness.factory.current.acceptConnection();
+    harness.connection.disconnect();
+    await Promise.resolve();
+
+    expect(harness.connectErrors).toHaveLength(0);
+    expect(harness.disconnects).toHaveLength(1);
+  });
+
+  test('WebsocketDecompressAdapter delivers pending frames before onerror and onclose', async () => {
+    const fakeWs = {
+      protocol: 'v2.bsatn.spacetimedb',
+      readyState: 1,
+      onopen: null as (() => void) | null,
+      onmessage: null as ((ev: MessageEvent<ArrayBuffer>) => void) | null,
+      onclose: null as ((ev: CloseEvent) => void) | null,
+      onerror: null as ((ev: Event) => void) | null,
+      send: () => {},
+      close: () => {},
+    };
+    const adapter = new WebsocketDecompressAdapter(
+      fakeWs as unknown as WebSocket
+    );
+    const events: string[] = [];
+    let resolveClose!: () => void;
+    const closed = new Promise<void>(resolve => {
+      resolveClose = resolve;
+    });
+    adapter.onmessage = ({ data }) => {
+      events.push(`msg:${Array.from(data).join(',')}`);
+    };
+    adapter.onerror = () => {
+      events.push('error');
+    };
+    adapter.onclose = ev => {
+      events.push(`close:${ev.code}`);
+      resolveClose();
+    };
+
+    const compressed = new Uint8Array(
+      await new Response(
+        new Blob([new Uint8Array([1, 2, 3])])
+          .stream()
+          .pipeThrough(new CompressionStream('gzip'))
+      ).arrayBuffer()
+    );
+    const frame = new Uint8Array(1 + compressed.length);
+    frame[0] = 2; // gzip tag
+    frame.set(compressed, 1);
+
+    // Emit a compressed message frame followed immediately by error and close
+    // before decompression settles.
+    fakeWs.onmessage?.({ data: frame.buffer } as MessageEvent<ArrayBuffer>);
+    fakeWs.onerror?.({ type: 'error' } as Event);
+    fakeWs.onclose?.({ code: 1006, reason: '', wasClean: false } as CloseEvent);
+
+    await closed;
+    expect(events).toEqual(['msg:1,2,3', 'error', 'close:1006']);
   });
 });

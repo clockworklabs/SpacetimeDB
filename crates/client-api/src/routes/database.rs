@@ -607,7 +607,7 @@ fn reducer_outcome_response(
 ) -> (StatusCode, Box<str>) {
     match outcome {
         ReducerOutcome::Committed => (StatusCode::OK, "".into()),
-        ReducerOutcome::Failed(errmsg) => {
+        ReducerOutcome::Failed(errmsg) | ReducerOutcome::FailedInternal(errmsg) => {
             // TODO: different status code? this is what cloudflare uses, sorta
             (StatusCode::from_u16(530).unwrap(), *errmsg)
         }
@@ -623,7 +623,9 @@ fn reducer_outcome_response(
 fn idc_reducer_outcome_response(owner_identity: &Identity, reducer: &str, outcome: ReducerOutcome) -> IdcResponse {
     match outcome {
         ReducerOutcome::Committed => IdcResponse::Success(Bytes::new()),
-        ReducerOutcome::Failed(errmsg) => IdcResponse::TerminalError(Bytes::from((*errmsg).into_string())),
+        ReducerOutcome::Failed(errmsg) | ReducerOutcome::FailedInternal(errmsg) => {
+            IdcResponse::TerminalError(Bytes::from((*errmsg).into_string()))
+        }
         ReducerOutcome::BudgetExceeded => {
             log::info!("Node's energy budget exceeded for identity: {owner_identity} while executing {reducer}");
             IdcResponse::BudgetExceeded(Bytes::from_static(b"Module energy budget exhausted."))
@@ -676,11 +678,16 @@ pub(crate) fn client_connected_error_to_response(err: ClientConnectedError) -> E
         // but we returned 404 not found in this case prior to my editing this code,
         // so I guess let's keep doing that.
         ClientConnectedError::ReducerCall(e) => (StatusCode::NOT_FOUND, format!("{:#}", anyhow::anyhow!(e))).into(),
-        // If `call_identity_connected` returns `Err(DBError)`,
-        // then the module didn't define `client_connected`,
-        // but something went wrong when we tried to insert into `st_client`.
-        // That's weird and scary, so return 500 internal error.
-        ClientConnectedError::DBError(_) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into(),
+        // If `call_identity_connected` returns `Err(DBError)` or `Err(Internal)`,
+        // log the full diagnostic server-side and return a generic 500 body.
+        ClientConnectedError::DBError(_) | ClientConnectedError::Internal(_) => {
+            log::warn!("http: internal error running client_connected: {err:#}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal error running client_connected",
+            )
+                .into()
+        }
     }
 }
 
@@ -3436,5 +3443,26 @@ mod tests {
         let response = app.oneshot(post_mcp_root("")).await.unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn client_connected_error_to_response_redacts_internal_diagnostics() {
+        let resp = Err::<(), _>(client_connected_error_to_response(ClientConnectedError::Internal(
+            "secret internal trace".into(),
+        )))
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let body_str = std::str::from_utf8(&body).unwrap();
+        assert_eq!(body_str, "Internal error running client_connected");
+        assert!(!body_str.contains("secret internal trace"));
+
+        let rejected = Err::<(), _>(client_connected_error_to_response(ClientConnectedError::Rejected(
+            "banned by policy".into(),
+        )))
+        .into_response();
+        assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+        let rejected_body = rejected.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(std::str::from_utf8(&rejected_body).unwrap(), "banned by policy");
     }
 }

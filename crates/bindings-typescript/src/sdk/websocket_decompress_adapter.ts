@@ -13,14 +13,24 @@ export class WebsocketDecompressAdapter implements WebSocketAdapter {
     return this.#ws.readyState;
   }
   set onclose(handler: (ev: CloseEvent) => void) {
-    this.#ws.onclose = handler;
+    this.#ws.onclose = ev => {
+      if (this.#pendingMessages === 0) {
+        handler(ev);
+      } else {
+        // Wait for frames already received from the socket to finish
+        // decompressing and be delivered before reporting socket close,
+        // preserving wire order (for example, an InitialConnection followed
+        // immediately by a server close frame).
+        void this.#tail.finally(() => handler(ev));
+      }
+    };
   }
   set onopen(handler: () => void) {
     this.#ws.onopen = handler;
   }
   set onmessage(handler: (msg: { data: Uint8Array }) => void) {
-    let tail: Promise<void> = Promise.resolve();
     this.#ws.onmessage = async (msg: MessageEvent<ArrayBuffer>) => {
+      this.#pendingMessages++;
       const pending = this.#decompress(new Uint8Array(msg.data));
       // Mark the rejection handled now: the chain may not reach this frame for
       // several ticks, and without this an inflate failure surfaces as an
@@ -29,9 +39,9 @@ export class WebsocketDecompressAdapter implements WebSocketAdapter {
 
       // Reserve this frame's position before yielding, while decompression
       // proceeds concurrently with earlier frames.
-      const previous = tail;
+      const previous = this.#tail;
       let release!: () => void;
-      tail = new Promise<void>(resolve => {
+      this.#tail = new Promise<void>(resolve => {
         release = resolve;
       });
 
@@ -57,16 +67,27 @@ export class WebsocketDecompressAdapter implements WebSocketAdapter {
         }
         handler({ data });
       } finally {
-        // Handler exceptions must not prevent delivery of subsequent frames.
+        // Handler exceptions must not prevent delivery of subsequent frames or close.
+        this.#pendingMessages--;
         release();
       }
     };
   }
   set onerror(handler: (msg: ErrorEvent) => void) {
-    this.#ws.onerror = handler as (msg: Event) => void;
+    this.#ws.onerror = (ev: Event) => {
+      if (this.#pendingMessages === 0) {
+        handler(ev as ErrorEvent);
+      } else {
+        // Order error callbacks behind already-received frames so an inflating
+        // InitialConnection is delivered before transport error handling runs.
+        void this.#tail.finally(() => handler(ev as ErrorEvent));
+      }
+    };
   }
 
   #ws: WebSocket;
+  #tail: Promise<void> = Promise.resolve();
+  #pendingMessages = 0;
 
   async #decompress(buffer: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
     const tag = buffer[0];
