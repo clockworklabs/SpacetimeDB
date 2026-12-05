@@ -19,3 +19,6 @@ static/.well-known/agent-skills/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Interactive tutorial playground downloads (pnpm playground-assets)
+static/playground/
