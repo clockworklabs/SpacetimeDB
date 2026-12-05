@@ -1,0 +1,21 @@
+{
+  "name": "stdb-http-site",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.16.0",
+  "scripts": {
+    "format": "prettier . --write",
+    "lint": "eslint . && prettier . --check",
+    "typecheck": "tsc -p spacetimedb && tsc -p client",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.33.0",
+    "esbuild": "0.27.3",
+    "eslint": "9.33.0",
+    "globals": "15.15.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.40.0"
+  }
+}
