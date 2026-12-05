@@ -187,6 +187,53 @@ impl HandlerContext {
         self.rng().try_fill_bytes(&mut random_bytes)?;
         Uuid::from_counter_v7(&self.counter_uuid, self.timestamp, &random_bytes)
     }
+
+    /// Fill `dest` with cryptographically secure random bytes supplied by the host OS.
+    ///
+    /// Up to [`crate::MAX_RANDOM_BYTES`] (65,536) bytes may be requested per call, with a
+    /// cumulative host budget of 1 MiB per HTTP handler invocation.
+    pub fn fill_random_bytes(&self, dest: &mut [u8]) -> Result<(), crate::RandomBytesError> {
+        crate::fill_procedure_random_bytes(dest)
+    }
+
+    /// Allocate and return `len` cryptographically secure random bytes supplied by the host OS.
+    ///
+    /// Up to [`crate::MAX_RANDOM_BYTES`] (65,536) bytes may be requested per call, with a
+    /// cumulative host budget of 1 MiB per HTTP handler invocation.
+    pub fn random_bytes(&self, len: usize) -> Result<Vec<u8>, crate::RandomBytesError> {
+        crate::procedure_random_bytes_vec(len)
+    }
+}
+
+#[cfg(all(test, feature = "unstable", feature = "rand08"))]
+mod random_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn handler_context_random_bytes_returns_os_entropy_and_enforces_limit() {
+        let handler = HandlerContext::new(Identity::ZERO, AuthCtx::internal(), Timestamp::UNIX_EPOCH);
+
+        assert_eq!(handler.random_bytes(0).unwrap(), Vec::<u8>::new());
+
+        let first = handler.random_bytes(32).unwrap();
+        let second = handler.random_bytes(32).unwrap();
+        assert_eq!(first.len(), 32);
+        assert_ne!(first, vec![0u8; 32]);
+        assert_ne!(first, second);
+
+        let mut filled = [0u8; 48];
+        handler.fill_random_bytes(&mut filled).unwrap();
+        assert_ne!(filled, [0u8; 48]);
+
+        let err = handler.random_bytes(crate::MAX_RANDOM_BYTES + 1).unwrap_err();
+        assert_eq!(
+            err,
+            crate::RandomBytesError::LengthExceeded {
+                requested: crate::MAX_RANDOM_BYTES + 1,
+                max: crate::MAX_RANDOM_BYTES,
+            }
+        );
+    }
 }
 
 /// Describes an HTTP handler function for use with [`Router`].

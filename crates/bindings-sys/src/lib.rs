@@ -894,6 +894,16 @@ pub mod raw {
         pub fn env_get(key: *const u8, key_len: usize, out: *mut BytesSource) -> u16;
     }
 
+    #[link(wasm_import_module = "spacetime_10.7")]
+    unsafe extern "C" {
+        /// Fill `out[..len]` with cryptographically secure random bytes from the host OS.
+        ///
+        /// Only valid in procedures and HTTP handlers.
+        /// Returns `HOST_CALL_FAILURE` if called outside a procedure or HTTP handler,
+        /// or `NO_SPACE` if `len` exceeds the host's per-call limit (65,536 bytes).
+        pub fn procedure_random_bytes(out: *mut u8, len: usize) -> u16;
+    }
+
     /// What strategy does the database index use?
     ///
     /// See also: <https://www.postgresql.org/docs/current/sql-createindex.html>
@@ -1271,6 +1281,11 @@ mod native_link_stubs {
     #[unsafe(no_mangle)]
     pub extern "C" fn datastore_clear(_table_id: TableId, _out: *mut u64) -> u16 {
         NOT_IN_TRANSACTION
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn procedure_random_bytes(_out: *mut u8, _len: usize) -> u16 {
+        spacetimedb_primitives::errno::HOST_CALL_FAILURE.get()
     }
 }
 
@@ -1960,5 +1975,16 @@ pub mod procedure {
             Some(errno) if errno == super::Errno::HTTP_ERROR => Err(out[0]),
             Some(errno) => panic!("{errno}"),
         }
+    }
+
+    /// Maximum number of random bytes returned by a single [`random_bytes`] host call (64 KiB).
+    pub const MAX_RANDOM_BYTES: usize = 65_536;
+
+    /// Fill `out` with cryptographically secure random bytes from the host OS.
+    ///
+    /// Only valid in procedures and HTTP handlers.
+    #[inline]
+    pub fn random_bytes(out: &mut [u8]) -> Result<()> {
+        call_no_ret(|| unsafe { raw::procedure_random_bytes(out.as_mut_ptr(), out.len()) })
     }
 }

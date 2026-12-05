@@ -17,6 +17,7 @@ export default defineConfig({
       { find: 'spacetime:sys@2.0', replacement: sysMock },
       { find: 'spacetime:sys@2.1', replacement: sysMock },
       { find: 'spacetime:sys@2.2', replacement: sysMock },
+      { find: 'spacetime:sys@2.3', replacement: sysMock },
     ],
   },
   test: {
