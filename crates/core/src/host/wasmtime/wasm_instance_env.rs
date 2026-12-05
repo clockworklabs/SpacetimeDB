@@ -1621,6 +1621,40 @@ impl WasmInstanceEnv {
         })
     }
 
+    /// Fill `out[..len]` with cryptographically secure random bytes from the host OS.
+    ///
+    /// Only valid in procedures and HTTP handlers.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error:
+    ///
+    /// - `HOST_CALL_FAILURE`, if called outside a procedure or HTTP handler, or if the host OS CSPRNG fails.
+    /// - `NO_SPACE`, if `len` exceeds [`crate::host::instance_env::MAX_PROCEDURE_RANDOM_BYTES`] or
+    ///   would exceed the cumulative per-invocation byte budget.
+    ///
+    /// # Traps
+    ///
+    /// Traps if `len > 0` and `out` is NULL or `out[..len]` is out of bounds of WASM memory.
+    pub fn procedure_random_bytes(caller: Caller<'_, Self>, out: WasmPtr<u8>, len: u32) -> RtResult<u32> {
+        Self::cvt_custom(caller, AbiCall::ProcedureRandomBytes, |caller| {
+            // Check call context and limits BEFORE resolving guest memory so a guest `start`
+            // function invoking this import during Wasm instantiation cannot panic before
+            // `store.data_mut().instantiate(mem)` runs.
+            caller
+                .data()
+                .instance_env
+                .check_procedure_random_bytes_request(len as usize)?;
+            if len == 0 {
+                return Ok(0);
+            }
+            let (mem, env) = Self::mem_env(caller);
+            let buf = mem.deref_slice_mut(out, len)?;
+            env.instance_env.procedure_random_bytes(buf)?;
+            Ok(0)
+        })
+    }
+
     /// Finds the JWT payload associated with `connection_id`.
     /// A `[ByteSourceId]` for the payload will be written to `target_ptr`.
     /// If nothing is found for the connection, `[ByteSourceId::INVALID]` (zero) is written to `target_ptr`.

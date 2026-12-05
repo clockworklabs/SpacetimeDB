@@ -62,6 +62,8 @@ pub struct InstanceEnv {
     in_anon_tx: bool,
     /// A procedure's last known transaction offset.
     procedure_last_tx_offset: Option<TransactionOffset>,
+    /// Cumulative OS random bytes returned during the current procedure or HTTP handler invocation.
+    procedure_random_bytes_used: std::sync::atomic::AtomicUsize,
     /// Whether this invocation must confirm transactions before returning to module code.
     pub procedure_confirmed_reads: bool,
 }
@@ -252,6 +254,7 @@ impl InstanceEnv {
             environment_call_active: false,
             in_anon_tx: false,
             procedure_last_tx_offset: None,
+            procedure_random_bytes_used: std::sync::atomic::AtomicUsize::new(0),
             procedure_confirmed_reads: true,
         }
     }
@@ -264,6 +267,8 @@ impl InstanceEnv {
     /// Signal to this `InstanceEnv` that a function call is beginning.
     pub fn start_funcall(&mut self, name: NamespacedIdentifier, ts: Timestamp, func_type: FuncCallType) {
         self.procedure_confirmed_reads = true;
+        self.procedure_random_bytes_used
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.start_time = ts;
         self.start_instant = Instant::now();
         self.func_type = func_type;
@@ -287,6 +292,8 @@ impl InstanceEnv {
 
     pub(crate) fn finish_funcall(&mut self) {
         self.environment_call_active = false;
+        self.procedure_random_bytes_used
+            .store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Nested host-dispatched view refreshes must use the view's namespace,
@@ -317,6 +324,54 @@ impl InstanceEnv {
 
     pub(crate) fn relational_db(&self) -> &Arc<RelationalDB> {
         self.replica_ctx.relational_db()
+    }
+
+    /// Verify that the currently active call is a procedure or HTTP handler.
+    pub(crate) fn ensure_in_procedure(&self) -> Result<(), NodesError> {
+        if !self.environment_call_active || !matches!(self.func_type, FuncCallType::Procedure) {
+            return Err(NodesError::NotInProcedure);
+        }
+        Ok(())
+    }
+
+    /// Validate context, per-call size, and cumulative per-invocation budget for a
+    /// `procedure_random_bytes` request without touching guest memory.
+    pub(crate) fn check_procedure_random_bytes_request(&self, len: usize) -> Result<(), NodesError> {
+        self.ensure_in_procedure()?;
+        if len > MAX_PROCEDURE_RANDOM_BYTES {
+            return Err(NodesError::RandomBytesLengthExceeded {
+                requested: len,
+                max: MAX_PROCEDURE_RANDOM_BYTES,
+            });
+        }
+        let used = self
+            .procedure_random_bytes_used
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let new_total = used.saturating_add(len);
+        if new_total > MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION {
+            return Err(NodesError::RandomBytesLengthExceeded {
+                requested: new_total,
+                max: MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION,
+            });
+        }
+        Ok(())
+    }
+
+    /// Fill `out` with cryptographically secure random bytes from the host OS.
+    ///
+    /// Only allowed in procedures and HTTP handlers; reducers and views remain deterministic.
+    pub(crate) fn procedure_random_bytes(&self, out: &mut [u8]) -> Result<(), NodesError> {
+        self.check_procedure_random_bytes_request(out.len())?;
+        if out.is_empty() {
+            return Ok(());
+        }
+        getrandom02::getrandom(out).map_err(|err| {
+            log::error!("OS CSPRNG failed in procedure_random_bytes: {err}");
+            NodesError::RandomBytesFailed(err.to_string())
+        })?;
+        self.procedure_random_bytes_used
+            .fetch_add(out.len(), std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     /// Read configuration using the schema of this exact module instance.
@@ -1197,6 +1252,11 @@ impl InstanceEnv {
     }
 }
 
+/// Maximum number of random bytes returned by a single [`InstanceEnv::procedure_random_bytes`] call (64 KiB).
+pub(crate) const MAX_PROCEDURE_RANDOM_BYTES: usize = 65_536;
+/// Maximum cumulative OS random bytes returned across a single procedure or HTTP handler invocation (1 MiB).
+pub(crate) const MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION: usize = 1024 * 1024;
+
 /// Default timeout for HTTP requests performed by [`InstanceEnv::http_request`].
 ///
 /// Applied when the module does not specify a timeout.
@@ -1707,9 +1767,118 @@ pub(super) mod test {
         Ok(())
     }
 
+    #[test]
+    fn procedure_random_bytes_enforces_call_context_and_limit() -> Result<()> {
+        use spacetimedb_datastore::locking_tx_datastore::ViewCallInfo;
+        use spacetimedb_primitives::ViewId;
+
+        let db = relational_db()?;
+        let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
+        let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig::default())?;
+        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
+
+        // Refused before any host-dispatched call begins.
+        let mut buf = [0u8; 32];
+        assert!(matches!(
+            env.procedure_random_bytes(&mut buf),
+            Err(NodesError::NotInProcedure)
+        ));
+
+        // Refused during reducers.
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("red".into())?),
+            Timestamp::now(),
+            FuncCallType::Reducer,
+        );
+        assert!(matches!(
+            env.procedure_random_bytes(&mut buf),
+            Err(NodesError::NotInProcedure)
+        ));
+        assert!(matches!(
+            env.procedure_random_bytes(&mut []),
+            Err(NodesError::NotInProcedure)
+        ));
+
+        // Refused during views.
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("view".into())?),
+            Timestamp::now(),
+            FuncCallType::View(ViewCallInfo::anonymous(ViewId(1))),
+        );
+        assert!(matches!(
+            env.procedure_random_bytes(&mut buf),
+            Err(NodesError::NotInProcedure)
+        ));
+
+        // Allowed during procedures (and HTTP handlers, which also run with `FuncCallType::Procedure`).
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("proc".into())?),
+            Timestamp::now(),
+            FuncCallType::Procedure,
+        );
+        env.procedure_random_bytes(&mut [])?;
+        let mut first = [0u8; 32];
+        let mut second = [0u8; 32];
+        env.procedure_random_bytes(&mut first)?;
+        env.procedure_random_bytes(&mut second)?;
+        assert_ne!(first, [0u8; 32]);
+        assert_ne!(first, second);
+
+        // Exact per-call limit succeeds; one byte over fails with RandomBytesLengthExceeded.
+        let mut at_limit = vec![0u8; MAX_PROCEDURE_RANDOM_BYTES];
+        env.procedure_random_bytes(&mut at_limit)?;
+        let mut over_limit = vec![0u8; MAX_PROCEDURE_RANDOM_BYTES + 1];
+        assert!(matches!(
+            env.procedure_random_bytes(&mut over_limit),
+            Err(NodesError::RandomBytesLengthExceeded {
+                requested,
+                max: MAX_PROCEDURE_RANDOM_BYTES,
+            }) if requested == MAX_PROCEDURE_RANDOM_BYTES + 1
+        ));
+
+        // Exhausting the cumulative per-invocation budget (1 MiB) fails with RandomBytesLengthExceeded
+        // until the next procedure invocation resets the counter.
+        let already_used = 32 + 32 + MAX_PROCEDURE_RANDOM_BYTES;
+        let mut remaining = MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION - already_used;
+        while remaining > 0 {
+            let chunk = remaining.min(MAX_PROCEDURE_RANDOM_BYTES);
+            let mut slice = vec![0u8; chunk];
+            env.procedure_random_bytes(&mut slice)?;
+            remaining -= chunk;
+        }
+        assert!(matches!(
+            env.procedure_random_bytes(&mut [0u8; 1]),
+            Err(NodesError::RandomBytesLengthExceeded {
+                requested,
+                max: MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION,
+            }) if requested == MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION + 1
+        ));
+
+        // Refused again after `finish_funcall`.
+        env.finish_funcall();
+        assert!(matches!(
+            env.procedure_random_bytes(&mut buf),
+            Err(NodesError::NotInProcedure)
+        ));
+
+        // A new procedure invocation starts with a fresh per-invocation budget.
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new(
+                "test_procedure_2".into(),
+            )?),
+            Timestamp::now(),
+            FuncCallType::Procedure,
+        );
+        env.procedure_random_bytes(&mut buf)?;
+        env.finish_funcall();
+
+        Ok(())
+    }
+
     /// An in-memory `RelationalDB` for testing.
     /// It does not persist data to disk.
-    fn relational_db() -> Result<Arc<RelationalDB>> {
+    pub(in crate::host) fn relational_db() -> Result<Arc<RelationalDB>> {
         let TestDB { db, .. } = TestDB::in_memory()?;
         Ok(db)
     }

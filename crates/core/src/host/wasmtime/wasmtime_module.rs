@@ -55,7 +55,7 @@ impl WasmtimeModule {
         WasmtimeModule { module }
     }
 
-    pub const IMPLEMENTED_ABI: abi::VersionTuple = abi::VersionTuple::new(10, 6);
+    pub const IMPLEMENTED_ABI: abi::VersionTuple = abi::VersionTuple::new(10, 7);
 
     pub(super) fn link_imports(linker: &mut Linker<WasmInstanceEnv>) -> anyhow::Result<()> {
         link_imports(linker, AsyncImportMode::SyncStub)
@@ -1077,5 +1077,243 @@ mod tests {
         let remaining: FunctionBudget = get_store_fuel(&store).into();
         let used = budget - remaining;
         assert_eq!(used, FunctionBudget::new(10));
+    }
+
+    /// Build a minimal valid WebAssembly module importing `spacetime_10.7::procedure_random_bytes`,
+    /// defining 1 page (64 KiB) of linear memory exported as `"memory"`, and exporting
+    /// `call(out: i32, len: i32) -> i32` which forwards directly to the host import.
+    fn build_procedure_random_bytes_wasm() -> Vec<u8> {
+        fn push_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
+            assert!(payload.len() < 128);
+            out.push(id);
+            out.push(payload.len() as u8);
+            out.extend_from_slice(payload);
+        }
+        fn push_str(out: &mut Vec<u8>, s: &str) {
+            assert!(s.len() < 128);
+            out.push(s.len() as u8);
+            out.extend_from_slice(s.as_bytes());
+        }
+
+        let mut wasm = b"\x00asm\x01\x00\x00\x00".to_vec();
+
+        // Section 1 (Type): type 0 = func (i32, i32) -> i32
+        push_section(&mut wasm, 1, &[1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f]);
+
+        // Section 2 (Import): ("spacetime_10.7", "procedure_random_bytes") : func type 0
+        let mut import = vec![1];
+        push_str(&mut import, "spacetime_10.7");
+        push_str(&mut import, "procedure_random_bytes");
+        import.extend_from_slice(&[0x00, 0x00]);
+        push_section(&mut wasm, 2, &import);
+
+        // Section 3 (Function): func 1 has type 0
+        push_section(&mut wasm, 3, &[1, 0]);
+
+        // Section 5 (Memory): 1 page min (64 KiB), 1 page max
+        push_section(&mut wasm, 5, &[1, 0x01, 1, 1]);
+
+        // Section 7 (Export): "memory" -> mem 0, "call" -> func 1
+        let mut exports = vec![2];
+        push_str(&mut exports, "memory");
+        exports.extend_from_slice(&[0x02, 0x00]);
+        push_str(&mut exports, "call");
+        exports.extend_from_slice(&[0x00, 0x01]);
+        push_section(&mut wasm, 7, &exports);
+
+        // Section 10 (Code): local.get 0; local.get 1; call 0; end
+        let body = [0x00, 0x20, 0x00, 0x20, 0x01, 0x10, 0x00, 0x0b];
+        let mut code = vec![1, body.len() as u8];
+        code.extend_from_slice(&body);
+        push_section(&mut wasm, 10, &code);
+
+        wasm
+    }
+
+    #[test]
+    fn procedure_random_bytes_wasmtime_entry_point() -> anyhow::Result<()> {
+        use crate::host::instance_env::{
+            test::{instance_env, relational_db},
+            MAX_PROCEDURE_RANDOM_BYTES,
+        };
+        use spacetimedb_datastore::locking_tx_datastore::ViewCallInfo;
+        use spacetimedb_lib::Timestamp;
+        use spacetimedb_primitives::{errno, ViewId};
+        use spacetimedb_schema::identifier::Identifier;
+
+        let db = relational_db()?;
+        let (env, _rt) = instance_env(db)?;
+
+        let engine = wasmtime::Engine::default();
+        let mut linker = Linker::new(&engine);
+        WasmtimeModule::link_imports(&mut linker)?;
+
+        let module = wasmtime::Module::new(&engine, build_procedure_random_bytes_wasm())?;
+        let mut store = Store::new(&engine, WasmInstanceEnv::new(env));
+        let instance = linker.instantiate(&mut store, &module)?;
+        let mem = Mem::extract(&instance, &mut store).unwrap();
+        let memory = mem.memory;
+        store.data_mut().instantiate(mem);
+
+        let call = instance.get_typed_func::<(u32, u32), u32>(&mut store, "call")?;
+
+        // Outside any active function call: refused with HOST_CALL_FAILURE.
+        assert_eq!(call.call(&mut store, (16, 32))?, errno::HOST_CALL_FAILURE.get() as u32);
+
+        // Inside a reducer: refused with HOST_CALL_FAILURE.
+        let (_, sink) = store.data_mut().start_funcall(
+            NamespacedIdentifier::from(Identifier::new("test_reducer".into())?),
+            bytes::Bytes::new(),
+            Timestamp::UNIX_EPOCH,
+            FuncCallType::Reducer,
+        );
+        assert_eq!(call.call(&mut store, (16, 32))?, errno::HOST_CALL_FAILURE.get() as u32);
+        store.data_mut().finish_funcall(sink);
+
+        // Inside a view: refused with HOST_CALL_FAILURE.
+        let (_, sink) = store.data_mut().start_funcall(
+            NamespacedIdentifier::from(Identifier::new("test_view".into())?),
+            bytes::Bytes::new(),
+            Timestamp::UNIX_EPOCH,
+            FuncCallType::View(ViewCallInfo::anonymous(ViewId(1))),
+        );
+        assert_eq!(call.call(&mut store, (16, 32))?, errno::HOST_CALL_FAILURE.get() as u32);
+        store.data_mut().finish_funcall(sink);
+
+        // Inside a procedure: succeeds, fills linear memory, checks bounds and traps.
+        let (_, sink) = store.data_mut().start_funcall(
+            NamespacedIdentifier::from(Identifier::new("test_procedure".into())?),
+            bytes::Bytes::new(),
+            Timestamp::UNIX_EPOCH,
+            FuncCallType::Procedure,
+        );
+
+        // Zero-length requests succeed even with a NULL pointer.
+        assert_eq!(call.call(&mut store, (0, 0))?, 0);
+        assert_eq!(call.call(&mut store, (16, 0))?, 0);
+
+        // Valid 32-byte reads write distinct random bytes to guest memory.
+        assert_eq!(call.call(&mut store, (16, 32))?, 0);
+        let first = memory.data(&store)[16..48].to_vec();
+        assert!(first.iter().any(|&b| b != 0));
+
+        assert_eq!(call.call(&mut store, (16, 32))?, 0);
+        let second = memory.data(&store)[16..48].to_vec();
+        assert_ne!(first, second);
+
+        // Oversized length returns NO_SPACE before dereferencing memory.
+        assert_eq!(
+            call.call(&mut store, (0, (MAX_PROCEDURE_RANDOM_BYTES + 1) as u32))?,
+            errno::NO_SPACE.get() as u32
+        );
+
+        // NULL pointer with non-zero length traps via `deref_slice_mut`.
+        assert!(call.call(&mut store, (0, 16)).is_err());
+
+        // Out-of-bounds pointer traps via `deref_slice_mut`.
+        assert!(call.call(&mut store, (65536, 16)).is_err());
+        assert!(call.call(&mut store, (65530, 16)).is_err());
+
+        store.data_mut().finish_funcall(sink);
+        Ok(())
+    }
+
+    #[test]
+    fn procedure_random_bytes_wasmtime_start_before_memory_init_does_not_panic() -> anyhow::Result<()> {
+        use crate::host::instance_env::test::{instance_env, relational_db};
+        use spacetimedb_lib::Timestamp;
+        use spacetimedb_primitives::errno;
+        use spacetimedb_schema::identifier::Identifier;
+
+        fn push_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
+            assert!(payload.len() < 128);
+            out.push(id);
+            out.push(payload.len() as u8);
+            out.extend_from_slice(payload);
+        }
+        fn push_str(out: &mut Vec<u8>, s: &str) {
+            assert!(s.len() < 128);
+            out.push(s.len() as u8);
+            out.extend_from_slice(s.as_bytes());
+        }
+
+        // WASM module whose `start` function calls `spacetime_10.7::procedure_random_bytes(0, 16)`
+        // during `linker.instantiate` BEFORE `store.data_mut().instantiate(mem)` runs.
+        let mut wasm = b"\x00asm\x01\x00\x00\x00".to_vec();
+        // Type section: 0=(i32,i32)->i32, 1=()->(), 2=()->i32
+        push_section(
+            &mut wasm,
+            1,
+            &[3, 0x60, 2, 0x7f, 0x7f, 1, 0x7f, 0x60, 0, 0, 0x60, 0, 1, 0x7f],
+        );
+        // Import section: func 0 = spacetime_10.7::procedure_random_bytes (type 0)
+        let mut import = vec![1];
+        push_str(&mut import, "spacetime_10.7");
+        push_str(&mut import, "procedure_random_bytes");
+        import.extend_from_slice(&[0x00, 0x00]);
+        push_section(&mut wasm, 2, &import);
+        // Function section: func 1 (start, type 1), func 2 (get_start_errno, type 2), func 3 (call, type 0)
+        push_section(&mut wasm, 3, &[3, 1, 2, 0]);
+        // Memory section: 1 page
+        push_section(&mut wasm, 5, &[1, 0x01, 1, 1]);
+        // Global section: 1 mutable i32 initialized to 0
+        push_section(&mut wasm, 6, &[1, 0x7f, 0x01, 0x41, 0x00, 0x0b]);
+        // Export section: memory, get_start_errno, call
+        let mut exports = vec![3];
+        push_str(&mut exports, "memory");
+        exports.extend_from_slice(&[0x02, 0x00]);
+        push_str(&mut exports, "get_start_errno");
+        exports.extend_from_slice(&[0x00, 0x02]);
+        push_str(&mut exports, "call");
+        exports.extend_from_slice(&[0x00, 0x03]);
+        push_section(&mut wasm, 7, &exports);
+        // Start section: func 1
+        push_section(&mut wasm, 8, &[1]);
+        // Code section: start, get_start_errno, call
+        let start_body = [0x00, 0x41, 0x00, 0x41, 0x10, 0x10, 0x00, 0x24, 0x00, 0x0b];
+        let getter_body = [0x00, 0x23, 0x00, 0x0b];
+        let call_body = [0x00, 0x20, 0x00, 0x20, 0x01, 0x10, 0x00, 0x0b];
+        let mut code = vec![3];
+        code.push(start_body.len() as u8);
+        code.extend_from_slice(&start_body);
+        code.push(getter_body.len() as u8);
+        code.extend_from_slice(&getter_body);
+        code.push(call_body.len() as u8);
+        code.extend_from_slice(&call_body);
+        push_section(&mut wasm, 10, &code);
+
+        let db = relational_db()?;
+        let (env, _rt) = instance_env(db)?;
+        let engine = wasmtime::Engine::default();
+        let mut linker = Linker::new(&engine);
+        WasmtimeModule::link_imports(&mut linker)?;
+
+        let module = wasmtime::Module::new(&engine, wasm)?;
+        let mut store = Store::new(&engine, WasmInstanceEnv::new(env));
+
+        // Instantiation runs the start function before `store.data_mut().instantiate(mem)` and must
+        // refuse with HOST_CALL_FAILURE instead of panicking on uninitialized memory.
+        let instance = linker.instantiate(&mut store, &module)?;
+        let get_start_errno = instance.get_typed_func::<(), u32>(&mut store, "get_start_errno")?;
+        assert_eq!(
+            get_start_errno.call(&mut store, ())?,
+            errno::HOST_CALL_FAILURE.get() as u32
+        );
+
+        // The host remains usable after instantiation and serves bytes once inside a procedure.
+        let mem = Mem::extract(&instance, &mut store).unwrap();
+        let memory = mem.memory;
+        store.data_mut().instantiate(mem);
+        let call = instance.get_typed_func::<(u32, u32), u32>(&mut store, "call")?;
+        let (_, sink) = store.data_mut().start_funcall(
+            NamespacedIdentifier::from(Identifier::new("test_procedure".into())?),
+            bytes::Bytes::new(),
+            Timestamp::now(),
+            FuncCallType::Procedure,
+        );
+        assert_eq!(call.call(&mut store, (16, 32))?, 0);
+        assert!(memory.data(&store)[16..48].iter().any(|&b| b != 0));
+        store.data_mut().finish_funcall(sink);
+        Ok(())
     }
 }

@@ -364,6 +364,9 @@ pub fn err_to_errno(err: NodesError) -> Result<(NonZeroU16, Option<String>), Nod
         NodesError::TableNotFound => errno::NO_SUCH_TABLE,
         NodesError::InvalidEnvironmentKey => errno::HOST_CALL_FAILURE,
         NodesError::EnvironmentSourceLimit => errno::NO_SPACE,
+        NodesError::NotInProcedure => errno::HOST_CALL_FAILURE,
+        NodesError::RandomBytesLengthExceeded { .. } => errno::NO_SPACE,
+        NodesError::RandomBytesFailed(_) => errno::HOST_CALL_FAILURE,
         NodesError::IndexNotFound => errno::NO_SUCH_INDEX,
         NodesError::IndexNotUnique => errno::INDEX_NOT_UNIQUE,
         NodesError::IndexRowNotFound => errno::NO_SUCH_ROW,
@@ -444,6 +447,7 @@ macro_rules! abi_funcs {
 
             "spacetime_10.5"::datastore_clear,
             "spacetime_10.6"::env_get,
+            "spacetime_10.7"::procedure_random_bytes,
         }
 
         $link_async! {
