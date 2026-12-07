@@ -15,9 +15,9 @@ use spacetimedb_schema::schema::{Schema, TableSchema};
 use spacetimedb_table::tiered::TieredStorageConfig;
 
 use super::model::{Model, TxOverlay};
-use super::{normalize_rows, rules, CommitDelta, CountState, TableDelta, TableRowCount};
+use super::{normalize_rows, rules, CommitDelta, CountState, DatastoreProfile, TableDelta, TableRowCount};
 use crate::harness::{assert_always, Choices, Rule, RunContext, World};
-use crate::schema::{generate_schema, to_raw_def, SchemaPlan, SchemaProfile, TableName};
+use crate::schema::{generate_schema, to_raw_def, SchemaPlan, TableName};
 use crate::sim::commitlog::{InMemoryCommitlog, InMemoryCommitlogHandle};
 
 /// A `RelationalDB` over an in-memory commitlog, plus the model it is checked against.
@@ -34,6 +34,7 @@ pub struct Datastore {
     /// Drawn per run, so some runs concentrate inserts on a few tables.
     pub(super) insert_weights: Vec<(u32, usize)>,
     pub(super) model: Model,
+    pub(super) profile: DatastoreProfile,
 }
 
 /// The open mutable transaction and the model's view of it.
@@ -47,8 +48,9 @@ impl World for Datastore {
     const RULES: &'static [Rule<Self>] = rules::RULES;
 
     async fn open(context: &RunContext, choices: &mut Choices) -> anyhow::Result<Self> {
-        let schema = generate_schema(choices, &SchemaProfile::default());
-        let insert_weights = draw_insert_weights(&schema, choices);
+        let profile = DatastoreProfile::default();
+        let schema = generate_schema(choices, &profile.schema);
+        let insert_weights = draw_insert_weights(&schema, profile.table_weight_max, choices);
         let commitlog = InMemoryCommitlog::new();
         let db = open_db(&commitlog, context.handle.clone())?;
         install_schema(&db, &schema)?;
@@ -64,6 +66,7 @@ impl World for Datastore {
             table_ids,
             insert_weights,
             model,
+            profile,
         })
     }
 
@@ -151,11 +154,11 @@ impl Datastore {
     }
 }
 
-/// Draw a weight in `0..=4` for every table. A zero means the run never
+/// Draw a weight in `0..=max` for every table. A zero means the run never
 /// inserts into that table; if every weight is zero, all tables get one.
-fn draw_insert_weights(schema: &SchemaPlan, choices: &mut Choices) -> Vec<(u32, usize)> {
+fn draw_insert_weights(schema: &SchemaPlan, max: u64, choices: &mut Choices) -> Vec<(u32, usize)> {
     let mut weights: Vec<(u32, usize)> = (0..schema.table_count())
-        .map(|index| (choices.range("swarm.table_weight", 0..=4) as u32, index))
+        .map(|index| (choices.range("swarm.table_weight", 0..=max) as u32, index))
         .collect();
     if weights.iter().all(|(weight, _)| *weight == 0) {
         weights.iter_mut().for_each(|(weight, _)| *weight = 1);

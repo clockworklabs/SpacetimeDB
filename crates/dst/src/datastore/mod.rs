@@ -3,6 +3,7 @@
 //! replays from the commitlog.
 
 mod model;
+mod profile;
 mod rules;
 mod world;
 
@@ -11,6 +12,7 @@ use spacetimedb_lib::ProductValue;
 
 use crate::schema::TableName;
 
+pub use self::profile::DatastoreProfile;
 pub use self::world::Datastore;
 
 pub type Row = ProductValue;

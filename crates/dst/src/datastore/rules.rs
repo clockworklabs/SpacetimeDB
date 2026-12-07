@@ -88,7 +88,7 @@ fn begin(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
 
 fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table = insert_table(world, choices);
-    let row = gen_insert_row(world.schema.table(&table), choices);
+    let row = gen_insert_row(world.schema.table(&table), world.profile.bytes_len_limit, choices);
     let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
@@ -172,11 +172,11 @@ fn insert_table(world: &Datastore, choices: &mut Choices) -> TableName {
     world.schema.table_at(index).clone()
 }
 
-fn gen_insert_row(table: &TablePlan, choices: &mut Choices) -> Row {
+fn gen_insert_row(table: &TablePlan, bytes_len_limit: u64, choices: &mut Choices) -> Row {
     let mut row: ProductValue = table
         .columns
         .iter()
-        .map(|column| gen_value(column.ty, choices))
+        .map(|column| gen_value(column.ty, bytes_len_limit, choices))
         .collect();
 
     // Zero asks the sequence for its next value.
@@ -190,14 +190,14 @@ fn gen_insert_row(table: &TablePlan, choices: &mut Choices) -> Row {
     row
 }
 
-fn gen_value(ty: TypePlan, choices: &mut Choices) -> AlgebraicValue {
+fn gen_value(ty: TypePlan, bytes_len_limit: u64, choices: &mut Choices) -> AlgebraicValue {
     match ty {
         TypePlan::Bool => AlgebraicValue::Bool(choices.bool("value.bool")),
         TypePlan::I64 => AlgebraicValue::I64(choices.u64("value.i64") as i64),
         TypePlan::U64 => AlgebraicValue::U64(choices.u64("value.u64")),
         TypePlan::String => AlgebraicValue::String(format!("v_{}", choices.u64("value.string")).into()),
         TypePlan::Bytes => {
-            let len = choices.below("value.bytes_len", 16);
+            let len = choices.below("value.bytes_len", bytes_len_limit);
             let bytes: Vec<u8> = (0..len).map(|_| choices.u64("value.byte") as u8).collect();
             AlgebraicValue::Array(ArrayValue::U8(bytes.into()))
         }
