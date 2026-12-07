@@ -15,6 +15,7 @@ use spacetimedb_table::tiered::{
 };
 
 use crate::harness::Choices;
+use crate::schema::{SchemaPlan, TableCachePolicy};
 
 /// Size of one table page; `spacetimedb_table` keeps its constant private.
 const PAGE_SIZE_BYTES: u64 = u16::MAX as u64 + 1;
@@ -43,14 +44,27 @@ pub(super) struct TieredSetup {
 }
 
 impl Storage {
-    pub(super) fn draw(choices: &mut Choices) -> Self {
+    pub(super) fn draw(schema: &SchemaPlan, choices: &mut Choices) -> Self {
         if !choices.probability("storage.tiered", 0.5) {
             return Self::Memory;
         }
         let page_size = PAGE_SIZE_BYTES;
+        // A table that holds a row holds at least one page, and a table's
+        // cache policy decides which tier must keep it. Give each such table a
+        // page in that tier on top of the drawn budget, so most runs evict
+        // rather than run out because of the schema's shape. Tables that grow
+        // past one page can still exhaust a tier; rules accept that error.
+        let required_pages = |policy| {
+            schema
+                .tables()
+                .filter(|(_, table)| table.cache_policy == policy)
+                .count() as u64
+        };
         // System tables never leave memory; the floor leaves them room.
-        let resident_hard_bytes = page_size * choices.range("storage.resident_pages", 32..=96);
-        let local_hard_bytes = page_size * choices.range("storage.local_pages", 8..=64);
+        let resident_hard_bytes = page_size
+            * (choices.range("storage.resident_pages", 32..=96) + required_pages(TableCachePolicy::RequiredInMemory));
+        let local_hard_bytes = page_size
+            * (choices.range("storage.local_pages", 8..=64) + required_pages(TableCachePolicy::RequiredOnDisk));
         // Leave room for at least one page above the low watermark, so a trim
         // can always make room unless pinned data prevents it.
         let resident_low_bytes =

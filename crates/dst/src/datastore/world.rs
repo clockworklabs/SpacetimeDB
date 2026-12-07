@@ -18,7 +18,9 @@ use spacetimedb_table::tiered::TieredStorageConfig;
 
 use super::model::{Model, TxOverlay};
 use super::storage::{Storage, StoreCounts};
-use super::{normalize_rows, rules, CommitDelta, CountState, DatastoreProfile, Row, TableDelta, TableRowCount};
+use super::{
+    is_storage_limit, normalize_rows, rules, CommitDelta, CountState, DatastoreProfile, Row, TableDelta, TableRowCount,
+};
 use crate::harness::{assert_always, assert_sometimes, Choices, Rule, RunContext, World};
 use crate::schema::{generate_schema, to_raw_def, SchemaPlan, TableName};
 use crate::sim::commitlog::{InMemoryCommitlog, InMemoryCommitlogHandle};
@@ -41,6 +43,9 @@ pub struct Datastore {
     pub(super) profile: DatastoreProfile,
 }
 
+/// Every table's rows, in table name order.
+type TableRows = Vec<(TableName, Vec<Row>)>;
+
 /// The open mutable transaction and the model's view of it.
 pub(super) struct OpenTx {
     pub(super) tx: MutTx,
@@ -55,7 +60,7 @@ impl World for Datastore {
         let profile = DatastoreProfile::default();
         let schema = generate_schema(choices, &profile.schema);
         let insert_weights = draw_insert_weights(&schema, profile.table_weight_max, choices);
-        let mut storage = Storage::draw(choices);
+        let mut storage = Storage::draw(&schema, choices);
         let commitlog = InMemoryCommitlog::new();
         let db = open_db(&commitlog, context.handle.clone(), storage.open_config())?;
         install_schema(&db, &schema)?;
@@ -129,21 +134,43 @@ impl Datastore {
         let config = self.storage.open_config();
         self.db = Some(open_db(&self.commitlog, self.runtime.clone(), config).context("reopen from commitlog")?);
 
-        let replayed = self.count_state().context("count rows after reopen")?;
+        // Recovery keeps everything in memory regardless of the budget; reading
+        // it back faults pages in, which pinned data can deny.
+        let read = self.read_back();
+        let hit_limit = matches!(&read, Err(err) if is_storage_limit(err.as_ref()));
+        assert_sometimes(hit_limit, "replay read-back hits a storage limit");
+        if hit_limit {
+            return Ok(());
+        }
+        let (replayed, tables) = read?;
+
         let expected = self.model.committed_counts();
         assert_always(replayed == expected, "replay restores committed row counts", || {
             format!("replayed {replayed:?}, model {expected:?}")
         })?;
-        for table in self.table_ids.keys() {
-            let actual = self
-                .committed_rows(table)
-                .with_context(|| format!("read table {table} after reopen"))?;
-            let expected = normalize_rows(self.model.committed_rows(table));
+        for (table, actual) in tables {
+            let expected = normalize_rows(self.model.committed_rows(&table));
             assert_always(actual == expected, "replay restores committed rows", || {
                 format!("table {table}: {}", row_difference(&actual, &expected))
             })?;
         }
         Ok(())
+    }
+
+    /// Committed row counts, then every table's committed rows.
+    fn read_back(&self) -> anyhow::Result<(CountState, TableRows)> {
+        let counts = self.count_state().context("count rows after reopen")?;
+        let tables = self
+            .table_ids
+            .keys()
+            .map(|table| {
+                let rows = self
+                    .committed_rows(table)
+                    .with_context(|| format!("read table {table} after reopen"))?;
+                Ok((table.clone(), rows))
+            })
+            .collect::<anyhow::Result<_>>()?;
+        Ok((counts, tables))
     }
 
     /// Every committed row of `table`, read through a read transaction.
