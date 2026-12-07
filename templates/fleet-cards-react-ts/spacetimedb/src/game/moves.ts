@@ -172,6 +172,7 @@ export function attack(
     'That ship is not yours'
   );
   if (!attacker.ready) throw new SenderError('That ship cannot attack yet');
+  if (attacker.attack === 0) throw new SenderError('That ship cannot attack');
 
   const enemySeat = 1 - me.seatIndex;
   const shieldUp = shipsOf(ctx, me.gameId, enemySeat).some(row => row.shield);
@@ -189,18 +190,24 @@ export function attack(
     throw new SenderError('Destroy the Shield ships first');
   }
 
-  ctx.db.ship.id.update({ ...attacker, ready: false });
+  const spent = ctx.db.ship.id.update({ ...attacker, ready: false });
   const effects: Effect[] = [];
-  const dealt = attacker.attack;
   if (!target) {
-    damageMothership(ctx, me.gameId, enemySeat, dealt, undefined, effects);
+    damageMothership(
+      ctx,
+      me.gameId,
+      enemySeat,
+      spent.attack,
+      undefined,
+      effects
+    );
   } else {
-    const hit = damageShip(ctx, target, dealt, undefined, effects);
-    if (hit) runDestroyed(ctx, hit, effects);
-    // The attacker may already be destroyed.
-    const after = ctx.db.ship.id.find(attacker.id);
+    const hit = damageShip(ctx, target, spent.attack, undefined, effects);
     const struck =
-      after && damageShip(ctx, after, target.attack, undefined, effects);
+      target.attack > 0
+        ? damageShip(ctx, spent, target.attack, undefined, effects)
+        : undefined;
+    if (hit) runDestroyed(ctx, hit, effects);
     if (struck) runDestroyed(ctx, struck, effects);
   }
   ctx.db.move.insert({

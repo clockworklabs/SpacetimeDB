@@ -1,6 +1,5 @@
 export { default } from './schema';
-// These files may export only reducers, views and lifecycle hooks. Any other
-// value export breaks publishing.
+// SpacetimeDB modules must only export the default schema, reducers, views, and lifecycle hooks.
 export * from './views';
 export * from './reducers/staticData';
 export * from './reducers/player';

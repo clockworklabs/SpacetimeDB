@@ -41,7 +41,7 @@ export const myGames = spacetimedb.view(
       .rightSemijoin(ctx.from.game, (mine, row) => mine.gameId.eq(row.id))
 );
 
-// A query can't join a table to itself, so this view isn't a query.
+// Query-builder views do not support self-joins, so look up both seats procedurally via indexes.
 export const mySeats = spacetimedb.view(
   { name: 'my_seats', public: true },
   t.array(seat.rowType),

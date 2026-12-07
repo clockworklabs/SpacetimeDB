@@ -11,7 +11,7 @@
   width: 100%;
 }
 
-/* Every plate filter starts with brightness() so the hit flash can fade back. */
+/* Keep brightness(1) in the base filter so WAAPI filter animations interpolate smoothly. */
 .hull-plate {
   filter: brightness(1)
     drop-shadow(0 0 10px color-mix(in srgb, var(--side) 10%, transparent));
@@ -118,7 +118,6 @@
 
   grid-column: 1 / -1;
   padding: calc(var(--prow) + 10px) 34px 0;
-  /* Static, so the plate fills the whole deck, under the hand too. */
   position: static;
 }
 

@@ -8,7 +8,6 @@ import {
 import { calm } from '../motion/animate';
 
 const CLICK_SLOP = 6;
-// Matches the `.dragged-card.returning` transition in Cards.css.
 const RETURN_MS = 180;
 
 export type Drag<Source> = {
@@ -23,7 +22,7 @@ export type Drag<Source> = {
   returning: boolean;
 };
 
-// A drag released on its start element still fires a click.
+// Suppress the synthetic click event browsers fire on pointerup after a drag.
 function swallowClick() {
   const block = (event: MouseEvent) => {
     event.stopPropagation();
@@ -37,7 +36,6 @@ export function useDrag<Source>(
   onDrop: (source: Source, over: Element | null, x: number) => boolean
 ) {
   const [drag, setDrag] = useState<Drag<Source>>();
-  // Window listeners outlive the render, so onDrop is read through a ref.
   const latestOnDrop = useRef(onDrop);
   useEffect(() => {
     latestOnDrop.current = onDrop;
@@ -82,7 +80,6 @@ export function useDrag<Source>(
         y: moved.clientY,
         dx,
         dy,
-        // Touch events all target the element first touched.
         over: document.elementFromPoint(moved.clientX, moved.clientY),
         returning: false,
       });
@@ -96,7 +93,6 @@ export function useDrag<Source>(
       current.current = undefined;
     };
 
-    // The browser sends pointercancel when taking over the gesture.
     const end = (ended: PointerEvent) => {
       if (ended.pointerId !== pointerId) return;
       release();
@@ -114,7 +110,6 @@ export function useDrag<Source>(
       else springBack();
     };
 
-    // Listeners stay until pointerup, to swallow the click after a cancel.
     const cancel = () => {
       if (!dragging || cancelled) return;
       cancelled = true;

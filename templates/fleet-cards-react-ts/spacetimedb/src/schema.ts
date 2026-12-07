@@ -16,7 +16,6 @@ const TimerKind = t.enum('TimerKind', [
   'TurnTimeout',
   'Cleanup',
 ]);
-// Trigger, action and target are codes from `codes.ts`.
 const Ability = t.object('Ability', {
   trigger: t.u8(),
   action: t.u8(),
@@ -91,6 +90,16 @@ const player = table(
   {
     identity: t.identity().primaryKey(),
     name: t.string(),
+  }
+);
+
+const clientConnection = table(
+  { name: 'client_connection' },
+  {
+    connectionId: t.connectionId().primaryKey(),
+    connectedAt: t.timestamp(),
+    waitingGameId: t.u64().optional(),
+    waitingSince: t.timestamp().optional(),
   }
 );
 
@@ -180,7 +189,7 @@ const EffectKind = t.enum('EffectKind', [
 const Effect = t.object('Effect', {
   kind: EffectKind,
   seatIndex: t.u8(),
-  // None: the mothership.
+  // Undefined when targeting a mothership rather than a ship.
   shipId: t.u64().optional(),
   amount: t.u8(),
   sourceShipId: t.u64().optional(),
@@ -227,6 +236,7 @@ const spacetimedb = schema({
   cardDefinition,
   deckDefinition,
   player,
+  clientConnection,
   game,
   seat,
   ship,

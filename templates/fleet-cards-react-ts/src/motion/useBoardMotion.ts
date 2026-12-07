@@ -1,7 +1,14 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import type * as Types from '../module_bindings/types';
 import {
   BIG_HIT,
+  blast,
   calm,
   centreOf,
   drawnAt,
@@ -14,7 +21,9 @@ import {
   lightUp,
   recoil,
   shake,
+  slowMotion,
   strike,
+  zoomTo,
   type Box,
 } from './animate';
 import { play } from './sound';
@@ -28,7 +37,7 @@ type Destroyed = {
   box: Box;
   delay: number;
 };
-type Pop = {
+export type Pop = {
   key: number;
   x: number;
   y: number;
@@ -39,7 +48,6 @@ type Pop = {
 
 const LEFTOVER_MS = 1300;
 const POP_GAP_MS = 350;
-// `.wreck.holo` in Cards.css flares this long after it starts.
 const HOLO_FLARE_MS = 300;
 const flaresAt = ({ ship, delay }: Destroyed) =>
   delay + (ship.holo ? HOLO_FLARE_MS : 0);
@@ -52,8 +60,6 @@ function artOf(holder: Element): Box {
   return box && box.width > 0 ? box : holder.getBoundingClientRect();
 }
 
-// A drawn card flies from the pile and turns face up, while a copy of the
-// pile's top card turns away over it.
 function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
   const timing = {
     delay: order * 70,
@@ -81,8 +87,10 @@ function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
       },
     ];
     card.style.backfaceVisibility = 'hidden';
+    card.style.transformOrigin = '50% 50%';
     card.animate(path(180, 0), timing).onfinish = () => {
       card.style.backfaceVisibility = '';
+      card.style.transformOrigin = '';
     };
     const copy = document.createElement('span');
     copy.className = 'drawn-back';
@@ -118,7 +126,24 @@ export function useBoardMotion(
   const [wrecks, setWrecks] = useState<Destroyed[]>([]);
   const [pops, setPops] = useState<Pop[]>([]);
   const nextKey = useRef(0);
+  const timers = useRef(new Set<number>());
   const mySeat = drawnBoard.me.seatIndex;
+
+  const later = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timers.current.delete(id);
+      fn();
+    }, ms);
+    timers.current.add(id);
+  };
+
+  useEffect(() => {
+    const active = timers.current;
+    return () => {
+      active.forEach(id => window.clearTimeout(id));
+      active.clear();
+    };
+  }, []);
 
   const locate = (target: string): Box | undefined => {
     const holder = board.current?.querySelector(`[data-target="${target}"]`);
@@ -146,7 +171,7 @@ export function useBoardMotion(
         glide(element, place.x - old.x, place.y - old.y);
       } else if (!opening && key.startsWith('card:')) {
         dealIn(element, root.querySelector('.deck-pile'), dealt);
-        window.setTimeout(() => play('draw'), dealt++ * 70);
+        later(() => play('draw'), dealt++ * 70);
       }
     }
     for (const mothership of root.querySelectorAll('.mothership')) {
@@ -170,7 +195,7 @@ export function useBoardMotion(
           .querySelector(`[data-target="${shipTarget(what.value.shipId)}"]`)
           ?.closest<HTMLElement>('.lane');
         if (lane) jolt(lane);
-        window.setTimeout(() => play('land'), IMPACT_MS);
+        later(() => play('land'), IMPACT_MS);
       }
       const diesAway = effects.some(
         effect =>
@@ -239,20 +264,17 @@ export function useBoardMotion(
     }
     animated.current = landed;
 
-    // One sound for all of it, when the first blow lands. A heavy blow or a
-    // destroyed ship also stops everything for a moment.
     const hits = newPops.filter(pop => pop.kind === 'Damage');
     const damage = hits.reduce((sum, pop) => sum + pop.amount, 0);
     const first =
       newWrecks.length > 0
         ? newWrecks.map(flaresAt)
         : newPops.map(pop => pop.delay);
-    // The finale has its own sound for a destroyed mothership.
     const over = drawnBoard.me.hull <= 0 || drawnBoard.enemy.hull <= 0;
     if (first.length > 0) {
       const at = Math.min(...first);
       if (!over)
-        window.setTimeout(
+        later(
           () =>
             newWrecks.length > 0
               ? play('boom', 1 + damage / 6)
@@ -262,7 +284,7 @@ export function useBoardMotion(
           at
         );
       if (newWrecks.length > 0 || hits.some(pop => pop.amount >= BIG_HIT)) {
-        hitStop(root, at + 40);
+        hitStop(root, at + 40, later);
       }
     }
     for (const enemySide of new Set(newWrecks.map(wreck => wreck.enemy))) {
@@ -281,7 +303,7 @@ export function useBoardMotion(
       const longest = Math.max(
         ...[...newWrecks, ...newPops].map(entry => entry.delay)
       );
-      window.setTimeout(() => {
+      later(() => {
         setWrecks(all => all.filter(wreck => !newWrecks.includes(wreck)));
         setPops(all => all.filter(entry => !newPops.includes(entry)));
       }, longest + LEFTOVER_MS);
@@ -315,4 +337,40 @@ export function useBoardMotion(
   }, [board, pending]);
 
   return { wrecks, pops, locate };
+}
+
+const FINALE_MS = 1800;
+
+export function useFinale(
+  board: RefObject<HTMLElement>,
+  dead: string | undefined,
+  allyDead: boolean,
+  fromCard: boolean,
+  locate: (target: string) => Box | undefined
+) {
+  const [done, setDone] = useState(dead !== undefined);
+  useLayoutEffect(() => {
+    if (!dead || done) return;
+    const wait = fromCard ? IMPACT_MS : 0;
+    const boom = window.setTimeout(() => {
+      const root = board.current;
+      const box = locate(dead);
+      play('boom', 3);
+      if (!root || !box) return;
+      const tone = allyDead ? 'var(--green)' : 'var(--red)';
+      blast(root, box, tone, FINALE_MS + 1000);
+      slowMotion(root, FINALE_MS);
+      zoomTo(box, FINALE_MS);
+    }, wait);
+    const finish = window.setTimeout(
+      () => setDone(true),
+      calm() ? wait : wait + FINALE_MS
+    );
+    return () => {
+      window.clearTimeout(boom);
+      window.clearTimeout(finish);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dead]);
+  return !dead || done;
 }

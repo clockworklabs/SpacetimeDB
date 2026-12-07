@@ -96,6 +96,14 @@ export const CardType = __t.enum("CardType", {
 });
 export type CardType = __Infer<typeof CardType>;
 
+export const ClientConnection = __t.object("ClientConnection", {
+  connectionId: __t.connectionId(),
+  connectedAt: __t.timestamp(),
+  waitingGameId: __t.option(__t.u64()),
+  waitingSince: __t.option(__t.timestamp()),
+});
+export type ClientConnection = __Infer<typeof ClientConnection>;
+
 export const DeckCard = __t.object("DeckCard", {
   definitionId: __t.u16(),
   copies: __t.u8(),

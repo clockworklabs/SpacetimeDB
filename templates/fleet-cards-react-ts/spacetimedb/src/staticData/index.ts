@@ -3,5 +3,5 @@ import { decks } from './decks';
 import { rules } from './rules';
 import type { Kind } from './types';
 
-// Load order: a kind can refer to the kinds before it.
+// Ordered by foreign-key dependency: decks reference cards, rules reference decks.
 export const KINDS: Record<string, Kind> = { cards, decks, rules };

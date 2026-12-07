@@ -3,8 +3,8 @@ import {
   CardCode,
   TargetCode,
   TriggerCode,
-} from '../../src/codes.ts';
-import type { CardFile } from '../../src/staticData/cards.ts';
+} from '../../spacetimedb/src/codes.ts';
+import type { CardFile } from '../../spacetimedb/src/staticData/cards.ts';
 
 export default {
   id: CardCode.ScrapDrone,

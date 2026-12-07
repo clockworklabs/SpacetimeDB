@@ -16,6 +16,7 @@
     "typescript",
     "typescript-eslint",
     "vite",
+    "vitest",
     "spacetimedb"
   ]
 }

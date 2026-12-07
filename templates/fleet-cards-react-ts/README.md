@@ -37,8 +37,8 @@ The server is in `spacetimedb/`, the interface in `src/`.
 
 ```
 my-spacetime-app/
+├── data/                     # Rules, decks, and one file per card
 ├── spacetimedb/              # Your Spacetime module
-│   ├── data/                 # Rules, decks, and one file per card
 │   └── src/
 │       ├── index.ts          # Exports reducers and views
 │       ├── codes.ts          # Ids for cards, decks and abilities
@@ -47,9 +47,9 @@ my-spacetime-app/
 │       ├── reducers/         # Player actions, timers, and data upload
 │       ├── game/             # Turns, combat, and the computer player
 │       ├── abilities/        # Ability actions and targets
-│       ├── timers/           # Timer kinds
+│       ├── timers.ts         # Turn timeouts, bot pacing, and cleanup
 │       └── staticData/       # Checks and loads each data folder
-├── scripts/uploadData.ts     # Uploads spacetimedb/data
+├── scripts/uploadData.ts     # Uploads data/
 ├── src/                      # React frontend
 │   ├── App.tsx               # Subscriptions and screens
 │   ├── Screens.tsx           # Name entry, title and matchmaking
@@ -110,8 +110,8 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 ## Understand game data
 
-- The dev server uploads `spacetimedb/data` when it starts. After an edit, or a publish that clears the database, run `npm run upload-data`.
-- To upload to a deployed database, put its `VITE_SPACETIMEDB_HOST` and `VITE_SPACETIMEDB_DB_NAME` in `.env.production`, the file a production build reads, and run `npm run upload-data production`.
+- The dev server uploads `data/` when it starts and whenever a data file changes (set `VITE_UPLOAD_DATA=false` to skip automatic dev uploads). After a publish that clears the database, run `npm run upload-data`.
+- To publish and upload to a deployed database in one step, put its `VITE_SPACETIMEDB_HOST` and `VITE_SPACETIMEDB_DB_NAME` in `.env.production`, the file a production build reads, and run `npm run spacetime:publish:data` (or `npm run upload-data production` for data only).
 - Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`.
 - Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Never change an id once used, because tables store the number.
 - Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.
@@ -121,12 +121,12 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 ## Understand cards and abilities
 
-A card is a Ship or a Spell. Passives, such as Shield, are always on. Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload. The client highlights legal moves as a hint.
+A card is a Ship or a Spell. Passives, such as Shield, are always on. Each ability combines a trigger, an action, a target and an amount. Actions are files in `spacetimedb/src/abilities/actions/`, and targets are in `spacetimedb/src/abilities/targets.ts`. The server writes the card text on upload. The client highlights legal moves as a hint.
 
 ## Customize the game
 
-- Cards, decks and rules are in `spacetimedb/data/`. A new card or deck also needs an id in `codes.ts`. A change to `codes.ts` needs a publish before the upload; `spacetime dev` publishes on save.
-- A new action or target is a file in `spacetimedb/src/abilities/`, with an id in `codes.ts` and a line in `abilities/index.ts`.
+- Cards, decks and rules are in `data/`. A new card or deck also needs an id in `codes.ts`. A change to `codes.ts` needs a publish before the upload; `spacetime dev` publishes on save.
+- A new action is a file in `spacetimedb/src/abilities/actions/` (or a target in `abilities/targets.ts`), with an id in `codes.ts` and an entry in `abilities/index.ts`.
 - `spacetimedb/src/game/bot.ts` is the computer player.
 - Card art is matched by card id in `src/art/`. A card without art gets a placeholder.
 

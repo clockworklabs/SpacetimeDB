@@ -17,9 +17,7 @@ import { code, fail, list, oneOf, only, record, text, whole } from './parse';
 import type { Kind } from './types';
 
 const PASSIVES = ['Shield', 'Charge'] as const;
-// The most letters that fit on the client's card.
 const MAX_NAME_LENGTH = 30;
-// A ship's text starts with its passives, as in "Shield. Turn start: ...".
 const MAX_TEXT_LENGTH = 66;
 
 const SHIP_FIELDS = ['attack', 'hull', 'passives'];
@@ -118,7 +116,7 @@ export const cards: Kind = {
   clear(ctx) {
     const staged = new Set(
       [...ctx.db.stagedData.kind.filter('cards')].map(file => {
-        // load reports a bad file with its name.
+        // Ignore malformed JSON here; load() reports a per-file parse error below.
         try {
           return JSON.parse(file.json)?.id;
         } catch {

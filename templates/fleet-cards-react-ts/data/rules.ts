@@ -1,5 +1,5 @@
-import { DeckCode } from '../src/codes.ts';
-import type { RulesFile } from '../src/staticData/rules.ts';
+import { DeckCode } from '../spacetimedb/src/codes.ts';
+import type { RulesFile } from '../spacetimedb/src/staticData/rules.ts';
 
 export default {
   deck: DeckCode.Starter,

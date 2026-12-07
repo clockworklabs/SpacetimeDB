@@ -76,8 +76,13 @@ describe('aimOf', () => {
     );
   });
 
-  it('gives a ship that is not ready no targets', () => {
+  it('gives a ship that is not ready or has 0 attack no targets', () => {
     expect(aimOf({ kind: 'ship', id: 2n }, fleets).targets.size).toBe(0);
+    const wall = {
+      ...fleets,
+      myShips: [ship(5n, 0, 2, { attack: 0, ready: true })],
+    };
+    expect(aimOf({ kind: 'ship', id: 5n }, wall).targets.size).toBe(0);
   });
 
   it('gives a ship card no slot when the lane is full', () => {

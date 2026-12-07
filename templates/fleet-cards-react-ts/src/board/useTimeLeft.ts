@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { Timestamp } from 'spacetimedb';
 
+const msUntil = (micros: bigint) => Number(micros / 1000n) - Date.now();
+
 export function useTimeLeft(deadline: Timestamp) {
-  const [timeLeft, setTimeLeft] = useState(
-    deadline.toDate().getTime() - Date.now()
-  );
+  const { microsSinceUnixEpoch } = deadline;
+  const [timeLeft, setTimeLeft] = useState(() => msUntil(microsSinceUnixEpoch));
 
   useEffect(() => {
-    const update = () => setTimeLeft(deadline.toDate().getTime() - Date.now());
+    const update = () => setTimeLeft(msUntil(microsSinceUnixEpoch));
     update();
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
-  }, [deadline]);
+  }, [microsSinceUnixEpoch]);
 
   return Math.max(0, timeLeft);
 }

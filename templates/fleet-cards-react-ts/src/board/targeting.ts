@@ -38,7 +38,7 @@ type Aim = {
   arrow: boolean;
 };
 
-// Mirrors the module's reducer checks; the server still decides.
+// Client-side targeting hints; authoritative validation happens in server reducers.
 export function aimOf(
   source: Source,
   { myShips, enemyShips, hand, slots }: Fleets
@@ -49,11 +49,12 @@ export function aimOf(
   if (source.kind === 'ship') {
     const ship = myShips.find(row => row.id === source.id);
     const shields = enemyShips.filter(row => row.shield);
-    const targets = !ship?.ready
-      ? []
-      : shields.length > 0
-        ? shields.map(row => shipTarget(row.id))
-        : [...enemies, ENEMY_MOTHERSHIP];
+    const targets =
+      !ship?.ready || ship.attack === 0
+        ? []
+        : shields.length > 0
+          ? shields.map(row => shipTarget(row.id))
+          : [...enemies, ENEMY_MOTHERSHIP];
     return { targets: new Set(targets), harm: true, arrow: true };
   }
 

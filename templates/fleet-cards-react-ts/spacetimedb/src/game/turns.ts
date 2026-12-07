@@ -1,7 +1,7 @@
 import { runAbilities } from '../abilities';
 import { TriggerCode } from '../codes';
 import type { Ctx, Effect } from '../schema';
-import { schedule, secondsFromNow } from '../timers/schedule';
+import { schedule, secondsFromNow } from '../timers';
 import { definitionOf, gameOver, rulesOf, seatOf, shipsOf } from './board';
 import { drawCard } from './effects';
 

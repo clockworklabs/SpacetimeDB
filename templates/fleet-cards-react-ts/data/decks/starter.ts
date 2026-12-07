@@ -1,5 +1,5 @@
-import { CardCode, DeckCode } from '../../src/codes.ts';
-import type { DeckFile } from '../../src/staticData/decks.ts';
+import { CardCode, DeckCode } from '../../spacetimedb/src/codes.ts';
+import type { DeckFile } from '../../spacetimedb/src/staticData/decks.ts';
 
 export default {
   id: DeckCode.Starter,

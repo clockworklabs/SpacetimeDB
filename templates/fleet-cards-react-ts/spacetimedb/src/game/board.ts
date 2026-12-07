@@ -29,9 +29,10 @@ export function seatsOf(ctx: Ctx, gameId: bigint) {
   );
 }
 
-// Abilities can change any row, so re-read rows after triggering them.
 export const seatOf = (ctx: Ctx, gameId: bigint, seatIndex: number) =>
-  seatsOf(ctx, gameId)[seatIndex]!;
+  [...ctx.db.seat.gameId.filter(gameId)].find(
+    row => row.seatIndex === seatIndex
+  )!;
 
 export function shipsOf(ctx: Ctx, gameId: bigint, seatIndex: number) {
   return [...ctx.db.ship.gameId.filter(gameId)].filter(
@@ -39,11 +40,9 @@ export function shipsOf(ctx: Ctx, gameId: bigint, seatIndex: number) {
   );
 }
 
-// False only while the game is being played.
 export const gameOver = (ctx: Ctx, gameId: bigint) =>
   ctx.db.game.id.find(gameId)?.phase.tag !== 'Playing';
 
-// The caller's game that has not finished.
 export function currentGame(ctx: Ctx) {
   for (const seatRow of ctx.db.seat.identity.filter(ctx.sender)) {
     const gameRow = ctx.db.game.id.find(seatRow.gameId);

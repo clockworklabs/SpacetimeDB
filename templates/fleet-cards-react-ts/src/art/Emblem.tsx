@@ -65,7 +65,7 @@ function HullRing({ hull, maxHull }: { hull: number; maxHull: number }) {
     const segment = arc(
       HULL_RING,
       -90 + step * index + gap / 2,
-      // SVG cannot draw a full circle as one arc.
+      // Subtract 0.01deg when maxHull === 1 so the 360deg SVG arc doesn't collapse to zero length.
       -90 + step * (index + 1) - gap / 2 - (maxHull === 1 ? 0.01 : 0)
     );
     return (

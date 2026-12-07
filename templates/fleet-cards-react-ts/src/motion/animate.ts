@@ -1,12 +1,8 @@
 import './motion.css';
 
-// Also the `--impact` delay in Cards.css.
 export const IMPACT_MS = 280;
 export const STRIKE_MS = 430;
 const STRIKE_HIT = 0.62;
-
-// A hit of this much damage or more is a heavy blow: its number is bigger,
-// and everything stops for a moment when it lands.
 export const BIG_HIT = 5;
 
 export type Box = { left: number; top: number; width: number; height: number };
@@ -55,7 +51,6 @@ export function fireBolt(
     easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)',
   }).onfinish = () => bolt.remove();
   if (!harm) return;
-  // The streak speeds up, so the puffs spread out towards the end.
   const PUFFS = 8;
   for (let i = 0; i < PUFFS; i++) {
     const part = i / PUFFS;
@@ -85,14 +80,20 @@ function puff(
   layer.append(spot);
 }
 
-export function hitStop(root: HTMLElement, delay: number) {
+export function hitStop(
+  root: HTMLElement,
+  delay: number,
+  later: (fn: () => void, ms: number) => void = (fn, ms) => {
+    window.setTimeout(fn, ms);
+  }
+) {
   if (calm()) return;
-  window.setTimeout(() => {
+  later(() => {
     const moving = root
       .getAnimations({ subtree: true })
       .filter(animation => animation.playState === 'running');
     moving.forEach(animation => animation.pause());
-    window.setTimeout(
+    later(
       () =>
         moving.forEach(animation => {
           if (animation.playState === 'paused') animation.play();
@@ -102,7 +103,6 @@ export function hitStop(root: HTMLElement, delay: number) {
   }, delay);
 }
 
-// Numbers and wrecks keep their speed: they are removed on a timer.
 export function slowMotion(root: HTMLElement, ms: number) {
   if (calm()) return;
   const moving = root
@@ -120,7 +120,6 @@ export function slowMotion(root: HTMLElement, ms: number) {
   );
 }
 
-// A mothership's explosion, made of the parts of a ship's `.wreck`.
 export function blast(layer: HTMLElement, box: Box, tone: string, ms: number) {
   if (calm()) return;
   const { x, y } = centreOf(box);
@@ -138,7 +137,6 @@ export function blast(layer: HTMLElement, box: Box, tone: string, ms: number) {
   window.setTimeout(() => wreck.remove(), ms);
 }
 
-// Where each piece of a wreck flies, in wreck widths, and how far it turns.
 export const PIECES = [
   { x: -0.9, y: -0.5, turn: -160 },
   { x: -0.3, y: -1.0, turn: 120 },
@@ -154,7 +152,6 @@ export const PIECES = [
   { x: -0.95, y: 0.5, turn: -60 },
 ];
 
-// A page that scrolls is not zoomed, or its scroll bars would show.
 export function zoomTo(box: Box, ms: number) {
   const page = document.documentElement;
   if (
@@ -192,9 +189,7 @@ export function lightUp(lane: HTMLElement, delay: number) {
   );
 }
 
-// A holo ship's afterimages. Each drop-shadow also copies the ones before
-// it, so equal gaps make an even trail. They go on the emblem because
-// `flash` animates the art's filter.
+// Animate drop-shadows on .emblem rather than .unit-art so flash() doesn't overwrite them.
 function trail(
   art: Element,
   reach: { x: number; y: number },

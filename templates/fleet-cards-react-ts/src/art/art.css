@@ -1,9 +1,3 @@
-:root {
-  --mark: #f4f6fc;
-  --disc: #090a0c;
-  --ring-grey: #8d929b;
-}
-
 .ship-art,
 .mothership-art {
   display: block;
@@ -79,7 +73,6 @@
   overflow: hidden;
 }
 
-/* A ship crosses its hull ring. */
 .emblem.ship .emblem-mark {
   inset: 0;
 }
@@ -151,7 +144,6 @@
   }
 }
 
-/* Inside the ring. */
 .emblem.ship.holo .emblem-mark::before,
 .emblem.ship.holo .emblem-mark::after {
   border-radius: 50%;

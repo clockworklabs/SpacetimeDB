@@ -175,279 +175,6 @@
   opacity: 1;
 }
 
-/* `--power`, from 0 to 1, makes the explosion bigger. */
-.wreck {
-  aspect-ratio: 1;
-  pointer-events: none;
-  position: fixed;
-  z-index: 3;
-}
-
-.wreck.blast {
-  z-index: 35;
-}
-
-.wreck-ship {
-  animation: wreck-flare 0.3s var(--delay) ease-in both;
-  inset: 0;
-  position: absolute;
-}
-
-@keyframes wreck-flare {
-  40% {
-    filter: brightness(4);
-    opacity: 1;
-    scale: 1.12;
-  }
-
-  to {
-    filter: brightness(6);
-    opacity: 0;
-    scale: 0.6;
-  }
-}
-
-.wreck-glow {
-  animation: wreck-glow 0.5s var(--delay) ease-out both;
-  background: radial-gradient(
-    circle,
-    #fff 0 12%,
-    color-mix(in srgb, var(--yellow) 80%, transparent) 30%,
-    color-mix(in srgb, var(--side) 40%, transparent) 52%,
-    transparent 70%
-  );
-  border-radius: 50%;
-  inset: -40%;
-  mix-blend-mode: screen;
-  position: absolute;
-}
-
-@keyframes wreck-glow {
-  from {
-    opacity: 0;
-    scale: 0.3;
-  }
-
-  20% {
-    opacity: 1;
-  }
-
-  to {
-    opacity: 0;
-    scale: calc(1 + var(--power) * 0.6);
-  }
-}
-
-.wreck-burst {
-  animation: wreck-burst 0.55s calc(var(--delay) + 0.12s) ease-out both;
-  border: 3px solid var(--side);
-  border-radius: 50%;
-  box-shadow:
-    0 0 18px var(--side),
-    inset 0 0 14px var(--side);
-  inset: 12%;
-  position: absolute;
-}
-
-@keyframes wreck-burst {
-  from {
-    opacity: 1;
-    scale: 0.2;
-  }
-
-  to {
-    opacity: 0;
-    scale: calc(1.4 + var(--power) * 0.8);
-  }
-}
-
-.wreck-shock {
-  animation: wreck-shock 0.7s calc(var(--delay) + 0.05s) ease-out both;
-  border: 2px solid rgb(255 255 255 / 85%);
-  border-radius: 50%;
-  inset: 30%;
-  position: absolute;
-}
-
-@keyframes wreck-shock {
-  from {
-    opacity: 1;
-    scale: 0.2;
-  }
-
-  to {
-    border-width: 0.5px;
-    opacity: 0;
-    scale: calc(3 + var(--power) * 2.5);
-  }
-}
-
-.wreck-piece {
-  --reach: calc(700% + var(--power) * 700%);
-
-  animation: wreck-piece 0.75s calc(var(--delay) + 0.12s)
-    cubic-bezier(0.1, 0.7, 0.3, 1) both;
-  background: var(--ring-grey);
-  clip-path: polygon(0 20%, 70% 0, 100% 60%, 30% 100%);
-  height: 12%;
-  left: 44%;
-  position: absolute;
-  top: 44%;
-  width: 12%;
-}
-
-.wreck-piece:nth-child(odd) {
-  background: var(--mark);
-  height: 9%;
-  width: 9%;
-}
-
-/* Every third piece is still burning. */
-.wreck-piece:nth-child(3n) {
-  background: var(--yellow);
-  box-shadow: 0 0 6px var(--yellow);
-}
-
-@keyframes wreck-piece {
-  from {
-    opacity: 0;
-  }
-
-  10% {
-    opacity: 1;
-  }
-
-  to {
-    opacity: 0;
-    transform: translate(
-        calc(var(--x) * var(--reach)),
-        calc(var(--y) * var(--reach))
-      )
-      rotate(var(--turn));
-  }
-}
-
-/* A holo ship's wreck folds into a line and breaks into pixels. */
-.wreck.holo .wreck-ship {
-  animation: wreck-derez 0.45s var(--delay) linear both;
-}
-
-@keyframes wreck-derez {
-  15% {
-    opacity: 0.3;
-    translate: 5px 0;
-  }
-
-  28% {
-    opacity: 1;
-    translate: -4px 0;
-  }
-
-  40% {
-    filter: brightness(2) drop-shadow(0 0 8px var(--side));
-    opacity: 0.6;
-    scale: 1.04 0.9;
-    translate: 0;
-  }
-
-  72% {
-    filter: brightness(5) drop-shadow(0 0 10px var(--side));
-    opacity: 1;
-    scale: 1.25 0.03;
-  }
-
-  to {
-    filter: brightness(5) drop-shadow(0 0 10px var(--side));
-    opacity: 0;
-    scale: 0 0.03;
-  }
-}
-
-.wreck.holo .wreck-glow {
-  animation-delay: calc(var(--delay) + 0.3s);
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--side) 50%, #fff) 0 15%,
-    color-mix(in srgb, var(--side) 35%, transparent) 50%,
-    transparent
-  );
-  border-radius: 0;
-  inset: 30% -40%;
-}
-
-.wreck.holo .wreck-burst {
-  animation: wreck-scanline 0.4s calc(var(--delay) + 0.3s) ease-out both;
-  background: linear-gradient(90deg, transparent, #fff, transparent);
-  border: 0;
-  border-radius: 0;
-  box-shadow: 0 0 14px 2px var(--side);
-  height: 3%;
-  inset: 48.5% -25% auto;
-}
-
-@keyframes wreck-scanline {
-  from {
-    opacity: 0;
-    scale: 0.3 1;
-  }
-
-  35% {
-    opacity: 1;
-    scale: 1 1;
-  }
-
-  to {
-    opacity: 0;
-    scale: calc(1.3 + var(--power) * 0.6) 0.4;
-  }
-}
-
-.wreck.holo .wreck-shock {
-  animation-delay: calc(var(--delay) + 0.3s);
-  border-color: color-mix(in srgb, var(--side) 60%, #fff);
-}
-
-.wreck.holo .wreck-piece {
-  animation: wreck-pixel 0.75s calc(var(--delay) + 0.32s)
-    cubic-bezier(0.1, 0.7, 0.3, 1) both;
-  background: var(--side);
-  box-shadow: 0 0 6px var(--side);
-  clip-path: none;
-  height: 6%;
-  width: 6%;
-}
-
-.wreck.holo .wreck-piece:nth-child(odd) {
-  background: color-mix(in srgb, var(--side) 35%, #fff);
-  height: 4%;
-  width: 4%;
-}
-
-@keyframes wreck-pixel {
-  from {
-    opacity: 0;
-  }
-
-  10%,
-  55% {
-    opacity: 1;
-  }
-
-  40% {
-    opacity: 0.4;
-  }
-
-  to {
-    opacity: 0;
-    transform: translate(
-      calc(var(--x) * var(--reach)),
-      calc(var(--y) * var(--reach))
-    );
-  }
-}
-
-/* A monospace letter is up to 0.6em wide, plus the letter-spacing. The
-   12px is the ability mark. */
 .unit-name {
   align-items: center;
   color: var(--n3);
@@ -481,7 +208,6 @@
   width: 5px;
 }
 
-/* A border cannot follow clip-path cuts, so the plate is two clipped layers. */
 .unit-stats {
   --plate: polygon(
     6px 0,
@@ -643,7 +369,6 @@
       300%;
 }
 
-/* A sideways swipe scrolls the hand; any other drag moves the card. */
 .hand-card:not(:disabled) {
   touch-action: pan-x;
 }
@@ -769,7 +494,6 @@
   width: 116px;
 }
 
-/* The constant is the box width over a letter's width per px of font size. */
 .card-name {
   align-content: center;
   display: grid;
@@ -830,7 +554,6 @@
   position: absolute;
 }
 
-/* Flat sides up and down, clear of the frame and the text. */
 .card-art .emblem-shield {
   rotate: 30deg;
   transform-origin: 60px 60px;
@@ -858,7 +581,6 @@
 }
 
 .cast {
-  /* The middle of the card, which may be wider than its slot. */
   left: calc(var(--card-w) / 2);
   position: absolute;
   top: 48px;
@@ -988,7 +710,6 @@
     flex-shrink: 0;
   }
 
-  /* A scrolling hand clips anything that grows past its edge. */
   .hand-card:hover,
   .hand-card.armed {
     scale: none;
@@ -1001,24 +722,6 @@
   .emblem-glyphs,
   .unit-art::after {
     animation: none !important;
-  }
-
-  .wreck-ship,
-  .wreck.holo .wreck-ship {
-    animation-name: fade-away;
-  }
-
-  .wreck-glow,
-  .wreck-burst,
-  .wreck-shock,
-  .wreck-piece {
-    display: none;
-  }
-
-  @keyframes fade-away {
-    to {
-      opacity: 0;
-    }
   }
 
   .unit,

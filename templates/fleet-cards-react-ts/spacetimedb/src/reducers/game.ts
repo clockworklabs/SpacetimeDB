@@ -5,7 +5,19 @@ import { addSeat, deleteGame, startGame } from '../game/games';
 import { startMove } from '../game/moves';
 import * as turns from '../game/turns';
 import spacetimedb from '../schema';
-import { schedule, secondsFromNow } from '../timers/schedule';
+import { schedule, secondsFromNow } from '../timers';
+
+const EPHEMERAL_CALL_MICROS = 50_000n;
+
+export const onConnect = spacetimedb.clientConnected(ctx => {
+  if (!ctx.connectionId) return;
+  ctx.db.clientConnection.insert({
+    connectionId: ctx.connectionId,
+    connectedAt: ctx.timestamp,
+    waitingGameId: undefined,
+    waitingSince: undefined,
+  });
+});
 
 export const findGame = spacetimedb.reducer(ctx => {
   const me = ctx.db.player.identity.find(ctx.sender);
@@ -30,13 +42,40 @@ export const findGame = spacetimedb.reducer(ctx => {
   });
   addSeat(ctx, created.id, 0, ctx.sender, me.name, false);
   schedule(ctx, created.id, 0, 'BotJoin', rules.botJoinSeconds);
+
+  if (ctx.connectionId) {
+    const session = ctx.db.clientConnection.connectionId.find(ctx.connectionId);
+    if (session) {
+      ctx.db.clientConnection.connectionId.update({
+        ...session,
+        waitingGameId: created.id,
+        waitingSince: ctx.timestamp,
+      });
+    }
+  }
 });
 
-// Nobody should be matched with a player who has left.
 export const onDisconnect = spacetimedb.clientDisconnected(ctx => {
-  const current = currentGame(ctx);
-  if (current?.gameRow.phase.tag === 'Waiting') {
-    deleteGame(ctx, current.gameRow.id);
+  if (!ctx.connectionId) return;
+  const session = ctx.db.clientConnection.connectionId.find(ctx.connectionId);
+  ctx.db.clientConnection.connectionId.delete(ctx.connectionId);
+  if (!session?.waitingGameId || !session.waitingSince) return;
+
+  // HTTP reducer calls (`spacetime call find_game`) run connect -> call -> disconnect
+  // back-to-back on an ephemeral connectionId; leave those waiting games open.
+  const beforeCall =
+    session.waitingSince.microsSinceUnixEpoch -
+    session.connectedAt.microsSinceUnixEpoch;
+  const afterCall =
+    ctx.timestamp.microsSinceUnixEpoch -
+    session.waitingSince.microsSinceUnixEpoch;
+  if (beforeCall < EPHEMERAL_CALL_MICROS && afterCall < EPHEMERAL_CALL_MICROS) {
+    return;
+  }
+
+  const waiting = ctx.db.game.id.find(session.waitingGameId);
+  if (waiting?.phase.tag === 'Waiting') {
+    deleteGame(ctx, waiting.id);
   }
 });
 

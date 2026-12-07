@@ -28,7 +28,6 @@ export const decks: Kind = {
     const twice = ids.find((card, i) => ids.indexOf(card) !== i);
     if (twice) fail(`card ${nameOf(CardCode, twice)} is listed twice`);
     const size = cards.reduce((sum, card) => sum + card.copies, 0);
-    // seat.deckCount is a u8.
     whole(size, 'the deck size', 1, 255);
     ctx.db.deckDefinition.insert({ id, cards });
   },

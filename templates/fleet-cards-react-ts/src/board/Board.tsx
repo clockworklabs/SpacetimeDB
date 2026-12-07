@@ -1,27 +1,19 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import type { Timestamp } from 'spacetimedb';
 import { AimArrow } from './AimArrow';
-import { DeckPile, DraggedCard, HandCard, ShipUnit, ShipWreck } from './Cards';
+import { DeckPile, DraggedCard, HandCard, ShipUnit } from './Cards';
 import { Mothership } from './Mothership';
+import { TurnBar } from './TurnBar';
 import type * as Types from '../module_bindings/types';
-import {
-  BIG_HIT,
-  blast,
-  calm,
-  IMPACT_MS,
-  slowMotion,
-  zoomTo,
-} from '../motion/animate';
+import { IMPACT_MS } from '../motion/animate';
+import { DamagePops, ShipWreck } from '../motion/Effects';
 import { PlayedCard } from '../motion/PlayedCard';
-import { play } from '../motion/sound';
-import { useBoardMotion } from '../motion/useBoardMotion';
+import { useBoardMotion, useFinale } from '../motion/useBoardMotion';
 import { useMoves } from '../motion/useMoves';
 import { useSentCards } from '../motion/useSentCards';
 import {
@@ -39,33 +31,9 @@ import {
   type Source,
 } from './targeting';
 import { useDrag } from './useDrag';
-import { useTimeLeft } from './useTimeLeft';
 import type { BoardState } from './boardState';
-// Imported after the component stylesheets so the aiming rules win.
+// Import after component stylesheets so targeting overrides take precedence.
 import './Board.css';
-
-function TurnTimer({
-  deadline,
-  length,
-}: {
-  deadline: Timestamp;
-  length: number;
-}) {
-  const timeLeft = useTimeLeft(deadline);
-  const seconds = Math.ceil(timeLeft / 1000);
-  const fraction = Math.min(1, timeLeft / (length * 1000));
-  return (
-    <span className={seconds <= 10 ? 'timer urgent' : 'timer'}>
-      <span className="timer-track">
-        <span
-          className="timer-fill"
-          style={{ transform: `scaleX(${fraction})` }}
-        />
-      </span>
-      <span className="timer-value">{seconds}</span>
-    </span>
-  );
-}
 
 function Lane({
   slots,
@@ -115,13 +83,6 @@ function EmptySlot({
   );
 }
 
-// How long the killing blow plays in slow motion before the result.
-const FINALE_MS = 1800;
-
-// Spark angles, turned a different way for each number.
-const SPARKS = [0, 75, 140, 215, 290];
-const HEAVY_SPARKS = [0, 40, 95, 140, 190, 235, 280, 325];
-
 type BoardProps = {
   game: Types.Game;
   rules: Types.Rules;
@@ -153,7 +114,7 @@ export function Board({
     live
   );
   const { me, enemy, myShips, enemyShips } = drawnBoard;
-  // Aim from the live board, because the drawn board can lag behind.
+  // Compute valid targets against live server state rather than the animation queue.
   const fleets = {
     myShips: live.myShips,
     enemyShips: live.enemyShips,
@@ -170,40 +131,19 @@ export function Board({
     pending
   );
 
-  // The killing blow: the mothership explodes in slow motion and the page
-  // zooms in on it before the result shows.
   const dead =
     me.hull <= 0
       ? MY_MOTHERSHIP
       : enemy.hull <= 0
         ? ENEMY_MOTHERSHIP
         : undefined;
-  const [finaleDone, setFinaleDone] = useState(dead !== undefined);
-  useLayoutEffect(() => {
-    if (!dead || finaleDone) return;
-    // A card's damage lands IMPACT_MS after the move.
-    const wait = current?.move.kind.tag === 'Card' ? IMPACT_MS : 0;
-    const boom = window.setTimeout(() => {
-      const root = board.current;
-      const box = locate(dead);
-      play('boom', 3);
-      if (!root || !box) return;
-      const tone = dead === MY_MOTHERSHIP ? 'var(--green)' : 'var(--red)';
-      blast(root, box, tone, FINALE_MS + 1000);
-      slowMotion(root, FINALE_MS);
-      zoomTo(box, FINALE_MS);
-    }, wait);
-    const done = window.setTimeout(
-      () => setFinaleDone(true),
-      calm() ? wait : wait + FINALE_MS
-    );
-    return () => {
-      window.clearTimeout(boom);
-      window.clearTimeout(done);
-    };
-    // Only the moment the mothership is destroyed matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dead]);
+  const finaleDone = useFinale(
+    board,
+    dead,
+    dead === MY_MOTHERSHIP,
+    current?.move.kind.tag === 'Card',
+    locate
+  );
 
   const [armed, setArmed] = useState<Source>();
   const { sent, send, forget } = useSentCards(board);
@@ -276,7 +216,7 @@ export function Board({
     cancel();
   }, [myTurn, cancel]);
 
-  // The clicked slot disappears, so focus moves to the ship in its place.
+  // Move keyboard focus to the newly spawned ship after its empty slot unmounts.
   useEffect(() => {
     const ship = myShips.find(row => row.slot === placing.current);
     if (!ship) return;
@@ -339,20 +279,6 @@ export function Board({
       : game.activeSeat === me.seatIndex
         ? 'ally'
         : 'enemy';
-  const turnText =
-    turnOwner === 'nobody'
-      ? 'Game over'
-      : turnOwner === 'ally'
-        ? 'Your turn'
-        : `${enemy.name}'s turn`;
-
-  // A new turn is called out once the moves before it have been shown.
-  const [calledTurn, setCalledTurn] = useState<number>();
-  useEffect(() => {
-    if (current || calledTurn === game.turn) return;
-    setCalledTurn(game.turn);
-    if (turnOwner === 'ally') play('turn');
-  }, [current, calledTurn, game.turn, turnOwner]);
   const boardClasses = ['board', aim?.harm && 'harm', dragging && 'dragging']
     .filter(Boolean)
     .join(' ');
@@ -414,32 +340,17 @@ export function Board({
         {wrecksOf(true)}
       </div>
 
-      <div className={`turn-bar turn-${turnOwner}`}>
-        <span className="turn-label" key={game.turn}>
-          {turnText}
-        </span>
-        {/* The label already says it to a screen reader. */}
-        {playing && calledTurn !== undefined && (
-          <span
-            aria-hidden="true"
-            className="turn-banner"
-            key={`banner-${calledTurn}`}
-          >
-            {turnText}
-          </span>
-        )}
-        {playing ? (
-          <TurnTimer deadline={game.deadline} length={rules.turnSeconds} />
-        ) : (
-          <span className="timer">
-            <span className="timer-track" />
-            <span className="timer-value">&nbsp;</span>
-          </span>
-        )}
-        <button disabled={!myTurn} onClick={onEndTurn} type="button">
-          End turn
-        </button>
-      </div>
+      <TurnBar
+        turn={game.turn}
+        turnOwner={turnOwner}
+        enemyName={enemy.name}
+        playing={playing}
+        busy={Boolean(current)}
+        myTurn={myTurn}
+        deadline={game.deadline}
+        turnSeconds={rules.turnSeconds}
+        onEndTurn={onEndTurn}
+      />
 
       <div className={zoneClasses('ally', MY_ZONE)} data-target={MY_ZONE}>
         <Lane
@@ -462,13 +373,15 @@ export function Board({
             const attacker: Source = { kind: 'ship', id: ship.id };
             const canAttack =
               myTurn &&
-              live.myShips.some(row => row.id === ship.id && row.ready);
+              live.myShips.some(
+                row => row.id === ship.id && row.ready && row.attack > 0
+              );
             return (
               <ShipUnit
                 key={ship.id.toString()}
                 ship={ship}
                 target={target}
-                ready={myTurn && ship.ready}
+                ready={myTurn && ship.ready && ship.attack > 0}
                 selected={aimingWith('ship', ship.id)}
                 targetable={canTarget(target)}
                 aimed={over === target}
@@ -519,7 +432,6 @@ export function Board({
                   card === carried
                 }
                 onClick={() => toggle(play)}
-                // Disabled buttons still receive pointer events.
                 onPointerDown={playable ? press(play) : undefined}
                 onCast={
                   aimingWithCard && !isShip && !dragging && aim && !aim.arrow
@@ -572,43 +484,8 @@ export function Board({
           resolved={!pending}
         />
       )}
-      {pops.map(({ key, x, y, kind, amount, delay }) => (
-        <span
-          aria-hidden="true"
-          className={`pop ${kind.toLowerCase()}${kind === 'Damage' && amount >= BIG_HIT ? ' big' : ''}`}
-          key={key}
-          style={
-            {
-              left: x,
-              top: y,
-              '--delay': `${delay}ms`,
-              '--spin': `${(key * 67) % 360}deg`,
-            } as CSSProperties
-          }
-        >
-          <span className="pop-burst" />
-          {kind === 'Damage' &&
-            (amount >= BIG_HIT ? HEAVY_SPARKS : SPARKS).map(turn => (
-              <span
-                className="pop-spark"
-                key={turn}
-                style={
-                  {
-                    '--turn': `${turn + ((key * 47) % 360)}deg`,
-                  } as CSSProperties
-                }
-              />
-            ))}
-          <span className="pop-number">
-            {kind === 'Damage'
-              ? `-${amount}`
-              : kind === 'Boost'
-                ? `+${amount}/+${amount}`
-                : `+${amount}`}
-          </span>
-        </span>
-      ))}
-      {!current && (!dead || finaleDone) && result}
+      <DamagePops pops={pops} />
+      {!current && finaleDone && result}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import type { Ctx, Effect, Seat, ShipRow } from '../schema';
-import { schedule } from '../timers/schedule';
+import { schedule } from '../timers';
 import { rulesOf, seatOf } from './board';
 
 export function damageShip(

@@ -14,18 +14,16 @@ type Side = Exclude<AimTag, 'None'>;
 type Picked = { ships: bigint[]; motherships: number[] };
 
 export type Action = {
-  // The side a target is picked from. No side: the action takes no target.
+  // Omit when the action takes no target (e.g. Draw).
   side?: Side;
   shipsOnly?: true;
   text(amount: number, target: string | undefined): string;
-  // Returns the ships it destroyed.
   run(use: AbilityUse, amount: number, picked: Picked): ShipRow[];
-  // null: the computer keeps the card. No target: a mothership.
+  // Return null to hold the card, or { target: undefined } to target a mothership.
   botTarget?(use: AbilityUse, amount: number): { target?: bigint } | null;
 };
 
 export type Target = {
-  // No side: the action's side.
   side?: Side;
   text?: string;
   chosen?: true;

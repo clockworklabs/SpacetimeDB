@@ -4,6 +4,7 @@ import './App.css';
 import { Board } from './board/Board';
 import { GameMenu } from './board/GameMenu';
 import { reducers, tables } from './module_bindings';
+import { useWarmMoves } from './motion/useMoves';
 import { Lobby, NameForm, Radar, Result } from './Screens';
 import { boardOf } from './board/boardState';
 
@@ -23,6 +24,7 @@ function App() {
     .filter(row => identity?.isEqual(row.identity))
     .sort((a, b) => Number(b.gameId - a.gameId))[0];
   const game = games.find(row => row.id === mySeat?.gameId);
+  useWarmMoves(game?.phase.tag === 'Finished' ? undefined : game?.id);
   const [[rules], rulesReady] = useTable(tables.rules);
   const setName = useReducer(reducers.setName);
   const findGame = useReducer(reducers.findGame);

@@ -1,4 +1,4 @@
-// Tables store these numbers, so a code never changes once used. 0 is never a code.
+// Persisted in database rows; do not renumber existing IDs. Reserve 0 as unused.
 
 export const CardCode = {
   ScrapDrone: 1,

@@ -10,6 +10,7 @@ import {
   tables,
   type DbConnection,
   type EventContext,
+  type SubscriptionHandle,
 } from '../module_bindings';
 import type * as Types from '../module_bindings/types';
 import { boardOf, type BoardState } from '../board/boardState';
@@ -40,9 +41,68 @@ function timingOf({ move, mine }: Step) {
   }
 }
 
-// Views cannot read event tables yet, so `move` is subscribed to directly.
-// The SDK applies the rows a move changed before running its callback.
-// useSyncExternalStore renders a move together with the rows it changed.
+type SharedMoveSub = {
+  users: number;
+  closing?: number;
+  handle: SubscriptionHandle;
+  listeners: Set<() => void>;
+};
+
+const activeSubs = new WeakMap<DbConnection, Map<bigint, SharedMoveSub>>();
+
+// Keeps one move subscription open across Waiting -> Playing and StrictMode remounts.
+function retainMoves(
+  connection: DbConnection,
+  gameId: bigint,
+  onApplied?: () => void
+) {
+  let byGame = activeSubs.get(connection);
+  if (!byGame) {
+    byGame = new Map();
+    activeSubs.set(connection, byGame);
+  }
+  let entry = byGame.get(gameId);
+  if (!entry) {
+    const listeners = new Set<() => void>();
+    const handle = connection
+      .subscriptionBuilder()
+      .onApplied(() => listeners.forEach(fn => fn()))
+      .subscribe(tables.move.where(row => row.gameId.eq(gameId)));
+    entry = { users: 0, handle, listeners };
+    byGame.set(gameId, entry);
+  }
+  if (entry.closing !== undefined) {
+    window.clearTimeout(entry.closing);
+    entry.closing = undefined;
+  }
+  entry.users++;
+  if (onApplied) entry.listeners.add(onApplied);
+  const current = entry;
+  const map = byGame;
+  return () => {
+    if (onApplied) current.listeners.delete(onApplied);
+    current.users--;
+    if (current.users <= 0) {
+      current.closing = window.setTimeout(() => {
+        if (current.users <= 0) {
+          current.handle.unsubscribe();
+          map.delete(gameId);
+        }
+      }, 0);
+    }
+  };
+}
+
+export function useWarmMoves(gameId: bigint | undefined) {
+  const connection = useSpacetimeDB().getConnection() as DbConnection | null;
+  useEffect(() => {
+    if (!connection || gameId === undefined) return;
+    return retainMoves(connection, gameId);
+  }, [connection, gameId]);
+}
+
+// Event tables cannot be queried through views yet, so subscribe to `move` directly
+// and pair each event with pre/post board snapshots via useSyncExternalStore.
 export function useMoves(gameId: bigint, live: BoardState) {
   const connection = useSpacetimeDB().getConnection() as DbConnection | null;
   const seatIndex = live.me.seatIndex;
@@ -55,14 +115,13 @@ export function useMoves(gameId: bigint, live: BoardState) {
       const read = () =>
         boardOf(db.mySeats.iter(), db.myShips.iter(), gameId, seatIndex);
       let board = read();
-      const moves = connection
-        .subscriptionBuilder()
-        .onApplied(() => {
-          board = read();
-        })
-        .subscribe(tables.move.where(row => row.gameId.eq(gameId)));
+      let moved = false;
+      const release = retainMoves(connection, gameId, () => {
+        if (!moved) board = read();
+      });
       const onMove = (_ctx: EventContext, move: Types.Move) => {
         if (move.gameId !== gameId) return;
+        moved = true;
         const before = board;
         const after = read();
         board = after;
@@ -74,7 +133,7 @@ export function useMoves(gameId: bigint, live: BoardState) {
       db.move.onInsert(onMove);
       return () => {
         db.move.removeOnInsert(onMove);
-        moves.unsubscribe();
+        release();
       };
     },
     [connection, gameId, seatIndex]

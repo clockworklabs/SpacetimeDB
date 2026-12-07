@@ -12,7 +12,6 @@ import { FleetMark } from '../art/Motherships';
 import { ShipArt } from '../art/Ships';
 import { SpellArt } from '../art/Spells';
 import type * as Types from '../module_bindings/types';
-import { PIECES, type Box } from '../motion/animate';
 import type { Drag } from './useDrag';
 
 function weightClass(cost: number) {
@@ -113,7 +112,7 @@ export function ShipUnit({
   const damaged = ship.hull < ship.maxHull;
   const classes = [
     'unit',
-    !ship.ready && 'idle',
+    (!ship.ready || ship.attack === 0) && 'idle',
     selected && 'selected',
     targetable && 'targetable',
     aimed && 'aimed',
@@ -131,7 +130,7 @@ export function ShipUnit({
         ship: true,
       })}
       aria-pressed={ready && !targetable ? Boolean(selected) : undefined}
-      // aria-disabled, not disabled, keeps the ship reachable by keyboard.
+      // Use aria-disabled instead of disabled so inactive ships stay focusable via keyboard.
       aria-disabled={!onClick}
       className={classes}
       data-slide={target}
@@ -168,7 +167,6 @@ export function ShipUnit({
   );
 }
 
-// CSS cannot fit text to its box, so Cards.css scales by letter count.
 const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
@@ -231,55 +229,6 @@ function CardFace({ card }: { card: CardLook }) {
   );
 }
 
-export function ShipWreck({
-  ship,
-  box,
-  delay,
-}: {
-  ship: Types.Ship;
-  box: Box;
-  delay: number;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      className={ship.holo ? 'wreck holo' : 'wreck'}
-      style={
-        {
-          left: box.left,
-          top: box.top,
-          width: box.width,
-          '--delay': `${delay}ms`,
-          '--power': Math.min(1, ship.maxHull / 6),
-        } as CSSProperties
-      }
-    >
-      <span className="wreck-ship">
-        <Emblem
-          seed={ship.name}
-          hull={0}
-          maxHull={ship.maxHull}
-          holo={ship.holo}
-        >
-          <ShipArt card={ship.definitionId} />
-        </Emblem>
-      </span>
-      <span className="wreck-glow" />
-      <span className="wreck-burst" />
-      <span className="wreck-shock" />
-      {PIECES.map(({ x, y, turn }, index) => (
-        <span
-          className="wreck-piece"
-          key={index}
-          style={
-            { '--x': x, '--y': y, '--turn': `${turn}deg` } as CSSProperties
-          }
-        />
-      ))}
-    </span>
-  );
-}
-
 function CardBack() {
   return (
     <span className="card card-back">
@@ -310,7 +259,6 @@ function lookOf(card: CardLook) {
   ];
 }
 
-// Where the mouse is on a holo card, from 0 to 1, for its tilt and sheen.
 function lean(event: PointerEvent<HTMLElement>) {
   if (event.pointerType !== 'mouse') return;
   const card = event.currentTarget;
@@ -387,7 +335,6 @@ export const LooseCard = forwardRef<
   );
 });
 
-// Drawn over the page because the scrolling hand clips its children.
 export function DraggedCard({
   card,
   drag,

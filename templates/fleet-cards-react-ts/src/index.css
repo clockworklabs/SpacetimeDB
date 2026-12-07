@@ -19,6 +19,15 @@
   --teal: #00ccb4;
   --orange: #ff9e9e;
   --red: #ff4c4c;
+  --mark: #f4f6fc;
+  --disc: #090a0c;
+  --ring-grey: #8d929b;
+  --line: rgb(213 216 222 / 55%);
+  --rail: #b9bec6;
+  --channel: #0b0c0e;
+  --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+  --card-w: 150px;
+  --card-h: 224px;
   --sans: Inter, 'Segoe UI', Arial, sans-serif;
   --mono: 'Source Code Pro', ui-monospace, Consolas, monospace;
 

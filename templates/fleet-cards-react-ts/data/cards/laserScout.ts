@@ -1,5 +1,5 @@
-import { CardCode } from '../../src/codes.ts';
-import type { CardFile } from '../../src/staticData/cards.ts';
+import { CardCode } from '../../spacetimedb/src/codes.ts';
+import type { CardFile } from '../../spacetimedb/src/staticData/cards.ts';
 
 export default {
   id: CardCode.LaserScout,

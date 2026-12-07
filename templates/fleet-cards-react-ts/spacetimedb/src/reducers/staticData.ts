@@ -31,7 +31,6 @@ export const stageData = spacetimedb.reducer(
   }
 );
 
-// Replaces all game data at once, or changes nothing.
 export const commitStagedData = spacetimedb.reducer(ctx => {
   requireAdmin(ctx);
   for (const file of ctx.db.stagedData.iter()) {
