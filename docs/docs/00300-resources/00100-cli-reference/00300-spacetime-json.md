@@ -105,9 +105,9 @@ Each sending database with dependencies must define `module-path`. Dependencies 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Local dependency name passed to receiver binding generation; not the receiver's database name |
-| `module-path` | One source required | Receiver source directory; takes precedence over `database` when both are set |
+| `module-path` | One source required | Receiver source directory; takes precedence over `database` when both are set without `server` |
 | `database` | One source required | Without `server`, the exact name of another target in the same config, used to look up its local module source. With `server`, the name or identity of a database published on that server |
-| `server` | No | Server of a published `database`, as a nickname from the CLI config or a URL. Fetches that database's schema instead of building a module. Can't be combined with `module-path` |
+| `server` | No | Server of a published `database`, as a nickname from the CLI config or a URL. Fetches that database's schema instead of building a module. Can't be combined with `module-path`, `build-options` or `dotnet-version` |
 | `out-dir` | No | Output directory, relative to the config directory |
 | `build-options` | No | Receiver build options when using a direct `module-path` |
 | `dotnet-version` | No | Receiver .NET SDK version when using a direct `module-path` |

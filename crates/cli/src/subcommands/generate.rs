@@ -279,10 +279,13 @@ fn dependency_generate_entry(
         let server = server
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("dependency `{name}`: `server` must be a string"))?;
-        anyhow::ensure!(
-            !dependency.contains_key("module-path"),
-            "dependency `{name}` sets both `server` and `module-path`; `server` names the server of a published `database`"
-        );
+        // A published database is not built, so the keys that locate or build a module don't apply.
+        for key in ["module-path", "build-options", "dotnet-version"] {
+            anyhow::ensure!(
+                !dependency.contains_key(key),
+                "dependency `{name}` sets both `server` and `{key}`; `server` names the server of a published `database`"
+            );
+        }
         let database = dependency
             .get("database")
             .and_then(|v| v.as_str())
@@ -572,6 +575,15 @@ fn prepare_generate_run_configs<'a>(
             if module_name.is_none() {
                 return Err(anyhow::anyhow!("--unreal-module-name is required for --lang unrealcpp"));
             }
+        }
+
+        // A published database's schema comes from its server, so a module source would be ignored.
+        if let Some(PublishedDatabase { database, .. }) = &published {
+            anyhow::ensure!(
+                wasm_file.is_none() && js_file.is_none() && !command_config.is_from_cli("module_path"),
+                "`{database}` is a published database, so its schema is fetched from its server; \
+                 --module-path, --bin-path and --js-path can't be used with it"
+            );
         }
 
         // Validate module source path for source-based generation.
@@ -1765,6 +1777,19 @@ mod tests {
             error(serde_json::json!({ "name": "auth", "database": "auth-db", "server": "local", "module-path": "auth" })),
             "dependency `auth` sets both `server` and `module-path`; `server` names the server of a published `database`"
         );
+        for (key, value) in [
+            ("build-options", serde_json::json!("--release")),
+            ("dotnet-version", serde_json::json!(8)),
+        ] {
+            let mut dependency = serde_json::json!({ "name": "auth", "database": "auth-db", "server": "local" });
+            dependency[key] = value;
+            assert_eq!(
+                error(dependency),
+                format!(
+                    "dependency `auth` sets both `server` and `{key}`; `server` names the server of a published `database`"
+                )
+            );
+        }
         assert_eq!(
             error(serde_json::json!({ "name": "auth", "database": "auth-db", "server": 3000 })),
             "dependency `auth`: `server` must be a string"
@@ -1772,6 +1797,41 @@ mod tests {
         // Without `server`, a database must be a target in this config.
         assert!(error(serde_json::json!({ "name": "auth", "database": "auth-db" }))
             .contains("which is not defined in this spacetime.json. To use a database that is already published, also set `server`."));
+    }
+
+    #[test]
+    fn test_published_dependency_rejects_module_source_from_cli() {
+        let cmd = cli();
+        let schema = build_generate_config_schema(&cmd).unwrap();
+        let temp = tempfile::TempDir::new().unwrap();
+        let sender = temp.path().join("sender");
+        fs::create_dir_all(&sender).unwrap();
+        fs::write(sender.join("Cargo.toml"), "").unwrap();
+        let config: SpacetimeConfig = serde_json::from_value(serde_json::json!({
+            "database": "sender",
+            "module-path": "sender",
+            "dependencies": [{ "name": "auth", "database": "auth-db", "server": "maincloud" }]
+        }))
+        .unwrap();
+        for source in [
+            ["--bin-path", "receiver.wasm"],
+            ["--js-path", "receiver.js"],
+            ["--module-path", "receiver"],
+        ] {
+            let matches = cmd
+                .clone()
+                .get_matches_from(["generate", "sender"].into_iter().chain(source));
+            let configs = get_filtered_generate_configs(&config, &cmd, &schema, &matches).unwrap();
+            let error = prepare_generate_run_configs(configs, true, Some(temp.path()))
+                .expect_err("a module source should be rejected for a published database")
+                .to_string();
+            assert_eq!(
+                error,
+                "`auth-db` is a published database, so its schema is fetched from its server; \
+                 --module-path, --bin-path and --js-path can't be used with it",
+                "{source:?}"
+            );
+        }
     }
 
     #[test]
