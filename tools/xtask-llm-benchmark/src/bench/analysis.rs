@@ -9,8 +9,6 @@ use spacetimedb_data_structures::map::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
-/// Larger context (docs, rustdoc) is left out rather than cut: an excerpt misleads the gap analysis.
-const MAX_CONTEXT_BYTES: usize = 100_000;
 const MAX_CODE_CHARS: usize = 8_000;
 const MAX_REASON_CHARS: usize = 5_000;
 
@@ -188,7 +186,7 @@ pub fn build_prompt(
         count = failures.len(),
     );
 
-    let context = context.filter(|c| has_context(mode) && c.len() <= MAX_CONTEXT_BYTES);
+    let context = context.filter(|_| has_context(mode));
     if let Some(context) = context {
         prompt.push_str(&format!("### Context supplied to the model\n\n```\n{context}\n```\n\n"));
     }
@@ -398,13 +396,23 @@ fn percent(passed: u32, total: u32) -> f64 {
     }
 }
 
+/// Each failed scorer's error, or the values it recorded when it failed without one.
 fn extract_reasons(details: &HashMap<String, ScoreDetails>) -> Vec<String> {
     details
         .iter()
-        .filter_map(|(name, score)| {
-            score
-                .failure_reason()
-                .map(|r| format!("{}: {}", name, reason_excerpt(&r)))
+        .filter(|(_, score)| !score.pass)
+        .map(|(name, score)| {
+            let reason = match score.notes.get("error").and_then(|e| e.as_str()) {
+                Some(error) => reason_excerpt(error),
+                None => {
+                    let mut notes = score.notes.clone();
+                    if let Some(fields) = notes.as_object_mut() {
+                        fields.retain(|_, value| !value.is_null());
+                    }
+                    truncate(&notes.to_string(), MAX_REASON_CHARS).to_string()
+                }
+            };
+            format!("{name}: {reason}")
         })
         .collect()
 }
@@ -493,26 +501,18 @@ mod tests {
             scorers: HashMap::default(),
             output: None,
         };
-        let prompt_with = |context: &str| {
-            build_prompt(
-                "typescript",
-                "guidelines",
-                "test-model",
-                Some(context),
-                Path::new("missing-benchmark-root"),
-                std::slice::from_ref(&failed),
-            )
-        };
-
         let context = "Use transactions for procedure writes.\n".repeat(2_000);
-        let prompt = prompt_with(&context);
+        let prompt = build_prompt(
+            "typescript",
+            "guidelines",
+            "test-model",
+            Some(&context),
+            Path::new("missing-benchmark-root"),
+            &[failed],
+        );
         assert!(prompt.contains(&context));
         assert!(prompt.contains("What is missing or unclear in the AI guidelines"));
         assert!(!prompt.contains("AI guidelines was not supplied"));
-
-        let prompt = prompt_with(&"x".repeat(MAX_CONTEXT_BYTES + 1));
-        assert!(!prompt.contains("### Context supplied to the model"));
-        assert!(prompt.contains("AI guidelines was not supplied"));
     }
 
     #[test]
@@ -610,11 +610,26 @@ mod tests {
             partial: 0.0,
             notes: serde_json::json!({ "error": PUBLISH_ERROR }),
         };
+        let row_count = ScoreDetails {
+            pass: false,
+            partial: 0.0,
+            notes: serde_json::json!({
+                "actual": 0,
+                "expected": 1,
+                "sql": "SELECT COUNT(*) FROM order",
+                "golden_db": null,
+            }),
+        };
         let failed = Failure {
             task: "t_001".to_string(),
             passed: 1,
-            total: 2,
-            scorers: [("publish_error".to_string(), publish_error)].into_iter().collect(),
+            total: 3,
+            scorers: [
+                ("publish_error".to_string(), publish_error),
+                ("row_count".to_string(), row_count),
+            ]
+            .into_iter()
+            .collect(),
             output: Some("```rust\nuse spacetimedb::table;\n```".to_string()),
         };
         let prompt = build_prompt("rust", "no_context", "test-model", None, &bench_root, &[failed]);
@@ -629,6 +644,10 @@ mod tests {
             "{prompt}"
         );
         assert!(prompt.contains("expected `i64`, found `u64`"), "{prompt}");
+        assert!(
+            prompt.contains(r#"row_count: {"actual":0,"expected":1,"sql":"SELECT COUNT(*) FROM order"}"#),
+            "{prompt}"
+        );
         assert!(
             prompt.contains("Generated:\n```rust\nuse spacetimedb::table;\n```"),
             "{prompt}"
