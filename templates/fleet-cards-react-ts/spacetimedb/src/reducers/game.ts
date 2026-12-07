@@ -32,6 +32,14 @@ export const findGame = spacetimedb.reducer(ctx => {
   schedule(ctx, created.id, 0, 'BotJoin', rules.botJoinSeconds);
 });
 
+// Nobody should be matched with a player who has left.
+export const onDisconnect = spacetimedb.clientDisconnected(ctx => {
+  const current = currentGame(ctx);
+  if (current?.gameRow.phase.tag === 'Waiting') {
+    deleteGame(ctx, current.gameRow.id);
+  }
+});
+
 export const endTurn = spacetimedb.reducer(ctx => {
   const { gameRow } = startMove(ctx);
   turns.endTurn(ctx, gameRow.id);

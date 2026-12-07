@@ -7,7 +7,7 @@ const gameData = (): Plugin => ({
   apply: (_, { command, mode }) => command === 'serve' && mode !== 'test',
   configureServer({ config }) {
     uploadData(config.env).then(
-      count => config.logger.info(`Uploaded ${count} data files`),
+      uploaded => config.logger.info(`Uploaded ${uploaded}`),
       error => config.logger.error(`Data upload failed: ${error.message}`)
     );
   },

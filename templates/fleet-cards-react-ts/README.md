@@ -110,7 +110,8 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 ## Understand game data
 
-- The dev server uploads `spacetimedb/data` when it starts. After an edit, run `npm run upload-data`.
+- The dev server uploads `spacetimedb/data` when it starts. After an edit, or a publish that clears the database, run `npm run upload-data`.
+- To upload to a deployed database, put its `VITE_SPACETIMEDB_HOST` and `VITE_SPACETIMEDB_DB_NAME` in `.env.production`, the file a production build reads, and run `npm run upload-data production`.
 - Each data folder or top-level file has a loader in `spacetimedb/src/staticData/`.
 - Cards, decks, triggers, actions and targets have number ids, named in `spacetimedb/src/codes.ts`. Never change an id once used, because tables store the number.
 - Data files are TypeScript, so editors check them against the server's types. The server checks everything again on upload.
@@ -120,7 +121,7 @@ A move arrives in the same update as the rows it changed, so `useMoves` has the 
 
 ## Understand cards and abilities
 
-A card is a Ship or a Spell. Passives, such as Shield, are always on. Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload, so the client has no card logic.
+A card is a Ship or a Spell. Passives, such as Shield, are always on. Each ability combines a trigger, an action, a target and an amount. Actions and targets are handlers in `spacetimedb/src/abilities/`, one file each. The server writes the card text on upload. The client highlights legal moves as a hint.
 
 ## Customize the game
 

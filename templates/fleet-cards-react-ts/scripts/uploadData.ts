@@ -73,12 +73,13 @@ export async function uploadData(env: Record<string, string>) {
   }
   if (batch.length > 0) await call('stage_data', [batch]);
   await call('commit_staged_data');
-  return count;
+  return `${count} data files to ${db} at ${host}`;
 }
 
 if (import.meta.filename === process.argv[1]) {
-  uploadData(loadEnv('development', process.cwd(), '')).then(
-    count => console.log(`Uploaded ${count} data files`),
+  const mode = process.argv[2] ?? 'development';
+  uploadData(loadEnv(mode, process.cwd(), '')).then(
+    uploaded => console.log(`Uploaded ${uploaded}`),
     error => {
       console.error(`Data upload failed: ${error.message}`);
       process.exitCode = 1;
