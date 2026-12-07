@@ -3,6 +3,7 @@ use spacetimedb_schema::def::{ModuleDef, ProcedureDef, ReducerDef, TableDef, Typ
 use spacetimedb_schema::schema::{Schema, TableSchema};
 mod code_indenter;
 pub mod cpp;
+mod cpp_receiver;
 pub mod csharp;
 pub mod rust;
 pub mod typescript;
@@ -11,7 +12,7 @@ mod util;
 
 pub use self::csharp::Csharp;
 pub use self::rust::Rust;
-pub use self::typescript::TypeScript;
+pub use self::typescript::{ImportExtension, TypeScript};
 pub use self::unrealcpp::UnrealCpp;
 pub use util::private_table_names;
 pub use util::CodegenVisibility;
@@ -27,6 +28,34 @@ impl Default for CodegenOptions {
         Self {
             visibility: CodegenVisibility::OnlyPublic,
         }
+    }
+}
+
+/// Target language and language-specific options for receiver bindings.
+pub enum ReceiverLanguage<'a> {
+    Rust,
+    TypeScript,
+    Csharp { namespace: &'a str },
+    Cpp,
+}
+
+/// Generate receiver binding files without reading or writing the filesystem.
+/// `dependency_name` scopes generated type names across receiver dependencies.
+/// Use `None` for standalone bindings.
+pub fn generate_receiver_bindings(
+    module: &ModuleDef,
+    lang: ReceiverLanguage<'_>,
+    dependency_name: Option<&str>,
+) -> anyhow::Result<Vec<OutputFile>> {
+    match lang {
+        ReceiverLanguage::Rust => Ok(rust::generate_rust_module_bindings(module, dependency_name)),
+        ReceiverLanguage::TypeScript => Ok(typescript::generate_module_bindings(module, dependency_name)),
+        ReceiverLanguage::Csharp { namespace } => Ok(csharp::generate_csharp_module_bindings(
+            module,
+            namespace,
+            dependency_name,
+        )),
+        ReceiverLanguage::Cpp => Ok(cpp_receiver::generate_cpp_module_bindings(module, dependency_name)),
     }
 }
 
