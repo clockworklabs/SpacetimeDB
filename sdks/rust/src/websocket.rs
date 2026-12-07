@@ -38,6 +38,7 @@ use tokio_tungstenite_wasm::{Message as WebSocketMessage, WebSocketStream};
 use crate::compression::decompress_server_message;
 #[cfg(not(feature = "browser"))]
 use crate::db_connection::debug_log;
+use crate::error::InternalError;
 use crate::metrics::CLIENT_METRICS;
 
 #[cfg(not(feature = "browser"))]
@@ -390,10 +391,27 @@ impl WsConnection {
         WebSocketMessage::Binary(bsatn::to_vec(&msg).unwrap().into())
     }
 
+    fn close_frame_error(code: u16, reason: &str) -> Option<crate::Error> {
+        if code == ws::common::CLIENT_CONNECTED_REJECTED_CLOSE_CODE {
+            let msg = if reason.is_empty() {
+                "Connection rejected by client_connected".to_string()
+            } else {
+                reason.to_string()
+            };
+            return Some(crate::Error::FailedToConnect {
+                source: InternalError::new(msg),
+            });
+        }
+        // All other close codes (including 1000 normal closure, 1001 idle timeout / module exit,
+        // and 1013 backpressure) remain clean disconnects so `run_threaded` and `run_background_task`
+        // do not treat routine server closes as fatal errors.
+        None
+    }
+
     #[cfg(not(feature = "browser"))]
     async fn message_loop(
         mut self,
-        incoming_messages: mpsc::UnboundedSender<ws::v2::ServerMessage>,
+        incoming_messages: mpsc::UnboundedSender<crate::Result<ws::v2::ServerMessage>>,
         outgoing_messages: mpsc::UnboundedReceiver<ws::v2::ClientMessage>,
         extra_logging: Option<Arc<Mutex<File>>>,
     ) {
@@ -468,10 +486,33 @@ impl WsConnection {
                             Ok(msg) => maybe_log_error!(
                                 &extra_logging,
                                 "Error sending decoded message to incoming_messages queue",
-                                incoming_messages.unbounded_send(msg)
+                                incoming_messages.unbounded_send(Ok(msg))
                             ),
                         }
                     }
+
+                    Ok(Some(WebSocketMessage::Close(frame))) => {
+                        if let Some(frame) = frame {
+                            let code: u16 = frame.code.into();
+                            let reason: &str = frame.reason.as_str();
+                            log::info!("Connection closed by server (code {code}: {reason})");
+                            if let Some(err) = Self::close_frame_error(code, reason) {
+                                let _ = incoming_messages.unbounded_send(Err(err));
+                            }
+                        } else {
+                            log::info!("Connection closed by server");
+                        }
+                        // Flush tungstenite's queued close reply with a short bound so the server's
+                        // graceful-close handshake completes promptly without letting a stalled
+                        // peer block disconnect delivery.
+                        const CLOSE_REPLY_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
+                        let _ = tokio::time::timeout(
+                            CLOSE_REPLY_FLUSH_TIMEOUT,
+                            SinkExt::flush(&mut self.sock),
+                        )
+                        .await;
+                        break;
+                    },
 
                     Ok(Some(WebSocketMessage::Ping(payload))) => {
                         log::trace!("received ping");
@@ -543,7 +584,7 @@ impl WsConnection {
         extra_logging: Option<Arc<Mutex<File>>>,
     ) -> (
         JoinHandle<()>,
-        mpsc::UnboundedReceiver<ws::v2::ServerMessage>,
+        mpsc::UnboundedReceiver<crate::Result<ws::v2::ServerMessage>>,
         mpsc::UnboundedSender<ws::v2::ClientMessage>,
     ) {
         let (outgoing_send, outgoing_recv) = mpsc::unbounded();
@@ -556,7 +597,7 @@ impl WsConnection {
     pub(crate) fn spawn_message_loop(
         self,
     ) -> (
-        mpsc::UnboundedReceiver<ws::v2::ServerMessage>,
+        mpsc::UnboundedReceiver<crate::Result<ws::v2::ServerMessage>>,
         mpsc::UnboundedSender<ws::v2::ClientMessage>,
     ) {
         let websocket_received = CLIENT_METRICS.websocket_received.with_label_values(&self.db_name);
@@ -569,7 +610,7 @@ impl WsConnection {
         };
 
         let (outgoing_tx, outgoing_rx) = mpsc::unbounded::<ws::v2::ClientMessage>();
-        let (incoming_tx, incoming_rx) = mpsc::unbounded::<ws::v2::ServerMessage>();
+        let (incoming_tx, incoming_rx) = mpsc::unbounded::<crate::Result<ws::v2::ServerMessage>>();
 
         let (mut ws_writer, ws_reader) = self.sock.split();
 
@@ -590,7 +631,7 @@ impl WsConnection {
                             record_metrics(bytes.len());
                             // parse + forward into `incoming_tx`
                             match Self::parse_response(&bytes) {
-                                Ok(msg) => if let Err(_e) = incoming_tx.unbounded_send(msg) {
+                                Ok(msg) => if let Err(_e) = incoming_tx.unbounded_send(Ok(msg)) {
                                     gloo_console::warn!("Incoming receiver dropped.");
                                     break;
                                 },
@@ -603,11 +644,17 @@ impl WsConnection {
                             }
                         },
 
-                        Some(Ok(WebSocketMessage::Close(r))) => {
-                            let reason: String = if let Some(r) = r {
-                                format!("{}:{:?}", r, r.code)
-                            } else {String::default()};
-                            gloo_console::warn!("Connection Closed.", reason);
+                        Some(Ok(WebSocketMessage::Close(frame))) => {
+                            if let Some(frame) = frame {
+                                let code: u16 = frame.code.into();
+                                let reason: &str = frame.reason.as_str();
+                                gloo_console::warn!("Connection Closed.", format!("{code}:{reason}"));
+                                if let Some(err) = Self::close_frame_error(code, reason) {
+                                    let _ = incoming_tx.unbounded_send(Err(err));
+                                }
+                            } else {
+                                gloo_console::warn!("Connection Closed.");
+                            }
                             let _ = ws_writer.close().await;
                             break;
                         },
@@ -645,5 +692,93 @@ impl WsConnection {
         });
 
         (incoming_rx, outgoing_tx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_frame_error_surfaces_client_connected_rejection() {
+        let err = WsConnection::close_frame_error(ws::common::CLIENT_CONNECTED_REJECTED_CLOSE_CODE, "not authorized")
+            .expect("rejection close frame must produce an error");
+        assert!(matches!(err, crate::Error::FailedToConnect { .. }));
+        assert!(err.to_string().contains("not authorized"), "got: {err}");
+
+        let empty = WsConnection::close_frame_error(ws::common::CLIENT_CONNECTED_REJECTED_CLOSE_CODE, "")
+            .expect("empty rejection close frame must still produce an error");
+        assert!(matches!(empty, crate::Error::FailedToConnect { .. }));
+    }
+
+    #[test]
+    fn close_frame_error_treats_other_close_codes_as_clean_disconnect() {
+        for (code, reason) in [
+            (1000, ""),
+            (1001, "idle timeout"),
+            (1001, "module exited"),
+            (1011, "Internal error running client_connected"),
+            (1013, "too many requests"),
+            (4000, "session busy"),
+        ] {
+            assert!(
+                WsConnection::close_frame_error(code, reason).is_none(),
+                "close code {code} ({reason:?}) must remain a clean disconnect"
+            );
+        }
+    }
+
+    #[cfg(not(feature = "browser"))]
+    #[tokio::test]
+    async fn message_loop_surfaces_4001_close_frame_over_websocket() {
+        use tokio_tungstenite::tungstenite::protocol::frame::{coding::CloseCode, CloseFrame};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws =
+                tokio_tungstenite::accept_hdr_async(tcp, |req: &http::Request<()>, mut resp: http::Response<()>| {
+                    if let Some(proto) = req.headers().get(http::header::SEC_WEBSOCKET_PROTOCOL) {
+                        resp.headers_mut()
+                            .insert(http::header::SEC_WEBSOCKET_PROTOCOL, proto.clone());
+                    }
+                    Ok(resp)
+                })
+                .await
+                .unwrap();
+            ws.send(WebSocketMessage::Close(Some(CloseFrame {
+                code: CloseCode::Library(ws::common::CLIENT_CONNECTED_REJECTED_CLOSE_CODE),
+                reason: "rejected by policy".into(),
+            })))
+            .await
+            .unwrap();
+            let _ = ws.next().await;
+        });
+
+        let uri: Uri = format!("ws://{addr}").parse().unwrap();
+        let conn = WsConnection::connect(
+            uri,
+            "test-db",
+            None,
+            None,
+            WsParams {
+                compression: ws::common::Compression::None,
+                confirmed: None,
+            },
+        )
+        .await
+        .unwrap();
+        let (handle, mut incoming_rx, _outgoing_tx) = conn.spawn_message_loop(&runtime::Handle::current(), None);
+        let err = incoming_rx
+            .next()
+            .await
+            .expect("expected error message from close 4001")
+            .expect_err("expected FailedToConnect error");
+        assert!(matches!(err, crate::Error::FailedToConnect { .. }));
+        assert!(err.to_string().contains("rejected by policy"), "got: {err}");
+        handle.await.unwrap();
+        server.await.unwrap();
     }
 }

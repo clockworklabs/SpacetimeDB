@@ -180,13 +180,15 @@ Runs when a client establishes a connection.
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
+import { SenderError } from 'spacetimedb/server';
+
 export const onConnect = spacetimedb.clientConnected((ctx) => {
   console.log(`Client connected: ${ctx.sender}`);
   
   // TypeScript exposes this as ConnectionId | null, so guard it before use.
   const connId = ctx.connectionId;
   if (connId === null) {
-    throw new Error('client connection ID missing');
+    throw new SenderError('client connection ID missing');
   }
   
   // Initialize client session
@@ -290,6 +292,10 @@ The `client_connected` reducer:
   it as nullable or optional, so guard or unwrap it before use.
 - Failure disconnects the client
 - Runs for each distinct connection (WebSocket, HTTP call)
+
+:::note Rejection errors vs internal failures
+Returning a user error (`Err(...)` in Rust/C++, throwing `SenderError` in TypeScript, or throwing an exception in C#) rejects the WebSocket connection with close code `4001` and sends the error message in the close reason. The Rust and TypeScript SDKs surface close code `4001` through `on_connect_error` / `onConnectError` and treat it as a terminal rejection without retrying (support in other SDKs is tracked separately). Internal runtime traps (Rust panics, or throwing a plain `Error` instead of `SenderError` in TypeScript) are treated as internal failures: the server closes the connection with code `1011` and a generic reason, and clients with automatic reconnection retry on reconnect attempts.
+:::
 
 ## Client Disconnected
 

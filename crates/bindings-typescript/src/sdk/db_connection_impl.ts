@@ -288,7 +288,8 @@ function errorFromEvent(value: unknown, fallbackMessage: string): Error {
 function isTerminalConnectError(error: Error): boolean {
   return (
     error instanceof IdentityChangedError ||
-    error instanceof WebSocketProtocolError
+    error instanceof WebSocketProtocolError ||
+    error instanceof ClientConnectedRejectedError
   );
 }
 
@@ -302,7 +303,22 @@ function isAuthError(error: Error): boolean {
 
 class WebSocketProtocolError extends Error {}
 
+/**
+ * Error surfaced when a module's `client_connected` reducer rejects the WebSocket connection
+ * (application close code `4001`).
+ */
+export class ClientConnectedRejectedError extends Error {
+  readonly closeCode = CLIENT_CONNECTED_REJECTED_CLOSE_CODE;
+  constructor(message: string) {
+    super(message);
+  }
+  get name(): string {
+    return 'ClientConnectedRejectedError';
+  }
+}
+
 const SESSION_BUSY_CLOSE_CODE = 4000;
+const CLIENT_CONNECTED_REJECTED_CLOSE_CODE = 4001;
 
 type JwtClaims = { exp?: number; iat?: number };
 
@@ -678,10 +694,29 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
       this.#socketEstablished = false;
       const isCurrent = (): boolean =>
         generation === this.#socketGeneration && !this.#connectionEnded;
-      const handleLoss = (error: Error, isErrorEvent: boolean): void => {
+      const handleLoss = (
+        error: Error,
+        isErrorEvent: boolean,
+        isNormalClose: boolean = false
+      ): void => {
         if (!isCurrent()) return;
         this.isActive = false;
         if (!this.#automaticReconnect) {
+          if (
+            !this.#socketEstablished &&
+            !this.isDisconnectRequested &&
+            (isErrorEvent || !isNormalClose)
+          ) {
+            this.#endConnection(undefined, {
+              alreadyReported: true,
+              callError:
+                error instanceof ClientConnectedRejectedError
+                  ? error
+                  : undefined,
+            });
+            this.#emitter.emit('connectError', this, error);
+            return;
+          }
           this.#emitter.emit(
             isErrorEvent ? 'connectError' : 'disconnect',
             this,
@@ -716,10 +751,15 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
           return;
         }
         const message = `WebSocket closed (code ${event.code}${event.reason ? `: ${event.reason}` : ''})`;
-        const error = [1002, 1003, 1007, 1008].includes(event.code)
-          ? new WebSocketProtocolError(message)
-          : new Error(message);
-        handleLoss(error, false);
+        const error =
+          event.code === CLIENT_CONNECTED_REJECTED_CLOSE_CODE
+            ? new ClientConnectedRejectedError(
+                event.reason || 'Connection rejected by client_connected'
+              )
+            : [1002, 1003, 1007, 1008].includes(event.code)
+              ? new WebSocketProtocolError(message)
+              : new Error(message);
+        handleLoss(error, false, event.code === 1000);
       };
       ws.onerror = event => {
         if (!isCurrent()) return;
@@ -774,7 +814,8 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     const willReconnect =
       this.#automaticReconnect &&
       !this.isDisconnectRequested &&
-      !(error instanceof WebSocketProtocolError);
+      !(error instanceof WebSocketProtocolError) &&
+      !(error instanceof ClientConnectedRejectedError);
 
     if (!willReconnect) {
       this.#endConnection(error);
@@ -795,7 +836,11 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
       return;
     }
     this.#discardSocket();
-    this.#failInFlightCalls(new UnknownCallResultError());
+    this.#failInFlightCalls(
+      error instanceof ClientConnectedRejectedError
+        ? error
+        : new UnknownCallResultError()
+    );
 
     // A failed *initial* connection is not retried: the cause is usually a
     // misconfigured URI or database name that no retry will fix.
@@ -853,7 +898,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
 
   #endConnection(
     disconnectError: Error | undefined,
-    options?: { alreadyReported?: boolean }
+    options?: { alreadyReported?: boolean; callError?: Error }
   ): void {
     if (this.#connectionEnded) {
       return;
@@ -863,7 +908,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     this.#clearReconnectTimer();
     this.#discardSocket();
     this.#removeLivenessListeners();
-    this.#failInFlightCalls(new UnknownCallResultError());
+    this.#failInFlightCalls(options?.callError ?? new UnknownCallResultError());
     if (!options?.alreadyReported) {
       this.#emitter.emit('disconnect', this, disconnectError);
     }
@@ -1488,7 +1533,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
 
       this.#outboundQueue.push(encoded.slice());
       this.#scheduleOutboundFlush();
-    } else {
+    } else if (!this.#connectionEnded) {
       // Use slice() to copy, in case the clientMessageEncoder's buffer gets reused
       // before the connection opens or before a v3 microbatch flush runs.
       this.#outboundQueue.push(encoded.slice());
@@ -1496,7 +1541,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
   }
 
   #rejectCallIfDisconnected(): DisconnectedError | undefined {
-    return this.#automaticReconnect && !this.isActive
+    return (this.#automaticReconnect && !this.isActive) || this.#connectionEnded
       ? new DisconnectedError()
       : undefined;
   }

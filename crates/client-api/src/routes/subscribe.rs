@@ -39,7 +39,9 @@ use spacetimedb::worker_metrics::{
     record_client_rejection, ClientDisconnectCause, ClientDisconnectRecorder, ClientRejectCause, WORKER_METRICS,
 };
 use spacetimedb::Identity;
-use spacetimedb_client_api_messages::websocket::common::SESSION_BUSY_CLOSE_CODE;
+use spacetimedb_client_api_messages::websocket::common::{
+    truncate_ws_close_reason, CLIENT_CONNECTED_REJECTED_CLOSE_CODE, SESSION_BUSY_CLOSE_CODE,
+};
 use spacetimedb_client_api_messages::websocket::v1 as ws_v1;
 use spacetimedb_client_api_messages::websocket::v2 as ws_v2;
 use spacetimedb_client_api_messages::websocket::v3 as ws_v3;
@@ -328,23 +330,26 @@ where
                 connected
             }
             Err(e) => {
-                let cause = match &e {
+                match &e {
                     ClientConnectedError::Rejected(_) => {
                         log::debug!("websocket: Rejecting connection for {client_log_string} due to rejection from client_connected reducer: {e}");
-                        ClientRejectCause::ClientConnectedRejected
                     }
                     ClientConnectedError::OutOfEnergy => {
                         log::debug!("websocket: Rejecting connection for {client_log_string} due to out of energy error from client_connected reducer: {e}");
-                        ClientRejectCause::OutOfEnergy
                     }
-                    ClientConnectedError::DBError(_) | ClientConnectedError::ReducerCall(_) => {
+                    ClientConnectedError::Internal(_)
+                    | ClientConnectedError::DBError(_)
+                    | ClientConnectedError::ReducerCall(_) => {
                         log::warn!(
                             "websocket: Rejecting connection for {client_log_string} due to error running client_connected reducer: {e:#}"
                         );
-                        ClientRejectCause::ClientConnectedError
                     }
-                };
+                }
+                let (cause, close) = client_connected_close_frame(&e);
                 record_client_rejection(db_identity, cause);
+                if let Err(close_err) = send_close_and_drain(&mut ws, close, ws_opts.close_handshake_timeout).await {
+                    log::debug!("websocket: Error refusing connection for {client_log_string}: {close_err}");
+                }
                 return;
             }
         };
@@ -400,6 +405,61 @@ where
     });
 
     Ok(res)
+}
+
+/// Send a WebSocket Close frame and drain incoming frames until the peer's Close reply, EOF, or
+/// `drain_timeout`, matching [`ws_recv_loop`]'s close-handshake convention so unread client frames
+/// in the TCP receive buffer do not trigger a reset that masks the Close frame.
+async fn send_close_and_drain<S>(ws: &mut S, close: CloseFrame, drain_timeout: Duration) -> Result<(), WsError>
+where
+    S: Stream<Item = Result<WsMessage, WsError>> + Sink<WsMessage, Error = WsError> + Unpin,
+{
+    timeout(Duration::from_secs(5), ws.send(WsMessage::Close(Some(close))))
+        .await
+        .map_err(|_| {
+            WsError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "timed out sending close frame",
+            ))
+        })??;
+    let _ = timeout(drain_timeout, async {
+        while let Some(item) = ws.next().await {
+            match item {
+                Ok(WsMessage::Close(_)) | Err(_) => break,
+                Ok(_) => continue,
+            }
+        }
+    })
+    .await;
+    Ok(())
+}
+
+fn client_connected_close_frame(err: &ClientConnectedError) -> (ClientRejectCause, CloseFrame) {
+    match err {
+        ClientConnectedError::Rejected(msg) => (
+            ClientRejectCause::ClientConnectedRejected,
+            CloseFrame {
+                code: CloseCode::from(CLIENT_CONNECTED_REJECTED_CLOSE_CODE),
+                reason: truncate_ws_close_reason(msg).into(),
+            },
+        ),
+        ClientConnectedError::OutOfEnergy => (
+            ClientRejectCause::OutOfEnergy,
+            CloseFrame {
+                code: CloseCode::Again,
+                reason: "Insufficient energy balance to run client_connected".into(),
+            },
+        ),
+        ClientConnectedError::Internal(_) | ClientConnectedError::DBError(_) | ClientConnectedError::ReducerCall(_) => {
+            (
+                ClientRejectCause::ClientConnectedError,
+                CloseFrame {
+                    code: CloseCode::Error,
+                    reason: "Internal error running client_connected".into(),
+                },
+            )
+        }
+    }
 }
 
 struct ActorState {
@@ -2997,5 +3057,65 @@ mod tests {
         };
 
         assert_eq!(expected, toml::from_str(toml).unwrap());
+    }
+
+    #[test]
+    fn client_connected_close_frame_maps_user_and_internal_errors() {
+        let (cause, frame) = client_connected_close_frame(&ClientConnectedError::Rejected("banned".into()));
+        assert!(matches!(cause, ClientRejectCause::ClientConnectedRejected));
+        assert_eq!(frame.code, CloseCode::from(CLIENT_CONNECTED_REJECTED_CLOSE_CODE));
+        assert_eq!(frame.reason.as_str(), "banned");
+
+        let (cause, frame) = client_connected_close_frame(&ClientConnectedError::OutOfEnergy);
+        assert!(matches!(cause, ClientRejectCause::OutOfEnergy));
+        assert_eq!(frame.code, CloseCode::Again);
+
+        let (cause, frame) =
+            client_connected_close_frame(&ClientConnectedError::Internal("secret host diagnostic".into()));
+        assert!(matches!(cause, ClientRejectCause::ClientConnectedError));
+        assert_eq!(frame.code, CloseCode::Error);
+        assert_eq!(frame.reason.as_str(), "Internal error running client_connected");
+
+        let (cause, frame) = client_connected_close_frame(&ClientConnectedError::ReducerCall(
+            spacetimedb::host::module_host::ReducerCallError::WorkerError("actor closed".to_string()),
+        ));
+        assert!(matches!(cause, ClientRejectCause::ClientConnectedError));
+        assert_eq!(frame.code, CloseCode::Error);
+        assert_eq!(frame.reason.as_str(), "Internal error running client_connected");
+    }
+
+    #[tokio::test]
+    async fn send_close_and_drain_delivers_4001_even_with_inflight_client_frame() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let (_, close) = client_connected_close_frame(&ClientConnectedError::Rejected("policy denied".into()));
+            send_close_and_drain(&mut ws, close, Duration::from_secs(2))
+                .await
+                .unwrap();
+        });
+
+        let (mut client_ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
+        // Send a client frame immediately after upgrade (as the TypeScript SDK does for queued calls)
+        // before reading the server's rejection Close frame.
+        client_ws
+            .send(WsMessage::Binary(bytes::Bytes::from_static(b"queued-request")))
+            .await
+            .unwrap();
+
+        let close_frame = loop {
+            match client_ws.next().await.expect("stream ended before Close").unwrap() {
+                WsMessage::Close(frame) => break frame.expect("expected CloseFrame payload"),
+                WsMessage::Ping(_) | WsMessage::Pong(_) => continue,
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        };
+        assert_eq!(close_frame.code, CloseCode::from(CLIENT_CONNECTED_REJECTED_CLOSE_CODE));
+        assert_eq!(close_frame.reason.as_str(), "policy denied");
+        let _ = client_ws.close(None).await;
+        server.await.unwrap();
     }
 }

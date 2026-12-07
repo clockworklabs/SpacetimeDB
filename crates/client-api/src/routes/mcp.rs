@@ -427,7 +427,9 @@ fn reducer_outcome_text(reducer: &str, outcome: ReducerOutcome) -> axum::respons
     let failed = outcome.is_err();
     let text = match outcome {
         ReducerOutcome::Committed => format!("reducer '{reducer}' committed"),
-        ReducerOutcome::Failed(err) => format!("reducer '{reducer}' failed: {err}"),
+        ReducerOutcome::Failed(err) | ReducerOutcome::FailedInternal(err) => {
+            format!("reducer '{reducer}' failed: {err}")
+        }
         ReducerOutcome::BudgetExceeded => format!("reducer '{reducer}' exceeded the energy budget"),
     };
     if failed {

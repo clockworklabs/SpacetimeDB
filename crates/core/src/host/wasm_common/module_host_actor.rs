@@ -1170,7 +1170,9 @@ impl InstanceCommon {
         let (attempt, trapped) = self.call_reducer_with_success_action(Some(tx), params, inst, on_success);
         let (status, payload) = match &attempt.result.outcome {
             ReducerOutcome::Committed => return (Ok(IdcReducerCallOutcome::Recorded(attempt)), trapped),
-            ReducerOutcome::Failed(error) => (StInboundMsgResultStatus::Err, Bytes::copy_from_slice(error.as_bytes())),
+            ReducerOutcome::Failed(error) | ReducerOutcome::FailedInternal(error) => {
+                (StInboundMsgResultStatus::Err, Bytes::copy_from_slice(error.as_bytes()))
+            }
             ReducerOutcome::BudgetExceeded => (
                 StInboundMsgResultStatus::BudgetExceeded,
                 Bytes::from_static(b"Module energy budget exhausted."),

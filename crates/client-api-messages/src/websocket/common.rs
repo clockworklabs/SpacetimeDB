@@ -61,6 +61,32 @@ pub const SERVER_MSG_COMPRESSION_TAG_GZIP: u8 = 2;
 /// connection attempt for backoff purposes.
 pub const SESSION_BUSY_CLOSE_CODE: u16 = 4000;
 
+/// Websocket close code sent when the database module's `client_connected`
+/// reducer rejects the connection.
+///
+/// The close frame's reason carries the module's rejection message, truncated
+/// on a UTF-8 boundary to [`MAX_WS_CLOSE_REASON_BYTES`]. Clients should report
+/// this via `on_connect_error` / `onConnectError` and treat it as terminal
+/// rather than retrying automatically.
+pub const CLIENT_CONNECTED_REJECTED_CLOSE_CODE: u16 = 4001;
+
+/// Maximum UTF-8 byte length of a WebSocket Close frame reason (RFC 6455 §5.5:
+/// 125-byte control frame payload minus the 2-byte status code).
+pub const MAX_WS_CLOSE_REASON_BYTES: usize = 123;
+
+/// Truncate a WebSocket close reason to fit within [`MAX_WS_CLOSE_REASON_BYTES`]
+/// without splitting a UTF-8 code point.
+pub fn truncate_ws_close_reason(reason: &str) -> &str {
+    if reason.len() <= MAX_WS_CLOSE_REASON_BYTES {
+        return reason;
+    }
+    let mut end = MAX_WS_CLOSE_REASON_BYTES;
+    while !reason.is_char_boundary(end) {
+        end -= 1;
+    }
+    &reason[..end]
+}
+
 pub type RowSize = u16;
 pub type RowOffset = u64;
 
@@ -223,5 +249,29 @@ pub trait ByteListLen {
 impl ByteListLen for Vec<ByteString> {
     fn num_bytes(&self) -> usize {
         self.iter().map(|str| str.len()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_ws_close_reason_fits_within_rfc_limit() {
+        assert_eq!(truncate_ws_close_reason(""), "");
+        assert_eq!(truncate_ws_close_reason("not allowed"), "not allowed");
+
+        let exact = "a".repeat(MAX_WS_CLOSE_REASON_BYTES);
+        assert_eq!(truncate_ws_close_reason(&exact), exact);
+
+        let over = "a".repeat(MAX_WS_CLOSE_REASON_BYTES + 20);
+        assert_eq!(truncate_ws_close_reason(&over).len(), MAX_WS_CLOSE_REASON_BYTES);
+
+        // Multi-byte UTF-8 character straddling the 123-byte boundary must not be split.
+        let prefix = "a".repeat(MAX_WS_CLOSE_REASON_BYTES - 1);
+        let with_emoji = format!("{prefix}🚀tail");
+        let truncated = truncate_ws_close_reason(&with_emoji);
+        assert_eq!(truncated, prefix);
+        assert!(truncated.len() <= MAX_WS_CLOSE_REASON_BYTES);
     }
 }

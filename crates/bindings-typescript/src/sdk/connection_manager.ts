@@ -42,6 +42,19 @@ import type {
   DbConnectionImpl,
   ErrorContextInterface,
 } from './db_connection_impl.ts';
+
+/**
+ * Recognizes `ClientConnectedRejectedError` across separately bundled package
+ * entry points (e.g. `spacetimedb` vs `spacetimedb/react`), where `instanceof`
+ * would fail because each bundle has its own class constructor.
+ */
+function isClientConnectedRejectedError(error: Error): boolean {
+  return (
+    error.name === 'ClientConnectedRejectedError' &&
+    'closeCode' in error &&
+    (error as { closeCode?: unknown }).closeCode === 4001
+  );
+}
 import type { Identity } from '../lib/identity.ts';
 import { ConnectionId } from '../lib/connection_id.ts';
 
@@ -204,7 +217,10 @@ class ConnectionManagerImpl {
         isActive: false,
         connectionError: error,
       });
-      if (nextReconnectAttempt === undefined) {
+      if (
+        nextReconnectAttempt === undefined &&
+        !isClientConnectedRejectedError(error)
+      ) {
         this.#scheduleRebuild(managed);
       }
     };
