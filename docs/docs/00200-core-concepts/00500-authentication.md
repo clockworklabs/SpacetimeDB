@@ -48,31 +48,13 @@ has been rejected. The SDK does not refresh tokens periodically while connected.
 See the [C# token-provider reference](./00600-clients/00600-csharp-reference.md#method-withtokenprovider)
 for refresh timing, rejection handling, and cancellation behavior.
 
-### Temporary token lifetime and upgrades
+### Short-lived token lifetime
 
-The WebSocket-token endpoint issues a temporary copy that expires within 60 seconds
-and never after the credential used to request it. Exchanging a temporary copy
-again does not extend its expiration. This prevents a leaked WebSocket URL token
-from being renewed indefinitely. The temporary copy's `iat` remains the time of
-the exchange.
-
-Keep the original credential and use it to request a fresh temporary token on each
-connection. A non-expiring server-issued original can continue to be used this way
-indefinitely. For an expiring original, obtain a fresh credential from its issuer
-when needed.
-
-This is a security-related behavior change for clients that repeatedly exchange
-temporary tokens. Before deploying the server change, update Rust browser and C#
-WebGL clients to SDK versions that preserve the original credential in connection
-callbacks. The TypeScript SDK already preserves it. Older clients that overwrite
-their saved original with a callback's temporary token can no longer keep that
-token alive through repeated reconnects. If the original has already been lost,
-it cannot be recovered from the temporary token; the client needs to authenticate
-again. For server-created identities without another authentication mechanism,
-creating a new anonymous identity does not restore access to the old identity.
-
-The token lifetime limits authentication of new connections; it does not impose
-a 60-second lifetime on an established WebSocket connection.
+A short-lived WebSocket token expires 60 seconds after it is issued, or when the
+token used to request it expires, whichever is earlier. Exchanging a short-lived
+token again doesn't extend it, so keep the long-lived token and exchange that on
+each connection. The short-lived token's `iat` is the time of the exchange, so
+your module can't use `iat` to tell how long ago the user signed in.
 
 ## SpacetimeAuth
 
