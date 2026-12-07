@@ -14,17 +14,13 @@ use spacetimedb_table::tiered::{
     ObjectStore, ObjectStoreError, RemoveObject, TieredStorageConfig,
 };
 
+use super::profile::StorageProfile;
 use crate::harness::Choices;
 use crate::schema::{SchemaPlan, TableCachePolicy};
 
 /// Size of one table page; `spacetimedb_table` keeps its constant private.
 const PAGE_SIZE_BYTES: u64 = u16::MAX as u64 + 1;
 const _: () = assert!((PAGE_DATA_SIZE as u64) < PAGE_SIZE_BYTES);
-
-/// Largest `Bytes` value in memory runs, as before tiered runs existed.
-const BYTES_LEN_MAX_MEMORY: u64 = 16;
-/// Largest `Bytes` value in tiered runs: above the 992-byte blob threshold.
-const BYTES_LEN_MAX_TIERED: u64 = 4096;
 
 pub(super) enum Storage {
     /// Unlimited in-memory table storage.
@@ -44,8 +40,8 @@ pub(super) struct TieredSetup {
 }
 
 impl Storage {
-    pub(super) fn draw(schema: &SchemaPlan, choices: &mut Choices) -> Self {
-        if !choices.probability("storage.tiered", 0.5) {
+    pub(super) fn draw(schema: &SchemaPlan, profile: &StorageProfile, choices: &mut Choices) -> Self {
+        if !choices.probability("storage.tiered", profile.tiered_probability) {
             return Self::Memory;
         }
         let page_size = PAGE_SIZE_BYTES;
@@ -60,11 +56,13 @@ impl Storage {
                 .filter(|(_, table)| table.cache_policy == policy)
                 .count() as u64
         };
-        // System tables never leave memory; the floor leaves them room.
+        let (low, high) = profile.resident_pages;
         let resident_hard_bytes = page_size
-            * (choices.range("storage.resident_pages", 32..=96) + required_pages(TableCachePolicy::RequiredInMemory));
+            * (choices.range("storage.resident_pages", low..=high)
+                + required_pages(TableCachePolicy::RequiredInMemory));
+        let (low, high) = profile.local_pages;
         let local_hard_bytes = page_size
-            * (choices.range("storage.local_pages", 8..=64) + required_pages(TableCachePolicy::RequiredOnDisk));
+            * (choices.range("storage.local_pages", low..=high) + required_pages(TableCachePolicy::RequiredOnDisk));
         // Leave room for at least one page above the low watermark, so a trim
         // can always make room unless pinned data prevents it.
         let resident_low_bytes =
@@ -79,13 +77,6 @@ impl Storage {
             local: CountingStore::default(),
             remote: CountingStore::default(),
         })
-    }
-
-    pub(super) fn bytes_len_max(&self) -> u64 {
-        match self {
-            Self::Memory => BYTES_LEN_MAX_MEMORY,
-            Self::Tiered(_) => BYTES_LEN_MAX_TIERED,
-        }
     }
 
     /// Configuration for the next open. Starts a fresh local tier, as a restart does.

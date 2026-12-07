@@ -133,7 +133,7 @@ fn begin(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
 
 fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table = insert_table(world, choices);
-    let row = gen_insert_row(world.schema.table(&table), world.storage.bytes_len_max(), choices);
+    let row = gen_insert_row(world.schema.table(&table), world.bytes_len_limit(), choices);
     let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
