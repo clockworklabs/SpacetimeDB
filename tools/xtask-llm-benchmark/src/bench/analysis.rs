@@ -13,8 +13,9 @@ const MAX_TASK_CHARS: usize = 3_000;
 const MAX_CODE_CHARS: usize = 1_500;
 const MAX_REASON_CHARS: usize = 2_000;
 
+// Not after a hyphen: task names such as `t_102_caller_error_message` appear in database and config paths.
 static ERROR_LINE: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\berror\b").unwrap());
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(^|[^\w-])error\b").unwrap());
 
 pub async fn run_analysis(
     outcomes: &[RunOutcome],
@@ -83,8 +84,8 @@ pub fn system_prompt() -> String {
 
 pub const SYSTEM_PROMPT: &str = "\
 You turn LLM benchmark failures for SpacetimeDB into evidence-based, structured markdown. \
-Each failure includes the task prompt, the error lines from each failed scorer, the model's generated code, \
-and the golden (correct) answer when available. \
+Each failure includes the errors from each failed scorer and the model's generated code, \
+and when available the task prompt and the golden (correct) answer. \
 Write in third person for a public benchmark page. Do not address the reader. \
 Recommend repository changes only when the supplied evidence supports them.";
 
@@ -132,11 +133,23 @@ fn read_task_file(bench_root: &Path, task_id: &str, dir: &str, lang: &str) -> Op
         .and_then(|path| std::fs::read_to_string(path).ok())
 }
 
-/// The scorer error lines, without config, login and build progress.
+/// The scorer error from its first error line, in each `--- stderr ---` or `--- stdout ---` part,
+/// so config, login and build progress before it are left out.
 pub fn reason_excerpt(reason: &str) -> String {
     let mut lines: Vec<&str> = Vec::new();
-    for line in reason.lines().filter(|line| ERROR_LINE.is_match(line)) {
-        if !lines.contains(&line) {
+    let mut in_error = false;
+    for line in reason.lines() {
+        if line.starts_with("--- ") && line.ends_with(" ---") {
+            in_error = false;
+            continue;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let is_error = ERROR_LINE.is_match(line);
+        in_error |= is_error;
+        // dotnet prints each error twice.
+        if in_error && !(is_error && lines.contains(&line)) {
             lines.push(line);
         }
     }
@@ -538,33 +551,54 @@ mod tests {
         assert!(report.contains("`t_002`"));
     }
 
-    #[test]
-    fn reason_excerpt_keeps_error_lines_past_build_noise() {
-        let error = "spacetime publish failed (exit=1)\n--- stderr ---\n\
-            Saving config to /tmp/stdb-llm-cli-1/config/cli.toml.\n\
-            Saving config to /tmp/stdb-llm-cli-1/config/cli.toml.\n\
-            \x20  Compiling thiserror v1.0.69\n\
-            error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
-            \x20 --> src/lib.rs:21:10\n\
-            error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
-            error: could not compile `spacetime-module` due to 1 previous error\n";
+    const PUBLISH_ERROR: &str = "spacetime publish failed (exit=1)\n--- stderr ---\n\
+        Saving config to /tmp/stdb-llm-cli-1-reducers-t-102-caller-error-message/config/cli.toml.\n\
+        \x20  Compiling thiserror v1.0.69\n\
+        error[E0308]: mismatched types\n\
+        \x20 --> src/lib.rs:58:68\n\
+        \x20  | expected `i64`, found `u64`\n\
+        \n\
+        error[E0308]: mismatched types\n\
+        error: could not compile `spacetime-module` due to 1 previous error\n\
+        \n\
+        --- stdout ---\n\
+        Logged in with identity c200\n\
+        Lib.cs(9,4): error CS1001: Identifier expected\n";
 
+    #[test]
+    fn reason_excerpt_keeps_errors_with_their_details() {
         assert_eq!(
-            reason_excerpt(error),
-            "error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
-             error: could not compile `spacetime-module` due to 1 previous error"
+            reason_excerpt(PUBLISH_ERROR),
+            "error[E0308]: mismatched types\n\
+             \x20 --> src/lib.rs:58:68\n\
+             \x20  | expected `i64`, found `u64`\n\
+             error: could not compile `spacetime-module` due to 1 previous error\n\
+             Lib.cs(9,4): error CS1001: Identifier expected"
+        );
+        assert_eq!(
+            reason_excerpt(
+                "Error: Errors occurred:\nname `foo` is used for multiple entities\n\ntable `bar` has no key\n\n"
+            ),
+            "Error: Errors occurred:\nname `foo` is used for multiple entities\ntable `bar` has no key"
         );
         assert_eq!(reason_excerpt("expected 3 rows, got 2"), "expected 3 rows, got 2");
     }
 
     #[test]
-    fn prompt_shows_the_task_and_the_code_that_was_compiled() {
+    fn prompt_shows_the_task_errors_and_the_code_that_was_compiled() {
         let mut failed = outcome("t_029_filter_and_aggregate", 1, 2);
         failed.llm_output = Some("```rust\nuse spacetimedb::table;\n```".to_string());
+        let publish_error = ScoreDetails {
+            pass: false,
+            partial: 0.0,
+            notes: serde_json::json!({ "error": PUBLISH_ERROR }),
+        };
+        failed.scorer_details = Some([("publish_error".to_string(), publish_error)].into_iter().collect());
         let bench_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks");
         let prompt = build_prompt("rust", "no_context", "test-model", "", &bench_root, &[&failed]);
 
         assert!(prompt.contains("- order (private)"), "{prompt}");
+        assert!(prompt.contains("expected `i64`, found `u64`"), "{prompt}");
         assert!(
             prompt.contains("Generated:\n```rust\nuse spacetimedb::table;\n```"),
             "{prompt}"
