@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,22 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ProductItem
     {
-        [DataMember(Name = "product_id")]
+        [DataMember(Name = "ProductId")]
         public uint ProductId;
-        [DataMember(Name = "quantity")]
+        [DataMember(Name = "Quantity")]
         public int Quantity;
-
-        public ProductItem(
-            uint ProductId,
-            int Quantity
-        )
-        {
-            this.ProductId = ProductId;
-            this.Quantity = Quantity;
-        }
-
-        public ProductItem()
-        {
-        }
     }
 }

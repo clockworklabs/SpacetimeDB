@@ -4,44 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryPublicHandle : RemoteTableHandle<EventContext, RefUser>
-        {
-            public override string RemoteTableName => "query_public";
-
-            internal QueryPublicHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly QueryPublicHandle QueryPublic;
-    }
-
-    public sealed class QueryPublicCols
-    {
-        public global::SpacetimeDB.Col<RefUser, int> Id { get; }
-        public global::SpacetimeDB.Col<RefUser, int> Value { get; }
-
-        public QueryPublicCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<RefUser, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<RefUser, int>(tableName, "value");
-        }
-    }
-
-    public sealed class QueryPublicIxCols
-    {
-
-        public QueryPublicIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "QueryPublic", Name = "query_public", Public = true)]
+        public static partial SpacetimeDB.IQuery<RefUser> QueryPublic(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

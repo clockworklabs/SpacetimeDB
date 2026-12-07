@@ -4,56 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class FoodHandle : RemoteTableHandle<EventContext, Food>
-        {
-            public override string RemoteTableName => "food";
-
-            public sealed class EntityIdUniqueIndex : UniqueIndexBase<int>
-            {
-                protected override int GetKey(Food row) => row.EntityId;
-
-                public EntityIdUniqueIndex(FoodHandle table) : base(table) { }
-            }
-
-            public readonly EntityIdUniqueIndex EntityId;
-
-            internal FoodHandle(DbConnection conn) : base(conn)
-            {
-                EntityId = new(this);
-            }
-
-            protected override object GetPrimaryKey(Food row) => row.EntityId;
-        }
-
-        public readonly FoodHandle Food;
-    }
-
-    public sealed class FoodCols
-    {
-        public global::SpacetimeDB.Col<Food, int> EntityId { get; }
-
-        public FoodCols(string tableName)
-        {
-            EntityId = new global::SpacetimeDB.Col<Food, int>(tableName, "entity_id");
-        }
-    }
-
-    public sealed class FoodIxCols
-    {
-        public global::SpacetimeDB.IxCol<Food, int> EntityId { get; }
-
-        public FoodIxCols(string tableName)
-        {
-            EntityId = new global::SpacetimeDB.IxCol<Food, int>(tableName, "entity_id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "Food", Name = "food", Public = true)]
+    public sealed partial class Food { }
 }

@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -17,18 +16,5 @@ namespace SpacetimeDB.Types
         public SpacetimeDB.Uuid U;
         [DataMember(Name = "data")]
         public byte Data;
-
-        public PkUuid(
-            SpacetimeDB.Uuid U,
-            byte Data
-        )
-        {
-            this.U = U;
-            this.Data = Data;
-        }
-
-        public PkUuid()
-        {
-        }
     }
 }

@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class AnonymousUsersHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "auth_data.anonymous_users";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("auth_data", "anonymous_users");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            internal AnonymousUsersHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly AnonymousUsersHandle AnonymousUsers;
-    }
-
-    public sealed class AnonymousUsersCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-        public global::SpacetimeDB.Col<User, uint> Score { get; }
-
-        public AnonymousUsersCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-            Score = new global::SpacetimeDB.Col<User, uint>(tableName, "score");
-        }
-    }
-
-    public sealed class AnonymousUsersIxCols
-    {
-
-        public AnonymousUsersIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "AnonymousUsers", Name = "anonymous_users", Public = true)]
+        public static partial User? AnonymousUsers(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

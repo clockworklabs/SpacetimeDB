@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class ScoresPlayer123Handle : RemoteTableHandle<EventContext, Score>
-        {
-            public override string RemoteTableName => "scores_player_123";
-
-            internal ScoresPlayer123Handle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly ScoresPlayer123Handle ScoresPlayer123;
-    }
-
-    public sealed class ScoresPlayer123Cols
-    {
-        public global::SpacetimeDB.Col<Score, uint> PlayerId { get; }
-        public global::SpacetimeDB.Col<Score, uint> Level { get; }
-        public global::SpacetimeDB.Col<Score, long> Points { get; }
-
-        public ScoresPlayer123Cols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.Col<Score, uint>(tableName, "player_id");
-            Level = new global::SpacetimeDB.Col<Score, uint>(tableName, "level");
-            Points = new global::SpacetimeDB.Col<Score, long>(tableName, "points");
-        }
-    }
-
-    public sealed class ScoresPlayer123IxCols
-    {
-
-        public ScoresPlayer123IxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "ScoresPlayer123", Name = "scores_player_123", Public = true)]
+        public static partial System.Collections.Generic.List<Score> ScoresPlayer123(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

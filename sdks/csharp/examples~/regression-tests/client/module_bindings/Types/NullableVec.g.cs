@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,22 +12,10 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class NullableVec
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "pos")]
+        [DataMember(Name = "Pos")]
         public DbVector2? Pos;
-
-        public NullableVec(
-            uint Id,
-            DbVector2? Pos
-        )
-        {
-            this.Id = Id;
-            this.Pos = Pos;
-        }
-
-        public NullableVec()
-        {
-        }
     }
 }

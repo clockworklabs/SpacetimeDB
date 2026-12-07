@@ -4,44 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class TestEventHandle : RemoteEventTableHandle<EventContext, TestEvent>
-        {
-            public override string RemoteTableName => "test_event";
-
-            internal TestEventHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly TestEventHandle TestEvent;
-    }
-
-    public sealed class TestEventCols
-    {
-        public global::SpacetimeDB.Col<TestEvent, string> Name { get; }
-        public global::SpacetimeDB.Col<TestEvent, ulong> Value { get; }
-
-        public TestEventCols(string tableName)
-        {
-            Name = new global::SpacetimeDB.Col<TestEvent, string>(tableName, "name");
-            Value = new global::SpacetimeDB.Col<TestEvent, ulong>(tableName, "value");
-        }
-    }
-
-    public sealed class TestEventIxCols
-    {
-
-        public TestEventIxCols(string tableName)
-        {
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "TestEvent", Name = "test_event", Public = true, Event = true)]
+    public sealed partial class TestEvent { }
 }

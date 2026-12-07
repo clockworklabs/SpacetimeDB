@@ -4,60 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class EqualityOrderHandle : RemoteTableHandle<EventContext, EqualityOrder>
-        {
-            public override string RemoteTableName => "equality_order";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(EqualityOrder row) => row.Id;
-
-                public IdUniqueIndex(EqualityOrderHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal EqualityOrderHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(EqualityOrder row) => row.Id;
-        }
-
-        public readonly EqualityOrderHandle EqualityOrder;
-    }
-
-    public sealed class EqualityOrderCols
-    {
-        public global::SpacetimeDB.Col<EqualityOrder, uint> Id { get; }
-        public global::SpacetimeDB.Col<EqualityOrder, string> CustomerName { get; }
-        public global::SpacetimeDB.Col<EqualityOrder, System.Collections.Generic.List<ProductItem>> Items { get; }
-
-        public EqualityOrderCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<EqualityOrder, uint>(tableName, "id");
-            CustomerName = new global::SpacetimeDB.Col<EqualityOrder, string>(tableName, "customer_name");
-            Items = new global::SpacetimeDB.Col<EqualityOrder, System.Collections.Generic.List<ProductItem>>(tableName, "items");
-        }
-    }
-
-    public sealed class EqualityOrderIxCols
-    {
-        public global::SpacetimeDB.IxCol<EqualityOrder, uint> Id { get; }
-
-        public EqualityOrderIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<EqualityOrder, uint>(tableName, "id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "EqualityOrder", Name = "equality_order", Public = true)]
+    public sealed partial class EqualityOrder { }
 }

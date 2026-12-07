@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class MyAccountMissingHandle : RemoteTableHandle<EventContext, Account>
-        {
-            public override string RemoteTableName => "my_account_missing";
-
-            internal MyAccountMissingHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly MyAccountMissingHandle MyAccountMissing;
-    }
-
-    public sealed class MyAccountMissingCols
-    {
-        public global::SpacetimeDB.Col<Account, ulong> Id { get; }
-        public global::SpacetimeDB.Col<Account, SpacetimeDB.Identity> Identity { get; }
-        public global::SpacetimeDB.Col<Account, string> Name { get; }
-
-        public MyAccountMissingCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<Account, ulong>(tableName, "id");
-            Identity = new global::SpacetimeDB.Col<Account, SpacetimeDB.Identity>(tableName, "identity");
-            Name = new global::SpacetimeDB.Col<Account, string>(tableName, "name");
-        }
-    }
-
-    public sealed class MyAccountMissingIxCols
-    {
-
-        public MyAccountMissingIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "MyAccountMissing", Name = "my_account_missing", Public = true)]
+        public static partial Account? MyAccountMissing(SpacetimeDB.ViewContext ctx);
     }
 }

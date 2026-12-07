@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,27 +12,14 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Player
     {
+        [SpacetimeDB.PrimaryKey]
         [DataMember(Name = "identity")]
         public SpacetimeDB.Identity Identity;
+        [SpacetimeDB.Unique]
+        [SpacetimeDB.AutoInc]
         [DataMember(Name = "player_id")]
         public int PlayerId;
         [DataMember(Name = "name")]
         public string Name;
-
-        public Player(
-            SpacetimeDB.Identity Identity,
-            int PlayerId,
-            string Name
-        )
-        {
-            this.Identity = Identity;
-            this.PlayerId = PlayerId;
-            this.Name = Name;
-        }
-
-        public Player()
-        {
-            this.Name = "";
-        }
     }
 }

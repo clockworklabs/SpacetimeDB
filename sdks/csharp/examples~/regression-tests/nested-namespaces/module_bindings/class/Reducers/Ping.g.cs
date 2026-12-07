@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@class
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void PingHandler(global::SpacetimeDB.Types.ReducerEventContext ctx);
-        public event PingHandler? OnPing;
-
-        public void Ping()
-        {
-            conn.InternalCallReducer(new Reducer.Ping());
-        }
-
-        public bool InvokePing(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.Ping args)
-        {
-            if (OnPing == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnPing(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Ping : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "outer_data.ping";
-        }
+        [SpacetimeDB.Reducer(Name = "ping")]
+        public static partial void Ping(SpacetimeDB.ReducerContext ctx);
     }
 }

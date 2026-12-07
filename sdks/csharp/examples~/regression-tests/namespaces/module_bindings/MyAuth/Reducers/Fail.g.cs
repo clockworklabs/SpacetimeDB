@@ -4,64 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void FailHandler(global::SpacetimeDB.Types.ReducerEventContext ctx, uint id);
-        public event FailHandler? OnFail;
-
-        public void Fail(uint id)
-        {
-            conn.InternalCallReducer(new Reducer.Fail(id));
-        }
-
-        public bool InvokeFail(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.Fail args)
-        {
-            if (OnFail == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnFail(
-                ctx,
-                args.Id
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Fail : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            [DataMember(Name = "id")]
-            public uint Id;
-
-            public Fail(uint Id)
-            {
-                this.Id = Id;
-            }
-
-            public Fail()
-            {
-            }
-
-            string IReducerArgs.ReducerName => "auth_data.fail";
-        }
+        [SpacetimeDB.Reducer(Name = "fail")]
+        public static partial void Fail(SpacetimeDB.ReducerContext ctx, uint id);
     }
 }

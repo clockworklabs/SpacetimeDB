@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,26 +12,11 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class Score
     {
-        [DataMember(Name = "player_id")]
+        [DataMember(Name = "PlayerId")]
         public uint PlayerId;
-        [DataMember(Name = "level")]
+        [DataMember(Name = "Level")]
         public uint Level;
-        [DataMember(Name = "points")]
+        [DataMember(Name = "Points")]
         public long Points;
-
-        public Score(
-            uint PlayerId,
-            uint Level,
-            long Points
-        )
-        {
-            this.PlayerId = PlayerId;
-            this.Level = Level;
-            this.Points = Points;
-        }
-
-        public Score()
-        {
-        }
     }
 }

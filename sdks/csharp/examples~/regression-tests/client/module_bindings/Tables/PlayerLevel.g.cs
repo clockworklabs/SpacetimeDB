@@ -4,68 +4,10 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class PlayerLevelHandle : RemoteTableHandle<EventContext, PlayerLevel>
-        {
-            public override string RemoteTableName => "player_level";
-
-            public sealed class LevelIndex : BTreeIndexBase<ulong>
-            {
-                protected override ulong GetKey(PlayerLevel row) => row.Level;
-
-                public LevelIndex(PlayerLevelHandle table) : base(table) { }
-            }
-
-            public readonly LevelIndex Level;
-
-            public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
-            {
-                protected override ulong GetKey(PlayerLevel row) => row.PlayerId;
-
-                public PlayerIdUniqueIndex(PlayerLevelHandle table) : base(table) { }
-            }
-
-            public readonly PlayerIdUniqueIndex PlayerId;
-
-            internal PlayerLevelHandle(DbConnection conn) : base(conn)
-            {
-                Level = new(this);
-                PlayerId = new(this);
-            }
-        }
-
-        public readonly PlayerLevelHandle PlayerLevel;
-    }
-
-    public sealed class PlayerLevelCols
-    {
-        public global::SpacetimeDB.Col<PlayerLevel, ulong> PlayerId { get; }
-        public global::SpacetimeDB.Col<PlayerLevel, ulong> Level { get; }
-
-        public PlayerLevelCols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.Col<PlayerLevel, ulong>(tableName, "player_id");
-            Level = new global::SpacetimeDB.Col<PlayerLevel, ulong>(tableName, "level");
-        }
-    }
-
-    public sealed class PlayerLevelIxCols
-    {
-        public global::SpacetimeDB.IxCol<PlayerLevel, ulong> PlayerId { get; }
-        public global::SpacetimeDB.IxCol<PlayerLevel, ulong> Level { get; }
-
-        public PlayerLevelIxCols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.IxCol<PlayerLevel, ulong>(tableName, "player_id");
-            Level = new global::SpacetimeDB.IxCol<PlayerLevel, ulong>(tableName, "level");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "PlayerLevel", Name = "player_level", Public = true)]
+    [SpacetimeDB.Index.BTree(Accessor = "Level", Name = "player_level_level_idx_btree", Columns = new[] { "Level" })]
+    public sealed partial class PlayerLevel { }
 }

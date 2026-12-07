@@ -4,51 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@class
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void CancelSchedulesHandler(global::SpacetimeDB.Types.ReducerEventContext ctx);
-        public event CancelSchedulesHandler? OnCancelSchedules;
-
-        public void CancelSchedules()
-        {
-            conn.InternalCallReducer(new Reducer.CancelSchedules());
-        }
-
-        public bool InvokeCancelSchedules(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.CancelSchedules args)
-        {
-            if (OnCancelSchedules == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnCancelSchedules(
-                ctx
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class CancelSchedules : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            string IReducerArgs.ReducerName => "class.cancel_schedules";
-        }
+        [SpacetimeDB.Reducer(Name = "cancel_schedules")]
+        public static partial void CancelSchedules(SpacetimeDB.ReducerContext ctx);
     }
 }

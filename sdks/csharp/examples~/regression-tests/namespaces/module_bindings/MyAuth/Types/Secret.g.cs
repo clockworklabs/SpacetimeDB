@@ -4,25 +4,15 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Secret
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public uint Id;
-
-        public Secret(uint Id)
-        {
-            this.Id = Id;
-        }
-
-        public Secret()
-        {
-        }
     }
 }

@@ -4,42 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class ExtraRowsHandle : RemoteTableHandle<EventContext, ExtraRow>
-        {
-            public override string RemoteTableName => "extra_rows";
-
-            internal ExtraRowsHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly ExtraRowsHandle ExtraRows;
-    }
-
-    public sealed class ExtraRowsCols
-    {
-        public global::SpacetimeDB.Col<ExtraRow, uint> Id { get; }
-
-        public ExtraRowsCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<ExtraRow, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class ExtraRowsIxCols
-    {
-
-        public ExtraRowsIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "ExtraRows", Name = "extra_rows", Public = true)]
+        public static partial ExtraRow? ExtraRows(SpacetimeDB.ViewContext ctx);
     }
 }

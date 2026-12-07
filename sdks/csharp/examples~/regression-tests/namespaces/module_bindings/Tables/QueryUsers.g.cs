@@ -4,56 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryUsersHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "query_users";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(QueryUsersHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal QueryUsersHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly QueryUsersHandle QueryUsers;
-    }
-
-    public sealed class QueryUsersCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-
-        public QueryUsersCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class QueryUsersIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, uint> Id { get; }
-
-        public QueryUsersIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, uint>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "QueryUsers", Name = "query_users", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<User> QueryUsers(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

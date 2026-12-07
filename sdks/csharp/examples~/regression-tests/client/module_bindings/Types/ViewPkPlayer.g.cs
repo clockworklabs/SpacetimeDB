@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,27 +12,12 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ViewPkPlayer
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "sender")]
+        [DataMember(Name = "Sender")]
         public SpacetimeDB.Identity Sender;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-
-        public ViewPkPlayer(
-            ulong Id,
-            SpacetimeDB.Identity Sender,
-            string Name
-        )
-        {
-            this.Id = Id;
-            this.Sender = Sender;
-            this.Name = Name;
-        }
-
-        public ViewPkPlayer()
-        {
-            this.Name = "";
-        }
     }
 }

@@ -4,44 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryDeepHandle : RemoteTableHandle<EventContext, RefUser>
-        {
-            public override string RemoteTableName => "query_deep";
-
-            internal QueryDeepHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly QueryDeepHandle QueryDeep;
-    }
-
-    public sealed class QueryDeepCols
-    {
-        public global::SpacetimeDB.Col<RefUser, int> Id { get; }
-        public global::SpacetimeDB.Col<RefUser, int> Value { get; }
-
-        public QueryDeepCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<RefUser, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<RefUser, int>(tableName, "value");
-        }
-    }
-
-    public sealed class QueryDeepIxCols
-    {
-
-        public QueryDeepIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "QueryDeep", Name = "query_deep", Public = true)]
+        public static partial SpacetimeDB.IQuery<RefUser> QueryDeep(SpacetimeDB.ViewContext ctx);
     }
 }

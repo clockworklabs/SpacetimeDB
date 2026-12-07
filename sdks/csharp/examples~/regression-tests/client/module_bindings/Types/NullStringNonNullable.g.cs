@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,23 +12,11 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class NullStringNonNullable
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [SpacetimeDB.AutoInc]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "name")]
+        [DataMember(Name = "Name")]
         public string Name;
-
-        public NullStringNonNullable(
-            ulong Id,
-            string Name
-        )
-        {
-            this.Id = Id;
-            this.Name = Name;
-        }
-
-        public NullStringNonNullable()
-        {
-            this.Name = "";
-        }
     }
 }

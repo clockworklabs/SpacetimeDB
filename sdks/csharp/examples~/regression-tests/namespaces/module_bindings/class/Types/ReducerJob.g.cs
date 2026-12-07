@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@class
@@ -13,31 +12,13 @@ namespace SpacetimeDB.Types.@class
     [DataContract]
     public sealed partial class ReducerJob
     {
-        [DataMember(Name = "id")]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "job_id")]
+        [DataMember(Name = "JobId")]
         public uint JobId;
-        [DataMember(Name = "due")]
+        [DataMember(Name = "Due")]
         public SpacetimeDB.ScheduleAt Due;
-        [DataMember(Name = "payload")]
+        [DataMember(Name = "Payload")]
         public uint Payload;
-
-        public ReducerJob(
-            ulong Id,
-            uint JobId,
-            SpacetimeDB.ScheduleAt Due,
-            uint Payload
-        )
-        {
-            this.Id = Id;
-            this.JobId = JobId;
-            this.Due = Due;
-            this.Payload = Payload;
-        }
-
-        public ReducerJob()
-        {
-            this.Due = null!;
-        }
     }
 }

@@ -4,64 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
-    public sealed partial class RemoteReducers : RemoteBase
+    public static partial class Module
     {
-        public delegate void RemoveHandler(global::SpacetimeDB.Types.ReducerEventContext ctx, uint id);
-        public event RemoveHandler? OnRemove;
-
-        public void Remove(uint id)
-        {
-            conn.InternalCallReducer(new Reducer.Remove(id));
-        }
-
-        public bool InvokeRemove(global::SpacetimeDB.Types.ReducerEventContext ctx, Reducer.Remove args)
-        {
-            if (OnRemove == null)
-            {
-                if (InternalOnUnhandledReducerError != null)
-                {
-                    switch (ctx.Event.Status)
-                    {
-                        case Status.Failed(var reason): InternalOnUnhandledReducerError(ctx, new Exception(reason)); break;
-                        case Status.OutOfEnergy(var _): InternalOnUnhandledReducerError(ctx, new Exception("out of energy")); break;
-                        case Status.UnknownResult(var _): InternalOnUnhandledReducerError(ctx, new UnknownResultException()); break;
-                    }
-                }
-                return false;
-            }
-            OnRemove(
-                ctx,
-                args.Id
-            );
-            return true;
-        }
-    }
-
-    public abstract partial class Reducer
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class Remove : global::SpacetimeDB.Types.Reducer, IReducerArgs
-        {
-            [DataMember(Name = "id")]
-            public uint Id;
-
-            public Remove(uint Id)
-            {
-                this.Id = Id;
-            }
-
-            public Remove()
-            {
-            }
-
-            string IReducerArgs.ReducerName => "auth_data.remove";
-        }
+        [SpacetimeDB.Reducer(Name = "remove")]
+        public static partial void Remove(SpacetimeDB.ReducerContext ctx, uint id);
     }
 }

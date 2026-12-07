@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,16 +12,8 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ExtraRow
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-
-        public ExtraRow(uint Id)
-        {
-            this.Id = Id;
-        }
-
-        public ExtraRow()
-        {
-        }
     }
 }

@@ -84,7 +84,8 @@ public static class GeneratorSnapshotTests
 
         public static async Task<Fixture> Compile(string name)
         {
-            var targetFramework = name == "client" ? "netstandard2.1" : ModuleTargetFramework;
+            var targetFramework =
+                (name is "client" or "client-module") ? "netstandard2.1" : ModuleTargetFramework;
             var projectDir = Path.Combine(GetProjectDir(), "fixtures", name);
             using var workspace = MSBuildWorkspace.Create(
                 new Dictionary<string, string> { ["TargetFramework"] = targetFramework }
@@ -821,6 +822,99 @@ public static class GeneratorSnapshotTests
         );
 
         Assert.Empty(GetCompilationErrors(compilationAfterGen));
+    }
+
+    [Fact]
+    public static async Task ClientModuleSelectsSchemaBySourceFolder()
+    {
+        var fixture = await Fixture.Compile("client-module");
+        var generator = new ClientModule();
+        var generated = fixture.RunGeneratorAndGetResult(generator);
+        Assert.Empty(generated.Diagnostics);
+        await fixture.Verify("ClientModule", generated);
+
+        var source = fixture.SampleCompilation;
+        var parse = (CSharpParseOptions)source.SyntaxTrees.First().Options;
+        var wrapper = source.SyntaxTrees.Single(t =>
+            t.FilePath.EndsWith("DbConnection.cs", StringComparison.Ordinal)
+        );
+        var project = Path.GetDirectoryName(wrapper.FilePath)!;
+        SyntaxTree File(string path, string text) =>
+            CSharpSyntaxTree.ParseText(text, parse, Path.Combine(project, path));
+        var secondSchema = source.AddSyntaxTrees(
+            File(
+                "other/DbConnection.cs",
+                "namespace B { [SpacetimeDB.ClientConnection(\"schema\")] public sealed class DbConnection : ModuleConnectionBase { } }"
+            ),
+            File(
+                "other/schema/Row.cs",
+                "namespace Shared { [SpacetimeDB.Table(Public = true)] public partial class Other { public string Value; } }"
+            ),
+            File(
+                "OtherUsage.cs",
+                "class Client { void Use(B.DbConnection db) => db.Db.Other.Iter(); }"
+            )
+        );
+        var driver = CSharpGeneratorDriver.Create(
+            [generator.AsSourceGenerator(), new Type().AsSourceGenerator()],
+            parseOptions: parse
+        );
+        driver.RunGeneratorsAndUpdateCompilation(secondSchema, out var output, out var diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.Empty(GetCompilationErrors(output));
+        Assert.Empty(output.GetTypeByMetadataName("A.RemoteTables")!.GetMembers("Other"));
+        Assert.Empty(output.GetTypeByMetadataName("B.RemoteTables")!.GetMembers("Person"));
+
+        // A CLI wrapper in the project root selects its own bindings even when the project
+        // also contains the connection above and unrelated C# sources.
+        var cliLayout = source.AddSyntaxTrees(
+            File(
+                "SpacetimeDBClient.g.cs",
+                "namespace B { [SpacetimeDB.ClientConnection] public sealed class DbConnection : ModuleConnectionBase { } }"
+            ),
+            File(
+                "Types/Player.g.cs",
+                "namespace B { [SpacetimeDB.Type] public partial class Player { [SpacetimeDB.PrimaryKey] public int Id; } }"
+            ),
+            File(
+                "Tables/Players.g.cs",
+                "namespace B { [SpacetimeDB.Table(Accessor = \"Players\")] public partial class Player { } }"
+            ),
+            File(
+                "chat/Namespace.g.cs",
+                """
+                [assembly: SpacetimeDB.Namespace(typeof(B.Chat.Module), Accessor = "Chat")]
+                namespace B.Chat { public static partial class Module { } }
+                """
+            ),
+            File(
+                "chat/Reducers/Send.g.cs",
+                "namespace B.Chat { public static partial class Module { [SpacetimeDB.Reducer] public static partial void Send(SpacetimeDB.ReducerContext ctx); } }"
+            ),
+            File(
+                "Unrelated.cs",
+                "namespace B { [SpacetimeDB.Table] public partial class Unrelated { public int Value; } }"
+            ),
+            File(
+                "Client.cs",
+                "class PlayerClient { void Use(B.DbConnection db) { db.Db.Players.Id.Find(new B.Player(1).Id); db.Reducers.Chat.Send(); } }"
+            )
+        );
+        driver.RunGeneratorsAndUpdateCompilation(cliLayout, out output, out diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.Empty(GetCompilationErrors(output));
+        var cliTables = output.GetTypeByMetadataName("B.RemoteTables")!;
+        Assert.Empty(cliTables.GetMembers("Person"));
+        Assert.Empty(cliTables.GetMembers("Unrelated"));
+
+        var overlapping = source.AddSyntaxTrees(
+            File(
+                "Overlap.cs",
+                "namespace B { [SpacetimeDB.ClientConnection(\"schema\")] public sealed class DbConnection : ModuleConnectionBase { } }"
+            )
+        );
+        var conflicts = driver.RunGenerators(overlapping).GetRunResult().Diagnostics;
+        Assert.Equal(2, conflicts.Count(d => d.Id == "STDBCLIENT001"));
     }
 
 #if NET10_0_OR_GREATER

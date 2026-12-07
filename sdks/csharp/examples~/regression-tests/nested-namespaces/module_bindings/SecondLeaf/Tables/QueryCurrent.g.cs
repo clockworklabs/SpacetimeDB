@@ -4,60 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@SecondLeaf
+namespace SpacetimeDB.Types.SecondLeaf
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryCurrentHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "second_data.query_current";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("second_data", "query_current");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<int>
-            {
-                protected override int GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(QueryCurrentHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal QueryCurrentHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly QueryCurrentHandle QueryCurrent;
-    }
-
-    public sealed class QueryCurrentCols
-    {
-        public global::SpacetimeDB.Col<User, int> Id { get; }
-        public global::SpacetimeDB.Col<User, int> Value { get; }
-
-        public QueryCurrentCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<User, int>(tableName, "value");
-        }
-    }
-
-    public sealed class QueryCurrentIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, int> Id { get; }
-
-        public QueryCurrentIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, int>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "QueryCurrent", Name = "query_current", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<User> QueryCurrent(SpacetimeDB.ViewContext ctx);
     }
 }

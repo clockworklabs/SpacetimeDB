@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,87 +12,56 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ExampleData
     {
-        [DataMember(Name = "primary")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Primary")]
         public uint Primary;
-        [DataMember(Name = "test_pass")]
+        [DataMember(Name = "TestPass")]
         public uint TestPass;
-        [DataMember(Name = "default_string")]
+        [SpacetimeDB.Default("This is a default string")]
+        [DataMember(Name = "DefaultString")]
         public string DefaultString;
-        [DataMember(Name = "default_bool")]
+        [SpacetimeDB.Default(true)]
+        [DataMember(Name = "DefaultBool")]
         public bool DefaultBool;
-        [DataMember(Name = "default_i_8")]
+        [SpacetimeDB.Default((sbyte)2)]
+        [DataMember(Name = "DefaultI8")]
         public sbyte DefaultI8;
-        [DataMember(Name = "default_u_8")]
+        [SpacetimeDB.Default((byte)2)]
+        [DataMember(Name = "DefaultU8")]
         public byte DefaultU8;
-        [DataMember(Name = "default_i_16")]
+        [SpacetimeDB.Default((short)2)]
+        [DataMember(Name = "DefaultI16")]
         public short DefaultI16;
-        [DataMember(Name = "default_u_16")]
+        [SpacetimeDB.Default((ushort)2)]
+        [DataMember(Name = "DefaultU16")]
         public ushort DefaultU16;
-        [DataMember(Name = "default_i_32")]
+        [SpacetimeDB.Default(2)]
+        [DataMember(Name = "DefaultI32")]
         public int DefaultI32;
-        [DataMember(Name = "default_u_32")]
+        [SpacetimeDB.Default(2U)]
+        [DataMember(Name = "DefaultU32")]
         public uint DefaultU32;
-        [DataMember(Name = "default_i_64")]
+        [SpacetimeDB.Default(2L)]
+        [DataMember(Name = "DefaultI64")]
         public long DefaultI64;
-        [DataMember(Name = "default_u_64")]
+        [SpacetimeDB.Default(2UL)]
+        [DataMember(Name = "DefaultU64")]
         public ulong DefaultU64;
-        [DataMember(Name = "default_hex")]
+        [SpacetimeDB.Default(2)]
+        [DataMember(Name = "DefaultHex")]
         public int DefaultHex;
-        [DataMember(Name = "default_bin")]
+        [SpacetimeDB.Default(2)]
+        [DataMember(Name = "DefaultBin")]
         public int DefaultBin;
-        [DataMember(Name = "default_f_32")]
+        [SpacetimeDB.Default(2F)]
+        [DataMember(Name = "DefaultF32")]
         public float DefaultF32;
-        [DataMember(Name = "default_f_64")]
+        [SpacetimeDB.Default(2D)]
+        [DataMember(Name = "DefaultF64")]
         public double DefaultF64;
-        [DataMember(Name = "default_enum")]
+        [DataMember(Name = "DefaultEnum")]
         public MyEnum DefaultEnum;
-        [DataMember(Name = "default_null")]
+        [DataMember(Name = "DefaultNull")]
         public MyStruct? DefaultNull;
-
-        public ExampleData(
-            uint Primary,
-            uint TestPass,
-            string DefaultString,
-            bool DefaultBool,
-            sbyte DefaultI8,
-            byte DefaultU8,
-            short DefaultI16,
-            ushort DefaultU16,
-            int DefaultI32,
-            uint DefaultU32,
-            long DefaultI64,
-            ulong DefaultU64,
-            int DefaultHex,
-            int DefaultBin,
-            float DefaultF32,
-            double DefaultF64,
-            MyEnum DefaultEnum,
-            MyStruct? DefaultNull
-        )
-        {
-            this.Primary = Primary;
-            this.TestPass = TestPass;
-            this.DefaultString = DefaultString;
-            this.DefaultBool = DefaultBool;
-            this.DefaultI8 = DefaultI8;
-            this.DefaultU8 = DefaultU8;
-            this.DefaultI16 = DefaultI16;
-            this.DefaultU16 = DefaultU16;
-            this.DefaultI32 = DefaultI32;
-            this.DefaultU32 = DefaultU32;
-            this.DefaultI64 = DefaultI64;
-            this.DefaultU64 = DefaultU64;
-            this.DefaultHex = DefaultHex;
-            this.DefaultBin = DefaultBin;
-            this.DefaultF32 = DefaultF32;
-            this.DefaultF64 = DefaultF64;
-            this.DefaultEnum = DefaultEnum;
-            this.DefaultNull = DefaultNull;
-        }
-
-        public ExampleData()
-        {
-            this.DefaultString = "";
-        }
     }
 }

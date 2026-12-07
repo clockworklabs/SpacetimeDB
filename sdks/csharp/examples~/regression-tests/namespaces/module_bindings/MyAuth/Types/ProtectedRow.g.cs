@@ -4,35 +4,20 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@MyAuth
+namespace SpacetimeDB.Types.MyAuth
 {
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ProtectedRow
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "owner")]
+        [DataMember(Name = "Owner")]
         public SpacetimeDB.Identity Owner;
-        [DataMember(Name = "value")]
+        [DataMember(Name = "Value")]
         public uint Value;
-
-        public ProtectedRow(
-            uint Id,
-            SpacetimeDB.Identity Owner,
-            uint Value
-        )
-        {
-            this.Id = Id;
-            this.Owner = Owner;
-            this.Value = Value;
-        }
-
-        public ProtectedRow()
-        {
-        }
     }
 }

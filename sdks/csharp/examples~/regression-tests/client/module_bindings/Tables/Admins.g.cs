@@ -4,48 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class AdminsHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "admins";
-
-            internal AdminsHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly AdminsHandle Admins;
-    }
-
-    public sealed class AdminsCols
-    {
-        public global::SpacetimeDB.Col<User, SpacetimeDB.Uuid> Id { get; }
-        public global::SpacetimeDB.Col<User, string> Name { get; }
-        public global::SpacetimeDB.Col<User, bool> IsAdmin { get; }
-        public global::SpacetimeDB.Col<User, byte> Age { get; }
-
-        public AdminsCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, SpacetimeDB.Uuid>(tableName, "id");
-            Name = new global::SpacetimeDB.Col<User, string>(tableName, "name");
-            IsAdmin = new global::SpacetimeDB.Col<User, bool>(tableName, "is_admin");
-            Age = new global::SpacetimeDB.Col<User, byte>(tableName, "age");
-        }
-    }
-
-    public sealed class AdminsIxCols
-    {
-
-        public AdminsIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "Admins", Name = "admins", Public = true)]
+        public static partial System.Collections.Generic.List<User> Admins(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -15,15 +14,5 @@ namespace SpacetimeDB.Types
     {
         [DataMember(Name = "msg")]
         public SpacetimeDB.Result<MyTable, string> Msg;
-
-        public MyLog(SpacetimeDB.Result<MyTable, string> Msg)
-        {
-            this.Msg = Msg;
-        }
-
-        public MyLog()
-        {
-            this.Msg = default!;
-        }
     }
 }

@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,22 +12,10 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ViewPkMembershipSecondary
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public ulong Id;
-        [DataMember(Name = "player_id")]
+        [DataMember(Name = "PlayerId")]
         public ulong PlayerId;
-
-        public ViewPkMembershipSecondary(
-            ulong Id,
-            ulong PlayerId
-        )
-        {
-            this.Id = Id;
-            this.PlayerId = PlayerId;
-        }
-
-        public ViewPkMembershipSecondary()
-        {
-        }
     }
 }

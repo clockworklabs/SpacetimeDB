@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class ScoresPlayer123Level5Handle : RemoteTableHandle<EventContext, Score>
-        {
-            public override string RemoteTableName => "scores_player_123_level_5";
-
-            internal ScoresPlayer123Level5Handle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly ScoresPlayer123Level5Handle ScoresPlayer123Level5;
-    }
-
-    public sealed class ScoresPlayer123Level5Cols
-    {
-        public global::SpacetimeDB.Col<Score, uint> PlayerId { get; }
-        public global::SpacetimeDB.Col<Score, uint> Level { get; }
-        public global::SpacetimeDB.Col<Score, long> Points { get; }
-
-        public ScoresPlayer123Level5Cols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.Col<Score, uint>(tableName, "player_id");
-            Level = new global::SpacetimeDB.Col<Score, uint>(tableName, "level");
-            Points = new global::SpacetimeDB.Col<Score, long>(tableName, "points");
-        }
-    }
-
-    public sealed class ScoresPlayer123Level5IxCols
-    {
-
-        public ScoresPlayer123Level5IxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "ScoresPlayer123Level5", Name = "scores_player_123_level_5", Public = true)]
+        public static partial System.Collections.Generic.List<Score> ScoresPlayer123Level5(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

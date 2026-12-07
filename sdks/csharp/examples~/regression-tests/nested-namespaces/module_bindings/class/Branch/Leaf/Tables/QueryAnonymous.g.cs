@@ -4,60 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
-namespace SpacetimeDB.Types.@class.@Branch.@Leaf
+namespace SpacetimeDB.Types.@class.Branch.Leaf
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class QueryAnonymousHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
-        {
-            public override string RemoteTableName => "outer_data.branch_data.nested_data.query_anonymous";
-            internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName(new string[] { "outer_data", "branch_data", "nested_data" }, "query_anonymous");
-            protected override global::SpacetimeDB.SqlTableName RemoteSqlTableName => SqlName;
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<int>
-            {
-                protected override int GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(QueryAnonymousHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal QueryAnonymousHandle(global::SpacetimeDB.Types.DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly QueryAnonymousHandle QueryAnonymous;
-    }
-
-    public sealed class QueryAnonymousCols
-    {
-        public global::SpacetimeDB.Col<User, int> Id { get; }
-        public global::SpacetimeDB.Col<User, int> Value { get; }
-
-        public QueryAnonymousCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, int>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<User, int>(tableName, "value");
-        }
-    }
-
-    public sealed class QueryAnonymousIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, int> Id { get; }
-
-        public QueryAnonymousIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, int>(tableName, "id");
-        }
+        [SpacetimeDB.View(Accessor = "QueryAnonymous", Name = "query_anonymous", Public = true, PrimaryKey = "Id")]
+        public static partial SpacetimeDB.IQuery<User> QueryAnonymous(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

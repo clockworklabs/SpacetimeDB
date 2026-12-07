@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,23 +12,10 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class ActionBatch
     {
-        [DataMember(Name = "id")]
+        [SpacetimeDB.PrimaryKey]
+        [DataMember(Name = "Id")]
         public uint Id;
-        [DataMember(Name = "actions")]
+        [DataMember(Name = "Actions")]
         public System.Collections.Generic.List<GameAction?> Actions;
-
-        public ActionBatch(
-            uint Id,
-            System.Collections.Generic.List<GameAction?> Actions
-        )
-        {
-            this.Id = Id;
-            this.Actions = Actions;
-        }
-
-        public ActionBatch()
-        {
-            this.Actions = new();
-        }
     }
 }

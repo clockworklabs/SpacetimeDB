@@ -4,60 +4,10 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class ScoreHandle : RemoteTableHandle<EventContext, Score>
-        {
-            public override string RemoteTableName => "score";
-
-            public sealed class ByPlayerAndLevelIndex : BTreeIndexBase<(uint PlayerId, uint Level)>
-            {
-                protected override (uint PlayerId, uint Level) GetKey(Score row) => (row.PlayerId, row.Level);
-
-                public ByPlayerAndLevelIndex(ScoreHandle table) : base(table) { }
-            }
-
-            public readonly ByPlayerAndLevelIndex ByPlayerAndLevel;
-
-            internal ScoreHandle(DbConnection conn) : base(conn)
-            {
-                ByPlayerAndLevel = new(this);
-            }
-        }
-
-        public readonly ScoreHandle Score;
-    }
-
-    public sealed class ScoreCols
-    {
-        public global::SpacetimeDB.Col<Score, uint> PlayerId { get; }
-        public global::SpacetimeDB.Col<Score, uint> Level { get; }
-        public global::SpacetimeDB.Col<Score, long> Points { get; }
-
-        public ScoreCols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.Col<Score, uint>(tableName, "player_id");
-            Level = new global::SpacetimeDB.Col<Score, uint>(tableName, "level");
-            Points = new global::SpacetimeDB.Col<Score, long>(tableName, "points");
-        }
-    }
-
-    public sealed class ScoreIxCols
-    {
-        public global::SpacetimeDB.IxCol<Score, uint> PlayerId { get; }
-        public global::SpacetimeDB.IxCol<Score, uint> Level { get; }
-
-        public ScoreIxCols(string tableName)
-        {
-            PlayerId = new global::SpacetimeDB.IxCol<Score, uint>(tableName, "player_id");
-            Level = new global::SpacetimeDB.IxCol<Score, uint>(tableName, "level");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "Score", Name = "score", Public = true)]
+    [SpacetimeDB.Index.BTree(Accessor = "ByPlayerAndLevel", Name = "score_player_id_level_idx_btree", Columns = new[] { "PlayerId", "Level" })]
+    public sealed partial class Score { }
 }

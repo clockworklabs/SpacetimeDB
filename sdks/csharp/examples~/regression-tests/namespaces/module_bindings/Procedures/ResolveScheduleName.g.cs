@@ -4,98 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteProcedures : RemoteBase
+    public static partial class Module
     {
-        public void ResolveScheduleName(string accessor, string? namespaceName, string sourceName, string? functionName, bool rootNone, bool childNone, ProcedureCallback<string> callback)
-        {
-            // Convert the clean callback to the wrapper callback
-            InternalResolveScheduleName(accessor, namespaceName, sourceName, functionName, rootNone, childNone, (ctx, result) =>
-            {
-                if (result.IsSuccess && result.Value != null)
-                {
-                    callback(ctx, ProcedureCallbackResult<string>.Success(result.Value.Value));
-                }
-                else
-                {
-                    callback(ctx, ProcedureCallbackResult<string>.Failure(result.Error!));
-                }
-            });
-        }
-
-        private void InternalResolveScheduleName(string accessor, string? namespaceName, string sourceName, string? functionName, bool rootNone, bool childNone, ProcedureCallback<Procedure.ResolveScheduleName> callback)
-        {
-            conn.InternalCallProcedure(new Procedure.ResolveScheduleNameArgs(accessor, namespaceName, sourceName, functionName, rootNone, childNone), callback);
-        }
-
-    }
-
-    public abstract partial class Procedure
-    {
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class ResolveScheduleName
-        {
-            [DataMember(Name = "Value")]
-            public string Value;
-
-            public ResolveScheduleName(string Value)
-            {
-                this.Value = Value;
-            }
-
-            public ResolveScheduleName()
-            {
-                this.Value = "";
-            }
-        }
-        [SpacetimeDB.Type]
-        [DataContract]
-        public sealed partial class ResolveScheduleNameArgs : Procedure, IProcedureArgs
-        {
-            [DataMember(Name = "accessor")]
-            public string Accessor;
-            [DataMember(Name = "namespace_name")]
-            public string? NamespaceName;
-            [DataMember(Name = "source_name")]
-            public string SourceName;
-            [DataMember(Name = "function_name")]
-            public string? FunctionName;
-            [DataMember(Name = "root_none")]
-            public bool RootNone;
-            [DataMember(Name = "child_none")]
-            public bool ChildNone;
-
-            public ResolveScheduleNameArgs(
-                string Accessor,
-                string? NamespaceName,
-                string SourceName,
-                string? FunctionName,
-                bool RootNone,
-                bool ChildNone
-            )
-            {
-                this.Accessor = Accessor;
-                this.NamespaceName = NamespaceName;
-                this.SourceName = SourceName;
-                this.FunctionName = FunctionName;
-                this.RootNone = RootNone;
-                this.ChildNone = ChildNone;
-            }
-
-            public ResolveScheduleNameArgs()
-            {
-                this.Accessor = "";
-                this.SourceName = "";
-            }
-
-            string IProcedureArgs.ProcedureName => "resolve_schedule_name";
-        }
-
+        [SpacetimeDB.Procedure(Name = "resolve_schedule_name")]
+        public static partial string ResolveScheduleName(SpacetimeDB.ProcedureContext ctx, string accessor, string? namespace_name, string source_name, string? function_name, bool root_none, bool child_none);
     }
 }

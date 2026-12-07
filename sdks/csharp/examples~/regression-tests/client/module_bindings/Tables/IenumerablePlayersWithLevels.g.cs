@@ -4,48 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class IenumerablePlayersWithLevelsHandle : RemoteTableHandle<EventContext, PlayerAndLevel>
-        {
-            public override string RemoteTableName => "ienumerable_players_with_levels";
-
-            internal IenumerablePlayersWithLevelsHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly IenumerablePlayersWithLevelsHandle IenumerablePlayersWithLevels;
-    }
-
-    public sealed class IenumerablePlayersWithLevelsCols
-    {
-        public global::SpacetimeDB.Col<PlayerAndLevel, ulong> Id { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, SpacetimeDB.Identity> Identity { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, string> Name { get; }
-        public global::SpacetimeDB.Col<PlayerAndLevel, ulong> Level { get; }
-
-        public IenumerablePlayersWithLevelsCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<PlayerAndLevel, ulong>(tableName, "id");
-            Identity = new global::SpacetimeDB.Col<PlayerAndLevel, SpacetimeDB.Identity>(tableName, "identity");
-            Name = new global::SpacetimeDB.Col<PlayerAndLevel, string>(tableName, "name");
-            Level = new global::SpacetimeDB.Col<PlayerAndLevel, ulong>(tableName, "level");
-        }
-    }
-
-    public sealed class IenumerablePlayersWithLevelsIxCols
-    {
-
-        public IenumerablePlayersWithLevelsIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "IenumerablePlayersWithLevels", Name = "ienumerable_players_with_levels", Public = true)]
+        public static partial System.Collections.Generic.List<PlayerAndLevel> IenumerablePlayersWithLevels(SpacetimeDB.AnonymousViewContext ctx);
     }
 }

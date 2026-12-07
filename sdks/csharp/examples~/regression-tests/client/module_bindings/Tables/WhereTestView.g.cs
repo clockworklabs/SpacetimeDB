@@ -4,46 +4,12 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
+    public static partial class Module
     {
-        public sealed class WhereTestViewHandle : RemoteTableHandle<EventContext, WhereTest>
-        {
-            public override string RemoteTableName => "where_test_view";
-
-            internal WhereTestViewHandle(DbConnection conn) : base(conn)
-            {
-            }
-        }
-
-        public readonly WhereTestViewHandle WhereTestView;
-    }
-
-    public sealed class WhereTestViewCols
-    {
-        public global::SpacetimeDB.Col<WhereTest, uint> Id { get; }
-        public global::SpacetimeDB.Col<WhereTest, uint> Value { get; }
-        public global::SpacetimeDB.Col<WhereTest, string> Name { get; }
-
-        public WhereTestViewCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<WhereTest, uint>(tableName, "id");
-            Value = new global::SpacetimeDB.Col<WhereTest, uint>(tableName, "value");
-            Name = new global::SpacetimeDB.Col<WhereTest, string>(tableName, "name");
-        }
-    }
-
-    public sealed class WhereTestViewIxCols
-    {
-
-        public WhereTestViewIxCols(string tableName)
-        {
-        }
+        [SpacetimeDB.View(Accessor = "WhereTestView", Name = "where_test_view", Public = true)]
+        public static partial WhereTest? WhereTestView(SpacetimeDB.ViewContext ctx);
     }
 }

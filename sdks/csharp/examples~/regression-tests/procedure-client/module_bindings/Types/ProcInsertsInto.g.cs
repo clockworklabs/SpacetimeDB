@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -21,22 +20,5 @@ namespace SpacetimeDB.Types
         public byte X;
         [DataMember(Name = "y")]
         public byte Y;
-
-        public ProcInsertsInto(
-            SpacetimeDB.Timestamp ReducerTs,
-            SpacetimeDB.Timestamp ProcedureTs,
-            byte X,
-            byte Y
-        )
-        {
-            this.ReducerTs = ReducerTs;
-            this.ProcedureTs = ProcedureTs;
-            this.X = X;
-            this.Y = Y;
-        }
-
-        public ProcInsertsInto()
-        {
-        }
     }
 }

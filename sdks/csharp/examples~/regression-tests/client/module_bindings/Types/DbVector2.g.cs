@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
@@ -13,22 +12,9 @@ namespace SpacetimeDB.Types
     [DataContract]
     public sealed partial class DbVector2
     {
-        [DataMember(Name = "x")]
+        [DataMember(Name = "X")]
         public int X;
-        [DataMember(Name = "y")]
+        [DataMember(Name = "Y")]
         public int Y;
-
-        public DbVector2(
-            int X,
-            int Y
-        )
-        {
-            this.X = X;
-            this.Y = Y;
-        }
-
-        public DbVector2()
-        {
-        }
     }
 }

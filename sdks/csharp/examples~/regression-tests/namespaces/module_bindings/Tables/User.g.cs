@@ -4,56 +4,9 @@
 #nullable enable
 
 using System;
-using SpacetimeDB.BSATN;
-using SpacetimeDB.ClientApi;
-using System.Collections.Generic;
-using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
-    public sealed partial class RemoteTables
-    {
-        public sealed class UserHandle : RemoteTableHandle<EventContext, User>
-        {
-            public override string RemoteTableName => "user";
-
-            public sealed class IdUniqueIndex : UniqueIndexBase<uint>
-            {
-                protected override uint GetKey(User row) => row.Id;
-
-                public IdUniqueIndex(UserHandle table) : base(table) { }
-            }
-
-            public readonly IdUniqueIndex Id;
-
-            internal UserHandle(DbConnection conn) : base(conn)
-            {
-                Id = new(this);
-            }
-
-            protected override object GetPrimaryKey(User row) => row.Id;
-        }
-
-        public readonly UserHandle User;
-    }
-
-    public sealed class UserCols
-    {
-        public global::SpacetimeDB.Col<User, uint> Id { get; }
-
-        public UserCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.Col<User, uint>(tableName, "id");
-        }
-    }
-
-    public sealed class UserIxCols
-    {
-        public global::SpacetimeDB.IxCol<User, uint> Id { get; }
-
-        public UserIxCols(string tableName)
-        {
-            Id = new global::SpacetimeDB.IxCol<User, uint>(tableName, "id");
-        }
-    }
+    [SpacetimeDB.Table(Accessor = "User", Name = "user", Public = true)]
+    public sealed partial class User { }
 }
