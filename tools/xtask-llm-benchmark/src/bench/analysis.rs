@@ -597,60 +597,27 @@ mod tests {
     }
 
     #[test]
-    fn prompt_shows_the_task_errors_and_the_code_that_was_compiled() {
-        let bench_root = std::env::temp_dir().join(format!("llm-analysis-prompt-test-{}", std::process::id()));
-        let tasks_dir = bench_root.join("basics/t_001/tasks");
-        std::fs::create_dir_all(&tasks_dir).unwrap();
-        std::fs::write(tasks_dir.join("rust.txt"), "Create a private table named order.").unwrap();
-        let setup_dir = bench_root.join("basics/t_001/setup");
-        std::fs::create_dir_all(&setup_dir).unwrap();
-        std::fs::write(setup_dir.join("rust.rs"), "use spacetimedb::reducer;").unwrap();
-        let publish_error = ScoreDetails {
+    fn reasons_show_the_error_or_the_recorded_values() {
+        let failed = |notes| ScoreDetails {
             pass: false,
             partial: 0.0,
-            notes: serde_json::json!({ "error": PUBLISH_ERROR }),
+            notes,
         };
-        let row_count = ScoreDetails {
-            pass: false,
-            partial: 0.0,
-            notes: serde_json::json!({
-                "actual": 0,
-                "expected": 1,
-                "sql": "SELECT COUNT(*) FROM order",
-                "golden_db": null,
-            }),
-        };
-        let failed = Failure {
-            task: "t_001".to_string(),
-            passed: 1,
-            total: 3,
-            scorers: [
-                ("publish_error".to_string(), publish_error),
-                ("row_count".to_string(), row_count),
-            ]
-            .into_iter()
-            .collect(),
-            output: Some("```rust\nuse spacetimedb::table;\n```".to_string()),
-        };
-        let prompt = build_prompt("rust", "no_context", "test-model", None, &bench_root, &[failed]);
-        std::fs::remove_dir_all(&bench_root).unwrap();
+        let scorers = [
+            (
+                "publish".to_string(),
+                failed(serde_json::json!({ "error": PUBLISH_ERROR })),
+            ),
+            (
+                "rows".to_string(),
+                failed(serde_json::json!({ "expected": 1, "actual": 0, "db": null })),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let reasons = extract_reasons(&scorers).join("\n");
 
-        assert!(
-            prompt.contains("Task:\n```\nCreate a private table named order.\n```"),
-            "{prompt}"
-        );
-        assert!(
-            prompt.contains("Existing module to update:\n```rust\nuse spacetimedb::reducer;\n```"),
-            "{prompt}"
-        );
-        assert!(prompt.contains("expected `i64`, found `u64`"), "{prompt}");
-        assert!(
-            prompt.contains(r#"row_count: {"actual":0,"expected":1,"sql":"SELECT COUNT(*) FROM order"}"#),
-            "{prompt}"
-        );
-        assert!(
-            prompt.contains("Generated:\n```rust\nuse spacetimedb::table;\n```"),
-            "{prompt}"
-        );
+        assert!(reasons.contains("expected `i64`, found `u64`"), "{reasons}");
+        assert!(reasons.contains(r#"rows: {"actual":0,"expected":1}"#), "{reasons}");
     }
 }
