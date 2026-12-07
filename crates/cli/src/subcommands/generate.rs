@@ -807,6 +807,10 @@ fn write_remote_bindings_mod(out_dir: &Path, dependency_name: &str) -> anyhow::R
     Ok(())
 }
 
+/// How long to wait for a published database's identity and schema, so that an unreachable
+/// server fails `generate` (and each `dev` rebuild) instead of stalling it.
+const PUBLISHED_SCHEMA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Fetch the schema of a published database from its server's `schema` endpoint.
 ///
 /// The request is anonymous: the endpoint does not check ownership, and the saved login
@@ -823,20 +827,29 @@ async fn fetch_published_module_def(
     let host = config
         .get_host_url(Some(server))
         .with_context(|| format!("{label}unknown server `{server}`"))?;
-    let database_identity = database_identity(config, database, Some(server))
+    let fetch = async {
+        let database_identity = database_identity(config, database, Some(server))
+            .await
+            .with_context(|| format!("{label}could not find database `{database}` on {host} (server `{server}`)"))?;
+        println!("Fetching the schema of {database} ({database_identity}) from {host}");
+        let api = ClientApi::new(Connection {
+            host: host.clone(),
+            database_identity,
+            database: database.clone(),
+            auth_header: auth_header_from_saved_token(config, true),
+        });
+        api.module_def()
+            .await
+            .with_context(|| format!("{label}could not fetch the schema of `{database}` from {host}"))
+    };
+    let module_def = tokio::time::timeout(PUBLISHED_SCHEMA_TIMEOUT, fetch)
         .await
-        .with_context(|| format!("{label}could not find database `{database}` on {host} (server `{server}`)"))?;
-    println!("Fetching the schema of {database} ({database_identity}) from {host}");
-    let api = ClientApi::new(Connection {
-        host: host.clone(),
-        database_identity,
-        database: database.clone(),
-        auth_header: auth_header_from_saved_token(config, true),
-    });
-    let module_def = api
-        .module_def()
-        .await
-        .with_context(|| format!("{label}could not fetch the schema of `{database}` from {host}"))?;
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "{label}timed out after {}s fetching the schema of `{database}` from {host}",
+                PUBLISHED_SCHEMA_TIMEOUT.as_secs()
+            )
+        })??;
     module_def
         .try_into()
         .with_context(|| format!("{label}the schema of `{database}` from {host} is invalid"))
