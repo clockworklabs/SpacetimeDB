@@ -254,11 +254,26 @@ public sealed class Ai
         var embeddings = new List<float[]>();
         foreach (var item in data)
         {
-            if (item?["embedding"] is not JsonArray vector)
+            var vector = new List<float>();
+            if (item?["embedding"] is JsonArray values)
             {
-                return Result<EmbedReply, AiError>.Err(BadReply("no embedding"));
+                foreach (var x in values)
+                {
+                    if (x is not JsonValue number || !number.TryGetValue<double>(out var value))
+                    {
+                        break;
+                    }
+                    vector.Add((float)value);
+                }
+                if (vector.Count == values.Count)
+                {
+                    embeddings.Add([.. vector]);
+                    continue;
+                }
             }
-            embeddings.Add([.. vector.Select(x => (float)(x?.GetValue<double>() ?? 0))]);
+            return Result<EmbedReply, AiError>.Err(
+                BadReply("an embedding is not a list of numbers")
+            );
         }
         return Result<EmbedReply, AiError>.Ok(
             new EmbedReply

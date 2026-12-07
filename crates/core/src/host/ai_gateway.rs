@@ -10,8 +10,10 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use anyhow::Context as _;
 use bytes::Bytes;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use spacetimedb_datastore::db_metrics::DB_METRICS;
 use spacetimedb_lib::{http as st_http, Identity};
 
 pub const RESERVED_HOST: &str = "ai.spacetime.internal";
@@ -73,12 +75,17 @@ impl AiGateway {
     /// Builds the gateway client from the config section and the server's AI key pair in PEM form.
     /// The key ID is derived from the public key, so the gateway can look the key up.
     pub fn new(config: &AiGatewayToml, public_pem: &[u8], private_pem: &[u8]) -> anyhow::Result<Arc<Self>> {
+        let base_url = config.base_url.trim_end_matches('/');
+        let url = reqwest::Url::parse(base_url).with_context(|| format!("[ai-gateway] base-url {base_url:?}"))?;
+        anyhow::ensure!(
+            matches!(url.scheme(), "http" | "https") && url.has_host() && url.query().is_none() && url.fragment().is_none(),
+            "[ai-gateway] base-url {base_url:?} must be an http or https address with no query, like {DEFAULT_BASE_URL}"
+        );
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
             .build()?;
         Ok(Arc::new(Self {
-            base_url: config.base_url.trim_end_matches('/').to_owned(),
+            base_url: base_url.to_owned(),
             key: EncodingKey::from_ec_pem(private_pem)?,
             kid: key_id(public_pem),
             client,
@@ -207,11 +214,7 @@ pub async fn send(
     timeout: Duration,
 ) -> (st_http::Response, Bytes) {
     let Some(gateway) = gateway else {
-        return refusal(
-            401,
-            "not_enabled",
-            "This server has no AI Gateway set up. Add an [ai-gateway] section to the server's config.toml.",
-        );
+        return refusal(401, "not_enabled", "This server has no AI Gateway set up.");
     };
 
     // The URL must be exactly https://ai.spacetime.internal[:443]/<path>, with no userinfo or query.
@@ -227,7 +230,7 @@ pub async fn send(
         return refusal(
             400,
             "invalid_request",
-            "Requests for ai.spacetime.internal must use https://ai.spacetime.internal/v1/... with no port, userinfo or query.",
+            "Requests for ai.spacetime.internal must use https://ai.spacetime.internal/v1/... with no other port, userinfo or query.",
         );
     }
     let path = uri.path();
@@ -252,8 +255,12 @@ pub async fn send(
         .entry(http::header::ACCEPT)
         .or_insert(http::HeaderValue::from_static("*/*"));
 
-    let Ok(token) = gateway.sign(database, timeout, request_hash(method, path, &headers, &body)) else {
-        return refusal(500, "internal_error", "The host could not sign the request.");
+    let token = match gateway.sign(database, timeout, request_hash(method, path, &headers, &body)) {
+        Ok(token) => token,
+        Err(e) => {
+            log::error!("AI Gateway: could not sign a request for {database}: {e:#}");
+            return refusal(500, "internal_error", "The host could not sign the request.");
+        }
     };
 
     let target = format!("{}{}", gateway.base_url, path.strip_prefix("/v1").unwrap_or(path));
@@ -266,11 +273,10 @@ pub async fn send(
         .timeout(timeout)
         .send()
         .await;
+    // Fixed text for the module: the error must not reveal the gateway's address.
     let response = match result {
         Ok(r) => r,
-        // Fixed text: the error must not reveal the gateway's address.
-        Err(e) if e.is_timeout() => return refusal(408, "timeout", "The host stopped waiting for the AI reply."),
-        Err(_) => return refusal(502, "upstream_error", "The host could not reach the AI gateway."),
+        Err(e) => return failed(database, e, "The host could not reach the AI gateway."),
     };
 
     let status = response.status().as_u16();
@@ -285,15 +291,38 @@ pub async fn send(
         .collect();
     let body = match response.bytes().await {
         Ok(b) => b,
-        Err(e) if e.is_timeout() => return refusal(408, "timeout", "The host stopped waiting for the AI reply."),
-        Err(_) => return refusal(502, "upstream_error", "The AI gateway's reply was cut off."),
+        Err(e) => return failed(database, e, "The AI gateway's reply was cut off."),
     };
     let response = st_http::Response {
         headers: kept.into_iter().collect(),
         version: st_http::Version::Http11,
         code: status,
     };
+    DB_METRICS
+        .procedure_http_response_size_bytes
+        .with_label_values(&database)
+        .inc_by((response.size_in_bytes() + body.len()) as _);
     (response, body)
+}
+
+/// Logs and counts a request that didn't get a whole reply, the way module HTTP requests are counted.
+fn failed(database: Identity, error: reqwest::Error, message: &str) -> (st_http::Response, Bytes) {
+    let timed_out = error.is_timeout();
+    let counter = if timed_out {
+        DB_METRICS.procedure_num_timeout_http_requests.with_label_values(&database)
+    } else {
+        DB_METRICS.procedure_num_failed_http_requests.with_label_values(&database)
+    };
+    counter.inc();
+    log::warn!(
+        "AI Gateway: request for {database} failed: {:#}",
+        anyhow::Error::from(error)
+    );
+    if timed_out {
+        refusal(408, "timeout", "The host stopped waiting for the AI reply.")
+    } else {
+        refusal(502, "upstream_error", message)
+    }
 }
 
 #[cfg(test)]
@@ -312,6 +341,50 @@ mod tests {
         let gateway = AiGateway::new(&config, &keys.public_pem, &keys.private_pem)?;
         let token = gateway.sign(Identity::ONE, Duration::from_secs(30), "hash".into())?;
         assert!(keys.public.validate_token(&token).await.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn base_url_must_be_an_http_address() -> anyhow::Result<()> {
+        let keys = JwtKeys::generate()?;
+        let new = |base_url: &str| {
+            let config = AiGatewayToml {
+                base_url: base_url.into(),
+            };
+            AiGateway::new(&config, &keys.public_pem, &keys.private_pem)
+        };
+        assert!(new("https://gateway.example/ai/v1/").is_ok());
+        assert!(new("http://127.0.0.1:5173/ai/v1").is_ok());
+        for bad in [
+            "gateway.example/ai/v1",
+            "ftp://gateway.example",
+            "https://gateway.example/v1?x=1",
+            "",
+        ] {
+            assert!(new(bad).is_err(), "{bad:?} was accepted");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_gateway_is_counted_as_a_failure() -> anyhow::Result<()> {
+        let keys = JwtKeys::generate()?;
+        // Nothing listens on port 1.
+        let config = AiGatewayToml {
+            base_url: "http://127.0.0.1:1/ai/v1".into(),
+        };
+        let gateway = AiGateway::new(&config, &keys.public_pem, &keys.private_pem)?;
+        let database = Identity::from_byte_array([7; 32]);
+        let failures = DB_METRICS
+            .procedure_num_failed_http_requests
+            .with_label_values(&database);
+        let before = failures.get();
+        let (parts, ()) = http::Request::post("https://ai.spacetime.internal/v1/chat/completions")
+            .body(())?
+            .into_parts();
+        let (response, _) = send(Some(gateway), database, parts, Bytes::new(), Duration::from_secs(5)).await;
+        assert_eq!(response.code, 502);
+        assert_eq!(failures.get(), before + 1);
         Ok(())
     }
 }

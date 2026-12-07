@@ -849,6 +849,37 @@ fn procedure_context_after_tx_commit_hook_can_interleave_reducer() {
 
 #[cfg(feature = "unstable")]
 #[test]
+fn procedure_context_ai_uses_test_http_responder() {
+    use spacetimedb::ai::{ChatMessage, ChatRequest};
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    let procedure = test
+        .procedure_context_builder(TestAuth::internal())
+        .http(|_test, request| {
+            assert_eq!(
+                request.uri().to_string(),
+                "https://ai.spacetime.internal/v1/chat/completions"
+            );
+            Ok(spacetimedb::http::Response::builder()
+                .status(200)
+                .body(spacetimedb::http::Body::from(
+                    r#"{"choices":[{"message":{"content":"hi"},"finish_reason":"stop"}]}"#,
+                ))
+                .expect("test response should be valid"))
+        })
+        .build();
+    let reply = procedure
+        .ai
+        .chat(&ChatRequest {
+            model: "test/model".into(),
+            messages: vec![ChatMessage::user("hello")],
+            ..Default::default()
+        })
+        .expect("the test reply should be read");
+    assert_eq!(reply.text.as_deref(), Some("hi"));
+}
+
+#[cfg(feature = "unstable")]
+#[test]
 fn procedure_context_uses_test_http_responder() {
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
     let seen_request = std::rc::Rc::new(std::cell::RefCell::new(None));

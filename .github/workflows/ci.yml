@@ -1223,7 +1223,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [http-handlers, indexes]
+        suite: [http-handlers, indexes, ai]
     env:
       RUST_BACKTRACE: full
     steps:

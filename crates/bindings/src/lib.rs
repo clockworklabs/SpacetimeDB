@@ -1551,6 +1551,7 @@ impl ProcedureContext {
         hooks: crate::test_utils::ProcedureTestHooks,
         #[cfg(feature = "rand08")] rng_seed: Option<u64>,
     ) -> Self {
+        let ai = ai::Ai::with_http(http.same_backend());
         Self {
             sender,
             timestamp,
@@ -1568,7 +1569,7 @@ impl ProcedureContext {
                 ))
             }),
             http,
-            ai: ai::Ai::host(),
+            ai,
             #[cfg(feature = "rand08")]
             rng: StdbRng::seeded_cell(rng_seed),
             #[cfg(feature = "rand")]

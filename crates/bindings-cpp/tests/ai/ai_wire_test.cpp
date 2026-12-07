@@ -51,6 +51,11 @@ static void json_strings() {
     CHECK_EQ(*Json::parse(R"("\u00e9")")->as_string(), "\xC3\xA9");
     CHECK_EQ(*Json::parse(R"("\u20AC")")->as_string(), "\xE2\x82\xAC");
     CHECK_EQ(*Json::parse(R"("\ud83d\ude00")")->as_string(), "\xF0\x9F\x98\x80");
+    // A surrogate without its pair becomes U+FFFD, so the text stays valid UTF-8.
+    CHECK_EQ(*Json::parse(R"("\ud83dx")")->as_string(), "\xEF\xBF\xBDx");
+    CHECK_EQ(*Json::parse(R"("\ude00")")->as_string(), "\xEF\xBF\xBD");
+    CHECK_EQ(*Json::parse(R"("\ud83d\u0041")")->as_string(), "\xEF\xBF\xBD" "A");
+    CHECK(!Json::parse(R"("\ud83d\uZZZZ")"));
     // UTF-8 passes through unchanged.
     CHECK_EQ(round_trip("\"caf\xC3\xA9\""), "\"caf\xC3\xA9\"");
     // Control characters are escaped on the way out.
@@ -68,7 +73,7 @@ static void json_numbers() {
 
 static void json_refuses_bad_text() {
     for (const char* bad : {"", "{", "[1,]", "{\"a\":}", "{\"a\" 1}", "{a:1}", "\"open", "\"bad \\q escape\"",
-                            "\"\\u12\"", "\"\\ud83d\\u0041\"", "tru", "nul", "1 2", "[1] x", "-", "1.2.3", "--1",
+                            "\"\\u12\"", "tru", "nul", "1 2", "[1] x", "-", "1.2.3", "--1",
                             "{\"a\":1,}", "[", "]"}) {
         if (Json::parse(bad)) {
             std::printf("FAIL accepted bad JSON: %s\n", bad);
@@ -160,6 +165,10 @@ static void embeddings_round_trip() {
     CHECK(reply.value().embeddings[1][1] == -1.0f);
     CHECK(reply.value().usage.prompt_tokens == 2 && reply.value().usage.energy_tev == 0.01);
     CHECK(!detail::parse_embed_reply(*Json::parse("{}")).is_ok());
+    for (const char* embedding : {"null", R"([0.5,"1"])", "[0.5,null]"}) {
+        auto bad = detail::parse_embed_reply(*Json::parse(std::string(R"({"data":[{"embedding":)") + embedding + "}]}"));
+        CHECK(!bad.is_ok() && bad.error().message.find("an embedding is not a list of numbers") != std::string::npos);
+    }
 }
 
 static void errors_keep_our_codes_and_map_others_by_status() {

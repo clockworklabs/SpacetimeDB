@@ -486,6 +486,20 @@ impl HttpClient {
         }
     }
 
+    /// A client that sends the same way, so `ctx.ai` answers from a test's HTTP responder.
+    #[cfg(all(feature = "test-utils", not(target_arch = "wasm32")))]
+    pub(crate) fn same_backend(&self) -> Self {
+        let backend = match &self.backend {
+            HttpClientBackend::Host => HttpClientBackend::Host,
+            #[cfg(all(feature = "test-utils", not(target_arch = "wasm32")))]
+            HttpClientBackend::Test { context, responder } => HttpClientBackend::Test {
+                context: context.clone(),
+                responder: responder.clone(),
+            },
+        };
+        Self { backend }
+    }
+
     /// Send the HTTP request `request` and wait for its response.
     ///
     /// For simple `GET` requests with no headers, use [`HttpClient::get`] instead.

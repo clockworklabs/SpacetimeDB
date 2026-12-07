@@ -234,10 +234,19 @@ private:
                         auto cp = hex4();
                         if (!cp) return std::nullopt;
                         uint32_t code = *cp;
-                        if (code >= 0xD800 && code < 0xDC00 && literal("\\u")) {
-                            auto low = hex4();
-                            if (!low || *low < 0xDC00 || *low >= 0xE000) return std::nullopt;
-                            code = 0x10000 + ((code - 0xD800) << 10) + (*low - 0xDC00);
+                        // A surrogate without its pair has no UTF-8 form, so it becomes U+FFFD.
+                        if (code >= 0xD800 && code < 0xDC00) {
+                            size_t after_high = pos;
+                            std::optional<uint32_t> low;
+                            if (literal("\\u")) low = hex4();
+                            if (low && *low >= 0xDC00 && *low < 0xE000) {
+                                code = 0x10000 + ((code - 0xD800) << 10) + (*low - 0xDC00);
+                            } else {
+                                pos = after_high;
+                                code = 0xFFFD;
+                            }
+                        } else if (code >= 0xDC00 && code < 0xE000) {
+                            code = 0xFFFD;
                         }
                         append_utf8(out, code);
                         break;
@@ -377,19 +386,27 @@ struct ChatMessage {
     std::vector<ToolCall> tool_calls;
     std::optional<std::string> tool_call_id;
 
-    static ChatMessage system(std::string text) { return {Role::System, std::move(text)}; }
-    static ChatMessage user(std::string text) { return {Role::User, std::move(text)}; }
-    static ChatMessage assistant(std::string text) { return {Role::Assistant, std::move(text)}; }
+    static ChatMessage system(std::string text) { return with(Role::System, std::move(text)); }
+    static ChatMessage user(std::string text) { return with(Role::User, std::move(text)); }
+    static ChatMessage assistant(std::string text) { return with(Role::Assistant, std::move(text)); }
     /// The assistant turn of a reply, including its tool calls, to send back with the tool results.
     static ChatMessage from_reply(const ChatReply& reply) {
-        ChatMessage m{Role::Assistant, reply.text};
+        ChatMessage m = with(Role::Assistant, reply.text);
         m.tool_calls = reply.tool_calls;
         return m;
     }
     /// The result of a tool call.
     static ChatMessage tool_result(std::string tool_call_id, std::string text) {
-        ChatMessage m{Role::Tool, std::move(text)};
+        ChatMessage m = with(Role::Tool, std::move(text));
         m.tool_call_id = std::move(tool_call_id);
+        return m;
+    }
+
+private:
+    static ChatMessage with(Role role, std::optional<std::string> content) {
+        ChatMessage m;
+        m.role = role;
+        m.content = std::move(content);
         return m;
     }
 };
@@ -603,10 +620,14 @@ inline AiResult<EmbedReply> parse_embed_reply(const Json& reply) {
     EmbedReply out;
     for (const auto& item : *data) {
         const auto* vector = item.get("embedding") ? item.get("embedding")->as_array() : nullptr;
-        if (!vector) return bad_reply("no embedding");
+        if (!vector) return bad_reply("an embedding is not a list of numbers");
         std::vector<float> embedding;
         embedding.reserve(vector->size());
-        for (const auto& x : *vector) embedding.push_back(static_cast<float>(x.as_number().value_or(0)));
+        for (const auto& x : *vector) {
+            auto number = x.as_number();
+            if (!number) return bad_reply("an embedding is not a list of numbers");
+            embedding.push_back(static_cast<float>(*number));
+        }
         out.embeddings.push_back(std::move(embedding));
     }
     out.usage = {usage_number(reply, "prompt_tokens"), energy_tev(reply)};

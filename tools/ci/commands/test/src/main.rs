@@ -23,7 +23,7 @@ enum TestCommand {
     CsharpCodegen,
     /// Run the C# bindings tests.
     Csharp,
-    /// Run a C++ compile-test suite.
+    /// Run a C++ test suite.
     Cpp {
         #[arg(long, value_enum)]
         suite: CppSuite,
@@ -34,6 +34,8 @@ enum TestCommand {
 enum CppSuite {
     HttpHandlers,
     Indexes,
+    /// The AI library's JSON and request mapping, which builds without a module.
+    Ai,
 }
 
 impl CppSuite {
@@ -41,6 +43,7 @@ impl CppSuite {
         match self {
             Self::HttpHandlers => "http-handlers",
             Self::Indexes => "indexes",
+            Self::Ai => "ai",
         }
     }
 }
@@ -56,7 +59,8 @@ fn main() -> Result<()> {
             csharp_codegen()?;
             csharp_tests()?;
             cpp_tests(CppSuite::HttpHandlers)?;
-            cpp_tests(CppSuite::Indexes)
+            cpp_tests(CppSuite::Indexes)?;
+            cpp_tests(CppSuite::Ai)
         }
     }
 }
@@ -167,6 +171,10 @@ fn csharp_tests() -> Result<()> {
 }
 
 fn cpp_tests(suite: CppSuite) -> Result<()> {
+    if let CppSuite::Ai = suite {
+        cmd!("bash", "crates/bindings-cpp/tests/ai/run-ai-tests.sh").run()?;
+        return Ok(());
+    }
     cmd!(
         "bash",
         "crates/bindings-cpp/tests/compile/run-compile-tests.sh",

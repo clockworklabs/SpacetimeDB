@@ -236,4 +236,15 @@ describe('ctx.ai.embed', () => {
     ]);
     expect(reply.usage).toEqual({ prompt_tokens: 2, energy_tev: 0.01 });
   });
+
+  test('refuses a reply whose embedding is not a list of numbers', () => {
+    for (const embedding of [undefined, [0.5, '1'], [0.5, null]]) {
+      const { http } = fakeHttp(200, { data: [{ embedding }] });
+      const error = thrown(() =>
+        makeAi(http).embed({ model: 'e/m', input: ['a'] })
+      );
+      expect(error.code).toBe('upstream_error');
+      expect(error.message).toContain('an embedding is not a list of numbers');
+    }
+  });
 });

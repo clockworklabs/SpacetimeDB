@@ -6,6 +6,7 @@ use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
+use spacetimedb_paths::cli::ConfigDir;
 use spacetimedb_paths::SpacetimePaths;
 use webbrowser;
 
@@ -109,29 +110,12 @@ async fn register_server_key(
     session_token: &str,
     login_token: &str,
 ) -> anyhow::Result<()> {
-    let public_path = paths.cli_config_dir.jwt_pub_key();
-    let private_path = paths.cli_config_dir.jwt_priv_key();
-    let public_pem = match (public_path.read().ok(), private_path.read().ok()) {
-        (Some(public_pem), Some(_)) => public_pem,
-        (None, None) => {
-            // The same key type and PEM forms the server creates in `get_or_create_keys`.
-            let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
-            let key = EcKey::generate(&group)?;
-            let public_pem = key.public_key_to_pem()?;
-            public_path.write(&public_pem)?;
-            private_path.write(PKey::from_ec_key(key)?.private_key_to_pem_pkcs8()?)?;
-            public_pem
-        }
-        _ => anyhow::bail!(
-            "Only one of {} and {} exists. Remove it to create a new key.",
-            public_path.display(),
-            private_path.display()
-        ),
-    };
+    let (public_pem, private_pem) = server_key_pair(&paths.cli_config_dir)?;
+    let proof = sign_registration(&private_pem, login_token)?;
 
-    let proof = sign_registration(&private_path.read()?, login_token)?;
-
-    let response = reqwest::Client::new()
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?
         .post(host.join("ai/v1/keys")?)
         .bearer_auth(session_token)
         .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)?, "proof": proof }))
@@ -149,9 +133,41 @@ async fn register_server_key(
     let key_id = body.get("key_id").and_then(|k| k.as_str()).unwrap_or("?");
     println!(
         "Registered this machine's server key ({key_id}, {}) for AI Gateway calls.",
-        public_path.display()
+        paths.cli_config_dir.jwt_pub_key().display()
     );
     Ok(())
+}
+
+/// The server key pair in `dir` as PEM, created if neither file exists.
+fn server_key_pair(dir: &ConfigDir) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
+    let public_path = dir.jwt_pub_key();
+    let private_path = dir.jwt_priv_key();
+    let read = |result: std::io::Result<Vec<u8>>, path: &std::path::Path| match result {
+        Ok(pem) => Ok(Some(pem)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(anyhow::Error::new(e).context(format!("could not read {}", path.display()))),
+    };
+    match (
+        read(public_path.read(), public_path.as_ref())?,
+        read(private_path.read(), private_path.as_ref())?,
+    ) {
+        (Some(public_pem), Some(private_pem)) => Ok((public_pem, private_pem)),
+        (None, None) => {
+            // The same key type and PEM forms the server creates in `get_or_create_keys`.
+            let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+            let key = EcKey::generate(&group)?;
+            let public_pem = key.public_key_to_pem()?;
+            let private_pem = PKey::from_ec_key(key)?.private_key_to_pem_pkcs8()?;
+            public_path.write(&public_pem)?;
+            private_path.write(&private_pem)?;
+            Ok((public_pem, private_pem))
+        }
+        _ => anyhow::bail!(
+            "Only one of {} and {} exists. Remove it to create a new key.",
+            public_path.display(),
+            private_path.display()
+        ),
+    }
 }
 
 /// The issuer of key registration proofs. It differs from the AI token issuer, and the proof has no
@@ -417,4 +433,41 @@ async fn spacetimedb_direct_login(host: &Url) -> Result<String, anyhow::Error> {
         .json()
         .await?;
     Ok(response.token)
+}
+
+#[cfg(test)]
+mod server_key_tests {
+    use super::*;
+    use spacetimedb_paths::FromPathUnchecked;
+
+    #[test]
+    fn creates_a_pair_then_reuses_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = ConfigDir::from_path_unchecked(tmp.path());
+        let created = server_key_pair(&dir).unwrap();
+        assert_eq!(server_key_pair(&dir).unwrap(), created);
+    }
+
+    #[test]
+    fn refuses_half_a_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = ConfigDir::from_path_unchecked(tmp.path());
+        server_key_pair(&dir).unwrap();
+        std::fs::remove_file(dir.jwt_priv_key()).unwrap();
+        assert!(server_key_pair(&dir).unwrap_err().to_string().contains("Only one of"));
+    }
+
+    #[test]
+    fn reports_a_key_it_cannot_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = ConfigDir::from_path_unchecked(tmp.path());
+        server_key_pair(&dir).unwrap();
+        std::fs::remove_file(dir.jwt_priv_key()).unwrap();
+        // A folder in the key's place can't be read as a file.
+        std::fs::create_dir(dir.jwt_priv_key()).unwrap();
+        assert!(server_key_pair(&dir)
+            .unwrap_err()
+            .to_string()
+            .contains("could not read"));
+    }
 }

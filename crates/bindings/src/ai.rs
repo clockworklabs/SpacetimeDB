@@ -27,9 +27,11 @@ pub struct Ai {
 
 impl Ai {
     pub(crate) fn host() -> Self {
-        Self {
-            http: HttpClient::host(),
-        }
+        Self::with_http(HttpClient::host())
+    }
+
+    pub(crate) fn with_http(http: HttpClient) -> Self {
+        Self { http }
     }
 }
 
@@ -449,8 +451,8 @@ fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
         .map(|d| {
             d.get("embedding")
                 .and_then(Json::as_array)
-                .map(|v| v.iter().filter_map(Json::as_f64).map(|x| x as f32).collect())
-                .ok_or_else(|| bad_reply("no embedding"))
+                .and_then(|v| v.iter().map(|x| x.as_f64().map(|x| x as f32)).collect())
+                .ok_or_else(|| bad_reply("an embedding is not a list of numbers"))
         })
         .collect::<Result<_, _>>()?;
     let usage = EmbedUsage {
@@ -635,6 +637,14 @@ mod tests {
         assert_eq!(reply.usage.prompt_tokens, 2);
         assert_eq!(reply.usage.energy_tev, 0.01);
         assert_eq!(parse_embed_reply(json!({})).unwrap_err().code, "upstream_error");
+        for embedding in [json!(null), json!([0.5, "1"]), json!([0.5, null])] {
+            let error = parse_embed_reply(json!({ "data": [{ "embedding": embedding }] })).unwrap_err();
+            assert_eq!(error.code, "upstream_error");
+            assert!(
+                error.message.contains("an embedding is not a list of numbers"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

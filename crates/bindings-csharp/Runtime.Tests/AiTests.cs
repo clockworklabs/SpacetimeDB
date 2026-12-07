@@ -134,6 +134,17 @@ public class AiTests
     }
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("[0.5,\"1\"]")]
+    [InlineData("[0.5,null]")]
+    public void EmbeddingThatIsNotNumbersIsRefused(string embedding)
+    {
+        var error = Err(Ai.ParseEmbedReply(Parse($$"""{"data":[{"embedding":{{embedding}}}]}""")));
+        Assert.Equal("upstream_error", error.Code);
+        Assert.Contains("an embedding is not a list of numbers", error.Message);
+    }
+
+    [Theory]
     [InlineData(
         402,
         """{"error":{"code":"insufficient_quota","message":"cap"}}""",

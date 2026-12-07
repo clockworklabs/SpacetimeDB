@@ -257,7 +257,19 @@ export function makeAi(http: HttpClient): Ai {
           );
         }
         return {
-          embeddings: reply.data.map((d: any) => d.embedding),
+          embeddings: reply.data.map((d: any) => {
+            const embedding = d?.embedding;
+            if (
+              !Array.isArray(embedding) ||
+              !embedding.every(x => typeof x === 'number')
+            ) {
+              throw new AiError(
+                'upstream_error',
+                "The provider's reply could not be read: an embedding is not a list of numbers."
+              );
+            }
+            return embedding;
+          }),
           usage: {
             prompt_tokens: reply.usage?.prompt_tokens ?? 0,
             energy_tev: reply.usage?.energy_tev ?? 0,
