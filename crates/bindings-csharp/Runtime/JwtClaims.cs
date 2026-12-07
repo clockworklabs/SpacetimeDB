@@ -8,8 +8,8 @@ using System.Text.Json;
 public sealed class JwtClaims
 {
     private readonly string _payload;
-    private readonly Lazy<JsonDocument> _parsed;
-    private readonly Lazy<List<string>> _audience;
+    private JsonDocument? _parsed;
+    private List<string>? _audience;
 
     public Identity Identity { get; }
 
@@ -22,14 +22,10 @@ public sealed class JwtClaims
     internal JwtClaims(string jwt, Identity identity)
     {
         _payload = jwt ?? throw new ArgumentNullException(nameof(jwt));
-        _parsed = new Lazy<JsonDocument>(() => JsonDocument.Parse(_payload));
-        _audience = new Lazy<List<string>>(ExtractAudience);
         Identity = identity;
     }
 
-    private JsonDocument Parsed => _parsed.Value;
-
-    private JsonElement RootElement => Parsed.RootElement;
+    private JsonElement RootElement => (_parsed ??= JsonDocument.Parse(_payload)).RootElement;
 
     public string Subject
     {
@@ -83,7 +79,7 @@ public sealed class JwtClaims
         };
     }
 
-    public IReadOnlyList<string> Audience => _audience.Value;
+    public IReadOnlyList<string> Audience => _audience ??= ExtractAudience();
 
     // TODO: Should this be exposed as a JsonDocument, since that it in the stdlib?
     public string RawPayload => _payload;
