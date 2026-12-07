@@ -19,6 +19,11 @@ namespace SpacetimeDB
             ?? throw new global::System.InvalidOperationException(
                 "Required environment value is absent"
             );
+        public string @class =>
+            Get("class")
+            ?? throw new global::System.InvalidOperationException(
+                "Required environment value is absent"
+            );
     }
 
     internal static class EnvironmentRegistration
@@ -46,6 +51,27 @@ namespace SpacetimeDB
                     new global::SpacetimeDB.Internal.RawEnvVarTypeV10.Union(
                         new global::System.Collections.Generic.List<string> { "dev", "prod" }
                     ),
+                    false
+                )
+            );
+            global::SpacetimeDB.Internal.Module.RegisterEnvironment(
+                new(
+                    "Get",
+                    new global::SpacetimeDB.Internal.RawEnvVarTypeV10.StringLiteral("reserved"),
+                    false
+                )
+            );
+            global::SpacetimeDB.Internal.Module.RegisterEnvironment(
+                new(
+                    "ToString",
+                    new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                    false
+                )
+            );
+            global::SpacetimeDB.Internal.Module.RegisterEnvironment(
+                new(
+                    "class",
+                    new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
                     false
                 )
             );

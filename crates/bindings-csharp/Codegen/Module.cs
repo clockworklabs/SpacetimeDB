@@ -3637,6 +3637,8 @@ public class Module : IIncrementalGenerator
     {
         var isTestProject = TestModule.IsTestProject(context);
         TestModule.Register(context, isTestProject);
+        var environmentDeclarations = Environment.Declarations(context);
+        Environment.Register(context, environmentDeclarations, isTestProject);
         var settings = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(SettingsAttribute).FullName,
@@ -3944,15 +3946,13 @@ public class Module : IIncrementalGenerator
             .Combine(columnDefaultValues)
             .Select((tuple, ct) => FlattenModuleOutputInputs(tuple));
 
-        var environment = EnvironmentGenerator
-            .Declarations(context)
-            .Select(
-                (types, _) =>
-                    (
-                        HasDeclarations: types.Length != 0,
-                        Registrations: EnvironmentGenerator.RegistrationCode(types)
-                    )
-            );
+        var environment = environmentDeclarations.Select(
+            (types, _) =>
+                (
+                    HasDeclarations: types.Length != 0,
+                    Registrations: Environment.RegistrationCode(types)
+                )
+        );
         var extensionNamespace = context
             .CompilationProvider.Select(
                 (compilation, _) =>

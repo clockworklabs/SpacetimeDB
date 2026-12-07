@@ -97,11 +97,7 @@ public static class GeneratorSnapshotTests
         public Task Verify(string fileName, object target)
         {
             if (
-                (
-                    fileName == nameof(Module)
-                    || fileName == nameof(EnvironmentGenerator)
-                    || fileName == "ExtraCompilationErrors"
-                )
+                (fileName == nameof(Module) || fileName == "ExtraCompilationErrors")
                 && ModuleTargetFramework == "net10.0"
             )
             {
@@ -173,11 +169,6 @@ public static class GeneratorSnapshotTests
                         unverified.SelectMany(generator =>
                             RunGeneratorAndGetResult(generator).GeneratedTrees
                         )
-                    )
-                    .Concat(
-                        generators.Any(generator => generator is SpacetimeDB.Codegen.Module)
-                            ? RunGeneratorAndGetResult(new EnvironmentGenerator()).GeneratedTrees
-                            : []
                     )
             );
     }
@@ -406,11 +397,7 @@ public static class GeneratorSnapshotTests
                 references
             );
             var driver = CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions
             );
             driver.RunGeneratorsAndUpdateCompilation(
@@ -708,11 +695,7 @@ public static class GeneratorSnapshotTests
             );
             CSharpGeneratorDriver
                 .Create(
-                    [
-                        new Type().AsSourceGenerator(),
-                        new Module().AsSourceGenerator(),
-                        new EnvironmentGenerator().AsSourceGenerator(),
-                    ],
+                    [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                     parseOptions: fixture.ParseOptions
                 )
                 .RunGeneratorsAndUpdateCompilation(
@@ -850,11 +833,7 @@ public static class GeneratorSnapshotTests
         CSharpCompilation Generate(CSharpCompilation input)
         {
             var driver = CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions
             );
             driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics);
@@ -984,11 +963,7 @@ public static class GeneratorSnapshotTests
 
         GeneratorDriver TestDriver() =>
             CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions,
                 optionsProvider: new TestProjectOptions()
             );
@@ -1583,11 +1558,6 @@ public static class GeneratorSnapshotTests
     public static async Task TypeAndModuleGeneratorsOnServer()
     {
         var fixture = await Fixture.Compile("server");
-        await fixture.Verify(
-            nameof(EnvironmentGenerator),
-            fixture.RunGeneratorAndGetResult(new EnvironmentGenerator())
-        );
-
         var compilationAfterGen = await fixture.RunAndCheckGenerators(
             new SpacetimeDB.Codegen.Type(),
             new SpacetimeDB.Codegen.Module()
@@ -1701,7 +1671,6 @@ public static class GeneratorSnapshotTests
             [
                 new SpacetimeDB.Codegen.Type().AsSourceGenerator(),
                 new SpacetimeDB.Codegen.Module().AsSourceGenerator(),
-                new EnvironmentGenerator().AsSourceGenerator(),
             ],
             driverOptions: new(
                 disabledOutputs: IncrementalGeneratorOutputKind.None,

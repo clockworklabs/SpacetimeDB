@@ -6726,6 +6726,23 @@ static class ModuleRegistration
                 false
             )
         );
+        builder.RegisterEnvironment(
+            new(
+                "Get",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.StringLiteral("reserved"),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new(
+                "ToString",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new("class", new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default), false)
+        );
         var __memoryStream = new MemoryStream();
         var __writer = new BinaryWriter(__memoryStream);
 

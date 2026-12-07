@@ -12,6 +12,13 @@ public struct EnvironmentSchema
 
     [SpacetimeDB.EnvValues("dev", "prod")]
     public string MODE;
+
+    // Registered, but without accessors that would clash with Get or object members.
+    [SpacetimeDB.EnvValues("reserved")]
+    public string Get;
+    public new string ToString;
+
+    public string @class;
 }
 
 [SpacetimeDB.Type]

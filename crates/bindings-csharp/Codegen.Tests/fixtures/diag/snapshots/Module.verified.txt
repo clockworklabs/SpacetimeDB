@@ -1,6 +1,91 @@
 ﻿{
   Diagnostics: [
     {/*
+{
+    public int NotAString;
+               ^^^^^^^^^^
+    public static string? StaticField;
+*/
+      Message: Environment fields must be instance string or nullable string declarations.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0039,
+        Title: Invalid environment declaration,
+        MessageFormat: {0},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+    public int NotAString;
+    public static string? StaticField;
+                          ^^^^^^^^^^^
+
+*/
+      Message: Environment fields must be instance string or nullable string declarations.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0039,
+        Title: Invalid environment declaration,
+        MessageFormat: {0},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+    [SpacetimeDB.EnvValues()]
+    public string NoValues;
+                  ^^^^^^^^
+
+*/
+      Message: EnvValues requires a nonempty list of string literals of at most 8192 UTF-8 bytes each.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0039,
+        Title: Invalid environment declaration,
+        MessageFormat: {0},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+    [SpacetimeDB.EnvValues("x", "x")]
+    public string RepeatedValue;
+                  ^^^^^^^^^^^^^
+
+*/
+      Message: EnvValues must not repeat an allowed literal.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0039,
+        Title: Invalid environment declaration,
+        MessageFormat: {0},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+    [SpacetimeDB.EnvValues(null!)]
+    public string NullValues;
+                  ^^^^^^^^^^
+}
+*/
+      Message: EnvValues requires a nonempty list of string literals of at most 8192 UTF-8 bytes each.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0039,
+        Title: Invalid environment declaration,
+        MessageFormat: {0},
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
     [AutoInc]
     public float AutoIncField;
                  ^^^^^^^^^^^^
