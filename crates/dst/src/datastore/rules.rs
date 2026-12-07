@@ -6,7 +6,7 @@ use spacetimedb_runtime::sim::derive_seed;
 use spacetimedb_sats::ArrayValue;
 
 use super::world::{row_difference, Datastore, OpenTx};
-use super::{normalize_rows, row_to_bytes, InsertOutcome, Row};
+use super::{is_storage_limit, normalize_rows, row_to_bytes, InsertOutcome, Row};
 
 use crate::harness::{always_enabled, assert_always, assert_sometimes, Choices, Rule};
 use crate::schema::{TableName, TablePlan, TypePlan};
@@ -92,17 +92,28 @@ fn scan(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let index = choices.below("scan.table", world.schema.table_count() as u64) as usize;
     let table = world.schema.table_at(index).clone();
     let table_id = world.table_ids[&table];
-    let (actual, expected) = match &world.tx {
-        Some(open) => {
-            let rows = world
-                .db()
-                .iter_mut(&open.tx, table_id)?
-                .map(|row| row.map(|row| row.to_product_value()))
-                .collect::<Result<Vec<Row>, _>>()?;
-            (normalize_rows(rows), world.model.visible_rows(&open.overlay, &table))
-        }
-        None => (world.committed_rows(&table)?, world.model.committed_rows(&table)),
+    let read = match &world.tx {
+        Some(open) => world
+            .db()
+            .iter_mut(&open.tx, table_id)
+            .map_err(anyhow::Error::from)
+            .and_then(|rows| {
+                rows.map(|row| row.map(|row| row.to_product_value()))
+                    .collect::<Result<Vec<Row>, _>>()
+                    .map_err(anyhow::Error::from)
+            })
+            .map(|rows| (normalize_rows(rows), world.model.visible_rows(&open.overlay, &table))),
+        None => world
+            .committed_rows(&table)
+            .map(|rows| (rows, world.model.committed_rows(&table))),
     };
+    // Faulting a page back in needs room in memory, which pinned data can deny.
+    let hit_limit = matches!(&read, Err(err) if is_storage_limit(err.as_ref()));
+    assert_sometimes(hit_limit, "scan hits a storage limit");
+    if hit_limit {
+        return Ok(());
+    }
+    let (actual, expected) = read?;
     let expected = normalize_rows(expected);
     assert_sometimes(world.tx.is_some(), "scan inside a transaction");
     assert_always(actual == expected, "scan matches model", || {
@@ -126,10 +137,15 @@ fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let table_id = world.table_ids[&table];
     let (db, open, model) = world.tx_parts();
 
-    let actual = match db.insert(&mut open.tx, table_id, &row_to_bytes(&row)) {
+    let result = db.insert(&mut open.tx, table_id, &row_to_bytes(&row));
+    let hit_limit = matches!(&result, Err(err) if is_storage_limit(err));
+    assert_sometimes(hit_limit, "insert hits a storage limit");
+    let actual = match result {
         Ok((_, inserted, _)) => InsertOutcome::Accepted(inserted.to_product_value()),
         // Generated rows can hit unique constraints on purpose; the model decides if that was right.
         Err(err) if is_unique_constraint_violation(&err) => InsertOutcome::UniqueConstraintViolation,
+        // The row must leave no trace; later scans and commits check that.
+        Err(_) if hit_limit => return Ok(()),
         Err(err) => return Err(err.into()),
     };
     // The model sees the row the datastore returned, so sequence values are real.
@@ -172,7 +188,16 @@ fn delete(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
 
 fn commit(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
     let open = world.tx.take().expect("guarded by `in_tx`");
-    let Some((_tx_offset, tx_data, _tx_metrics, _reducer)) = world.db().commit_tx(open.tx)? else {
+    let result = world.db().commit_tx(open.tx);
+    let hit_limit = matches!(&result, Err(err) if is_storage_limit(err));
+    assert_sometimes(hit_limit, "commit hits a storage limit");
+    if hit_limit {
+        // The commit rolls back: dropping the overlay leaves the model's
+        // committed state as it was, and later reads and replays check that
+        // the datastore's is too.
+        return Ok(());
+    }
+    let Some((_tx_offset, tx_data, _tx_metrics, _reducer)) = result? else {
         anyhow::bail!("commit produced no transaction data");
     };
     let actual = world.commit_delta(&tx_data);
