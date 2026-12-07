@@ -856,14 +856,14 @@ impl TieredStorage {
     ///
     /// Tries once to evict objects when permit acquisition fails.
     fn acquire_local_permit(&self, size: u64) -> Result<BudgetPermit, ObjectStoreError> {
-        self.local.budget.acquire(size).or_else(|_| {
+        self.acquire_local_permit_without_eviction(size).or_else(|_| {
             self.trim()?;
-            self.local
-                .budget
-                .acquire(size)
-                .map_err(Box::new)
-                .map_err(ObjectStoreError::from)
+            self.acquire_local_permit_without_eviction(size)
         })
+    }
+
+    pub(super) fn acquire_local_permit_without_eviction(&self, size: u64) -> Result<BudgetPermit, ObjectStoreError> {
+        self.local.budget.acquire(size).map_err(Into::into)
     }
 }
 
