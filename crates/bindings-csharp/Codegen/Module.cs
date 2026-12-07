@@ -4655,8 +4655,6 @@ public class Module : IIncrementalGenerator
 
                             private ProcedureTxContext? _cached;
 
-                            public Local Db => _db;
-
                             public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body) =>
                                 base.WithTx(tx => body((ProcedureTxContext)tx));
 
