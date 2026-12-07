@@ -32,7 +32,7 @@ import {
 } from './targeting';
 import { useDrag } from './useDrag';
 import type { BoardState } from './boardState';
-// Import after component stylesheets so targeting overrides take precedence.
+// Imported after the component stylesheets so the aiming rules win.
 import './Board.css';
 
 function Lane({
@@ -114,7 +114,7 @@ export function Board({
     live
   );
   const { me, enemy, myShips, enemyShips } = drawnBoard;
-  // Compute valid targets against live server state rather than the animation queue.
+  // Aim from the live board, because the drawn board can lag behind.
   const fleets = {
     myShips: live.myShips,
     enemyShips: live.enemyShips,
@@ -131,6 +131,8 @@ export function Board({
     pending
   );
 
+  // The killing blow: the mothership explodes in slow motion and the page
+  // zooms in on it before the result shows.
   const dead =
     me.hull <= 0
       ? MY_MOTHERSHIP
@@ -216,7 +218,7 @@ export function Board({
     cancel();
   }, [myTurn, cancel]);
 
-  // Move keyboard focus to the newly spawned ship after its empty slot unmounts.
+  // The clicked slot disappears, so focus moves to the ship in its place.
   useEffect(() => {
     const ship = myShips.find(row => row.slot === placing.current);
     if (!ship) return;
@@ -432,6 +434,7 @@ export function Board({
                   card === carried
                 }
                 onClick={() => toggle(play)}
+                // Disabled buttons still receive pointer events.
                 onPointerDown={playable ? press(play) : undefined}
                 onCast={
                   aimingWithCard && !isShip && !dragging && aim && !aim.arrow

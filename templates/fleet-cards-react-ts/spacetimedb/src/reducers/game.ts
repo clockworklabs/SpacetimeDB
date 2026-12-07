@@ -5,7 +5,7 @@ import { addSeat, deleteGame, startGame } from '../game/games';
 import { startMove } from '../game/moves';
 import * as turns from '../game/turns';
 import spacetimedb from '../schema';
-import { schedule, secondsFromNow } from '../timers';
+import { schedule, secondsFromNow } from '../timers/schedule';
 
 const EPHEMERAL_CALL_MICROS = 50_000n;
 

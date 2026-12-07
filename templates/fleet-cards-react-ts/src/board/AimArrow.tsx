@@ -98,6 +98,7 @@ function aimEnd(target: Element | null | undefined, pointer: Point) {
   };
 }
 
+// Measured during render because a picked-up card rises out of the hand.
 export function AimArrow({
   source,
   target,

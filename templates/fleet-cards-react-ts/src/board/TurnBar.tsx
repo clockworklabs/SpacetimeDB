@@ -54,6 +54,7 @@ export function TurnBar({
         ? 'Your turn'
         : `${enemyName}'s turn`;
 
+  // A new turn is called out once the moves before it have been shown.
   const [calledTurn, setCalledTurn] = useState<number>();
   useEffect(() => {
     if (busy || calledTurn === turn) return;
@@ -66,6 +67,7 @@ export function TurnBar({
       <span className="turn-label" key={turn}>
         {turnText}
       </span>
+      {/* The label already says it to a screen reader. */}
       {playing && calledTurn !== undefined && (
         <span
           aria-hidden="true"

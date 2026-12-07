@@ -52,6 +52,7 @@
   text-align: left;
 }
 
+/* A light, not a new label, so the menu keeps its width. */
 .game-menu-list button.switch {
   align-items: center;
   display: flex;

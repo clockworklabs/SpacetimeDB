@@ -50,7 +50,7 @@ type SharedMoveSub = {
 
 const activeSubs = new WeakMap<DbConnection, Map<bigint, SharedMoveSub>>();
 
-// Keeps one move subscription open across Waiting -> Playing and StrictMode remounts.
+// One move subscription stays open from Waiting to Playing, and through StrictMode remounts.
 function retainMoves(
   connection: DbConnection,
   gameId: bigint,
@@ -101,8 +101,9 @@ export function useWarmMoves(gameId: bigint | undefined) {
   }, [connection, gameId]);
 }
 
-// Event tables cannot be queried through views yet, so subscribe to `move` directly
-// and pair each event with pre/post board snapshots via useSyncExternalStore.
+// Views cannot read event tables yet, so `move` is subscribed to directly.
+// The SDK applies the rows a move changed before running its callback.
+// useSyncExternalStore renders a move together with the rows it changed.
 export function useMoves(gameId: bigint, live: BoardState) {
   const connection = useSpacetimeDB().getConnection() as DbConnection | null;
   const seatIndex = live.me.seatIndex;

@@ -427,6 +427,7 @@
   .result,
   .result *,
   .result::before {
+    /* Beats the more specific .result rules above. */
     animation: none !important;
   }
 
@@ -449,6 +450,7 @@
   margin: 0 auto;
   max-width: 1480px;
   min-height: 826px;
+  /* A card rising from below the window must not make the page scroll. */
   overflow-y: clip;
   padding: 10px 24px 0;
 }

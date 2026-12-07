@@ -52,6 +52,8 @@
   opacity: 0.8;
 }
 
+/* A deck floor that recedes from each player toward the middle. Tilted,
+   it stays inside the shortest zone. */
 .zone::after {
   --floor: color-mix(in srgb, var(--side) 20%, transparent);
   --away: to top;
@@ -79,6 +81,7 @@
   z-index: -1;
 }
 
+/* Red reads dimmer than green at the same strength. */
 .zone.enemy::after {
   --floor: color-mix(in srgb, var(--side) 26%, transparent);
   --away: to bottom;
@@ -89,10 +92,12 @@
   transform-origin: 50% 0;
 }
 
+/* The deck floor replaces the page grid. */
 body:has(.board)::before {
   display: none;
 }
 
+/* Ships and empty slots share one height, so the lane never shifts. */
 .lane {
   --ship: 155px;
   --unit-w: 132px;
@@ -216,6 +221,7 @@ body:has(.board)::before {
   position: absolute;
 }
 
+/* A finger never hovers, so a drag marks its target with `.aimed`. */
 .targetable:hover .unit-art::after,
 .targetable.aimed .unit-art::after,
 .mothership.targetable:hover .hull-core::after,
@@ -269,6 +275,7 @@ body:has(.board)::before {
   display: grid;
   gap: 16px;
   grid-template-columns: 300px 1fr auto;
+  /* The turn banner must not widen the page. */
   overflow-x: clip;
   padding: 4px 16px;
   position: relative;

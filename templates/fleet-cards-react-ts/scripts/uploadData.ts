@@ -9,7 +9,7 @@ const ROOT_DIR = resolve(import.meta.dirname, '..');
 export const DATA_DIR = join(ROOT_DIR, 'data');
 const BATCH_BYTES = 1_000_000;
 
-// Subdirectories group files by kind (e.g. cards/*.ts); top-level files use their filename (e.g. rules.ts).
+// A folder's name is the kind of its files. A top-level file is its own kind.
 function* dataFiles() {
   for (const entry of readdirSync(DATA_DIR, { withFileTypes: true })) {
     const path = join(DATA_DIR, entry.name);
@@ -65,7 +65,7 @@ export async function uploadData(env: Record<string, string>) {
   let bytes = 0;
   let count = 0;
   for (const { kind, key, path } of dataFiles()) {
-    // Bust Node's ESM module cache so the dev server picks up edits.
+    // The version makes a long-running dev server import an edited file again.
     const url = `${pathToFileURL(path)}?v=${statSync(path).mtimeMs}`;
     const value = await import(url).then(
       module => module.default,

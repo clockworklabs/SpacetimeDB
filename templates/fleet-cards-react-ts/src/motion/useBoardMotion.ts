@@ -48,6 +48,7 @@ export type Pop = {
 
 const LEFTOVER_MS = 1300;
 const POP_GAP_MS = 350;
+// `.wreck.holo` in motion.css flares this long after it starts.
 const HOLO_FLARE_MS = 300;
 const flaresAt = ({ ship, delay }: Destroyed) =>
   delay + (ship.holo ? HOLO_FLARE_MS : 0);
@@ -60,6 +61,8 @@ function artOf(holder: Element): Box {
   return box && box.width > 0 ? box : holder.getBoundingClientRect();
 }
 
+// A drawn card flies from the pile and turns face up, while a copy of the
+// pile's top card turns away over it.
 function dealIn(slot: HTMLElement, pile: Element | null, order: number) {
   const timing = {
     delay: order * 70,
@@ -264,12 +267,15 @@ export function useBoardMotion(
     }
     animated.current = landed;
 
+    // One sound for all of it, when the first blow lands. A heavy blow or a
+    // destroyed ship also stops everything for a moment.
     const hits = newPops.filter(pop => pop.kind === 'Damage');
     const damage = hits.reduce((sum, pop) => sum + pop.amount, 0);
     const first =
       newWrecks.length > 0
         ? newWrecks.map(flaresAt)
         : newPops.map(pop => pop.delay);
+    // The finale has its own sound for a destroyed mothership.
     const over = drawnBoard.me.hull <= 0 || drawnBoard.enemy.hull <= 0;
     if (first.length > 0) {
       const at = Math.min(...first);
@@ -339,6 +345,7 @@ export function useBoardMotion(
   return { wrecks, pops, locate };
 }
 
+// How long the killing blow plays in slow motion before the result.
 const FINALE_MS = 1800;
 
 export function useFinale(
@@ -351,6 +358,7 @@ export function useFinale(
   const [done, setDone] = useState(dead !== undefined);
   useLayoutEffect(() => {
     if (!dead || done) return;
+    // A card's damage lands IMPACT_MS after the move.
     const wait = fromCard ? IMPACT_MS : 0;
     const boom = window.setTimeout(() => {
       const root = board.current;
@@ -370,6 +378,7 @@ export function useFinale(
       window.clearTimeout(boom);
       window.clearTimeout(finish);
     };
+    // Only the moment the mothership is destroyed matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dead]);
   return !dead || done;

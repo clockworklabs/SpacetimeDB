@@ -73,6 +73,7 @@
   overflow: hidden;
 }
 
+/* A ship crosses its hull ring. */
 .emblem.ship .emblem-mark {
   inset: 0;
 }
@@ -144,6 +145,7 @@
   }
 }
 
+/* Inside the ring. */
 .emblem.ship.holo .emblem-mark::before,
 .emblem.ship.holo .emblem-mark::after {
   border-radius: 50%;

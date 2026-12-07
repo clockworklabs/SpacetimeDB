@@ -5,16 +5,28 @@ import { boost } from './actions/boost';
 import { damage } from './actions/damage';
 import { draw } from './actions/draw';
 import { repair } from './actions/repair';
-import { TARGETS } from './targets';
+import { chosen } from './targets/chosen';
+import { enemyShips } from './targets/enemyShips';
+import { friendlyShips } from './targets/friendlyShips';
+import { myMothership } from './targets/myMothership';
+import { randomEnemy } from './targets/randomEnemy';
+import { self } from './targets/self';
 import type { AbilityUse, Action, Target } from './types';
-
-export { TARGETS };
 
 export const ACTIONS: Record<ActionCode, Action> = {
   [ActionCode.Damage]: damage,
   [ActionCode.Repair]: repair,
   [ActionCode.Boost]: boost,
   [ActionCode.Draw]: draw,
+};
+
+export const TARGETS: Record<TargetCode, Target> = {
+  [TargetCode.Chosen]: chosen,
+  [TargetCode.EnemyShips]: enemyShips,
+  [TargetCode.FriendlyShips]: friendlyShips,
+  [TargetCode.RandomEnemy]: randomEnemy,
+  [TargetCode.MyMothership]: myMothership,
+  [TargetCode.Self]: self,
 };
 
 export const TRIGGER_TEXT: Record<TriggerCode, string> = {

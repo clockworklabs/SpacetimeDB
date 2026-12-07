@@ -1,4 +1,5 @@
-// Procedural Web Audio SFX. AudioContext starts on the first user gesture per browser autoplay policy.
+// Sounds are made with the Web Audio API, so there are no sound files.
+// Browsers allow sound only after a press, so earlier sounds are skipped.
 
 type Sound =
   | 'draw'
@@ -17,7 +18,8 @@ let muted = localStorage.getItem(MUTED_KEY) === 'true';
 let context: AudioContext | undefined;
 let out: AudioNode;
 let hiss: AudioBuffer;
-// Deduplicate simultaneous triggers of the same SFX within 50ms unless higher intensity.
+// When each sound last started, and how big it was. The same sound asked
+// for twice at once plays once, unless the second is bigger.
 const started = new Map<Sound, { at: number; power: number }>();
 
 export const isMuted = () => muted;
@@ -33,6 +35,8 @@ function start() {
     return;
   }
   context = new AudioContext();
+  // Everything goes through a limiter, so sounds that land together
+  // never clip.
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -6;
   limiter.knee.value = 0;
@@ -49,6 +53,8 @@ for (const press of ['pointerup', 'keydown']) {
   window.addEventListener(press, start);
 }
 
+// A note that slides from `from` to `to` hertz and dies away over `length`
+// seconds, starting `at` seconds from now.
 function tone(
   ctx: AudioContext,
   shape: OscillatorType,
@@ -71,6 +77,8 @@ function tone(
   osc.stop(start + length);
 }
 
+// A burst of noise through a filter whose pitch slides from `from` to `to`:
+// a rumble when low, a rush of air when high.
 function noise(
   ctx: AudioContext,
   filter: BiquadFilterType,
@@ -97,6 +105,7 @@ function noise(
   source.stop(start + length);
 }
 
+// `power`, from 1 up, makes a hit or a boom bigger.
 export function play(sound: Sound, power = 1) {
   const ctx = context;
   if (muted || !ctx || ctx.state !== 'running') return;
@@ -137,6 +146,7 @@ export function play(sound: Sound, power = 1) {
       tone(ctx, 'square', 784, 784, 0.18, 0.2, 0.09);
       break;
     case 'win':
+      // C, E, G and a long high C.
       [523, 659, 784, 1047].forEach((pitch, step) =>
         tone(
           ctx,
@@ -150,6 +160,7 @@ export function play(sound: Sound, power = 1) {
       );
       break;
     case 'lose':
+      // Falling, and slowing down.
       [392, 330, 262, 196].forEach((pitch, step) =>
         tone(
           ctx,

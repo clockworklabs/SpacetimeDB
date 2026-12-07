@@ -29,6 +29,7 @@ export function seatsOf(ctx: Ctx, gameId: bigint) {
   );
 }
 
+// Abilities can change any row, so re-read rows after triggering them.
 export const seatOf = (ctx: Ctx, gameId: bigint, seatIndex: number) =>
   [...ctx.db.seat.gameId.filter(gameId)].find(
     row => row.seatIndex === seatIndex

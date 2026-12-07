@@ -175,6 +175,8 @@
   opacity: 1;
 }
 
+/* A monospace letter is up to 0.6em wide, plus the letter-spacing. The
+   12px is the ability mark. */
 .unit-name {
   align-items: center;
   color: var(--n3);
@@ -208,6 +210,7 @@
   width: 5px;
 }
 
+/* A border cannot follow clip-path cuts, so the plate is two clipped layers. */
 .unit-stats {
   --plate: polygon(
     6px 0,
@@ -369,6 +372,7 @@
       300%;
 }
 
+/* A sideways swipe scrolls the hand; any other drag moves the card. */
 .hand-card:not(:disabled) {
   touch-action: pan-x;
 }
@@ -494,6 +498,7 @@
   width: 116px;
 }
 
+/* The constant is the box width over a letter's width per px of font size. */
 .card-name {
   align-content: center;
   display: grid;
@@ -554,6 +559,7 @@
   position: absolute;
 }
 
+/* Flat sides up and down, clear of the frame and the text. */
 .card-art .emblem-shield {
   rotate: 30deg;
   transform-origin: 60px 60px;
@@ -581,6 +587,7 @@
 }
 
 .cast {
+  /* The middle of the card, which may be wider than its slot. */
   left: calc(var(--card-w) / 2);
   position: absolute;
   top: 48px;
@@ -710,6 +717,7 @@
     flex-shrink: 0;
   }
 
+  /* A scrolling hand clips anything that grows past its edge. */
   .hand-card:hover,
   .hand-card.armed {
     scale: none;

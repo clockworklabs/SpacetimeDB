@@ -130,7 +130,7 @@ export function ShipUnit({
         ship: true,
       })}
       aria-pressed={ready && !targetable ? Boolean(selected) : undefined}
-      // Use aria-disabled instead of disabled so inactive ships stay focusable via keyboard.
+      // aria-disabled, not disabled, keeps the ship reachable by keyboard.
       aria-disabled={!onClick}
       className={classes}
       data-slide={target}
@@ -167,6 +167,7 @@ export function ShipUnit({
   );
 }
 
+// CSS cannot fit text to its box, so Cards.css scales by letter count.
 const lettersOf = (text: string) =>
   ({ '--letters': text.length }) as CSSProperties;
 
@@ -259,6 +260,7 @@ function lookOf(card: CardLook) {
   ];
 }
 
+// Where the mouse is on a holo card, from 0 to 1, for its tilt and sheen.
 function lean(event: PointerEvent<HTMLElement>) {
   if (event.pointerType !== 'mouse') return;
   const card = event.currentTarget;
@@ -335,6 +337,7 @@ export const LooseCard = forwardRef<
   );
 });
 
+// Drawn over the page because the scrolling hand clips its children.
 export function DraggedCard({
   card,
   drag,

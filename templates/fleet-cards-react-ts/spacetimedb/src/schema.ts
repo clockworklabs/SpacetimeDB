@@ -16,6 +16,7 @@ const TimerKind = t.enum('TimerKind', [
   'TurnTimeout',
   'Cleanup',
 ]);
+// Trigger, action and target are codes from `codes.ts`.
 const Ability = t.object('Ability', {
   trigger: t.u8(),
   action: t.u8(),
@@ -189,7 +190,7 @@ const EffectKind = t.enum('EffectKind', [
 const Effect = t.object('Effect', {
   kind: EffectKind,
   seatIndex: t.u8(),
-  // Undefined when targeting a mothership rather than a ship.
+  // None: the mothership.
   shipId: t.u64().optional(),
   amount: t.u8(),
   sourceShipId: t.u64().optional(),

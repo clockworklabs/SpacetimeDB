@@ -1,6 +1,6 @@
 import { actionOf, targetOf } from '../abilities';
 import type { CardDefinition, Ctx, Game, Seat } from '../schema';
-import { schedule } from '../timers';
+import { schedule } from '../timers/schedule';
 import { definitionOf, gameOver, rulesOf, seatOf, shipsOf } from './board';
 import { attack, castSpell, playCard } from './moves';
 import { endTurn } from './turns';
@@ -14,6 +14,7 @@ function botSlot(ctx: Ctx, gameId: bigint, seatIndex: number) {
     .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0]!;
 }
 
+// null: keep the spell.
 function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
   const use = {
     ctx,
@@ -26,7 +27,7 @@ function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
     const { botTarget } = actionOf(aimed);
     return botTarget ? botTarget(use, aimed.amount) : {};
   }
-  // Hold AoE damage spells unless they hit at least two enemy ships.
+  // Wait until the spell hits two ships.
   const weak = def.abilities
     .filter(
       ability =>
@@ -38,6 +39,7 @@ function botAim(ctx: Ctx, me: Seat, def: CardDefinition) {
 
 export function playBotMove(ctx: Ctx, gameRow: Game) {
   const seatIndex = gameRow.activeSeat;
+  // Otherwise a long bot turn cut short by the timer counts as missed.
   const me = ctx.db.seat.id.update({
     ...seatOf(ctx, gameRow.id, seatIndex),
     missedTurns: 0,

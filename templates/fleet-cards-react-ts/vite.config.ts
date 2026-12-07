@@ -7,12 +7,7 @@ const gameData = (): Plugin => ({
   name: 'game-data',
   apply: (_, { command, mode }) => command === 'serve' && mode !== 'test',
   configureServer({ config, watcher }) {
-    if (
-      config.env.VITE_UPLOAD_DATA === 'false' ||
-      process.env.UPLOAD_DATA === 'false'
-    ) {
-      return;
-    }
+    if (config.env.VITE_UPLOAD_DATA === 'false') return;
     let busy = false;
     let pending = false;
     const sync = async () => {
@@ -36,10 +31,13 @@ const gameData = (): Plugin => ({
     };
     void sync();
     watcher.add(DATA_DIR);
+    // One save can fire several events.
+    let wait: ReturnType<typeof setTimeout> | undefined;
     const onDataChange = (file: string) => {
       const rel = relative(DATA_DIR, file);
       if (!rel.startsWith('..') && !isAbsolute(rel) && file.endsWith('.ts')) {
-        void sync();
+        clearTimeout(wait);
+        wait = setTimeout(sync, 100);
       }
     };
     watcher.on('change', onDataChange);

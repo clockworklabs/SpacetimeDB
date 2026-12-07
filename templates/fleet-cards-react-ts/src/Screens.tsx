@@ -97,6 +97,8 @@ export function Lobby({
   );
 }
 
+// Confetti for a victory, wreckage for a defeat: `x` is percent across the
+// screen, `wait` and `fall` are seconds.
 const FALLING = Array.from({ length: 36 }, (_, index) => ({
   x: (index * 37) % 100,
   wait: ((index * 7) % 23) / 10,

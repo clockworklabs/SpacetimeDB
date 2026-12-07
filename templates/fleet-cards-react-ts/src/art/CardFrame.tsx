@@ -1,5 +1,7 @@
 import './art.css';
 
+// The rail steps in at `middle` on each side: the middle of the card on the
+// back, and of the art window on the face.
 const railAt = (middle: number) =>
   `17,5 56,5 60,9 90,9 94,5 133,5 145,17 145,${middle - 16} 141,${middle - 12} 141,${middle + 12} 145,${middle + 16} 145,207 133,219 94,219 90,215 60,215 56,219 17,219 5,207 5,${middle + 16} 9,${middle + 12} 9,${middle - 12} 5,${middle - 16} 5,17`;
 const EDGE = '14,.5 136,.5 149.5,14 149.5,210 136,223.5 14,223.5 .5,210 .5,14';

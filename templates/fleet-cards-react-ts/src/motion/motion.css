@@ -34,6 +34,7 @@
   font-size: 1.5rem;
 }
 
+/* `BIG_HIT` in animate.ts. */
 .pop.big {
   font-size: 3.25rem;
   height: 104px;
@@ -41,6 +42,7 @@
   width: 104px;
 }
 
+/* Hidden while it waits for `--delay`. */
 @keyframes pop-number {
   from {
     opacity: 0;
@@ -134,6 +136,7 @@
   );
 }
 
+/* Repairs and boosts glow instead of bursting. */
 .pop:not(.damage) .pop-burst::before,
 .pop:not(.damage) .pop-burst::after {
   border-radius: 50%;
@@ -340,13 +343,14 @@
 
 .played-card.enemy {
   left: max(73px, 50% - 635px);
-  top: calc(38vh - var(--card-h) / 2);
+  top: calc(38vh - var(--card-h) * 0.8);
   transform: scale(1.6);
 }
 
 @media (max-width: 1260px) {
   .played-card.enemy {
     left: max(20px, 50% - 690px);
+    top: calc(38vh - var(--card-h) * 0.625);
     transform: scale(1.25);
   }
 }
@@ -363,6 +367,7 @@
   }
 }
 
+/* `--power`, from 0 to 1, makes the explosion bigger. */
 .wreck {
   aspect-ratio: 1;
   pointer-events: none;
@@ -489,6 +494,7 @@
   width: 9%;
 }
 
+/* Every third piece is still burning. */
 .wreck-piece:nth-child(3n) {
   background: var(--yellow);
   box-shadow: 0 0 6px var(--yellow);
@@ -513,6 +519,7 @@
   }
 }
 
+/* A holo ship's wreck folds into a line and breaks into pixels. */
 .wreck.holo .wreck-ship {
   animation: wreck-derez 0.45s var(--delay) linear both;
 }

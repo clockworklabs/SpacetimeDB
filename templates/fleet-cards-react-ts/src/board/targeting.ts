@@ -38,7 +38,7 @@ type Aim = {
   arrow: boolean;
 };
 
-// Client-side targeting hints; authoritative validation happens in server reducers.
+// Mirrors the module's reducer checks; the server still decides.
 export function aimOf(
   source: Source,
   { myShips, enemyShips, hand, slots }: Fleets

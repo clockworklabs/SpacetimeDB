@@ -1,5 +1,5 @@
 import { ScheduleAt, Timestamp } from 'spacetimedb';
-import type { Ctx, TimerKindTag } from './schema';
+import type { Ctx, TimerKindTag } from '../schema';
 
 export function secondsFromNow(ctx: Ctx, seconds: number) {
   return new Timestamp(

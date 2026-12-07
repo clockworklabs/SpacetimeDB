@@ -5,6 +5,7 @@ import type * as Types from '../module_bindings/types';
 import { BIG_HIT, PIECES, type Box } from './animate';
 import type { Pop } from './useBoardMotion';
 
+// Spark angles, turned a different way for each number.
 const SPARKS = [0, 75, 140, 215, 290];
 const HEAVY_SPARKS = [0, 40, 95, 140, 190, 235, 280, 325];
 
