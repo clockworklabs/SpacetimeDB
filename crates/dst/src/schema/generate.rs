@@ -30,6 +30,8 @@ pub struct SchemaProfile {
     pub unique_constraints: (u64, u64),
     pub btree_probability: f64,
     pub private_probability: f64,
+    /// Weights for each table's cache policy, which decides where its pages may go.
+    pub cache_policies: Vec<(u32, TableCachePolicy)>,
 }
 
 impl Default for SchemaProfile {
@@ -43,6 +45,11 @@ impl Default for SchemaProfile {
             unique_constraints: (0, 2),
             btree_probability: 0.7,
             private_probability: 0.1,
+            cache_policies: vec![
+                (2, TableCachePolicy::RequiredInMemory),
+                (3, TableCachePolicy::RequiredOnDisk),
+                (5, TableCachePolicy::NoRequirement),
+            ],
         }
     }
 }
@@ -106,14 +113,9 @@ impl Generator<'_> {
         });
 
         // Drawn before the indexes, because it decides which algorithms they may use.
-        let cache_policy = self.choices.weighted(
-            "schema.cache_policy",
-            &[
-                (2, TableCachePolicy::RequiredInMemory),
-                (3, TableCachePolicy::RequiredOnDisk),
-                (5, TableCachePolicy::NoRequirement),
-            ],
-        );
+        let cache_policy = self
+            .choices
+            .weighted("schema.cache_policy", &self.profile.cache_policies);
         let mut table = TablePlan {
             columns,
             primary_key,

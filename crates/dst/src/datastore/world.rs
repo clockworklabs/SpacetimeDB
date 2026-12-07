@@ -60,7 +60,7 @@ impl World for Datastore {
         let profile = DatastoreProfile::default();
         let schema = generate_schema(choices, &profile.schema);
         let insert_weights = draw_insert_weights(&schema, profile.table_weight_max, choices);
-        let mut storage = Storage::draw(&schema, choices);
+        let mut storage = Storage::draw(&schema, &profile.storage, choices);
         let commitlog = InMemoryCommitlog::new();
         let db = open_db(&commitlog, context.handle.clone(), storage.open_config())?;
         install_schema(&db, &schema)?;
@@ -113,6 +113,14 @@ impl Datastore {
         self.db
             .as_ref()
             .expect("`db` is only `None` inside `reopen_and_check`, which restores it or fails the run")
+    }
+
+    /// Generated `Bytes` values are shorter than this.
+    pub(super) fn bytes_len_limit(&self) -> u64 {
+        match self.storage {
+            Storage::Memory => self.profile.bytes_len_limit,
+            Storage::Tiered(_) => self.profile.storage.bytes_len_limit,
+        }
     }
 
     /// Borrow the datastore, the open transaction and the model at once.
