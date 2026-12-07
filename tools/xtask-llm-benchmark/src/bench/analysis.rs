@@ -1,5 +1,5 @@
 use crate::bench::types::RunOutcome;
-use crate::eval::ScoreDetails;
+use crate::eval::{Lang, ScoreDetails};
 use crate::llm::prompt::BuiltPrompt;
 use crate::llm::segmentation::Segment;
 use crate::llm::types::Vendor;
@@ -7,15 +7,20 @@ use crate::llm::{LlmProvider, ModelRoute};
 use anyhow::{Context, Result};
 use spacetimedb_data_structures::map::HashMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
 const MAX_CONTEXT_CHARS: usize = 20_000;
-const MAX_TASK_CHARS: usize = 3_000;
-const MAX_CODE_CHARS: usize = 1_500;
-const MAX_REASON_CHARS: usize = 2_000;
+const MAX_CODE_CHARS: usize = 8_000;
+const MAX_REASON_CHARS: usize = 5_000;
 
-// Not after a hyphen: task names such as `t_102_caller_error_message` appear in database and config paths.
-static ERROR_LINE: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(^|[^\w-])error\b").unwrap());
+/// A failed task as the analysis sees it.
+pub struct Failure {
+    pub task: String,
+    pub passed: u32,
+    pub total: u32,
+    pub scorers: HashMap<String, ScoreDetails>,
+    pub output: Option<String>,
+}
 
 pub async fn run_analysis(
     outcomes: &[RunOutcome],
@@ -26,16 +31,23 @@ pub async fn run_analysis(
     bench_root: &Path,
     llm: &dyn LlmProvider,
 ) -> Result<Option<String>> {
-    let failures: Vec<&RunOutcome> = outcomes
+    let failures: Vec<Failure> = outcomes
         .iter()
         .filter(|o| o.passed_tests < o.total_tests && o.llm_output.is_some())
+        .map(|o| Failure {
+            task: o.task.clone(),
+            passed: o.passed_tests,
+            total: o.total_tests,
+            scorers: o.scorer_details.clone().unwrap_or_default(),
+            output: o.llm_output.clone(),
+        })
         .collect();
 
     if failures.is_empty() {
         return Ok(None);
     }
 
-    let prompt = build_prompt(lang, mode, model_name, context, bench_root, &failures);
+    let prompt = build_prompt(lang, mode, model_name, Some(context), bench_root, &failures);
 
     let route = analysis_route()?;
 
@@ -115,27 +127,22 @@ fn context_name(mode: &str) -> &'static str {
     }
 }
 
-/// Read `bench_root/<category>/<task_id>/<dir>/<lang file>`: the golden answer from `answers`, the prompt from `tasks`.
-fn read_task_file(bench_root: &Path, task_id: &str, dir: &str, lang: &str) -> Option<String> {
-    let extension = match (dir, lang) {
-        ("answers", "rust") => "rs",
-        ("answers", "csharp") => "cs",
-        ("answers", "typescript") => "ts",
-        ("tasks", "rust" | "csharp" | "typescript") => "txt",
-        _ => return None,
-    };
-    let file = format!("{lang}.{extension}");
+/// Read `bench_root/<category>/<task_id>/<file>`.
+fn read_task_file(bench_root: &Path, task_id: &str, file: &str) -> Option<String> {
     std::fs::read_dir(bench_root)
         .ok()?
         .filter_map(|e| e.ok())
-        .map(|cat| cat.path().join(task_id).join(dir).join(&file))
+        .map(|cat| cat.path().join(task_id).join(file))
         .find(|path| path.is_file())
         .and_then(|path| std::fs::read_to_string(path).ok())
 }
 
 /// The scorer error from its first error line, in each `--- stderr ---` or `--- stdout ---` part,
 /// so config, login and build progress before it are left out.
-pub fn reason_excerpt(reason: &str) -> String {
+fn reason_excerpt(reason: &str) -> String {
+    // Not after a hyphen: task names such as `t_102_caller_error_message` appear in database and config paths.
+    static ERROR_LINE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)(^|[^\w-])error\b").unwrap());
+
     let mut lines: Vec<&str> = Vec::new();
     let mut in_error = false;
     for line in reason.lines() {
@@ -143,13 +150,8 @@ pub fn reason_excerpt(reason: &str) -> String {
             in_error = false;
             continue;
         }
-        if line.trim().is_empty() {
-            continue;
-        }
-        let is_error = ERROR_LINE.is_match(line);
-        in_error |= is_error;
-        // dotnet prints each error twice.
-        if in_error && !(is_error && lines.contains(&line)) {
+        in_error |= ERROR_LINE.is_match(line);
+        if in_error && !line.trim().is_empty() {
             lines.push(line);
         }
     }
@@ -161,24 +163,21 @@ pub fn reason_excerpt(reason: &str) -> String {
     truncate(&excerpt, MAX_REASON_CHARS).to_string()
 }
 
-/// Generated code as it was compiled: without the Markdown fence the runner strips.
-pub fn code_excerpt(output: &str) -> String {
-    truncate(&crate::bench::templates::strip_code_fences(output), MAX_CODE_CHARS).to_string()
-}
-
+/// `context` is `None` when the context the model was given is not available.
 pub fn build_prompt(
     lang: &str,
     mode: &str,
     model_name: &str,
-    context: &str,
+    context: Option<&str>,
     bench_root: &Path,
-    failures: &[&RunOutcome],
+    failures: &[Failure],
 ) -> String {
-    let lang_display = match lang {
-        "rust" => "Rust",
-        "csharp" => "C#",
-        "typescript" => "TypeScript",
-        _ => lang,
+    let lang_display = lang.parse().map_or(lang, |l: Lang| l.display_name());
+    let extension = match lang {
+        "rust" => "rs",
+        "csharp" => "cs",
+        "typescript" => "ts",
+        _ => "",
     };
 
     let mut prompt = format!(
@@ -188,8 +187,9 @@ pub fn build_prompt(
         count = failures.len(),
     );
 
-    let context_is_complete = context.chars().count() <= MAX_CONTEXT_CHARS;
-    if has_context(mode) {
+    let context = context.filter(|_| has_context(mode));
+    let context_is_complete = context.is_some_and(|c| c.chars().count() <= MAX_CONTEXT_CHARS);
+    if let Some(context) = context {
         prompt.push_str("### Context supplied to the model\n\n");
         prompt.push_str(&format!("```\n{}\n```\n", truncate(context, MAX_CONTEXT_CHARS)));
         if !context_is_complete {
@@ -199,25 +199,32 @@ pub fn build_prompt(
     }
 
     for f in failures.iter().take(15) {
-        prompt.push_str(&format!("### {} ({}/{})\n", f.task, f.passed_tests, f.total_tests));
+        prompt.push_str(&format!("### {} ({}/{})\n", f.task, f.passed, f.total));
 
-        if let Some(task) = read_task_file(bench_root, &f.task, "tasks", lang) {
-            prompt.push_str(&format!("Task:\n```\n{}\n```\n", truncate(&task, MAX_TASK_CHARS)));
+        if let Some(task) = read_task_file(bench_root, &f.task, &format!("tasks/{lang}.txt")) {
+            prompt.push_str(&format!("Task:\n```\n{task}\n```\n"));
         }
 
-        let reasons = f.scorer_details.as_ref().map(extract_reasons).unwrap_or_default();
+        if let Some(setup) = read_task_file(bench_root, &f.task, &format!("setup/{lang}.{extension}")) {
+            prompt.push_str(&format!("Existing module to update:\n```{lang}\n{setup}\n```\n"));
+        }
+
+        let reasons = extract_reasons(&f.scorers);
         if !reasons.is_empty() {
             prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
         }
 
-        if let Some(ref out) = f.llm_output {
-            prompt.push_str(&format!("Generated:\n```{}\n{}\n```\n", lang, code_excerpt(out)));
+        if let Some(output) = &f.output {
+            let code = crate::bench::templates::strip_code_fences(output);
+            prompt.push_str(&format!(
+                "Generated:\n```{lang}\n{}\n```\n",
+                truncate(&code, MAX_CODE_CHARS)
+            ));
         }
 
-        if let Some(golden) = read_task_file(bench_root, &f.task, "answers", lang) {
+        if let Some(golden) = read_task_file(bench_root, &f.task, &format!("answers/{lang}.{extension}")) {
             prompt.push_str(&format!(
-                "Expected:\n```{}\n{}\n```\n",
-                lang,
+                "Expected:\n```{lang}\n{}\n```\n",
                 truncate(&golden, MAX_CODE_CHARS)
             ));
         }
@@ -229,15 +236,11 @@ pub fn build_prompt(
         prompt.push_str(&format!("({} more failures not shown)\n\n", failures.len() - 15));
     }
 
-    prompt.push_str(&analysis_instructions_with_context(mode, context_is_complete));
+    prompt.push_str(&analysis_instructions(mode, context_is_complete));
     prompt
 }
 
-pub fn analysis_instructions(mode: &str) -> String {
-    analysis_instructions_with_context(mode, false)
-}
-
-fn analysis_instructions_with_context(mode: &str, context_is_complete: bool) -> String {
+fn analysis_instructions(mode: &str, context_is_complete: bool) -> String {
     let context_gap_line = if has_context(mode) {
         let name = context_name(mode);
         if context_is_complete {
@@ -450,7 +453,7 @@ mod tests {
 
     #[test]
     fn instructions_request_actionable_evidence_based_output() {
-        let instructions = analysis_instructions("guidelines");
+        let instructions = analysis_instructions("guidelines", false);
 
         assert!(instructions.contains("## Recommended actions"));
         assert!(instructions.contains("Eval problem"));
@@ -464,7 +467,7 @@ mod tests {
 
     #[test]
     fn no_context_does_not_request_a_context_gap() {
-        let instructions = analysis_instructions("no_context");
+        let instructions = analysis_instructions("no_context", false);
 
         assert!(!instructions.contains("context gap:"));
         assert!(!instructions.contains("guidelines gap:"));
@@ -488,14 +491,20 @@ mod tests {
 
     #[test]
     fn live_prompt_supplies_context_for_gap_analysis() {
-        let failed = outcome("t_001", 0, 1);
+        let failed = Failure {
+            task: "t_001".to_string(),
+            passed: 0,
+            total: 1,
+            scorers: HashMap::default(),
+            output: None,
+        };
         let prompt = build_prompt(
             "typescript",
             "guidelines",
             "test-model",
-            "Use transactions for procedure writes.",
+            Some("Use transactions for procedure writes."),
             Path::new("missing-benchmark-root"),
-            &[&failed],
+            &[failed],
         );
 
         assert!(prompt.contains("### Context supplied to the model"));
@@ -572,6 +581,7 @@ mod tests {
             "error[E0308]: mismatched types\n\
              \x20 --> src/lib.rs:58:68\n\
              \x20  | expected `i64`, found `u64`\n\
+             error[E0308]: mismatched types\n\
              error: could not compile `spacetime-module` due to 1 previous error\n\
              Lib.cs(9,4): error CS1001: Identifier expected"
         );
@@ -586,23 +596,40 @@ mod tests {
 
     #[test]
     fn prompt_shows_the_task_errors_and_the_code_that_was_compiled() {
-        let mut failed = outcome("t_029_filter_and_aggregate", 1, 2);
-        failed.llm_output = Some("```rust\nuse spacetimedb::table;\n```".to_string());
+        let bench_root = std::env::temp_dir().join(format!("llm-analysis-prompt-test-{}", std::process::id()));
+        let tasks_dir = bench_root.join("basics/t_001/tasks");
+        std::fs::create_dir_all(&tasks_dir).unwrap();
+        std::fs::write(tasks_dir.join("rust.txt"), "Create a private table named order.").unwrap();
+        let setup_dir = bench_root.join("basics/t_001/setup");
+        std::fs::create_dir_all(&setup_dir).unwrap();
+        std::fs::write(setup_dir.join("rust.rs"), "use spacetimedb::reducer;").unwrap();
         let publish_error = ScoreDetails {
             pass: false,
             partial: 0.0,
             notes: serde_json::json!({ "error": PUBLISH_ERROR }),
         };
-        failed.scorer_details = Some([("publish_error".to_string(), publish_error)].into_iter().collect());
-        let bench_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks");
-        let prompt = build_prompt("rust", "no_context", "test-model", "", &bench_root, &[&failed]);
+        let failed = Failure {
+            task: "t_001".to_string(),
+            passed: 1,
+            total: 2,
+            scorers: [("publish_error".to_string(), publish_error)].into_iter().collect(),
+            output: Some("```rust\nuse spacetimedb::table;\n```".to_string()),
+        };
+        let prompt = build_prompt("rust", "no_context", "test-model", None, &bench_root, &[failed]);
+        std::fs::remove_dir_all(&bench_root).unwrap();
 
-        assert!(prompt.contains("- order (private)"), "{prompt}");
+        assert!(
+            prompt.contains("Task:\n```\nCreate a private table named order.\n```"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Existing module to update:\n```rust\nuse spacetimedb::reducer;\n```"),
+            "{prompt}"
+        );
         assert!(prompt.contains("expected `i64`, found `u64`"), "{prompt}");
         assert!(
             prompt.contains("Generated:\n```rust\nuse spacetimedb::table;\n```"),
             "{prompt}"
         );
-        assert!(prompt.contains("#[table(accessor = order)]"), "{prompt}");
     }
 }

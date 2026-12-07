@@ -11,6 +11,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 use xtask_llm_benchmark::api::ApiClient;
+use xtask_llm_benchmark::bench::analysis;
 use xtask_llm_benchmark::bench::bench_route_concurrency;
 use xtask_llm_benchmark::bench::runner::{
     delete_databases, ensure_goldens_built_once, run_selected_or_all_for_model_async_for_lang,
@@ -536,7 +537,8 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let provider = make_provider_from_env(reasoning)?;
 
-    let analysis_route = xtask_llm_benchmark::bench::analysis::analysis_route()?;
+    let analysis_route = analysis::analysis_route()?;
+    let bench_root = find_bench_root();
 
     for ((lang, mode, model), group_failures) in &groups {
         println!(
@@ -547,11 +549,26 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
             group_failures.len()
         );
 
-        // Build prompt from the JSON failure data
-        let prompt = build_analysis_prompt_from_json(lang, mode, model, group_failures);
+        let failures = group_failures
+            .iter()
+            .map(|f| {
+                let task = f["taskId"].as_str().unwrap_or("?").to_string();
+                let scorers = serde_json::from_value::<Option<_>>(f["scorerDetails"].clone())
+                    .with_context(|| format!("parse scorer details of {task}"))?
+                    .unwrap_or_default();
+                Ok(analysis::Failure {
+                    passed: f["passedTests"].as_u64().unwrap_or(0) as u32,
+                    total: f["totalTests"].as_u64().unwrap_or(0) as u32,
+                    output: f["llmOutput"].as_str().map(str::to_string),
+                    task,
+                    scorers,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let prompt = analysis::build_prompt(lang, mode, model, None, &bench_root, &failures);
 
         let built = xtask_llm_benchmark::llm::prompt::BuiltPrompt {
-            system: Some(xtask_llm_benchmark::bench::analysis::system_prompt()),
+            system: Some(analysis::system_prompt()),
             static_prefix: None,
             segments: vec![xtask_llm_benchmark::llm::segmentation::Segment::new("user", prompt)],
             search_enabled: false,
@@ -577,77 +594,6 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
 
     println!("\nDone.");
     Ok(())
-}
-
-fn build_analysis_prompt_from_json(lang: &str, mode: &str, model: &str, failures: &[&serde_json::Value]) -> String {
-    // Reuse the shared prompt builder for the intro + instructions,
-    // but we need to build the failure list from JSON values instead of RunOutcome.
-    use xtask_llm_benchmark::bench::analysis::{self, analysis_instructions};
-
-    // Reuse the same context description logic as bench::analysis
-    let lang_display = match lang {
-        "rust" => "Rust",
-        "csharp" => "C#",
-        "typescript" => "TypeScript",
-        _ => lang,
-    };
-
-    let ctx_desc = match mode {
-        "guidelines" => "the SpacetimeDB AI guidelines (concise cheat-sheets for code generation)",
-        "docs" => "SpacetimeDB markdown documentation",
-        "rustdoc_json" => "SpacetimeDB rustdoc JSON (auto-generated API reference)",
-        "llms.md" => "the SpacetimeDB llms.md file",
-        "no_context" | "none" | "no_guidelines" => "no documentation (testing base model knowledge only)",
-        "search" => "web search results (no local docs)",
-        _ => "unspecified context",
-    };
-
-    let mut prompt = format!(
-        "{model} was given {ctx_desc} and asked to generate {lang_display} SpacetimeDB modules. \
-         It failed {count} tasks.\n\n",
-        count = failures.len(),
-    );
-
-    for f in failures.iter().take(15) {
-        let task_id = f["taskId"].as_str().unwrap_or("?");
-        let passed = f["passedTests"].as_u64().unwrap_or(0);
-        let total = f["totalTests"].as_u64().unwrap_or(0);
-
-        prompt.push_str(&format!("### {} ({}/{})\n", task_id, passed, total));
-
-        if let Some(details) = f["scorerDetails"].as_object() {
-            let reasons: Vec<String> = details
-                .iter()
-                .filter_map(|(name, score)| {
-                    if score["pass"].as_bool() == Some(true) {
-                        return None;
-                    }
-                    let notes = &score["notes"];
-                    let error = notes["error"]
-                        .as_str()
-                        .or_else(|| notes["stderr"].as_str())
-                        .or_else(|| notes["diff"].as_str())
-                        .unwrap_or("failed");
-                    Some(format!("{}: {}", name, analysis::reason_excerpt(error)))
-                })
-                .collect();
-            if !reasons.is_empty() {
-                prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
-            }
-        }
-
-        if let Some(output) = f["llmOutput"].as_str() {
-            prompt.push_str(&format!("```{}\n{}\n```\n", lang, analysis::code_excerpt(output)));
-        }
-        prompt.push('\n');
-    }
-
-    if failures.len() > 15 {
-        prompt.push_str(&format!("({} more failures not shown)\n\n", failures.len() - 15));
-    }
-
-    prompt.push_str(&analysis_instructions(mode));
-    prompt
 }
 
 fn model_filter_from_groups(groups: Option<Vec<ModelGroup>>) -> Option<HashMap<Vendor, HashSet<String>>> {
