@@ -8,6 +8,11 @@ using System.Text;
 
 public interface IReducerContext
 {
+#if !NET10_0_OR_GREATER || SPACETIMEDB_WASM_RUNTIME
+    // A module instance belongs to one database for its whole life, so its Identity never changes.
+    private static Identity? databaseIdentity;
+#endif
+
     public static Identity GetDatabaseIdentity()
     {
 #if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
@@ -15,7 +20,11 @@ public interface IReducerContext
             "Static database identity lookup is unavailable in managed module tests. Use the fixture or reducer context's DatabaseIdentity."
         );
 #else
-        FFI.identity(out var identity);
+        if (databaseIdentity is not { } identity)
+        {
+            FFI.identity(out identity);
+            databaseIdentity = identity;
+        }
         return identity;
 #endif
     }
