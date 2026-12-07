@@ -9,7 +9,8 @@ use spacetimedb_data_structures::map::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
-const MAX_CONTEXT_CHARS: usize = 20_000;
+/// Larger context (docs, rustdoc) is left out rather than cut: an excerpt misleads the gap analysis.
+const MAX_CONTEXT_BYTES: usize = 100_000;
 const MAX_CODE_CHARS: usize = 8_000;
 const MAX_REASON_CHARS: usize = 5_000;
 
@@ -187,15 +188,9 @@ pub fn build_prompt(
         count = failures.len(),
     );
 
-    let context = context.filter(|_| has_context(mode));
-    let context_is_complete = context.is_some_and(|c| c.chars().count() <= MAX_CONTEXT_CHARS);
+    let context = context.filter(|c| has_context(mode) && c.len() <= MAX_CONTEXT_BYTES);
     if let Some(context) = context {
-        prompt.push_str("### Context supplied to the model\n\n");
-        prompt.push_str(&format!("```\n{}\n```\n", truncate(context, MAX_CONTEXT_CHARS)));
-        if !context_is_complete {
-            prompt.push_str("The context excerpt was truncated. Treat context-gap conclusions as low confidence.\n");
-        }
-        prompt.push('\n');
+        prompt.push_str(&format!("### Context supplied to the model\n\n```\n{context}\n```\n\n"));
     }
 
     for f in failures.iter().take(15) {
@@ -236,23 +231,23 @@ pub fn build_prompt(
         prompt.push_str(&format!("({} more failures not shown)\n\n", failures.len() - 15));
     }
 
-    prompt.push_str(&analysis_instructions(mode, context_is_complete));
+    prompt.push_str(&analysis_instructions(mode, context.is_some()));
     prompt
 }
 
-fn analysis_instructions(mode: &str, context_is_complete: bool) -> String {
+fn analysis_instructions(mode: &str, context_supplied: bool) -> String {
     let context_gap_line = if has_context(mode) {
         let name = context_name(mode);
-        if context_is_complete {
+        if context_supplied {
             format!("- **{name} gap:** What is missing or unclear in the {name}, or `None`\n")
         } else {
-            format!("- **{name} gap:** `Needs manual review`; the complete {name} was not supplied\n")
+            format!("- **{name} gap:** `Needs manual review`; the {name} was not supplied to this analysis\n")
         }
     } else {
         String::new()
     };
-    let context_rule = if has_context(mode) && !context_is_complete {
-        "- Because the complete context was not supplied, do not classify a group as `Skill problem` or `Documentation problem`.\n"
+    let context_rule = if has_context(mode) && !context_supplied {
+        "- Because the context was not supplied to this analysis, do not classify a group as `Skill problem` or `Documentation problem`.\n"
     } else {
         ""
     };
@@ -498,19 +493,26 @@ mod tests {
             scorers: HashMap::default(),
             output: None,
         };
-        let prompt = build_prompt(
-            "typescript",
-            "guidelines",
-            "test-model",
-            Some("Use transactions for procedure writes."),
-            Path::new("missing-benchmark-root"),
-            &[failed],
-        );
+        let prompt_with = |context: &str| {
+            build_prompt(
+                "typescript",
+                "guidelines",
+                "test-model",
+                Some(context),
+                Path::new("missing-benchmark-root"),
+                std::slice::from_ref(&failed),
+            )
+        };
 
-        assert!(prompt.contains("### Context supplied to the model"));
-        assert!(prompt.contains("Use transactions for procedure writes."));
+        let context = "Use transactions for procedure writes.\n".repeat(2_000);
+        let prompt = prompt_with(&context);
+        assert!(prompt.contains(&context));
         assert!(prompt.contains("What is missing or unclear in the AI guidelines"));
-        assert!(!prompt.contains("complete AI guidelines was not supplied"));
+        assert!(!prompt.contains("AI guidelines was not supplied"));
+
+        let prompt = prompt_with(&"x".repeat(MAX_CONTEXT_BYTES + 1));
+        assert!(!prompt.contains("### Context supplied to the model"));
+        assert!(prompt.contains("AI guidelines was not supplied"));
     }
 
     #[test]
