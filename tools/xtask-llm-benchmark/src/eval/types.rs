@@ -26,8 +26,7 @@ impl ScoreDetails {
 
         // Check for error message (publish/compile errors, timeouts)
         if let Some(err) = notes.get("error").and_then(|v| v.as_str()) {
-            let short = if err.len() > 150 { &err[..150] } else { err };
-            return Some(short.to_string());
+            return Some(err.to_string());
         }
 
         // Check for table diff (schema_parity scorer)

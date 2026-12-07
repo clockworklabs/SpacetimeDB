@@ -582,7 +582,7 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
 fn build_analysis_prompt_from_json(lang: &str, mode: &str, model: &str, failures: &[&serde_json::Value]) -> String {
     // Reuse the shared prompt builder for the intro + instructions,
     // but we need to build the failure list from JSON values instead of RunOutcome.
-    use xtask_llm_benchmark::bench::analysis::analysis_instructions;
+    use xtask_llm_benchmark::bench::analysis::{self, analysis_instructions};
 
     // Reuse the same context description logic as bench::analysis
     let lang_display = match lang {
@@ -628,20 +628,16 @@ fn build_analysis_prompt_from_json(lang: &str, mode: &str, model: &str, failures
                         .or_else(|| notes["stderr"].as_str())
                         .or_else(|| notes["diff"].as_str())
                         .unwrap_or("failed");
-                    Some(format!("{}: {}", name, &error[..error.len().min(150)]))
+                    Some(format!("{}: {}", name, analysis::reason_excerpt(error)))
                 })
                 .collect();
             if !reasons.is_empty() {
-                prompt.push_str(&format!("Error: {}\n", reasons.join("; ")));
+                prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
             }
         }
 
         if let Some(output) = f["llmOutput"].as_str() {
-            let truncated = match output.char_indices().nth(1500) {
-                Some((i, _)) => &output[..i],
-                None => output,
-            };
-            prompt.push_str(&format!("```{}\n{}\n```\n", lang, truncated));
+            prompt.push_str(&format!("```{}\n{}\n```\n", lang, analysis::code_excerpt(output)));
         }
         prompt.push('\n');
     }

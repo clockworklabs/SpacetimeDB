@@ -9,6 +9,12 @@ use spacetimedb_data_structures::map::HashMap;
 use std::path::Path;
 
 const MAX_CONTEXT_CHARS: usize = 20_000;
+const MAX_TASK_CHARS: usize = 3_000;
+const MAX_CODE_CHARS: usize = 1_500;
+const MAX_REASON_CHARS: usize = 2_000;
+
+static ERROR_LINE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\berror\b").unwrap());
 
 pub async fn run_analysis(
     outcomes: &[RunOutcome],
@@ -77,7 +83,8 @@ pub fn system_prompt() -> String {
 
 pub const SYSTEM_PROMPT: &str = "\
 You turn LLM benchmark failures for SpacetimeDB into evidence-based, structured markdown. \
-Each failure includes the model's generated code, the scorer error, and the golden (correct) answer when available. \
+Each failure includes the task prompt, the error lines from each failed scorer, the model's generated code, \
+and the golden (correct) answer when available. \
 Write in third person for a public benchmark page. Do not address the reader. \
 Recommend repository changes only when the supplied evidence supports them.";
 
@@ -107,28 +114,43 @@ fn context_name(mode: &str) -> &'static str {
     }
 }
 
-/// Read the golden answer for a task from disk.
-/// Scans `bench_root/<category>/<task_id>/answers/{rust.rs,csharp.cs,typescript.ts}`.
-fn read_golden(bench_root: &Path, task_id: &str, lang: &str) -> Option<String> {
-    let answer_file = match lang {
-        "rust" => "rust.rs",
-        "csharp" => "csharp.cs",
-        "typescript" => "typescript.ts",
+/// Read `bench_root/<category>/<task_id>/<dir>/<lang file>`: the golden answer from `answers`, the prompt from `tasks`.
+fn read_task_file(bench_root: &Path, task_id: &str, dir: &str, lang: &str) -> Option<String> {
+    let extension = match (dir, lang) {
+        ("answers", "rust") => "rs",
+        ("answers", "csharp") => "cs",
+        ("answers", "typescript") => "ts",
+        ("tasks", "rust" | "csharp" | "typescript") => "txt",
         _ => return None,
     };
+    let file = format!("{lang}.{extension}");
+    std::fs::read_dir(bench_root)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|cat| cat.path().join(task_id).join(dir).join(&file))
+        .find(|path| path.is_file())
+        .and_then(|path| std::fs::read_to_string(path).ok())
+}
 
-    // Scan categories to find the task directory
-    let Ok(cats) = std::fs::read_dir(bench_root) else {
-        return None;
-    };
-    for cat in cats.filter_map(|e| e.ok()) {
-        let task_dir = cat.path().join(task_id);
-        let path = task_dir.join("answers").join(answer_file);
-        if path.is_file() {
-            return std::fs::read_to_string(&path).ok();
+/// The scorer error lines, without config, login and build progress.
+pub fn reason_excerpt(reason: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    for line in reason.lines().filter(|line| ERROR_LINE.is_match(line)) {
+        if !lines.contains(&line) {
+            lines.push(line);
         }
     }
-    None
+    let excerpt = if lines.is_empty() {
+        reason.to_string()
+    } else {
+        lines.join("\n")
+    };
+    truncate(&excerpt, MAX_REASON_CHARS).to_string()
+}
+
+/// Generated code as it was compiled: without the Markdown fence the runner strips.
+pub fn code_excerpt(output: &str) -> String {
+    truncate(&crate::bench::templates::strip_code_fences(output), MAX_CODE_CHARS).to_string()
 }
 
 pub fn build_prompt(
@@ -166,17 +188,25 @@ pub fn build_prompt(
     for f in failures.iter().take(15) {
         prompt.push_str(&format!("### {} ({}/{})\n", f.task, f.passed_tests, f.total_tests));
 
+        if let Some(task) = read_task_file(bench_root, &f.task, "tasks", lang) {
+            prompt.push_str(&format!("Task:\n```\n{}\n```\n", truncate(&task, MAX_TASK_CHARS)));
+        }
+
         let reasons = f.scorer_details.as_ref().map(extract_reasons).unwrap_or_default();
         if !reasons.is_empty() {
-            prompt.push_str(&format!("Error: {}\n", reasons.join("; ")));
+            prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
         }
 
         if let Some(ref out) = f.llm_output {
-            prompt.push_str(&format!("Generated:\n```{}\n{}\n```\n", lang, truncate(out, 1500)));
+            prompt.push_str(&format!("Generated:\n```{}\n{}\n```\n", lang, code_excerpt(out)));
         }
 
-        if let Some(golden) = read_golden(bench_root, &f.task, lang) {
-            prompt.push_str(&format!("Expected:\n```{}\n{}\n```\n", lang, truncate(&golden, 1500)));
+        if let Some(golden) = read_task_file(bench_root, &f.task, "answers", lang) {
+            prompt.push_str(&format!(
+                "Expected:\n```{}\n{}\n```\n",
+                lang,
+                truncate(&golden, MAX_CODE_CHARS)
+            ));
         }
 
         prompt.push('\n');
@@ -363,7 +393,7 @@ fn extract_reasons(details: &HashMap<String, ScoreDetails>) -> Vec<String> {
         .filter_map(|(name, score)| {
             score
                 .failure_reason()
-                .map(|r| format!("{}: {}", name, truncate(&r, 150)))
+                .map(|r| format!("{}: {}", name, reason_excerpt(&r)))
         })
         .collect()
 }
@@ -506,5 +536,39 @@ mod tests {
         assert!(report.contains("### Invalid API"));
         assert!(report.contains("Model output unavailable (1 task)"));
         assert!(report.contains("`t_002`"));
+    }
+
+    #[test]
+    fn reason_excerpt_keeps_error_lines_past_build_noise() {
+        let error = "spacetime publish failed (exit=1)\n--- stderr ---\n\
+            Saving config to /tmp/stdb-llm-cli-1/config/cli.toml.\n\
+            Saving config to /tmp/stdb-llm-cli-1/config/cli.toml.\n\
+            \x20  Compiling thiserror v1.0.69\n\
+            error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
+            \x20 --> src/lib.rs:21:10\n\
+            error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
+            error: could not compile `spacetime-module` due to 1 previous error\n";
+
+        assert_eq!(
+            reason_excerpt(error),
+            "error[E0599]: no method named `filter` found for struct `OrderIndex`\n\
+             error: could not compile `spacetime-module` due to 1 previous error"
+        );
+        assert_eq!(reason_excerpt("expected 3 rows, got 2"), "expected 3 rows, got 2");
+    }
+
+    #[test]
+    fn prompt_shows_the_task_and_the_code_that_was_compiled() {
+        let mut failed = outcome("t_029_filter_and_aggregate", 1, 2);
+        failed.llm_output = Some("```rust\nuse spacetimedb::table;\n```".to_string());
+        let bench_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks");
+        let prompt = build_prompt("rust", "no_context", "test-model", "", &bench_root, &[&failed]);
+
+        assert!(prompt.contains("- order (private)"), "{prompt}");
+        assert!(
+            prompt.contains("Generated:\n```rust\nuse spacetimedb::table;\n```"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("#[table(accessor = order)]"), "{prompt}");
     }
 }
