@@ -4,28 +4,19 @@
 
 partial class Reducers
 {
-    private static class __ScheduleScheduleImmediateName
-    {
-        internal static readonly string Name =
-            global::SpacetimeDB.Internal.Module.ResolveFunctionName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                nameof(ScheduleImmediate),
-                null
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static __ScheduleScheduleImmediateName() { }
-    }
+    [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+    public static void VolatileNonatomicScheduleImmediateScheduleImmediate(PublicTable data) =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
+        );
 
     [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
-    public static void VolatileNonatomicScheduleImmediateScheduleImmediate(PublicTable data)
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        new PublicTable.BSATN().Write(writer, data);
-        SpacetimeDB.Internal.IReducer.VolatileNonatomicScheduleImmediate(
-            __ScheduleScheduleImmediateName.Name,
-            stream
+    public static void VolatileNonatomicScheduleImmediateScheduleImmediate<__Context>(
+        __Context __context,
+        PublicTable data
+    )
+        where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
         );
-    }
 } // Reducers

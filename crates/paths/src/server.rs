@@ -137,6 +137,10 @@ impl ReplicaDir {
     pub fn commit_log(&self) -> CommitLogDir {
         CommitLogDir(self.0.join("clog"))
     }
+
+    pub fn tables(&self) -> TablesDir {
+        TablesDir(self.0.join("tables"))
+    }
 }
 
 path_type! {
@@ -239,6 +243,15 @@ impl SnapshotDirPath {
             .file_stem()
             .and_then(|s| s.to_str()?.split('.').next()?.parse::<u64>().ok())
     }
+
+    pub fn snapshots(&self) -> SnapshotsPath {
+        SnapshotsPath(
+            self.0
+                .parent()
+                .expect("SnapshotDirPath should have a parent")
+                .to_path_buf(),
+        )
+    }
 }
 
 path_type! {
@@ -246,10 +259,43 @@ path_type! {
     /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/$tx_offset.snapshot_bsatn`
     SnapshotFilePath: file
 }
+
+impl SnapshotFilePath {
+    pub fn snapshot_dir(&self) -> SnapshotDirPath {
+        SnapshotDirPath(
+            self.0
+                .parent()
+                .map(ToOwned::to_owned)
+                .expect("snapshot file must be in a directory"),
+        )
+    }
+}
+
 path_type! {
     /// The objects directory for a snapshot.
     /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/objects`
     SnapshotObjectsPath: dir
+}
+
+impl SnapshotObjectsPath {
+    pub fn pages(&self) -> SnapshotPagesPath {
+        SnapshotPagesPath(self.0.join("pages"))
+    }
+
+    pub fn blobs(&self) -> SnapshotBlobsPath {
+        SnapshotBlobsPath(self.0.join("blobs"))
+    }
+}
+path_type! {
+    /// The pages directory within a [SnapshotObjectsPath]
+    /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/objects/pages`
+    SnapshotPagesPath: dir
+}
+
+path_type! {
+    /// The blobs directory within a [SnapshotObjectsPath]
+    /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/objects/blobs`
+    SnapshotBlobsPath: dir
 }
 
 path_type! {
@@ -275,6 +321,11 @@ impl CommitLogDir {
 
 path_type!(SegmentFile: file);
 path_type!(OffsetIndexFile: file);
+
+path_type! {
+    /// The directory for disk tables. `{data-dir}/replica/$replica_id/tables`
+    TablesDir: dir
+}
 
 #[cfg(test)]
 mod tests {

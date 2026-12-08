@@ -11,6 +11,7 @@ use once_cell::sync::OnceCell;
 use std::io;
 use std::ops::Deref;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 pub type Result<T> = anyhow::Result<T>;
 
@@ -23,6 +24,7 @@ pub struct ReplicaContext {
     pub subscriptions: ModuleSubscriptions,
     pub module_instance_memory_tracker: ModuleInstanceMemoryTracker,
     pub module_http: ModuleHttpConfig,
+    pub procedures_running: CancellationToken,
     /// The client for procedure HTTP requests, built on first use.
     /// Shared by all of this replica's module instances, so they reuse connections.
     pub module_http_client: OnceCell<reqwest::Client>,

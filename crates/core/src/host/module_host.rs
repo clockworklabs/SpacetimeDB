@@ -8,7 +8,6 @@ use crate::database_logger::{DatabaseLogger, LogLevel, Record};
 use crate::db::relational_db::{RelationalDB, Tx};
 use crate::db::sql::ast::SchemaViewer;
 use crate::error::DBError;
-use crate::estimation::{check_row_limit, estimate_rows_scanned};
 use crate::hash::Hash;
 use crate::host::host_controller::{CallProcedureReturn, ProcedureCallResult};
 use crate::host::scheduler::{CallScheduledFunctionError, CallScheduledFunctionResult, ScheduledFunctionParams};
@@ -57,7 +56,7 @@ use spacetimedb_engine::sql::rls::RowLevelExpr;
 use spacetimedb_execution::pipelined::PipelinedProject;
 use spacetimedb_execution::ExecutionParams;
 use spacetimedb_execution::RelValue;
-use spacetimedb_expr::expr::CollectViews;
+use spacetimedb_expr::expr::{CollectViews, ViewCall};
 use spacetimedb_lib::db::raw_def::v9::Lifecycle;
 use spacetimedb_lib::http::{Request as HttpRequest, Response as HttpResponse};
 use spacetimedb_lib::identity::{AuthCtx, RequestId};
@@ -65,6 +64,7 @@ use spacetimedb_lib::metrics::ExecutionMetrics;
 use spacetimedb_lib::{bsatn, ConnectionId, TimeDuration, Timestamp};
 use spacetimedb_primitives::{HttpHandlerId, ProcedureId, TableId, ViewFnPtr, ViewId};
 use spacetimedb_query::compile_subscription;
+use spacetimedb_query::estimation::{check_row_limit, estimate_rows_scanned};
 use spacetimedb_sats::raw_identifier::RawIdentifier;
 use spacetimedb_sats::{AlgebraicType, AlgebraicTypeRef, ProductValue, Typespace};
 use spacetimedb_schema::auto_migrate::{AutoMigrateError, MigrationPolicy};
@@ -83,6 +83,11 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 
 /// Maximum duration of a transaction durability confirmation wait.
 pub const TRANSACTION_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long an early IDC delivery waits for earlier messages in its stream.
+/// Senders pipeline deliveries, which can arrive out of order. This must stay
+/// well below the sender's request timeout.
+const IDC_HOLD_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, From)]
 pub struct DatabaseUpdate {
@@ -233,6 +238,8 @@ pub struct ModuleInfo {
     /// Signature hashes computed on first IDC use, keyed by fully qualified reducer name.
     /// A new module gets a fresh cache on update or restart.
     reducer_signature_hashes: FxHashMap<ReducerName, OnceLock<Hash>>,
+    /// Wakes early IDC deliveries after any inbound IDC outcome is recorded.
+    idc_outcome_recorded: tokio::sync::Notify,
     /// The identity of the module.
     pub owner_identity: Identity,
     /// The identity of the database.
@@ -265,6 +272,7 @@ pub struct ModuleMetrics {
     pub request_round_trip_unsubscribe: Histogram,
     pub request_round_trip_sql: Histogram,
     scheduled_function_delay: ScheduledFunctionDelayMetrics,
+    idc_callback_failures: Mutex<FxHashMap<TableName, prometheus::IntCounter>>,
 }
 
 #[derive(Debug)]
@@ -330,7 +338,16 @@ impl ModuleMetrics {
             request_round_trip_unsubscribe,
             request_round_trip_sql,
             scheduled_function_delay,
+            idc_callback_failures: Mutex::new(FxHashMap::default()),
         }
+    }
+
+    pub(in crate::host) fn record_idc_callback_failure(&self, db: Identity, table_name: &TableName) {
+        self.idc_callback_failures
+            .lock()
+            .entry(table_name.clone())
+            .or_insert_with(|| WORKER_METRICS.idc_callback_failures.with_label_values(&db, table_name))
+            .inc();
     }
 
     pub(in crate::host) fn observe_scheduled_function_delay(&self, function_name: &str, delay: Duration) {
@@ -357,6 +374,7 @@ impl ModuleInfo {
         Arc::new(ModuleInfo {
             module_def: Arc::new(module_def),
             reducer_signature_hashes,
+            idc_outcome_recorded: tokio::sync::Notify::new(),
             owner_identity,
             database_identity,
             module_hash,
@@ -1205,6 +1223,8 @@ pub struct CallViewParams {
     pub caller: Identity,
     pub sender: Option<Identity>,
     pub args: ArgsTuple,
+    /// The key of the instance being evaluated: its rows are stored, and its reads tracked, under it.
+    pub view_call: ViewCallInfo,
     pub row_type: AlgebraicTypeRef,
     pub timestamp: Timestamp,
     /// The typespace of the module that owns this view.
@@ -1311,6 +1331,8 @@ impl CallProcedureParams {
 
 pub struct CallHttpHandlerParams {
     pub timestamp: Timestamp,
+    /// The random identity the host created for this request, and its token.
+    pub caller_auth: ConnectionAuthCtx,
     pub handler_id: HttpHandlerId,
     pub request: HttpRequest,
     pub request_body: Bytes,
@@ -1807,6 +1829,18 @@ impl ViewCallResult {
             tx,
         }
     }
+
+    fn into_materialized_tx(self, db: &RelationalDB) -> Result<MutTxId, ViewCallError> {
+        let error = match self.outcome {
+            ViewOutcome::Success => return Ok(self.tx),
+            ViewOutcome::Failed(error) => error,
+            ViewOutcome::BudgetExceeded => "View execution exceeded its budget".into(),
+        };
+        // Materialization may have inserted some backing rows before failing.
+        // Roll back before callers can commit or mark the view materialized.
+        ModuleSubscriptions::rollback_mut_tx(db, self.tx);
+        Err(ViewCallError::InternalError(error))
+    }
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -2244,14 +2278,15 @@ impl ModuleHost {
 
     pub async fn disconnect_client(&self, client_id: ClientActorId) {
         log::trace!("disconnecting client {client_id}");
-        if let Err(e) = call_instance!(
+        if let Err(e @ NoSuchModule) = call_instance!(
             self,
             "disconnect_client",
             client_id,
             |client_id, inst| inst.disconnect_client(client_id),
             |client_id, inst| inst.disconnect_client(client_id).await,
         ) {
-            log::error!("Error from client_disconnected transaction: {e}");
+            // Skipping client disconnect callback: module host is already closed.
+            log::warn!("Error from client_disconnected transaction: {e}");
         }
     }
 
@@ -2741,7 +2776,7 @@ impl ModuleHost {
             ..
         } = delivery;
 
-        let tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        let tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::Idc);
 
         let tx = match Self::check_idc_delivery(stdb, tx, delivery)? {
             ControlFlow::Continue(tx) => tx,
@@ -2892,7 +2927,7 @@ impl ModuleHost {
             return Ok(());
         }
         let db = self.relational_db();
-        let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Idc);
         let (tx, ()) = db
             .with_auto_rollback(tx, |tx| {
                 tx.trim_inbound_idc_outcomes(sender_identity, stream_id, ack_prefix)
@@ -2903,6 +2938,19 @@ impl ModuleHost {
             .ok_or_else(|| IdcDeliveryFailure::Internal("IDC transaction was not committed".into()))?;
         db.report_mut_tx_metrics(reducer, tx_metrics, Some(tx_data));
         Ok(())
+    }
+
+    pub(super) async fn run_idc_callback_and_cleanup(
+        &self,
+        msg: super::idc_actor::DeliveredMessage,
+    ) -> anyhow::Result<()> {
+        call_instance!(
+            self,
+            "IDC result",
+            msg,
+            |msg, inst| inst.run_idc_callback_and_cleanup(msg),
+            |msg, inst| inst.run_idc_callback_and_cleanup(msg).await,
+        )?
     }
 
     /// Processes an ordered IDC message and returns its recorded outcome.
@@ -2923,11 +2971,55 @@ impl ModuleHost {
     ///
     /// # Caller Requirements
     ///
-    /// The caller handles authentication and the connection lifecycle. Send messages
-    /// in sequence order. Overlapping retries are safe, but out-of-order deliveries
-    /// are rejected rather than buffered for pipelining. Before replying, the caller
-    /// must wait for the returned transaction offset to become durable, including for replays.
+    /// The caller handles authentication and the connection lifecycle. Overlapping
+    /// retries are safe. A delivery that arrives before earlier messages in its stream
+    /// waits up to [`IDC_HOLD_TIMEOUT`] for them, then returns
+    /// [`IdcDeliveryFailure::OutOfOrder`]. Before replying, the caller must wait for
+    /// the returned transaction offset to become durable, including for replays.
     pub async fn call_idc_reducer(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        reducer_name: &str,
+        args: FunctionArgs,
+        stream_id: u64,
+        seq: u64,
+        ack_prefix: u64,
+        expected_signature_hash: Hash,
+    ) -> Result<IdcReducerCallOutcome, IdcDeliveryFailure> {
+        let deadline = tokio::time::Instant::now() + IDC_HOLD_TIMEOUT;
+        loop {
+            // Register before trying so an outcome recorded in between still wakes us.
+            let recorded = self.info.idc_outcome_recorded.notified();
+            tokio::pin!(recorded);
+            recorded.as_mut().enable();
+            let result = self
+                .try_call_idc_reducer(
+                    caller_identity,
+                    caller_connection_id,
+                    reducer_name,
+                    args.clone(),
+                    stream_id,
+                    seq,
+                    ack_prefix,
+                    expected_signature_hash,
+                )
+                .await;
+            match result {
+                // Try again after the next recorded outcome, which may be the one this delivery needs.
+                Err(IdcDeliveryFailure::OutOfOrder { .. })
+                    if tokio::time::timeout_at(deadline, recorded).await.is_ok() => {}
+                Ok(IdcReducerCallOutcome::Recorded(_)) => {
+                    self.info.idc_outcome_recorded.notify_waiters();
+                    return result;
+                }
+                _ => return result,
+            }
+        }
+    }
+
+    /// Process the delivery once. See [`Self::call_idc_reducer`].
+    async fn try_call_idc_reducer(
         &self,
         caller_identity: Identity,
         caller_connection_id: ConnectionId,
@@ -3451,6 +3543,7 @@ impl ModuleHost {
 
     pub async fn call_http_handler(
         &self,
+        caller_auth: ConnectionAuthCtx,
         handler_id: HttpHandlerId,
         request: HttpRequest,
         request_body: Bytes,
@@ -3461,6 +3554,7 @@ impl ModuleHost {
 
         let params = CallHttpHandlerParams {
             timestamp: Timestamp::now(),
+            caller_auth,
             handler_id,
             request,
             request_body,
@@ -3515,34 +3609,38 @@ impl ModuleHost {
         caller: Identity,
         workload: Workload,
     ) -> Result<(MutTxId, bool), ViewCallError> {
-        use FunctionArgs::*;
-        let mut view_ids = HashSet::new();
-        view_collector.collect_views(&mut view_ids);
-        for view_id in view_ids {
+        let mut view_calls = HashSet::new();
+        view_collector.collect_views(&mut view_calls);
+        for ViewCall { view_id, args } in view_calls {
             let st_view_row = tx.lookup_st_view(view_id)?;
             let view_name: NamespacedIdentifier = st_view_row.view_name.into();
             let view_id = st_view_row.view_id;
             let table_id = st_view_row.table_id.ok_or(ViewCallError::TableDoesNotExist(view_id))?;
             let is_anonymous = st_view_row.is_anonymous;
-            let args = if is_anonymous {
-                ViewInstanceArgs::Anonymous
-            } else {
-                ViewInstanceArgs::Sender(caller)
-            };
-            let view_call = ViewCallInfo::from_args(view_id, args);
+            let args = ViewInstanceArgs::for_schema(is_anonymous, caller, args);
+            let view_call = ViewCallInfo::from_args(view_id, &args);
             let sender = args.sender();
             let is_materialized = tx.is_view_materialized(&view_call)?;
             if !is_materialized {
-                let (res, trapped) =
-                    Self::call_view(instance, tx, &view_name, view_id, table_id, Nullary, caller, sender)?;
-                tx = res.tx;
+                let (res, trapped) = Self::call_view(
+                    instance,
+                    tx,
+                    &view_name,
+                    view_id,
+                    table_id,
+                    FunctionArgs::from_view_args(args.args()),
+                    view_call.clone(),
+                    caller,
+                    sender,
+                )?;
                 if trapped {
-                    return Ok((tx, true));
+                    return Ok((res.tx, true));
                 }
+                tx = res.into_materialized_tx(instance.instance.replica_ctx().relational_db())?;
             }
             // If this is a sql call, we only update this view's "last called" timestamp
             if let Workload::Sql = workload {
-                tx.update_view_timestamp(view_call.clone(), args)?;
+                tx.update_view_timestamp(view_call.clone(), args.clone())?;
             }
             // If this is a subscribe call, we also increment this view's subscriber count
             if let Workload::Subscribe = workload {
@@ -3584,7 +3682,14 @@ impl ModuleHost {
         let mut abi_duration = Duration::ZERO;
         let mut trapped = false;
         let mut num_views_evaluated = 0;
-        for view_call in tx.views_for_refresh().cloned().collect::<Vec<_>>() {
+        let views_for_refresh = match tx.views_for_refresh() {
+            Ok(views) => views.cloned().collect::<Vec<_>>(),
+            Err(error) => {
+                outcome = ViewOutcome::Failed(format!("failed to find views for refresh: {error}"));
+                Vec::new()
+            }
+        };
+        for view_call in views_for_refresh {
             let resolved = match resolve_view_for_refresh(&tx, module_def, &view_call) {
                 Ok(resolved) => resolved,
                 Err(err) => {
@@ -3592,8 +3697,8 @@ impl ModuleHost {
                     break;
                 }
             };
-            let sender = match tx.view_instance_args(&view_call) {
-                Some(args) => args.sender(),
+            let instance_args = match tx.view_instance_args(&view_call) {
+                Some(args) => args,
                 None => {
                     outcome = ViewOutcome::Failed(format!(
                         "failed to look up materialized view args for view {}",
@@ -3610,7 +3715,9 @@ impl ModuleHost {
                 global_fn_ptr,
                 owning_def,
             } = resolved;
-            let args = match FunctionArgs::Nullary.into_tuple_for_def(owning_def, view_def) {
+            let sender = instance_args.sender();
+            let args = match FunctionArgs::from_view_args(instance_args.args()).into_tuple_for_def(owning_def, view_def)
+            {
                 Ok(args) => args,
                 Err(err) => {
                     outcome = ViewOutcome::Failed(format!("failed to build view args: {err}"));
@@ -3628,6 +3735,7 @@ impl ModuleHost {
                 caller,
                 sender,
                 args,
+                view_call,
                 view_def.product_type_ref,
                 timestamp,
                 Arc::new(owning_def.typespace().clone()),
@@ -3669,6 +3777,7 @@ impl ModuleHost {
         view_id: ViewId,
         table_id: TableId,
         args: FunctionArgs,
+        view_call: ViewCallInfo,
         caller: Identity,
         sender: Option<Identity>,
     ) -> Result<(ViewCallResult, bool), ViewCallError> {
@@ -3679,6 +3788,7 @@ impl ModuleHost {
             view_id,
             table_id,
             args,
+            view_call,
             caller,
             sender,
             Timestamp::now(),
@@ -3692,6 +3802,7 @@ impl ModuleHost {
         view_id: ViewId,
         table_id: TableId,
         args: FunctionArgs,
+        view_call: ViewCallInfo,
         caller: Identity,
         sender: Option<Identity>,
         timestamp: Timestamp,
@@ -3715,6 +3826,7 @@ impl ModuleHost {
             caller,
             sender,
             args,
+            view_call,
             row_type,
             timestamp,
             Arc::new(owning_def.typespace().clone()),
@@ -3731,6 +3843,7 @@ impl ModuleHost {
         caller: Identity,
         sender: Option<Identity>,
         args: ArgsTuple,
+        view_call: ViewCallInfo,
         row_type: AlgebraicTypeRef,
         timestamp: Timestamp,
         view_typespace: Arc<Typespace>,
@@ -3745,6 +3858,7 @@ impl ModuleHost {
             caller,
             sender,
             args,
+            view_call,
             row_type,
             view_typespace,
         };
@@ -3814,11 +3928,13 @@ impl ModuleHost {
         // As in `Self::marked_closed`, `Relaxed` is sufficient because we're not synchronizing any external state.
         self.closed.store(true, std::sync::atomic::Ordering::Relaxed);
         self.scheduler().close();
+        self.idc_sender().close();
         self.exited().await;
     }
 
     pub async fn exited(&self) {
-        self.scheduler().closed().await;
+        let idc_sender = self.idc_sender();
+        tokio::join!(self.scheduler().closed(), idc_sender.closed());
     }
 
     pub fn inject_logs(&self, log_level: LogLevel, function_name: &str, message: &str) {
@@ -4222,6 +4338,13 @@ impl ModuleHost {
             ModuleHostInner::Js(js) => js.module.scheduler(),
         }
     }
+
+    fn idc_sender(&self) -> super::idc_actor::IdcActorSender {
+        match &*self.inner {
+            ModuleHostInner::Wasm(wasm) => wasm.module.idc_sender(),
+            ModuleHostInner::Js(js) => js.module.idc_sender(),
+        }
+    }
 }
 
 impl WeakModuleHost {
@@ -4263,6 +4386,43 @@ mod tests {
     use spacetimedb_lib::{AlgebraicType, Identity};
     use spacetimedb_sats::product;
     use std::sync::Arc;
+
+    #[test]
+    fn failed_view_materialization_rolls_back_partial_rows() -> anyhow::Result<()> {
+        use super::{ViewCallError, ViewCallResult, ViewOutcome};
+        use crate::db::relational_db::tests_utils::{begin_mut_tx, create_view_for_test, insert_into_view};
+        use spacetimedb_datastore::locking_tx_datastore::{ViewCallInfo, ViewInstanceArgs};
+        use spacetimedb_sats::ProductValue;
+
+        let db = TestDB::in_memory()?;
+        let (view_id, table_id) = create_view_for_test(&db, "test_view", &[("value", AlgebraicType::U8)], true)?;
+        let args = ViewInstanceArgs::Anonymous {
+            args: ProductValue::default(),
+        };
+        let call = ViewCallInfo::from_args(view_id, &args);
+        for outcome in [
+            ViewOutcome::Failed("storage failure".into()),
+            ViewOutcome::BudgetExceeded,
+        ] {
+            let mut tx = begin_mut_tx(&db);
+            insert_into_view(&db, &mut tx, table_id, None, product![1u8])?;
+            tx.update_view_timestamp(call.clone(), args.clone())?;
+            let result = ViewCallResult {
+                outcome,
+                ..ViewCallResult::default(tx)
+            };
+            assert!(matches!(
+                result.into_materialized_tx(&db),
+                Err(ViewCallError::InternalError(_))
+            ));
+
+            let tx = begin_mut_tx(&db);
+            assert_eq!(db.iter_mut(&tx, table_id)?.count(), 0);
+            assert!(!tx.is_view_materialized(&call)?);
+            ModuleSubscriptions::rollback_mut_tx(&db, tx);
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn idc_failure_recording_preserves_a_concurrent_outcome() -> anyhow::Result<()> {

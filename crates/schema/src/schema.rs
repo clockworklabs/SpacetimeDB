@@ -14,6 +14,7 @@ use itertools::Itertools;
 use spacetimedb_lib::db::auth::{StAccess, StTableType};
 use spacetimedb_lib::db::raw_def::v9::RawSql;
 use spacetimedb_lib::db::raw_def::{generate_cols_name, RawConstraintDefV8};
+use spacetimedb_lib::Hash as SpacetimeHash;
 use spacetimedb_primitives::*;
 use spacetimedb_sats::product_value::InvalidFieldError;
 use spacetimedb_sats::raw_identifier::{RawIdentifier, RawNamespacedIdentifier};
@@ -65,10 +66,29 @@ pub trait Schema: Sized {
     fn check_compatible(&self, module_def: &ModuleDef, def: &Self::Def) -> Result<(), anyhow::Error>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViewDefInfo {
     pub view_id: ViewId,
     pub is_anonymous: bool,
+    /// The view's declared parameters, in position order, as stored in `st_view_param`.
+    ///
+    /// Types are unresolved: a user-defined parameter type is an [`AlgebraicType::Ref`].
+    /// These are not SQL-ready column types.
+    /// They are used to check argument counts, and to decide which parameters SQL literals can express.
+    pub params: ProductType,
+}
+
+impl ViewDefInfo {
+    /// Builds [`Self::params`] from a view's parameter columns.
+    ///
+    /// Both schema paths use this: the one built from a [`ViewDef`] and the one loaded from `st_view_param`,
+    /// so a fresh schema and a reloaded one agree.
+    pub fn params_from_columns(columns: impl IntoIterator<Item = (RawIdentifier, AlgebraicType)>) -> ProductType {
+        columns
+            .into_iter()
+            .map(|(name, ty)| ProductTypeElement::new_named(ty, name))
+            .collect()
+    }
 }
 
 pub const VIEW_ARG_HASH_COL: ColId = ColId(0);
@@ -87,7 +107,7 @@ impl From<Arc<TableSchema>> for TableOrViewSchema {
     fn from(inner: Arc<TableSchema>) -> Self {
         Self {
             table_id: inner.table_id,
-            view_info: inner.view_info,
+            view_info: inner.view_info.clone(),
             table_name: inner.table_name.clone(),
             table_access: inner.table_access,
             inner,
@@ -137,6 +157,8 @@ impl TableOrViewSchema {
     }
 }
 
+pub use spacetimedb_lib::db::raw_def::v10::TableCachePolicy;
+
 /// A data structure representing the schema of a database table.
 ///
 /// This struct holds information about the table, including its identifier,
@@ -182,6 +204,10 @@ pub struct TableSchema {
 
     /// The visibility of the table.
     pub table_access: StAccess,
+
+    /// Stored in `st_table_cache_policy` and set when the table is created.
+    /// Changing this field alone does not change how the table stores its pages.
+    pub cache_policy: TableCachePolicy,
 
     /// The schedule for the table, if present.
     pub schedule: Option<ScheduleSchema>,
@@ -231,6 +257,7 @@ impl TableSchema {
             sequences,
             table_type,
             table_access,
+            cache_policy: TableCachePolicy::default(),
             schedule,
             primary_key,
             is_event,
@@ -844,6 +871,7 @@ impl TableSchema {
             is_anonymous,
             primary_key,
             return_columns,
+            param_columns,
             accessor_name,
             ..
         } = view_def;
@@ -918,6 +946,11 @@ impl TableSchema {
         let view_info = ViewDefInfo {
             view_id: ViewId::SENTINEL,
             is_anonymous: *is_anonymous,
+            params: ViewDefInfo::params_from_columns(
+                param_columns
+                    .iter()
+                    .map(|col| (col.name.clone().into(), col.ty.clone())),
+            ),
         };
 
         TableSchema::new(
@@ -998,10 +1031,10 @@ impl Schema for TableSchema {
             target_column: outbox.target_column,
             arg_columns: outbox.arg_columns.clone(),
             on_result_reducer: outbox.on_result_reducer.clone(),
-            signature_hash: outbox.signature_hash.clone(),
+            signature_hash: outbox.signature_hash,
         });
 
-        TableSchema::new(
+        let mut schema = TableSchema::new(
             table_id,
             TableName::new(name.clone()),
             None,
@@ -1016,7 +1049,9 @@ impl Schema for TableSchema {
             *is_event,
             Some(accessor_name.clone().into()),
             outbox,
-        )
+        );
+        schema.cache_policy = def.cache_policy;
+        schema
     }
 
     fn check_compatible(&self, module_def: &ModuleDef, def: &Self::Def) -> Result<(), anyhow::Error> {
@@ -1029,6 +1064,7 @@ impl Schema for TableSchema {
             "Table name mismatch"
         );
         ensure_eq!(self.primary_key, def.primary_key, "Primary key mismatch");
+        ensure_eq!(self.cache_policy, def.cache_policy, "Cache policy mismatch");
         let def_table_access: StAccess = (def.table_access).into();
         ensure_eq!(self.table_access, def_table_access, "Table access mismatch");
         let def_table_type: StTableType = (def.table_type).into();
@@ -1446,7 +1482,7 @@ pub struct OutboxSchema {
     /// Local reducer to invoke with the remote result before acknowledging this stream.
     pub on_result_reducer: Option<ReducerName>,
     /// Hash of the receiver reducer signature as seen by the sender bindings.
-    pub signature_hash: String,
+    pub signature_hash: SpacetimeHash,
 }
 
 impl OutboxSchema {

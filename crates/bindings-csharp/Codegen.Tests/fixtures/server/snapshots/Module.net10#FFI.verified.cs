@@ -23,6 +23,138 @@ using TxContext = SpacetimeDB.Internal.TxContext;
 namespace SpacetimeDB
 {
 #if !NET10_0_OR_GREATER
+    public readonly struct AdmitGeneratedCols
+    {
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitGeneratedRow,
+            RemoteBindings.Receiver.Identity
+        > Target;
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, string> Name;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitGeneratedRow,
+            RemoteBindings.Receiver.Details
+        > PlayerDetails;
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, string> Nickname;
+
+        internal AdmitGeneratedCols(string tableName)
+        {
+            MsgId = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+            Target = new global::SpacetimeDB.Col<
+                global::AdmitGeneratedRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Target");
+            Name = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, string>(
+                tableName,
+                "Name"
+            );
+            PlayerDetails = new global::SpacetimeDB.Col<
+                global::AdmitGeneratedRow,
+                RemoteBindings.Receiver.Details
+            >(tableName, "PlayerDetails");
+            Nickname = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, string>(
+                tableName,
+                "Nickname"
+            );
+        }
+    }
+
+    public readonly struct AdmitGeneratedIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::AdmitGeneratedRow, ulong> MsgId;
+
+        internal AdmitGeneratedIxCols(string tableName)
+        {
+            MsgId = new global::SpacetimeDB.IxCol<global::AdmitGeneratedRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        public global::SpacetimeDB.Table<
+            global::AdmitGeneratedRow,
+            AdmitGeneratedCols,
+            AdmitGeneratedIxCols
+        > AdmitGenerated() =>
+            new(
+                "AdmitGenerated",
+                new AdmitGeneratedCols("AdmitGenerated"),
+                new AdmitGeneratedIxCols("AdmitGenerated")
+            );
+    }
+
+    public readonly struct AdmitOutboxCols
+    {
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitOutboxRow,
+            RemoteBindings.Receiver.Identity
+        > Target;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, string> Name;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitOutboxRow,
+            RemoteBindings.Receiver.Details
+        > Info;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, string> Nickname;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, uint> Extra;
+
+        internal AdmitOutboxCols(string tableName)
+        {
+            MsgId = new global::SpacetimeDB.Col<global::AdmitOutboxRow, ulong>(tableName, "MsgId");
+            Target = new global::SpacetimeDB.Col<
+                global::AdmitOutboxRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Target");
+            Name = new global::SpacetimeDB.Col<global::AdmitOutboxRow, string>(tableName, "Name");
+            Info = new global::SpacetimeDB.Col<
+                global::AdmitOutboxRow,
+                RemoteBindings.Receiver.Details
+            >(tableName, "Info");
+            Nickname = new global::SpacetimeDB.Col<global::AdmitOutboxRow, string>(
+                tableName,
+                "Nickname"
+            );
+            Extra = new global::SpacetimeDB.Col<global::AdmitOutboxRow, uint>(tableName, "Extra");
+        }
+    }
+
+    public readonly struct AdmitOutboxIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, string> Name;
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, uint> Extra;
+
+        internal AdmitOutboxIxCols(string tableName)
+        {
+            MsgId = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+            Name = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, string>(tableName, "Name");
+            Extra = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, uint>(tableName, "Extra");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        public global::SpacetimeDB.Table<
+            global::AdmitOutboxRow,
+            AdmitOutboxCols,
+            AdmitOutboxIxCols
+        > AdmitOutbox() =>
+            new(
+                "AdmitOutbox",
+                new AdmitOutboxCols("AdmitOutbox"),
+                new AdmitOutboxIxCols("AdmitOutbox")
+            );
+    }
+
     internal readonly struct BTreeMultiColumnCols
     {
         public readonly global::SpacetimeDB.Col<global::BTreeMultiColumn, uint> X;
@@ -187,6 +319,82 @@ namespace SpacetimeDB
                 new MultiTable2Cols("MultiTable2"),
                 new MultiTable2IxCols("MultiTable2")
             );
+    }
+
+    public readonly struct PingOutboxCols
+    {
+        public readonly global::SpacetimeDB.Col<global::PingRow, ulong> Id;
+        public readonly global::SpacetimeDB.Col<
+            global::PingRow,
+            RemoteBindings.Receiver.Identity
+        > Destination;
+        public readonly global::SpacetimeDB.Col<global::PingRow, string> Tag;
+
+        internal PingOutboxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::PingRow, ulong>(tableName, "Id");
+            Destination = new global::SpacetimeDB.Col<
+                global::PingRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Destination");
+            Tag = new global::SpacetimeDB.Col<global::PingRow, string>(tableName, "Tag");
+        }
+    }
+
+    public readonly struct PingOutboxIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::PingRow, ulong> Id;
+
+        internal PingOutboxIxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::PingRow, ulong>(tableName, "Id");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        public global::SpacetimeDB.Table<
+            global::PingRow,
+            PingOutboxCols,
+            PingOutboxIxCols
+        > PingOutbox() =>
+            new("PingOutbox", new PingOutboxCols("PingOutbox"), new PingOutboxIxCols("PingOutbox"));
+    }
+
+    public readonly struct PingLogCols
+    {
+        public readonly global::SpacetimeDB.Col<global::PingRow, ulong> Id;
+        public readonly global::SpacetimeDB.Col<
+            global::PingRow,
+            RemoteBindings.Receiver.Identity
+        > Destination;
+        public readonly global::SpacetimeDB.Col<global::PingRow, string> Tag;
+
+        internal PingLogCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::PingRow, ulong>(tableName, "Id");
+            Destination = new global::SpacetimeDB.Col<
+                global::PingRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Destination");
+            Tag = new global::SpacetimeDB.Col<global::PingRow, string>(tableName, "Tag");
+        }
+    }
+
+    public readonly struct PingLogIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::PingRow, ulong> Id;
+
+        internal PingLogIxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::PingRow, ulong>(tableName, "Id");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        public global::SpacetimeDB.Table<global::PingRow, PingLogCols, PingLogIxCols> PingLog() =>
+            new("PingLog", new PingLogCols("PingLog"), new PingLogIxCols("PingLog"));
     }
 
     public readonly struct PrivateTableCols
@@ -668,8 +876,8 @@ namespace SpacetimeDB
         public new global::SpacetimeDB.ModuleEnvironment Env => default;
         private readonly Local _db = new();
 
-        internal HandlerContext(Random random, Timestamp time)
-            : base(random, time) { }
+        internal HandlerContext(Identity sender, string? senderJwt, Random random, Timestamp time)
+            : base(sender, senderJwt, random, time) { }
 
         protected override global::SpacetimeDB.LocalBase CreateLocal() => _db;
 
@@ -727,22 +935,102 @@ namespace SpacetimeDB
 
     public sealed class Local : global::SpacetimeDB.LocalBase
     {
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitGenerated AdmitGenerated =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitGenerated"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitOutbox AdmitOutbox =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitOutbox"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeMultiColumn"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeViews BTreeViews =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeViews"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable1"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable2 MultiTable2 =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable2"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingLog PingLog =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingLog"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingOutbox PingOutbox =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingOutbox"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PrivateTable PrivateTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PrivateTable"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PublicTable PublicTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PublicTable"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.RegressionMultipleUniqueIndexesHadSameName RegressionMultipleUniqueIndexesHadSameName =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "RegressionMultipleUniqueIndexesHadSameName"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.SendMessageTimer SendMessageTimer =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "SendMessageTimer"
+                )
+            );
     }
 
     public sealed record ViewContext : DbContext<Internal.LocalReadOnly>, Internal.IViewContext
@@ -780,7 +1068,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
         public const string? CaseConversionPolicy = null;
         public const string RootOnlyDeclarations =
             "row-level security filters, environment variables, lifecycle reducer Timers.Init (Init)";
-        public const int ReducerCount = 6;
+        public const string OutboxTables = "AdmitGenerated, AdmitOutbox, PingOutbox";
+        public const int ReducerCount = 8;
         public const int ProcedureCount = 0;
         public const int HttpHandlerCount = 0;
         public const int ViewCount = 2;
@@ -796,7 +1085,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             ulong conn_id_1,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink error
+            global::SpacetimeDB.Internal.BytesSink error,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalReducer(
                 id,
@@ -808,7 +1098,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalProcedure(
@@ -821,7 +1112,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             ulong conn_id_1,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink result_sink
+            global::SpacetimeDB.Internal.BytesSink result_sink,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalProcedure(
                 id,
@@ -833,11 +1125,17 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 conn_id_1,
                 timestamp,
                 args,
-                result_sink
+                result_sink,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalHttpHandler(
             int id,
+            ulong sender_0,
+            ulong sender_1,
+            ulong sender_2,
+            ulong sender_3,
+            global::SpacetimeDB.Internal.BytesSource sender_jwt,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource request,
             global::SpacetimeDB.Internal.BytesSource request_body,
@@ -846,6 +1144,11 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
         ) =>
             global::ModuleRegistration.CallLocalHttpHandler(
                 id,
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
                 timestamp,
                 request,
                 request_body,
@@ -860,7 +1163,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             ulong sender_2,
             ulong sender_3,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink sink
+            global::SpacetimeDB.Internal.BytesSink sink,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalView(
                 id,
@@ -869,81 +1173,368 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 sender_2,
                 sender_3,
                 args,
-                sink
+                sink,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalAnonymousView(
             int id,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink sink
-        ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink);
+            global::SpacetimeDB.Internal.BytesSink sink,
+            int instanceId = 0
+        ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink, instanceId);
 
+        /// <summary>Registers only this assembly's declarations.</summary>
         public static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
             global::ModuleRegistration.Register(builder);
 
+        /// <summary>Registers this root and its dependencies without initializing the WASM host.</summary>
+        public static void RegisterModule(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
+            global::ModuleRegistration.RegisterModule(builder);
+
+        /// <summary>Creates this root's assembly placements without installing global state.</summary>
+        public static global::SpacetimeDB.Internal.NamespaceRegistry CreateNamespaces() =>
+            new global::SpacetimeDB.Internal.NamespaceRegistry(
+                new (int, string, string?, global::SpacetimeDB.CaseConversionPolicy, string[])[]
+                {
+                    (
+                        -1,
+                        "",
+                        null,
+                        global::SpacetimeDB.CaseConversionPolicy.SnakeCase,
+                        new string[]
+                        {
+                            "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        }
+                    ),
+                }
+            );
+
         public readonly struct Tables
         {
+            private global::SpacetimeDB.Internal.Local? __owner { get; }
+
+            public Tables(global::SpacetimeDB.Internal.Local? db)
+            {
+                __owner = db;
+            }
+
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitGenerated AdmitGenerated =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitGenerated"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitOutbox AdmitOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitOutbox"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeMultiColumn"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeViews BTreeViews =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeViews"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable1"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable2 MultiTable2 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable2"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingLog PingLog =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingLog"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingOutbox PingOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingOutbox"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PrivateTable PrivateTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PrivateTable"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PublicTable PublicTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PublicTable"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.RegressionMultipleUniqueIndexesHadSameName RegressionMultipleUniqueIndexesHadSameName =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "RegressionMultipleUniqueIndexesHadSameName"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.SendMessageTimer SendMessageTimer =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "SendMessageTimer"
+                    )
+                );
         }
 
         public readonly struct ReadOnlyTables
         {
+            private global::SpacetimeDB.Internal.LocalReadOnly? __owner { get; }
+
+            public ReadOnlyTables(global::SpacetimeDB.Internal.LocalReadOnly? db)
+            {
+                __owner = db;
+            }
+
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly AdmitGenerated =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitGenerated"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly AdmitOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitOutbox"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeMultiColumn"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeViewsReadOnly BTreeViews =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeViews"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable1"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable2ReadOnly MultiTable2 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable2"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingLogReadOnly PingLog =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingLog"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly PingOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingOutbox"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PrivateTable"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PublicTable"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "RegressionMultipleUniqueIndexesHadSameName"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.SendMessageTimerReadOnly SendMessageTimer =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "SendMessageTimer"
+                    )
+                );
         }
 
-        public readonly partial struct Queries { }
+        public readonly partial struct Queries
+        {
+            private global::SpacetimeDB.QueryBuilder __owner { get; }
+
+            public Queries(global::SpacetimeDB.QueryBuilder from)
+            {
+                __owner = from;
+            }
+        }
     }
 
     public static class LocalTableExtensions
     {
         extension(global::SpacetimeDB.Local db)
         {
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitGenerated AdmitGenerated =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitGenerated"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitOutbox AdmitOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitOutbox"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeMultiColumn"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeViews BTreeViews =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeViews"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable1"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable2 MultiTable2 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable2"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingLog PingLog =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingLog"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingOutbox PingOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingOutbox"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PrivateTable PrivateTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PrivateTable"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PublicTable PublicTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PublicTable"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.RegressionMultipleUniqueIndexesHadSameName RegressionMultipleUniqueIndexesHadSameName =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "RegressionMultipleUniqueIndexesHadSameName"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.SendMessageTimer SendMessageTimer =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "SendMessageTimer"
+                    )
+                );
         }
     }
 
@@ -951,28 +1542,282 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
     {
         extension(global::SpacetimeDB.Internal.LocalReadOnly db)
         {
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly AdmitGenerated =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitGenerated"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly AdmitOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "AdmitOutbox"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeMultiColumn"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeViewsReadOnly BTreeViews =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "BTreeViews"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable1"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable2ReadOnly MultiTable2 =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "MultiTable2"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingLogReadOnly PingLog =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingLog"
+                    )
+                );
+            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly PingOutbox =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PingOutbox"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PrivateTable"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "PublicTable"
+                    )
+                );
             internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "RegressionMultipleUniqueIndexesHadSameName"
+                    )
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.SendMessageTimerReadOnly SendMessageTimer =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "SendMessageTimer"
+                    )
+                );
         }
     }
 
     public static partial class QueryTableExtensions
     {
         extension(global::SpacetimeDB.QueryBuilder from) { }
+    }
+
+    public readonly struct AdmitGeneratedCols
+    {
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitGeneratedRow,
+            RemoteBindings.Receiver.Identity
+        > Target;
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, string> Name;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitGeneratedRow,
+            RemoteBindings.Receiver.Details
+        > PlayerDetails;
+        public readonly global::SpacetimeDB.Col<global::AdmitGeneratedRow, string> Nickname;
+
+        internal AdmitGeneratedCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            MsgId = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+            Target = new global::SpacetimeDB.Col<
+                global::AdmitGeneratedRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Target");
+            Name = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, string>(
+                tableName,
+                "Name"
+            );
+            PlayerDetails = new global::SpacetimeDB.Col<
+                global::AdmitGeneratedRow,
+                RemoteBindings.Receiver.Details
+            >(tableName, "PlayerDetails");
+            Nickname = new global::SpacetimeDB.Col<global::AdmitGeneratedRow, string>(
+                tableName,
+                "Nickname"
+            );
+        }
+    }
+
+    public readonly struct AdmitGeneratedIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::AdmitGeneratedRow, ulong> MsgId;
+
+        internal AdmitGeneratedIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            MsgId = new global::SpacetimeDB.IxCol<global::AdmitGeneratedRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        public readonly partial struct Queries
+        {
+            public global::SpacetimeDB.Table<
+                global::AdmitGeneratedRow,
+                AdmitGeneratedCols,
+                AdmitGeneratedIxCols
+            > AdmitGenerated()
+            {
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitGenerated"
+                );
+                return new(
+                    tableName,
+                    new AdmitGeneratedCols(tableName),
+                    new AdmitGeneratedIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            public global::SpacetimeDB.Table<
+                global::AdmitGeneratedRow,
+                AdmitGeneratedCols,
+                AdmitGeneratedIxCols
+            > AdmitGenerated() => new AssemblyDescriptor.Queries(from).AdmitGenerated();
+        }
+    }
+
+    public readonly struct AdmitOutboxCols
+    {
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitOutboxRow,
+            RemoteBindings.Receiver.Identity
+        > Target;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, string> Name;
+        public readonly global::SpacetimeDB.Col<
+            global::AdmitOutboxRow,
+            RemoteBindings.Receiver.Details
+        > Info;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, string> Nickname;
+        public readonly global::SpacetimeDB.Col<global::AdmitOutboxRow, uint> Extra;
+
+        internal AdmitOutboxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            MsgId = new global::SpacetimeDB.Col<global::AdmitOutboxRow, ulong>(tableName, "MsgId");
+            Target = new global::SpacetimeDB.Col<
+                global::AdmitOutboxRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Target");
+            Name = new global::SpacetimeDB.Col<global::AdmitOutboxRow, string>(tableName, "Name");
+            Info = new global::SpacetimeDB.Col<
+                global::AdmitOutboxRow,
+                RemoteBindings.Receiver.Details
+            >(tableName, "Info");
+            Nickname = new global::SpacetimeDB.Col<global::AdmitOutboxRow, string>(
+                tableName,
+                "Nickname"
+            );
+            Extra = new global::SpacetimeDB.Col<global::AdmitOutboxRow, uint>(tableName, "Extra");
+        }
+    }
+
+    public readonly struct AdmitOutboxIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, ulong> MsgId;
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, string> Name;
+        public readonly global::SpacetimeDB.IxCol<global::AdmitOutboxRow, uint> Extra;
+
+        internal AdmitOutboxIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            MsgId = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, ulong>(
+                tableName,
+                "MsgId"
+            );
+            Name = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, string>(tableName, "Name");
+            Extra = new global::SpacetimeDB.IxCol<global::AdmitOutboxRow, uint>(tableName, "Extra");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        public readonly partial struct Queries
+        {
+            public global::SpacetimeDB.Table<
+                global::AdmitOutboxRow,
+                AdmitOutboxCols,
+                AdmitOutboxIxCols
+            > AdmitOutbox()
+            {
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitOutbox"
+                );
+                return new(
+                    tableName,
+                    new AdmitOutboxCols(tableName),
+                    new AdmitOutboxIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            public global::SpacetimeDB.Table<
+                global::AdmitOutboxRow,
+                AdmitOutboxCols,
+                AdmitOutboxIxCols
+            > AdmitOutbox() => new AssemblyDescriptor.Queries(from).AdmitOutbox();
+        }
     }
 
     internal readonly struct BTreeMultiColumnCols
@@ -1005,18 +1850,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class BTreeMultiColumnSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeMultiColumn"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static BTreeMultiColumnSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             internal global::SpacetimeDB.Table<
@@ -1025,7 +1858,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 BTreeMultiColumnIxCols
             > BTreeMultiColumn()
             {
-                var tableName = BTreeMultiColumnSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeMultiColumn"
+                );
                 return new(
                     tableName,
                     new BTreeMultiColumnCols(tableName),
@@ -1043,7 +1879,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::BTreeMultiColumn,
                 BTreeMultiColumnCols,
                 BTreeMultiColumnIxCols
-            > BTreeMultiColumn() => new AssemblyDescriptor.Queries().BTreeMultiColumn();
+            > BTreeMultiColumn() => new AssemblyDescriptor.Queries(from).BTreeMultiColumn();
         }
     }
 
@@ -1090,18 +1926,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class BTreeViewsSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static BTreeViewsSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             internal global::SpacetimeDB.Table<
@@ -1110,7 +1934,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 BTreeViewsIxCols
             > BTreeViews()
             {
-                var tableName = BTreeViewsSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeViews"
+                );
                 return new(
                     tableName,
                     new BTreeViewsCols(tableName),
@@ -1128,7 +1955,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::BTreeViews,
                 BTreeViewsCols,
                 BTreeViewsIxCols
-            > BTreeViews() => new AssemblyDescriptor.Queries().BTreeViews();
+            > BTreeViews() => new AssemblyDescriptor.Queries(from).BTreeViews();
         }
     }
 
@@ -1160,18 +1987,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class MultiTable1SqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable1"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static MultiTable1SqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -1180,7 +1995,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 MultiTable1IxCols
             > MultiTable1()
             {
-                var tableName = MultiTable1SqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable1"
+                );
                 return new(
                     tableName,
                     new MultiTable1Cols(tableName),
@@ -1198,7 +2016,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::MultiTableRow,
                 MultiTable1Cols,
                 MultiTable1IxCols
-            > MultiTable1() => new AssemblyDescriptor.Queries().MultiTable1();
+            > MultiTable1() => new AssemblyDescriptor.Queries(from).MultiTable1();
         }
     }
 
@@ -1223,18 +2041,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class MultiTable2SqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable2"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static MultiTable2SqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -1243,7 +2049,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 MultiTable2IxCols
             > MultiTable2()
             {
-                var tableName = MultiTable2SqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable2"
+                );
                 return new(
                     tableName,
                     new MultiTable2Cols(tableName),
@@ -1261,7 +2070,129 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::MultiTableRow,
                 MultiTable2Cols,
                 MultiTable2IxCols
-            > MultiTable2() => new AssemblyDescriptor.Queries().MultiTable2();
+            > MultiTable2() => new AssemblyDescriptor.Queries(from).MultiTable2();
+        }
+    }
+
+    public readonly struct PingOutboxCols
+    {
+        public readonly global::SpacetimeDB.Col<global::PingRow, ulong> Id;
+        public readonly global::SpacetimeDB.Col<
+            global::PingRow,
+            RemoteBindings.Receiver.Identity
+        > Destination;
+        public readonly global::SpacetimeDB.Col<global::PingRow, string> Tag;
+
+        internal PingOutboxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::PingRow, ulong>(tableName, "Id");
+            Destination = new global::SpacetimeDB.Col<
+                global::PingRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Destination");
+            Tag = new global::SpacetimeDB.Col<global::PingRow, string>(tableName, "Tag");
+        }
+    }
+
+    public readonly struct PingOutboxIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::PingRow, ulong> Id;
+
+        internal PingOutboxIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::PingRow, ulong>(tableName, "Id");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        public readonly partial struct Queries
+        {
+            public global::SpacetimeDB.Table<
+                global::PingRow,
+                PingOutboxCols,
+                PingOutboxIxCols
+            > PingOutbox()
+            {
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingOutbox"
+                );
+                return new(
+                    tableName,
+                    new PingOutboxCols(tableName),
+                    new PingOutboxIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            public global::SpacetimeDB.Table<
+                global::PingRow,
+                PingOutboxCols,
+                PingOutboxIxCols
+            > PingOutbox() => new AssemblyDescriptor.Queries(from).PingOutbox();
+        }
+    }
+
+    public readonly struct PingLogCols
+    {
+        public readonly global::SpacetimeDB.Col<global::PingRow, ulong> Id;
+        public readonly global::SpacetimeDB.Col<
+            global::PingRow,
+            RemoteBindings.Receiver.Identity
+        > Destination;
+        public readonly global::SpacetimeDB.Col<global::PingRow, string> Tag;
+
+        internal PingLogCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::PingRow, ulong>(tableName, "Id");
+            Destination = new global::SpacetimeDB.Col<
+                global::PingRow,
+                RemoteBindings.Receiver.Identity
+            >(tableName, "Destination");
+            Tag = new global::SpacetimeDB.Col<global::PingRow, string>(tableName, "Tag");
+        }
+    }
+
+    public readonly struct PingLogIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::PingRow, ulong> Id;
+
+        internal PingLogIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::PingRow, ulong>(tableName, "Id");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        public readonly partial struct Queries
+        {
+            public global::SpacetimeDB.Table<global::PingRow, PingLogCols, PingLogIxCols> PingLog()
+            {
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingLog"
+                );
+                return new(tableName, new PingLogCols(tableName), new PingLogIxCols(tableName));
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            public global::SpacetimeDB.Table<
+                global::PingRow,
+                PingLogCols,
+                PingLogIxCols
+            > PingLog() => new AssemblyDescriptor.Queries(from).PingLog();
         }
     }
 
@@ -1277,18 +2208,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class PrivateTableSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PrivateTable"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static PrivateTableSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -1297,7 +2216,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 PrivateTableIxCols
             > PrivateTable()
             {
-                var tableName = PrivateTableSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PrivateTable"
+                );
                 return new(
                     tableName,
                     new PrivateTableCols(tableName),
@@ -1315,7 +2237,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::PrivateTable,
                 PrivateTableCols,
                 PrivateTableIxCols
-            > PrivateTable() => new AssemblyDescriptor.Queries().PrivateTable();
+            > PrivateTable() => new AssemblyDescriptor.Queries(from).PrivateTable();
         }
     }
 
@@ -1488,18 +2410,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class PublicTableSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PublicTable"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static PublicTableSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -1508,7 +2418,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 PublicTableIxCols
             > PublicTable()
             {
-                var tableName = PublicTableSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PublicTable"
+                );
                 return new(
                     tableName,
                     new PublicTableCols(tableName),
@@ -1526,7 +2439,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::PublicTable,
                 PublicTableCols,
                 PublicTableIxCols
-            > PublicTable() => new AssemblyDescriptor.Queries().PublicTable();
+            > PublicTable() => new AssemblyDescriptor.Queries(from).PublicTable();
         }
     }
 
@@ -1565,18 +2478,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class RegressionMultipleUniqueIndexesHadSameNameSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "RegressionMultipleUniqueIndexesHadSameName"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static RegressionMultipleUniqueIndexesHadSameNameSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             internal global::SpacetimeDB.Table<
@@ -1585,7 +2486,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 RegressionMultipleUniqueIndexesHadSameNameIxCols
             > RegressionMultipleUniqueIndexesHadSameName()
             {
-                var tableName = RegressionMultipleUniqueIndexesHadSameNameSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "RegressionMultipleUniqueIndexesHadSameName"
+                );
                 return new(
                     tableName,
                     new RegressionMultipleUniqueIndexesHadSameNameCols(tableName),
@@ -1604,7 +2508,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 RegressionMultipleUniqueIndexesHadSameNameCols,
                 RegressionMultipleUniqueIndexesHadSameNameIxCols
             > RegressionMultipleUniqueIndexesHadSameName() =>
-                new AssemblyDescriptor.Queries().RegressionMultipleUniqueIndexesHadSameName();
+                new AssemblyDescriptor.Queries(from).RegressionMultipleUniqueIndexesHadSameName();
         }
     }
 
@@ -1652,18 +2556,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
     public static partial class AssemblyDescriptor
     {
-        private static class SendMessageTimerSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "SendMessageTimer"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static SendMessageTimerSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -1672,7 +2564,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 SendMessageTimerIxCols
             > SendMessageTimer()
             {
-                var tableName = SendMessageTimerSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "SendMessageTimer"
+                );
                 return new(
                     tableName,
                     new SendMessageTimerCols(tableName),
@@ -1690,7 +2585,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::Timers.SendMessageTimer,
                 SendMessageTimerCols,
                 SendMessageTimerIxCols
-            > SendMessageTimer() => new AssemblyDescriptor.Queries().SendMessageTimer();
+            > SendMessageTimer() => new AssemblyDescriptor.Queries(from).SendMessageTimer();
         }
     }
 }
@@ -1698,14 +2593,225 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
 
 namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
 {
+    public readonly struct AdmitGenerated
+        : global::SpacetimeDB.Internal.ITableView<AdmitGenerated, global::AdmitGeneratedRow>
+    {
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal AdmitGenerated(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
+
+        public static global::AdmitGeneratedRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::AdmitGeneratedRow row
+        )
+        {
+            if (row.MsgId == default)
+            {
+                row.MsgId = global::AdmitGeneratedRow.BSATN.MsgIdRW.Read(reader);
+            }
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(AdmitGenerated),
+                ProductTypeRef: (uint)
+                    new global::AdmitGeneratedRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "AdmitGenerated_MsgId_idx_btree",
+                        AccessorName: "MsgId",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        AdmitGenerated,
+                        global::AdmitGeneratedRow
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        AdmitGenerated,
+                        global::AdmitGeneratedRow
+                    >.MakeSequence(0),
+                ],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<
+                AdmitGenerated,
+                global::AdmitGeneratedRow
+            >.DoCount(__access);
+
+        public IEnumerable<global::AdmitGeneratedRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<
+                AdmitGenerated,
+                global::AdmitGeneratedRow
+            >.DoIter(__access);
+
+        public global::AdmitGeneratedRow Insert(global::AdmitGeneratedRow row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                AdmitGenerated,
+                global::AdmitGeneratedRow
+            >.DoInsert(__access, row);
+
+        bool global::SpacetimeDB.Internal.ITableView<
+            AdmitGenerated,
+            global::AdmitGeneratedRow
+        >.Delete(global::AdmitGeneratedRow row) =>
+            throw new global::System.NotSupportedException(
+                "Rows can't be deleted from outbox table AdmitGenerated."
+            );
+
+        ulong global::SpacetimeDB.Internal.ITableView<
+            AdmitGenerated,
+            global::AdmitGeneratedRow
+        >.Clear() =>
+            throw new global::System.NotSupportedException(
+                "Outbox table AdmitGenerated can't be cleared."
+            );
+
+        private global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly __ReadOnly =>
+            new(__access);
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly.MsgIdIndex MsgId =>
+            __ReadOnly.MsgId;
+    }
+
+    public readonly struct AdmitOutbox
+        : global::SpacetimeDB.Internal.ITableView<AdmitOutbox, global::AdmitOutboxRow>
+    {
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal AdmitOutbox(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
+
+        public static global::AdmitOutboxRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::AdmitOutboxRow row
+        )
+        {
+            if (row.MsgId == default)
+            {
+                row.MsgId = global::AdmitOutboxRow.BSATN.MsgIdRW.Read(reader);
+            }
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(AdmitOutbox),
+                ProductTypeRef: (uint)
+                    new global::AdmitOutboxRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "AdmitOutbox_MsgId_idx_btree",
+                        AccessorName: "MsgId",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                    new(
+                        SourceName: "AdmitOutbox_Name_Extra_idx_btree",
+                        AccessorName: "ByNameAndExtra",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([2, 5])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        AdmitOutbox,
+                        global::AdmitOutboxRow
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        AdmitOutbox,
+                        global::AdmitOutboxRow
+                    >.MakeSequence(0),
+                ],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<AdmitOutbox, global::AdmitOutboxRow>.DoCount(
+                __access
+            );
+
+        public IEnumerable<global::AdmitOutboxRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<AdmitOutbox, global::AdmitOutboxRow>.DoIter(
+                __access
+            );
+
+        public global::AdmitOutboxRow Insert(global::AdmitOutboxRow row) =>
+            global::SpacetimeDB.Internal.ITableView<AdmitOutbox, global::AdmitOutboxRow>.DoInsert(
+                __access,
+                row
+            );
+
+        bool global::SpacetimeDB.Internal.ITableView<AdmitOutbox, global::AdmitOutboxRow>.Delete(
+            global::AdmitOutboxRow row
+        ) =>
+            throw new global::System.NotSupportedException(
+                "Rows can't be deleted from outbox table AdmitOutbox."
+            );
+
+        ulong global::SpacetimeDB.Internal.ITableView<
+            AdmitOutbox,
+            global::AdmitOutboxRow
+        >.Clear() =>
+            throw new global::System.NotSupportedException(
+                "Outbox table AdmitOutbox can't be cleared."
+            );
+
+        private global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly __ReadOnly =>
+            new(__access);
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly.MsgIdIndex MsgId =>
+            __ReadOnly.MsgId;
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly.ByNameAndExtraIndex ByNameAndExtra =>
+            __ReadOnly.ByNameAndExtra;
+    }
+
     internal readonly struct BTreeMultiColumn
         : global::SpacetimeDB.Internal.ITableView<BTreeMultiColumn, global::BTreeMultiColumn>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "BTreeMultiColumn"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal BTreeMultiColumn(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::BTreeMultiColumn ReadGenFields(
             System.IO.BinaryReader reader,
@@ -1751,43 +2857,37 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             global::SpacetimeDB.Internal.ITableView<
                 BTreeMultiColumn,
                 global::BTreeMultiColumn
-            >.DoCount();
+            >.DoCount(__access);
 
         public IEnumerable<global::BTreeMultiColumn> Iter() =>
             global::SpacetimeDB.Internal.ITableView<
                 BTreeMultiColumn,
                 global::BTreeMultiColumn
-            >.DoIter();
+            >.DoIter(__access);
 
         public global::BTreeMultiColumn Insert(global::BTreeMultiColumn row) =>
             global::SpacetimeDB.Internal.ITableView<
                 BTreeMultiColumn,
                 global::BTreeMultiColumn
-            >.DoInsert(row);
+            >.DoInsert(__access, row);
 
         public bool Delete(global::BTreeMultiColumn row) =>
             global::SpacetimeDB.Internal.ITableView<
                 BTreeMultiColumn,
                 global::BTreeMultiColumn
-            >.DoDelete(row);
+            >.DoDelete(__access, row);
 
         public ulong Clear() =>
             global::SpacetimeDB.Internal.ITableView<
                 BTreeMultiColumn,
                 global::BTreeMultiColumn
-            >.DoClear();
+            >.DoClear(__access);
 
-        internal sealed class LocationIndex()
-            : SpacetimeDB.Internal.IndexBase<global::BTreeMultiColumn>(__resolvedName)
+        internal sealed class LocationIndex
+            : SpacetimeDB.Internal.IndexBase<global::BTreeMultiColumn>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeMultiColumn_X_Y_Z_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static LocationIndex() { }
+            internal LocationIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeMultiColumn_X_Y_Z_idx_btree") { }
 
             public IEnumerable<global::BTreeMultiColumn> Filter(uint X) =>
                 DoFilter(new SpacetimeDB.Internal.BTreeIndexBounds<uint, SpacetimeDB.BSATN.U32>(X));
@@ -1896,18 +2996,15 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 );
         }
 
-        private static LocationIndex? __Location;
-        internal LocationIndex Location => __Location ??= new();
+        internal LocationIndex Location => new(__access);
     }
 
     internal readonly struct BTreeViews
         : global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "BTreeViews"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal BTreeViews(global::SpacetimeDB.Internal.TableAccessor access) => __access = access;
 
         public static global::BTreeViews ReadGenFields(
             System.IO.BinaryReader reader,
@@ -1966,19 +3063,31 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoCount(
+                __access
+            );
 
         public IEnumerable<global::BTreeViews> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoIter(
+                __access
+            );
 
         public global::BTreeViews Insert(global::BTreeViews row) =>
-            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoInsert(row);
+            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoInsert(
+                __access,
+                row
+            );
 
         public bool Delete(global::BTreeViews row) =>
-            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoDelete(row);
+            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoDelete(
+                __access,
+                row
+            );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<BTreeViews, global::BTreeViews>.DoClear(
+                __access
+            );
 
         internal sealed class IdUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -1988,17 +3097,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.Identity.BSATN
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdUniqueIndex() { }
-
-            internal IdUniqueIndex()
-                : base(__resolvedName) { }
+            internal IdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_Id_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2008,20 +3108,12 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             public global::BTreeViews Update(global::BTreeViews row) => DoUpdate(row);
         }
 
-        private static IdUniqueIndex? __Id;
-        internal IdUniqueIndex Id => __Id ??= new();
+        internal IdUniqueIndex Id => new(__access);
 
-        internal sealed class LocationIndex()
-            : SpacetimeDB.Internal.IndexBase<global::BTreeViews>(__resolvedName)
+        internal sealed class LocationIndex : SpacetimeDB.Internal.IndexBase<global::BTreeViews>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_X_Y_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static LocationIndex() { }
+            internal LocationIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_X_Y_idx_btree") { }
 
             public IEnumerable<global::BTreeViews> Filter(uint X) =>
                 DoFilter(new SpacetimeDB.Internal.BTreeIndexBounds<uint, SpacetimeDB.BSATN.U32>(X));
@@ -2078,20 +3170,12 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 );
         }
 
-        private static LocationIndex? __Location;
-        internal LocationIndex Location => __Location ??= new();
+        internal LocationIndex Location => new(__access);
 
-        internal sealed class FactionIndex()
-            : SpacetimeDB.Internal.IndexBase<global::BTreeViews>(__resolvedName)
+        internal sealed class FactionIndex : SpacetimeDB.Internal.IndexBase<global::BTreeViews>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_Faction_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static FactionIndex() { }
+            internal FactionIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_Faction_idx_btree") { }
 
             public IEnumerable<global::BTreeViews> Filter(string Faction) =>
                 DoFilter(
@@ -2124,18 +3208,16 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 );
         }
 
-        private static FactionIndex? __Faction;
-        internal FactionIndex Faction => __Faction ??= new();
+        internal FactionIndex Faction => new(__access);
     }
 
     public readonly struct MultiTable1
         : global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "MultiTable1"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal MultiTable1(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::MultiTableRow ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2192,6 +3274,9 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
 
         public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
 
+        public static SpacetimeDB.TableCachePolicy CachePolicy =>
+            SpacetimeDB.TableCachePolicy.RequiredOnDisk;
+
         /// <summary>
         /// Returns the number of rows in this table.
         ///
@@ -2199,23 +3284,31 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoCount(
+                __access
+            );
 
         public IEnumerable<global::MultiTableRow> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoIter(
+                __access
+            );
 
         public global::MultiTableRow Insert(global::MultiTableRow row) =>
             global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoInsert(
+                __access,
                 row
             );
 
         public bool Delete(global::MultiTableRow row) =>
             global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoDelete(
+                __access,
                 row
             );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<MultiTable1, global::MultiTableRow>.DoClear(
+                __access
+            );
 
         public sealed class FooUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2225,17 +3318,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable1_Foo_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static FooUniqueIndex() { }
-
-            internal FooUniqueIndex()
-                : base(__resolvedName) { }
+            internal FooUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable1_Foo_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2245,20 +3329,12 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             public global::MultiTableRow Update(global::MultiTableRow row) => DoUpdate(row);
         }
 
-        private static FooUniqueIndex? __Foo;
-        public FooUniqueIndex Foo => __Foo ??= new();
+        public FooUniqueIndex Foo => new(__access);
 
-        public sealed class NameIndex()
-            : SpacetimeDB.Internal.IndexBase<global::MultiTableRow>(__resolvedName)
+        public sealed class NameIndex : SpacetimeDB.Internal.IndexBase<global::MultiTableRow>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable1_Name_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static NameIndex() { }
+            internal NameIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable1_Name_idx_btree") { }
 
             public IEnumerable<global::MultiTableRow> Filter(string Name) =>
                 DoFilter(
@@ -2291,18 +3367,16 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 );
         }
 
-        private static NameIndex? __Name;
-        public NameIndex Name => __Name ??= new();
+        public NameIndex Name => new(__access);
     }
 
     public readonly struct MultiTable2
         : global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "MultiTable2"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal MultiTable2(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::MultiTableRow ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2354,6 +3428,9 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
 
         public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
 
+        public static SpacetimeDB.TableCachePolicy CachePolicy =>
+            SpacetimeDB.TableCachePolicy.NoRequirement;
+
         /// <summary>
         /// Returns the number of rows in this table.
         ///
@@ -2361,23 +3438,31 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoCount(
+                __access
+            );
 
         public IEnumerable<global::MultiTableRow> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoIter(
+                __access
+            );
 
         public global::MultiTableRow Insert(global::MultiTableRow row) =>
             global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoInsert(
+                __access,
                 row
             );
 
         public bool Delete(global::MultiTableRow row) =>
             global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoDelete(
+                __access,
                 row
             );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<MultiTable2, global::MultiTableRow>.DoClear(
+                __access
+            );
 
         public sealed class BarUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2387,17 +3472,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable2_Bar_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static BarUniqueIndex() { }
-
-            internal BarUniqueIndex()
-                : base(__resolvedName) { }
+            internal BarUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable2_Bar_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2405,18 +3481,251 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
         }
 
-        private static BarUniqueIndex? __Bar;
-        public BarUniqueIndex Bar => __Bar ??= new();
+        public BarUniqueIndex Bar => new(__access);
+    }
+
+    public readonly struct PingLog
+        : global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>
+    {
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal PingLog(global::SpacetimeDB.Internal.TableAccessor access) => __access = access;
+
+        public static global::PingRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::PingRow row
+        )
+        {
+            if (row.Id == default)
+            {
+                row.Id = global::PingRow.BSATN.IdRW.Read(reader);
+            }
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(PingLog),
+                ProductTypeRef: (uint)new global::PingRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "PingLog_Id_idx_btree",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                    new(
+                        SourceName: "PingLog_Tag_idx_btree",
+                        AccessorName: "Tag",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([2])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        PingLog,
+                        global::PingRow
+                    >.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.ITableView<
+                        PingLog,
+                        global::PingRow
+                    >.MakeUniqueConstraint(2),
+                ],
+                Sequences:
+                [
+                    global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.MakeSequence(
+                        0
+                    ),
+                ],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.DoCount(__access);
+
+        public IEnumerable<global::PingRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.DoIter(__access);
+
+        public global::PingRow Insert(global::PingRow row) =>
+            global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.DoInsert(
+                __access,
+                row
+            );
+
+        public bool Delete(global::PingRow row) =>
+            global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.DoDelete(
+                __access,
+                row
+            );
+
+        public ulong Clear() =>
+            global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.DoClear(__access);
+
+        public sealed class IdUniqueIndex
+            : global::SpacetimeDB.Internal.UniqueIndex<
+                PingLog,
+                global::PingRow,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal IdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingLog_Id_idx_btree") { }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::PingRow? Find(ulong key) => FindSingle(key);
+
+            public global::PingRow Update(global::PingRow row) => DoUpdate(row);
+        }
+
+        public IdUniqueIndex Id => new(__access);
+
+        public sealed class TagUniqueIndex
+            : global::SpacetimeDB.Internal.UniqueIndex<
+                PingLog,
+                global::PingRow,
+                string,
+                SpacetimeDB.BSATN.String
+            >
+        {
+            internal TagUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingLog_Tag_idx_btree") { }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::PingRow? Find(string key) => FindSingle(key);
+        }
+
+        public TagUniqueIndex Tag => new(__access);
+    }
+
+    public readonly struct PingOutbox
+        : global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>
+    {
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal PingOutbox(global::SpacetimeDB.Internal.TableAccessor access) => __access = access;
+
+        public static global::PingRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::PingRow row
+        )
+        {
+            if (row.Id == default)
+            {
+                row.Id = global::PingRow.BSATN.IdRW.Read(reader);
+            }
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(PingOutbox),
+                ProductTypeRef: (uint)new global::PingRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "PingOutbox_Id_idx_btree",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                    new(
+                        SourceName: "PingOutbox_Tag_idx_btree",
+                        AccessorName: "Tag",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([2])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        PingOutbox,
+                        global::PingRow
+                    >.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.ITableView<
+                        PingOutbox,
+                        global::PingRow
+                    >.MakeUniqueConstraint(2),
+                ],
+                Sequences:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        PingOutbox,
+                        global::PingRow
+                    >.MakeSequence(0),
+                ],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>.DoCount(__access);
+
+        public IEnumerable<global::PingRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>.DoIter(__access);
+
+        public global::PingRow Insert(global::PingRow row) =>
+            global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>.DoInsert(
+                __access,
+                row
+            );
+
+        bool global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>.Delete(
+            global::PingRow row
+        ) =>
+            throw new global::System.NotSupportedException(
+                "Rows can't be deleted from outbox table PingOutbox."
+            );
+
+        ulong global::SpacetimeDB.Internal.ITableView<PingOutbox, global::PingRow>.Clear() =>
+            throw new global::System.NotSupportedException(
+                "Outbox table PingOutbox can't be cleared."
+            );
+
+        private global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly __ReadOnly =>
+            new(__access);
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly.IdIndex Id =>
+            __ReadOnly.Id;
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly.TagIndex Tag =>
+            __ReadOnly.Tag;
     }
 
     public readonly struct PrivateTable
         : global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "PrivateTable"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal PrivateTable(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::PrivateTable ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2452,33 +3761,40 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoCount(
+                __access
+            );
 
         public IEnumerable<global::PrivateTable> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoIter(
+                __access
+            );
 
         public global::PrivateTable Insert(global::PrivateTable row) =>
             global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoInsert(
+                __access,
                 row
             );
 
         public bool Delete(global::PrivateTable row) =>
             global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoDelete(
+                __access,
                 row
             );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<PrivateTable, global::PrivateTable>.DoClear(
+                __access
+            );
     }
 
     public readonly struct PublicTable
         : global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "PublicTable"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal PublicTable(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::PublicTable ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2537,19 +3853,31 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoCount(
+                __access
+            );
 
         public IEnumerable<global::PublicTable> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoIter(
+                __access
+            );
 
         public global::PublicTable Insert(global::PublicTable row) =>
-            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoInsert(row);
+            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoInsert(
+                __access,
+                row
+            );
 
         public bool Delete(global::PublicTable row) =>
-            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoDelete(row);
+            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoDelete(
+                __access,
+                row
+            );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<PublicTable, global::PublicTable>.DoClear(
+                __access
+            );
 
         public sealed class IdUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2559,17 +3887,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.I32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PublicTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdUniqueIndex() { }
-
-            internal IdUniqueIndex()
-                : base(__resolvedName) { }
+            internal IdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PublicTable_Id_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2579,8 +3898,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             public global::PublicTable Update(global::PublicTable row) => DoUpdate(row);
         }
 
-        private static IdUniqueIndex? __Id;
-        public IdUniqueIndex Id => __Id ??= new();
+        public IdUniqueIndex Id => new(__access);
     }
 
     internal readonly struct RegressionMultipleUniqueIndexesHadSameName
@@ -2589,11 +3907,11 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             global::RegressionMultipleUniqueIndexesHadSameName
         >
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "RegressionMultipleUniqueIndexesHadSameName"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal RegressionMultipleUniqueIndexesHadSameName(
+            global::SpacetimeDB.Internal.TableAccessor access
+        ) => __access = access;
 
         public static global::RegressionMultipleUniqueIndexesHadSameName ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2656,13 +3974,13 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             global::SpacetimeDB.Internal.ITableView<
                 RegressionMultipleUniqueIndexesHadSameName,
                 global::RegressionMultipleUniqueIndexesHadSameName
-            >.DoCount();
+            >.DoCount(__access);
 
         public IEnumerable<global::RegressionMultipleUniqueIndexesHadSameName> Iter() =>
             global::SpacetimeDB.Internal.ITableView<
                 RegressionMultipleUniqueIndexesHadSameName,
                 global::RegressionMultipleUniqueIndexesHadSameName
-            >.DoIter();
+            >.DoIter(__access);
 
         public global::RegressionMultipleUniqueIndexesHadSameName Insert(
             global::RegressionMultipleUniqueIndexesHadSameName row
@@ -2670,19 +3988,19 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             global::SpacetimeDB.Internal.ITableView<
                 RegressionMultipleUniqueIndexesHadSameName,
                 global::RegressionMultipleUniqueIndexesHadSameName
-            >.DoInsert(row);
+            >.DoInsert(__access, row);
 
         public bool Delete(global::RegressionMultipleUniqueIndexesHadSameName row) =>
             global::SpacetimeDB.Internal.ITableView<
                 RegressionMultipleUniqueIndexesHadSameName,
                 global::RegressionMultipleUniqueIndexesHadSameName
-            >.DoDelete(row);
+            >.DoDelete(__access, row);
 
         public ulong Clear() =>
             global::SpacetimeDB.Internal.ITableView<
                 RegressionMultipleUniqueIndexesHadSameName,
                 global::RegressionMultipleUniqueIndexesHadSameName
-            >.DoClear();
+            >.DoClear(__access);
 
         internal sealed class Unique1UniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2692,17 +4010,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "RegressionMultipleUniqueIndexesHadSameName_Unique1_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static Unique1UniqueIndex() { }
-
-            internal Unique1UniqueIndex()
-                : base(__resolvedName) { }
+            internal Unique1UniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "RegressionMultipleUniqueIndexesHadSameName_Unique1_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2711,8 +4020,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 FindSingle(key);
         }
 
-        private static Unique1UniqueIndex? __Unique1;
-        internal Unique1UniqueIndex Unique1 => __Unique1 ??= new();
+        internal Unique1UniqueIndex Unique1 => new(__access);
 
         internal sealed class Unique2UniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2722,17 +4030,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "RegressionMultipleUniqueIndexesHadSameName_Unique2_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static Unique2UniqueIndex() { }
-
-            internal Unique2UniqueIndex()
-                : base(__resolvedName) { }
+            internal Unique2UniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "RegressionMultipleUniqueIndexesHadSameName_Unique2_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2741,18 +4040,16 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 FindSingle(key);
         }
 
-        private static Unique2UniqueIndex? __Unique2;
-        internal Unique2UniqueIndex Unique2 => __Unique2 ??= new();
+        internal Unique2UniqueIndex Unique2 => new(__access);
     }
 
     public readonly struct SendMessageTimer
         : global::SpacetimeDB.Internal.ITableView<SendMessageTimer, global::Timers.SendMessageTimer>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "SendMessageTimer"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal SendMessageTimer(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
 
         public static global::Timers.SendMessageTimer ReadGenFields(
             System.IO.BinaryReader reader,
@@ -2818,31 +4115,31 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             global::SpacetimeDB.Internal.ITableView<
                 SendMessageTimer,
                 global::Timers.SendMessageTimer
-            >.DoCount();
+            >.DoCount(__access);
 
         public IEnumerable<global::Timers.SendMessageTimer> Iter() =>
             global::SpacetimeDB.Internal.ITableView<
                 SendMessageTimer,
                 global::Timers.SendMessageTimer
-            >.DoIter();
+            >.DoIter(__access);
 
         public global::Timers.SendMessageTimer Insert(global::Timers.SendMessageTimer row) =>
             global::SpacetimeDB.Internal.ITableView<
                 SendMessageTimer,
                 global::Timers.SendMessageTimer
-            >.DoInsert(row);
+            >.DoInsert(__access, row);
 
         public bool Delete(global::Timers.SendMessageTimer row) =>
             global::SpacetimeDB.Internal.ITableView<
                 SendMessageTimer,
                 global::Timers.SendMessageTimer
-            >.DoDelete(row);
+            >.DoDelete(__access, row);
 
         public ulong Clear() =>
             global::SpacetimeDB.Internal.ITableView<
                 SendMessageTimer,
                 global::Timers.SendMessageTimer
-            >.DoClear();
+            >.DoClear(__access);
 
         public sealed class ScheduledIdUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -2852,17 +4149,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U64
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "SendMessageTimer_ScheduledId_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static ScheduledIdUniqueIndex() { }
-
-            internal ScheduledIdUniqueIndex()
-                : base(__resolvedName) { }
+            internal ScheduledIdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "SendMessageTimer_ScheduledId_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -2873,8 +4161,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 DoUpdate(row);
         }
 
-        private static ScheduledIdUniqueIndex? __ScheduledId;
-        public ScheduledIdUniqueIndex ScheduledId => __ScheduledId ??= new();
+        public ScheduledIdUniqueIndex ScheduledId => new(__access);
     }
 }
 
@@ -3016,20 +4303,122 @@ sealed class find_public_table__by_identityViewDispatcher
 
 namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
 {
+    public sealed class AdmitGeneratedReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::AdmitGeneratedRow>
+    {
+        internal AdmitGeneratedReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class MsgIdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly,
+                global::AdmitGeneratedRow,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal MsgIdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "AdmitGenerated_MsgId_idx_btree") { }
+
+            public global::AdmitGeneratedRow? Find(ulong key) => FindSingle(key);
+        }
+
+        public MsgIdIndex MsgId => new(__access);
+    }
+
+    public sealed class AdmitOutboxReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::AdmitOutboxRow>
+    {
+        internal AdmitOutboxReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class MsgIdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly,
+                global::AdmitOutboxRow,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal MsgIdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "AdmitOutbox_MsgId_idx_btree") { }
+
+            public global::AdmitOutboxRow? Find(ulong key) => FindSingle(key);
+        }
+
+        public MsgIdIndex MsgId => new(__access);
+
+        public sealed class ByNameAndExtraIndex
+            : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::AdmitOutboxRow>
+        {
+            internal ByNameAndExtraIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "AdmitOutbox_Name_Extra_idx_btree") { }
+
+            public IEnumerable<global::AdmitOutboxRow> Filter(string Name) =>
+                DoFilter(
+                    new global::SpacetimeDB.Internal.BTreeIndexBounds<
+                        string,
+                        SpacetimeDB.BSATN.String
+                    >(Name)
+                );
+
+            public IEnumerable<global::AdmitOutboxRow> Filter(
+                global::SpacetimeDB.Bound<string> Name
+            ) =>
+                DoFilter(
+                    new global::SpacetimeDB.Internal.BTreeIndexBounds<
+                        string,
+                        SpacetimeDB.BSATN.String
+                    >(Name)
+                );
+
+            public IEnumerable<global::AdmitOutboxRow> Filter((string Name, uint Extra) f) =>
+                DoFilter(
+                    new global::SpacetimeDB.Internal.BTreeIndexBounds<
+                        string,
+                        SpacetimeDB.BSATN.String,
+                        uint,
+                        SpacetimeDB.BSATN.U32
+                    >(f)
+                );
+
+            public IEnumerable<global::AdmitOutboxRow> Filter(
+                (string Name, global::SpacetimeDB.Bound<uint> Extra) f
+            ) =>
+                DoFilter(
+                    new global::SpacetimeDB.Internal.BTreeIndexBounds<
+                        string,
+                        SpacetimeDB.BSATN.String,
+                        uint,
+                        SpacetimeDB.BSATN.U32
+                    >(f)
+                );
+        }
+
+        public ByNameAndExtraIndex ByNameAndExtra => new(__access);
+    }
+
     internal sealed class BTreeMultiColumnReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::BTreeMultiColumn>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "BTreeMultiColumn"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static BTreeMultiColumnReadOnly() { }
-
-        internal BTreeMultiColumnReadOnly()
-            : base(__resolvedName) { }
+        internal BTreeMultiColumnReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3042,17 +4431,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
         public sealed class LocationIndex
             : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::BTreeMultiColumn>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeMultiColumn_X_Y_Z_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static LocationIndex() { }
-
-            internal LocationIndex()
-                : base(__resolvedName) { }
+            internal LocationIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeMultiColumn_X_Y_Z_idx_btree") { }
 
             public IEnumerable<global::BTreeMultiColumn> Filter(uint X) =>
                 DoFilter(
@@ -3119,24 +4499,14 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 );
         }
 
-        private static LocationIndex? __Location;
-        internal LocationIndex Location => __Location ??= new();
+        internal LocationIndex Location => new(__access);
     }
 
     internal sealed class BTreeViewsReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::BTreeViews>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "BTreeViews"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static BTreeViewsReadOnly() { }
-
-        internal BTreeViewsReadOnly()
-            : base(__resolvedName) { }
+        internal BTreeViewsReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3154,38 +4524,19 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.Identity.BSATN
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdIndex() { }
-
-            internal IdIndex()
-                : base(__resolvedName) { }
+            internal IdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_Id_idx_btree") { }
 
             public global::BTreeViews? Find(SpacetimeDB.Identity key) => FindSingle(key);
         }
 
-        private static IdIndex? __Id;
-        public IdIndex Id => __Id ??= new();
+        public IdIndex Id => new(__access);
 
         public sealed class LocationIndex
             : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::BTreeViews>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_X_Y_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static LocationIndex() { }
-
-            internal LocationIndex()
-                : base(__resolvedName) { }
+            internal LocationIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_X_Y_idx_btree") { }
 
             public IEnumerable<global::BTreeViews> Filter(uint X) =>
                 DoFilter(
@@ -3224,23 +4575,13 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 );
         }
 
-        private static LocationIndex? __Location;
-        internal LocationIndex Location => __Location ??= new();
+        internal LocationIndex Location => new(__access);
 
         public sealed class FactionIndex
             : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::BTreeViews>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "BTreeViews_Faction_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static FactionIndex() { }
-
-            internal FactionIndex()
-                : base(__resolvedName) { }
+            internal FactionIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "BTreeViews_Faction_idx_btree") { }
 
             public IEnumerable<global::BTreeViews> Filter(string Faction) =>
                 DoFilter(
@@ -3261,24 +4602,14 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 );
         }
 
-        private static FactionIndex? __Faction;
-        internal FactionIndex Faction => __Faction ??= new();
+        internal FactionIndex Faction => new(__access);
     }
 
     public sealed class MultiTable1ReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::MultiTableRow>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "MultiTable1"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static MultiTable1ReadOnly() { }
-
-        internal MultiTable1ReadOnly()
-            : base(__resolvedName) { }
+        internal MultiTable1ReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3296,38 +4627,19 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable1_Foo_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static FooIndex() { }
-
-            internal FooIndex()
-                : base(__resolvedName) { }
+            internal FooIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable1_Foo_idx_btree") { }
 
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
         }
 
-        private static FooIndex? __Foo;
-        public FooIndex Foo => __Foo ??= new();
+        public FooIndex Foo => new(__access);
 
         public sealed class NameIndex
             : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::MultiTableRow>
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable1_Name_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static NameIndex() { }
-
-            internal NameIndex()
-                : base(__resolvedName) { }
+            internal NameIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable1_Name_idx_btree") { }
 
             public IEnumerable<global::MultiTableRow> Filter(string Name) =>
                 DoFilter(
@@ -3348,24 +4660,14 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 );
         }
 
-        private static NameIndex? __Name;
-        public NameIndex Name => __Name ??= new();
+        public NameIndex Name => new(__access);
     }
 
     public sealed class MultiTable2ReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::MultiTableRow>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "MultiTable2"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static MultiTable2ReadOnly() { }
-
-        internal MultiTable2ReadOnly()
-            : base(__resolvedName) { }
+        internal MultiTable2ReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3383,39 +4685,114 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "MultiTable2_Bar_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static BarIndex() { }
-
-            internal BarIndex()
-                : base(__resolvedName) { }
+            internal BarIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "MultiTable2_Bar_idx_btree") { }
 
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
         }
 
-        private static BarIndex? __Bar;
-        public BarIndex Bar => __Bar ??= new();
+        public BarIndex Bar => new(__access);
+    }
+
+    public sealed class PingLogReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PingRow>
+    {
+        internal PingLogReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class IdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingLogReadOnly,
+                global::PingRow,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal IdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingLog_Id_idx_btree") { }
+
+            public global::PingRow? Find(ulong key) => FindSingle(key);
+        }
+
+        public IdIndex Id => new(__access);
+
+        public sealed class TagIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingLogReadOnly,
+                global::PingRow,
+                string,
+                SpacetimeDB.BSATN.String
+            >
+        {
+            internal TagIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingLog_Tag_idx_btree") { }
+
+            public global::PingRow? Find(string key) => FindSingle(key);
+        }
+
+        public TagIndex Tag => new(__access);
+    }
+
+    public sealed class PingOutboxReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PingRow>
+    {
+        internal PingOutboxReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class IdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly,
+                global::PingRow,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal IdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingOutbox_Id_idx_btree") { }
+
+            public global::PingRow? Find(ulong key) => FindSingle(key);
+        }
+
+        public IdIndex Id => new(__access);
+
+        public sealed class TagIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly,
+                global::PingRow,
+                string,
+                SpacetimeDB.BSATN.String
+            >
+        {
+            internal TagIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PingOutbox_Tag_idx_btree") { }
+
+            public global::PingRow? Find(string key) => FindSingle(key);
+        }
+
+        public TagIndex Tag => new(__access);
     }
 
     public sealed class PrivateTableReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PrivateTable>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "PrivateTable"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static PrivateTableReadOnly() { }
-
-        internal PrivateTableReadOnly()
-            : base(__resolvedName) { }
+        internal PrivateTableReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3429,17 +4806,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
     public sealed class PublicTableReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PublicTable>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "PublicTable"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static PublicTableReadOnly() { }
-
-        internal PublicTableReadOnly()
-            : base(__resolvedName) { }
+        internal PublicTableReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3457,39 +4825,22 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.I32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PublicTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdIndex() { }
-
-            internal IdIndex()
-                : base(__resolvedName) { }
+            internal IdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "PublicTable_Id_idx_btree") { }
 
             public global::PublicTable? Find(int key) => FindSingle(key);
         }
 
-        private static IdIndex? __Id;
-        public IdIndex Id => __Id ??= new();
+        public IdIndex Id => new(__access);
     }
 
     internal sealed class RegressionMultipleUniqueIndexesHadSameNameReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::RegressionMultipleUniqueIndexesHadSameName>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "RegressionMultipleUniqueIndexesHadSameName"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static RegressionMultipleUniqueIndexesHadSameNameReadOnly() { }
-
-        internal RegressionMultipleUniqueIndexesHadSameNameReadOnly()
-            : base(__resolvedName) { }
+        internal RegressionMultipleUniqueIndexesHadSameNameReadOnly(
+            global::SpacetimeDB.Internal.TableAccessor access
+        )
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3507,24 +4858,14 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "RegressionMultipleUniqueIndexesHadSameName_Unique1_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static Unique1Index() { }
-
-            internal Unique1Index()
-                : base(__resolvedName) { }
+            internal Unique1Index(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "RegressionMultipleUniqueIndexesHadSameName_Unique1_idx_btree") { }
 
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
         }
 
-        private static Unique1Index? __Unique1;
-        public Unique1Index Unique1 => __Unique1 ??= new();
+        public Unique1Index Unique1 => new(__access);
 
         public sealed class Unique2Index
             : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
@@ -3534,40 +4875,21 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "RegressionMultipleUniqueIndexesHadSameName_Unique2_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static Unique2Index() { }
-
-            internal Unique2Index()
-                : base(__resolvedName) { }
+            internal Unique2Index(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "RegressionMultipleUniqueIndexesHadSameName_Unique2_idx_btree") { }
 
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
         }
 
-        private static Unique2Index? __Unique2;
-        public Unique2Index Unique2 => __Unique2 ??= new();
+        public Unique2Index Unique2 => new(__access);
     }
 
     public sealed class SendMessageTimerReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::Timers.SendMessageTimer>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "SendMessageTimer"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static SendMessageTimerReadOnly() { }
-
-        internal SendMessageTimerReadOnly()
-            : base(__resolvedName) { }
+        internal SendMessageTimerReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -3585,23 +4907,13 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
                 SpacetimeDB.BSATN.U64
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "SendMessageTimer_ScheduledId_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static ScheduledIdIndex() { }
-
-            internal ScheduledIdIndex()
-                : base(__resolvedName) { }
+            internal ScheduledIdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "SendMessageTimer_ScheduledId_idx_btree") { }
 
             public global::Timers.SendMessageTimer? Find(ulong key) => FindSingle(key);
         }
 
-        private static ScheduledIdIndex? __ScheduledId;
-        public ScheduledIdIndex ScheduledId => __ScheduledId ??= new();
+        public ScheduledIdIndex ScheduledId => new(__access);
     }
 }
 
@@ -3610,22 +4922,102 @@ namespace SpacetimeDB.Internal
 {
     public sealed partial class LocalReadOnly
     {
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitGeneratedReadOnly AdmitGenerated =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitGenerated"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.AdmitOutboxReadOnly AdmitOutbox =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "AdmitOutbox"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeMultiColumn"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.BTreeViewsReadOnly BTreeViews =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "BTreeViews"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable1"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable2ReadOnly MultiTable2 =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "MultiTable2"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingLogReadOnly PingLog =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingLog"
+                )
+            );
+        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PingOutboxReadOnly PingOutbox =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PingOutbox"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PrivateTable"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "PublicTable"
+                )
+            );
         internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "RegressionMultipleUniqueIndexesHadSameName"
+                )
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.SendMessageTimerReadOnly SendMessageTimer =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "SendMessageTimer"
+                )
+            );
     }
 }
 #endif
@@ -3734,6 +5126,41 @@ static class ModuleRegistration
         }
     }
 
+    sealed class OnPingResult : SpacetimeDB.Internal.IReducer
+    {
+        private static readonly PingRow.BSATN rowRW = new();
+        private static readonly SpacetimeDB.Result<SpacetimeDB.Unit, string>.BSATN<
+            SpacetimeDB.Unit.BSATN,
+            SpacetimeDB.BSATN.String
+        > resultRW = new();
+
+        public SpacetimeDB.Internal.RawReducerDefV10 MakeReducerDef(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(OnPingResult),
+                Params:
+                [
+                    new("row", rowRW.GetAlgebraicType(registrar)),
+                    new("result", resultRW.GetAlgebraicType(registrar)),
+                ],
+                Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable,
+                OkReturnType: SpacetimeDB.BSATN.AlgebraicType.Unit,
+                ErrReturnType: new SpacetimeDB.BSATN.AlgebraicType.String(default)
+            );
+
+        public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
+
+        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        {
+            OutboxReducers.OnPingResult(
+                (SpacetimeDB.ReducerContext)ctx,
+                rowRW.Read(reader),
+                resultRW.Read(reader)
+            );
+        }
+    }
+
     sealed class ScheduleImmediate : SpacetimeDB.Internal.IReducer
     {
         private static readonly PublicTable.BSATN dataRW = new();
@@ -3754,6 +5181,27 @@ static class ModuleRegistration
         public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
         {
             Reducers.ScheduleImmediate((SpacetimeDB.ReducerContext)ctx, dataRW.Read(reader));
+        }
+    }
+
+    sealed class SendOutboxes : SpacetimeDB.Internal.IReducer
+    {
+        public SpacetimeDB.Internal.RawReducerDefV10 MakeReducerDef(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(SendOutboxes),
+                Params: [],
+                Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable,
+                OkReturnType: SpacetimeDB.BSATN.AlgebraicType.Unit,
+                ErrReturnType: new SpacetimeDB.BSATN.AlgebraicType.String(default)
+            );
+
+        public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
+
+        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        {
+            OutboxReducers.SendOutboxes((SpacetimeDB.ReducerContext)ctx);
         }
     }
 
@@ -3786,7 +5234,7 @@ static class ModuleRegistration
     public static List<T> ToListOrEmpty<T>(T? value)
         where T : class => value is null ? new List<T>() : new List<T> { value };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     // In AOT mode we're building a library.
     // Main method won't be called automatically, so we need to export it as a preinit function.
     [UnmanagedCallersOnly(EntryPoint = "__preinit__10_init_csharp")]
@@ -3817,25 +5265,27 @@ static class ModuleRegistration
                 new SpacetimeDB.ProcedureContext(identity, connectionId, random, time)
         );
         SpacetimeDB.Internal.Module.SetHandlerContextConstructor(
-            (random, time) => new SpacetimeDB.HandlerContext(random, time)
+            (sender, senderJwt, random, time) =>
+                new SpacetimeDB.HandlerContext(sender, senderJwt, random, time)
         );
 #endif
 
 #if NET10_0_OR_GREATER
         global::SpacetimeDB.Internal.Module.InstallNamespaces(
-            new global::SpacetimeDB.Internal.NamespaceRegistry(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                global::SpacetimeDB.CaseConversionPolicy.SnakeCase,
-                new (string, string, string?, global::SpacetimeDB.CaseConversionPolicy)[] { }
-            )
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.CreateNamespaces()
         );
-        global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.Register(
-            global::SpacetimeDB.Internal.Module.RootBuilder
-        );
+        RegisterModule(global::SpacetimeDB.Internal.Module.RootBuilder);
 #else
         Register(global::SpacetimeDB.Internal.Module.RootBuilder);
 #endif
     }
+
+#if NET10_0_OR_GREATER
+    internal static void RegisterModule(global::SpacetimeDB.Internal.ModuleBuilder builder)
+    {
+        global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.Register(builder);
+    }
+#endif
 
     internal static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder)
     {
@@ -3865,7 +5315,9 @@ static class ModuleRegistration
         builder.RegisterReducer<InsertData>();
         builder.RegisterReducer<InsertData2>();
         builder.RegisterReducer<InsertMultiData>();
+        builder.RegisterReducer<OnPingResult>();
         builder.RegisterReducer<ScheduleImmediate>();
+        builder.RegisterReducer<SendOutboxes>();
         builder.RegisterReducer<SendScheduledMessage>();
 
         // IMPORTANT: The order in which we register views matters.
@@ -3875,6 +5327,14 @@ static class ModuleRegistration
         builder.RegisterView<public_table_viewViewDispatcher>();
         builder.RegisterAnonymousView<find_public_table__by_identityViewDispatcher>();
 
+        builder.RegisterTable<
+            global::AdmitGeneratedRow,
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitGenerated
+        >();
+        builder.RegisterTable<
+            global::AdmitOutboxRow,
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.AdmitOutbox
+        >();
         builder.RegisterTable<
             global::BTreeMultiColumn,
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.BTreeMultiColumn
@@ -3892,6 +5352,14 @@ static class ModuleRegistration
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable2
         >();
         builder.RegisterTable<
+            global::PingRow,
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingLog
+        >();
+        builder.RegisterTable<
+            global::PingRow,
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PingOutbox
+        >();
+        builder.RegisterTable<
             global::PrivateTable,
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.PrivateTable
         >();
@@ -3907,13 +5375,52 @@ static class ModuleRegistration
             global::Timers.SendMessageTimer,
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.SendMessageTimer
         >();
+        builder.RegisterOutbox(
+            new global::SpacetimeDB.Internal.RawOutboxDefV10(
+                "AdmitGenerated",
+                "admit_player",
+                1,
+                [2, 3, 4],
+                null,
+                new global::SpacetimeDB.U256(
+                    new global::SpacetimeDB.U128(0x1f1e1d1c1b1a1918UL, 0x1716151413121110UL),
+                    new global::SpacetimeDB.U128(0x0f0e0d0c0b0a0908UL, 0x0706050403020100UL)
+                )
+            )
+        );
+        builder.RegisterOutbox(
+            new global::SpacetimeDB.Internal.RawOutboxDefV10(
+                "AdmitOutbox",
+                "admit_player",
+                1,
+                [2, 3, 4],
+                null,
+                new global::SpacetimeDB.U256(
+                    new global::SpacetimeDB.U128(0x1f1e1d1c1b1a1918UL, 0x1716151413121110UL),
+                    new global::SpacetimeDB.U128(0x0f0e0d0c0b0a0908UL, 0x0706050403020100UL)
+                )
+            )
+        );
+        builder.RegisterOutbox(
+            new global::SpacetimeDB.Internal.RawOutboxDefV10(
+                "PingOutbox",
+                "ping",
+                1,
+                [0],
+                "OnPingResult",
+                new global::SpacetimeDB.U256(
+                    new global::SpacetimeDB.U128(0x0011223344556677UL, 0x8899aabbccddeeffUL),
+                    new global::SpacetimeDB.U128(0x0011223344556677UL, 0x8899aabbccddeeffUL)
+                )
+            )
+        );
 
         builder.RegisterClientVisibilityFilter(global::Module.ALL_PUBLIC_TABLES);
     }
 
     // Export entrypoints live in generated module code so all build modes can
     // dispatch directly to concrete generated functions.
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__describe_module__")]
 #endif
     public static void __describe_module__(SpacetimeDB.Internal.BytesSink d) =>
@@ -3928,7 +5435,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -3940,7 +5448,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -3966,7 +5475,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -3978,7 +5488,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -4004,7 +5515,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -4016,7 +5528,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -4042,7 +5555,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -4054,7 +5568,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -4080,7 +5595,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -4092,14 +5608,15 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
                 ref reducerArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            ScheduleImmediate.Invoke(reader, ctx);
+            OnPingResult.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
             return SpacetimeDB.Internal.Errno.OK;
         }
@@ -4118,7 +5635,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -4130,7 +5648,88 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref reducerArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
+            ScheduleImmediate.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_reducer_6(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        ulong conn_id_0,
+        ulong conn_id_1,
+        SpacetimeDB.Timestamp timestamp,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateReducerContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref reducerArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
+            SendOutboxes.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.EnsureNoUnreadBytes(stream, "reducer arguments");
+            return SpacetimeDB.Internal.Errno.OK;
+        }
+        catch (System.Exception e)
+        {
+            return SpacetimeDB.Internal.Module.WriteReducerError(error, e);
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_reducer_7(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        ulong conn_id_0,
+        ulong conn_id_1,
+        SpacetimeDB.Timestamp timestamp,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateReducerContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -4153,7 +5752,8 @@ static class ModuleRegistration
         ulong sender_2,
         ulong sender_3,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     )
     {
         try
@@ -4162,7 +5762,8 @@ static class ModuleRegistration
                 sender_0,
                 sender_1,
                 sender_2,
-                sender_3
+                sender_3,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
@@ -4183,7 +5784,8 @@ static class ModuleRegistration
         ulong sender_2,
         ulong sender_3,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     )
     {
         try
@@ -4192,7 +5794,8 @@ static class ModuleRegistration
                 sender_0,
                 sender_1,
                 sender_2,
-                sender_3
+                sender_3,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
@@ -4209,12 +5812,13 @@ static class ModuleRegistration
 
     private static SpacetimeDB.Internal.Errno __call_view_anon_0(
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     )
     {
         try
         {
-            var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext();
+            var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext(instanceId);
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
                 ref anonymousViewArgsBuffer
@@ -4231,7 +5835,7 @@ static class ModuleRegistration
         }
     }
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_reducer__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_reducer__(
@@ -4275,7 +5879,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -4312,7 +5917,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     ) =>
         id switch
         {
@@ -4325,7 +5931,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             1 => __call_reducer_1(
                 sender_0,
@@ -4336,7 +5943,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             2 => __call_reducer_2(
                 sender_0,
@@ -4347,7 +5955,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             3 => __call_reducer_3(
                 sender_0,
@@ -4358,7 +5967,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             4 => __call_reducer_4(
                 sender_0,
@@ -4369,7 +5979,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             5 => __call_reducer_5(
                 sender_0,
@@ -4380,7 +5991,32 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
+            ),
+            6 => __call_reducer_6(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                args,
+                error,
+                instanceId
+            ),
+            7 => __call_reducer_7(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                conn_id_0,
+                conn_id_1,
+                timestamp,
+                args,
+                error,
+                instanceId
             ),
             _ => SpacetimeDB.Internal.Module.WriteReducerError(
                 error,
@@ -4388,7 +6024,7 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_procedure__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_procedure__(
@@ -4429,7 +6065,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                result_sink
+                result_sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -4463,7 +6100,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink result_sink
+        SpacetimeDB.Internal.BytesSink result_sink,
+        int instanceId = 0
     ) =>
         id switch
         {
@@ -4474,11 +6112,16 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_http_handler__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_http_handler__(
         int id,
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource sender_jwt,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource request,
         SpacetimeDB.Internal.BytesSource request_body,
@@ -4503,6 +6146,11 @@ static class ModuleRegistration
         )
             return global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.CallLocalHttpHandler(
                 localId,
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
                 timestamp,
                 request,
                 request_body,
@@ -4518,6 +6166,11 @@ static class ModuleRegistration
 #else
         return CallLocalHttpHandler(
             id,
+            sender_0,
+            sender_1,
+            sender_2,
+            sender_3,
+            sender_jwt,
             timestamp,
             request,
             request_body,
@@ -4529,6 +6182,11 @@ static class ModuleRegistration
 
     internal static SpacetimeDB.Internal.Errno CallLocalHttpHandler(
         int id,
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource sender_jwt,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource request,
         SpacetimeDB.Internal.BytesSource request_body,
@@ -4544,7 +6202,7 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_view__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_view__(
@@ -4575,7 +6233,8 @@ static class ModuleRegistration
                 sender_2,
                 sender_3,
                 args,
-                sink
+                sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -4595,16 +6254,17 @@ static class ModuleRegistration
         ulong sender_2,
         ulong sender_3,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     ) =>
         id switch
         {
-            0 => __call_view_0(sender_0, sender_1, sender_2, sender_3, args, sink),
-            1 => __call_view_1(sender_0, sender_1, sender_2, sender_3, args, sink),
+            0 => __call_view_0(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
+            1 => __call_view_1(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             _ => UnknownViewId(id),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_view_anon__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_view_anon__(
@@ -4631,7 +6291,8 @@ static class ModuleRegistration
             return global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.CallLocalAnonymousView(
                 localId,
                 args,
-                sink
+                sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -4647,11 +6308,12 @@ static class ModuleRegistration
     internal static SpacetimeDB.Internal.Errno CallLocalAnonymousView(
         int id,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     ) =>
         id switch
         {
-            0 => __call_view_anon_0(args, sink),
+            0 => __call_view_anon_0(args, sink, instanceId),
             _ => UnknownAnonymousViewId(id),
         };
 

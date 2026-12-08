@@ -1,3 +1,4 @@
+use super::idc_actor::IdcActorSender;
 use super::scheduler::{get_schedule_from_row, scheduled_row_hash, ScheduleError, Scheduler};
 use crate::database_logger::{BacktraceFrame, BacktraceProvider, LogLevel, ModuleBacktrace, Record};
 use crate::db::relational_db::{MutTx, RelationalDB};
@@ -44,6 +45,7 @@ use std::vec::IntoIter;
 pub struct InstanceEnv {
     pub replica_ctx: Arc<ReplicaContext>,
     pub scheduler: Scheduler,
+    pub idc_sender: IdcActorSender,
     pub tx: TxSlot,
     /// The timestamp the current function began running.
     pub start_time: Timestamp,
@@ -202,10 +204,10 @@ impl ChunkedWriter {
         self.chunks
     }
 
-    pub fn collect_iter(
+    pub fn collect_iter<T: ToBsatn>(
         pool: &mut ChunkPool,
-        iter: impl Iterator<Item = impl ToBsatn>,
-    ) -> (Vec<Vec<u8>>, usize, usize) {
+        iter: impl Iterator<Item = Result<T, DatastoreError>>,
+    ) -> Result<(Vec<Vec<u8>>, usize, usize), DatastoreError> {
         // Track the number of rows and the number of bytes scanned by the iterator.
         let mut rows_scanned = 0;
         let mut bytes_scanned = 0;
@@ -214,6 +216,7 @@ impl ChunkedWriter {
         // Consume the iterator, serializing each `item`,
         // while allowing a chunk to be created at boundaries.
         for item in iter {
+            let item = item?;
             // Write the item directly to the BSATN `chunked_writer` buffer.
             item.to_bsatn_extend(&mut chunked_writer.curr).unwrap();
             // Flush at item boundaries.
@@ -227,16 +230,17 @@ impl ChunkedWriter {
         // Update (BSATN) bytes scanned
         bytes_scanned += chunks.iter().map(|chunk| chunk.len()).sum::<usize>();
 
-        (chunks, rows_scanned, bytes_scanned)
+        Ok((chunks, rows_scanned, bytes_scanned))
     }
 }
 
 // Generic 'instance environment' delegated to from various host types.
 impl InstanceEnv {
-    pub fn new(replica_ctx: Arc<ReplicaContext>, scheduler: Scheduler) -> Self {
+    pub fn new(replica_ctx: Arc<ReplicaContext>, scheduler: Scheduler, idc_sender: IdcActorSender) -> Self {
         Self {
             replica_ctx,
             scheduler,
+            idc_sender,
             tx: TxSlot::default(),
             start_time: Timestamp::now(),
             start_instant: Instant::now(),
@@ -354,8 +358,9 @@ impl InstanceEnv {
             .iter(ST_MODULE_ID)
             .map_err(DBError::from)?
             .next()
-            .ok_or_else(|| fail("database program is not initialized"))?;
-        let current_hash = spacetimedb_datastore::system_tables::read_hash_from_col(row, StModuleFields::ProgramHash)
+            .ok_or_else(|| fail("database program is not initialized"))?
+            .map_err(DBError::from)?;
+        let current_hash = spacetimedb_datastore::system_tables::read_hash_from_col(&row, StModuleFields::ProgramHash)
             .map_err(DBError::from)?;
         if current_hash != *hash {
             return Err(fail("module was replaced while this function was running"));
@@ -428,7 +433,7 @@ impl InstanceEnv {
     /// and return the full length of the BSATN.
     ///
     /// Assumes that the full encoding of `cols` will fit in `buffer`.
-    fn project_cols_bsatn(buffer: &mut [u8], cols: ColList, row_ref: RowRef<'_>) -> usize {
+    fn project_cols_bsatn(buffer: &mut [u8], cols: ColList, row_ref: &RowRef<'_>) -> usize {
         // We get back a col-list with the columns with generated values.
         // Write those back to `buffer` and then the encoded length to `row_len`.
         let (_, count) = CountWriter::run(buffer, |writer| {
@@ -460,7 +465,7 @@ impl InstanceEnv {
         let (row_len, row_ptr, insert_flags) = stdb
             .insert(tx, table_id, buffer)
             .map(|(gen_cols, row_ref, insert_flags)| {
-                let row_len = Self::project_cols_bsatn(buffer, gen_cols, row_ref);
+                let row_len = Self::project_cols_bsatn(buffer, gen_cols, &row_ref);
                 (row_len, row_ref.pointer(), insert_flags)
             })
             .inspect_err(
@@ -484,7 +489,9 @@ impl InstanceEnv {
                 self.schedule_row(stdb, tx, table_id, row_ptr)?;
             }
             if insert_flags.is_outbox_table {
-                tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
+                let msg = tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
+                // The actor rechecks committed state, so a rolled-back insert is harmless.
+                let _ = self.idc_sender.send(msg);
             }
         }
 
@@ -547,7 +554,7 @@ impl InstanceEnv {
         let (row_len, row_ptr, update_flags) = stdb
             .update(tx, table_id, index_id, buffer)
             .map(|(gen_cols, row_ref, update_flags)| {
-                let row_len = Self::project_cols_bsatn(buffer, gen_cols, row_ref);
+                let row_len = Self::project_cols_bsatn(buffer, gen_cols, &row_ref);
                 (row_len, row_ref.pointer(), update_flags)
             })
             .inspect_err(
@@ -566,13 +573,8 @@ impl InstanceEnv {
                 },
             )?;
 
-        if update_flags.has_post_write_work() {
-            if update_flags.is_scheduler_table {
-                self.schedule_row(stdb, tx, table_id, row_ptr)?;
-            }
-            if update_flags.is_outbox_table {
-                tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
-            }
+        if update_flags.is_scheduler_table {
+            self.schedule_row(stdb, tx, table_id, row_ptr)?;
         }
         tx.metrics.bytes_written += buffer.len();
         tx.metrics.rows_updated += 1;
@@ -593,7 +595,10 @@ impl InstanceEnv {
         let (table_id, _, iter) = stdb.index_scan_point(tx, index_id, point)?;
         Self::require_module_table(table_id)?;
         // Re. `SmallVec`, `delete_by_field` only cares about 1 element, so optimize for that.
-        let rows_to_delete = iter.map(|row_ref| row_ref.pointer()).collect::<SmallVec<[_; 1]>>();
+        let rows_to_delete = iter
+            .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+            .collect::<Result<SmallVec<[_; 1]>, DatastoreError>>()
+            .map_err(DBError::from)?;
 
         Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
     }
@@ -615,8 +620,14 @@ impl InstanceEnv {
         Self::require_module_table(table_id)?;
         // Re. `SmallVec`, `delete_by_field` only cares about 1 element, so optimize for that.
         let rows_to_delete = match iter {
-            IndexScanPointOrRange::Point(_, iter) => iter.map(|row_ref| row_ref.pointer()).collect(),
-            IndexScanPointOrRange::Range(iter) => iter.map(|row_ref| row_ref.pointer()).collect(),
+            IndexScanPointOrRange::Point(_, iter) => iter
+                .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+                .collect::<Result<_, DatastoreError>>()
+                .map_err(DBError::from)?,
+            IndexScanPointOrRange::Range(iter) => iter
+                .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+                .collect::<Result<_, DatastoreError>>()
+                .map_err(DBError::from)?,
         };
 
         Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
@@ -750,7 +761,7 @@ impl InstanceEnv {
         let iter = self.relational_db().iter_mut(tx, table_id)?;
 
         // Scan the index and serialize rows to BSATN.
-        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter);
+        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?;
 
         // Record the number of rows and the number of bytes scanned by the iterator.
         tx.metrics.bytes_scanned += bytes_scanned;
@@ -775,7 +786,7 @@ impl InstanceEnv {
         Self::require_module_table(table_id)?;
 
         // Scan the index and serialize rows to BSATN.
-        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter);
+        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?;
 
         // Record the number of rows and the number of bytes scanned by the iterator.
         tx.metrics.index_seeks += 1;
@@ -807,8 +818,13 @@ impl InstanceEnv {
 
         // Scan the index and serialize rows to BSATN.
         let (point, (chunks, rows_scanned, bytes_scanned)) = match iter {
-            IndexScanPointOrRange::Point(point, iter) => (Some(point), ChunkedWriter::collect_iter(pool, iter)),
-            IndexScanPointOrRange::Range(iter) => (None, ChunkedWriter::collect_iter(pool, iter)),
+            IndexScanPointOrRange::Point(point, iter) => (
+                Some(point),
+                ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?,
+            ),
+            IndexScanPointOrRange::Range(iter) => {
+                (None, ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?)
+            }
         };
 
         // Record the number of rows and the number of bytes scanned by the iterator.
@@ -862,6 +878,12 @@ impl InstanceEnv {
         let tx = self
             .relational_db()
             .begin_mut_tx(IsolationLevel::Serializable, Workload::Procedure);
+        // Checked after acquiring the lock, so that `HostController::exit_module_host`
+        // can wait for procedure transactions by acquiring the lock itself.
+        if self.replica_ctx.procedures_running.is_cancelled() {
+            self.rollback_procedure_tx(tx);
+            return Err(NodesError::ShuttingDown);
+        }
         self.tx.set_raw(tx);
         self.in_anon_tx = true;
 
@@ -918,7 +940,7 @@ impl InstanceEnv {
             host_execution_duration: Duration::from_millis(0),
         };
         // Commit the tx and broadcast it.
-        let event = commit_and_broadcast_event(&subs, None, event, tx);
+        let event = commit_and_broadcast_event(&subs, None, event, tx)?;
         self.procedure_last_tx_offset = Some(event.tx_offset);
 
         Ok(())
@@ -1022,6 +1044,10 @@ impl InstanceEnv {
             return Err(NodesError::WouldBlockTransaction(super::AbiCall::ProcedureHttpRequest));
         }
 
+        if self.replica_ctx.procedures_running.is_cancelled() {
+            return Err(NodesError::ShuttingDown);
+        }
+
         // Record in metrics that we're starting an HTTP request.
         DB_METRICS
             .procedure_num_http_requests
@@ -1122,10 +1148,13 @@ impl InstanceEnv {
         .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
 
         let database_identity = *self.database_identity();
+        let procedures_running = self.replica_ctx.procedures_running.clone();
 
         Ok(async move {
-            let (response, body) = response_fut
+            let (response, body) = procedures_running
+                .run_until_cancelled(response_fut)
                 .await
+                .ok_or(NodesError::ShuttingDown)?
                 .inspect_err(|err: &reqwest::Error| {
                     // Report the request's failure in our metrics as either a timeout or a misc. failure, as appropriate.
                     if err.is_timeout() {
@@ -1503,7 +1532,7 @@ impl Display for GetTxError {
 impl std::error::Error for GetTxError {}
 
 #[cfg(test)]
-mod test {
+pub(super) mod test {
     use super::*;
 
     use std::{ops::Bound, sync::Arc};
@@ -1526,6 +1555,7 @@ mod test {
     use spacetimedb_lib::{bsatn::to_vec, AlgebraicType, AlgebraicValue, Hash, Identity, ProductValue};
     use spacetimedb_primitives::{IndexId, TableId};
     use spacetimedb_sats::product;
+    use spacetimedb_table::tiered::TieredStorageConfig;
 
     /// An `InstanceEnv` requires a `DatabaseLogger`
     fn temp_logger() -> DatabaseLogger {
@@ -1558,6 +1588,7 @@ mod test {
                 subscriptions: subs,
                 module_instance_memory_tracker: ModuleInstanceMemoryTracker::new(Identity::ZERO, Arc::new(())),
                 module_http,
+                procedures_running: Default::default(),
                 module_http_client: Default::default(),
             },
             runtime,
@@ -1565,10 +1596,14 @@ mod test {
     }
 
     /// An `InstanceEnv` used for testing the database syscalls.
-    fn instance_env(db: Arc<RelationalDB>) -> Result<(InstanceEnv, tokio::runtime::Runtime)> {
+    pub(in crate::host) fn instance_env(db: Arc<RelationalDB>) -> Result<(InstanceEnv, tokio::runtime::Runtime)> {
         let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
         let (replica_context, runtime) = replica_ctx(db, crate::config::ModuleHttpConfig::default())?;
-        Ok((InstanceEnv::new(Arc::new(replica_context), scheduler), runtime))
+        Ok((
+            InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender),
+            runtime,
+        ))
     }
 
     struct PendingDurability(tokio::sync::watch::Receiver<Option<u64>>);
@@ -1594,15 +1629,16 @@ mod test {
 
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (durable, rx) = tokio::sync::watch::channel(None);
-        let persistence = Persistence::new(
-            PendingDurability(rx),
-            || Ok(Default::default()),
+        let persistence = Persistence::persistent(
+            Arc::new(PendingDurability(rx)),
+            Arc::new(|| Ok(Default::default())),
             None,
+            TieredStorageConfig::new_for_test(),
             spacetimedb_runtime::Handle::tokio(runtime.handle().clone()),
         );
         let db = Arc::new(TestDB::open_db(
             spacetimedb_durability::EmptyHistory::new(),
-            Some(persistence),
+            persistence,
             None,
             0,
         )?);
@@ -1662,8 +1698,9 @@ mod test {
     fn module_http_config_disables_requests() -> Result<()> {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
         let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
-        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler);
+        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
         let request = st_http::Request {
             method: st_http::Method::Get,
             headers: std::iter::empty().collect(),
@@ -1754,7 +1791,7 @@ mod test {
             &schema,
             &BTreeMap::from([("A".into(), "uncommitted".into()), ("MISSING".into(), "".into())]),
         )?;
-        assert!(tx.views_for_refresh().any(|dependency| dependency == &view));
+        assert!(tx.views_for_refresh()?.any(|dependency| dependency == &view));
         let (_, metrics, reducer) = db.rollback_mut_tx(tx);
         db.report_mut_tx_metrics(reducer, metrics, None);
         env.start_funcall(
