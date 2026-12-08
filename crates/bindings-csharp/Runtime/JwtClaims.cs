@@ -13,7 +13,7 @@ public sealed class JwtClaims
     // TODO: Should this be exposed as a JsonDocument, since that it in the stdlib?
     public string RawPayload { get; }
     public Identity Identity { get; }
-    
+
     /// <summary>
     /// Create a JwtClaims from a raw JWT payload (JSON claims) and its associated Identity.
     ///
@@ -31,7 +31,7 @@ public sealed class JwtClaims
 
     public string Subject => field ??= GetRequiredStringClaim("sub"u8);
     public string Issuer => field ??= GetRequiredStringClaim("iss"u8);
-    
+
     public IReadOnlyList<string> Audience => field ??= ExtractAudience();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -43,7 +43,9 @@ public sealed class JwtClaims
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static string ThrowMissingClaim(ReadOnlySpan<byte> name) =>
-        throw new InvalidOperationException($"JWT missing or invalid '{Encoding.UTF8.GetString(name)}' claim");
+        throw new InvalidOperationException(
+            $"JWT missing or invalid '{Encoding.UTF8.GetString(name)}' claim"
+        );
 
     private List<string> ExtractAudience()
     {
