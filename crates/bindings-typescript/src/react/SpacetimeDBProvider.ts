@@ -64,9 +64,20 @@ export function SpacetimeDBProvider<
     [key]
   );
 
+  // A child's effects run before this provider's, so a child that calls
+  // `reconnect` on mount does so before the effect below has retained the
+  // connection, and `rebuild` has nothing to replace. Hold the builder until
+  // that effect runs.
+  const pendingReconnectRef = React.useRef<{
+    key: string;
+    builder: DbConnectionBuilder<DbConnection>;
+  } | null>(null);
+
   const reconnect = React.useCallback(
     (builder: DbConnectionBuilder<DbConnection>) => {
-      ConnectionManager.rebuild(key, builder);
+      if (ConnectionManager.rebuild(key, builder) === null) {
+        pendingReconnectRef.current = { key, builder };
+      }
     },
     [key]
   );
@@ -77,7 +88,19 @@ export function SpacetimeDBProvider<
   );
 
   React.useEffect(() => {
-    ConnectionManager.retain(key, connectionBuilder);
+    const pending = pendingReconnectRef.current;
+    pendingReconnectRef.current = null;
+    if (pending?.key !== key) {
+      ConnectionManager.retain(key, connectionBuilder);
+    } else if (ConnectionManager.getConnection(key)) {
+      // A connection survives from before (StrictMode remount, or a release
+      // still pending): replace it.
+      ConnectionManager.retain(key, connectionBuilder);
+      ConnectionManager.rebuild(key, pending.builder);
+    } else {
+      // Nothing to replace, so connect with the pending builder directly.
+      ConnectionManager.retain(key, pending.builder);
+    }
     return () => {
       ConnectionManager.release(key);
     };
