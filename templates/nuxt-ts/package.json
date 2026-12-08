@@ -14,10 +14,13 @@
   },
   "dependencies": {
     "spacetimedb": "workspace:*",
-    "nuxt": "~3.16.0",
+    "nuxt": "~3.21.11",
     "vue": "^3.5.13"
   },
   "devDependencies": {
     "typescript": "~5.6.2"
+  },
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
   }
 }

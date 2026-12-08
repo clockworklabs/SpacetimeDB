@@ -226,8 +226,8 @@ namespace SpacetimeDB
         public new global::SpacetimeDB.ModuleEnvironment Env => default;
         private readonly Local _db = new();
 
-        internal HandlerContext(Random random, Timestamp time)
-            : base(random, time) { }
+        internal HandlerContext(Identity sender, string? senderJwt, Random random, Timestamp time)
+            : base(sender, senderJwt, random, time) { }
 
         protected override global::SpacetimeDB.LocalBase CreateLocal() => _db;
 
@@ -286,7 +286,13 @@ namespace SpacetimeDB
     public sealed class Local : global::SpacetimeDB.LocalBase
     {
         public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles.DemoTable DemoTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "DemoTable"
+                )
+            );
     }
 
     public sealed record ViewContext : DbContext<Internal.LocalReadOnly>, Internal.IViewContext
@@ -323,6 +329,7 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
     {
         public const string? CaseConversionPolicy = "SnakeCase";
         public const string RootOnlyDeclarations = "";
+        public const string OutboxTables = "";
         public const int ReducerCount = 1;
         public const int ProcedureCount = 1;
         public const int HttpHandlerCount = 0;
@@ -339,7 +346,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
             ulong conn_id_1,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink error
+            global::SpacetimeDB.Internal.BytesSink error,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalReducer(
                 id,
@@ -351,7 +359,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalProcedure(
@@ -364,7 +373,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
             ulong conn_id_1,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink result_sink
+            global::SpacetimeDB.Internal.BytesSink result_sink,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalProcedure(
                 id,
@@ -376,11 +386,17 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
                 conn_id_1,
                 timestamp,
                 args,
-                result_sink
+                result_sink,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalHttpHandler(
             int id,
+            ulong sender_0,
+            ulong sender_1,
+            ulong sender_2,
+            ulong sender_3,
+            global::SpacetimeDB.Internal.BytesSource sender_jwt,
             global::SpacetimeDB.Timestamp timestamp,
             global::SpacetimeDB.Internal.BytesSource request,
             global::SpacetimeDB.Internal.BytesSource request_body,
@@ -389,6 +405,11 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
         ) =>
             global::ModuleRegistration.CallLocalHttpHandler(
                 id,
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
                 timestamp,
                 request,
                 request_body,
@@ -403,7 +424,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
             ulong sender_2,
             ulong sender_3,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink sink
+            global::SpacetimeDB.Internal.BytesSink sink,
+            int instanceId = 0
         ) =>
             global::ModuleRegistration.CallLocalView(
                 id,
@@ -412,31 +434,90 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
                 sender_2,
                 sender_3,
                 args,
-                sink
+                sink,
+                instanceId
             );
 
         public static global::SpacetimeDB.Internal.Errno CallLocalAnonymousView(
             int id,
             global::SpacetimeDB.Internal.BytesSource args,
-            global::SpacetimeDB.Internal.BytesSink sink
-        ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink);
+            global::SpacetimeDB.Internal.BytesSink sink,
+            int instanceId = 0
+        ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink, instanceId);
 
+        /// <summary>Registers only this assembly's declarations.</summary>
         public static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
             global::ModuleRegistration.Register(builder);
 
+        /// <summary>Registers this root and its dependencies without initializing the WASM host.</summary>
+        public static void RegisterModule(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
+            global::ModuleRegistration.RegisterModule(builder);
+
+        /// <summary>Creates this root's assembly placements without installing global state.</summary>
+        public static global::SpacetimeDB.Internal.NamespaceRegistry CreateNamespaces() =>
+            new global::SpacetimeDB.Internal.NamespaceRegistry(
+                new (int, string, string?, global::SpacetimeDB.CaseConversionPolicy, string[])[]
+                {
+                    (
+                        -1,
+                        "",
+                        null,
+                        global::SpacetimeDB.CaseConversionPolicy.SnakeCase,
+                        new string[]
+                        {
+                            "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        }
+                    ),
+                }
+            );
+
         public readonly struct Tables
         {
+            private global::SpacetimeDB.Internal.Local? __owner { get; }
+
+            public Tables(global::SpacetimeDB.Internal.Local? db)
+            {
+                __owner = db;
+            }
+
             public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles.DemoTable DemoTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "DemoTable"
+                    )
+                );
         }
 
         public readonly struct ReadOnlyTables
         {
+            private global::SpacetimeDB.Internal.LocalReadOnly? __owner { get; }
+
+            public ReadOnlyTables(global::SpacetimeDB.Internal.LocalReadOnly? db)
+            {
+                __owner = db;
+            }
+
             public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles.DemoTableReadOnly DemoTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "DemoTable"
+                    )
+                );
         }
 
-        public readonly partial struct Queries { }
+        public readonly partial struct Queries
+        {
+            private global::SpacetimeDB.QueryBuilder __owner { get; }
+
+            public Queries(global::SpacetimeDB.QueryBuilder from)
+            {
+                __owner = from;
+            }
+        }
     }
 
     public static class LocalTableExtensions
@@ -444,7 +525,13 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
         extension(global::SpacetimeDB.Local db)
         {
             public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles.DemoTable DemoTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "DemoTable"
+                    )
+                );
         }
     }
 
@@ -453,7 +540,13 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
         extension(global::SpacetimeDB.Internal.LocalReadOnly db)
         {
             public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles.DemoTableReadOnly DemoTable =>
-                new();
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "DemoTable"
+                    )
+                );
         }
     }
 
@@ -486,18 +579,6 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
 
     public static partial class AssemblyDescriptor
     {
-        private static class DemoTableSqlNameCache
-        {
-            internal static readonly global::SpacetimeDB.SqlTableName Name =
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(
-                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "DemoTable"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static DemoTableSqlNameCache() { }
-        }
-
         public readonly partial struct Queries
         {
             public global::SpacetimeDB.Table<
@@ -506,7 +587,10 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
                 DemoTableIxCols
             > DemoTable()
             {
-                var tableName = DemoTableSqlNameCache.Name;
+                var tableName = __owner.ResolveTableName(
+                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "DemoTable"
+                );
                 return new(tableName, new DemoTableCols(tableName), new DemoTableIxCols(tableName));
             }
         }
@@ -520,7 +604,7 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31
                 global::DemoTable,
                 DemoTableCols,
                 DemoTableIxCols
-            > DemoTable() => new AssemblyDescriptor.Queries().DemoTable();
+            > DemoTable() => new AssemblyDescriptor.Queries(from).DemoTable();
         }
     }
 }
@@ -531,11 +615,9 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
     public readonly struct DemoTable
         : global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>
     {
-        public static string LookupName =>
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "DemoTable"
-            );
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal DemoTable(global::SpacetimeDB.Internal.TableAccessor access) => __access = access;
 
         public static global::DemoTable ReadGenFields(
             System.IO.BinaryReader reader,
@@ -555,11 +637,6 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
                 PrimaryKey: [0],
                 Indexes:
                 [
-                    new(
-                        SourceName: "DemoTable_Id_idx_btree",
-                        AccessorName: "Id",
-                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
-                    ),
                     new(
                         SourceName: "DemoTable_Id_idx_btree",
                         AccessorName: "ById",
@@ -589,21 +666,27 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count =>
-            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoCount();
+            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoCount(__access);
 
         public IEnumerable<global::DemoTable> Iter() =>
-            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoIter();
+            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoIter(__access);
 
         public global::DemoTable Insert(global::DemoTable row) =>
-            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoInsert(row);
+            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoInsert(
+                __access,
+                row
+            );
 
         public bool Delete(global::DemoTable row) =>
-            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoDelete(row);
+            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoDelete(
+                __access,
+                row
+            );
 
         public ulong Clear() =>
-            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoClear();
+            global::SpacetimeDB.Internal.ITableView<DemoTable, global::DemoTable>.DoClear(__access);
 
-        public sealed class IdUniqueIndex
+        public sealed class ByIdUniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
                 DemoTable,
                 global::DemoTable,
@@ -611,17 +694,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
                 SpacetimeDB.BSATN.I32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "DemoTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdUniqueIndex() { }
-
-            internal IdUniqueIndex()
-                : base(__resolvedName) { }
+            internal ByIdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "DemoTable_Id_idx_btree") { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
@@ -631,36 +705,7 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
             public global::DemoTable Update(global::DemoTable row) => DoUpdate(row);
         }
 
-        private static IdUniqueIndex? __Id;
-        public IdUniqueIndex Id => __Id ??= new();
-
-        public sealed class ByIdIndex()
-            : SpacetimeDB.Internal.IndexBase<global::DemoTable>(__resolvedName)
-        {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "DemoTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static ByIdIndex() { }
-
-            public IEnumerable<global::DemoTable> Filter(int Id) =>
-                DoFilter(new SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(Id));
-
-            public ulong Delete(int Id) =>
-                DoDelete(new SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(Id));
-
-            public IEnumerable<global::DemoTable> Filter(global::SpacetimeDB.Bound<int> Id) =>
-                DoFilter(new SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(Id));
-
-            public ulong Delete(global::SpacetimeDB.Bound<int> Id) =>
-                DoDelete(new SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(Id));
-        }
-
-        private static ByIdIndex? __ById;
-        public ByIdIndex ById => __ById ??= new();
+        public ByIdUniqueIndex ById => new(__access);
     }
 }
 
@@ -711,17 +756,8 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles
     public sealed class DemoTableReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::DemoTable>
     {
-        private static readonly string __resolvedName =
-            global::SpacetimeDB.Internal.Module.ResolveName(
-                "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                "DemoTable"
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static DemoTableReadOnly() { }
-
-        internal DemoTableReadOnly()
-            : base(__resolvedName) { }
+        internal DemoTableReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
+            : base(access) { }
 
         /// <summary>
         /// Returns the number of rows in this table.
@@ -731,7 +767,7 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles
         /// </summary>
         public ulong Count => DoCount();
 
-        public sealed class IdIndex
+        public sealed class ByIdIndex
             : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
                 global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles.DemoTableReadOnly,
                 global::DemoTable,
@@ -739,56 +775,13 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles
                 SpacetimeDB.BSATN.I32
             >
         {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "DemoTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static IdIndex() { }
-
-            internal IdIndex()
-                : base(__resolvedName) { }
+            internal ByIdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "DemoTable_Id_idx_btree") { }
 
             public global::DemoTable? Find(int key) => FindSingle(key);
         }
 
-        private static IdIndex? __Id;
-        public IdIndex Id => __Id ??= new();
-
-        public sealed class ByIdIndex
-            : global::SpacetimeDB.Internal.ReadOnlyIndexBase<global::DemoTable>
-        {
-            private static readonly string __resolvedName =
-                global::SpacetimeDB.Internal.Module.ResolveName(
-                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "DemoTable_Id_idx_btree"
-                );
-
-            // Prevent eager initialization before the root installs namespace placements.
-            static ByIdIndex() { }
-
-            internal ByIdIndex()
-                : base(__resolvedName) { }
-
-            public IEnumerable<global::DemoTable> Filter(int Id) =>
-                DoFilter(
-                    new global::SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(
-                        Id
-                    )
-                );
-
-            public IEnumerable<global::DemoTable> Filter(global::SpacetimeDB.Bound<int> Id) =>
-                DoFilter(
-                    new global::SpacetimeDB.Internal.BTreeIndexBounds<int, SpacetimeDB.BSATN.I32>(
-                        Id
-                    )
-                );
-        }
-
-        private static ByIdIndex? __ById;
-        public ByIdIndex ById => __ById ??= new();
+        public ByIdIndex ById => new(__access);
     }
 }
 
@@ -798,7 +791,13 @@ namespace SpacetimeDB.Internal
     public sealed partial class LocalReadOnly
     {
         public global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles.DemoTableReadOnly DemoTable =>
-            new();
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "DemoTable"
+                )
+            );
     }
 }
 #endif
@@ -862,7 +861,7 @@ static class ModuleRegistration
     public static List<T> ToListOrEmpty<T>(T? value)
         where T : class => value is null ? new List<T>() : new List<T> { value };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     // In AOT mode we're building a library.
     // Main method won't be called automatically, so we need to export it as a preinit function.
     [UnmanagedCallersOnly(EntryPoint = "__preinit__10_init_csharp")]
@@ -893,25 +892,29 @@ static class ModuleRegistration
                 new SpacetimeDB.ProcedureContext(identity, connectionId, random, time)
         );
         SpacetimeDB.Internal.Module.SetHandlerContextConstructor(
-            (random, time) => new SpacetimeDB.HandlerContext(random, time)
+            (sender, senderJwt, random, time) =>
+                new SpacetimeDB.HandlerContext(sender, senderJwt, random, time)
         );
 #endif
 
 #if NET10_0_OR_GREATER
         global::SpacetimeDB.Internal.Module.InstallNamespaces(
-            new global::SpacetimeDB.Internal.NamespaceRegistry(
-                "explicitnames, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                global::SpacetimeDB.CaseConversionPolicy.SnakeCase,
-                new (string, string, string?, global::SpacetimeDB.CaseConversionPolicy)[] { }
-            )
+            global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.AssemblyDescriptor.CreateNamespaces()
         );
-        global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.AssemblyDescriptor.Register(
-            global::SpacetimeDB.Internal.Module.RootBuilder
-        );
+        RegisterModule(global::SpacetimeDB.Internal.Module.RootBuilder);
 #else
         Register(global::SpacetimeDB.Internal.Module.RootBuilder);
 #endif
     }
+
+#if NET10_0_OR_GREATER
+    internal static void RegisterModule(global::SpacetimeDB.Internal.ModuleBuilder builder)
+    {
+        global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.AssemblyDescriptor.Register(
+            builder
+        );
+    }
+#endif
 
     internal static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder)
     {
@@ -940,7 +943,7 @@ static class ModuleRegistration
 
     // Export entrypoints live in generated module code so all build modes can
     // dispatch directly to concrete generated functions.
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__describe_module__")]
 #endif
     public static void __describe_module__(SpacetimeDB.Internal.BytesSink d) =>
@@ -955,7 +958,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     )
     {
         try
@@ -967,7 +971,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -993,7 +998,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink result_sink
+        SpacetimeDB.Internal.BytesSink result_sink,
+        int instanceId = 0
     )
     {
         try
@@ -1005,7 +1011,8 @@ static class ModuleRegistration
                 sender_3,
                 conn_id_0,
                 conn_id_1,
-                timestamp
+                timestamp,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
                 args,
@@ -1030,7 +1037,8 @@ static class ModuleRegistration
         ulong sender_2,
         ulong sender_3,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     )
     {
         try
@@ -1039,7 +1047,8 @@ static class ModuleRegistration
                 sender_0,
                 sender_1,
                 sender_2,
-                sender_3
+                sender_3,
+                instanceId
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
@@ -1054,7 +1063,7 @@ static class ModuleRegistration
         }
     }
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_reducer__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_reducer__(
@@ -1098,7 +1107,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -1135,7 +1145,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink error
+        SpacetimeDB.Internal.BytesSink error,
+        int instanceId = 0
     ) =>
         id switch
         {
@@ -1148,7 +1159,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                error
+                error,
+                instanceId
             ),
             _ => SpacetimeDB.Internal.Module.WriteReducerError(
                 error,
@@ -1156,7 +1168,7 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_procedure__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_procedure__(
@@ -1197,7 +1209,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                result_sink
+                result_sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -1231,7 +1244,8 @@ static class ModuleRegistration
         ulong conn_id_1,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink result_sink
+        SpacetimeDB.Internal.BytesSink result_sink,
+        int instanceId = 0
     ) =>
         id switch
         {
@@ -1244,7 +1258,8 @@ static class ModuleRegistration
                 conn_id_1,
                 timestamp,
                 args,
-                result_sink
+                result_sink,
+                instanceId
             ),
             _ => throw new System.ArgumentOutOfRangeException(
                 nameof(id),
@@ -1253,11 +1268,16 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_http_handler__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_http_handler__(
         int id,
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource sender_jwt,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource request,
         SpacetimeDB.Internal.BytesSource request_body,
@@ -1282,6 +1302,11 @@ static class ModuleRegistration
         )
             return global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.AssemblyDescriptor.CallLocalHttpHandler(
                 localId,
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                sender_jwt,
                 timestamp,
                 request,
                 request_body,
@@ -1297,6 +1322,11 @@ static class ModuleRegistration
 #else
         return CallLocalHttpHandler(
             id,
+            sender_0,
+            sender_1,
+            sender_2,
+            sender_3,
+            sender_jwt,
             timestamp,
             request,
             request_body,
@@ -1308,6 +1338,11 @@ static class ModuleRegistration
 
     internal static SpacetimeDB.Internal.Errno CallLocalHttpHandler(
         int id,
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource sender_jwt,
         SpacetimeDB.Timestamp timestamp,
         SpacetimeDB.Internal.BytesSource request,
         SpacetimeDB.Internal.BytesSource request_body,
@@ -1323,7 +1358,7 @@ static class ModuleRegistration
             ),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_view__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_view__(
@@ -1358,7 +1393,8 @@ static class ModuleRegistration
                 sender_2,
                 sender_3,
                 args,
-                sink
+                sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -1378,15 +1414,16 @@ static class ModuleRegistration
         ulong sender_2,
         ulong sender_3,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     ) =>
         id switch
         {
-            0 => __call_view_0(sender_0, sender_1, sender_2, sender_3, args, sink),
+            0 => __call_view_0(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             _ => UnknownViewId(id),
         };
 
-#if EXPERIMENTAL_WASM_AOT || NET10_0_OR_GREATER
+#if SPACETIMEDB_WASM_AOT
     [UnmanagedCallersOnly(EntryPoint = "__call_view_anon__")]
 #endif
     public static SpacetimeDB.Internal.Errno __call_view_anon__(
@@ -1413,7 +1450,8 @@ static class ModuleRegistration
             return global::SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.AssemblyDescriptor.CallLocalAnonymousView(
                 localId,
                 args,
-                sink
+                sink,
+                0
             );
         localId -= global::SpacetimeDB
             .Generated
@@ -1429,7 +1467,8 @@ static class ModuleRegistration
     internal static SpacetimeDB.Internal.Errno CallLocalAnonymousView(
         int id,
         SpacetimeDB.Internal.BytesSource args,
-        SpacetimeDB.Internal.BytesSink sink
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
     ) =>
         id switch
         {

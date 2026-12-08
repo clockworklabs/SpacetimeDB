@@ -13,7 +13,7 @@ After [generating client bindings](./00200-codegen.md) for your module, you can 
 Before connecting, ensure you have:
 
 1. [Generated client bindings](./00200-codegen.md) for your module
-2. A published database running on SpacetimeDB (local or on [MainCloud](../../00300-resources/00100-how-to/00100-deploy/00100-maincloud.md))
+2. A published database running on SpacetimeDB (local or on [MainCloud](../../00250-how-to/00100-deploy/00100-maincloud.md))
 3. The database's URI and name or identity
 
 ## Basic Connection
@@ -232,7 +232,7 @@ Failure to advance the connection means your client will not receive any updates
 
 :::
 
-In Rust and TypeScript, the connection processes messages automatically via the browser's event loop or Node.js's event loop. No manual polling is required.
+TypeScript processes messages through the browser or Node.js event loop. Rust applications must advance their connection using `frame_tick()`, `run_threaded()`, `run_async()`, or the browser target's `run_background_task()`.
 
 ## Connection Lifecycle
 
@@ -327,10 +327,10 @@ let conn = DbConnection::builder()
         println!("Connected! Saving token...");
         // Save token for reconnection
     })
-    .on_connect_error(|_ctx, error| {
+    .on_connect_error(|_ctx, error, _next| {
         eprintln!("Connection failed: {}", error);
     })
-    .on_disconnect(|_ctx, error| {
+    .on_disconnect(|_ctx, error, _next| {
         if let Some(err) = error {
             eprintln!("Disconnected with error: {}", err);
         } else {
@@ -450,12 +450,36 @@ Without automatic reconnect, create a new connection after a connection loss. Se
 </TabItem>
 <TabItem value="rust" label="Rust">
 
-Automatic reconnect support is coming soon. For now, implement reconnection in your application: create a new connection and restore subscriptions after a connection loss.
+Enable `.with_automatic_reconnect()` to recover after an established connection drops. The same connection, table handles, callbacks, and subscription handles survive. While `is_reconnecting()` is true, cache reads return the last known rows. **Keep advancing the connection during outages**, using `frame_tick()`, `run_threaded()`, or `run_async()`; do not stop ticking when `is_active()` becomes false.
+
+`on_connect` fires only for the initial connection. Register `on_automatic_reconnect` for successful automatic reconnects. Both receive the connection, identity, and token. Subscriptions replay together in one atomic batch, and their `on_applied` callbacks fire again; unchanged rows do not fire row callbacks.
+
+`on_disconnect(|ctx, error, next| ...)` and `on_connect_error(|ctx, error, next| ...)` receive `Option<NextReconnect>`, with the next attempt number and `Duration`, or `None` when no retry is scheduled. Initial connection failures are not retried. `disconnect()` cancels recovery.
+
+Use `.with_automatic_reconnect_options(AutomaticReconnectOptions { min_delay, max_delay })` to configure backoff. Defaults are one second and 30 seconds, with exponential growth and 50% jitter clamped to the bounds. The SDK raises `min_delay` to 500 ms if it is lower, then raises `max_delay` to the greater of one second and `min_delay` if necessary.
+
+For expiring credentials, combine `.with_token(Some(initial_token))` and `.with_token_provider(|| async { /* return Result<String> */ })`. The provider refreshes near expiry or after rejection and must return a token for the same identity. Provider failures retry; rejection of a fresh token and identity changes are terminal.
+
+Function calls (i.e. reducers/procedures) made while reconnecting fail with a disconnected error. Calls interrupted by a drop may have executed: callback errors expose `is_unknown_result()`. Calls are never replayed. Subscription creation is queued during recovery, and cancellation removes a set from replay.
+
+Regenerate Rust bindings to expose `is_reconnecting()`. Lifecycle error callbacks gain the third argument; subscription `on_applied` closures must implement `FnMut`. `on_connect` remains `FnOnce`. Automatic reconnect requires a server supporting session replacement and batch subscriptions.
 
 </TabItem>
 <TabItem value="unreal" label="Unreal">
 
-Automatic reconnect support for the Unreal C++ SDK is coming soon. For now, implement reconnection in your application: create a new connection and restore subscriptions after a connection loss.
+Enable `->WithAutomaticReconnect()` to recover after an established connection drops. The connection, cached rows, subscription handles, and callbacks survive. While `IsReconnecting()` is true, reads return the last known rows. Keep automatic ticking enabled, or continue calling `FrameTick()` during outages even when `IsActive()` is false.
+
+`OnConnect` runs only for the initial connection. `OnAutomaticReconnect` takes the same delegate type and runs after recovery, before subscription replay. Register subscriptions and row callbacks once. Subscriptions replay in one atomic batch, and their `OnApplied` callbacks run again after reconciliation. Unchanged rows do not trigger row callbacks.
+
+`OnDisconnect` and `OnConnectError` keep their signatures. To see the retry schedule, register `OnDisconnectWithReconnect` or `OnConnectErrorWithReconnect`, which also receive `bWillReconnect`, `NextReconnectAttempt`, and `NextReconnectDelaySeconds`. When no retry is scheduled, these are `false`, `0`, and `0`. Initial connection failures are not retried; `Disconnect()` cancels recovery.
+
+Use `->WithAutomaticReconnectOptions(Options)` with `FAutomaticReconnectOptions` to configure backoff. `MinDelaySeconds` defaults to 1 and `MaxDelaySeconds` to 30. Delays grow exponentially with 50% jitter, clamped to these bounds. The SDK raises the minimum to 0.5 seconds if needed, then raises the maximum to the greater of one second and the minimum.
+
+For expiring credentials, combine `->WithToken(InitialToken)` and `->WithTokenProvider(Provider)`. The `FTokenProviderDelegate` receives a `UReconnectTokenRequest*`; complete it with `Request->Complete(NewToken, FString())`, or pass an error as the second argument. The provider can finish asynchronously and must return a token for the original identity. Provider failures retry; rejection of a fresh token and identity changes are terminal.
+
+Reducer calls made before `OnConnect` or during recovery are not sent: they return `0` and raise `OnUnhandledReducerError` with `CallError == ESpacetimeDBCallError::Disconnected`. Procedure calls made in those windows complete immediately with `CallError == ESpacetimeDBCallError::Disconnected`. Interrupted calls may have executed: their callback events carry `CallError == ESpacetimeDBCallError::UnknownResult`. Calls are never replayed. New subscriptions queue during recovery; cancelling a subscription removes it from replay.
+
+Regenerate C++ bindings to get the reconnect builder methods. Automatic reconnect requires a server supporting session replacement and batch subscriptions. See the [Unreal reference](./00800-unreal-reference.md#method-withautomaticreconnect) for the builder API.
 
 </TabItem>
 </Tabs>

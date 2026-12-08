@@ -27,6 +27,7 @@ members = [
     "views-subscribe",
     "views-query",
     "views-callable",
+    "views-args",
     "views-count",
     "views-auto-migrate-stable",
     "views-auto-migrate-stable-updated",
@@ -115,7 +116,11 @@ members = [
     # Log filtering tests
     "logs-level-filter",
 
+    # Tiered storage tests
+    "tiered-storage",
+
     # Misc tests
+    "idc-receiver",
     "namespaces",
     "new-user-flow",
     "module-nested-op",
