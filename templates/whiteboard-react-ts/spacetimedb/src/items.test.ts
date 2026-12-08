@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest';
+import { ITEMS_PER_CHANGE, POINTS_PER_PASTE } from './limits';
+import {
+  CODE,
+  items,
+  m,
+  newTest,
+  note,
+  onBoard,
+  OTHER_CODE,
+  points,
+  selectedBy,
+  stroke,
+  usage,
+  type Test,
+} from './test/harness';
+
+const recount = (test: Test) => {
+  const u = usage(test);
+  const onBoard = <R extends { boardId: bigint }>(rows: R[]) =>
+    rows.filter(r => r.boardId === u.boardId);
+  return {
+    items: onBoard(items(test)).length,
+    links: onBoard([...test.db.link.iter()]).length,
+    strokePoints: onBoard([...test.db.strokePoints.iter()]).reduce(
+      (n, r) => n + r.points.length,
+      0
+    ),
+  };
+};
+
+const counters = (test: Test) => {
+  const { items, links, strokePoints } = usage(test);
+  return { items, links, strokePoints };
+};
+
+describe('items', () => {
+  it('adds a note and selects it', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note('first'));
+    const [row] = items(test);
+    expect(row.kind).toEqual({ tag: 'Note', value: { text: 'first' } });
+    expect(selectedBy(test, alice)).toEqual([row.id]);
+  });
+
+  it('rejects bad boxes, colors, text and strokes', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    expect(() => alice.call(m.addNote, { ...note(), width: 2 })).toThrow(
+      'size'
+    );
+    expect(() => alice.call(m.addNote, { ...note(), x: 2_000_000 })).toThrow(
+      'off'
+    );
+    expect(() => alice.call(m.addNote, { ...note(), color: 99 })).toThrow(
+      'color'
+    );
+    expect(() => alice.call(m.addNote, note('x'.repeat(5000)))).toThrow('long');
+    expect(() =>
+      alice.call(m.addStroke, { ...stroke(), thickness: 5 })
+    ).toThrow('width');
+    const outside = {
+      ...points(),
+      points: [
+        { x: 0, y: 0, pressure: 0 },
+        { x: 500, y: 0, pressure: 0 },
+      ],
+    };
+    expect(() =>
+      alice.call(m.addStroke, { ...stroke(), points: outside })
+    ).toThrow('outside');
+    expect(items(test)).toEqual([]);
+  });
+
+  it('needs a board to write', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.leaveBoard, {});
+    expect(() => alice.call(m.addNote, note())).toThrow('Join a board');
+  });
+
+  it('turns live ink into a stroke with its points', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addInk, { color: 1, thickness: 3, points: points().points });
+    alice.call(m.addStroke, stroke());
+    expect(test.db.ink.count()).toBe(0n);
+    expect(test.db.strokePoints.count()).toBe(1n);
+    expect(counters(test)).toEqual(recount(test));
+  });
+
+  it('only changes items the tab has selected', () => {
+    const test = newTest();
+    const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
+    alice.call(m.addNote, note());
+    const [row] = items(test);
+    const box = { id: row.id, x: 50, y: 60, width: 200, height: 200 };
+    expect(() => bob.call(m.transformItems, { boxes: [box] })).toThrow(
+      'Select'
+    );
+    expect(() =>
+      bob.call(m.editText, { itemId: row.id, text: 'mine' })
+    ).toThrow();
+    alice.call(m.transformItems, { boxes: [box] });
+    alice.call(m.editText, { itemId: row.id, text: 'edited' });
+    alice.call(m.recolorItems, { itemIds: [row.id], color: 3 });
+    expect(test.db.item.id.find(row.id)).toMatchObject({
+      x: 50,
+      y: 60,
+      width: 200,
+      color: 3,
+      kind: { tag: 'Note', value: { text: 'edited' } },
+    });
+  });
+
+  it('every write takes a fresh stamp', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note());
+    const [row] = items(test);
+    alice.call(m.recolorItems, { itemIds: [row.id], color: 2 });
+    expect(test.db.item.id.find(row.id)!.stamp).toBeGreaterThan(row.stamp);
+  });
+
+  it('brings items to the front in their order', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addNote, note('b'));
+    alice.call(m.addNote, note('c'));
+    const [a, b] = items(test);
+    alice.call(m.selectItems, { itemIds: [b.id, a.id] });
+    alice.call(m.bringToFront, { itemIds: [b.id, a.id] });
+    const z = (id: bigint) => test.db.item.id.find(id)!.z;
+    expect(z(a.id)).toBeLessThan(z(b.id));
+    expect(z(a.id)).toBeGreaterThan(items(test)[2].z);
+  });
+
+  it('duplicates items with the arrows among them', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addStroke, stroke());
+    const [a, s] = items(test);
+    alice.call(m.addLink, { fromItemId: a.id, toItemId: s.id });
+    alice.call(m.selectItems, { itemIds: [a.id, s.id] });
+    alice.call(m.duplicateItems, { itemIds: [a.id, s.id] });
+    expect(items(test)).toHaveLength(4);
+    expect(test.db.link.count()).toBe(2n);
+    expect(test.db.strokePoints.count()).toBe(2n);
+    expect(selectedBy(test, alice)).toHaveLength(2);
+    expect(selectedBy(test, alice)).not.toContain(a.id);
+    expect(counters(test)).toEqual(recount(test));
+  });
+
+  it('pastes items through the same checks', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const kind = { tag: 'Note' as const, value: { text: 'pasted' } };
+    const item = {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      color: 0,
+      kind,
+      points: undefined,
+    };
+    alice.call(m.pasteItems, {
+      items: [item, { ...item, x: 200 }],
+      links: [{ from: 0, to: 1 }],
+    });
+    expect(items(test)).toHaveLength(2);
+    expect(test.db.link.count()).toBe(1n);
+
+    const paste = (args: Parameters<typeof m.pasteItems>[1]) => () =>
+      alice.call(m.pasteItems, args);
+    expect(paste({ items: [item], links: [{ from: 0, to: 0 }] })).toThrow(
+      'once'
+    );
+    expect(paste({ items: [item], links: [{ from: 0, to: 5 }] })).toThrow(
+      'missing'
+    );
+    expect(
+      paste({ items: [{ ...item, points: points() }], links: [] })
+    ).toThrow('points');
+    expect(
+      paste({ items: Array(ITEMS_PER_CHANGE + 1).fill(item), links: [] })
+    ).toThrow('Too many');
+    const heavy = {
+      ...points(),
+      points: Array(POINTS_PER_PASTE + 1).fill({ x: 0, y: 0, pressure: 0 }),
+    };
+    const strokeKind = { tag: 'Stroke' as const, value: { thickness: 3 } };
+    expect(
+      paste({
+        items: [{ ...item, kind: strokeKind, points: heavy }],
+        links: [],
+      })
+    ).toThrow('ink');
+    expect(items(test)).toHaveLength(2);
+  });
+
+  it('deleting an item deletes its arrows and points', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addStroke, stroke());
+    const [a, s] = items(test);
+    alice.call(m.addLink, { fromItemId: s.id, toItemId: a.id });
+    alice.call(m.selectItems, { itemIds: [s.id] });
+    alice.call(m.deleteItems, { itemIds: [s.id] });
+    expect(test.db.link.count()).toBe(0n);
+    expect(test.db.strokePoints.count()).toBe(0n);
+    expect(counters(test)).toEqual(recount(test));
+  });
+
+  it('the eraser deletes only strokes nobody holds', () => {
+    const test = newTest();
+    const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
+    alice.call(m.addNote, note());
+    alice.call(m.addStroke, stroke());
+    alice.call(m.addStroke, stroke(10));
+    const [n, held, free] = items(test);
+    bob.call(m.selectItems, { itemIds: [held.id] });
+    alice.call(m.selectItems, { itemIds: [] });
+    alice.call(m.eraseItems, { itemIds: [n.id, held.id, free.id, 999n] });
+    expect(items(test).map(r => r.id)).toEqual([n.id, held.id]);
+  });
+});
+
+describe('selection', () => {
+  it('is all or nothing', () => {
+    const test = newTest();
+    const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addNote, note('b'));
+    const [a, b] = items(test);
+    expect(selectedBy(test, alice)).toEqual([b.id]);
+    expect(() => bob.call(m.selectItems, { itemIds: [a.id, b.id] })).toThrow(
+      'Someone'
+    );
+    expect(selectedBy(test, bob)).toEqual([]);
+    bob.call(m.selectItems, { itemIds: [a.id] });
+    expect(selectedBy(test, bob)).toEqual([a.id]);
+    bob.call(m.selectItems, { itemIds: [] });
+    expect(selectedBy(test, bob)).toEqual([]);
+  });
+
+  it('never reaches another board', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const [eve] = onBoard(test, OTHER_CODE, 'eve');
+    alice.call(m.addNote, note());
+    const [row] = items(test);
+    expect(() => eve.call(m.selectItems, { itemIds: [row.id] })).toThrow(
+      'No such item'
+    );
+    expect(() =>
+      eve.call(m.addLink, { fromItemId: row.id, toItemId: row.id })
+    ).toThrow();
+    expect(() => eve.call(m.eraseItems, { itemIds: [row.id] })).not.toThrow();
+    expect(items(test)).toHaveLength(1);
+  });
+});
+
+describe('links', () => {
+  it('joins two different items once in either direction', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addNote, note('b'));
+    const [a, b] = items(test);
+    alice.call(m.addLink, { fromItemId: a.id, toItemId: b.id });
+    expect(() =>
+      alice.call(m.addLink, { fromItemId: b.id, toItemId: a.id })
+    ).toThrow();
+    expect(() =>
+      alice.call(m.addLink, { fromItemId: a.id, toItemId: a.id })
+    ).toThrow();
+    const [l] = [...test.db.link.iter()];
+    alice.call(m.deleteLink, { linkId: l.id });
+    expect(counters(test)).toEqual(recount(test));
+  });
+});

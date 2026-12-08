@@ -1,0 +1,102 @@
+import { Timestamp } from 'spacetimedb';
+import { SenderError } from 'spacetimedb/server';
+import { PEOPLE_PER_BOARD, PERSON_COLORS } from '../limits';
+import type { Ctx } from '../schema';
+import { presenceOf } from './access';
+import { forget, syncFlags } from './history';
+
+/** Takes a tab off the board. Its undo history stays for a rejoin. */
+export const dropPresence = (ctx: Ctx, presenceId: bigint) => {
+  ctx.db.presence.id.delete(presenceId);
+  ctx.db.selection.presenceId.delete(presenceId);
+  ctx.db.ink.presenceId.delete(presenceId);
+  ctx.db.bubble.presenceId.delete(presenceId);
+  ctx.db.spotlight.presenceId.delete(presenceId);
+};
+
+/** Deletes a tab's presence and everything keyed to it. */
+export const leavePresence = (ctx: Ctx, presenceId: bigint) => {
+  dropPresence(ctx, presenceId);
+  ctx.db.presencePrivate.presenceId.delete(presenceId);
+  forget(ctx, presenceId);
+};
+
+/** Drops a disconnected tab and starts the wait for it to rejoin. */
+export const disconnectPresence = (ctx: Ctx, presenceId: bigint) => {
+  dropPresence(ctx, presenceId);
+  const row = ctx.db.presencePrivate.presenceId.find(presenceId);
+  if (row)
+    ctx.db.presencePrivate.presenceId.update({
+      ...row,
+      lastActive: ctx.timestamp,
+    });
+};
+
+/** How many are on the board, and the color fewest of them have. */
+const crowd = (ctx: Ctx, boardId: bigint) => {
+  const uses = new Array<number>(PERSON_COLORS).fill(0);
+  let count = 0;
+  for (const p of ctx.db.presence.boardId.filter(boardId)) {
+    uses[p.color] += 1;
+    count += 1;
+  }
+  return { count, color: uses.indexOf(Math.min(...uses)) };
+};
+
+export const joinBoard = (
+  ctx: Ctx,
+  code: string,
+  previousPresenceId: bigint | undefined
+) => {
+  const connectionId = ctx.connectionId;
+  if (!connectionId) throw new SenderError('Join from a client connection');
+  const player = ctx.db.player.identity.find(ctx.sender);
+  if (!player) throw new SenderError('Choose a name first');
+  const board = ctx.db.board.code.find(code);
+  if (!board) throw new SenderError('No such board');
+
+  // A reconnecting tab takes back its id and undo history.
+  const previous =
+    previousPresenceId === undefined
+      ? undefined
+      : ctx.db.presencePrivate.presenceId.find(previousPresenceId);
+  const resumed =
+    previous?.identity.isEqual(ctx.sender) && previous.boardId === board.id
+      ? previous
+      : undefined;
+  const current = presenceOf(ctx);
+  if (current && current.id !== resumed?.presenceId)
+    leavePresence(ctx, current.id);
+  if (resumed) dropPresence(ctx, resumed.presenceId);
+
+  const { count, color } = crowd(ctx, board.id);
+  if (count >= PEOPLE_PER_BOARD) throw new SenderError('Board is full');
+  const presence = ctx.db.presence.insert({
+    id: resumed?.presenceId ?? 0n,
+    connectionId,
+    boardId: board.id,
+    name: player.name,
+    color,
+    canUndo: false,
+    canRedo: false,
+  });
+  if (resumed) {
+    ctx.db.presencePrivate.presenceId.update({
+      ...resumed,
+      lastActive: ctx.timestamp,
+    });
+    syncFlags(ctx, presence.id);
+  } else {
+    ctx.db.presencePrivate.insert({
+      presenceId: presence.id,
+      boardId: board.id,
+      identity: ctx.sender,
+      lastActive: ctx.timestamp,
+      lastChatAt: Timestamp.UNIX_EPOCH,
+      lastReactionAt: Timestamp.UNIX_EPOCH,
+    });
+  }
+  const usage = ctx.db.boardUsage.boardId.find(board.id);
+  if (usage)
+    ctx.db.boardUsage.boardId.update({ ...usage, lastActive: ctx.timestamp });
+};
