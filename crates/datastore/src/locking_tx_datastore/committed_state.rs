@@ -8,7 +8,7 @@ use super::{
 use crate::db_metrics::DB_METRICS;
 #[cfg(feature = "metrics")]
 use crate::system_tables::{ST_COLUMN_NAME, ST_CONSTRAINT_NAME, ST_INDEX_NAME, ST_SEQUENCE_NAME};
-use crate::system_tables::{ST_TABLE_CACHE_POLICY_ID, ST_TABLE_CACHE_POLICY_IDX};
+use crate::system_tables::{ST_TABLE_CACHE_POLICY_ID, ST_TABLE_CACHE_POLICY_IDX, ST_VIEW_EVENT_ID, ST_VIEW_EVENT_IDX};
 use crate::traits::TxOffset;
 use crate::{
     error::TableError,
@@ -432,6 +432,7 @@ impl CommittedState {
         self.create_table(ST_INBOUND_MSG_ID, schemas[ST_INBOUND_MSG_IDX].clone());
         self.create_table(ST_OUTBOX_ID, schemas[ST_OUTBOX_IDX].clone());
         self.create_table(ST_TABLE_CACHE_POLICY_ID, schemas[ST_TABLE_CACHE_POLICY_IDX].clone());
+        self.create_table(ST_VIEW_EVENT_ID, schemas[ST_VIEW_EVENT_IDX].clone());
 
         // Insert the sequences into `st_sequences`
         let (st_sequences, blob_store) =
