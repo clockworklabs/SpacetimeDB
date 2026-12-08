@@ -509,7 +509,12 @@ void consume;
 fn typescript_generation_preserves_existing_client_code() {
     for module in [compiled_module(), compiled_typescript_module()] {
         let options = CodegenOptions::default();
-        let legacy = existing_typescript_bindings();
+        // Bindings emitted by the last released CLI (2.16) must keep working with the current SDK.
+        let legacy = if std::ptr::eq(module, compiled_module()) {
+            existing_typescript_bindings()
+        } else {
+            existing_typescript_submodule_bindings()
+        };
         let current = generate(module, &TypeScript::default(), &options);
         let program = if std::ptr::eq(module, compiled_module()) {
             r#"
@@ -576,9 +581,7 @@ function consume(conn: DbConnection) {
 void consume; void Row; void Args; void Count;
 "#
         };
-        if std::ptr::eq(module, compiled_module()) {
-            compile_typescript_client(legacy, program);
-        }
+        compile_typescript_client(legacy, program);
         compile_typescript_client(current, program);
     }
 }
@@ -732,9 +735,18 @@ assert.equal(reducers.banPlayer1.name, 'banPlayer1');
     );
 }
 
+/// Output of the released 2.16 CLI for `module-test`.
 fn existing_typescript_bindings() -> Vec<spacetimedb_codegen::OutputFile> {
-    let files: std::collections::BTreeMap<String, String> =
-        toml::from_str(include_str!("fixtures/typescript_2_12.toml")).unwrap();
+    parse_fixture(include_str!("fixtures/typescript_2_16.toml"))
+}
+
+/// Output of the released 2.16 CLI for `module-test-ts`, which has a submodule.
+fn existing_typescript_submodule_bindings() -> Vec<spacetimedb_codegen::OutputFile> {
+    parse_fixture(include_str!("fixtures/typescript_2_16_submodules.toml"))
+}
+
+fn parse_fixture(toml_source: &str) -> Vec<spacetimedb_codegen::OutputFile> {
+    let files: std::collections::BTreeMap<String, String> = toml::from_str(toml_source).unwrap();
     files
         .into_iter()
         .map(|(filename, code)| spacetimedb_codegen::OutputFile { filename, code })
