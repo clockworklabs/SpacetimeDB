@@ -3,16 +3,21 @@ import { TestAuth } from 'spacetimedb/server/test-utils';
 import { describe, expect, it } from 'vitest';
 import {
   BOARD_IDLE_TIME,
-  BOARDS_PER_SWEEP,
+  BOARD_ROWS_PER_SWEEP,
   BUBBLE_LENGTH,
   CHAT_INTERVAL,
+  EMPTY_BOARD_TIME,
   IDLE_TIME,
   INK_POINTS_PER_TAB,
+  PLAYER_IDLE_TIME,
+  PLAYERS_PER_SWEEP,
   REACTION_INTERVAL,
   REACTIONS,
+  TABS_PER_SWEEP,
 } from './limits';
 import {
   CODE,
+  create,
   items,
   later,
   m,
@@ -23,6 +28,7 @@ import {
   selectedBy,
   tab,
   type Test,
+  usage,
 } from './test/harness';
 
 const at = (x: number, y: number) => ({
@@ -115,6 +121,8 @@ describe('chat and spotlight', () => {
 });
 
 describe('sweep', () => {
+  const codes = (test: Test) =>
+    [...test.db.board.iter()].map(b => b.code).sort();
   const sweep = (test: Test) =>
     test.withReducerTx(TestAuth.internal(), ctx =>
       m.sweep(ctx as never, {
@@ -155,22 +163,79 @@ describe('sweep', () => {
     expect(test.db.historyChange.count()).toBe(0n);
   });
 
-  it('deletes stale boards nobody is on, a batch at a time', () => {
+  it('forgets tabs a batch at a time, past open idle ones', () => {
     const test = newTest();
-    const codes = Array.from(
-      { length: BOARDS_PER_SWEEP + 1 },
-      (_, i) => `ABCDE${'23456789ABCDEFGHJKMNPQRSTUVWXYZ'[i]}22`
-    );
-    for (const code of codes)
-      tab(test, 'creator').call(m.createBoard, { code });
+    const names = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+    onBoard(test, CODE, ...names('open', TABS_PER_SWEEP));
+    later(test, 1n);
+    for (const name of names('gone', TABS_PER_SWEEP + 1)) {
+      const [t] = onBoard(test, OTHER_CODE, name);
+      test.withReducerTx(t.auth, ctx => m.clientDisconnected(ctx, {}));
+    }
+    later(test, IDLE_TIME + 1n);
+    sweep(test);
+    expect(Number(test.db.presencePrivate.count())).toBe(TABS_PER_SWEEP + 1);
+    sweep(test);
+    expect(Number(test.db.presencePrivate.count())).toBe(TABS_PER_SWEEP);
+  });
+
+  it('deletes stale boards nobody is on, a row budget at a time', () => {
+    const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
     alice.call(m.addNote, note());
+    create(test, 'BBBB2345');
+    later(test, 1n);
+    create(test, 'CCCC2345');
+    test.db.boardUsage.boardId.update({
+      ...usage(test, 'BBBB2345'),
+      items: BOARD_ROWS_PER_SWEEP,
+    });
     later(test, BOARD_IDLE_TIME + 1n);
     sweep(test);
-    expect(Number(test.db.board.count())).toBe(2);
+    expect(codes(test)).toEqual(['CCCC2345', CODE]);
     sweep(test);
-    expect([...test.db.board.iter()].map(b => b.code)).toEqual([CODE]);
+    expect(codes(test)).toEqual([CODE]);
     expect(items(test)).toHaveLength(1);
+  });
+
+  it('deletes empty boards sooner, and puts off boards in use', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note());
+    alice.call(m.leaveBoard, {});
+    create(test, 'BBBB2345');
+    onBoard(test, OTHER_CODE, 'bob');
+    later(test, EMPTY_BOARD_TIME + 1n);
+    sweep(test);
+    expect(codes(test)).toEqual([CODE, OTHER_CODE]);
+    expect(usage(test, OTHER_CODE).expiresAt.microsSinceUnixEpoch).toBe(
+      test.clock.now().microsSinceUnixEpoch + EMPTY_BOARD_TIME
+    );
+    later(test, BOARD_IDLE_TIME);
+    sweep(test);
+    expect(codes(test)).toEqual([OTHER_CODE]);
+  });
+
+  it('forgets names a batch at a time', () => {
+    const test = newTest();
+    for (let i = 0; i <= PLAYERS_PER_SWEEP; i++)
+      tab(test, `p${i}`).call(m.setName, { name: `p${i}` });
+    later(test, PLAYER_IDLE_TIME + 1n);
+    sweep(test);
+    expect(test.db.player.count()).toBe(1n);
+  });
+
+  it('forgets names not seen for a while, but not those of tabs still around', () => {
+    const test = newTest();
+    onBoard(test, CODE, 'bob');
+    tab(test, 'alice').call(m.setName, { name: 'alice' });
+    later(test, PLAYER_IDLE_TIME + 1n);
+    sweep(test);
+    expect([...test.db.player.iter()].map(p => p.name)).toEqual(['bob']);
+    later(test, PLAYER_IDLE_TIME + 1n);
+    sweep(test);
+    expect(test.db.player.count()).toBe(1n);
   });
 });
 

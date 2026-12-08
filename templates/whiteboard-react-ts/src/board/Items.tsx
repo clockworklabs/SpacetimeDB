@@ -3,38 +3,10 @@ import { ME_COLOR, PERSON_COLORS } from '../config.ts';
 import { viewOf } from '../items/index.ts';
 import type { Item, StrokePoints } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
-import { visibleBox } from './camera.ts';
 import { intersects } from './geometry.ts';
 import { useMeId } from './people.ts';
 import { useSession } from './session.ts';
-
-/** Board units drawn beyond the screen, so small pans don't re-render. */
-const MARGIN = 0.5;
-/** Steps the visible box snaps to, as a share of the screen. */
-const STEP = 0.25;
-
-/** The board box to draw, snapped so it only changes after a real move. */
-const useDrawnBox = () => {
-  const s = useSession();
-  const key = useStore(s.camera, cam => {
-    const { width, height } = s.screen.get();
-    const box = visibleBox(cam, { width, height });
-    const sx = box.width * STEP || 1;
-    const sy = box.height * STEP || 1;
-    return `${Math.floor(box.x / sx)}:${Math.floor(box.y / sy)}:${Math.round(Math.log2(cam.zoom) * 4)}:${width}:${height}`;
-  });
-  return useMemo(() => {
-    const box = visibleBox(s.camera.get(), s.screen.get());
-    return {
-      x: box.x - box.width * MARGIN,
-      y: box.y - box.height * MARGIN,
-      width: box.width * (1 + 2 * MARGIN),
-      height: box.height * (1 + 2 * MARGIN),
-    };
-    // `key` stands for the camera and screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, s]);
-};
+import { useDrawnBox } from './useDrawnBox.ts';
 
 type NodeProps = {
   item: Item;

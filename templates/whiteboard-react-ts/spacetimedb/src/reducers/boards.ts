@@ -1,20 +1,27 @@
 import { SenderError, t } from 'spacetimedb/server';
-import { presenceOf } from '../board/access';
+import { olderThan, presenceOf } from '../board/access';
+import { expiryOf } from '../board/boards';
 import * as presence from '../board/presence';
-import { CODE_PATTERN } from '../limits';
+import { BOARD_CREATE_INTERVAL, CODE_PATTERN } from '../limits';
 import spacetimedb from '../schema';
 
 // The client makes the code: `ctx.random` is seeded from the reducer
 // timestamp, so a server-made code could be guessed.
+// shortcut: limits one identity, and identities are free. Limit connections at the edge.
 export const createBoard = spacetimedb.reducer(
   { code: t.string() },
   (ctx, { code }) => {
     if (!CODE_PATTERN.test(code)) throw new SenderError('Malformed board code');
+    const player = ctx.db.player.identity.find(ctx.sender);
+    if (!player) throw new SenderError('Choose a name first');
     if (ctx.db.board.code.find(code)) throw new SenderError('Code is taken');
+    if (!olderThan(ctx, player.lastBoardAt, BOARD_CREATE_INTERVAL))
+      throw new SenderError('Slow down');
+    ctx.db.player.identity.update({ ...player, lastBoardAt: ctx.timestamp });
     const board = ctx.db.board.insert({ id: 0n, code });
     ctx.db.boardUsage.insert({
       boardId: board.id,
-      lastActive: ctx.timestamp,
+      expiresAt: expiryOf(ctx, { items: 0 }),
       items: 0,
       links: 0,
       strokePoints: 0,

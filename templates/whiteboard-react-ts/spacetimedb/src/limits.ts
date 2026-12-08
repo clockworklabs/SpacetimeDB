@@ -36,7 +36,13 @@ export const REACTION_INTERVAL = 150n * MILLI;
 
 export const IDLE_TIME = 10n * MINUTE;
 export const BOARD_IDLE_TIME = 30n * DAY;
+export const EMPTY_BOARD_TIME = 7n * DAY;
+export const PLAYER_IDLE_TIME = 30n * DAY;
+export const BOARD_CREATE_INTERVAL = 10n * SECOND;
 export const ACTIVITY_RESOLUTION = 30n * SECOND;
 export const SWEEP_INTERVAL = MINUTE;
-export const BOARDS_PER_SWEEP = 20;
+export const TABS_PER_SWEEP = 50;
+export const PLAYERS_PER_SWEEP = 100;
+/** Rows of stale boards one sweep deletes; it always takes at least one board. */
+export const BOARD_ROWS_PER_SWEEP = 20_000;
 export const DUPLICATE_OFFSET = 24;

@@ -41,11 +41,16 @@ export type Tab = ReturnType<typeof tab>;
 export const CODE = 'K7QX2MPA';
 export const OTHER_CODE = 'WHYZ3456';
 
+/** Creates a board from its own identity, clear of the creation interval. */
+export const create = (test: Test, code: string) => {
+  const creator = tab(test, `creator-${code}`);
+  creator.call(m.setName, { name: 'creator' });
+  creator.call(m.createBoard, { code });
+};
+
 /** Named tabs joined to one board. */
 export const onBoard = (test: Test, code: string, ...names: string[]) => {
-  if (!test.db.board.code.find(code)) {
-    tab(test, 'creator').call(m.createBoard, { code });
-  }
+  if (!test.db.board.code.find(code)) create(test, code);
   return names.map(name => {
     const t = tab(test, name);
     t.call(m.setName, { name });

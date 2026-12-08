@@ -13,4 +13,6 @@ import {
 export default __t.row({
   identity: __t.identity().primaryKey(),
   name: __t.string(),
+  lastSeen: __t.timestamp().name('last_seen'),
+  lastBoardAt: __t.timestamp().name('last_board_at'),
 });

@@ -1,8 +1,9 @@
 import { memo, useCallback } from 'react';
 import type { Link } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
-import { arrowPath } from './geometry.ts';
+import { arrowBox, arrowPath, intersects } from './geometry.ts';
 import { useSession } from './session.ts';
+import { useDrawnBox } from './useDrawnBox.ts';
 
 const LinkPath = memo(
   ({ link, d, picked }: { link: Link; d: string; picked: boolean }) => {
@@ -34,6 +35,7 @@ export const Links = () => {
   const links = useStore(s.data, d => d.links);
   const items = useStore(s.data, d => d.items);
   const picked = useStore(s.ui, u => u.link);
+  const drawn = useDrawnBox();
   return (
     <svg className="links" aria-hidden="true">
       <defs>
@@ -63,7 +65,7 @@ export const Links = () => {
       {[...links.values()].map(link => {
         const from = items.get(link.fromItemId);
         const to = items.get(link.toItemId);
-        if (!from || !to) return null;
+        if (!from || !to || !intersects(arrowBox(from, to), drawn)) return null;
         return (
           <LinkPath
             key={link.id.toString()}

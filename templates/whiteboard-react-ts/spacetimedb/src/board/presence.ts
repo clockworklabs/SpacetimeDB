@@ -3,15 +3,24 @@ import { SenderError } from 'spacetimedb/server';
 import { PEOPLE_PER_BOARD, PERSON_COLORS } from '../limits';
 import type { Ctx } from '../schema';
 import { presenceOf } from './access';
+import { touchBoard } from './boards';
 import { forget, syncFlags } from './history';
 
 /** Takes a tab off the board. Its undo history stays for a rejoin. */
 export const dropPresence = (ctx: Ctx, presenceId: bigint) => {
+  const row = ctx.db.presence.id.find(presenceId);
   ctx.db.presence.id.delete(presenceId);
   ctx.db.selection.presenceId.delete(presenceId);
   ctx.db.ink.presenceId.delete(presenceId);
   ctx.db.bubble.presenceId.delete(presenceId);
   ctx.db.spotlight.presenceId.delete(presenceId);
+  if (!row) return;
+  // Idle clocks run from when the board and name were last in use.
+  touchBoard(ctx, row.boardId);
+  const owner = ctx.db.presencePrivate.presenceId.find(presenceId);
+  const player = owner && ctx.db.player.identity.find(owner.identity);
+  if (player)
+    ctx.db.player.identity.update({ ...player, lastSeen: ctx.timestamp });
 };
 
 /** Deletes a tab's presence and everything keyed to it. */
@@ -96,7 +105,6 @@ export const joinBoard = (
       lastReactionAt: Timestamp.UNIX_EPOCH,
     });
   }
-  const usage = ctx.db.boardUsage.boardId.find(board.id);
-  if (usage)
-    ctx.db.boardUsage.boardId.update({ ...usage, lastActive: ctx.timestamp });
+  ctx.db.player.identity.update({ ...player, lastSeen: ctx.timestamp });
+  touchBoard(ctx, board.id);
 };

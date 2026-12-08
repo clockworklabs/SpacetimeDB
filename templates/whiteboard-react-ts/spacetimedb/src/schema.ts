@@ -178,13 +178,15 @@ export const spotlight = table(
   }
 );
 
-// Private: no view reads these.
+// Private: no view reads these, except `my_player` for the caller's own row.
 
 export const player = table(
   { name: 'player' },
   {
     identity: t.identity().primaryKey(),
     name: t.string(),
+    lastSeen: t.timestamp().index('btree'),
+    lastBoardAt: t.timestamp(),
   }
 );
 
@@ -204,7 +206,7 @@ export const boardUsage = table(
   { name: 'board_usage' },
   {
     boardId: t.u64().primaryKey(),
-    lastActive: t.timestamp().index('btree'),
+    expiresAt: t.timestamp().index('btree'),
     items: t.u32(),
     links: t.u32(),
     strokePoints: t.u32(),
@@ -284,6 +286,7 @@ export type PointsData = Infer<typeof PointsData>;
 export type StrokePoint = Infer<typeof StrokePoint>;
 export type Link = Infer<typeof link.rowType>;
 export type Presence = Infer<typeof presence.rowType>;
+export type Player = Infer<typeof player.rowType>;
 export type Change = Infer<typeof Change>;
 export type Merge = Infer<typeof Merge>;
 export type HistoryStack = Infer<typeof HistoryStack>['tag'];

@@ -63,7 +63,7 @@ export type BoardStrokePoints = __Infer<typeof BoardStrokePoints>;
 
 export const BoardUsage = __t.object('BoardUsage', {
   boardId: __t.u64(),
-  lastActive: __t.timestamp(),
+  expiresAt: __t.timestamp(),
   items: __t.u32(),
   links: __t.u32(),
   strokePoints: __t.u32(),
@@ -272,6 +272,8 @@ export type PasteLink = __Infer<typeof PasteLink>;
 export const Player = __t.object('Player', {
   identity: __t.identity(),
   name: __t.string(),
+  lastSeen: __t.timestamp(),
+  lastBoardAt: __t.timestamp(),
 });
 export type Player = __Infer<typeof Player>;
 

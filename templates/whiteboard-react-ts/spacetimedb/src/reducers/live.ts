@@ -66,6 +66,9 @@ const CHECKS: {
 // Pointer traffic doesn't count as activity, so an open but idle tab still
 // releases its selection.
 
+// shortcut: no rate limit, since one would add a stored write to every call.
+// The client throttles; limit messages per connection at the edge.
+
 /** Broadcasts the tab's pointer. Nothing is stored. */
 export const movePointer = spacetimedb.reducer(
   { x: t.i32(), y: t.i32(), action: PointerAction },

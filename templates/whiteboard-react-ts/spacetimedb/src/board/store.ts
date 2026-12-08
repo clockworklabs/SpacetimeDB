@@ -11,6 +11,7 @@ import {
   POINTS_PER_BOARD,
 } from '../limits';
 import type { Change, Ctx, Item, ItemData, Link, PointsData } from '../schema';
+import { expiryOf } from './boards';
 
 export type NewItem = Box & {
   color: number;
@@ -213,7 +214,7 @@ class BoardWriter {
   }
 
   save() {
-    this.#usage.lastActive = this.ctx.timestamp;
+    this.#usage.expiresAt = expiryOf(this.ctx, this.#usage);
     this.ctx.db.boardUsage.boardId.update(this.#usage);
   }
 }

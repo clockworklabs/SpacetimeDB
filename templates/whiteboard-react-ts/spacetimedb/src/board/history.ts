@@ -204,7 +204,7 @@ export const revert = (ctx: Ctx, me: Presence, from: HistoryStack) => {
     const held = ctx.db.selection.itemId.find(id);
     return !!held && held.presenceId !== me.id;
   };
-  for (let step; (step = newest(steps, from));) {
+  for (let step; (step = newest(steps, from)); ) {
     const change = changeOf(ctx, step);
     drop(ctx, step);
     steps.splice(steps.indexOf(step), 1);

@@ -152,7 +152,7 @@ const sideToward = (
 };
 
 /** A curve leaving `from` on the side facing `to`, ending on the side facing back. */
-export const arrowPath = (from: Box, to: Box | Point) => {
+const arrowCurve = (from: Box, to: Box | Point): Point[] => {
   const target = 'width' in to ? center(to) : to;
   const a = sideToward(from, target);
   const b =
@@ -160,8 +160,17 @@ export const arrowPath = (from: Box, to: Box | Point) => {
   const reach = Math.max(24, Math.hypot(b.x - a.x, b.y - a.y) / 3);
   const c1 = { x: a.x + a.dx * reach, y: a.y + a.dy * reach };
   const c2 = { x: b.x + b.dx * reach, y: b.y + b.dy * reach };
+  return [a, c1, c2, b];
+};
+
+export const arrowPath = (from: Box, to: Box | Point) => {
+  const [a, c1, c2, b] = arrowCurve(from, to);
   return `M${a.x} ${a.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${b.x} ${b.y}`;
 };
+
+/** Holds the whole arrow, since a curve stays inside its control points. */
+export const arrowBox = (from: Box, to: Box): Box =>
+  bounds(arrowCurve(from, to).map(p => ({ ...p, width: 0, height: 0 })))!;
 
 const PRESSURE_DEFAULT = 128;
 

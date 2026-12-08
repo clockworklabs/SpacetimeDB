@@ -23,7 +23,7 @@ const fakeTable = (rows: unknown[] = []) => {
 
 const CODE = 'K7QX2MPA';
 
-const fakeConnection = () => {
+const fakeConnection = (failure?: string) => {
   const tables = new Map<string, ReturnType<typeof fakeTable>>([
     ['boardByCode', fakeTable([{ id: 1n, code: CODE }])],
   ]);
@@ -38,11 +38,13 @@ const fakeConnection = () => {
   );
   const subscriptionBuilder = () => {
     let applied = () => {};
+    let failed = (_ctx: { event?: Error }) => {};
     const builder = {
       onApplied: (cb: () => void) => ((applied = cb), builder),
-      onError: () => builder,
+      onError: (cb: typeof failed) => ((failed = cb), builder),
       subscribe: () => {
-        applied();
+        if (failure) failed({ event: new Error(failure) });
+        else applied();
         return { isEnded: () => false, unsubscribe: () => {} };
       },
     };
@@ -89,6 +91,16 @@ describe('board data', () => {
     items.delete(note(3n));
     await settle();
     expect(board.get().items.has(7n)).toBe(false);
+    board.close();
+  });
+
+  it('reports why a subscription failed', () => {
+    const { conn } = fakeConnection('Unknown view');
+    const board = openBoard(conn, CODE);
+    expect(board.get()).toMatchObject({
+      status: 'failed',
+      error: 'Unknown view',
+    });
     board.close();
   });
 });

@@ -27,7 +27,9 @@ type Rows = {
 type Field = keyof Rows;
 
 export type BoardData = {
-  status: 'loading' | 'ready' | 'missing';
+  status: 'loading' | 'ready' | 'missing' | 'failed';
+  /** Why the subscription failed. */
+  error?: string;
   board: Board | undefined;
 } & { readonly [F in Field]: ReadonlyMap<bigint, Rows[F]> };
 
@@ -202,7 +204,13 @@ export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
   const handle = conn
     .subscriptionBuilder()
     .onApplied(load)
-    .onError(() => store.set(prev => ({ ...prev, status: 'missing' })))
+    .onError(ctx =>
+      store.set(prev => ({
+        ...prev,
+        status: 'failed',
+        error: ctx.event?.message ?? 'Could not load the board',
+      }))
+    )
     .subscribe([
       `SELECT * FROM board_by_code(${quoted})`,
       ...FIELDS.map(f => `SELECT * FROM ${all[f].view}(${quoted})`),

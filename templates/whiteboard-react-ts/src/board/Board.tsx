@@ -156,6 +156,7 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
 
   useEffect(() => {
     if (status === 'missing') onLeave(`No board ${s.code}`);
+    if (status === 'failed') onLeave(s.data.get().error);
   }, [s, status, onLeave]);
 
   return (

@@ -1,8 +1,17 @@
 import { TestAuth } from 'spacetimedb/server/test-utils';
 import { describe, expect, it } from 'vitest';
-import { PEOPLE_PER_BOARD } from './limits';
+import {
+  BOARD_CREATE_INTERVAL,
+  BOARD_IDLE_TIME,
+  EMPTY_BOARD_TIME,
+  IDLE_TIME,
+  PEOPLE_PER_BOARD,
+} from './limits';
 import {
   CODE,
+  create,
+  items,
+  later,
   m,
   newTest,
   note,
@@ -11,6 +20,7 @@ import {
   tab,
   type Tab,
   type Test,
+  usage,
 } from './test/harness';
 
 const disconnect = (test: Test, t: Tab) =>
@@ -20,6 +30,7 @@ describe('boards and presence', () => {
   it('rejects malformed and taken codes', () => {
     const test = newTest();
     const t = tab(test, 'alice');
+    t.call(m.setName, { name: 'Alice' });
     expect(() => t.call(m.createBoard, { code: 'short' })).toThrow('Malformed');
     expect(() => t.call(m.createBoard, { code: 'K7QX2MPI' })).toThrow(
       'Malformed'
@@ -28,10 +39,51 @@ describe('boards and presence', () => {
     expect(() => t.call(m.createBoard, { code: CODE })).toThrow('taken');
   });
 
+  it('needs a name to create a board, and paces one identity', () => {
+    const test = newTest();
+    const t = tab(test, 'alice');
+    expect(() => t.call(m.createBoard, { code: CODE })).toThrow('name');
+    t.call(m.setName, { name: 'Alice' });
+    t.call(m.createBoard, { code: CODE });
+    expect(() => t.call(m.createBoard, { code: OTHER_CODE })).toThrow(
+      'Slow down'
+    );
+    later(test, BOARD_CREATE_INTERVAL + 1n);
+    t.call(m.createBoard, { code: OTHER_CODE });
+  });
+
+  it('restarts a board’s idle clock on join, edit and leave', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const left = () =>
+      usage(test).expiresAt.microsSinceUnixEpoch -
+      test.clock.now().microsSinceUnixEpoch;
+    expect(left()).toBe(EMPTY_BOARD_TIME);
+    alice.call(m.addNote, note());
+    expect(left()).toBe(BOARD_IDLE_TIME);
+    const [row] = items(test);
+    alice.call(m.deleteItems, { itemIds: [row.id] });
+    expect(left()).toBe(EMPTY_BOARD_TIME);
+    alice.call(m.undo, {});
+    expect(left()).toBe(BOARD_IDLE_TIME);
+    later(test, IDLE_TIME);
+    disconnect(test, alice);
+    expect(left()).toBe(BOARD_IDLE_TIME);
+  });
+
+  it('marks a name seen when its tab goes', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    later(test, IDLE_TIME);
+    alice.call(m.leaveBoard, {});
+    const player = [...test.db.player.iter()].find(p => p.name === 'alice')!;
+    expect(player.lastSeen).toEqual(test.clock.now());
+  });
+
   it('needs a name and an existing board to join', () => {
     const test = newTest();
     const t = tab(test, 'alice');
-    t.call(m.createBoard, { code: CODE });
+    create(test, CODE);
     const join = (code: string) =>
       t.call(m.joinBoard, { code, previousPresenceId: undefined });
     expect(() => join(CODE)).toThrow('name');

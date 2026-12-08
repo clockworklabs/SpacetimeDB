@@ -1,4 +1,24 @@
+import { Timestamp } from 'spacetimedb';
+import { BOARD_IDLE_TIME, EMPTY_BOARD_TIME } from '../limits';
 import type { Ctx } from '../schema';
+
+/** When the sweep deletes a board nobody is on. Empty boards go sooner. */
+export const expiryOf = (ctx: Ctx, usage: { items: number }) =>
+  new Timestamp(
+    ctx.timestamp.microsSinceUnixEpoch +
+      (usage.items ? BOARD_IDLE_TIME : EMPTY_BOARD_TIME)
+  );
+
+/** Restarts the board's idle clock. */
+export const touchBoard = (ctx: Ctx, boardId: bigint) => {
+  const usage = ctx.db.boardUsage.boardId.find(boardId);
+  if (usage) {
+    ctx.db.boardUsage.boardId.update({
+      ...usage,
+      expiresAt: expiryOf(ctx, usage),
+    });
+  }
+};
 
 /** Deletes a board nobody is on, with everything on it. */
 export const deleteBoard = (ctx: Ctx, boardId: bigint) => {
