@@ -309,6 +309,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                 change_scheduled_functions_and_lifetimes_visibility(&tables, &mut reducers, &mut procedures)?;
                 attach_view_primary_keys(&mut views, view_primary_keys)?;
                 assign_query_view_primary_keys(&tables, &mut views);
+                infer_event_views(&tables, &mut views);
 
                 Ok((tables, types, reducers, procedures, views, http_handlers_and_routes))
             },
@@ -1182,6 +1183,8 @@ impl<'a> ModuleValidatorV10<'a> {
             return_type_for_generate,
             product_type_ref,
             primary_key: None,
+            // Set by `infer_event_views`.
+            is_event: false,
             return_columns,
             param_columns,
         })
@@ -1544,6 +1547,44 @@ fn assign_query_view_primary_keys(tables: &IdentifierMap<TableDef>, views: &mut 
                 .or_else(|| primary_key_for_product_type_ref(product_type_ref)),
             None => view.primary_key,
         };
+    }
+}
+
+/// Mark query views whose row type belongs only to event tables as event views.
+///
+/// Never rejects a module: the host revalidates deployed modules on every load.
+/// Only this module's tables are considered, not its submodules'.
+fn infer_event_views(tables: &IdentifierMap<TableDef>, views: &mut IndexMap<Identifier, ViewDef>) {
+    for view in views.values_mut() {
+        assert!(
+            !view.is_event,
+            "view `{}` was marked as an event view before inference",
+            view.name
+        );
+
+        let Some((product_type_ref, kind)) = extract_view_return_product_type_ref(&view.return_type) else {
+            continue;
+        };
+        assert_eq!(product_type_ref, view.product_type_ref);
+        // Function views can read event tables by keys that go stale, so only query views qualify.
+        if kind != ViewKind::Query {
+            continue;
+        }
+
+        let mut has_event_table = false;
+        let mut has_ordinary_table = false;
+        for table in tables.values() {
+            if table.product_type_ref != product_type_ref {
+                continue;
+            }
+            if table.is_event {
+                has_event_table = true;
+            } else {
+                has_ordinary_table = true;
+            }
+        }
+
+        view.is_event = has_event_table && !has_ordinary_table;
     }
 }
 
@@ -3774,6 +3815,131 @@ mod tests {
         let def: ModuleDef = builder.finish().try_into().unwrap();
         assert_eq!(def.view("all_people").unwrap().primary_key, Some(ColId(0)));
         assert_eq!(def.view("person_by_id").unwrap().primary_key, None);
+    }
+
+    fn hit_row() -> ProductType {
+        ProductType::from([("target", AlgebraicType::U64), ("amount", AlgebraicType::U32)])
+    }
+
+    fn query_of(row_ref: AlgebraicTypeRef) -> AlgebraicType {
+        AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(row_ref))])
+    }
+
+    fn is_event_view(def: &ModuleDef, view: &str) -> bool {
+        def.view(view).expect("view should exist").is_event
+    }
+
+    #[test]
+    fn query_view_over_event_table_is_event_view() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let hit_ref = builder
+            .build_table_with_new_type("hit", hit_row(), true)
+            .with_event(true)
+            .finish();
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+        builder.add_view(
+            "hits_on",
+            1,
+            true,
+            true,
+            ProductType::from([("target", AlgebraicType::U64)]),
+            query_of(hit_ref),
+        );
+
+        let def: ModuleDef = builder.finish().try_into().unwrap();
+        assert!(is_event_view(&def, "hits"));
+        assert!(
+            is_event_view(&def, "hits_on"),
+            "view arguments don't prevent an event view"
+        );
+    }
+
+    #[test]
+    fn query_view_over_ordinary_table_is_not_event_view() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let counter_ref = builder.build_table_with_new_type("counter", hit_row(), true).finish();
+        builder.add_view("counters", 0, true, true, ProductType::unit(), query_of(counter_ref));
+
+        let def: ModuleDef = builder.finish().try_into().unwrap();
+        assert!(!is_event_view(&def, "counters"));
+    }
+
+    #[test]
+    fn function_view_over_event_table_is_not_event_view() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let hit_ref = builder
+            .build_table_with_new_type("hit", hit_row(), true)
+            .with_event(true)
+            .finish();
+        builder.add_view(
+            "hits_vec",
+            0,
+            true,
+            true,
+            ProductType::unit(),
+            AlgebraicType::array(AlgebraicType::Ref(hit_ref)),
+        );
+        builder.add_view(
+            "hit_opt",
+            1,
+            true,
+            true,
+            ProductType::unit(),
+            AlgebraicType::option(AlgebraicType::Ref(hit_ref)),
+        );
+
+        let def: ModuleDef = builder.finish().try_into().unwrap();
+        assert!(!is_event_view(&def, "hits_vec"));
+        assert!(!is_event_view(&def, "hit_opt"));
+    }
+
+    #[test]
+    fn row_type_shared_with_ordinary_table_is_not_event_view() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let hit_ref = builder
+            .build_table_with_new_type("hit", hit_row(), true)
+            .with_event(true)
+            .finish();
+        builder.build_table("hit_log", hit_ref).finish();
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+
+        let def: ModuleDef = builder.finish().try_into().unwrap();
+        assert!(!is_event_view(&def, "hits"));
+    }
+
+    #[test]
+    fn row_type_shared_by_two_event_tables_is_event_view() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let hit_ref = builder
+            .build_table_with_new_type("hit", hit_row(), true)
+            .with_event(true)
+            .finish();
+        builder.build_table("crit", hit_ref).with_event(true).finish();
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+
+        let def: ModuleDef = builder.finish().try_into().unwrap();
+        assert!(is_event_view(&def, "hits"));
+    }
+
+    #[test]
+    fn event_tables_count_only_in_the_views_own_module() {
+        let mut child = RawModuleDefV10Builder::new();
+        let child_hit_ref = child
+            .build_table_with_new_type("hit", hit_row(), true)
+            .with_event(true)
+            .finish();
+        child.add_view("hits", 0, true, true, ProductType::unit(), query_of(child_hit_ref));
+
+        // Same row shape as the submodule's event table, but no table in the root.
+        let mut root = RawModuleDefV10Builder::new();
+        let root_hit_ref = root.add_algebraic_type([], "Hit", AlgebraicType::from(hit_row()), true);
+        root.add_view("mid_hits", 0, true, true, ProductType::unit(), query_of(root_hit_ref));
+        root.add_submodule("mid", child.finish());
+
+        let def: ModuleDef = root.finish().try_into().unwrap();
+        assert!(!is_event_view(&def, "mid_hits"));
+        let mid = &def.submodules()[&expect_identifier("mid")];
+        assert!(is_event_view(mid, "hits"));
     }
 
     #[test]

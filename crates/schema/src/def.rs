@@ -2349,6 +2349,12 @@ pub struct ViewDef {
     /// The database engine does not actually care about this, but client code generation does.
     pub primary_key: Option<ColId>,
 
+    /// Whether this is an event view.
+    ///
+    /// Inferred for query views whose row type belongs only to event tables in this module.
+    /// Like an event table's, its rows are not merged into committed state.
+    pub is_event: bool,
+
     /// The return columns of this view.
     /// The same information is stored in `product_type_ref`.
     /// This is just a more convenient-to-access format.
