@@ -24,6 +24,9 @@ use crate::{
     var_len::VarLenMembers,
 };
 
+mod scan;
+pub use scan::{BlobScan, ScannedBlob};
+
 /// A blob set contains the content-addressed blobs, shared across all tables in
 /// a database.
 ///
@@ -148,7 +151,7 @@ impl BlobSet {
         self.resident
             .reserve_blob(size, hash, memory_limit_exempt, || bytes.into())
             .or_else(|_| {
-                self.trim()?;
+                self.trim().map_err(Box::new)?;
                 self.resident
                     .reserve_blob(size, hash, memory_limit_exempt, || bytes.into())
                     .map_err(BlobError::from)
@@ -534,6 +537,10 @@ impl BlobSet {
         }
 
         Ok(())
+    }
+
+    pub fn scan(&self) -> BlobScan<'_> {
+        BlobScan::new(&self.storage, self.entries.read())
     }
 
     /// Sums size + hash bytes of each resident blob in the set.
