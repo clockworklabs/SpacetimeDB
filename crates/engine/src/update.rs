@@ -44,7 +44,7 @@ pub enum UpdateResult {
 }
 
 /// Build a repair-only migration plan for views whose stored backing table row
-/// layout is stale compared to the currently loaded module definition.
+/// layout or event flag is stale compared to the currently loaded module definition.
 pub fn stale_view_backing_table_recreate_plan<'def>(
     stdb: &RelationalDB,
     module_def: &'def ModuleDef,
@@ -105,7 +105,7 @@ fn view_backing_table_needs_recreate(
     let actual = stdb.schema_for_table(tx, table_id)?;
     let expected = TableSchema::from_view_def_for_datastore(owning_def, view);
 
-    Ok(view_backing_row_layout_changed(&actual, &expected))
+    Ok(view_backing_table_is_stale(&actual, &expected))
 }
 
 fn view_backing_table_id(tx: &mut TxId, full_name: &NamespacedIdentifier) -> anyhow::Result<Option<TableId>> {
@@ -120,8 +120,9 @@ fn view_backing_table_id(tx: &mut TxId, full_name: &NamespacedIdentifier) -> any
     Ok(StViewRow::try_from(row?)?.table_id)
 }
 
-fn view_backing_row_layout_changed(actual: &TableSchema, expected: &TableSchema) -> bool {
-    actual.row_type != expected.row_type
+fn view_backing_table_is_stale(actual: &TableSchema, expected: &TableSchema) -> bool {
+    // `is_event` is inferred, so a host upgrade can change it without a publish.
+    actual.row_type != expected.row_type || actual.is_event != expected.is_event
 }
 
 fn ensure_disconnect_all_users(steps: &mut Vec<AutoMigrateStep<'_>>) {
@@ -1555,6 +1556,62 @@ mod test {
         assert!(plan.steps.contains(&AutoMigrateStep::AddView(my_view)));
         assert!(plan.steps.contains(&AutoMigrateStep::DisconnectAllUsers));
         assert!(!plan.steps.contains(&AutoMigrateStep::UpdateView(my_view)));
+
+        Ok(())
+    }
+
+    /// A query view over an event table, which validation infers as an event view.
+    fn event_view_module() -> ModuleDef {
+        use spacetimedb_lib::db::view::QUERY_VIEW_RETURN_TAG;
+
+        let mut builder = RawModuleDefV10Builder::new();
+        let hit_ref = builder
+            .build_table_with_new_type("hit", ProductType::from([("a", U64)]), true)
+            .with_event(true)
+            .finish();
+        let query = AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(hit_ref))]);
+        builder.add_view("my_view", 0, true, true, ProductType::unit(), query);
+        builder
+            .finish()
+            .try_into()
+            .expect("should be a valid module definition")
+    }
+
+    #[test]
+    fn event_flag_mismatch_generates_startup_repair_plan() -> anyhow::Result<()> {
+        // (module, stored `is_event`, repair expected)
+        for (module_def, stored_is_event, repair) in [
+            (event_view_module(), false, true),
+            (event_view_module(), true, false),
+            (view_module(), true, true),
+        ] {
+            let view = module_def.view("my_view").unwrap();
+            let stdb = TestDB::durable()?;
+            let mut schema = TableSchema::from_view_def_for_datastore(&module_def, view);
+            schema.is_event = stored_is_event;
+            create_backing_table(&stdb, schema)?;
+
+            let plan = stale_view_backing_table_recreate_plan(&stdb, &module_def)?;
+            assert_eq!(plan.is_some(), repair, "{plan:#?}");
+        }
+
+        Ok(())
+    }
+
+    /// The flag is reloaded from `st_view_event` on reopen, so no repair follows.
+    #[test]
+    fn event_view_reopens_without_startup_repair() -> anyhow::Result<()> {
+        let module_def = event_view_module();
+        let stdb = TestDB::durable()?;
+        let mut tx = begin_mut_tx(&stdb);
+        let (_, table_id) = stdb.create_view(&mut tx, &module_def, module_def.view("my_view").unwrap())?;
+        stdb.commit_tx(tx)?;
+
+        let stdb = stdb.reopen()?;
+        let schema = stdb.with_read_only(Workload::ForTests, |tx| stdb.schema_for_table(tx, table_id))?;
+        assert!(schema.is_event);
+        let plan = stale_view_backing_table_recreate_plan(&stdb, &module_def)?;
+        assert!(plan.is_none(), "{plan:#?}");
 
         Ok(())
     }
