@@ -887,7 +887,15 @@ fn delete_scheduled_function_row_with_tx(
     }
 
     let row_ptr = schedule_row.pointer();
-    db.delete(&mut tx, id.table_id, [row_ptr]);
+    // `delete` logs and drops datastore errors, such as a tiered-storage limit,
+    // and reports them only as a lower count. Don't commit and broadcast an
+    // empty cleanup: the row is still there and will fire again on restart.
+    if db.delete(&mut tx, id.table_id, [row_ptr]) != 1 {
+        log::error!("failed to delete one-shot scheduled row {id:?}; it will run again after a restart");
+        let (_, tx_metrics, reducer) = db.rollback_mut_tx(tx);
+        db.report_mut_tx_metrics(reducer, tx_metrics, None);
+        return None;
+    }
     let (result, _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst);
     if let Err(e) = result {
         log::error!("Failed to commit scheduled-row cleanup: {e:#}");
