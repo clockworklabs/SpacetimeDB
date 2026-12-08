@@ -867,8 +867,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                         return row is not null;
                     }
                     """
-        )
-        + $"\npublic bool Contains({keyType} key) => FindSingle(key) is not null;";
+        ) + $"\npublic bool Contains({keyType} key) => FindSingle(key) is not null;";
 
     private string ManagedTableAccess(string name, string owner = "db") =>
         managedAccess
