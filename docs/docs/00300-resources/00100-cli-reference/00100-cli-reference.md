@@ -23,7 +23,7 @@ This document contains the help content for the `spacetime` command-line program
 * [`spacetime sql`↴](#spacetime-sql)
 * [`spacetime mcp`↴](#spacetime-mcp)
 * [`spacetime migrate`↴](#spacetime-migrate)
-* [`spacetime migrate generate`↴](#spacetime-migrate-generate)
+  * [`spacetime migrate generate`↴](#spacetime-migrate-generate)
 * [`spacetime rename`↴](#spacetime-rename)
 * [`spacetime generate`↴](#spacetime-generate)
 * [`spacetime list`↴](#spacetime-list)
@@ -432,7 +432,7 @@ Manage manual migrations of a database's schema
 
 
 
-## `spacetime migrate generate`
+### `spacetime migrate generate`
 
 Generate a manual migration from a database's current schema to the module's schema.
 
