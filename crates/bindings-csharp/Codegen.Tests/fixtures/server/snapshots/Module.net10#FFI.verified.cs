@@ -5802,7 +5802,41 @@ static class ModuleRegistration
         );
         builder.RegisterEnvironment(
             new(
+                "ModuleEnvironment",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new("Equals", new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default), false)
+        );
+        builder.RegisterEnvironment(
+            new(
+                "GetHashCode",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new(
                 "ToString",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new(
+                "Finalize",
+                new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
+                false
+            )
+        );
+        builder.RegisterEnvironment(
+            new("GetType", new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default), false)
+        );
+        builder.RegisterEnvironment(
+            new(
+                "MemberwiseClone",
                 new global::SpacetimeDB.Internal.RawEnvVarTypeV10.String(default),
                 false
             )

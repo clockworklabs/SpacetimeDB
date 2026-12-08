@@ -16,7 +16,13 @@ public struct EnvironmentSchema
     // Registered, but without accessors that would clash with Get or object members.
     [SpacetimeDB.EnvValues("reserved")]
     public string Get;
+    public string ModuleEnvironment;
+    public new string Equals;
+    public new string GetHashCode;
     public new string ToString;
+    public string Finalize;
+    public new string GetType;
+    public new string MemberwiseClone;
 
     public string @class;
 }
