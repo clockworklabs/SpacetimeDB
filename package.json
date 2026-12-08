@@ -45,7 +45,10 @@
       "cacache@17>tar": "^7.5.21",
       "remark-mdx-frontmatter@1>toml": "^5.0.1",
       "@vanilla-extract/integration@6>vite": "^6.4.4",
-      "vite-node@1>vite": "^6.4.4"
+      "vite-node@1>vite": "^6.4.4",
+      "cross-spawn@7": "^7.1.0",
+      "ws@8": "^8.23.0",
+      "websocket-driver@0": "^0.8.2"
     }
   }
 }
