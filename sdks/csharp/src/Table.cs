@@ -490,7 +490,7 @@ namespace SpacetimeDB
             }
             catch (Exception e)
             {
-                var deltaString = parsedTableUpdate.ToString();
+                var deltaString = parsedTableUpdate.ToString() ?? "";
                 deltaString = deltaString[..Math.Min(deltaString.Length, 10_000)];
                 var entriesString = Entries.ToString();
                 entriesString = entriesString[..Math.Min(entriesString.Length, 10_000)];
