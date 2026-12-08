@@ -63,9 +63,21 @@ const order = table(
   }
 );
 
+const eventOnly = table(
+  {
+    name: 'eventOnly',
+    event: true,
+  },
+  {
+    id: t.u32().primaryKey(),
+    person_id: t.u32(),
+  }
+);
+
 const spacetime = schema({
   person,
   order,
+  eventOnly,
   personWithExtra,
   personReordered,
   personWithMissing,
@@ -236,3 +248,17 @@ spacetime.anonymousView(
   multiplePrimaryKeyRows,
   () => []
 );
+
+// `ctx.db.eventOnly` in a view is not tested here: the schema's `namespaces` type
+// has a string index signature, so any name on `ctx.db` type-checks. Event tables
+// are left out of view contexts at runtime instead.
+
+spacetime.view({ name: 'v8', public: true }, arrayRetValue, ctx => {
+  // @ts-expect-error event tables should not be exposed in view query builder context.
+  return ctx.from.eventOnly;
+});
+
+spacetime.anonymousView({ name: 'v9', public: true }, arrayRetValue, ctx => {
+  // @ts-expect-error event tables should not be exposed in view query builder context.
+  return ctx.from.eventOnly;
+});

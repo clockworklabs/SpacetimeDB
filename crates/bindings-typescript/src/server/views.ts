@@ -24,7 +24,7 @@ import {
 } from '../lib/type_builders.ts';
 import type { IsUnion } from '../lib/type_util.ts';
 import { bsatnBaseSize, toPascalCase } from '../lib/util.ts';
-import type { ReadonlyDbView } from './db_view.ts';
+import type { NonEventSchema, ReadonlyDbView } from './db_view.ts';
 import { type QueryBuilder, type RowTypedQuery } from './query.ts';
 import {
   exportContext,
@@ -83,13 +83,13 @@ export type ViewCtx<S extends UntypedSchemaDef> = Readonly<{
   sender: Identity;
   db: ReadonlyDbView<S>;
   env: EnvironmentFor<S>;
-  from: QueryBuilder<S>;
+  from: QueryBuilder<NonEventSchema<S>>;
 }>;
 
 export type AnonymousViewCtx<S extends UntypedSchemaDef> = Readonly<{
   db: ReadonlyDbView<S>;
   env: EnvironmentFor<S>;
-  from: QueryBuilder<S>;
+  from: QueryBuilder<NonEventSchema<S>>;
 }>;
 
 export type ViewOpts = {

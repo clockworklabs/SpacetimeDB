@@ -138,13 +138,13 @@ error[E0599]: no method named `delete` found for struct `UniqueColumnReadOnly<Tb
   --> tests/ui/views.rs:45:30
    |
 45 |     read_only.db.test().id().delete(&0);
-   |                              ^^^^^^ method not found in `UniqueColumnReadOnly<test__TableHandle, u32, id>`
+   |                              ^^^^^^ method not found in `UniqueColumnReadOnly<test__TableHandle, u32, _::__indices::id>`
 
 error[E0599]: no method named `update` found for struct `UniqueColumnReadOnly<Tbl, ColType, Col>` in the current scope
   --> tests/ui/views.rs:52:30
    |
 52 |     read_only.db.test().id().update(Test { id: 0, x: 0 });
-   |                              ^^^^^^ method not found in `UniqueColumnReadOnly<test__TableHandle, u32, id>`
+   |                              ^^^^^^ method not found in `UniqueColumnReadOnly<test__TableHandle, u32, _::__indices::id>`
 
 error[E0599]: no method named `delete` found for struct `RangedIndexReadOnly<Tbl, IndexType, Idx>` in the current scope
   --> tests/ui/views.rs:59:29
@@ -293,8 +293,8 @@ help: the trait `SpacetimeType` is not implemented for `NotSpacetimeType`
               AlgebraicTypeRef
               Arc<T>
               ArrayType
+              AuditEvent
               Box<T>
-              ColumnAttribute
             and $N others
     = note: required for `Option<NotSpacetimeType>` to implement `spacetimedb::rt::ViewReturn`
 
@@ -362,8 +362,8 @@ help: the trait `SpacetimeType` is not implemented for `NotSpacetimeType`
               AlgebraicTypeRef
               Arc<T>
               ArrayType
+              AuditEvent
               Box<T>
-              ColumnAttribute
             and $N others
     = note: required for `Option<NotSpacetimeType>` to implement `SpacetimeType`
 
@@ -575,3 +575,55 @@ note: required by a bound in `_::_assert_view_primary_key_column::_assert_view_p
 229 | #[view(accessor = view_primary_key_non_filterable_column, public, primary_key = identity)]
     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `_assert_view_primary_key_column_type`
     = note: this error originates in the attribute macro `view` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no method named `audit_event` found for struct `LocalReadOnly` in the current scope
+   --> tests/ui/views.rs:243:20
+    |
+243 |     let _ = ctx.db.audit_event();
+    |                    ^^^^^^^^^^^ method not found in `LocalReadOnly`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
+   --> tests/ui/views.rs:234:20
+    |
+234 | #[table(accessor = audit_event, event)]
+    |                    ^^^^^^^^^^^
+
+error[E0599]: no method named `audit_event` found for struct `LocalReadOnly` in the current scope
+   --> tests/ui/views.rs:250:20
+    |
+250 |     let _ = ctx.db.audit_event();
+    |                    ^^^^^^^^^^^ method not found in `LocalReadOnly`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
+   --> tests/ui/views.rs:234:20
+    |
+234 | #[table(accessor = audit_event, event)]
+    |                    ^^^^^^^^^^^
+
+error[E0599]: no method named `audit_event` found for struct `QueryBuilder` in the current scope
+   --> tests/ui/views.rs:257:14
+    |
+257 |     ctx.from.audit_event()
+    |              ^^^^^^^^^^^ method not found in `QueryBuilder`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
+   --> tests/ui/views.rs:234:20
+    |
+234 | #[table(accessor = audit_event, event)]
+    |                    ^^^^^^^^^^^
+
+error[E0599]: no method named `audit_event` found for struct `QueryBuilder` in the current scope
+   --> tests/ui/views.rs:263:14
+    |
+263 |     ctx.from.audit_event()
+    |              ^^^^^^^^^^^ method not found in `QueryBuilder`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
+   --> tests/ui/views.rs:234:20
+    |
+234 | #[table(accessor = audit_event, event)]
+    |                    ^^^^^^^^^^^

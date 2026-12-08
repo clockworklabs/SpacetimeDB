@@ -397,30 +397,6 @@ namespace SpacetimeDB
             new("PingLog", new PingLogCols("PingLog"), new PingLogIxCols("PingLog"));
     }
 
-    public readonly struct PrivateTableCols
-    {
-        internal PrivateTableCols(string tableName) { }
-    }
-
-    public readonly struct PrivateTableIxCols
-    {
-        internal PrivateTableIxCols(string tableName) { }
-    }
-
-    public readonly partial struct QueryBuilder
-    {
-        public global::SpacetimeDB.Table<
-            global::PrivateTable,
-            PrivateTableCols,
-            PrivateTableIxCols
-        > PrivateTable() =>
-            new(
-                "PrivateTable",
-                new PrivateTableCols("PrivateTable"),
-                new PrivateTableIxCols("PrivateTable")
-            );
-    }
-
     public readonly struct PublicTableCols
     {
         public readonly global::SpacetimeDB.Col<global::PublicTable, int> Id;
@@ -1390,14 +1366,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                         "PingOutbox"
                     )
                 );
-            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new(
-                    new global::SpacetimeDB.Internal.TableAccessor(
-                        __owner,
-                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                        "PrivateTable"
-                    )
-                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>
                 new(
                     new global::SpacetimeDB.Internal.TableAccessor(
@@ -1604,14 +1572,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                         db,
                         "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
                         "PingOutbox"
-                    )
-                );
-            public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new(
-                    new global::SpacetimeDB.Internal.TableAccessor(
-                        db,
-                        "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                        "PrivateTable"
                     )
                 );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>
@@ -2193,51 +2153,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 PingLogCols,
                 PingLogIxCols
             > PingLog() => new AssemblyDescriptor.Queries(from).PingLog();
-        }
-    }
-
-    public readonly struct PrivateTableCols
-    {
-        internal PrivateTableCols(global::SpacetimeDB.SqlTableName tableName) { }
-    }
-
-    public readonly struct PrivateTableIxCols
-    {
-        internal PrivateTableIxCols(global::SpacetimeDB.SqlTableName tableName) { }
-    }
-
-    public static partial class AssemblyDescriptor
-    {
-        public readonly partial struct Queries
-        {
-            public global::SpacetimeDB.Table<
-                global::PrivateTable,
-                PrivateTableCols,
-                PrivateTableIxCols
-            > PrivateTable()
-            {
-                var tableName = __owner.ResolveTableName(
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PrivateTable"
-                );
-                return new(
-                    tableName,
-                    new PrivateTableCols(tableName),
-                    new PrivateTableIxCols(tableName)
-                );
-            }
-        }
-    }
-
-    public static partial class QueryTableExtensions
-    {
-        extension(global::SpacetimeDB.QueryBuilder from)
-        {
-            public global::SpacetimeDB.Table<
-                global::PrivateTable,
-                PrivateTableCols,
-                PrivateTableIxCols
-            > PrivateTable() => new AssemblyDescriptor.Queries(from).PrivateTable();
         }
     }
 
@@ -4788,21 +4703,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
         public TagIndex Tag => new(__access);
     }
 
-    public sealed class PrivateTableReadOnly
-        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PrivateTable>
-    {
-        internal PrivateTableReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
-            : base(access) { }
-
-        /// <summary>
-        /// Returns the number of rows in this table.
-        ///
-        /// This reads datastore metadata, so it runs in constant time.
-        /// It also takes into account modifications by the current transaction.
-        /// </summary>
-        public ulong Count => DoCount();
-    }
-
     public sealed class PublicTableReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PublicTable>
     {
@@ -4984,14 +4884,6 @@ namespace SpacetimeDB.Internal
                     db,
                     "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
                     "PingOutbox"
-                )
-            );
-        public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PrivateTableReadOnly PrivateTable =>
-            new(
-                new global::SpacetimeDB.Internal.TableAccessor(
-                    db,
-                    "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "PrivateTable"
                 )
             );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.PublicTableReadOnly PublicTable =>

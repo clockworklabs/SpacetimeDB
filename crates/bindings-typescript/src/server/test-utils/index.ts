@@ -25,7 +25,11 @@ import {
   serializeMethod,
   SyncResponse,
 } from '../http_shared.ts';
-import { makeTableView, ReducerCtxImpl } from '../runtime.ts';
+import {
+  makeTableView,
+  ReducerCtxImpl,
+  withoutEventTables,
+} from '../runtime.ts';
 import type { ProcedureCtx } from '../procedures.ts';
 import { ProcedureCtxImpl } from '../procedures.ts';
 import { makeRandomFromSeed } from '../rng.ts';
@@ -313,18 +317,19 @@ class ModuleTestHarnessImpl<S extends UntypedSchemaDef>
     return new ProcedureContextBuilderImpl(this, auth);
   }
 
+  // Like the module runtime, view contexts leave out event tables.
   viewContext(auth: TestAuth): ViewCtx<S> {
     return freeze({
       sender: this.#sender(auth),
-      db: this.db,
-      from: makeQueryBuilder(this.#schema.schemaType),
+      db: makeDbView(this.#schema, this.#backend, true),
+      from: makeQueryBuilder(withoutEventTables(this.#schema.schemaType)),
     }) as ViewCtx<S>;
   }
 
   anonymousViewContext(): AnonymousViewCtx<S> {
     return freeze({
-      db: this.db,
-      from: makeQueryBuilder(this.#schema.schemaType),
+      db: makeDbView(this.#schema, this.#backend, true),
+      from: makeQueryBuilder(withoutEventTables(this.#schema.schemaType)),
     }) as AnonymousViewCtx<S>;
   }
 
@@ -498,22 +503,26 @@ class ProcedureTestBackend<
   }
 }
 
+/** With `excludeEvents`, for views, event tables are left out. */
 function makeDbView<S extends UntypedSchemaDef>(
   schema: Schema<S>,
-  backend: TestDatastoreBackend
+  backend: TestDatastoreBackend,
+  excludeEvents = false
 ): DbView<S> {
   return freeze(
     Object.fromEntries(
-      Object.values(schema.schemaType.tables).map(table => [
-        table.accessorName,
-        makeTableView(
-          schema.typespace,
-          table.tableDef,
-          backend,
-          '',
-          table.isOutbox
-        ) as Table<any>,
-      ])
+      Object.values(schema.schemaType.tables)
+        .filter(table => !(excludeEvents && table.tableDef.isEvent))
+        .map(table => [
+          table.accessorName,
+          makeTableView(
+            schema.typespace,
+            table.tableDef,
+            backend,
+            '',
+            table.isOutbox
+          ) as Table<any>,
+        ])
     )
   ) as DbView<S>;
 }

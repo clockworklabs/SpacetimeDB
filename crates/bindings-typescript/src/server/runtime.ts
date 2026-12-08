@@ -71,7 +71,7 @@ import {
   toSql,
   type QueryBuilder,
 } from './query.ts';
-import type { DbView, ReadonlyDbView } from './db_view.ts';
+import type { DbView, NonEventSchema, ReadonlyDbView } from './db_view.ts';
 import { getErrorConstructor, SenderError } from './errors.ts';
 import { Range, type Bound } from './range.ts';
 import { makeRandom, type Random } from './rng.ts';
@@ -468,6 +468,8 @@ type FlatSubmoduleDispatch = {
   schemaTables: Record<string, UntypedTableDef>;
   typespace: Typespace;
   dbView_: DbView<any> | undefined;
+  /** Like `dbView_`, without event tables, for views. */
+  viewDbView_: ReadonlyDbView<any> | undefined;
   queryBuilder_: QueryBuilder<any> | undefined;
   /** e.g. "alias." for a submodule with namespace alias "alias" */
   namePrefix: string;
@@ -492,6 +494,7 @@ function flattenSubmoduleDispatches(
       schemaTables: d.schemaTables,
       typespace: d.typespace,
       dbView_: undefined,
+      viewDbView_: undefined,
       queryBuilder_: undefined,
       namePrefix,
       subDispatches: d.subDispatches,
@@ -507,6 +510,8 @@ export const makeHooks = (schema: SchemaInner): ModuleHooks =>
 class ModuleHooksImpl implements ModuleHooks {
   #schema: SchemaInner;
   #dbView_: DbView<any> | undefined;
+  #viewDbView_: ReadonlyDbView<any> | undefined;
+  #viewFrom_: QueryBuilder<any> | undefined;
   #consumerAs_: object | undefined;
   #reducerArgsDeserializers;
   #consumerReducerCount: number;
@@ -545,9 +550,27 @@ class ModuleHooksImpl implements ModuleHooks {
   }
 
   get #dbView() {
-    if (this.#dbView_ !== undefined) return this.#dbView_;
-    const rootTables = Object.values(this.#schema.schemaType.tables).map(
-      table => [
+    return (this.#dbView_ ??= this.#buildRootDbView(false) as DbView<any>);
+  }
+
+  /** The root db view for views: event tables are not accessible from views. */
+  get #viewDbView() {
+    return (this.#viewDbView_ ??= this.#buildRootDbView(
+      true
+    ) as ReadonlyDbView<any>);
+  }
+
+  /** The root query builder for views, without event tables. */
+  get #viewFrom() {
+    return (this.#viewFrom_ ??= makeQueryBuilder(
+      withoutEventTables(this.#schema.schemaType)
+    ));
+  }
+
+  #buildRootDbView(excludeEvents: boolean): object {
+    const rootTables = Object.values(this.#schema.schemaType.tables)
+      .filter(table => !(excludeEvents && table.tableDef.isEvent))
+      .map(table => [
         table.accessorName,
         makeTableView(
           this.#schema.typespace,
@@ -556,34 +579,26 @@ class ModuleHooksImpl implements ModuleHooks {
           '',
           table.isOutbox
         ),
-      ]
-    );
+      ]);
     const submoduleNs = this.#schema.submoduleDispatchInfos.map(dispatch => [
       dispatch.namespace,
-      buildDbViewForDispatch(dispatch, dispatch.namespace + '.'),
+      buildDbViewForDispatch(dispatch, dispatch.namespace + '.', excludeEvents),
     ]);
-    this.#dbView_ = freeze(
-      Object.fromEntries([...rootTables, ...submoduleNs])
-    ) as DbView<any>;
-    return this.#dbView_;
+    return freeze(Object.fromEntries([...rootTables, ...submoduleNs]));
   }
 
   #getSubmoduleDbView(submoduleIdx: number): DbView<any> {
     const m = this.#flatSubmodules[submoduleIdx];
-    return (m.dbView_ ??= freeze(
-      Object.fromEntries(
-        m.tables.map(({ accessorName, tableDef }) => [
-          accessorName,
-          makeTableView(
-            m.typespace,
-            tableDef,
-            hostBackend,
-            m.namePrefix,
-            m.schemaTables[accessorName].isOutbox
-          ),
-        ])
-      ) as DbView<any>
-    ));
+    return (m.dbView_ ??= buildSubmoduleDbView(m, false) as DbView<any>);
+  }
+
+  /** Like `#getSubmoduleDbView`, without event tables, for views. */
+  #getSubmoduleViewDbView(submoduleIdx: number): ReadonlyDbView<any> {
+    const m = this.#flatSubmodules[submoduleIdx];
+    return (m.viewDbView_ ??= buildSubmoduleDbView(
+      m,
+      true
+    ) as ReadonlyDbView<any>);
   }
 
   #getSubmoduleAsViews(submoduleIdx: number): object {
@@ -594,18 +609,20 @@ class ModuleHooksImpl implements ModuleHooks {
     ));
   }
 
-  /** Query builder scoped to the submodule's own tables. Like the db view, it
-   *  names each table by accessor path (`namePrefix` holds accessor keys): the
-   *  host resolves that alias, but not an accessor namespace joined to a
-   *  table's explicit canonical name. */
+  /** Query builder for views, scoped to the submodule's own tables, without
+   *  event tables. Like the db view, it names each table by accessor path
+   *  (`namePrefix` holds accessor keys): the host resolves that alias, but not
+   *  an accessor namespace joined to a table's explicit canonical name. */
   #getSubmoduleQueryBuilder(submoduleIdx: number): QueryBuilder<any> {
     const m = this.#flatSubmodules[submoduleIdx];
     return (m.queryBuilder_ ??= makeQueryBuilder({
       tables: Object.fromEntries(
-        Object.entries(m.schemaTables).map(([key, def]) => [
-          key,
-          { ...def, sourceName: m.namePrefix + def.accessorName },
-        ])
+        Object.entries(m.schemaTables)
+          .filter(([, def]) => !def.tableDef.isEvent)
+          .map(([key, def]) => [
+            key,
+            { ...def, sourceName: m.namePrefix + def.accessorName },
+          ])
       ),
     }));
   }
@@ -707,8 +724,8 @@ class ModuleHooksImpl implements ModuleHooks {
     if (id < this.#consumerViewCount) {
       viewFns = moduleCtx.views;
       localId = id;
-      dbView = this.#dbView as ReadonlyDbView<any>;
-      from = makeQueryBuilder(moduleCtx.schemaType);
+      dbView = this.#viewDbView;
+      from = this.#viewFrom;
     } else {
       let offset = this.#consumerViewCount;
       let found = false;
@@ -717,7 +734,7 @@ class ModuleHooksImpl implements ModuleHooks {
         if (id < offset + m.viewFns.length) {
           viewFns = m.viewFns;
           localId = id - offset;
-          dbView = this.#getSubmoduleDbView(i) as ReadonlyDbView<any>;
+          dbView = this.#getSubmoduleViewDbView(i);
           from = this.#getSubmoduleQueryBuilder(i);
           found = true;
           break;
@@ -758,8 +775,8 @@ class ModuleHooksImpl implements ModuleHooks {
     if (id < this.#consumerAnonViewCount) {
       anonViewFns = moduleCtx.anonViews;
       localId = id;
-      dbView = this.#dbView as ReadonlyDbView<any>;
-      from = makeQueryBuilder(moduleCtx.schemaType);
+      dbView = this.#viewDbView;
+      from = this.#viewFrom;
     } else {
       let offset = this.#consumerAnonViewCount;
       let found = false;
@@ -768,7 +785,7 @@ class ModuleHooksImpl implements ModuleHooks {
         if (id < offset + m.anonViewFns.length) {
           anonViewFns = m.anonViewFns;
           localId = id - offset;
-          dbView = this.#getSubmoduleDbView(i) as ReadonlyDbView<any>;
+          dbView = this.#getSubmoduleViewDbView(i);
           from = this.#getSubmoduleQueryBuilder(i);
           found = true;
           break;
@@ -879,6 +896,19 @@ class ModuleHooksImpl implements ModuleHooks {
 const BINARY_WRITER = new BinaryWriter(0);
 const BINARY_READER = new BinaryReader(new Uint8Array());
 
+/** Removes event tables from a schema's root tables; see {@link NonEventSchema}. */
+export function withoutEventTables<SchemaDef extends UntypedSchemaDef>(
+  schema: SchemaDef
+): NonEventSchema<SchemaDef> {
+  return {
+    tables: Object.fromEntries(
+      Object.entries(schema.tables).filter(
+        ([, table]) => !table.tableDef.isEvent
+      )
+    ) as NonEventSchema<SchemaDef>['tables'],
+  };
+}
+
 class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
   implements HandlerContext<S>
 {
@@ -961,23 +991,54 @@ class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
   }
 }
 
+/** Builds a flattened submodule's own db view. With `excludeEvents`, for views, event tables are left out. */
+function buildSubmoduleDbView(
+  m: FlatSubmoduleDispatch,
+  excludeEvents: boolean
+): object {
+  return freeze(
+    Object.fromEntries(
+      m.tables
+        .filter(({ tableDef }) => !(excludeEvents && tableDef.isEvent))
+        .map(({ accessorName, tableDef }) => [
+          accessorName,
+          makeTableView(
+            m.typespace,
+            tableDef,
+            hostBackend,
+            m.namePrefix,
+            m.schemaTables[accessorName].isOutbox
+          ),
+        ])
+    )
+  );
+}
+
+/** Builds a submodule's db view. With `excludeEvents`, for views, event tables are left out. */
 function buildDbViewForDispatch(
   dispatch: SubmoduleDispatchInfo,
-  namePrefix: string
+  namePrefix: string,
+  excludeEvents = false
 ): object {
-  const tableEntries = dispatch.tables.map(({ accessorName, tableDef }) => [
-    accessorName,
-    makeTableView(
-      dispatch.typespace,
-      tableDef,
-      hostBackend,
-      namePrefix,
-      dispatch.schemaTables[accessorName].isOutbox
-    ),
-  ]);
+  const tableEntries = dispatch.tables
+    .filter(({ tableDef }) => !(excludeEvents && tableDef.isEvent))
+    .map(({ accessorName, tableDef }) => [
+      accessorName,
+      makeTableView(
+        dispatch.typespace,
+        tableDef,
+        hostBackend,
+        namePrefix,
+        dispatch.schemaTables[accessorName].isOutbox
+      ),
+    ]);
   const subNsEntries = dispatch.subDispatches.map(sub => [
     sub.namespace,
-    buildDbViewForDispatch(sub, namePrefix + sub.namespace + '.'),
+    buildDbViewForDispatch(
+      sub,
+      namePrefix + sub.namespace + '.',
+      excludeEvents
+    ),
   ]);
   return freeze(Object.fromEntries([...tableEntries, ...subNsEntries]));
 }

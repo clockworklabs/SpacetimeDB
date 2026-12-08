@@ -498,6 +498,13 @@ public partial struct Player
     public Identity Identity;
 }
 
+[SpacetimeDB.Table(Event = true)]
+public partial struct ViewAuditEvent
+{
+    [PrimaryKey]
+    public ulong Id;
+}
+
 [SpacetimeDB.Type]
 public partial struct ViewPrimaryKeyRenamedRow
 {
@@ -698,6 +705,33 @@ public partial class Module
     {
         ctx.Db.Player.Identity.Delete(0);
         return null;
+    }
+
+    // Event tables are not accessible from views, through `Db` or `From`.
+    [SpacetimeDB.View(Accessor = "event_table_view", Public = true)]
+    public static Player? EventTableView(ViewContext ctx)
+    {
+        var _ = ctx.Db.ViewAuditEvent;
+        return null;
+    }
+
+    [SpacetimeDB.View(Accessor = "event_table_view_anon", Public = true)]
+    public static Player? EventTableViewAnon(AnonymousViewContext ctx)
+    {
+        var _ = ctx.Db.ViewAuditEvent;
+        return null;
+    }
+
+    [SpacetimeDB.View(Accessor = "event_table_view_query_builder", Public = true)]
+    public static IQuery<ViewAuditEvent> EventTableViewQueryBuilder(ViewContext ctx)
+    {
+        return ctx.From.ViewAuditEvent();
+    }
+
+    [SpacetimeDB.View(Accessor = "event_table_view_anon_query_builder", Public = true)]
+    public static IQuery<ViewAuditEvent> EventTableViewAnonQueryBuilder(AnonymousViewContext ctx)
+    {
+        return ctx.From.ViewAuditEvent();
     }
 }
 
