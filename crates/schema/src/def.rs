@@ -1564,6 +1564,7 @@ impl From<ViewDef> for TableDef {
         let ViewDef {
             name,
             is_public,
+            is_event,
             product_type_ref,
             primary_key,
             return_columns,
@@ -1583,7 +1584,7 @@ impl From<ViewDef> for TableDef {
             table_type: TableType::User,
             table_access: if is_public { Public } else { Private },
             cache_policy: TableCachePolicy::RequiredInMemory,
-            is_event: false,
+            is_event,
             accessor_name,
             outbox: None,
         }

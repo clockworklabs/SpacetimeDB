@@ -615,6 +615,7 @@ fn auto_migrate_view<'def>(
     // 2. If we change the order of the columns or parameters
     // 3. If we change the types of the columns or parameters
     // 4. If we change the context parameter
+    // 5. If the view becomes, or stops being, an event view
     let old_return_cols: HashMap<&Identifier, &ViewColumnDef> =
         old.return_columns.iter().map(|c| (&c.name, c)).collect();
     let new_return_cols: HashMap<&Identifier, &ViewColumnDef> =
@@ -693,6 +694,7 @@ fn auto_migrate_view<'def>(
 
     if old.is_anonymous != new.is_anonymous
         || old.primary_key != new.primary_key
+        || old.is_event != new.is_event
         || incompatible_return_type
         || incompatible_param_types
     {
@@ -2311,6 +2313,49 @@ mod tests {
         assert!(steps.contains(&AutoMigrateStep::ChangeAccess(my_view)), "{steps:?}");
         assert!(!steps.contains(&AutoMigrateStep::AddView(my_view)), "{steps:?}");
         assert!(!steps.contains(&AutoMigrateStep::RemoveView(my_view)), "{steps:?}");
+    }
+
+    #[test]
+    fn event_view_flip_recreates_view() {
+        use spacetimedb_lib::db::view::QUERY_VIEW_RETURN_TAG;
+
+        // A query view over event table `hit`; `with_log` adds an ordinary table with the same
+        // row type, which makes the view an ordinary view.
+        let module = |with_log: bool| {
+            create_module_def_v10(move |builder| {
+                let hit_ref = builder
+                    .build_table_with_new_type("hit", ProductType::from([("id", AlgebraicType::U64)]), true)
+                    .with_event(true)
+                    .finish();
+                if with_log {
+                    builder.build_table("hit_log", hit_ref).finish();
+                }
+                let query = AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(hit_ref))]);
+                builder.add_view("hits", 0, true, true, ProductType::unit(), query);
+            })
+        };
+        let hits = key("", "hits");
+
+        for (old_def, new_def) in [(module(false), module(true)), (module(true), module(false))] {
+            assert_ne!(
+                old_def.view("hits").unwrap().is_event,
+                new_def.view("hits").unwrap().is_event
+            );
+            let plan = ponder_auto_migrate(&old_def, &new_def).expect("auto migration should succeed");
+            let steps = &plan.steps[..];
+            assert!(plan.disconnects_all_users(), "{plan:#?}");
+            assert!(steps.contains(&AutoMigrateStep::AddView(hits)), "{steps:?}");
+            assert!(steps.contains(&AutoMigrateStep::RemoveView(hits)), "{steps:?}");
+        }
+
+        let (old_def, new_def) = (module(false), module(false));
+        let plan = ponder_auto_migrate(&old_def, &new_def).expect("auto migration should succeed");
+        assert!(!plan.disconnects_all_users(), "{plan:#?}");
+        assert!(
+            plan.steps.contains(&AutoMigrateStep::UpdateView(hits)),
+            "{:?}",
+            plan.steps
+        );
     }
 
     #[test]
