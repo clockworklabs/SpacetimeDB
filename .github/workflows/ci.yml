@@ -959,6 +959,7 @@ jobs:
       RUST_TEST_ARCHIVE: rust-tests-nextest.tar.zst
       RUST_BINDINGS_TEST_ARCHIVE: rust-bindings-tests-nextest.tar.zst
       RUST_DURABILITY_TEST_ARCHIVE: rust-durability-tests-nextest.tar.zst
+      RUST_CORE_LOOPBACK_TEST_ARCHIVE: rust-core-loopback-tests-nextest.tar.zst
     steps:
       - *set-cargo-target-dir
       - *configure-sccache
@@ -983,6 +984,9 @@ jobs:
             --archive-file "${RUST_BINDINGS_TEST_ARCHIVE}"
           cargo nextest archive --timings -p spacetimedb-durability --features fallocate \
             --archive-file "${RUST_DURABILITY_TEST_ARCHIVE}"
+          # Procedure HTTP tests that talk to a loopback server only build with this feature.
+          cargo nextest archive --timings -p spacetimedb-core --lib --features allow_loopback_http_for_tests \
+            --archive-file "${RUST_CORE_LOOPBACK_TEST_ARCHIVE}"
 
       # Nextest does not run doctests, so run them while the Cargo build is warm.
       - name: Run Rust doctests
@@ -1033,6 +1037,7 @@ jobs:
           path: |
             ${{ env.RUST_BINDINGS_TEST_ARCHIVE }}
             ${{ env.RUST_DURABILITY_TEST_ARCHIVE }}
+            ${{ env.RUST_CORE_LOOPBACK_TEST_ARCHIVE }}
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -1088,6 +1093,7 @@ jobs:
       RUST_TEST_ARCHIVE: rust-tests-nextest.tar.zst
       RUST_BINDINGS_TEST_ARCHIVE: rust-bindings-tests-nextest.tar.zst
       RUST_DURABILITY_TEST_ARCHIVE: rust-durability-tests-nextest.tar.zst
+      RUST_CORE_LOOPBACK_TEST_ARCHIVE: rust-core-loopback-tests-nextest.tar.zst
     steps:
       - *set-cargo-target-dir
       - *configure-sccache
@@ -1121,6 +1127,14 @@ jobs:
             --no-fail-fast \
             --no-tests fail \
             -j 1
+          # The other lib tests already ran in the workspace archive, without loopback allowed.
+          cargo nextest run \
+            --archive-file "${RUST_CORE_LOOPBACK_TEST_ARCHIVE}" \
+            --workspace-remap "${GITHUB_WORKSPACE}" \
+            -E 'test(/^host::instance_env::test::http_request/)' \
+            --no-fail-fast \
+            --no-tests fail \
+            -j 2
           bash tools/check-diff.sh
 
       - uses: actions/setup-dotnet@v3
