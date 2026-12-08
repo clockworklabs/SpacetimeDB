@@ -1,4 +1,4 @@
-use crate::identifier::{Identifier, NamespacedIdentifier};
+use crate::identifier::{Identifier, NamespacePath, NamespacedIdentifier};
 use core::fmt;
 use core::ops::Deref;
 use spacetimedb_sats::{impl_deserialize, impl_serialize, impl_st, raw_identifier::RawNamespacedIdentifier};
@@ -36,6 +36,11 @@ impl TableName {
     #[cfg(any(test, feature = "test"))]
     pub fn for_test(name: &str) -> Self {
         Self(name.split('.').map(Identifier::for_test).collect())
+    }
+
+    /// Appends `path` to the end of the namespace portion of this path, before the local name.
+    pub fn append_namespace(&self, path: &NamespacePath) -> Self {
+        self.0.append_namespace(path).into()
     }
 }
 
