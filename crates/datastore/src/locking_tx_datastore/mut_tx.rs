@@ -415,6 +415,7 @@ pub struct ViewReadSets {
 pub(super) type ViewDependency = (ViewCallInfo, TableId, Option<(ColList, AlgebraicValue)>);
 
 #[derive(PartialEq, Eq, Hash)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 enum ReadKey {
     Table(TableId),
     Point(TableId, ColList, AlgebraicValue),
