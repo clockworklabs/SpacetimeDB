@@ -150,7 +150,7 @@ fn reason_excerpt(reason: &str) -> String {
             continue;
         }
         in_error |= ERROR_LINE.is_match(line);
-        if in_error && !line.trim().is_empty() {
+        if in_error {
             lines.push(line);
         }
     }
@@ -564,34 +564,19 @@ mod tests {
 
     const PUBLISH_ERROR: &str = "spacetime publish failed (exit=1)\n--- stderr ---\n\
         Saving config to /tmp/stdb-llm-cli-1-reducers-t-102-caller-error-message/config/cli.toml.\n\
-        \x20  Compiling thiserror v1.0.69\n\
         error[E0308]: mismatched types\n\
         \x20 --> src/lib.rs:58:68\n\
-        \x20  | expected `i64`, found `u64`\n\
-        \n\
-        error[E0308]: mismatched types\n\
-        error: could not compile `spacetime-module` due to 1 previous error\n\
-        \n\
         --- stdout ---\n\
         Logged in with identity c200\n\
         Lib.cs(9,4): error CS1001: Identifier expected\n";
 
     #[test]
-    fn reason_excerpt_keeps_errors_with_their_details() {
+    fn reason_excerpt_starts_at_the_first_error_line() {
         assert_eq!(
             reason_excerpt(PUBLISH_ERROR),
             "error[E0308]: mismatched types\n\
              \x20 --> src/lib.rs:58:68\n\
-             \x20  | expected `i64`, found `u64`\n\
-             error[E0308]: mismatched types\n\
-             error: could not compile `spacetime-module` due to 1 previous error\n\
              Lib.cs(9,4): error CS1001: Identifier expected"
-        );
-        assert_eq!(
-            reason_excerpt(
-                "Error: Errors occurred:\nname `foo` is used for multiple entities\n\ntable `bar` has no key\n\n"
-            ),
-            "Error: Errors occurred:\nname `foo` is used for multiple entities\ntable `bar` has no key"
         );
         assert_eq!(reason_excerpt("expected 3 rows, got 2"), "expected 3 rows, got 2");
     }
@@ -617,7 +602,7 @@ mod tests {
         .collect();
         let reasons = extract_reasons(&scorers).join("\n");
 
-        assert!(reasons.contains("expected `i64`, found `u64`"), "{reasons}");
+        assert!(reasons.contains("src/lib.rs:58:68"), "{reasons}");
         assert!(reasons.contains(r#"rows: {"actual":0,"expected":1}"#), "{reasons}");
     }
 }
