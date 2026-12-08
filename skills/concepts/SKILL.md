@@ -165,6 +165,14 @@ TypeScript and C# support same-language submodule composition. A namespace has a
 
 Database environment values are read-only strings, including secrets, supplied at publish time, not process environment variables. Keys are exact and case-sensitive: declare every key module code reads; undeclared reads fail even if a value is stored. Required declarations need values before initialization/migration; optional declarations permit absence. Publishing preserves unspecified values; environment-only publishing changes configuration without replacing the module. Transactional reads share a snapshot. In TypeScript/C#, named submodules cannot declare their own environment or read the root environment through host-dispatched entry points; ordinary helper calls retain the caller's access. C# dependencies registered in `public` instead contribute to the root schema. Do not return or log secrets; private storage does not prevent module code from exposing them.
 
+## Client Reconnection
+
+Automatic reconnect is opt-in for direct SDK connections. It recovers an established connection, not an initial connection failure. Keep advancing clients that require ticking during outages, even when their active-state flag is false. Retained cache rows remain readable but may be stale; a successful reconnect handshake does not mean subscription replay has completed.
+
+Register subscriptions and row callbacks once. Recovery replays retained subscriptions and invokes their applied callbacks again, so separate one-time setup from data-readiness work. Reducer and procedure calls are not replayed: an interrupted call may have executed, so do not retry non-idempotent operations without deduplication. Explicit disconnect stops recovery.
+
+Rust client automatic reconnect is available in SDK 2.18+. Regenerate Rust bindings when upgrading and follow the callback migration and token-provider guidance in the [Rust client reference](https://spacetimedb.com/docs/clients/rust/#automatic-reconnection). See the TypeScript-client, C#-client, Unity, and Unreal skills for their language-specific APIs.
+
 ## View Refresh Dependencies
 
 Query-builder views execute in the query engine, but a dependency change re-executes the view's plan; do not promise incremental evaluation of the view itself. On servers with precise query-view dependency tracking, indexed point lookups record keys even when no rows match, allowing unrelated-key writes to skip refreshing that call. Scans, counts, range reads, and more than 1,000 distinct index/key pairs on a table fall back to a whole-table dependency. A filter does not guarantee a narrow read set: the plan and indexes determine it. Earlier servers tracked every touched table in full. See [view refresh dependencies](https://spacetimedb.com/docs/functions/views/#refresh-dependencies).
