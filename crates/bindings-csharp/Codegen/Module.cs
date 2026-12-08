@@ -847,6 +847,29 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             ? $"internal {typeName}(global::SpacetimeDB.Internal.TableAccessor accessor) : base(accessor, {SymbolDisplay.FormatLiteral(name, true)}) {{ }}"
             : "";
 
+    // Generated next to `Find` for the same reason `Find` is: `Row?` means `Nullable<Row>` for
+    // struct rows and a nullable reference for class rows, so each needs its own body.
+    private string UniqueIndexLookupMethods(string globalName, string keyType) =>
+        (
+            isRowStruct
+                ? $$"""
+                    public bool TryFind({{keyType}} key, out {{globalName}} row)
+                    {
+                        var found = FindSingle(key);
+                        row = found.GetValueOrDefault();
+                        return found.HasValue;
+                    }
+                    """
+                : $$"""
+                    public bool TryFind({{keyType}} key, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out {{globalName}} row)
+                    {
+                        row = FindSingle(key);
+                        return row is not null;
+                    }
+                    """
+        )
+        + $"\npublic bool Contains({keyType} key) => FindSingle(key) is not null;";
+
     private string ManagedTableAccess(string name, string owner = "db") =>
         managedAccess
             ? $"new global::SpacetimeDB.Internal.TableAccessor({owner}, {SymbolDisplay.FormatLiteral(assemblyIdentity, true)}, {SymbolDisplay.FormatLiteral(name, true)})"
@@ -1259,6 +1282,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
                     // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
                     public {{globalName}}? Find({{f.Type.Name}} key) => FindSingle(key);
+                    {{UniqueIndexLookupMethods(globalName, f.Type.Name)}}
                     {{updateMethod}}
                 }
                 {{vis}} {{identifier}}UniqueIndex {{identifier}} => {{IndexInstance(
@@ -1368,6 +1392,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     {{{(managedAccess ? ManagedIndexConstructor(identifier + "Index", standardIndexName) : $"internal {identifier}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}")}}}
 
                     public {{{globalName}}}? Find({{{f.Type.Name}}} key) => FindSingle(key);
+                    {{{UniqueIndexLookupMethods(globalName, f.Type.Name)}}}
                 }
 
                 {{{IndexInstanceCache(identifier + "Index", identifier)}}}
