@@ -1060,6 +1060,7 @@ impl<'cs> ReplayCommittedState<'cs> {
         Ok(())
     }
 
+    /// Tables only: event views are never re-schemaed in place, they're recreated.
     fn is_event_table_for_replay(&self, table_id: TableId) -> Result<bool> {
         match self.find_st_event_table_row(table_id) {
             Ok(_) => Ok(true),

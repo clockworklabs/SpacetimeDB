@@ -2065,6 +2065,82 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// Event views are marked in `st_view_event` and behave as event tables.
+    #[test]
+    fn test_event_view_marker() -> ResultTest<()> {
+        use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10Builder;
+        use spacetimedb_lib::db::view::QUERY_VIEW_RETURN_TAG;
+        use spacetimedb_sats::{u256, ProductType};
+        use spacetimedb_schema::def::ModuleDef;
+        use spacetimedb_schema::identifier::{Identifier, NamespacePath};
+
+        let mut builder = RawModuleDefV10Builder::new();
+        let row = ProductType::from([("id", AlgebraicType::U64)]);
+        let hit_ref = builder
+            .build_table_with_new_type("hit", row.clone(), true)
+            .with_event(true)
+            .finish();
+        let counter_ref = builder.build_table_with_new_type("counter", row, true).finish();
+        let query_of = |row_ref| AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(row_ref))]);
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+        builder.add_view("counters", 1, true, true, ProductType::unit(), query_of(counter_ref));
+        let module_def: ModuleDef = builder.finish().try_into()?;
+        let hits = module_def.view("hits").expect("view should exist");
+        let counters = module_def.view("counters").expect("view should exist");
+
+        let datastore = get_datastore()?;
+        let mut tx = begin_mut_tx(&datastore);
+        let (hits_view, hits_table) = tx.create_view(&module_def, hits)?;
+        let lib = NamespacePath::root().child(Identifier::for_test("lib"));
+        let (lib_hits_view, lib_hits_table) = tx.create_view_with_prefix(&module_def, hits, &lib)?;
+        let (counters_view, counters_table) = tx.create_view(&module_def, counters)?;
+        commit(&datastore, tx)?;
+
+        let is_marked = |tx: &MutTxId, view_id: ViewId| {
+            tx.iter_by_col_eq(ST_VIEW_EVENT_ID, StViewEventFields::ViewId, &view_id.into())
+                .unwrap()
+                .next()
+                .is_some()
+        };
+        let in_st_event_table = |tx: &MutTxId, table_id: TableId| {
+            tx.iter_by_col_eq(ST_EVENT_TABLE_ID, StEventTableFields::TableId, &table_id.into())
+                .unwrap()
+                .next()
+                .is_some()
+        };
+
+        let mut tx = begin_mut_tx(&datastore);
+        for (view_id, table_id, is_event) in [
+            (hits_view, hits_table, true),
+            (lib_hits_view, lib_hits_table, true),
+            (counters_view, counters_table, false),
+        ] {
+            verify_schemas_consistent(&mut tx, table_id);
+            assert_eq!(tx.get_schema(table_id).unwrap().is_event, is_event);
+            assert_eq!(is_marked(&tx, view_id), is_event);
+            assert!(!in_st_event_table(&tx, table_id));
+        }
+
+        let row = product![AlgebraicValue::U256(Box::new(u256::new(0))), 1u64];
+        insert(&datastore, &mut tx, hits_table, &row)?;
+        let tx_data = commit(&datastore, tx)?;
+        assert_eq!(
+            tx_data.inserts_for_table(hits_table).expect("should have inserts"),
+            &[row]
+        );
+
+        let mut tx = begin_mut_tx(&datastore);
+        assert_eq!(all_rows(&datastore, &tx, hits_table), []);
+        tx.drop_view(hits_view)?;
+        tx.drop_view(counters_view)?;
+        assert!(!is_marked(&tx, hits_view));
+        assert!(is_marked(&tx, lib_hits_view));
+        assert!(!is_marked(&tx, counters_view));
+        assert!(!in_st_event_table(&tx, counters_table));
+        commit(&datastore, tx)?;
+        Ok(())
+    }
+
     #[test]
     fn test_schema_for_table_pre_commit() -> ResultTest<()> {
         let (datastore, mut tx, table_id) = setup_table()?;
