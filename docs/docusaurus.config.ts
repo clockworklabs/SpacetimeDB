@@ -22,6 +22,7 @@ import ogTheme from 'shiki/themes/dracula.mjs';
 import cpp from 'shiki/langs/cpp.mjs';
 import { InkeepConfig } from '@inkeep/cxkit-docusaurus';
 import { redirects } from './redirects';
+import rehypeLlmsMarkdown from './src/rehype-llms-markdown';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
@@ -227,6 +228,15 @@ const config: Config = {
                   css,
                   nginx,
                 ],
+                transformers: [
+                  {
+                    // Docusaurus moves this class to the rendered <pre>.
+                    // rehype-llms-markdown reads it back for markdown fences.
+                    code(node) {
+                      this.addClassToHast(node, `language-${this.options.lang}`);
+                    },
+                  },
+                ],
               } satisfies RehypeShikiOptions,
             ],
           ],
@@ -324,6 +334,7 @@ const config: Config = {
           // inside pages rely on patches/@signalwire__docusaurus-plugin-llms-txt*.
           relativePaths: false,
           includeVersionedDocs: false,
+          beforeDefaultRehypePlugins: [rehypeLlmsMarkdown],
         },
       },
     ],
