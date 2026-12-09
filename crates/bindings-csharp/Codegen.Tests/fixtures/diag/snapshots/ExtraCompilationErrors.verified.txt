@@ -207,52 +207,6 @@
     }
   },
   {/*
-    {
-        return ctx.From.ViewAuditEvent();
-                        ^^^^^^^^^^^^^^
-    }
-*/
-    Message: 'QueryBuilder' does not contain a definition for 'ViewAuditEvent' and no accessible extension method 'ViewAuditEvent' accepting a first argument of type 'QueryBuilder' could be found (are you missing a using directive or an assembly reference?),
-    Severity: Error,
-    Descriptor: {
-      Id: CS1061,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS1061),
-      MessageFormat: '{0}' does not contain a definition for '{1}' and no accessible extension method '{1}' accepting a first argument of type '{0}' could be found (are you missing a using directive or an assembly reference?),
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
-    {
-        return ctx.From.ViewAuditEvent();
-                        ^^^^^^^^^^^^^^
-    }
-*/
-    Message: 'QueryBuilder' does not contain a definition for 'ViewAuditEvent' and no accessible extension method 'ViewAuditEvent' accepting a first argument of type 'QueryBuilder' could be found (are you missing a using directive or an assembly reference?),
-    Severity: Error,
-    Descriptor: {
-      Id: CS1061,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS1061),
-      MessageFormat: '{0}' does not contain a definition for '{1}' and no accessible extension method '{1}' accepting a first argument of type '{0}' could be found (are you missing a using directive or an assembly reference?),
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
     // Valid Filter, but [ClientVisibilityFilter] is disabled
     [SpacetimeDB.ClientVisibilityFilter]
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

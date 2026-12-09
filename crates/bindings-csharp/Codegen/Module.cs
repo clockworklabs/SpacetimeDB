@@ -1718,12 +1718,13 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             yield break;
         }
 
-        var vis = SyntaxFacts.GetText(Visibility);
         var globalRowName = $"global::{FullName}";
 
-        // Event tables are not accessible from views, including through the query builder.
-        foreach (var accessor in TableAccessors.Where(accessor => !accessor.IsEvent))
+        foreach (var accessor in TableAccessors)
         {
+            // The host infers event views only from the view's own module's event tables, so a view
+            // over a mounted module's would have undefined results. `internal` prevents that.
+            var vis = accessor.IsEvent ? "internal" : SyntaxFacts.GetText(Visibility);
             var accessorIdentifier = accessor.Identifier;
             var tableName = accessor.Name;
             var colsTypeName = $"{accessorIdentifier}Cols";
