@@ -5,6 +5,7 @@
 //! 1. `spacetime init --template <id>` successfully creates a project
 //! 2. The server-side module can be published to a SpacetimeDB instance
 //! 3. The client-side code compiles/type-checks successfully
+//! 4. Terminal clients receive a row inserted into the published database
 //!
 //! Templates are discovered dynamically by scanning the `templates/` directory for
 //! subdirectories that contain a `.template.json` metadata file.
@@ -838,8 +839,13 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
             template.id
         )
     })?;
-    let _ = test.spacetime(&["delete", "--server", &test.server_url, "--yes", &domain]);
 
+    let result = test_typescript_client(test, template, project_path, &domain);
+    let _ = test.spacetime(&["delete", "--server", &test.server_url, "--yes", &domain]);
+    result
+}
+
+fn test_typescript_client(test: &Smoketest, template: &Template, project_path: &Path, domain: &str) -> Result<()> {
     // Client type-check (only if there's a client package.json in the project root)
     let client_package_json = project_path.join("package.json");
     if client_package_json.exists() {
@@ -849,7 +855,164 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
         // TODO: some templates don't pass tsc yet, re-enable once they're fixed.
         // run_pnpm(&["exec", "tsc", "--noEmit"], project_path)?;
     }
+
+    if let Some(command) = headless_client_command(&template.id, project_path)? {
+        run_headless_client(test, project_path, &command, domain)
+            .with_context(|| format!("headless client failed for template {}", template.id))?;
+    }
     Ok(())
+}
+
+/// Returns the command that starts a template's terminal client, building it first if needed.
+///
+/// Each of these clients connects, subscribes to the `person` table and prints new rows.
+/// Templates with browser or server-rendered clients return `None`.
+fn headless_client_command(template_id: &str, project_path: &Path) -> Result<Option<Vec<String>>> {
+    let command = match template_id {
+        "basic-ts" | "nodejs-ts" => {
+            run_pnpm(&["run", "build"], project_path)?;
+            vec!["node".to_owned(), "dist/main.js".to_owned()]
+        }
+        "bun-ts" => vec![resolve_bun_executable(project_path)?, "src/main.ts".to_owned()],
+        "deno-ts" => {
+            let mut command = vec![resolve_deno_executable(project_path)?];
+            // Matches the template's `start` script.
+            command.extend(
+                [
+                    "run",
+                    "--allow-net",
+                    "--allow-read",
+                    "--allow-write",
+                    "--allow-env",
+                    "--unstable-sloppy-imports",
+                    "src/main.ts",
+                ]
+                .map(String::from),
+            );
+            command
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(command))
+}
+
+/// Finds the real `bun` executable installed by the `bun` npm package.
+///
+/// pnpm does not run the package's postinstall script, which replaces `bin/bun.exe` with
+/// the platform binary, so the test runs the binary from the platform package instead.
+fn resolve_bun_executable(project_path: &Path) -> Result<String> {
+    const SCRIPT: &str = r#"
+const path = require('path');
+const os = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[process.platform];
+const arch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
+const exe = process.platform === 'win32' ? 'bun.exe' : 'bun';
+const bunDir = path.dirname(require.resolve('bun/package.json'));
+process.stdout.write(require.resolve(`@oven/bun-${os}-${arch}/bin/${exe}`, { paths: [bunDir] }));
+"#;
+    resolve_executable_with_node(project_path, "bun", SCRIPT)
+}
+
+/// Finds the real `deno` executable installed by the `deno` npm package.
+///
+/// The package's `bin.cjs` launcher runs deno as a child process, which would outlive a
+/// kill of the launcher, so the test starts the executable directly.
+fn resolve_deno_executable(project_path: &Path) -> Result<String> {
+    // Mirrors the lookup in the package's bin.cjs.
+    const SCRIPT: &str = r#"
+const path = require('path');
+const fs = require('fs');
+const dir = path.dirname(require.resolve('deno/bin.cjs'));
+const exe = path.join(dir, process.platform === 'win32' ? 'deno.exe' : 'deno');
+process.stdout.write(fs.existsSync(exe) ? exe : require(path.join(dir, 'install_api.cjs')).runInstall());
+"#;
+    resolve_executable_with_node(project_path, "deno", SCRIPT)
+}
+
+fn resolve_executable_with_node(project_path: &Path, name: &str, script: &str) -> Result<String> {
+    let output = Command::new("node")
+        .args(["-e", script])
+        .current_dir(project_path)
+        .output()
+        .with_context(|| format!("failed to run node to locate {name}"))?;
+    if !output.status.success() {
+        bail!("failed to locate {name}:\n{}", String::from_utf8_lossy(&output.stderr));
+    }
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+/// Kills the client process when the test finishes or fails.
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Runs a template's terminal client against the published database and checks that a row
+/// inserted through the `add` reducer reaches it.
+fn run_headless_client(test: &Smoketest, project_path: &Path, command: &[String], domain: &str) -> Result<()> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    const TIMEOUT: Duration = Duration::from_secs(60);
+
+    eprintln!("[TEMPLATES] Running client: {}", command.join(" "));
+    let mut child = Command::new(&command[0])
+        .args(&command[1..])
+        .current_dir(project_path)
+        .env("SPACETIMEDB_HOST", &test.server_url)
+        .env("SPACETIMEDB_DB_NAME", domain)
+        // Interactive clients exit when stdin closes, so keep it open until the test ends.
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .with_context(|| format!("failed to start client: {}", command.join(" ")))?;
+    let _stdin = child.stdin.take();
+    let stdout = child.stdout.take().unwrap();
+    let _child = ChildGuard(child);
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            eprintln!("[TEMPLATES] client: {line}");
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let wait_for = |needle: &str| -> Result<()> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(remaining) {
+                Ok(line) if line.contains(needle) => return Ok(()),
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => bail!("timed out waiting for client output {needle:?}"),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("client exited before printing {needle:?}")
+                }
+            }
+        }
+    };
+
+    wait_for("Connected to SpacetimeDB")?;
+    let name = format!("Smoketest{}", random_string());
+    test.spacetime(&[
+        "call",
+        "--no-config",
+        "--server",
+        &test.server_url,
+        "--",
+        domain,
+        "add",
+        &name,
+    ])?;
+    wait_for(&name)
 }
 
 /// Publishes a C# server module and verifies the C# client builds.
