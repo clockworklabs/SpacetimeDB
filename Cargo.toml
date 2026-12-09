@@ -58,6 +58,7 @@ members = [
   "templates/chat-console-rs/spacetimedb",
   "modules/sdk-test",
   "modules/sdk-test-connect-disconnect",
+  "modules/sdk-test-enum-pk",
   "modules/sdk-test-procedure",
   "modules/sdk-test-procedure-concurrency",
   "modules/sdk-test-view",
