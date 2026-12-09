@@ -595,7 +595,7 @@ mod tests {
             ),
             (
                 "rows".to_string(),
-                failed(serde_json::json!({ "expected": 1, "actual": 0, "db": null })),
+                failed(serde_json::json!({ "actual": 0, "db": null, "expected": 1 })),
             ),
         ]
         .into_iter()
