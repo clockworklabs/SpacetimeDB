@@ -121,8 +121,7 @@ jobs:
               --json 'workflow,state,name' |
               jq '.[]
                 | select(.workflow != "Discord notifications")
-                # This check fails while a PR is stacked on another PR, and is not re-run when the stack retargets
-                # it to master. By the time we notify about a merge to master, it is stale, so ignore it.
+                # This can fail when a stacked PR merges into master
                 | select((.workflow == "Git tree checks" and .name == "Based on `master`") | not)
                 | select(.state != "SUCCESS" and .state != "NEUTRAL" and .state != "SKIPPED")
               ' |
