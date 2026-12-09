@@ -262,3 +262,37 @@ spacetime.anonymousView({ name: 'v9', public: true }, arrayRetValue, ctx => {
   // @ts-expect-error event tables should not be exposed in view query builder context.
   return ctx.from.eventOnly;
 });
+
+// A `t.query(...)` view's `from` has event tables: a query over one makes an event view.
+const eventOnlyQuery = t.query(eventOnly.rowType);
+
+spacetime.view({ name: 'v10', public: true }, eventOnlyQuery, ctx => {
+  return ctx.from.eventOnly;
+});
+
+spacetime.anonymousView({ name: 'v11', public: true }, eventOnlyQuery, ctx => {
+  return ctx.from.eventOnly.where(row => row.person_id.eq(1));
+});
+
+spacetime.anonymousView(
+  { name: 'v12', public: true },
+  eventOnlyQuery,
+  // @ts-expect-error a `t.query(...)` view must return a query, not rows.
+  () => []
+);
+
+spacetime.anonymousView(
+  { name: 'v13', public: true },
+  eventOnlyQuery,
+  // @ts-expect-error the query must read the declared row type.
+  ctx => ctx.from.person
+);
+
+// A return builder that is either an array or an option still takes a callback
+// returning either shape.
+const arrayOrOption = Math.random() < 0.5 ? arrayRetValue : optionalPerson;
+
+spacetime.anonymousView({ name: 'v14', public: true }, arrayOrOption, ctx => {
+  const first = ctx.db.person.iter().next().value;
+  return Math.random() < 0.5 ? first : [...ctx.db.person.iter()];
+});
