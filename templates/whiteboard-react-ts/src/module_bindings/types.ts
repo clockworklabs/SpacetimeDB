@@ -26,6 +26,11 @@ export const BoardByCode = __t.object('BoardByCode', {
 });
 export type BoardByCode = __Infer<typeof BoardByCode>;
 
+export const BoardImages = __t.object('BoardImages', {
+  code: __t.string(),
+});
+export type BoardImages = __Infer<typeof BoardImages>;
+
 export const BoardInk = __t.object('BoardInk', {
   code: __t.string(),
 });
@@ -61,16 +66,33 @@ export const BoardStrokePoints = __t.object('BoardStrokePoints', {
 });
 export type BoardStrokePoints = __Infer<typeof BoardStrokePoints>;
 
+export const BoardTimer = __t.object('BoardTimer', {
+  code: __t.string(),
+});
+export type BoardTimer = __Infer<typeof BoardTimer>;
+
 export const BoardUsage = __t.object('BoardUsage', {
   boardId: __t.u64(),
   expiresAt: __t.timestamp(),
   items: __t.u32(),
   links: __t.u32(),
   strokePoints: __t.u32(),
+  images: __t.u32(),
+  imageBytes: __t.u32(),
   topZ: __t.u32(),
   stamp: __t.u64(),
 });
 export type BoardUsage = __Infer<typeof BoardUsage>;
+
+export const BoardVoteResults = __t.object('BoardVoteResults', {
+  code: __t.string(),
+});
+export type BoardVoteResults = __Infer<typeof BoardVoteResults>;
+
+export const BoardVoteRound = __t.object('BoardVoteRound', {
+  code: __t.string(),
+});
+export type BoardVoteRound = __Infer<typeof BoardVoteRound>;
 
 export const Bubble = __t.object('Bubble', {
   presenceId: __t.u64(),
@@ -94,6 +116,11 @@ export const DragDelta = __t.object('DragDelta', {
   dy: __t.i32(),
 });
 export type DragDelta = __Infer<typeof DragDelta>;
+
+export const FrameItem = __t.object('FrameItem', {
+  title: __t.string(),
+});
+export type FrameItem = __Infer<typeof FrameItem>;
 
 export const History = __t.object('History', {
   id: __t.u64(),
@@ -123,6 +150,19 @@ export const HistoryStack = __t.enum('HistoryStack', {
   Redo: __t.unit(),
 });
 export type HistoryStack = __Infer<typeof HistoryStack>;
+
+export const Image = __t.object('Image', {
+  id: __t.u64(),
+  boardId: __t.u64(),
+  mime: __t.string(),
+  bytes: __t.byteArray(),
+});
+export type Image = __Infer<typeof Image>;
+
+export const ImageItem = __t.object('ImageItem', {
+  imageId: __t.u64(),
+});
+export type ImageItem = __Infer<typeof ImageItem>;
 
 export const Ink = __t.object('Ink', {
   id: __t.u64(),
@@ -195,6 +235,15 @@ export const ItemKind = __t.enum('ItemKind', {
   get Stroke() {
     return StrokeItem;
   },
+  get Frame() {
+    return FrameItem;
+  },
+  get Sticker() {
+    return StickerItem;
+  },
+  get Image() {
+    return ImageItem;
+  },
 });
 export type ItemKind = __Infer<typeof ItemKind>;
 
@@ -242,6 +291,11 @@ export type Merge = __Infer<typeof Merge>;
 
 export const MyPlayer = __t.object('MyPlayer', {});
 export type MyPlayer = __Infer<typeof MyPlayer>;
+
+export const MyVotes = __t.object('MyVotes', {
+  code: __t.string(),
+});
+export type MyVotes = __Infer<typeof MyVotes>;
 
 export const NoteItem = __t.object('NoteItem', {
   text: __t.string(),
@@ -371,6 +425,11 @@ export const Spotlight = __t.object('Spotlight', {
 });
 export type Spotlight = __Infer<typeof Spotlight>;
 
+export const StickerItem = __t.object('StickerItem', {
+  emoji: __t.u8(),
+});
+export type StickerItem = __Infer<typeof StickerItem>;
+
 export const StrokeItem = __t.object('StrokeItem', {
   thickness: __t.u8(),
 });
@@ -400,8 +459,44 @@ export const SweepTimer = __t.object('SweepTimer', {
 });
 export type SweepTimer = __Infer<typeof SweepTimer>;
 
+export const Timer = __t.object('Timer', {
+  boardId: __t.u64(),
+  endsAt: __t.timestamp(),
+  done: __t.bool(),
+});
+export type Timer = __Infer<typeof Timer>;
+
+export const TimerAlarm = __t.object('TimerAlarm', {
+  scheduledId: __t.u64(),
+  scheduledAt: __t.scheduleAt(),
+  boardId: __t.u64(),
+});
+export type TimerAlarm = __Infer<typeof TimerAlarm>;
+
 export const ViewSize = __t.object('ViewSize', {
   width: __t.i32(),
   height: __t.i32(),
 });
 export type ViewSize = __Infer<typeof ViewSize>;
+
+export const Vote = __t.object('Vote', {
+  id: __t.u64(),
+  boardId: __t.u64(),
+  itemId: __t.u64(),
+  identity: __t.identity(),
+});
+export type Vote = __Infer<typeof Vote>;
+
+export const VoteResult = __t.object('VoteResult', {
+  itemId: __t.u64(),
+  boardId: __t.u64(),
+  count: __t.u32(),
+});
+export type VoteResult = __Infer<typeof VoteResult>;
+
+export const VoteRound = __t.object('VoteRound', {
+  boardId: __t.u64(),
+  votesEach: __t.u8(),
+  open: __t.bool(),
+});
+export type VoteRound = __Infer<typeof VoteRound>;

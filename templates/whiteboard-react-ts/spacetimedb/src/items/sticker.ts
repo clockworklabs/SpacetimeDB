@@ -1,0 +1,12 @@
+import { SenderError } from 'spacetimedb/server';
+import { STICKERS } from '../limits';
+import { noPoints } from './text';
+import type { ItemHandler } from './types';
+
+export const sticker: ItemHandler<'Sticker'> = {
+  erasable: false,
+  validate: (value, points) => {
+    if (value.emoji >= STICKERS) throw new SenderError('Unknown sticker');
+    noPoints(points);
+  },
+};

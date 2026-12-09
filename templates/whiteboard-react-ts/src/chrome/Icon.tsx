@@ -12,10 +12,17 @@ export const ICONS = {
   react:
     'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
   chat: 'M4 5h16v11H9l-5 4z',
+  image: 'M4 5h16v14H4zM4 16l5-5 5 5 2-2 4 4M15 9.5h.01',
   line: 'M5 15c3-6 6 2 9-3s4-2 5-2',
   rect: 'M4 6h16v12H4z',
   ellipse: 'M3 12a9 6.5 0 1 0 18 0a9 6.5 0 1 0-18 0',
   menu: 'M4 7h16M4 12h16M4 17h16',
+  timer:
+    'M12 6a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM12 10v3.5l2.5 1.5M9.5 2.5h5',
+  stop: 'M7 7l10 10M17 7L7 17',
+  vote: 'M4 13h16v7H4zM8 13V6l4-3 4 3v7M10 9l1.5 1.5L14 8',
+  plus: 'M12 7v10M7 12h10',
+  minus: 'M7 12h10',
 } as const;
 
 export const Icon = ({

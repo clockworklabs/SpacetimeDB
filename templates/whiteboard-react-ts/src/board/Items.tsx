@@ -1,6 +1,8 @@
 import { memo, useCallback, useMemo, type CSSProperties } from 'react';
+import { VoteChip } from '../chrome/Voting.tsx';
+import { useMyVotes, useVoteRound } from './votes.ts';
 import { ME_COLOR, PERSON_COLORS } from '../config.ts';
-import { viewOf } from '../items/index.ts';
+import { drawOrder, viewOf } from '../items/index.ts';
 import type { Item, StrokePoints } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
 import { intersects } from './geometry.ts';
@@ -15,37 +17,47 @@ type NodeProps = {
   /** The outline color of whoever holds the item. */
   held: string | undefined;
   erasing: boolean;
+  /** Whether a round is open, or undefined when there is none. */
+  voting: boolean | undefined;
+  /** This person's votes on it while open, its count once closed. */
+  votes: number | undefined;
 };
 
-const ItemNode = memo(({ item, points, editing, held, erasing }: NodeProps) => {
-  const s = useSession();
-  const view = viewOf(item);
-  const register = useCallback(
-    (el: HTMLDivElement | null) => s.motion.registerItem(item.id, el),
-    [s, item.id]
-  );
-  const style = {
-    left: item.x,
-    top: item.y,
-    width: item.width,
-    height: item.height,
-    '--held': held,
-  } as CSSProperties;
-  return (
-    <div
-      ref={register}
-      className="item"
-      data-item={item.id.toString()}
-      data-held={held ? '' : undefined}
-      data-erasing={erasing ? '' : undefined}
-      role="img"
-      aria-label={view.label(item)}
-      style={style}
-    >
-      <view.Body item={item} points={points} editing={editing} />
-    </div>
-  );
-});
+const ItemNode = memo(
+  ({ item, points, editing, held, erasing, voting, votes }: NodeProps) => {
+    const s = useSession();
+    const view = viewOf(item);
+    const register = useCallback(
+      (el: HTMLDivElement | null) => s.motion.registerItem(item.id, el),
+      [s, item.id]
+    );
+    const style = {
+      left: item.x,
+      top: item.y,
+      width: item.width,
+      height: item.height,
+      '--held': held,
+    } as CSSProperties;
+    return (
+      <div
+        ref={register}
+        className="item"
+        data-item={item.id.toString()}
+        data-held={held ? '' : undefined}
+        data-erasing={erasing ? '' : undefined}
+        data-back={view.back ? '' : undefined}
+        role="img"
+        aria-label={view.label(item)}
+        style={style}
+      >
+        <view.Body item={item} points={points} editing={editing} />
+        {voting !== undefined && (
+          <VoteChip itemId={item.id} open={voting} votes={votes ?? 0} />
+        )}
+      </div>
+    );
+  }
+);
 
 export const Items = () => {
   const s = useSession();
@@ -57,11 +69,11 @@ export const Items = () => {
   const editing = useStore(s.ui, u => u.editing);
   const removing = useStore(s.draft, d => d.removing);
   const drawn = useDrawnBox();
+  const round = useVoteRound(s);
+  const myVotes = useMyVotes(s);
+  const results = useStore(s.data, d => d.voteResults);
 
-  const sorted = useMemo(
-    () => [...items.values()].sort((a, b) => a.z - b.z),
-    [items]
-  );
+  const sorted = useMemo(() => [...items.values()].sort(drawOrder), [items]);
   const meId = useMeId(s);
   const mine = useMemo(() => new Set(asked ?? []), [asked]);
 
@@ -87,6 +99,10 @@ export const Items = () => {
             editing={item.id === editing}
             held={heldColor(item.id)}
             erasing={removing?.has(item.id) ?? false}
+            voting={round?.open}
+            votes={
+              round?.open ? myVotes.get(item.id) : results.get(item.id)?.count
+            }
           />
         ))}
     </div>

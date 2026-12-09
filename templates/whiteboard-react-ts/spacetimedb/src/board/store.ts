@@ -10,7 +10,15 @@ import {
   MIN_SIZE,
   POINTS_PER_BOARD,
 } from '../limits';
-import type { Change, Ctx, Item, ItemData, Link, PointsData } from '../schema';
+import type {
+  Change,
+  Ctx,
+  Item,
+  ItemData,
+  ItemKind,
+  Link,
+  PointsData,
+} from '../schema';
 import { expiryOf } from './boards';
 
 export type NewItem = Box & {
@@ -72,6 +80,10 @@ class BoardWriter {
     this.#usage = usage;
   }
 
+  get #on() {
+    return { ctx: this.ctx, boardId: this.boardId };
+  }
+
   #stamp() {
     this.#usage.stamp += 1n;
     return this.#usage.stamp;
@@ -82,11 +94,22 @@ class BoardWriter {
     return row?.boardId === this.boardId ? row : undefined;
   }
 
+  /** Whether an item of this kind could be written, such as on undo. */
+  valid(kind: ItemKind, points: PointsData | undefined) {
+    try {
+      handlerOf(kind).validate(kind.value, points, this.#on);
+      return true;
+    } catch (error) {
+      if (error instanceof SenderError) return false;
+      throw error;
+    }
+  }
+
   add(next: NewItem): Item {
     const { points, ...data } = next;
     checkBox(data);
     checkColor(data.color);
-    handlerOf(data.kind).validate(data.kind.value, points);
+    handlerOf(data.kind).validate(data.kind.value, points, this.#on);
     const usage = this.#usage;
     if (usage.items >= ITEMS_PER_BOARD) throw new SenderError('Board is full');
     const pointCount = points?.points.length ?? 0;
@@ -127,7 +150,7 @@ class BoardWriter {
       if (next.kind.tag !== row.kind.tag)
         throw new SenderError('Kinds never change');
       const points = this.ctx.db.strokePoints.itemId.find(row.id) ?? undefined;
-      handlerOf(next.kind).validate(next.kind.value, points);
+      handlerOf(next.kind).validate(next.kind.value, points, this.#on);
     }
     this.#usage.topZ = Math.max(this.#usage.topZ, updated.z);
     this.ctx.db.item.id.update(updated);
@@ -152,6 +175,9 @@ class BoardWriter {
       this.#usage.strokePoints -= points.points.length;
     }
     this.ctx.db.selection.itemId.delete(row.id);
+    // Undo brings an item back without its votes.
+    this.ctx.db.vote.itemId.delete(row.id);
+    this.ctx.db.voteResult.itemId.delete(row.id);
     this.ctx.db.item.id.delete(row.id);
     this.#usage.items -= 1;
     const { itemId: _i, boardId: _b, ...pointsData } = points ?? {};

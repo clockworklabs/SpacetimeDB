@@ -9,6 +9,8 @@ import {
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TimerButton, TimerMenu, TimerPill } from './Timer.tsx';
+import { VoteButton, VoteMenu, VotePill } from './Voting.tsx';
 
 /** Avatars beyond this show as a count. */
 const SHOWN = 4;
@@ -71,6 +73,7 @@ export const TopBar = ({
   const me = useMe(s);
   const online = useStore(s.online);
   const following = useStore(s.ui, u => u.following);
+  const tray = useStore(s.ui, u => u.tray);
   const spotlight = useSpotlight(s);
   const followed = people.find(p => p.id === following);
   const hidden = people.length - SHOWN;
@@ -110,6 +113,8 @@ export const TopBar = ({
       </div>
 
       <div className="top-center">
+        <TimerPill />
+        <VotePill />
         {followed && (
           <div
             className="panel follow-pill"
@@ -125,6 +130,8 @@ export const TopBar = ({
             </button>
           </div>
         )}
+        {tray === 'timer' && online && <TimerMenu />}
+        {tray === 'vote' && online && <VoteMenu />}
       </div>
 
       <div className="panel top-right">
@@ -153,6 +160,8 @@ export const TopBar = ({
             </span>
           )}
         </div>
+        <TimerButton />
+        <VoteButton />
         <button
           className="text-button"
           aria-pressed={mine}

@@ -1,6 +1,8 @@
+import { ITEMS_PER_CHANGE } from '../../spacetimedb/src/limits.ts';
 import {
   bounds,
   boxBetween,
+  encloses,
   intersects,
   legalBox,
   mapBox,
@@ -10,20 +12,26 @@ import {
   type Handle,
   type Point,
 } from '../board/geometry.ts';
+import { visibleBox } from '../board/camera.ts';
 import { holderOf, select, selectionOf } from '../board/selection.ts';
 import type { Session } from '../board/session.ts';
+import { snap, type Guide } from '../board/snap.ts';
 import { viewOf } from '../items/index.ts';
+import type { Item } from '../module_bindings/types.ts';
 import { SelectPreview } from './SelectPreview.tsx';
 import type { Gesture, Tool, ToolEvent } from './types.ts';
 
 declare module '../board/session.ts' {
   interface Draft {
     marquee?: Box;
+    guides?: Guide[];
   }
 }
 
 /** Screen pixels a press may wander before it counts as a drag. */
 const SLOP = 3;
+/** Screen pixels within which a drag snaps to another item's lines. */
+const SNAP = 6;
 
 const boxesOf = (s: Session, ids: readonly bigint[]) => {
   const boxes = new Map<bigint, Box>();
@@ -44,30 +52,75 @@ const commit = async (s: Session) => {
   if (!ok) s.motion.refused(boxes.keys());
 };
 
+/** `ids`, and what lies inside any frame among them that nobody else holds. */
+const withContents = (s: Session, ids: readonly bigint[]) => {
+  const boxOf = (item: Item) => s.motion.boxOf(item.id) ?? item;
+  const items = s.data.get().items;
+  const frames = ids.flatMap(id => {
+    const item = items.get(id);
+    return item && viewOf(item).back ? [boxOf(item)] : [];
+  });
+  if (!frames.length) return ids;
+  const taken = new Set(ids);
+  const inside = [...items.values()].filter(
+    item =>
+      !taken.has(item.id) &&
+      !holderOf(s, item.id) &&
+      frames.some(f => encloses(f, boxOf(item)))
+  );
+  if (ids.length + inside.length > ITEMS_PER_CHANGE) {
+    s.ui.notify('Too much inside to move together');
+    return ids;
+  }
+  return [...ids, ...inside.map(item => item.id)];
+};
+
 const drag = (
   s: Session,
   ids: readonly bigint[],
   start: Point,
-  onClick: () => void
+  onClick: () => void,
+  onMoved: () => void
 ): Gesture => {
   const from = boxesOf(s, ids);
+  const outer = bounds(from.values());
+  // Lines to snap to: items on screen that aren't moving.
+  const view = visibleBox(s.camera.get(), s.screen.get());
+  const targets = [...s.data.get().items.values()]
+    .filter(item => !from.has(item.id))
+    .map(item => s.motion.boxOf(item.id) ?? item)
+    .filter(box => intersects(box, view));
   let moved = false;
   return {
-    move({ at }) {
-      const dx = Math.round(at.x - start.x);
-      const dy = Math.round(at.y - start.y);
-      moved ||= Math.hypot(dx, dy) * s.camera.get().zoom > SLOP;
+    move({ at, e }) {
+      let dx = at.x - start.x;
+      let dy = at.y - start.y;
+      const { zoom } = s.camera.get();
+      moved ||= Math.hypot(dx, dy) * zoom > SLOP;
       if (!moved) return;
+      // Alt drags freely.
+      if (outer && !e.altKey) {
+        const snapped = snap(moveBox(outer, dx, dy), targets, SNAP / zoom);
+        dx += snapped.dx;
+        dy += snapped.dy;
+        s.draft.set({ guides: snapped.guides });
+      } else s.draft.set({});
+      dx = Math.round(dx);
+      dy = Math.round(dy);
       s.motion.preview(
         new Map([...from].map(([id, b]) => [id, moveBox(b, dx, dy)]))
       );
       s.pointer.move(at.x, at.y, { tag: 'Drag', value: { dx, dy } });
     },
     up() {
-      if (moved) void commit(s);
+      s.draft.set({});
+      if (moved) void commit(s).then(onMoved);
       else onClick();
     },
-    cancel: () => s.motion.cancel(),
+    cancel: () => {
+      s.draft.set({});
+      s.motion.cancel();
+    },
   };
 };
 
@@ -119,11 +172,12 @@ const marquee = (
     up() {
       s.draft.set({});
       const hit = [...s.data.get().items.values()]
-        .filter(
-          item =>
-            intersects(box, s.motion.boxOf(item.id) ?? item) &&
-            !holderOf(s, item.id)
-        )
+        .filter(item => {
+          const b = s.motion.boxOf(item.id) ?? item;
+          // A frame is taken only whole, so a box drawn inside one misses it.
+          const hit = viewOf(item).back ? encloses(box, b) : intersects(box, b);
+          return hit && !holderOf(s, item.id);
+        })
         .map(item => item.id);
       void select(s, [...new Set([...adding, ...hit])]);
     },
@@ -160,10 +214,20 @@ const down = (
         return undefined;
       }
       const ids = selected.includes(id) ? selected : [id];
-      if (ids !== selected) void select(s, ids);
-      return drag(s, ids, at, () => {
-        if (ids.length > 1) void select(s, [id]);
-      });
+      // A frame carries what lies inside it, held only while it moves.
+      const moving = withContents(s, ids);
+      if (moving !== selected) void select(s, moving);
+      return drag(
+        s,
+        moving,
+        at,
+        () => {
+          if (moving.length > 1) void select(s, [id]);
+        },
+        () => {
+          if (moving !== ids) void select(s, ids);
+        }
+      );
     }
     case 'empty':
       s.ui.patch({ link: undefined });

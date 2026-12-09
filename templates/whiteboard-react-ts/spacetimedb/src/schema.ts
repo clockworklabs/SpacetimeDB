@@ -14,6 +14,9 @@ export const ItemKind = t.enum('ItemKind', {
   Note: t.object('NoteItem', { text: t.string() }),
   Shape: t.object('ShapeItem', { shape: ShapeType, text: t.string() }),
   Stroke: t.object('StrokeItem', { thickness: t.u8() }),
+  Frame: t.object('FrameItem', { title: t.string() }),
+  Sticker: t.object('StickerItem', { emoji: t.u8() }),
+  Image: t.object('ImageItem', { imageId: t.u64() }),
 });
 
 export const StrokePoint = t.object('StrokePoint', {
@@ -117,6 +120,18 @@ export const strokePoints = table(
   }
 );
 
+// Kept when its item is deleted, so undo can bring the picture back. When
+// the board's image caps are reached, rows no item uses are deleted.
+export const image = table(
+  { name: 'image' },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    boardId: t.u64().index('btree'),
+    mime: t.string(),
+    bytes: t.byteArray(),
+  }
+);
+
 export const link = table(
   { name: 'link' },
   {
@@ -178,6 +193,36 @@ export const spotlight = table(
   }
 );
 
+/** One countdown per board. `done` flips when the server's alarm rings. */
+export const timer = table(
+  { name: 'timer' },
+  {
+    boardId: t.u64().primaryKey(),
+    endsAt: t.timestamp(),
+    done: t.bool(),
+  }
+);
+
+/** One voting round per board. Counts stay hidden until it closes. */
+export const voteRound = table(
+  { name: 'vote_round' },
+  {
+    boardId: t.u64().primaryKey(),
+    votesEach: t.u8(),
+    open: t.bool(),
+  }
+);
+
+/** A closed round's count for one item. */
+export const voteResult = table(
+  { name: 'vote_result' },
+  {
+    itemId: t.u64().primaryKey(),
+    boardId: t.u64().index('btree'),
+    count: t.u32(),
+  }
+);
+
 // Private: no view reads these, except `my_player` for the caller's own row.
 
 export const player = table(
@@ -187,6 +232,18 @@ export const player = table(
     name: t.string(),
     lastSeen: t.timestamp().index('btree'),
     lastBoardAt: t.timestamp(),
+  }
+);
+
+// A person's votes, by identity, so a new tab can't vote again. Each
+// person sees only their own, through `my_votes`.
+export const vote = table(
+  { name: 'vote' },
+  {
+    id: t.u64().primaryKey().autoInc(),
+    boardId: t.u64().index('btree'),
+    itemId: t.u64().index('btree'),
+    identity: t.identity().index('btree'),
   }
 );
 
@@ -210,6 +267,8 @@ export const boardUsage = table(
     items: t.u32(),
     links: t.u32(),
     strokePoints: t.u32(),
+    images: t.u32(),
+    imageBytes: t.u32(),
     topZ: t.u32(),
     stamp: t.u64(),
   }
@@ -245,6 +304,15 @@ export const sweepTimer = table(
   }
 );
 
+export const timerAlarm = table(
+  { name: 'timer_alarm' },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    scheduledAt: t.scheduleAt(),
+    boardId: t.u64().index('btree'),
+  }
+);
+
 // Public and never stored: positions only, no content.
 export const pointer = table(
   { name: 'pointer', public: true, event: true },
@@ -261,18 +329,24 @@ const spacetimedb = schema({
   board,
   item,
   strokePoints,
+  image,
   link,
   presence,
   selection,
   ink,
   bubble,
   spotlight,
+  timer,
+  voteRound,
+  voteResult,
   player,
+  vote,
   presencePrivate,
   boardUsage,
   history,
   historyChange,
   sweepTimer,
+  timerAlarm,
   pointer,
 });
 export default spacetimedb;

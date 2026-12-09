@@ -45,7 +45,7 @@ export const OTHER_CODE = 'WHYZ3456';
 export const create = (test: Test, code: string) => {
   const creator = tab(test, `creator-${code}`);
   creator.call(m.setName, { name: 'creator' });
-  creator.call(m.createBoard, { code });
+  creator.call(m.createBoard, { code, starter: 0 });
 };
 
 /** Named tabs joined to one board. */

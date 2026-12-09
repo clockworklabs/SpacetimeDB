@@ -24,11 +24,17 @@ export const touchBoard = (ctx: Ctx, boardId: bigint) => {
 export const deleteBoard = (ctx: Ctx, boardId: bigint) => {
   ctx.db.item.boardId.delete(boardId);
   ctx.db.strokePoints.boardId.delete(boardId);
+  ctx.db.image.boardId.delete(boardId);
   ctx.db.link.boardId.delete(boardId);
   ctx.db.selection.boardId.delete(boardId);
   ctx.db.ink.boardId.delete(boardId);
   ctx.db.bubble.boardId.delete(boardId);
   ctx.db.spotlight.boardId.delete(boardId);
+  ctx.db.timer.boardId.delete(boardId);
+  ctx.db.timerAlarm.boardId.delete(boardId);
+  ctx.db.voteRound.boardId.delete(boardId);
+  ctx.db.vote.boardId.delete(boardId);
+  ctx.db.voteResult.boardId.delete(boardId);
   ctx.db.boardUsage.boardId.delete(boardId);
   ctx.db.board.id.delete(boardId);
 };

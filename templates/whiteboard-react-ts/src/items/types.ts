@@ -1,6 +1,11 @@
 import type { ComponentType } from 'react';
 import type { Point } from '../board/geometry.ts';
-import type { Item, ItemKind, StrokePoints } from '../module_bindings/types.ts';
+import type {
+  Image,
+  Item,
+  ItemKind,
+  StrokePoints,
+} from '../module_bindings/types.ts';
 
 export type KindTag = ItemKind['tag'];
 export type ItemOf<K extends KindTag> = Omit<Item, 'kind'> & {
@@ -22,7 +27,8 @@ export type ItemView<K extends KindTag> = {
   svg(
     item: ItemOf<K>,
     points: StrokePoints | undefined,
-    measure: Measure
+    measure: Measure,
+    images: ReadonlyMap<bigint, Image>
   ): string;
   /** Text people can type into, if the kind has any. */
   text?: (item: ItemOf<K>) => string;
@@ -35,6 +41,8 @@ export type ItemView<K extends KindTag> = {
   ) => boolean;
   /** Corner handles keep the shape. */
   keepRatio: boolean;
+  /** Drawn behind other kinds, and grabbed only by its title. */
+  back?: boolean;
 };
 
 /** Width of `text` at `size` px in the board font. */

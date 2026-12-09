@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ITEMS_PER_CHANGE, POINTS_PER_PASTE } from './limits';
+import {
+  IMAGE_BYTES,
+  IMAGE_BYTES_PER_BOARD,
+  ITEMS_PER_CHANGE,
+  POINTS_PER_PASTE,
+} from './limits';
 import {
   CODE,
   items,
@@ -42,6 +47,94 @@ describe('items', () => {
     const [row] = items(test);
     expect(row.kind).toEqual({ tag: 'Note', value: { text: 'first' } });
     expect(selectedBy(test, alice)).toEqual([row.id]);
+  });
+
+  it('adds a sticker, which has no text', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const box = { x: 0, y: 0, width: 72, height: 72 };
+    expect(() => alice.call(m.addSticker, { ...box, emoji: 8 })).toThrow(
+      'Unknown'
+    );
+    alice.call(m.addSticker, { ...box, emoji: 2 });
+    const [row] = items(test);
+    expect(row.kind).toEqual({ tag: 'Sticker', value: { emoji: 2 } });
+    expect(selectedBy(test, alice)).toEqual([]);
+  });
+
+  it('stores images, kept for undo, and only for their own board', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const picture = (size: number, mime = 'image/webp') => ({
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      mime,
+      bytes: new Uint8Array(size),
+    });
+    expect(() => alice.call(m.addImage, picture(10, 'text/html'))).toThrow(
+      'type'
+    );
+    expect(() => alice.call(m.addImage, picture(IMAGE_BYTES + 1))).toThrow(
+      'large'
+    );
+    expect(() => alice.call(m.addImage, picture(0))).toThrow('empty');
+    alice.call(m.addImage, picture(100));
+    const [row] = items(test);
+    expect(row.kind.tag).toBe('Image');
+    alice.call(m.deleteItems, { itemIds: [row.id] });
+    alice.call(m.undo, {});
+    expect(items(test).map(i => i.kind)).toEqual([row.kind]);
+    for (
+      let n = 100;
+      n + IMAGE_BYTES <= IMAGE_BYTES_PER_BOARD;
+      n += IMAGE_BYTES
+    )
+      alice.call(m.addImage, picture(IMAGE_BYTES));
+    expect(() => alice.call(m.addImage, picture(IMAGE_BYTES))).toThrow(
+      'too many'
+    );
+
+    // A deleted picture's room goes to the next upload, and undoing the
+    // delete then skips the picture that is gone.
+    alice.call(m.selectItems, { itemIds: [row.id] });
+    alice.call(m.deleteItems, { itemIds: [row.id] });
+    const [carol] = onBoard(test, CODE, 'carol');
+    carol.call(m.addImage, picture(IMAGE_BYTES));
+    expect(usage(test).imageBytes).toBe(IMAGE_BYTES_PER_BOARD);
+    expect(() => alice.call(m.undo, {})).not.toThrow();
+    expect(items(test).some(i => i.id === row.id)).toBe(false);
+
+    const [bob] = onBoard(test, OTHER_CODE, 'bob');
+    const pasted = {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      color: 0,
+      kind: row.kind,
+      points: undefined,
+    };
+    expect(() =>
+      bob.call(m.pasteItems, { items: [pasted], links: [] })
+    ).toThrow('not on this board');
+  });
+
+  it('adds a frame and edits its title', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const frame = { x: 0, y: 0, width: 600, height: 400, color: 2 };
+    expect(() =>
+      alice.call(m.addFrame, { ...frame, title: 'x'.repeat(81) })
+    ).toThrow('long');
+    alice.call(m.addFrame, { ...frame, title: '' });
+    const [row] = items(test);
+    alice.call(m.editText, { itemId: row.id, text: 'Went well' });
+    expect(items(test)[0].kind).toEqual({
+      tag: 'Frame',
+      value: { title: 'Went well' },
+    });
   });
 
   it('rejects bad boxes, colors, text and strokes', () => {

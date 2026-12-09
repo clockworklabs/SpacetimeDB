@@ -63,7 +63,10 @@ export const pasteFrom = (
   const nothing = { items: [], links: [] };
   let copied: Copied | undefined;
   try {
-    const parsed = JSON.parse(text) as Copied;
+    // Picture ids are the only bigints in a copied item.
+    const parsed = JSON.parse(text, (k, v) =>
+      k === 'imageId' ? BigInt(v) : v
+    ) as Copied;
     if (parsed?.format === FORMAT) {
       if (!Array.isArray(parsed.items) || !Array.isArray(parsed.links))
         return nothing;
@@ -102,5 +105,27 @@ export const pasteFrom = (
     links: copied.links.filter(
       l => l.from < items.length && l.to < items.length
     ),
+  };
+};
+
+/** The pasted items `keep` accepts, with the arrows between them. */
+export const keepOnly = (
+  { items, links }: { items: PasteItem[]; links: PasteLink[] },
+  keep: (item: PasteItem) => boolean
+) => {
+  const index = new Map<number, number>();
+  const kept = items.filter((item, i) => {
+    if (!keep(item)) return false;
+    index.set(i, index.size);
+    return true;
+  });
+  return {
+    items: kept,
+    links: links.flatMap(l => {
+      const from = index.get(l.from);
+      const to = index.get(l.to);
+      return from === undefined || to === undefined ? [] : [{ from, to }];
+    }),
+    dropped: items.length - kept.length,
   };
 };

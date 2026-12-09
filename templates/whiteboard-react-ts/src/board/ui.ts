@@ -9,7 +9,9 @@ export type Ui = {
   /** Index into THICKNESSES. */
   thickness: number;
   shape: ShapeType['tag'];
-  tray: 'reactions' | undefined;
+  /** Index into STICKERS. */
+  sticker: number;
+  tray: 'reactions' | 'timer' | 'vote' | undefined;
   /** The item whose text is open for typing. */
   editing: bigint | undefined;
   chatting: boolean;
@@ -31,6 +33,7 @@ export const createUi = () => {
     color: 0,
     thickness: 0,
     shape: 'Rect',
+    sticker: 0,
     tray: undefined,
     editing: undefined,
     chatting: false,

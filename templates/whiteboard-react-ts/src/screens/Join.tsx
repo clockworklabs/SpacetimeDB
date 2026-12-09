@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useReducer } from 'spacetimedb/react';
 import { NAME_LENGTH } from '../../spacetimedb/src/limits.ts';
+import { STARTERS } from '../config.ts';
 import { reducers } from '../module_bindings/index.ts';
 import { isCode, newCode, readCode } from '../util/codes.ts';
 
@@ -27,6 +28,7 @@ export const Join = ({
   const [code, setCode] = useState(initialCode);
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
+  const [starter, setStarter] = useState(0);
 
   // The saved name arrives after the first render.
   useEffect(() => {
@@ -50,7 +52,7 @@ export const Join = ({
   const start = () =>
     run(async () => {
       const next = newCode();
-      await createBoard({ code: next });
+      await createBoard({ code: next, starter });
       return next;
     });
 
@@ -75,6 +77,29 @@ export const Join = ({
             onChange={e => setNameText(e.target.value)}
           />
         </label>
+        <div className="field">
+          <span className="label" id="starter-label">
+            Start with
+          </span>
+          <div
+            className="starters"
+            role="radiogroup"
+            aria-labelledby="starter-label"
+          >
+            {STARTERS.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                role="radio"
+                className="secondary"
+                aria-checked={starter === i}
+                onClick={() => setStarter(i)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
         <button
           type="button"
           className="large"

@@ -3,6 +3,7 @@ import { actOnBoard, checkCount, selectedBy } from '../board/access';
 import { record } from '../board/history';
 import { editBoard, type BoardWriter } from '../board/store';
 import { handlerOf } from '../items';
+import { storeImage } from '../board/images';
 import { DUPLICATE_OFFSET, POINTS_PER_PASTE } from '../limits';
 import spacetimedb, {
   ItemKind,
@@ -85,6 +86,50 @@ export const addShape = spacetimedb.reducer(
     edit(ctx, me, board => {
       select(ctx, me, [
         board.add({ ...rest, kind: { tag: 'Shape', value: { shape, text } } }),
+      ]);
+    });
+  }
+);
+
+export const addFrame = spacetimedb.reducer(
+  { ...box, color: t.u8(), title: t.string() },
+  (ctx, { title, ...rest }) => {
+    const me = actOnBoard(ctx);
+    edit(ctx, me, board => {
+      select(ctx, me, [
+        board.add({ ...rest, kind: { tag: 'Frame', value: { title } } }),
+      ]);
+    });
+  }
+);
+
+export const addSticker = spacetimedb.reducer(
+  { ...box, emoji: t.u8() },
+  (ctx, { emoji, ...rest }) => {
+    const me = actOnBoard(ctx);
+    edit(ctx, me, board => {
+      board.add({
+        ...rest,
+        color: 0,
+        kind: { tag: 'Sticker', value: { emoji } },
+      });
+    });
+  }
+);
+
+/** Stores a picture on the board and places it. */
+export const addImage = spacetimedb.reducer(
+  { ...box, mime: t.string(), bytes: t.byteArray() },
+  (ctx, { mime, bytes, ...rest }) => {
+    const me = actOnBoard(ctx);
+    const imageId = storeImage(ctx, me.boardId, mime, bytes);
+    edit(ctx, me, board => {
+      select(ctx, me, [
+        board.add({
+          ...rest,
+          color: 0,
+          kind: { tag: 'Image', value: { imageId } },
+        }),
       ]);
     });
   }

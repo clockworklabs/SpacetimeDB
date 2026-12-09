@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { TEXT_LENGTH } from '../../spacetimedb/src/limits.ts';
+import { TEXT_LENGTH, TITLE_LENGTH } from '../../spacetimedb/src/limits.ts';
 import { useSelection } from '../board/selection.ts';
 import { useSession } from '../board/session.ts';
 
@@ -11,11 +11,14 @@ export const TextEditor = ({
   text,
   className,
   onTab,
+  title = false,
 }: {
   itemId: bigint;
   text: string;
   className: string;
   onTab?: (backwards: boolean) => Promise<void>;
+  /** One short line: Enter ends the edit. */
+  title?: boolean;
 }) => {
   const s = useSession();
   const { call, ui } = s;
@@ -58,7 +61,8 @@ export const TextEditor = ({
 
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' || (e.key === 'Enter' && title)) {
+      e.preventDefault();
       ui.patch({ editing: undefined });
     } else if (e.key === 'Tab' && onTab) {
       e.preventDefault();
@@ -75,7 +79,7 @@ export const TextEditor = ({
     <textarea
       className={className}
       value={value}
-      maxLength={TEXT_LENGTH}
+      maxLength={title ? TITLE_LENGTH : TEXT_LENGTH}
       readOnly={handing}
       autoFocus
       aria-label="Text"

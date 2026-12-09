@@ -7,12 +7,14 @@ const DAY = 24n * 60n * MINUTE;
 export const CODE_PATTERN = /^[2-9A-HJKMNP-Z]{8}$/;
 export const NAME_LENGTH = 24;
 export const TEXT_LENGTH = 2_000;
+export const TITLE_LENGTH = 80;
 export const BUBBLE_LENGTH = 80;
 
 export const ITEM_COLORS = 6;
 export const PERSON_COLORS = 6;
 export const THICKNESSES = [3, 8];
 export const REACTIONS = 6;
+export const STICKERS = 8;
 
 export const COORD_LIMIT = 1_000_000;
 export const MIN_SIZE = 8;
@@ -26,6 +28,15 @@ export const POINTS_PER_STROKE = 4_000;
 export const INK_POINTS_PER_TAB = 4_000;
 export const ITEMS_PER_CHANGE = 500;
 export const POINTS_PER_PASTE = 50_000;
+export const IMAGE_BYTES = 1_000_000;
+export const IMAGE_BYTES_PER_BOARD = 10_000_000;
+export const IMAGES_PER_BOARD = 200;
+export const IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+];
 
 export const HISTORY_RECORDS = 100;
 export const HISTORY_BYTES = 1_000_000;
@@ -45,4 +56,8 @@ export const TABS_PER_SWEEP = 50;
 export const PLAYERS_PER_SWEEP = 100;
 /** Rows of stale boards one sweep deletes; it always takes at least one board. */
 export const BOARD_ROWS_PER_SWEEP = 20_000;
+export const IMAGE_BYTES_PER_SWEEP = 50_000_000;
 export const DUPLICATE_OFFSET = 24;
+export const TIMER_LONGEST = 60n * MINUTE;
+export const TIMER_STEP = MINUTE;
+export const VOTES_EACH = 10;

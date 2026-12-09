@@ -18,6 +18,8 @@
   --red: #ff4c4c;
   --ink: #141416;
   --notch: 7px;
+  /** Height of a corner panel. */
+  --corner: 48px;
   --sans: Inter, 'Segoe UI', Arial, sans-serif;
   --mono: 'Source Code Pro', ui-monospace, Consolas, monospace;
 
@@ -105,7 +107,8 @@ button:disabled {
   letter-spacing: -0.03em;
 }
 
-.join-card {
+.join .join-card {
+  align-items: stretch;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -186,6 +189,17 @@ button:disabled {
 }
 
 .join button.secondary:hover:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.starters {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.join button[aria-checked='true'] {
   border-color: var(--green);
   color: var(--green);
 }
@@ -317,6 +331,64 @@ textarea.shape-text {
   field-sizing: content;
 }
 
+.item[data-back] {
+  pointer-events: none;
+}
+
+.frame {
+  background: color-mix(in srgb, var(--frame) 6%, transparent);
+  border: 2px solid color-mix(in srgb, var(--frame) 55%, transparent);
+  border-radius: 10px;
+  height: 100%;
+}
+
+.frame-title {
+  height: 48px;
+  padding: 14px 16px 0;
+  pointer-events: auto;
+}
+
+.frame-title-text {
+  background: none;
+  border: 0;
+  color: var(--frame);
+  font-size: 18px;
+  font-weight: 700;
+  height: 24px;
+  line-height: 24px;
+  overflow: hidden;
+  padding: 0;
+  resize: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+
+textarea.frame-title-text {
+  outline: none;
+  user-select: text;
+}
+
+.picture {
+  display: block;
+  height: 100%;
+  object-fit: fill;
+  width: 100%;
+}
+
+.picture.loading {
+  background: var(--n6);
+}
+
+.sticker {
+  align-items: center;
+  display: flex;
+  height: 100%;
+  justify-content: center;
+  line-height: 1;
+  user-select: none;
+}
+
 .stroke {
   height: 100%;
   inset: 0;
@@ -371,6 +443,12 @@ textarea.shape-text {
 .marquee {
   fill: rgb(76 244 144 / 8%);
   stroke: var(--green);
+  vector-effect: non-scaling-stroke;
+}
+
+.guide {
+  stroke: #ff7ad9;
+  stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 
@@ -609,7 +687,20 @@ textarea.shape-text {
 }
 
 .top-center {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-height: 1px;
+}
+
+/* Clicks between the pills reach the board. */
+.top > .top-center {
+  pointer-events: none;
+}
+
+.top-center > * {
+  pointer-events: auto;
 }
 
 .top-right {
@@ -624,6 +715,76 @@ textarea.shape-text {
   font-weight: 700;
   letter-spacing: 0.12em;
   padding: 0 4px 0 6px;
+}
+
+.top-menu {
+  gap: 4px;
+  padding: 4px;
+}
+
+.pill {
+  gap: 6px;
+  padding-left: 12px;
+}
+
+.pill-value {
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  min-width: 3.2em;
+  text-align: center;
+}
+
+.vote-chip {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 45%);
+  color: var(--text);
+  display: flex;
+  gap: 2px;
+  height: 32px;
+  padding: 0 3px;
+  pointer-events: auto;
+  position: absolute;
+  right: -12px;
+  top: -16px;
+}
+
+.vote-step {
+  align-items: center;
+  border-radius: 50%;
+  color: var(--green);
+  display: flex;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
+}
+
+.vote-step:hover {
+  background: rgb(76 244 144 / 15%);
+}
+
+.vote-count {
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  min-width: 26px;
+  text-align: center;
+}
+
+.pill[data-done] {
+  animation: ring 1s ease-in-out infinite alternate;
+  border-color: var(--red);
+  color: var(--red);
+}
+
+@keyframes ring {
+  to {
+    background: color-mix(in srgb, var(--red) 18%, var(--surface));
+  }
 }
 
 .follow-pill {
@@ -724,6 +885,18 @@ textarea.shape-text {
 
 .corner.zoom {
   right: 12px;
+}
+
+.corner.minimap {
+  bottom: calc(12px + var(--corner) + 8px);
+  padding: 0;
+  right: 12px;
+}
+
+.minimap canvas {
+  cursor: pointer;
+  display: block;
+  touch-action: none;
 }
 
 .bottom {
@@ -883,13 +1056,28 @@ textarea.shape-text {
   .corner {
     bottom: 70px;
   }
+
+  .corner.minimap {
+    bottom: calc(70px + var(--corner) + 8px);
+  }
+
+  /* Timers, votes and following drop below the bar. */
+  .top-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .top-right {
+    grid-column: 3;
+  }
 }
 
-@media (max-width: 699px) {
+@media (max-width: 899px) {
   .top-right > :not(.status),
   .toolbar .divider,
   .toolbar .divider ~ *,
-  .corner.zoom {
+  .corner.zoom,
+  .corner.minimap {
     display: none;
   }
 
@@ -909,6 +1097,10 @@ textarea.shape-text {
 
   .corner.undo {
     left: 12px;
+  }
+
+  .toolbar .icon-button {
+    width: 36px;
   }
 }
 

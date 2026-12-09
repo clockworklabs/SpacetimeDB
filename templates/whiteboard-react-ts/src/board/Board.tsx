@@ -10,6 +10,7 @@ import { useSpacetimeDB } from 'spacetimedb/react';
 import { Announcer } from '../chrome/Announcer.tsx';
 import { UndoRedo, Zoom } from '../chrome/Corners.tsx';
 import { CursorChat } from '../chrome/CursorChat.tsx';
+import { Minimap } from '../chrome/Minimap.tsx';
 import { Notice } from '../chrome/Notice.tsx';
 import { PhoneMenu } from '../chrome/PhoneMenu.tsx';
 import { Toolbar } from '../chrome/Toolbar.tsx';
@@ -18,7 +19,7 @@ import { TopBar } from '../chrome/TopBar.tsx';
 import { TOOLS } from '../tools/index.ts';
 import type { DbConnection } from '../module_bindings/index.ts';
 import { useStore } from '../util/store.ts';
-import { showing } from './camera.ts';
+import { showing, toBoard } from './camera.ts';
 import { commands } from './commands.ts';
 import { bounds } from './geometry.ts';
 import { Items } from './Items.tsx';
@@ -165,6 +166,21 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
       data-offline={online ? undefined : ''}
       data-following={followColor ? '' : undefined}
       style={{ '--follow': followColor } as CSSProperties}
+      onDragOver={e => {
+        // Unhandled, a dropped file opens in place of the board.
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={e => {
+        e.preventDefault();
+        const r = viewport.current!.getBoundingClientRect();
+        run.addImages(
+          [...e.dataTransfer.files],
+          toBoard(s.camera.get(), {
+            x: e.clientX - r.left,
+            y: e.clientY - r.top,
+          })
+        );
+      }}
     >
       <div
         ref={viewport}
@@ -184,6 +200,7 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
       <PhoneMenu run={run} />
       <UndoRedo run={run} />
       <Zoom run={run} />
+      <Minimap />
       <div className="bottom">
         <Notice />
         <Toolbar run={run} />

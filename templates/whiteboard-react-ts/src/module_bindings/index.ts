@@ -34,19 +34,26 @@ import {
 } from 'spacetimedb';
 
 // Import all reducer arg schemas
+import AddFrameReducer from './add_frame_reducer';
+import AddImageReducer from './add_image_reducer';
 import AddInkReducer from './add_ink_reducer';
 import AddLinkReducer from './add_link_reducer';
 import AddNoteReducer from './add_note_reducer';
 import AddShapeReducer from './add_shape_reducer';
+import AddStickerReducer from './add_sticker_reducer';
 import AddStrokeReducer from './add_stroke_reducer';
 import BringToFrontReducer from './bring_to_front_reducer';
+import CastVoteReducer from './cast_vote_reducer';
 import ClearInkReducer from './clear_ink_reducer';
+import ClearVotingReducer from './clear_voting_reducer';
 import CreateBoardReducer from './create_board_reducer';
 import DeleteItemsReducer from './delete_items_reducer';
 import DeleteLinkReducer from './delete_link_reducer';
 import DuplicateItemsReducer from './duplicate_items_reducer';
 import EditTextReducer from './edit_text_reducer';
+import EndVotingReducer from './end_voting_reducer';
 import EraseItemsReducer from './erase_items_reducer';
+import ExtendTimerReducer from './extend_timer_reducer';
 import JoinBoardReducer from './join_board_reducer';
 import LeaveBoardReducer from './leave_board_reducer';
 import MovePointerReducer from './move_pointer_reducer';
@@ -54,10 +61,14 @@ import NudgeItemsReducer from './nudge_items_reducer';
 import PasteItemsReducer from './paste_items_reducer';
 import RecolorItemsReducer from './recolor_items_reducer';
 import RedoReducer from './redo_reducer';
+import RetractVoteReducer from './retract_vote_reducer';
 import SayReducer from './say_reducer';
 import SelectItemsReducer from './select_items_reducer';
 import SetNameReducer from './set_name_reducer';
 import SetSpotlightReducer from './set_spotlight_reducer';
+import StartTimerReducer from './start_timer_reducer';
+import StartVotingReducer from './start_voting_reducer';
+import StopTimerReducer from './stop_timer_reducer';
 import TransformItemsReducer from './transform_items_reducer';
 import UndoReducer from './undo_reducer';
 
@@ -66,6 +77,7 @@ import UndoReducer from './undo_reducer';
 // Import all table schema definitions
 import BoardBubblesRow from './board_bubbles_table';
 import BoardByCodeRow from './board_by_code_table';
+import BoardImagesRow from './board_images_table';
 import BoardInkRow from './board_ink_table';
 import BoardItemsRow from './board_items_table';
 import BoardLinksRow from './board_links_table';
@@ -73,7 +85,11 @@ import BoardPresenceRow from './board_presence_table';
 import BoardSelectionRow from './board_selection_table';
 import BoardSpotlightRow from './board_spotlight_table';
 import BoardStrokePointsRow from './board_stroke_points_table';
+import BoardTimerRow from './board_timer_table';
+import BoardVoteResultsRow from './board_vote_results_table';
+import BoardVoteRoundRow from './board_vote_round_table';
 import MyPlayerRow from './my_player_table';
+import MyVotesRow from './my_votes_table';
 import PointerRow from './pointer_table';
 
 /** Type-only namespace exports for generated type groups. */
@@ -104,6 +120,14 @@ const tablesSchema = __schema({
       constraints: [],
     },
     BoardByCodeRow
+  ),
+  boardImages: __table(
+    {
+      name: 'board_images',
+      indexes: [],
+      constraints: [],
+    },
+    BoardImagesRow
   ),
   boardInk: __table(
     {
@@ -161,6 +185,30 @@ const tablesSchema = __schema({
     },
     BoardStrokePointsRow
   ),
+  boardTimer: __table(
+    {
+      name: 'board_timer',
+      indexes: [],
+      constraints: [],
+    },
+    BoardTimerRow
+  ),
+  boardVoteResults: __table(
+    {
+      name: 'board_vote_results',
+      indexes: [],
+      constraints: [],
+    },
+    BoardVoteResultsRow
+  ),
+  boardVoteRound: __table(
+    {
+      name: 'board_vote_round',
+      indexes: [],
+      constraints: [],
+    },
+    BoardVoteRoundRow
+  ),
   myPlayer: __table(
     {
       name: 'my_player',
@@ -169,23 +217,38 @@ const tablesSchema = __schema({
     },
     MyPlayerRow
   ),
+  myVotes: __table(
+    {
+      name: 'my_votes',
+      indexes: [],
+      constraints: [],
+    },
+    MyVotesRow
+  ),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
+  __reducerSchema('add_frame', AddFrameReducer),
+  __reducerSchema('add_image', AddImageReducer),
   __reducerSchema('add_ink', AddInkReducer),
   __reducerSchema('add_link', AddLinkReducer),
   __reducerSchema('add_note', AddNoteReducer),
   __reducerSchema('add_shape', AddShapeReducer),
+  __reducerSchema('add_sticker', AddStickerReducer),
   __reducerSchema('add_stroke', AddStrokeReducer),
   __reducerSchema('bring_to_front', BringToFrontReducer),
+  __reducerSchema('cast_vote', CastVoteReducer),
   __reducerSchema('clear_ink', ClearInkReducer),
+  __reducerSchema('clear_voting', ClearVotingReducer),
   __reducerSchema('create_board', CreateBoardReducer),
   __reducerSchema('delete_items', DeleteItemsReducer),
   __reducerSchema('delete_link', DeleteLinkReducer),
   __reducerSchema('duplicate_items', DuplicateItemsReducer),
   __reducerSchema('edit_text', EditTextReducer),
+  __reducerSchema('end_voting', EndVotingReducer),
   __reducerSchema('erase_items', EraseItemsReducer),
+  __reducerSchema('extend_timer', ExtendTimerReducer),
   __reducerSchema('join_board', JoinBoardReducer),
   __reducerSchema('leave_board', LeaveBoardReducer),
   __reducerSchema('move_pointer', MovePointerReducer),
@@ -193,10 +256,14 @@ const reducersSchema = __reducers(
   __reducerSchema('paste_items', PasteItemsReducer),
   __reducerSchema('recolor_items', RecolorItemsReducer),
   __reducerSchema('redo', RedoReducer),
+  __reducerSchema('retract_vote', RetractVoteReducer),
   __reducerSchema('say', SayReducer),
   __reducerSchema('select_items', SelectItemsReducer),
   __reducerSchema('set_name', SetNameReducer),
   __reducerSchema('set_spotlight', SetSpotlightReducer),
+  __reducerSchema('start_timer', StartTimerReducer),
+  __reducerSchema('start_voting', StartVotingReducer),
+  __reducerSchema('stop_timer', StopTimerReducer),
   __reducerSchema('transform_items', TransformItemsReducer),
   __reducerSchema('undo', UndoReducer)
 );
@@ -213,6 +280,7 @@ const REMOTE_MODULE = {
   viewsWithArgs: [
     'board_bubbles',
     'board_by_code',
+    'board_images',
     'board_ink',
     'board_items',
     'board_links',
@@ -220,6 +288,10 @@ const REMOTE_MODULE = {
     'board_selection',
     'board_spotlight',
     'board_stroke_points',
+    'board_timer',
+    'board_vote_results',
+    'board_vote_round',
+    'my_votes',
   ],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,

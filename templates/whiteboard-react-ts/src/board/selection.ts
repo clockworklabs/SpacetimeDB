@@ -38,6 +38,8 @@ export const holderOf = (s: Session, itemId: bigint) => {
 };
 
 export const select = async (s: Session, ids: readonly bigint[]) => {
+  if (ids.length > ITEMS_PER_CHANGE)
+    s.ui.notify(`Selected the first ${ITEMS_PER_CHANGE} items`);
   const asked = ids.slice(0, ITEMS_PER_CHANGE);
   s.ui.patch({ selecting: asked, link: undefined });
   await s.call('selectItems', { itemIds: [...asked] });

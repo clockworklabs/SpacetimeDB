@@ -2,6 +2,7 @@ import { t } from 'spacetimedb/server';
 import spacetimedb, {
   board,
   bubble,
+  image,
   ink,
   item,
   link,
@@ -10,6 +11,10 @@ import spacetimedb, {
   selection,
   spotlight,
   strokePoints,
+  timer,
+  vote,
+  voteResult,
+  voteRound,
 } from './schema';
 
 // Board views take the board code and run in the query engine, so one
@@ -44,6 +49,16 @@ export const boardStrokePoints = spacetimedb.anonymousView(
   t.array(strokePoints.rowType),
   (ctx, { code }) =>
     boardWithCode(ctx.from, code).rightSemijoin(ctx.from.strokePoints, (b, r) =>
+      b.id.eq(r.boardId)
+    )
+);
+
+export const boardImages = spacetimedb.anonymousView(
+  { name: 'board_images', public: true },
+  code,
+  t.array(image.rowType),
+  (ctx, { code }) =>
+    boardWithCode(ctx.from, code).rightSemijoin(ctx.from.image, (b, r) =>
       b.id.eq(r.boardId)
     )
 );
@@ -106,6 +121,47 @@ export const boardSpotlight = spacetimedb.anonymousView(
     boardWithCode(ctx.from, code).rightSemijoin(ctx.from.spotlight, (b, r) =>
       b.id.eq(r.boardId)
     )
+);
+
+export const boardTimer = spacetimedb.anonymousView(
+  { name: 'board_timer', public: true },
+  code,
+  t.array(timer.rowType),
+  (ctx, { code }) =>
+    boardWithCode(ctx.from, code).rightSemijoin(ctx.from.timer, (b, r) =>
+      b.id.eq(r.boardId)
+    )
+);
+
+export const boardVoteRound = spacetimedb.anonymousView(
+  { name: 'board_vote_round', public: true },
+  code,
+  t.array(voteRound.rowType),
+  (ctx, { code }) =>
+    boardWithCode(ctx.from, code).rightSemijoin(ctx.from.voteRound, (b, r) =>
+      b.id.eq(r.boardId)
+    )
+);
+
+export const boardVoteResults = spacetimedb.anonymousView(
+  { name: 'board_vote_results', public: true },
+  code,
+  t.array(voteResult.rowType),
+  (ctx, { code }) =>
+    boardWithCode(ctx.from, code).rightSemijoin(ctx.from.voteResult, (b, r) =>
+      b.id.eq(r.boardId)
+    )
+);
+
+/** The caller's own votes on a board. */
+export const myVotes = spacetimedb.view(
+  { name: 'my_votes', public: true },
+  code,
+  t.array(vote.rowType),
+  (ctx, { code }) =>
+    boardWithCode(ctx.from, code)
+      .rightSemijoin(ctx.from.vote, (b, r) => b.id.eq(r.boardId))
+      .where(r => r.identity.eq(ctx.sender))
 );
 
 export const myPlayer = spacetimedb.view(

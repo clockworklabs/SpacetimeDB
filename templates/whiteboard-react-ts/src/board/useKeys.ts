@@ -95,6 +95,15 @@ export const useKeys = (s: Session, run: Commands) => {
     };
     const paste = (e: ClipboardEvent) => {
       if (typing(e.target) || !s.online.get()) return;
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.some(f => f.type.startsWith('image/'))) {
+        e.preventDefault();
+        run.addImages(
+          files,
+          s.cursor.known ? { x: s.cursor.x, y: s.cursor.y } : undefined
+        );
+        return;
+      }
       const text = e.clipboardData?.getData('text/plain');
       if (!text) return;
       e.preventDefault();

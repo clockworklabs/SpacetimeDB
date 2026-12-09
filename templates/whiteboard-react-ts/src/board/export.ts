@@ -1,6 +1,11 @@
-import { viewOf } from '../items/index.ts';
+import { drawOrder, viewOf } from '../items/index.ts';
 import type { Measure } from '../items/types.ts';
-import type { Item, Link, StrokePoints } from '../module_bindings/types.ts';
+import type {
+  Image as ImageRow,
+  Item,
+  Link,
+  StrokePoints,
+} from '../module_bindings/types.ts';
 import { arrowPath, bounds } from './geometry.ts';
 
 const PAD = 48;
@@ -14,9 +19,10 @@ export const boardSvg = (
   items: Iterable<Item>,
   points: ReadonlyMap<bigint, StrokePoints>,
   links: Iterable<Link>,
-  measure: Measure
+  measure: Measure,
+  images: ReadonlyMap<bigint, ImageRow> = new Map()
 ) => {
-  const rows = [...items].sort((a, b) => a.z - b.z);
+  const rows = [...items].sort(drawOrder);
   const box = bounds(rows);
   if (!box) return undefined;
   const byId = new Map(rows.map(r => [r.id, r]));
@@ -41,7 +47,9 @@ export const boardSvg = (
       `<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${ARROW}"/></marker></defs>` +
       `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${BACKGROUND}"/>` +
       rows
-        .map(item => viewOf(item).svg(item, points.get(item.id), measure))
+        .map(item =>
+          viewOf(item).svg(item, points.get(item.id), measure, images)
+        )
         .join('') +
       arrows +
       `</svg>`,

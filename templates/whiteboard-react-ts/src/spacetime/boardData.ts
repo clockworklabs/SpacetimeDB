@@ -2,6 +2,7 @@ import type { DbConnection, EventContext } from '../module_bindings/index.ts';
 import type {
   Board,
   Bubble,
+  Image,
   Ink,
   Item,
   Link,
@@ -9,12 +10,17 @@ import type {
   Selection,
   Spotlight,
   StrokePoints,
+  Timer,
+  Vote,
+  VoteResult,
+  VoteRound,
 } from '../module_bindings/types.ts';
 import { createStore, type Store } from '../util/store.ts';
 
 type Rows = {
   items: Item;
   points: StrokePoints;
+  images: Image;
   links: Link;
   people: Presence;
   /** Keyed by item id. */
@@ -23,6 +29,14 @@ type Rows = {
   /** Keyed by presence id. */
   bubbles: Bubble;
   spotlights: Spotlight;
+  /** Keyed by board id. */
+  timers: Timer;
+  /** Keyed by board id. */
+  voteRounds: VoteRound;
+  /** Keyed by item id. */
+  voteResults: VoteResult;
+  /** This person's votes, while a round is open. */
+  myVotes: Vote;
 };
 type Field = keyof Rows;
 
@@ -66,6 +80,12 @@ const specs = (conn: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
     key: r => r.itemId,
     same: () => true,
   },
+  images: {
+    table: conn.db.boardImages,
+    view: 'board_images',
+    key: r => r.id,
+    same: () => true,
+  },
   links: {
     table: conn.db.boardLinks,
     view: 'board_links',
@@ -102,18 +122,47 @@ const specs = (conn: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
     key: r => r.boardId,
     same: equal,
   },
+  timers: {
+    table: conn.db.boardTimer,
+    view: 'board_timer',
+    key: r => r.boardId,
+    same: equal,
+  },
+  voteRounds: {
+    table: conn.db.boardVoteRound,
+    view: 'board_vote_round',
+    key: r => r.boardId,
+    same: equal,
+  },
+  voteResults: {
+    table: conn.db.boardVoteResults,
+    view: 'board_vote_results',
+    key: r => r.itemId,
+    same: equal,
+  },
+  myVotes: {
+    table: conn.db.myVotes,
+    view: 'my_votes',
+    key: r => r.id,
+    same: equal,
+  },
 });
 
 // A record, so a field missing here fails to compile.
 const FIELDS = Object.keys({
   items: 0,
   points: 0,
+  images: 0,
   links: 0,
   people: 0,
   selection: 0,
   ink: 0,
   bubbles: 0,
   spotlights: 0,
+  timers: 0,
+  voteRounds: 0,
+  voteResults: 0,
+  myVotes: 0,
 } satisfies Record<Field, 0>) as Field[];
 
 const empty = (): BoardData =>

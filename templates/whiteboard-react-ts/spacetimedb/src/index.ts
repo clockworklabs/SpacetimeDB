@@ -10,5 +10,6 @@ export * from './reducers/links';
 export * from './reducers/history';
 export * from './reducers/live';
 export * from './reducers/social';
+export * from './reducers/meeting';
 export * from './reducers/lifecycle';
 export * from './reducers/timers';

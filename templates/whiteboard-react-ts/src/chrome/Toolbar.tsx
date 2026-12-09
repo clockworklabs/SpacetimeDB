@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 import type { Commands } from '../board/commands.ts';
 import { useSelection } from '../board/selection.ts';
 import { useSession } from '../board/session.ts';
-import { ITEM_COLORS, REACTIONS, THICKNESSES } from '../config.ts';
+import { ITEM_COLORS, REACTIONS, STICKERS, THICKNESSES } from '../config.ts';
 import { TOOLS, type ToolId } from '../tools/index.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
@@ -120,6 +120,29 @@ const ShapePicker = () => {
   );
 };
 
+const StickerPicker = () => {
+  const s = useSession();
+  const sticker = useStore(s.ui, u => u.sticker);
+  return (
+    <div className="panel tray" role="group" aria-label="Sticker">
+      {STICKERS.map(({ emoji, name }, i) => (
+        <button
+          key={name}
+          className={
+            sticker === i ? 'icon-button emoji on' : 'icon-button emoji'
+          }
+          aria-label={name}
+          aria-pressed={sticker === i}
+          data-tip={name}
+          onClick={() => s.ui.patch({ sticker: i })}
+        >
+          {emoji}
+        </button>
+      ))}
+    </div>
+  );
+};
+
 export const ReactionTray = ({ run }: { run: Commands }) => {
   const s = useSession();
   return (
@@ -155,6 +178,7 @@ export const Toolbar = ({ run }: { run: Commands }) => {
       <div className="tray-slot">
         {tray === 'reactions' && online && <ReactionTray run={run} />}
         {!tray && tool === 'shape' && online && <ShapePicker />}
+        {!tray && tool === 'sticker' && online && <StickerPicker />}
       </div>
       <div className="panel toolbar" role="toolbar" aria-label="Tools">
         {(Object.keys(TOOLS) as ToolId[]).map(id => (
@@ -165,6 +189,15 @@ export const Toolbar = ({ run }: { run: Commands }) => {
         <span className="divider" />
         <Widths disabled={offline || tool !== 'pen'} />
         <span className="divider" />
+        <button
+          className="icon-button"
+          aria-label="Add image"
+          data-tip="Add image"
+          disabled={offline}
+          onClick={() => run.pickImages()}
+        >
+          <Icon d={ICONS.image} />
+        </button>
         <button
           className={tray === 'reactions' ? 'icon-button on' : 'icon-button'}
           aria-label="React (R)"

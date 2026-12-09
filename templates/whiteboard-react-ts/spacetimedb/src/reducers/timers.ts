@@ -4,6 +4,7 @@ import { deleteBoard, touchBoard } from '../board/boards';
 import { leavePresence } from '../board/presence';
 import {
   BOARD_ROWS_PER_SWEEP,
+  IMAGE_BYTES_PER_SWEEP,
   IDLE_TIME,
   PLAYER_IDLE_TIME,
   PLAYERS_PER_SWEEP,
@@ -36,12 +37,14 @@ const sweepBoards = (ctx: Ctx) => {
   const unused: bigint[] = [];
   const inUse: bigint[] = [];
   let rows = 0;
+  let bytes = 0;
   const due = before(ctx.timestamp);
   for (const usage of ctx.db.boardUsage.expiresAt.filter(due)) {
-    if (rows >= BOARD_ROWS_PER_SWEEP) break;
+    if (rows >= BOARD_ROWS_PER_SWEEP || bytes >= IMAGE_BYTES_PER_SWEEP) break;
     if (ctx.db.presence.boardId.filter(usage.boardId).next().done) {
       unused.push(usage.boardId);
-      rows += 1 + usage.items + usage.links;
+      rows += 1 + usage.items + usage.links + usage.images;
+      bytes += usage.imageBytes;
     } else {
       inUse.push(usage.boardId);
       rows += 1;

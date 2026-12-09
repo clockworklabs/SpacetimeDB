@@ -1,9 +1,10 @@
 import { REACTIONS } from '../config.ts';
 import { viewOf } from '../items/index.ts';
 import { showing, zoomAt } from './camera.ts';
-import { copyText, pasteFrom } from './clipboard.ts';
+import { copyText, keepOnly, pasteFrom } from './clipboard.ts';
+import { addImageFiles } from './images.ts';
 import { boardSvg, canvasMeasure, downloadPng } from './export.ts';
-import { bounds } from './geometry.ts';
+import { bounds, type Point } from './geometry.ts';
 import { select, selectAll, selectionOf } from './selection.ts';
 import type { Session } from './session.ts';
 
@@ -25,8 +26,7 @@ export const commands = (s: Session) => {
     return selectionOf(s).flatMap(id => items.get(id) ?? []);
   };
 
-  const here = () => {
-    if (s.cursor.known) return { x: s.cursor.x, y: s.cursor.y };
+  const viewCenter = () => {
     const cam = s.camera.get();
     const { width, height } = s.screen.get();
     return {
@@ -34,6 +34,8 @@ export const commands = (s: Session) => {
       y: cam.y + height / 2 / cam.zoom,
     };
   };
+  const here = () =>
+    s.cursor.known ? { x: s.cursor.x, y: s.cursor.y } : viewCenter();
 
   return {
     zoomIn: () => zoomBy(ZOOM_STEP),
@@ -95,8 +97,25 @@ export const commands = (s: Session) => {
       return copyText(rows, points, links.values());
     },
     paste(text: string) {
-      const pasted = pasteFrom(text, here(), s.ui.get().color);
-      if (pasted.items.length) void s.call('pasteItems', pasted);
+      const { images } = s.data.get();
+      const { items, links, dropped } = keepOnly(
+        pasteFrom(text, here(), s.ui.get().color),
+        ({ kind }) => kind.tag !== 'Image' || images.has(kind.value.imageId)
+      );
+      if (dropped) s.ui.notify('Images paste only on the board they came from');
+      if (items.length) void s.call('pasteItems', { items, links });
+    },
+    /** Adds image files at `at`, or the middle of the view. */
+    addImages(files: File[], at?: Point) {
+      void addImageFiles(s, files, at ?? viewCenter());
+    },
+    pickImages() {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.multiple = true;
+      input.onchange = () => this.addImages([...(input.files ?? [])]);
+      input.click();
     },
 
     react(reaction: number) {
@@ -119,12 +138,13 @@ export const commands = (s: Session) => {
     },
 
     async exportPng() {
-      const { items, points, links } = s.data.get();
+      const { items, points, links, images } = s.data.get();
       const doc = boardSvg(
         items.values(),
         points,
         links.values(),
-        canvasMeasure()
+        canvasMeasure(),
+        images
       );
       if (!doc) return s.ui.notify('The board is empty');
       try {

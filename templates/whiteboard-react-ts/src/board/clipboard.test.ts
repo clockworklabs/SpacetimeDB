@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Link, StrokePoints } from '../module_bindings/types.ts';
 import { TEXT_LENGTH } from '../../spacetimedb/src/limits.ts';
-import { copyText, pasteFrom } from './clipboard.ts';
+import { copyText, keepOnly, pasteFrom } from './clipboard.ts';
 
 const item = (id: bigint, x: number): Item => ({
   id,
@@ -65,5 +65,40 @@ describe('clipboard', () => {
     expect(pasteFrom(empty, at, 0).items).toEqual([]);
     const noLinks = JSON.stringify({ format: 'whiteboard/v1', items: [] });
     expect(pasteFrom(noLinks, at, 0).items).toEqual([]);
+  });
+
+  it('keeps the arrows among the items it keeps', () => {
+    const pasted = (n: number) => ({
+      x: n,
+      y: 0,
+      width: 100,
+      height: 100,
+      color: 0,
+      kind: { tag: 'Note' as const, value: { text: `n${n}` } },
+      points: undefined,
+    });
+    const kept = keepOnly(
+      {
+        items: [pasted(0), pasted(1), pasted(2)],
+        links: [
+          { from: 0, to: 2 },
+          { from: 0, to: 1 },
+        ],
+      },
+      item => item.x !== 1
+    );
+    expect(kept.items.map(i => i.x)).toEqual([0, 2]);
+    expect(kept.links).toEqual([{ from: 0, to: 1 }]);
+    expect(kept.dropped).toBe(1);
+  });
+
+  it('keeps picture ids as numbers', () => {
+    const picture: Item = {
+      ...item(1n, 0),
+      kind: { tag: 'Image', value: { imageId: 42n } },
+    };
+    const text = copyText([picture], new Map(), []);
+    const { items } = pasteFrom(text, { x: 0, y: 0 }, 0);
+    expect(items[0].kind).toEqual({ tag: 'Image', value: { imageId: 42n } });
   });
 });

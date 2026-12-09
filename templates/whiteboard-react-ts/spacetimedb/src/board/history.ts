@@ -179,7 +179,8 @@ const reverse = (
     if (!untouched || heldByOther(id)) continue;
     if (!before) board.remove(current!);
     else if (current) board.update(current, before.item);
-    else board.add({ ...before.item, id, points: before.points });
+    else if (board.valid(before.item.kind, before.points))
+      board.add({ ...before.item, id, points: before.points });
   }
   for (const { link, existedBefore } of [...change.links].reverse()) {
     const current = board.linkById(link.id);
@@ -204,7 +205,7 @@ export const revert = (ctx: Ctx, me: Presence, from: HistoryStack) => {
     const held = ctx.db.selection.itemId.find(id);
     return !!held && held.presenceId !== me.id;
   };
-  for (let step; (step = newest(steps, from)); ) {
+  for (let step; (step = newest(steps, from));) {
     const change = changeOf(ctx, step);
     drop(ctx, step);
     steps.splice(steps.indexOf(step), 1);

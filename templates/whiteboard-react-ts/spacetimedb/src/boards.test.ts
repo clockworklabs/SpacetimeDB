@@ -1,4 +1,5 @@
 import { TestAuth } from 'spacetimedb/server/test-utils';
+import { deleteBoard } from './board/boards';
 import { describe, expect, it } from 'vitest';
 import {
   BOARD_CREATE_INTERVAL,
@@ -31,25 +32,48 @@ describe('boards and presence', () => {
     const test = newTest();
     const t = tab(test, 'alice');
     t.call(m.setName, { name: 'Alice' });
-    expect(() => t.call(m.createBoard, { code: 'short' })).toThrow('Malformed');
-    expect(() => t.call(m.createBoard, { code: 'K7QX2MPI' })).toThrow(
+    expect(() => t.call(m.createBoard, { code: 'short', starter: 0 })).toThrow(
       'Malformed'
     );
-    t.call(m.createBoard, { code: CODE });
-    expect(() => t.call(m.createBoard, { code: CODE })).toThrow('taken');
+    expect(() =>
+      t.call(m.createBoard, { code: 'K7QX2MPI', starter: 0 })
+    ).toThrow('Malformed');
+    t.call(m.createBoard, { code: CODE, starter: 0 });
+    expect(() => t.call(m.createBoard, { code: CODE, starter: 0 })).toThrow(
+      'taken'
+    );
   });
 
   it('needs a name to create a board, and paces one identity', () => {
     const test = newTest();
     const t = tab(test, 'alice');
-    expect(() => t.call(m.createBoard, { code: CODE })).toThrow('name');
-    t.call(m.setName, { name: 'Alice' });
-    t.call(m.createBoard, { code: CODE });
-    expect(() => t.call(m.createBoard, { code: OTHER_CODE })).toThrow(
-      'Slow down'
+    expect(() => t.call(m.createBoard, { code: CODE, starter: 0 })).toThrow(
+      'name'
     );
+    t.call(m.setName, { name: 'Alice' });
+    t.call(m.createBoard, { code: CODE, starter: 0 });
+    expect(() =>
+      t.call(m.createBoard, { code: OTHER_CODE, starter: 0 })
+    ).toThrow('Slow down');
     later(test, BOARD_CREATE_INTERVAL + 1n);
-    t.call(m.createBoard, { code: OTHER_CODE });
+    t.call(m.createBoard, { code: OTHER_CODE, starter: 0 });
+  });
+
+  it('starts a board from a starter, counted like any edit', () => {
+    const test = newTest();
+    const t = tab(test, 'alice');
+    t.call(m.setName, { name: 'Alice' });
+    expect(() => t.call(m.createBoard, { code: CODE, starter: 9 })).toThrow(
+      'starter'
+    );
+    t.call(m.createBoard, { code: CODE, starter: 1 });
+    expect(items(test).map(i => i.kind)).toEqual(
+      ['Went well', 'To improve', 'Action items'].map(title => ({
+        tag: 'Frame',
+        value: { title },
+      }))
+    );
+    expect(usage(test).items).toBe(3);
   });
 
   it('restarts a board’s idle clock on join, edit and leave', () => {
@@ -252,5 +276,35 @@ describe('boards and presence', () => {
     elsewhere.call(m.joinBoard, { code: OTHER_CODE, previousPresenceId: id });
     expect(elsewhere.me()!.id).not.toBe(id);
     expect(test.db.presencePrivate.presenceId.find(id)).not.toBeNull();
+  });
+
+  it('deletes a board with its pictures, timer and votes', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const [bob] = onBoard(test, OTHER_CODE, 'bob');
+    alice.call(m.addImage, {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      mime: 'image/png',
+      bytes: new Uint8Array(10),
+    });
+    alice.call(m.startTimer, { seconds: 60 });
+    alice.call(m.startVoting, { votesEach: 1 });
+    alice.call(m.castVote, { itemId: items(test)[0].id });
+    bob.call(m.addNote, note());
+    bob.call(m.startVoting, { votesEach: 1 });
+    bob.call(m.castVote, { itemId: items(test)[1].id });
+    bob.call(m.endVoting, {});
+    const ids = [CODE, OTHER_CODE].map(
+      code => test.db.board.code.find(code)!.id
+    );
+    test.withReducerTx(TestAuth.internal(), ctx =>
+      ids.forEach(id => deleteBoard(ctx as never, id))
+    );
+    const { image, timer, timerAlarm, voteRound, vote, voteResult } = test.db;
+    for (const table of [image, timer, timerAlarm, voteRound, vote, voteResult])
+      expect([...table.iter()]).toEqual([]);
   });
 });

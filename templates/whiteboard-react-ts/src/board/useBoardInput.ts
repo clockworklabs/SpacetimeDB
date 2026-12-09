@@ -68,7 +68,12 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
       };
     };
 
+    // Controls drawn on the board take their own clicks.
+    const onControl = (e: Event) =>
+      e.target instanceof Element && !!e.target.closest('[data-control]');
+
     const down = (e: PointerEvent) => {
+      if (onControl(e)) return;
       if (e.pointerType === 'touch') {
         touches.set(e.pointerId, screenOf(e));
         if (touches.size === 2) {
@@ -169,7 +174,8 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
     };
 
     const doubleClick = (e: MouseEvent) => {
-      if (!s.online.get() || s.ui.get().tool !== 'select') return;
+      if (onControl(e) || !s.online.get() || s.ui.get().tool !== 'select')
+        return;
       const target = targetAt(e);
       if (target.kind === 'empty') {
         void addNote(

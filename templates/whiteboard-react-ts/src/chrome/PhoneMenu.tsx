@@ -82,6 +82,30 @@ export const PhoneMenu = ({ run }: { run: Commands }) => {
               <button
                 className="text-button"
                 disabled={!online}
+                onClick={then(() => s.ui.patch({ tray: 'timer' }))}
+              >
+                <Icon d={ICONS.timer} size={18} />
+                Timer
+              </button>
+              <button
+                className="text-button"
+                disabled={!online}
+                onClick={then(() => s.ui.patch({ tray: 'vote' }))}
+              >
+                <Icon d={ICONS.vote} size={18} />
+                Vote
+              </button>
+              <button
+                className="text-button"
+                disabled={!online}
+                onClick={then(() => run.pickImages())}
+              >
+                <Icon d={ICONS.image} size={18} />
+                Image
+              </button>
+              <button
+                className="text-button"
+                disabled={!online}
                 onClick={then(() => s.ui.patch({ tray: 'reactions' }))}
               >
                 <Icon d={ICONS.react} size={18} />
