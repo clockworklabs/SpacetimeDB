@@ -1948,6 +1948,11 @@ impl __sdk::InModule for DbUpdate {{
                     }
                     for view in iter_views(module) {
                         let field_name = table_method_name(&view.accessor_name);
+                        // Event views bypass the client cache, like event tables.
+                        if view.is_event {
+                            writeln!(out, "diff.{field_name} = self.{field_name}.into_event_diff();");
+                            continue;
+                        }
                         let with_updates = view
                             .primary_key
                             .map(|col| {

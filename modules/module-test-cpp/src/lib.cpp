@@ -134,6 +134,14 @@ struct TestFoobar {
 SPACETIMEDB_STRUCT(TestFoobar, field)
 SPACETIMEDB_TABLE(TestFoobar, test_f, Public)
 
+// TestEvent table - public event table
+struct TestEvent {
+    std::string name;
+    uint64_t value;
+};
+SPACETIMEDB_STRUCT(TestEvent, name, value)
+SPACETIMEDB_TABLE(TestEvent, test_event, Public, true)
+
 // PrivateTable - explicitly private table
 struct PrivateTable {
     std::string name;
@@ -222,6 +230,11 @@ SPACETIMEDB_VIEW(std::optional<Player>, my_player, Public, ViewContext ctx) {
 SPACETIMEDB_VIEW(std::optional<Person>, first_person, Public, AnonymousViewContext ctx) {
     (void)ctx;
     return ctx.db[person_id].find(1);
+}
+
+// A query view over an event table is an event view.
+SPACETIMEDB_VIEW(Query<TestEvent>, test_events, Public, AnonymousViewContext ctx) {
+    return ctx.from[test_event];
 }
 
 // =============================================================================

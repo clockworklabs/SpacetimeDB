@@ -90,6 +90,13 @@ public partial struct TestFoobar
     public Foobar field;
 }
 
+[Table(Accessor = "test_event", Public = true, Event = true)]
+public partial struct TestEvent
+{
+    public string name;
+    public ulong value;
+}
+
 [Type]
 public partial record TestFFoo { }
 
@@ -232,6 +239,13 @@ static partial class Module
     public static Player? my_player(ViewContext ctx)
     {
         return (Player?)ctx.Db.player.identity.Find(ctx.Sender);
+    }
+
+    // A query view over an event table is an event view.
+    [View(Accessor = "test_events", Public = true)]
+    public static IQuery<TestEvent> test_events(AnonymousViewContext ctx)
+    {
+        return ctx.From.test_event();
     }
 
     // This reducer is run at module initialization.

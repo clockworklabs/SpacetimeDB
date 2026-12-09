@@ -60,6 +60,17 @@ fn module_test_fixtures_include_idc_syntax() {
     );
 }
 
+#[test]
+fn module_test_fixtures_include_event_view() {
+    for module in [compiled_module(), compiled_typescript_module()] {
+        let view = module.views().find(|view| &*view.name == "test_events").unwrap();
+        assert!(
+            view.is_event,
+            "a query view over an event table should be an event view"
+        );
+    }
+}
+
 macro_rules! declare_tests {
     ($($name:ident => $lang:expr,)*) => ($(
         #[test]
