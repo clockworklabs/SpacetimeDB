@@ -396,7 +396,7 @@ fn test_file_storage() {
     // Clients can't call the allow_file_upload lifecycle reducer themselves.
     assert!(test.call("check_upload", &[]).is_err());
 
-    // A reducer creates a file. Confirmed reads see it only once its bytes are persisted,
+    // A reducer creates a file. Its bytes are served from the database until the store has them,
     // so it is downloadable as soon as the confirmed query returns it.
     test.call("create_note", &["\"a note from a reducer\""]).unwrap();
     let note = attachment_key(&test, "note");

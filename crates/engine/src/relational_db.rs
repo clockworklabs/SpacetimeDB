@@ -1,6 +1,6 @@
 use crate::durability::{request_durability, spawn_close as spawn_durability_close};
 use crate::error::{DBError, RestoreSnapshotError};
-use crate::files::{DatabaseFiles, FileGatedDurability};
+use crate::files::{DatabaseFiles, FilePersistingDurability};
 use crate::metrics::ExecutionCounters;
 use crate::metrics::ENGINE_METRICS;
 use crate::persistence::Persistent;
@@ -171,13 +171,14 @@ impl RelationalDB {
         let workload_type_to_exec_counters =
             Arc::new(EnumMap::from_fn(|ty| ExecutionCounters::new(&ty, &database_identity)));
         let (durability, disk_size_fn, snapshot_worker, durability_runtime, files) = Persistent::unzip(persistence);
-        // Files need durability: a reducer's files are staged in the commitlog until persisted,
-        // and the gate holds back the durable offset until they are.
+        // Files need durability: a reducer's files are staged in the commitlog until persisted.
         let files = files.filter(|_| durability.is_some());
         let durability = match (durability, &files, &durability_runtime) {
-            (Some(durability), Some(files), Some(runtime)) => {
-                Some(Arc::new(FileGatedDurability::new(durability, files.clone(), runtime.clone())) as Arc<Durability>)
-            }
+            (Some(durability), Some(files), Some(runtime)) => Some(Arc::new(FilePersistingDurability::new(
+                durability,
+                files.clone(),
+                runtime.clone(),
+            )) as Arc<Durability>),
             (durability, ..) => durability,
         };
 

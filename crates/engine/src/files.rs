@@ -5,14 +5,15 @@
 //! a file that a reducer creates arrives inside a transaction, so its bytes travel in that
 //! transaction as a row of `st_file_staged` until the host has persisted them.
 //!
-//! Clients that read with confirmed reads must never observe a transaction whose staged files are not
-//! yet persisted in the store. [`FileGatedDurability`] enforces that by wrapping the database's
-//! [`Durability`] and holding back the durable offset it reports until every file a transaction
-//! stages is persisted. Every confirmed-read path waits on that offset, so none of them change.
+//! [`FilePersistingDurability`] wraps the database's [`Durability`] to start persisting a
+//! transaction's staged files once the transaction reaches the durability. It reports the same
+//! durable offset as the durability it wraps: a staged file is as durable as its transaction, and
+//! is served from `st_file_staged` until the store has it, so confirmed reads don't wait for the
+//! store, and a slow or unreachable store can't stall them.
 //!
 //! Files a transaction only references, by copying a file or recording an upload, were persisted
-//! before it committed. If their bytes go missing later, the gate doesn't wait for them, which would
-//! stall every confirmed read; the host notes them missing, and copying them fails instead.
+//! before it committed. If their bytes go missing later, the host notes them missing, and copying
+//! them fails.
 
 use crate::error::DBError;
 use crate::persistence::Durability;
@@ -27,7 +28,7 @@ use spacetimedb_datastore::system_tables::{
     StFileStagedRow, StUploadFields, StUploadRow, TimestampViaI64, ST_FILE_DELETED_ID, ST_FILE_ID, ST_FILE_STAGED_ID,
     ST_UPLOAD_ID,
 };
-use spacetimedb_durability::{Close, DurableOffset, PreparedTx, TxOffset};
+use spacetimedb_durability::{Close, DurableOffset, PreparedTx};
 pub use spacetimedb_file_store::{
     ByteStream, FileStore, LocalFileStore, NullFileStore, ReclaimStats, Spool, SpoolDir, Spooled, StoredObject,
 };
@@ -38,7 +39,7 @@ use spacetimedb_runtime::Handle;
 use spacetimedb_sats::{AlgebraicValue, ProductValue};
 use spacetimedb_table::indexes::RowPointer;
 use spacetimedb_table::table::RowRef;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -101,14 +102,11 @@ pub struct DatabaseFiles {
     /// Hashes of staged files that are now persisted, so their `st_file_staged` rows can go.
     staged_persisted: mpsc::UnboundedSender<Hash>,
     staged_persisted_rx: Mutex<Option<mpsc::UnboundedReceiver<Hash>>>,
-    /// Becomes `true` once files staged before the database opened are persisted again.
-    /// Until then, [`FileGatedDurability`] reports nothing durable.
-    startup_settled: watch::Sender<bool>,
     /// The `(sender, idempotency key)` of each keyed upload in progress.
     keyed_uploads: Mutex<HashSet<(Identity, String)>>,
     /// Limits how many uploads may be in progress at once.
     upload_slots: Arc<tokio::sync::Semaphore>,
-    /// Becomes `true` when the database closes, which stops background uploads and waits.
+    /// Becomes `true` when the database closes, which stops background uploads.
     shut_down: watch::Sender<bool>,
 }
 
@@ -140,8 +138,8 @@ struct Uploads {
     /// Counts [`DatabaseFiles::note_persisted`] calls, so that a store lookup that started before a
     /// hash's persist finished can't record that hash missing afterwards.
     persists: u64,
-    /// Staged files being persisted. Each receiver becomes `true` once its file is persisted.
-    in_flight: HashMap<Hash, watch::Receiver<bool>>,
+    /// Staged files being persisted.
+    in_flight: HashSet<Hash>,
     /// The total size of the files in `in_flight`.
     in_flight_bytes: u64,
     /// The bytes staged by transactions that have committed but that the durability hasn't reached
@@ -220,7 +218,6 @@ impl DatabaseFiles {
                 .collect(),
             staged_persisted,
             staged_persisted_rx: Mutex::new(Some(rx)),
-            startup_settled: watch::channel(false).0,
             keyed_uploads: Mutex::default(),
             upload_slots: Arc::new(tokio::sync::Semaphore::new(MAX_UPLOADS_IN_PROGRESS)),
             shut_down: watch::channel(false).0,
@@ -233,7 +230,7 @@ impl DatabaseFiles {
         self.upload_slots.clone().try_acquire_owned().ok()
     }
 
-    /// Stops background uploads and waits, because the database is closing.
+    /// Stops background uploads, because the database is closing.
     ///
     /// Staged files whose uploads stop are persisted again when the database next opens.
     pub fn shut_down(&self) {
@@ -276,7 +273,7 @@ impl DatabaseFiles {
     }
 
     /// Counts the bytes staged in `inserts`, the rows a transaction inserted into `st_file_staged`,
-    /// as committed. [`FileGatedDurability`] uncounts them when the durability reaches the transaction.
+    /// as committed. [`FilePersistingDurability`] uncounts them when the durability reaches the transaction.
     pub fn note_committed_staged(&self, inserts: &[ProductValue]) {
         let bytes = staged_size(inserts);
         if bytes > 0 {
@@ -323,7 +320,7 @@ impl DatabaseFiles {
     pub fn note_missing(&self, hash: Hash, lookup: u64) {
         let mut uploads = self.uploads.lock();
         let persisted_since = uploads.persisted.get(&hash).is_some_and(|&at| at > lookup);
-        if persisted_since || uploads.in_flight.contains_key(&hash) {
+        if persisted_since || uploads.in_flight.contains(&hash) {
             return;
         }
         log::error!("a committed transaction references file {hash}, which is not in the file store");
@@ -342,7 +339,7 @@ impl DatabaseFiles {
         let lookup = {
             let uploads = self.uploads.lock();
             // A staged file still being persisted is reported by its persist.
-            if uploads.persisted.contains_key(&hash) || uploads.in_flight.contains_key(&hash) {
+            if uploads.persisted.contains_key(&hash) || uploads.in_flight.contains(&hash) {
                 return;
             }
             uploads.persists
@@ -370,27 +367,18 @@ impl DatabaseFiles {
         persisted
     }
 
-    /// Reports that files staged before the database opened are persisted again,
-    /// which lets [`FileGatedDurability`] report transactions durable.
-    pub fn settle_startup(&self) {
-        self.startup_settled.send_replace(true);
-    }
-
     /// Starts persisting the bytes of a staged file, unless that is already under way.
     ///
     /// The upload is retried until it succeeds. When it does, the file's `st_file_staged` row
     /// becomes eligible for deletion.
     pub fn persist_staged(self: &Arc<Self>, hash: Hash, bytes: Bytes) {
-        let tx = {
+        {
             let mut uploads = self.uploads.lock();
-            if uploads.in_flight.contains_key(&hash) {
+            if !uploads.in_flight.insert(hash) {
                 return;
             }
-            let (tx, rx) = watch::channel(false);
-            uploads.in_flight.insert(hash, rx);
             uploads.in_flight_bytes += bytes.len() as u64;
-            tx
-        };
+        }
         let guard = InFlightGuard {
             files: self.clone(),
             hash,
@@ -423,58 +411,8 @@ impl DatabaseFiles {
                 backoff = (backoff * 2).min(Duration::from_secs(5));
             }
             drop(guard);
-            tx.send_replace(true);
             let _ = this.staged_persisted.send(hash);
         });
-    }
-
-    /// Resolves to `true` once the staged file `hash` is persisted in the store, or to `false` if the
-    /// database closes first.
-    ///
-    /// A staged hash that no upload is persisting and that the store doesn't have is an invariant
-    /// violation. This logs it and keeps checking, so the transaction that staged it stays hidden from
-    /// confirmed reads rather than being exposed.
-    pub async fn wait_persisted(self: Arc<Self>, hash: Hash) -> bool {
-        let mut backoff = Duration::from_millis(50);
-        let mut shut_down = self.shut_down.subscribe();
-        loop {
-            if *shut_down.borrow() {
-                return false;
-            }
-            let lookup = self.begin_store_lookup();
-            let in_flight = {
-                let uploads = self.uploads.lock();
-                match uploads.in_flight.get(&hash) {
-                    // Wait for a persist under way even if the hash is known to be persisted: it is what
-                    // refreshes the object's age, and the object may be about to be reclaimed.
-                    Some(done) => Some(done.clone()),
-                    None if uploads.persisted.contains_key(&hash) => return true,
-                    None => None,
-                }
-            };
-            if let Some(mut done) = in_flight {
-                let finished = tokio::select! {
-                    finished = done.wait_for(|done| *done) => finished.is_ok(),
-                    _ = shut_down.wait_for(|shut_down| *shut_down) => return false,
-                };
-                if finished {
-                    continue;
-                }
-            }
-            // No upload is under way, or it ended without persisting: ask the store.
-            match self.store.size(&hash).await {
-                Ok(Some(_)) => {
-                    self.note_persisted(hash);
-                    return true;
-                }
-                Ok(None) => self.note_missing(hash, lookup),
-                Err(e) => log::warn!("failed to check the file store for {hash}: {e}"),
-            }
-            if !self.sleep_unless_shut_down(backoff).await {
-                return false;
-            }
-            backoff = (backoff * 2).min(Duration::from_secs(5));
-        }
     }
 
     /// Deletes every object in the store that nothing can still need.
@@ -496,7 +434,7 @@ impl DatabaseFiles {
             let mut uploads = self.uploads.lock();
             let held_since = SystemTime::now().checked_sub(REFERENCED_HOLD);
             uploads.referenced.retain(|_, at| Some(*at) > held_since);
-            roots.extend(uploads.in_flight.keys().copied());
+            roots.extend(uploads.in_flight.iter().copied());
             roots.extend(uploads.pending_uploads.keys().copied());
         }
         let cutoff = SystemTime::now().checked_sub(grace).unwrap_or(SystemTime::UNIX_EPOCH);
@@ -512,12 +450,12 @@ impl DatabaseFiles {
             // Check and delete with persists excluded, so an object persisted again in the meantime
             // is either seen as young here or written afresh after the delete.
             let _reclaiming = self.persist_lock(&object.hash).write().await;
-            // Forget the hash first, so a transaction that names it from now on waits for a persist,
-            // which can't start until this delete is done.
+            // Forget the hash first, so a transaction that names it from now on stages its bytes, and
+            // their persist can't start until this delete is done.
             let about_to_be_named = {
                 let mut uploads = self.uploads.lock();
                 uploads.persisted.remove(&object.hash);
-                uploads.in_flight.contains_key(&object.hash)
+                uploads.in_flight.contains(&object.hash)
                     || uploads.pending_uploads.contains_key(&object.hash)
                     || uploads.referenced.contains_key(&object.hash)
             };
@@ -831,220 +769,70 @@ fn inserted_files(txdata: &Txdata) -> (Vec<Hash>, Vec<(Hash, Bytes)>) {
     (hashes, staged)
 }
 
-/// A [`Durability`] that reports a transaction durable only once the files it stages are persisted
-/// in the file store.
+/// A [`Durability`] that starts persisting the files a transaction stages once the transaction
+/// reaches it.
 ///
-/// Transactions go to the inner durability immediately and in order. Only the reported offset is
-/// held back: it is the inner durable offset, capped just below the first transaction that still
-/// waits on a file. That preserves the prefix property every reader of the offset relies on.
+/// Transactions go to the inner durability unchanged, and the durable offset is the inner one.
 ///
 /// The wrapper learns each transaction's files by wrapping its lazily prepared payload, which the
-/// inner durability converts before it can report that transaction durable. Staged bytes start
-/// persisting at the same moment, after the transaction has committed.
-pub struct FileGatedDurability {
+/// inner durability converts after the transaction has committed.
+pub struct FilePersistingDurability {
     inner: Arc<Durability>,
     files: Arc<DatabaseFiles>,
-    gate: Arc<Gate>,
     runtime: Handle,
 }
 
-struct Gate {
-    state: Mutex<GateState>,
-}
-
-struct GateState {
-    /// What the inner durability reports.
-    inner_durable: Option<TxOffset>,
-    /// The newest transaction whose files have been registered.
-    registered_through: Option<TxOffset>,
-    /// Transactions still waiting on files, with the number of files each waits on.
-    waiting: BTreeMap<TxOffset, usize>,
-    /// `None` once the inner durability has exited, which tells waiters it is gone.
-    published: Option<watch::Sender<Option<TxOffset>>>,
-    /// The offset last reported durable, which outlives `published`.
-    last_published: Option<TxOffset>,
-    /// Whether files staged before the database opened are persisted again. Until they are,
-    /// any transaction may reference one of them, so nothing is reported durable.
-    startup_settled: bool,
-    /// Set by `close`, after which the reported offset no longer moves.
-    closed: bool,
-}
-
-impl Gate {
-    fn publish(state: &mut GateState) {
-        if state.closed || !state.startup_settled {
-            return;
-        }
-        let mut offset = state.inner_durable.min(state.registered_through);
-        if let Some(&first_waiting) = state.waiting.keys().next() {
-            offset = offset.min(first_waiting.checked_sub(1));
-        }
-        if offset <= state.last_published {
-            return;
-        }
-        state.last_published = offset;
-        if let Some(published) = &state.published {
-            published.send_replace(offset);
-        }
-    }
-
-    fn file_persisted(&self, offset: TxOffset) {
-        let mut state = self.state.lock();
-        if let Some(remaining) = state.waiting.get_mut(&offset) {
-            *remaining -= 1;
-            if *remaining == 0 {
-                state.waiting.remove(&offset);
-            }
-        }
-        Self::publish(&mut state);
-    }
-
-    fn register(self: &Arc<Self>, files: &Arc<DatabaseFiles>, runtime: &Handle, offset: TxOffset, txdata: &Txdata) {
-        let (hashes, staged) = inserted_files(txdata);
-        let staged_bytes: u64 = staged.iter().map(|(_, bytes)| bytes.len() as u64).sum();
-        {
-            let mut uploads = files.uploads.lock();
-            uploads.committed_staged_bytes = uploads.committed_staged_bytes.saturating_sub(staged_bytes);
-        }
-        // A staged file waits for its own persist even when the store is known to have its hash,
-        // because a reclamation pass that began before this transaction committed may be about to
-        // delete the object, and the persist is what puts it back or refreshes its age.
-        let mut pending: Vec<Hash> = Vec::new();
-        for (hash, bytes) in staged {
-            files.persist_staged(hash, bytes);
-            if !pending.contains(&hash) {
-                pending.push(hash);
-            }
-        }
-        // Referenced files were persisted before this transaction committed. Check that the store
-        // still has them, so that copying one whose bytes went missing fails, but don't wait.
-        for hash in hashes {
-            if !pending.contains(&hash) && !files.is_known_persisted(&hash) {
-                let files = files.clone();
-                runtime.spawn(async move { files.check_persisted(hash).await });
-            }
-        }
-
-        let mut state = self.state.lock();
-        debug_assert!(
-            state.registered_through.is_none_or(|through| offset > through),
-            "transactions must reach the durability in offset order"
-        );
-        state.registered_through = Some(offset);
-        if !pending.is_empty() {
-            state.waiting.insert(offset, pending.len());
-        }
-        Self::publish(&mut state);
-        drop(state);
-
-        for hash in pending {
-            let gate = self.clone();
-            let files = files.clone();
-            runtime.spawn(async move {
-                if files.wait_persisted(hash).await {
-                    gate.file_persisted(offset);
-                }
-            });
-        }
-    }
-}
-
-impl FileGatedDurability {
-    /// Wraps `inner`.
-    ///
-    /// Reports nothing durable until [`DatabaseFiles::settle_startup`], because the transactions
-    /// replayed when the database opened may reference staged files that were never persisted.
+impl FilePersistingDurability {
     pub fn new(inner: Arc<Durability>, files: Arc<DatabaseFiles>, runtime: Handle) -> Self {
-        let mut inner_offset = inner.durable_tx_offset();
-        let initial = inner_offset.last_seen();
-        let (published, _) = watch::channel(None);
-        let gate = Arc::new(Gate {
-            state: Mutex::new(GateState {
-                inner_durable: initial,
-                // Everything up to the inner durable offset was written before this wrapper existed,
-                // and replay has already applied it.
-                registered_through: initial,
-                waiting: BTreeMap::new(),
-                published: Some(published),
-                last_published: None,
-                startup_settled: false,
-                closed: false,
-            }),
-        });
+        Self { inner, files, runtime }
+    }
+}
 
-        let mut settled = files.startup_settled.subscribe();
-        let settler = gate.clone();
-        runtime.clone().spawn(async move {
-            if settled.wait_for(|settled| *settled).await.is_ok() {
-                let mut state = settler.state.lock();
-                state.startup_settled = true;
-                Gate::publish(&mut state);
-            }
-        });
-
-        let watcher = gate.clone();
-        runtime.clone().spawn(async move {
-            loop {
-                let next = watcher.state.lock().inner_durable.map_or(0, |offset| offset + 1);
-                match inner_offset.wait_for(next).await {
-                    Ok(offset) => {
-                        let mut state = watcher.state.lock();
-                        state.inner_durable = Some(offset);
-                        Gate::publish(&mut state);
-                    }
-                    Err(_) => {
-                        // Dropping the sender tells everyone waiting that the durability is gone.
-                        watcher.state.lock().published = None;
-                        return;
-                    }
-                }
-            }
-        });
-
-        Self {
-            inner,
-            files,
-            gate,
-            runtime,
+/// Starts persisting the files `txdata` stages, and checks that the store has those it references.
+fn persist_inserted_files(files: &Arc<DatabaseFiles>, runtime: &Handle, txdata: &Txdata) {
+    let (hashes, staged) = inserted_files(txdata);
+    let staged_bytes: u64 = staged.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+    {
+        let mut uploads = files.uploads.lock();
+        uploads.committed_staged_bytes = uploads.committed_staged_bytes.saturating_sub(staged_bytes);
+    }
+    // A staged file is persisted even when the store is known to have its hash, because a
+    // reclamation pass that began before this transaction committed may be about to delete the
+    // object, and the persist is what puts it back or refreshes its age.
+    let mut persisting: Vec<Hash> = Vec::new();
+    for (hash, bytes) in staged {
+        files.persist_staged(hash, bytes);
+        persisting.push(hash);
+    }
+    // Referenced files were persisted before this transaction committed. Check that the store
+    // still has them, so that copying one whose bytes went missing fails.
+    for hash in hashes {
+        if !persisting.contains(&hash) && !files.is_known_persisted(&hash) {
+            let files = files.clone();
+            runtime.spawn(async move { files.check_persisted(hash).await });
         }
     }
 }
 
-impl spacetimedb_durability::Durability for FileGatedDurability {
+impl spacetimedb_durability::Durability for FilePersistingDurability {
     type TxData = Txdata;
 
     fn append_tx(&self, tx: PreparedTx<Self::TxData>) {
-        let gate = self.gate.clone();
         let files = self.files.clone();
         let runtime = self.runtime.clone();
         self.inner.append_tx(Box::new(move || {
             let tx = tx.into_transaction();
-            gate.register(&files, &runtime, tx.offset, &tx.txdata);
+            persist_inserted_files(&files, &runtime, &tx.txdata);
             tx
         }));
     }
 
     fn durable_tx_offset(&self) -> DurableOffset {
-        let state = self.gate.state.lock();
-        match &state.published {
-            Some(published) => published.subscribe().into(),
-            // The inner durability exited. Hand out a handle that says so, and that still
-            // remembers the last offset reported durable.
-            None => watch::channel(state.last_published).1.into(),
-        }
+        self.inner.durable_tx_offset()
     }
 
     fn close(&self) -> Close {
-        let close = self.inner.close();
-        let gate = self.gate.clone();
-        Box::pin(async move {
-            let inner = close.await;
-            let mut state = gate.state.lock();
-            state.inner_durable = state.inner_durable.max(inner);
-            Gate::publish(&mut state);
-            state.closed = true;
-            state.last_published
-        })
+        self.inner.close()
     }
 }
 
@@ -1133,12 +921,11 @@ fn delete_staged(db: &RelationalDB, hashes: Vec<Hash>) -> Result<(), DBError> {
 
 /// Runs the background work a database's files need:
 ///
-/// - re-persisting files that were staged before the database opened, then letting the
-///   [`FileGatedDurability`] report transactions durable;
+/// - re-persisting files that were staged before the database opened;
 /// - deleting `st_file_staged` rows once their bytes are persisted;
 /// - reclaiming unreferenced bytes every [`RECLAIM_INTERVAL`].
 ///
-/// Call once per database, after it is open. Until this runs, confirmed reads see nothing.
+/// Call once per database, after it is open.
 /// The tasks hold the database weakly, and stop once it is dropped.
 pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
     let Some(files) = db.files().cloned() else {
@@ -1149,13 +936,12 @@ pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
     };
 
     // Anything still staged was committed but maybe never persisted, for example because the host
-    // crashed first. Its bytes are in the database, so persist them again before any transaction
-    // is reported durable.
+    // crashed first. Its bytes are in the database, so persist them again.
     let identity = db.database_identity();
     let settler = runtime.clone();
     let weak = Arc::downgrade(&db);
     runtime.spawn(async move {
-        // Without knowing what was staged, nothing can be confirmed safely, so keep trying.
+        // Staged files that are never persisted count against the staging limit forever, so keep trying.
         let mut backoff = Duration::from_millis(50);
         let staged = loop {
             let Some(db) = weak.upgrade() else { return };
@@ -1178,16 +964,9 @@ pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
             }
             backoff = (backoff * 2).min(Duration::from_secs(5));
         };
-        let hashes: Vec<Hash> = staged.iter().map(|row| row.content_hash).collect();
         for row in staged {
             files.persist_staged(row.content_hash, Bytes::from(row.bytes.into_vec()));
         }
-        for hash in hashes {
-            if !files.clone().wait_persisted(hash).await {
-                return;
-            }
-        }
-        files.settle_startup();
     });
 
     let weak = Arc::downgrade(&db);
@@ -1256,9 +1035,10 @@ mod tests {
     use spacetimedb_commitlog::payload::txdata::{Mutations, Ops};
     use spacetimedb_datastore::system_tables::StFileStorageRow;
     use spacetimedb_datastore::traits::IsolationLevel;
-    use spacetimedb_durability::{Durability as _, Transaction};
+    use spacetimedb_durability::{Durability as _, Transaction, TxOffset};
     use spacetimedb_file_store::{ByteStream, LocalFileStore, Spool, Spooled, StoredObject};
     use spacetimedb_lib::file::content_hash;
+    use std::collections::BTreeMap;
     use std::io;
     use std::ops::Range;
     use tokio::sync::Semaphore;
@@ -1400,8 +1180,41 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
+    /// Waits until the transaction at `offset` is confirmed and the files staged up to it are
+    /// persisted. Staged files start persisting before their transaction can be confirmed.
+    fn wait_for_staged_files(stdb: &TestDB, offset: TxOffset) -> anyhow::Result<()> {
+        let rt = stdb.runtime().expect("durable").clone();
+        rt.block_on(async {
+            let mut confirmed = stdb.durable_tx_offset().expect("durable");
+            tokio::time::timeout(Duration::from_secs(10), confirmed.wait_for(offset)).await
+        })??;
+        let files = stdb.files().expect("files are enabled");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !files.has_room_to_stage(files.limits().max_staged_bytes) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "staged files were never persisted"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
+    /// Waits until `hash` is known to be persisted.
+    async fn persisted(files: &DatabaseFiles, hash: Hash) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !files.is_known_persisted(&hash) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the file should persist");
+    }
+
+    /// A staged file is as durable as its transaction and is served from `st_file_staged` until the
+    /// store has it, so a slow store must not hold back confirmed reads.
     #[tokio::test(flavor = "multi_thread")]
-    async fn confirmed_offset_waits_for_staged_files() {
+    async fn confirmed_offset_does_not_wait_for_staged_files() {
         let dir = tempfile::tempdir().unwrap();
         let runtime = Handle::tokio_current();
         let store = Arc::new(HeldStore {
@@ -1409,31 +1222,23 @@ mod tests {
             released: Semaphore::new(0),
         });
         let files = DatabaseFiles::new(store.clone(), runtime.clone(), FileLimits::default());
-        files.settle_startup();
         let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let mut confirmed = gated.durable_tx_offset();
-
-        // A transaction without files is confirmed as soon as it is durable.
-        gated.append_tx(tx(0, &[], &[]));
-        inner.make_durable(0);
-        confirmed.wait_for(0).await.unwrap();
+        let durability = FilePersistingDurability::new(inner.clone(), files.clone(), runtime);
+        let mut confirmed = durability.durable_tx_offset();
 
         // A transaction that creates a file, and one after it without files.
-        gated.append_tx(tx(1, &[b"hello"], &[b"hello"]));
-        gated.append_tx(tx(2, &[], &[]));
-        inner.make_durable(2);
-        settle().await;
-        // Both are durable in the log, but neither is confirmed until the file is persisted,
-        // because confirmation is a prefix.
-        assert_eq!(confirmed.last_seen(), Some(0));
+        durability.append_tx(tx(0, &[b"hello"], &[b"hello"]));
+        durability.append_tx(tx(1, &[], &[]));
+        inner.make_durable(1);
+        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(1))
+            .await
+            .expect("transactions are confirmed while the store is still persisting")
+            .unwrap();
         assert_eq!(store.size(&content_hash(b"hello")).await.unwrap(), None);
 
+        // The file is persisted once the store accepts it.
         store.released.add_permits(1);
-        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(2))
-            .await
-            .expect("the file should persist")
-            .unwrap();
+        persisted(&files, content_hash(b"hello")).await;
         assert_eq!(store.size(&content_hash(b"hello")).await.unwrap(), Some(5));
     }
 
@@ -1456,12 +1261,7 @@ mod tests {
         assert!(!files.has_room_to_stage(3));
 
         store.released.add_permits(1);
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            files.clone().wait_persisted(content_hash(b"8 bytes!")),
-        )
-        .await
-        .expect("the file should persist");
+        persisted(&files, content_hash(b"8 bytes!")).await;
         settle().await;
         assert!(files.has_room_to_stage(10));
     }
@@ -1481,9 +1281,8 @@ mod tests {
             ..FileLimits::default()
         };
         let files = DatabaseFiles::new(store.clone(), runtime.clone(), limits);
-        files.settle_startup();
         let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
+        let durability = FilePersistingDurability::new(inner.clone(), files.clone(), runtime);
 
         let staged: ProductValue = StFileStagedRow {
             content_hash: content_hash(b"8 bytes!"),
@@ -1497,17 +1296,13 @@ mod tests {
         );
 
         // The durability reaches the transaction: the bytes move to in flight, and are counted once.
-        gated.append_tx(tx(0, &[b"8 bytes!"], &[b"8 bytes!"]));
+        durability.append_tx(tx(0, &[b"8 bytes!"], &[b"8 bytes!"]));
         settle().await;
         assert!(files.has_room_to_stage(2));
         assert!(!files.has_room_to_stage(3));
 
         store.released.add_permits(1);
-        inner.make_durable(0);
-        tokio::time::timeout(Duration::from_secs(5), gated.durable_tx_offset().wait_for(0))
-            .await
-            .expect("the file should persist")
-            .unwrap();
+        persisted(&files, content_hash(b"8 bytes!")).await;
         settle().await;
         assert!(files.has_room_to_stage(10));
     }
@@ -1518,13 +1313,12 @@ mod tests {
         let runtime = Handle::tokio_current();
         let store = Arc::new(LocalFileStore::open(dir.path()).unwrap());
         let files = DatabaseFiles::new(store, runtime.clone(), FileLimits::default());
-        files.settle_startup();
         let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files, runtime);
-        let confirmed = gated.durable_tx_offset();
+        let durability = FilePersistingDurability::new(inner.clone(), files, runtime);
+        let confirmed = durability.durable_tx_offset();
 
         // The file persists quickly, but the log hasn't made the transaction durable yet.
-        gated.append_tx(tx(0, &[b"x"], &[b"x"]));
+        durability.append_tx(tx(0, &[b"x"], &[b"x"]));
         settle().await;
         assert_eq!(confirmed.last_seen(), None);
         inner.make_durable(0);
@@ -1533,18 +1327,17 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_missing_referenced_file_is_noted_without_holding_confirmation() {
+    async fn a_missing_referenced_file_is_noted() {
         let dir = tempfile::tempdir().unwrap();
         let runtime = Handle::tokio_current();
         let store = Arc::new(LocalFileStore::open(dir.path()).unwrap());
         let files = DatabaseFiles::new(store, runtime.clone(), FileLimits::default());
-        files.settle_startup();
         let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let mut confirmed = gated.durable_tx_offset();
+        let durability = FilePersistingDurability::new(inner.clone(), files.clone(), runtime);
+        let mut confirmed = durability.durable_tx_offset();
 
         // A row naming a file that nobody staged and the store doesn't have.
-        gated.append_tx(tx(0, &[b"uploaded"], &[]));
+        durability.append_tx(tx(0, &[b"uploaded"], &[]));
         inner.make_durable(0);
         tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(0))
             .await
@@ -1565,23 +1358,18 @@ mod tests {
             released: Semaphore::new(0),
         });
         let files = DatabaseFiles::new(store.clone(), runtime.clone(), FileLimits::default());
-        files.settle_startup();
         let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let mut confirmed = gated.durable_tx_offset();
+        let durability = FilePersistingDurability::new(inner.clone(), files.clone(), runtime);
         let hash = content_hash(b"just created");
 
-        gated.append_tx(tx(0, &[b"just created"], &[b"just created"]));
-        gated.append_tx(tx(1, &[b"just created"], &[]));
+        durability.append_tx(tx(0, &[b"just created"], &[b"just created"]));
+        durability.append_tx(tx(1, &[b"just created"], &[]));
         inner.make_durable(1);
         settle().await;
         assert!(!files.is_known_missing(&hash));
 
         store.released.add_permits(1);
-        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(1))
-            .await
-            .expect("the file should persist")
-            .unwrap();
+        persisted(&files, hash).await;
         settle().await;
         assert!(files.is_known_persisted(&hash));
         assert!(!files.is_known_missing(&hash));
@@ -1615,106 +1403,6 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn close_reports_the_confirmed_offset() {
-        let dir = tempfile::tempdir().unwrap();
-        let runtime = Handle::tokio_current();
-        let store = Arc::new(HeldStore {
-            inner: LocalFileStore::open(dir.path()).unwrap(),
-            released: Semaphore::new(0),
-        });
-        let files = DatabaseFiles::new(store.clone(), runtime.clone(), FileLimits::default());
-        files.settle_startup();
-        let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files, runtime);
-        let confirmed = gated.durable_tx_offset();
-
-        gated.append_tx(tx(0, &[], &[]));
-        gated.append_tx(tx(1, &[b"held"], &[b"held"]));
-        inner.make_durable(1);
-        settle().await;
-        assert_eq!(gated.close().await, Some(0));
-        // The offset no longer moves after close, even when the file persists.
-        store.released.add_permits(1);
-        settle().await;
-        assert_eq!(confirmed.last_seen(), Some(0));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn shutting_down_stops_uploads_without_confirming_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let runtime = Handle::tokio_current();
-        let store = Arc::new(HeldStore {
-            inner: LocalFileStore::open(dir.path()).unwrap(),
-            released: Semaphore::new(0),
-        });
-        let files = DatabaseFiles::new(store.clone(), runtime.clone(), FileLimits::default());
-        files.settle_startup();
-        let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let confirmed = gated.durable_tx_offset();
-
-        gated.append_tx(tx(0, &[b"never"], &[b"never"]));
-        inner.make_durable(0);
-        let waiting = tokio::spawn(files.clone().wait_persisted(content_hash(b"never")));
-        settle().await;
-        files.shut_down();
-        let persisted = tokio::time::timeout(Duration::from_secs(5), waiting)
-            .await
-            .expect("shutting down ends the wait")
-            .unwrap();
-        assert!(!persisted);
-        settle().await;
-        assert_eq!(confirmed.last_seen(), None, "a stopped upload confirms nothing");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn nothing_is_confirmed_until_startup_settles() {
-        let dir = tempfile::tempdir().unwrap();
-        let runtime = Handle::tokio_current();
-        let store = Arc::new(LocalFileStore::open(dir.path()).unwrap());
-        let files = DatabaseFiles::new(store, runtime.clone(), FileLimits::default());
-        let inner = ManualDurability::new();
-        // Transactions up to 4 were replayed when the database opened. Any of them may reference
-        // a staged file that was never persisted.
-        inner.make_durable(4);
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let mut confirmed = gated.durable_tx_offset();
-
-        gated.append_tx(tx(5, &[], &[]));
-        inner.make_durable(5);
-        settle().await;
-        assert_eq!(confirmed.last_seen(), None);
-
-        files.settle_startup();
-        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(5))
-            .await
-            .expect("settling releases the hold")
-            .unwrap();
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_last_confirmed_offset_survives_the_inner_durability() {
-        let dir = tempfile::tempdir().unwrap();
-        let runtime = Handle::tokio_current();
-        let store = Arc::new(LocalFileStore::open(dir.path()).unwrap());
-        let files = DatabaseFiles::new(store, runtime.clone(), FileLimits::default());
-        files.settle_startup();
-        let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files, runtime);
-        let mut confirmed = gated.durable_tx_offset();
-        gated.append_tx(tx(0, &[], &[]));
-        inner.make_durable(0);
-        confirmed.wait_for(0).await.unwrap();
-
-        // The inner durability exits, as `Local` does when its actor stops.
-        drop(gated);
-        drop(inner);
-        settle().await;
-        assert_eq!(confirmed.last_seen(), Some(0));
-        assert!(confirmed.get().is_err(), "waiters learn that the durability is gone");
-    }
-
     #[test]
     fn created_files_are_persisted_cleaned_up_and_snapshotted() -> anyhow::Result<()> {
         let stdb = TestDB::durable_with_files()?;
@@ -1732,13 +1420,11 @@ mod tests {
         )?;
         let (offset, ..) = stdb.commit_tx(tx)?.expect("the transaction consumes an offset");
 
-        // Confirmed reads see the transaction only once its file is persisted.
         rt.block_on(async {
             let mut confirmed = stdb.durable_tx_offset().expect("durable");
             tokio::time::timeout(Duration::from_secs(10), confirmed.wait_for(offset)).await
         })??;
         let hash = content_hash(b"hello, files");
-        assert_eq!(rt.block_on(files.store().size(&hash))?, Some(12));
 
         // The staged bytes are deleted once they're persisted.
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -1749,6 +1435,7 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "staged row was never cleaned up");
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(rt.block_on(files.store().size(&hash))?, Some(12));
         // Nothing counts as staged anymore.
         assert!(files.has_room_to_stage(files.limits().max_staged_bytes));
 
@@ -1771,7 +1458,7 @@ mod tests {
     }
 
     /// A file whose upload never finished before a restart is persisted from its staged bytes
-    /// when the database reopens, and stays hidden from confirmed reads until it is.
+    /// when the database reopens. Meanwhile it is confirmed, and its bytes stay staged.
     #[cfg(unix)]
     #[test]
     fn staged_files_survive_a_restart_before_they_are_persisted() -> anyhow::Result<()> {
@@ -1796,31 +1483,30 @@ mod tests {
             Timestamp::now(),
         )?;
         let (offset, ..) = stdb.commit_tx(tx)?.expect("consumes an offset");
-        std::thread::sleep(Duration::from_millis(300));
-        let confirmed = stdb.durable_tx_offset().expect("durable").last_seen();
-        assert!(
-            confirmed < Some(offset),
-            "confirmed {confirmed:?} before the file was persisted"
-        );
-
-        // Restart while the store still refuses writes. The transaction is durable in the log, and its
-        // bytes with it, but it stays unconfirmed until they're persisted.
-        let stdb = stdb.reopen()?;
-        let rt = stdb.runtime().expect("durable").clone();
-        std::thread::sleep(Duration::from_millis(300));
-        let confirmed = stdb.durable_tx_offset().expect("durable").last_seen();
-        assert!(
-            confirmed < Some(offset),
-            "confirmed {confirmed:?} after a restart before the file was persisted"
-        );
-        set_writable(true)?;
+        let hash = content_hash(b"survives a restart");
+        // The transaction is durable in the log, and its bytes with it, so it is confirmed
+        // although the store doesn't have the file.
         rt.block_on(async {
             let mut confirmed = stdb.durable_tx_offset().expect("durable");
             tokio::time::timeout(Duration::from_secs(10), confirmed.wait_for(offset)).await
         })??;
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rt.block_on(stdb.files().unwrap().store().size(&hash))?, None);
+        assert!(stdb
+            .with_read_only(Workload::ForTests, |tx| staged_bytes(tx, hash))?
+            .is_some());
+
+        // Restart while the store still refuses writes. The bytes stay staged.
+        let stdb = stdb.reopen()?;
+        let rt = stdb.runtime().expect("durable").clone();
         let files = stdb.files().expect("files are enabled").clone();
-        let hash = content_hash(b"survives a restart");
-        assert_eq!(rt.block_on(files.store().size(&hash))?, Some(18));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rt.block_on(files.store().size(&hash))?, None);
+        assert!(stdb
+            .with_read_only(Workload::ForTests, |tx| staged_bytes(tx, hash))?
+            .is_some());
+        set_writable(true)?;
+        let files = stdb.files().expect("files are enabled").clone();
         let row = stdb.with_read_only(Workload::ForTests, |tx| live_file_row_for_ref(tx, file_ref))?;
         assert!(row.is_some(), "the file's record survived the restart");
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -1834,11 +1520,11 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(rt.block_on(files.store().size(&hash))?, Some(18));
         Ok(())
     }
 
-    /// Bytes that go missing after their file is durable don't stall confirmed reads; copying the
-    /// file fails once the host has noticed.
+    /// Copying a file whose bytes went missing after it was durable fails once the host has noticed.
     #[test]
     fn copying_a_file_whose_bytes_went_missing_fails_without_stalling() -> anyhow::Result<()> {
         let stdb = TestDB::durable_with_files()?;
@@ -1871,7 +1557,7 @@ mod tests {
         drop(files);
 
         // After a restart, the host doesn't know the bytes are gone. The first copy commits and is
-        // confirmed, and the gate notices on the way.
+        // confirmed, and the host notices on the way.
         let stdb = stdb.reopen()?;
         let files = stdb.files().unwrap().clone();
         repro_commit_and_confirm(&stdb, |tx| {
@@ -2048,7 +1734,7 @@ mod tests {
             let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
             f(&mut tx)?;
             let (offset, ..) = stdb.commit_tx(tx)?.expect("consumes an offset");
-            rt.block_on(async { stdb.durable_tx_offset().expect("durable").wait_for(offset).await })?;
+            wait_for_staged_files(&stdb, offset)?;
             Ok(offset)
         };
         let size = |contents: &[u8]| rt.block_on(files.store().size(&content_hash(contents))).unwrap();
@@ -2109,10 +1795,10 @@ mod tests {
         Ok(())
     }
 
-    /// A staged file waits for its own persist even when its hash is known to be persisted, because a
+    /// A staged file is persisted even when its hash is known to be persisted, because a
     /// reclamation pass that began before the transaction committed may be about to delete the object.
     #[tokio::test(flavor = "multi_thread")]
-    async fn staged_files_wait_for_their_own_persist() {
+    async fn staged_files_are_persisted_again_when_their_hash_is_known() {
         let dir = tempfile::tempdir().unwrap();
         let runtime = Handle::tokio_current();
         let store = Arc::new(HeldStore {
@@ -2120,30 +1806,26 @@ mod tests {
             released: Semaphore::new(1),
         });
         let files = DatabaseFiles::new(store.clone(), runtime.clone(), FileLimits::default());
-        files.settle_startup();
         let hash = content_hash(b"hello");
         files.persist_staged(hash, Bytes::from_static(b"hello"));
+        persisted(&files, hash).await;
+        settle().await;
+        assert_eq!(files.uploads.lock().persists, 1);
+
+        let inner = ManualDurability::new();
+        let durability = FilePersistingDurability::new(inner.clone(), files.clone(), runtime);
+        durability.append_tx(tx(0, &[b"hello"], &[b"hello"]));
+        settle().await;
+        assert!(files.uploads.lock().in_flight.contains(&hash));
+
+        store.released.add_permits(1);
         tokio::time::timeout(Duration::from_secs(5), async {
-            while !files.is_known_persisted(&hash) {
+            while files.uploads.lock().persists < 2 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
-        .expect("the first persist should finish");
-
-        let inner = ManualDurability::new();
-        let gated = FileGatedDurability::new(inner.clone(), files.clone(), runtime);
-        let mut confirmed = gated.durable_tx_offset();
-        gated.append_tx(tx(0, &[b"hello"], &[b"hello"]));
-        inner.make_durable(0);
-        settle().await;
-        assert_eq!(confirmed.last_seen(), None, "confirmed before its own persist finished");
-
-        store.released.add_permits(1);
-        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(0))
-            .await
-            .expect("the persist should finish")
-            .unwrap();
+        .expect("the second persist should finish");
     }
 
     /// Reclamation checks each object against the current `st_file` just before deleting it, because a
@@ -2160,7 +1842,7 @@ mod tests {
         let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
         create_file(stdb.files().unwrap(), &mut tx, b"named late", None, Timestamp::now())?;
         let (offset, ..) = stdb.commit_tx(tx)?.expect("consumes an offset");
-        rt.block_on(async { stdb.durable_tx_offset().expect("durable").wait_for(offset).await })?;
+        wait_for_staged_files(&stdb, offset)?;
         let hash = content_hash(b"named late");
         assert!(!stale_roots.contains(&hash));
 
@@ -2286,19 +1968,16 @@ mod tests {
         Ok(())
     }
 
-    /// Commits `f` in its own transaction and waits until it is confirmed. Returns its offset.
+    /// Commits `f` in its own transaction and waits until it is confirmed and its files are persisted.
+    /// Returns its offset.
     fn repro_commit_and_confirm(
         stdb: &TestDB,
         f: impl FnOnce(&mut MutTx) -> Result<(), DBError>,
     ) -> anyhow::Result<TxOffset> {
-        let rt = stdb.runtime().expect("durable").clone();
         let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
         f(&mut tx)?;
         let (offset, ..) = stdb.commit_tx(tx)?.expect("consumes an offset");
-        rt.block_on(async {
-            let mut confirmed = stdb.durable_tx_offset().expect("durable");
-            tokio::time::timeout(Duration::from_secs(10), confirmed.wait_for(offset)).await
-        })??;
+        wait_for_staged_files(stdb, offset)?;
         Ok(offset)
     }
 
@@ -2431,7 +2110,7 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     #[allow(clippy::disallowed_macros, reason = "measurements print their results")]
-    fn measure_gate_overhead() -> anyhow::Result<()> {
+    fn measure_file_durability_overhead() -> anyhow::Result<()> {
         const TXS: usize = 20_000;
         for with_files in [false, true, false, true] {
             let stdb = if with_files {
@@ -2512,5 +2191,30 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    /// A replicated leader may open with a commitlog that is ahead of the decided offset. The
+    /// database replays those transactions, and the inner durability reports them durable shortly
+    /// after, with no new transaction committing. The reported offset must follow.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn confirmed_offset_follows_transactions_made_durable_after_opening() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Handle::tokio_current();
+        let store = Arc::new(LocalFileStore::open(dir.path()).unwrap());
+        let files = DatabaseFiles::new(store, runtime.clone(), FileLimits::default());
+
+        // The log holds transactions 0..=100, of which 0..=90 are decided when the database opens.
+        let inner = ManualDurability::new();
+        inner.make_durable(90);
+        let durability = FilePersistingDurability::new(inner.clone(), files, runtime);
+        let mut confirmed = durability.durable_tx_offset();
+        confirmed.wait_for(90).await.unwrap();
+
+        // The rest are decided, with no new transaction committing.
+        inner.make_durable(100);
+        tokio::time::timeout(Duration::from_secs(5), confirmed.wait_for(100))
+            .await
+            .expect("transactions the inner durability reports durable should be confirmed")
+            .unwrap();
     }
 }

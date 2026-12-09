@@ -123,8 +123,8 @@ pub struct Persistent {
     pub runtime: Handle,
     /// Where the database keeps the bytes of its files, if it supports File Storage.
     ///
-    /// When set, the database wraps [`Self::durability`] in a [`crate::files::FileGatedDurability`],
-    /// so that a transaction is reported durable only once its files are persisted.
+    /// When set, the database wraps [`Self::durability`] in a
+    /// [`crate::files::FilePersistingDurability`], which persists the files transactions create.
     pub files: Option<Arc<DatabaseFiles>>,
 }
 
