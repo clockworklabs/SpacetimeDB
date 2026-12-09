@@ -41,8 +41,8 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::table::Table;
 use spacetimedb_table::tiered::{
-    self, BlobError, BlobMap, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, SnapshotObjectStorage,
-    TieredDatabaseStorage,
+    self, BlobError, BlobMap, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, SnapshotObjectReader,
+    SnapshotObjectWriter, TieredDatabaseStorage,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool};
 use std::collections::BTreeSet;
@@ -66,7 +66,7 @@ pub mod remote;
 pub mod v0;
 pub mod v1;
 
-use crate::remote::{verify_snapshot, ObjectProvider};
+use crate::remote::{verify_snapshot, RawObjectProvider};
 
 #[derive(Debug, Copy, Clone)]
 /// An object which may be associated with an error during snapshotting.
@@ -467,21 +467,24 @@ impl RepoAndManifest {
     }
 }
 
-impl ObjectProvider for RepoAndManifest {
-    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
-    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
+impl RawObjectProvider for RepoAndManifest {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::AsyncReader> {
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0 { repo, .. } => repo.object_reader(key).await,
-            Self::V1 { repo, .. } => repo.object_reader(key).await,
+            Self::V0 { repo, .. } => repo.raw_object_reader(key).await,
+            Self::V1 { repo, .. } => repo.raw_object_reader(key).await,
         }
     }
+}
 
-    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+impl SnapshotObjectReader for RepoAndManifest {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0 { repo, .. } => repo.object_reader_blocking(key),
-            Self::V1 { repo, .. } => repo.object_reader_blocking(key),
+            Self::V0 { repo, .. } => repo.object_reader(key),
+            Self::V1 { repo, .. } => repo.object_reader(key),
         }
     }
 }
@@ -588,20 +591,23 @@ impl WritableSnapshot {
     }
 }
 
-impl ObjectProvider for WritableSnapshot {
-    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
-    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
+impl RawObjectProvider for WritableSnapshot {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::AsyncReader> {
-        self.inner.object_reader(key).await
-    }
-
-    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
-        self.inner.object_reader_blocking(key)
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.raw_object_reader(key).await
     }
 }
 
-impl SnapshotObjectStorage for WritableSnapshot {
+impl SnapshotObjectReader for WritableSnapshot {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key)
+    }
+}
+
+impl SnapshotObjectWriter for WritableSnapshot {
     fn write_snapshot_object(&self, object: tiered::SnapshotObject<'_>) -> io::Result<()> {
         let path = self.inner.file_path(object.key());
         fs::create_dir_all(path.parent().expect("dir trie file paths have a parent"))?;
@@ -631,21 +637,24 @@ impl ReadableSnapshot {
     pub async fn untyped_object_reader(
         &self,
         hash: blake3::Hash,
-    ) -> io::Result<<DirTrie as ObjectProvider>::AsyncReader> {
+    ) -> io::Result<<DirTrie as RawObjectProvider>::Reader> {
         self.inner.untyped_object_reader(hash).await
     }
 }
 
-impl ObjectProvider for ReadableSnapshot {
-    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
-    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
+impl RawObjectProvider for ReadableSnapshot {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::AsyncReader> {
-        self.inner.object_reader(key).await
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.raw_object_reader(key).await
     }
+}
 
-    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
-        self.inner.object_reader_blocking(key)
+impl SnapshotObjectReader for ReadableSnapshot {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key)
     }
 }
 
@@ -655,7 +664,7 @@ enum ReadableSnapshotInner {
 }
 
 impl ReadableSnapshotInner {
-    async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::AsyncReader> {
+    async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as RawObjectProvider>::Reader> {
         match self {
             Self::V0(repo) => repo.untyped_object_reader(hash).await,
             Self::V1(repo) => repo.untyped_object_reader(hash).await,
@@ -663,21 +672,24 @@ impl ReadableSnapshotInner {
     }
 }
 
-impl ObjectProvider for ReadableSnapshotInner {
-    type AsyncReader = <DirTrie as ObjectProvider>::AsyncReader;
-    type BlockingReader = <DirTrie as ObjectProvider>::BlockingReader;
+impl RawObjectProvider for ReadableSnapshotInner {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::AsyncReader> {
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0(repo) => repo.object_reader(key).await,
-            Self::V1(repo) => repo.object_reader(key).await,
+            Self::V0(repo) => repo.raw_object_reader(key).await,
+            Self::V1(repo) => repo.raw_object_reader(key).await,
         }
     }
+}
 
-    fn object_reader_blocking(&self, key: ObjectKey) -> io::Result<Self::BlockingReader> {
+impl SnapshotObjectReader for ReadableSnapshotInner {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0(repo) => repo.object_reader_blocking(key),
-            Self::V1(repo) => repo.object_reader_blocking(key),
+            Self::V0(repo) => repo.object_reader(key),
+            Self::V1(repo) => repo.object_reader(key),
         }
     }
 }
@@ -692,7 +704,7 @@ impl Snapshot {
     /// Verify and reconstruct a manifest using this backend's object reader.
     pub fn reconstruct(
         &self,
-        reader: &(impl ObjectProvider + ?Sized),
+        reader: &(impl SnapshotObjectReader + ?Sized),
         pool: &PagePool,
     ) -> Result<ReconstructedSnapshot, SnapshotError> {
         self.reconstruct_with(reader, pool, CompressType::None, Default::default())
@@ -700,7 +712,7 @@ impl Snapshot {
 
     fn reconstruct_with(
         &self,
-        reader: &(impl ObjectProvider + ?Sized),
+        reader: &(impl SnapshotObjectReader + ?Sized),
         page_pool: &PagePool,
         compress_type: CompressType,
         metadata_metrics: SnapshotReadKindMetrics,

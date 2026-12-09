@@ -26,7 +26,7 @@ pub use self::{
     page_manager::{PageHandle, PageManager, ReservedPage},
     page_ref::{PageBorrow, PageRead, PageRef},
     page_set::{PageSet, PreparedCommit},
-    snapshot::{Snapshot, SnapshotObject, SnapshotObjectStorage},
+    snapshot::{Snapshot, SnapshotObject, SnapshotObjectReader, SnapshotObjectWriter},
     storage::{
         BackingStore, Fsync, HardlinkObject, LocalBackingStore, LocalStorage, MemoryObjectStore, Object, ObjectBytes,
         ObjectMetadata, ObjectStore, RemoteBackingStore, RemoteStorage, RemoveObject, TieredStorage,
@@ -141,7 +141,7 @@ impl TieredDatabaseStorage {
 
     pub fn create_snapshot<'a>(
         &self,
-        storage: &(impl SnapshotObjectStorage + ?Sized),
+        storage: &(impl SnapshotObjectWriter + ?Sized),
         tables: impl IntoIterator<Item = &'a mut Table>,
     ) -> Result<Snapshot, SnapshotError> {
         Snapshot::create(
