@@ -1,4 +1,4 @@
-use std::{io, num::NonZeroUsize, path::Path};
+use std::{io, num::NonZeroUsize, path::Path, sync::Arc};
 
 use spacetimedb_primitives::TableId;
 
@@ -23,7 +23,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn create<'a>(
         database_storage: &TieredDatabaseStorage,
-        snapshot_storage: &(impl SnapshotObjectStorage + ?Sized),
+        snapshot_storage: &(impl SnapshotObjectWriter + ?Sized),
         page_sets: impl IntoIterator<Item = (TableId, &'a mut PageSet)>,
     ) -> Result<Self, SnapshotError> {
         let mut blobs = Vec::new();
@@ -128,7 +128,7 @@ impl<'a> SnapshotObject<'a> {
             // tier, then it must be present in the remote tier as per our
             // eviction contract.
             //
-            // The [SnapshotObjectStorage] will have to verify this before
+            // The [SnapshotObjectWriter] will have to verify this before
             // committing the manifest.
             Self::Remote(RemoteObject {
                 key: backing.key(),
@@ -163,6 +163,28 @@ impl RemoteObject<'_> {
     }
 }
 
-pub trait SnapshotObjectStorage {
+/// Read a snapshot object.
+///
+/// The object is decompressed on the fly if it is compressed.
+pub trait SnapshotObjectReader {
+    type Reader: io::Read + Send;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader>;
+}
+
+impl<T: SnapshotObjectReader + ?Sized> SnapshotObjectReader for Arc<T> {
+    type Reader = T::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        (**self).object_reader(key)
+    }
+}
+
+/// Provides storage for snapshot objects.
+///
+/// [SnapshotObject]s are created by [TieredDatabaseStorage::create_snapshot].
+/// The implementation should apply optimizations such as hardlinking, depending
+/// on the variant of [SnapshotObject] supplied.
+pub trait SnapshotObjectWriter {
     fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()>;
 }

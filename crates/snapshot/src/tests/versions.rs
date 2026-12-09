@@ -11,7 +11,7 @@ use spacetimedb_table::{
 use tempfile::tempdir;
 
 use super::*;
-use crate::remote::{synchronize_snapshot, ObjectProvider};
+use crate::remote::{synchronize_snapshot, RawObjectProvider};
 
 const TABLE: TableId = TableId(17);
 const EMPTY_TABLE: TableId = TableId(99);
@@ -359,18 +359,13 @@ async fn remote_selects_layout_from_received_version() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn no_fetch() -> impl ObjectProvider {
+fn no_fetch() -> impl RawObjectProvider {
     struct NoFetch;
 
-    impl ObjectProvider for NoFetch {
-        type AsyncReader = tokio::io::Empty;
-        type BlockingReader = std::io::Empty;
+    impl RawObjectProvider for NoFetch {
+        type Reader = tokio::io::Empty;
 
-        async fn object_reader(&self, _: ObjectKey) -> io::Result<Self::AsyncReader> {
-            Err(io::Error::other("existing objects must not be fetched"))
-        }
-
-        fn object_reader_blocking(&self, _: ObjectKey) -> io::Result<Self::BlockingReader> {
+        async fn raw_object_reader(&self, _: ObjectKey) -> io::Result<Self::Reader> {
             Err(io::Error::other("existing objects must not be fetched"))
         }
     }
