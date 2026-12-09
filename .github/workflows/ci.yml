@@ -463,9 +463,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
 
           cd modules
-          # the sdk-manifests on windows-latest are messed up, so we need to update them
-          dotnet workload config --update-mode manifests
-          dotnet workload update --from-previous-sdk
+          # Match the .NET 10 SDK in global.json; do not mix floating manifests.
+          dotnet workload config --update-mode workload-set
+          dotnet workload update --from-previous-sdk --version 10.0.100
           # Explicitly install wasi-experimental for .NET 8 SDK (needed for test_build_csharp_module)
           # Create temp global.json to target .NET 8 SDK for workload install
           $sdk8Json = '{"sdk":{"version":"8.0.400","rollForward":"latestFeature"}}'
@@ -2198,8 +2198,9 @@ jobs:
 
       - name: Install .NET workloads
         run: |
-          dotnet workload config --update-mode manifests
-          dotnet workload update --from-previous-sdk
+          # Match the .NET 10 SDK in global.json; do not mix floating manifests.
+          dotnet workload config --update-mode workload-set
+          dotnet workload update --from-previous-sdk --version 10.0.100
           # Explicitly install wasi-experimental for .NET 8 SDK (needed for test_build_csharp_module)
           # Create temp global.json to target .NET 8 SDK for workload install without
           # overwriting the repository's .NET 10 global.json, which later C# harness
