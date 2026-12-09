@@ -82,17 +82,17 @@ SpacetimeDB will:
 1. Build your module
 2. Attempt to automatically migrate the schema
 3. Swap in the new module atomically
-4. Maintain active client connections
+4. Maintain active client connections unless the migration plan requires disconnecting them
 
 #### Breaking Changes
 
-If your update includes breaking changes that cannot be automatically migrated:
+If the migration plan is supported but breaks existing clients, approve it with:
 
 ```bash
 spacetime publish --break-clients <DATABASE_NAME>
 ```
 
-⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema.
+⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema. `--break-clients` does not bypass migration restrictions or implement a data transformation. For unsupported automatic changes, use [incremental migrations](./00500-migrations/00300-incremental-migrations.md) or, with compatible development builds, the [Rust manual migration API](./00500-migrations/00200-automatic-migrations.md#manual-migrations-in-rust-development-builds).
 
 If this publish is a major upgrade from 1.x to 2.0, read [1.x to 2.0 Upgrade Notes](../../00250-how-to/00600-migrating-to-2.0.md) first.
 

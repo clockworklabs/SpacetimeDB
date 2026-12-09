@@ -129,6 +129,10 @@ Before `--unset-env`, remove that key from effective JSON/process inputs. Requir
 
 There is no separate `spacetime env set`: updates use validated publishing. For full merge/validation semantics see https://spacetimedb.com/docs/databases/environment-variables.
 
+### Subscription Output
+
+In development CLI builds containing [#6755](https://github.com/clockworklabs/SpacetimeDB/pull/6755) (after 2.18.0), `spacetime subscribe` flushes stdout before returning, including snapshot-only runs with `--num-updates 0 --print-initial-update`. Check its exit status when capturing output: a final write/flush failure is an error. `--num-updates` counts transaction updates, not the initial snapshot; a timeout before that count is reached is also an error. This flush-on-exit fix is not a per-update line-buffering guarantee.
+
 ### Database Interaction
 
 ```bash

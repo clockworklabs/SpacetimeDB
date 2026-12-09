@@ -76,6 +76,12 @@ Options: `accessor = snake_case` (required), `public`, `scheduled(reducer_fn)`, 
 
 Defaults support compatible addition of a newly appended field. Do not place `#[default(...)]` on primary-key, unique, or auto-increment columns.
 
+## Manual Migrations (Development Builds)
+
+The Rust migration API landed after 2.18.0; use SDK/server builds containing #6025 and #6322. Migration code generation is not yet implemented. Apply `#[spacetimedb::migration(function = migrate, hash = ...)]` to an inline module of old struct/table definitions, conventionally `mod dropped`. Define `migrate` outside it, taking `&spacetimedb::MigrationContext<Dropped>`; `Result<(), String>` can reject the update. Import `Table`, preserve the old schema's field order/types and canonical table/index names, and expose old fields to the function. Omit `scheduled(...)` and `outbox(...)` options from the old declarations.
+
+The hash is a 32-byte old validated module-schema hash (64 hex digits after `0x`), not a WASM checksum or publish token. Without a match, ordinary automatic migration rules apply. Read old rows via `ctx.dropped.<accessor>()` and populate the new tables via `ctx.db.<accessor>()`; old rows are not automatically copied. Shared rollout/atomicity guidance and the current hash-extraction/test setup are in [Manual migrations](https://spacetimedb.com/docs/databases/automatic-migrations/#manual-migrations-in-rust-development-builds). Do not claim `TestContext` executes these host-dispatched migrations; validate with a compatible live host.
+
 ## Indexes
 
 Prefer `#[index(btree)]` inline for single-column. Multi-column uses table-level:
