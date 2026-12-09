@@ -44,7 +44,7 @@ public:
     // Read-only database access - no mutations allowed
     ReadOnlyDatabaseContext db;
     Environment env;
-    ViewQueryBuilder from;
+    QueryBuilder from;
     
     // Constructors
     ViewContext() = default;
@@ -80,7 +80,7 @@ struct AnonymousViewContext {
     // Read-only database access - no mutations allowed
     ReadOnlyDatabaseContext db;
     Environment env;
-    ViewQueryBuilder from;
+    QueryBuilder from;
     
     // Constructors
     AnonymousViewContext() = default;
