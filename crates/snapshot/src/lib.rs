@@ -23,7 +23,7 @@
 
 #![allow(clippy::result_large_err)]
 
-use log::error;
+use log::{error, warn};
 use spacetimedb_data_structures::map::HashCollectionExt as _;
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::compression::{
@@ -41,8 +41,8 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::table::Table;
 use spacetimedb_table::tiered::{
-    self, BlobError, BlobMap, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, SnapshotObjectStorage,
-    TieredDatabaseStorage,
+    self, BlobError, BlobMap, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, SnapshotObjectReader,
+    SnapshotObjectWriter, TieredDatabaseStorage,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool};
 use std::collections::BTreeSet;
@@ -63,10 +63,10 @@ use tokio::task::spawn_blocking;
 
 mod common;
 pub mod remote;
-mod v0;
-mod v1;
+pub mod v0;
+pub mod v1;
 
-use crate::remote::{verify_snapshot, ObjectProvider};
+use crate::remote::{verify_snapshot, RawObjectProvider};
 
 #[derive(Debug, Copy, Clone)]
 /// An object which may be associated with an error during snapshotting.
@@ -417,6 +417,7 @@ pub struct WritableSnapshot {
     inner: RepoAndManifest,
 }
 
+#[derive(Clone)]
 enum ParentRepo {
     V0(v0::SnapshotRepo),
     V1(v1::SnapshotRepo),
@@ -466,13 +467,24 @@ impl RepoAndManifest {
     }
 }
 
-impl ObjectProvider for RepoAndManifest {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
+impl RawObjectProvider for RepoAndManifest {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0 { repo, .. } => repo.object_reader(key).await,
-            Self::V1 { repo, .. } => repo.object_reader(key).await,
+            Self::V0 { repo, .. } => repo.raw_object_reader(key).await,
+            Self::V1 { repo, .. } => repo.raw_object_reader(key).await,
+        }
+    }
+}
+
+impl SnapshotObjectReader for RepoAndManifest {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        match self {
+            Self::V0 { repo, .. } => repo.object_reader(key),
+            Self::V1 { repo, .. } => repo.object_reader(key),
         }
     }
 }
@@ -560,44 +572,6 @@ impl WritableSnapshot {
         }
     }
 
-    fn reconstruct(
-        &self,
-        page_pool: &PagePool,
-        metrics: &mut SnapshotReadMetrics,
-    ) -> Result<(BlobMap, BTreeMap<TableId, TablePages>), SnapshotError> {
-        match &self.inner {
-            RepoAndManifest::V0 { manifest, repo } => {
-                let blob_start = Instant::now();
-                let blob_store = repo.reconstruct_blobs(manifest, &mut metrics.blob)?;
-                metrics.blob.read_time = blob_start.elapsed();
-
-                let page_start = Instant::now();
-                let tables = repo.reconstruct_tables(manifest, page_pool, &mut metrics.page)?;
-                metrics.page.read_time = page_start.elapsed();
-
-                Ok((blob_store, tables))
-            }
-            RepoAndManifest::V1 { manifest, repo } => {
-                let blob_start = Instant::now();
-                let blob_store = repo.reconstruct_blobs(manifest, &mut metrics.blob)?;
-                metrics.blob.read_time = blob_start.elapsed();
-
-                let page_start = Instant::now();
-                let tables = repo.reconstruct_tables(manifest, page_pool, &mut metrics.page)?;
-                metrics.page.read_time = page_start.elapsed();
-
-                Ok((blob_store, tables))
-            }
-        }
-    }
-
-    fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
-        match &self.inner {
-            RepoAndManifest::V0 { repo, .. } => repo.parent(),
-            RepoAndManifest::V1 { repo, .. } => repo.parent(),
-        }
-    }
-
     fn set_blobs(&mut self, blobs: impl Iterator<Item = BlobEntry>) {
         match &mut self.inner {
             RepoAndManifest::V0 { manifest, .. } => manifest.blobs.extend(blobs),
@@ -611,23 +585,38 @@ impl WritableSnapshot {
             RepoAndManifest::V1 { manifest, .. } => manifest.tables_mut().extend(tables),
         }
     }
-}
 
-impl ObjectProvider for WritableSnapshot {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
-
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        self.inner.object_reader(key).await
+    fn parent(&self) -> &Option<ParentRepo> {
+        &self.parent
     }
 }
 
-impl SnapshotObjectStorage for WritableSnapshot {
-    fn write(&self, object: tiered::SnapshotObject<'_>) -> io::Result<()> {
+impl RawObjectProvider for WritableSnapshot {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
+
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.raw_object_reader(key).await
+    }
+}
+
+impl SnapshotObjectReader for WritableSnapshot {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key)
+    }
+}
+
+impl SnapshotObjectWriter for WritableSnapshot {
+    fn write_snapshot_object(&self, object: tiered::SnapshotObject<'_>) -> io::Result<()> {
         let path = self.inner.file_path(object.key());
         fs::create_dir_all(path.parent().expect("dir trie file paths have a parent"))?;
 
-        // Avoid writing resident objects on each snapshot.
-        if let Some((parent_repo, resident_object)) = self.parent.as_ref().zip(object.as_resident()) {
+        // Try hardlinking objects from a parent snapshot, so resident objects
+        // don't consume I/O on each snapshot.
+        if let (Some(parent_repo), Some(resident_object)) = (&self.parent, object.as_resident())
+            && parent_repo.can_hardlink_to(self)
+        {
             let parent_path = parent_repo.file_path(resident_object.key());
             if parent_path.is_file() {
                 fs::hard_link(&parent_path, &path)?;
@@ -645,16 +634,27 @@ pub struct ReadableSnapshot {
 }
 
 impl ReadableSnapshot {
-    pub async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+    pub async fn untyped_object_reader(
+        &self,
+        hash: blake3::Hash,
+    ) -> io::Result<<DirTrie as RawObjectProvider>::Reader> {
         self.inner.untyped_object_reader(hash).await
     }
 }
 
-impl ObjectProvider for ReadableSnapshot {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
+impl RawObjectProvider for ReadableSnapshot {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        self.inner.object_reader(key).await
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.raw_object_reader(key).await
+    }
+}
+
+impl SnapshotObjectReader for ReadableSnapshot {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key)
     }
 }
 
@@ -664,17 +664,32 @@ enum ReadableSnapshotInner {
 }
 
 impl ReadableSnapshotInner {
-    async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+    async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as RawObjectProvider>::Reader> {
         match self {
             Self::V0(repo) => repo.untyped_object_reader(hash).await,
             Self::V1(repo) => repo.untyped_object_reader(hash).await,
         }
     }
+}
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<<DirTrie as ObjectProvider>::Reader> {
+impl RawObjectProvider for ReadableSnapshotInner {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
+
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
-            Self::V0(repo) => repo.object_reader(key).await,
-            Self::V1(repo) => repo.object_reader(key).await,
+            Self::V0(repo) => repo.raw_object_reader(key).await,
+            Self::V1(repo) => repo.raw_object_reader(key).await,
+        }
+    }
+}
+
+impl SnapshotObjectReader for ReadableSnapshotInner {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        match self {
+            Self::V0(repo) => repo.object_reader(key),
+            Self::V1(repo) => repo.object_reader(key),
         }
     }
 }
@@ -686,6 +701,134 @@ pub enum Snapshot {
 }
 
 impl Snapshot {
+    /// Verify and reconstruct a manifest using this backend's object reader.
+    pub fn reconstruct(
+        &self,
+        reader: &(impl SnapshotObjectReader + ?Sized),
+        pool: &PagePool,
+    ) -> Result<ReconstructedSnapshot, SnapshotError> {
+        self.reconstruct_with(reader, pool, CompressType::None, Default::default())
+    }
+
+    fn reconstruct_with(
+        &self,
+        reader: &(impl SnapshotObjectReader + ?Sized),
+        page_pool: &PagePool,
+        compress_type: CompressType,
+        metadata_metrics: SnapshotReadKindMetrics,
+    ) -> Result<ReconstructedSnapshot, SnapshotError> {
+        let mut read_metrics = SnapshotReadMetrics {
+            metadata: metadata_metrics,
+            ..Default::default()
+        };
+        read_metrics.blob.files = self.blobs().len() as u64;
+        read_metrics.page.files = self
+            .tables()
+            .iter()
+            .map(|table| table.present_pages().count() as u64)
+            .sum();
+        read_metrics.absent_pages = self
+            .tables()
+            .iter()
+            .map(|table| {
+                table
+                    .pages
+                    .iter()
+                    .filter(|page| **page == ZERO_HASH_DENOTING_ABSENT_PAGE)
+                    .count() as u64
+            })
+            .sum();
+
+        if self.magic() != MAGIC {
+            return Err(SnapshotError::BadMagic {
+                tx_offset: self.tx_offset(),
+                magic: self.magic(),
+            });
+        }
+
+        let started = Instant::now();
+        let blob_store = common::reconstruct_blob_store(self.blobs(), reader, &mut read_metrics.blob)?;
+        read_metrics.blob.read_time = started.elapsed();
+
+        let started = Instant::now();
+        let tables = common::reconstruct_tables(self.tables(), reader, page_pool, &mut read_metrics.page)?;
+        read_metrics.page.read_time = started.elapsed();
+
+        Ok(ReconstructedSnapshot {
+            database_identity: self.database_identity(),
+            replica_id: self.replica_id(),
+            tx_offset: self.tx_offset(),
+            module_abi_version: self.module_abi_version(),
+            blob_store,
+            tables,
+            compress_type,
+            read_metrics,
+        })
+    }
+
+    fn empty(database_identity: Identity, replica_id: u64, tx_offset: TxOffset) -> Self {
+        let manifest = v0::Snapshot {
+            magic: MAGIC,
+            version: CURRENT_SNAPSHOT_VERSION,
+            database_identity,
+            replica_id,
+            module_abi_version: CURRENT_MODULE_ABI_VERSION,
+            tx_offset,
+            blobs: Vec::new(),
+            tables: Vec::new(),
+        };
+        match CURRENT_SNAPSHOT_VERSION {
+            v0::SNAPSHOT_VERSION => Self::V0(manifest),
+            v1::SNAPSHOT_VERSION => Self::V1(v1::Snapshot::new(manifest)),
+            version => unreachable!("invalid CURRENT_SNAPSHOT_VERSION: {version}"),
+        }
+    }
+
+    /// Build a manifest from objects captured by the table storage abstraction.
+    /// The caller must make those objects durable before publishing this manifest.
+    pub fn from_capture(
+        database: Identity,
+        replica: u64,
+        offset: TxOffset,
+        captured: tiered::Snapshot,
+    ) -> Result<Self, SnapshotError> {
+        let (blobs, tables) = manifest_entries(captured)?;
+        let mut manifest = Self::empty(database, replica, offset);
+        match &mut manifest {
+            Self::V0(v) => {
+                v.blobs = blobs;
+                v.tables = tables;
+            }
+            Self::V1(v) => {
+                *v.blobs_mut() = blobs;
+                *v.tables_mut() = tables;
+            }
+        }
+
+        Ok(manifest)
+    }
+
+    /// Typed keys required by this manifest, excluding absent page slots.
+    pub fn object_keys(&self) -> impl Iterator<Item = ObjectKey> {
+        let inner = match self {
+            Self::V0(v) => v,
+            Self::V1(v) => &**v,
+        };
+        inner.objects()
+    }
+
+    /// Write the same hash-prefixed manifest accepted by `read_from`.
+    pub fn write_to(&self, mut writer: impl io::Write) -> Result<(), SnapshotError> {
+        let bytes = bsatn::to_vec(self).map_err(|cause| SnapshotError::Serialize {
+            ty: ObjectType::Snapshot,
+            cause,
+        })?;
+        writer.write_all(blake3::hash(&bytes).as_bytes())?;
+        writer.write_all(&bytes)?;
+
+        Ok(())
+    }
+
     /// Read a [`Snapshot`] from the file at `path`, verify its hash, and return it.
     ///
     /// **NOTE**: It detects if the file was compressed or not.
@@ -787,7 +930,11 @@ impl Snapshot {
         match self {
             Self::V0(inner) => {
                 let repo = inner.repo(dir)?;
-                let parent = repo.parent()?;
+                let parent = repo
+                    .parent()
+                    .inspect_err(|e| warn!("failed to open parent of snapshot {}: {}", inner.tx_offset, e))
+                    .ok()
+                    .flatten();
                 Ok(WritableSnapshot {
                     parent,
                     inner: RepoAndManifest::V0 { manifest: inner, repo },
@@ -795,7 +942,11 @@ impl Snapshot {
             }
             Self::V1(inner) => {
                 let repo = inner.repo(dir)?;
-                let parent = repo.parent()?;
+                let parent = repo
+                    .parent()
+                    .inspect_err(|e| warn!("failed to open parent of snapshot {}: {}", inner.tx_offset, e))
+                    .ok()
+                    .flatten();
                 Ok(WritableSnapshot {
                     parent,
                     inner: RepoAndManifest::V1 { manifest: inner, repo },
@@ -1003,37 +1154,12 @@ impl SnapshotRepository {
         let lockfile = Lockfile::for_file(&snapshot_dir)?;
         snapshot_dir.create()?;
 
-        let manifest = v0::Snapshot {
-            magic: MAGIC,
-            version: CURRENT_SNAPSHOT_VERSION,
-            database_identity: self.database_identity,
-            replica_id: self.replica_id,
-            module_abi_version: CURRENT_MODULE_ABI_VERSION,
-            tx_offset: offset,
-            blobs: vec![],
-            tables: vec![],
-        };
-
-        let manifest = match CURRENT_SNAPSHOT_VERSION {
-            v0::SNAPSHOT_VERSION => Snapshot::V0(manifest),
-            v1::SNAPSHOT_VERSION => Snapshot::V1(v1::Snapshot::new(manifest)),
-            v => unreachable!("invalid CURRENT_SNAPSHOT_VERSION: {v}"),
-        };
+        let manifest = Snapshot::empty(self.database_identity, self.replica_id, offset);
         let mut snapshot = manifest.into_writable(&snapshot_dir)?;
-        let (blobs, tables) = storage.create_snapshot(&snapshot, tables)?.into_parts();
-        snapshot.set_blobs(blobs.into_iter().map(|(hash, uses)| BlobEntry {
-            hash,
-            uses: uses.get() as u32,
-        }));
-        snapshot.set_tables(tables.into_iter().map(|(table_id, pages)| {
-            TableEntry {
-                table_id,
-                pages: pages
-                    .into_iter()
-                    .map(|page| page.map(Into::into).unwrap_or(ZERO_HASH_DENOTING_ABSENT_PAGE))
-                    .collect(),
-            }
-        }));
+        let captured = storage.create_snapshot(&snapshot, tables)?;
+        let (blobs, tables) = manifest_entries(captured)?;
+        snapshot.set_blobs(blobs.into_iter());
+        snapshot.set_tables(tables.into_iter());
 
         Ok(UnflushedSnapshot::new(snapshot_dir, snapshot, lockfile))
     }
@@ -1097,55 +1223,16 @@ impl SnapshotRepository {
         let snapshot_file_path = snapshot_dir.snapshot_file(tx_offset);
         let (_, snapshot, compress_type, metadata_metrics) = common::read_from_file_with_metrics(&snapshot_file_path)?;
 
-        let mut read_metrics = SnapshotReadMetrics {
-            metadata: metadata_metrics,
-            ..Default::default()
-        };
-        read_metrics.blob.files = snapshot.blobs().len() as u64;
-        read_metrics.page.files = snapshot
-            .tables()
-            .iter()
-            .map(|table| table.present_pages().count() as u64)
-            .sum();
-        read_metrics.absent_pages = snapshot
-            .tables()
-            .iter()
-            .map(|table| {
-                table
-                    .pages
-                    .iter()
-                    .filter(|page| **page == ZERO_HASH_DENOTING_ABSENT_PAGE)
-                    .count() as u64
-            })
-            .sum();
-
-        if snapshot.magic() != MAGIC {
-            return Err(SnapshotError::BadMagic {
-                tx_offset,
-                magic: snapshot.magic(),
-            });
+        match &snapshot {
+            Snapshot::V0(v) => {
+                let repo = v.repo(&snapshot_dir)?;
+                snapshot.reconstruct_with(&repo, page_pool, compress_type, metadata_metrics)
+            }
+            Snapshot::V1(v) => {
+                let repo = v.repo(&snapshot_dir)?;
+                snapshot.reconstruct_with(&repo, page_pool, compress_type, metadata_metrics)
+            }
         }
-
-        let snapshot_dir = self.snapshot_dir_path(tx_offset);
-
-        let database_identity = snapshot.database_identity();
-        let replica_id = snapshot.replica_id();
-        let tx_offset = snapshot.tx_offset();
-        let module_abi_version = snapshot.module_abi_version();
-
-        let repo = snapshot.into_writable(&snapshot_dir)?;
-        let (blob_store, tables) = repo.reconstruct(page_pool, &mut read_metrics)?;
-
-        Ok(ReconstructedSnapshot {
-            database_identity,
-            replica_id,
-            tx_offset,
-            module_abi_version,
-            blob_store,
-            tables,
-            compress_type,
-            read_metrics,
-        })
     }
 
     /// Read the [`Snapshot`] metadata at `tx_offset` and verify the integrity
@@ -1522,7 +1609,11 @@ pub trait SnapshotRepo: Send + Sync {
     /// If an error occurs, processing stops and the error is returned.
     ///
     /// See [CompressionStats] for how to interpret the results.
-    fn compress_snapshots(&self, stats: &mut CompressionStats, range: Range<TxOffset>) -> Result<(), SnapshotError>;
+    fn compress_snapshots(&self, _stats: &mut CompressionStats, _range: Range<TxOffset>) -> Result<(), SnapshotError> {
+        // Backends that compress during persistence need no separate pass.
+
+        Ok(())
+    }
 
     /// Invalidate every snapshot newer than `upper_bound`.
     fn invalidate_newer_snapshots(&self, upper_bound: TxOffset) -> Result<(), SnapshotError>;
@@ -1648,6 +1739,30 @@ impl FileOrDirPath<'_> {
             }
         }
     }
+}
+
+/// Convert the table capture into manifest entries.
+fn manifest_entries(captured: tiered::Snapshot) -> Result<(Vec<BlobEntry>, Vec<TableEntry>), SnapshotError> {
+    let (blobs, tables) = captured.into_parts();
+    let blobs = blobs
+        .into_iter()
+        .map(|(hash, uses)| BlobEntry {
+            hash,
+            uses: uses.get() as u32,
+        })
+        .collect();
+    let tables = tables
+        .into_iter()
+        .map(|(table_id, pages)| TableEntry {
+            table_id,
+            pages: pages
+                .into_iter()
+                .map(|page| page.map(Into::into).unwrap_or(ZERO_HASH_DENOTING_ABSENT_PAGE))
+                .collect(),
+        })
+        .collect();
+
+    Ok((blobs, tables))
 }
 
 #[cfg(test)]

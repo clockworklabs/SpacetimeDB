@@ -1,4 +1,4 @@
-use std::{io, num::NonZeroUsize, path::Path};
+use std::{io, num::NonZeroUsize, path::Path, sync::Arc};
 
 use spacetimedb_primitives::TableId;
 
@@ -23,7 +23,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn create<'a>(
         database_storage: &TieredDatabaseStorage,
-        snapshot_storage: &impl SnapshotObjectStorage,
+        snapshot_storage: &(impl SnapshotObjectWriter + ?Sized),
         page_sets: impl IntoIterator<Item = (TableId, &'a mut PageSet)>,
     ) -> Result<Self, SnapshotError> {
         let mut blobs = Vec::new();
@@ -36,7 +36,7 @@ impl Snapshot {
                 BlobData::Resident { bytes, backing: None } => SnapshotObject::Memory(bytes.into()),
             };
 
-            snapshot_storage.write(snapshot_object)?;
+            snapshot_storage.write_snapshot_object(snapshot_object)?;
             blobs.push((blob.hash, blob.uses));
         }
 
@@ -57,7 +57,7 @@ impl Snapshot {
                     .as_page_hash()
                     .copied()
                     .expect("object key must be a page hash");
-                snapshot_storage.write(snapshot_object)?;
+                snapshot_storage.write_snapshot_object(snapshot_object)?;
                 pages.push(Some(hash));
             }
 
@@ -97,6 +97,15 @@ impl<'a> SnapshotObject<'a> {
         }
     }
 
+    /// Materialize a verified object only when the destination lacks its key.
+    pub fn into_object(self) -> Result<Object, super::ObjectStoreError> {
+        match self {
+            Self::Memory(object) => Ok(object),
+            Self::Local(inner) => inner.store.snapshot_object(inner.object.key()),
+            Self::Remote(inner) => inner.store.snapshot_object(inner.key),
+        }
+    }
+
     pub fn is_remote(&self) -> bool {
         matches!(self, Self::Remote(_))
     }
@@ -119,7 +128,7 @@ impl<'a> SnapshotObject<'a> {
             // tier, then it must be present in the remote tier as per our
             // eviction contract.
             //
-            // The [SnapshotObjectStorage] will have to verify this before
+            // The [SnapshotObjectWriter] will have to verify this before
             // committing the manifest.
             Self::Remote(RemoteObject {
                 key: backing.key(),
@@ -154,6 +163,28 @@ impl RemoteObject<'_> {
     }
 }
 
-pub trait SnapshotObjectStorage {
-    fn write(&self, object: SnapshotObject<'_>) -> io::Result<()>;
+/// Read a snapshot object.
+///
+/// The object is decompressed on the fly if it is compressed.
+pub trait SnapshotObjectReader {
+    type Reader: io::Read + Send;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader>;
+}
+
+impl<T: SnapshotObjectReader + ?Sized> SnapshotObjectReader for Arc<T> {
+    type Reader = T::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        (**self).object_reader(key)
+    }
+}
+
+/// Provides storage for snapshot objects.
+///
+/// [SnapshotObject]s are created by [TieredDatabaseStorage::create_snapshot].
+/// The implementation should apply optimizations such as hardlinking, depending
+/// on the variant of [SnapshotObject] supplied.
+pub trait SnapshotObjectWriter {
+    fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()>;
 }
