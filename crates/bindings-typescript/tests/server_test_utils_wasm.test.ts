@@ -446,33 +446,22 @@ describe('server test-utils real wasm runtime', () => {
     ).toEqual([{ id: 2, name: 'Bob' }]);
   });
 
-  // Like the module runtime, view contexts leave out event tables; reducers keep them.
   it('leaves event tables out of view contexts', () => {
     const { spacetime, moduleExports } = makeEventTableModule();
-    const test = createModuleTestHarness(spacetime, moduleExports);
+    const harness = createModuleTestHarness(spacetime, moduleExports);
+    const viewCtx = harness.viewContext(TestAuth.internal());
+    const anonViewCtx = harness.anonymousViewContext();
 
-    for (const ctx of [
-      test.viewContext(TestAuth.internal()),
-      test.anonymousViewContext(),
-    ]) {
-      expect(Object.keys(ctx.db)).toEqual(['person']);
-      expect(Object.keys(ctx.from)).toContain('person');
-      expect(Object.keys(ctx.from)).not.toContain('audit');
-    }
+    expect(Object.keys(viewCtx.db)).toEqual(['person']);
+    expect(Object.keys(viewCtx.from)).toEqual(['person']);
+    expect(Object.keys(anonViewCtx.db)).toEqual(['person']);
+    expect(Object.keys(anonViewCtx.from)).toEqual(['person']);
 
-    test.withReducerTx(TestAuth.internal(), ctx => {
+    harness.withReducerTx(TestAuth.internal(), ctx => {
       expect(Object.keys(ctx.db).sort()).toEqual(['audit', 'person']);
     });
   });
 });
-
-function makeEventTableModule() {
-  const person = table({ name: 'person', public: true }, { id: t.u32() });
-  const audit = table({ name: 'audit', event: true }, { id: t.u32() });
-  const spacetime = schema({ person, audit });
-
-  return { spacetime, moduleExports: {} };
-}
 
 function makeModule() {
   const person = table(
@@ -566,6 +555,14 @@ function makeQueryModule() {
     addPerson,
     peopleNamedAlice,
   };
+}
+
+function makeEventTableModule() {
+  const person = table({ name: 'person', public: true }, { id: t.u32() });
+  const audit = table({ name: 'audit', event: true }, { id: t.u32() });
+  const spacetime = schema({ person, audit });
+
+  return { spacetime, moduleExports: {} };
 }
 
 function senderForJwtPayload(payload: Record<string, unknown>): string {

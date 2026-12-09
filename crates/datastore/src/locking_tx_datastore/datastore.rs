@@ -36,6 +36,7 @@ use spacetimedb_lib::{ConnectionId, Identity};
 use spacetimedb_primitives::{ColId, ColList, ConstraintId, IndexId, SequenceId, TableId, ViewId};
 use spacetimedb_sats::memory_usage::MemoryUsage;
 use spacetimedb_sats::{AlgebraicValue, ProductValue};
+use spacetimedb_schema::identifier::NamespacePath;
 use spacetimedb_schema::table_name::TableName;
 use spacetimedb_schema::{
     reducer_name::ReducerName,
@@ -439,6 +440,19 @@ impl Locking {
         defaults: Vec<AlgebraicValue>,
     ) -> Result<TableId> {
         tx.add_columns_to_table(table_id, column_schemas, defaults)
+    }
+
+    pub fn copy_sequence_allocations_mut_tx(
+        &self,
+        tx: &mut MutTxId,
+        from_table: TableId,
+        to_table: TableId,
+    ) -> Result<()> {
+        tx.copy_sequence_allocations(from_table, to_table)
+    }
+
+    pub fn move_table_aside_mut_tx(&self, tx: &mut MutTxId, table_id: TableId, prefix: &NamespacePath) -> Result<()> {
+        tx.move_table_aside(table_id, prefix)
     }
 }
 
