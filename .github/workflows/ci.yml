@@ -464,7 +464,8 @@ jobs:
 
           cd modules
           # the sdk-manifests on windows-latest are messed up, so we need to update them
-          # Pin one workload set to avoid incompatible Emscripten/Mono manifests (#5260).
+          # Pin one workload set to avoid incompatible Emscripten/Mono manifests.
+          # https://github.com/clockworklabs/SpacetimeDB/issues/5260
           dotnet workload config --update-mode workload-set
           dotnet workload update --from-previous-sdk --version 10.0.100
           # Explicitly install wasi-experimental for .NET 8 SDK (needed for test_build_csharp_module)
@@ -2199,7 +2200,8 @@ jobs:
 
       - name: Install .NET workloads
         run: |
-          # Pin one workload set to avoid incompatible Emscripten/Mono manifests (#5260).
+          # Pin one workload set to avoid incompatible Emscripten/Mono manifests.
+          # https://github.com/clockworklabs/SpacetimeDB/issues/5260
           dotnet workload config --update-mode workload-set
           dotnet workload update --from-previous-sdk --version 10.0.100
           # Explicitly install wasi-experimental for .NET 8 SDK (needed for test_build_csharp_module)
