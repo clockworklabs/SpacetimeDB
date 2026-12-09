@@ -62,7 +62,8 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use wait_timeout::ChildExt;
 use which::which;
 
 /// Returns the remote server URL if running against a remote server.
@@ -206,6 +207,35 @@ pub fn copy_module_fixture(name: &str, dest: &Path) -> Result<()> {
     });
     fs::write(manifest_path, manifest.as_bytes())?;
     Ok(())
+}
+
+/// Writes a C++ module project at `dest` that builds `module_source` against the local C++ bindings.
+pub fn write_cpp_module(dest: &Path, module_source: &str) -> Result<()> {
+    let src_dir = dest.join("src");
+    fs::create_dir_all(&src_dir).context("Failed to create C++ source directory")?;
+
+    let bindings_cpp_path = workspace_root()
+        .join("crates/bindings-cpp")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let cmakelists = CPP_SMOKETEST_CMAKELISTS.replace("@SPACETIMEDB_CPP_LIBRARY_PATH@", &bindings_cpp_path);
+
+    fs::write(dest.join("CMakeLists.txt"), cmakelists).context("Failed to write C++ CMakeLists.txt")?;
+    fs::write(src_dir.join("lib.cpp"), module_source).context("Failed to write C++ module code")?;
+    Ok(())
+}
+
+/// Copies the C++ module fixture `crates/smoketests/modules/<name>/src/lib.cpp` into a
+/// module project at `dest` that builds against the local C++ bindings.
+pub fn copy_cpp_module_fixture(name: &str, dest: &Path) -> Result<()> {
+    let source = workspace_root()
+        .join("crates/smoketests/modules")
+        .join(name)
+        .join("src/lib.cpp");
+    let module_source =
+        fs::read_to_string(&source).with_context(|| format!("Failed to read C++ fixture {}", source.display()))?;
+    write_cpp_module(dest, &module_source)
 }
 
 /// Rewrites `spacetimedb` dependency in `<module_dir>/Cargo.toml` to use local workspace bindings.
@@ -437,6 +467,8 @@ add_executable(lib src/lib.cpp)
 
 target_include_directories(lib PRIVATE
     ${SPACETIMEDB_CPP_LIBRARY_PATH}/include
+    # Receiver bindings from `spacetime generate`, included as <dependency_name/bindings.h>.
+    ${CMAKE_CURRENT_SOURCE_DIR}/remote_bindings
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
@@ -672,7 +704,7 @@ impl<'a> PublishBuilder<'a> {
                     ];
                 }
                 ModuleLanguage::CSharp => {
-                    let module_path = smoketest.prepare_csharp_module_source_internal(
+                    let module_path = smoketest.prepare_csharp_module_source(
                         &source.project_dir_name,
                         module_name,
                         &source.module_source,
@@ -1062,6 +1094,69 @@ pub fn noop(_ctx: &ReducerContext) {}
     }
 }
 
+/// Default limit for one spacetime CLI command. `publish` builds the module, so allow for a cold build.
+const DEFAULT_CLI_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The limit for one spacetime CLI command. Set `SMOKETEST_CLI_TIMEOUT_SECS` to override it.
+fn cli_timeout() -> Duration {
+    std::env::var("SMOKETEST_CLI_TIMEOUT_SECS")
+        .ok()
+        .and_then(|secs| secs.parse().ok())
+        .map(Duration::from_secs)
+        .unwrap_or(DEFAULT_CLI_TIMEOUT)
+}
+
+/// Wait for a spacetime command spawned with piped stdout and stderr.
+///
+/// Panics with the command and its partial output if it runs past [`cli_timeout`],
+/// so a stuck server request fails the test instead of hanging until the CI job times out.
+fn wait_with_timeout(mut child: std::process::Child, args: &[&str]) -> Output {
+    // Drain both pipes on threads so a full pipe cannot block the child.
+    fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            buf
+        })
+    }
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+
+    let timeout = cli_timeout();
+    let status = match child
+        .wait_timeout(timeout)
+        .expect("Failed to wait for spacetime command")
+    {
+        Some(status) => status,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            // A grandchild, like a module build, can keep a pipe open after the kill.
+            // Don't let reading the partial output hang too.
+            let grace = Instant::now() + Duration::from_secs(5);
+            while !(stdout.is_finished() && stderr.is_finished()) && Instant::now() < grace {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let output = |reader: std::thread::JoinHandle<Vec<u8>>| match reader.is_finished() {
+                true => String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned(),
+                false => "<unavailable: pipe still open>".to_owned(),
+            };
+            panic!(
+                "spacetime {args:?} timed out after {timeout:?}:\nstdout: {}\nstderr: {}",
+                output(stdout),
+                output(stderr),
+            );
+        }
+    };
+    Output {
+        status,
+        stdout: stdout.join().expect("stdout reader panicked"),
+        stderr: stderr.join().expect("stderr reader panicked"),
+    }
+}
+
 impl Smoketest {
     fn cli_path(&self) -> PathBuf {
         self.cli_path.clone().unwrap_or_else(ensure_binaries_built)
@@ -1193,13 +1288,17 @@ impl Smoketest {
         let cmd_name = args.first().unwrap_or(&"unknown");
         eprintln!("[TIMING] spacetime {cmd_name}: starting at {start:?}");
 
-        let output = Command::new(&cli_path)
+        let child = Command::new(&cli_path)
             .arg("--config-path")
             .arg(&self.config_path)
             .args(args)
             .current_dir(self.project_dir.path())
-            .output()
-            .expect("Failed to execute spacetime command");
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime command");
+        let output = wait_with_timeout(child, args);
 
         eprintln!("[TIMING] spacetime {}: completed in {:?}", cmd_name, start.elapsed());
 
@@ -1232,8 +1331,10 @@ impl Smoketest {
                 .write_all(stdin_input.as_bytes())
                 .expect("Failed to write spacetime stdin");
         }
+        // Close stdin so the command sees EOF.
+        drop(child.stdin.take());
 
-        let output = child.wait_with_output().expect("Failed to wait for spacetime command");
+        let output = wait_with_timeout(child, args);
 
         let cmd_name = args.first().unwrap_or(&"unknown");
         eprintln!("[TIMING] spacetime {} (stdin): {:?}", cmd_name, start.elapsed());
@@ -1305,7 +1406,9 @@ impl Smoketest {
         Ok(module_path)
     }
 
-    fn prepare_csharp_module_source_internal(
+    /// Creates a C# module project in `project_dir_name` (with `spacetime init`), writes
+    /// `module_source` as its `Lib.cs`, and points it at the local bindings. Returns the module path.
+    pub fn prepare_csharp_module_source(
         &mut self,
         project_dir_name: &str,
         module_name: &str,
@@ -1334,19 +1437,7 @@ impl Smoketest {
 
     fn prepare_cpp_module_source_internal(&mut self, project_dir_name: &str, module_source: &str) -> Result<PathBuf> {
         let module_path = self.project_dir.path().join(project_dir_name);
-        let src_dir = module_path.join("src");
-        fs::create_dir_all(&src_dir).context("Failed to create C++ source directory")?;
-
-        let bindings_cpp_path = workspace_root()
-            .join("crates/bindings-cpp")
-            .display()
-            .to_string()
-            .replace('\\', "/");
-        let cmakelists = CPP_SMOKETEST_CMAKELISTS.replace("@SPACETIMEDB_CPP_LIBRARY_PATH@", &bindings_cpp_path);
-
-        fs::write(module_path.join("CMakeLists.txt"), cmakelists).context("Failed to write C++ CMakeLists.txt")?;
-        fs::write(src_dir.join("lib.cpp"), module_source).context("Failed to write C++ module code")?;
-
+        write_cpp_module(&module_path, module_source)?;
         Ok(module_path)
     }
 
@@ -1445,13 +1536,25 @@ log = "0.4"
             .current_dir(self.project_dir.path())
             .env("CARGO_TARGET_DIR", shared_target_dir());
 
-        let output = cmd.output().expect("Failed to execute spacetime build");
+        let child = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime build");
+        let output = wait_with_timeout(child, &["build", "--module-path", project_path]);
         eprintln!("[TIMING] spacetime build: {:?}", start.elapsed());
         output
     }
 
     pub fn publish(&mut self) -> PublishBuilder<'_> {
         PublishBuilder::new(self)
+    }
+
+    /// Builds the Rust module from the current module code, and returns the path of its WASM.
+    ///
+    /// Each build of this project overwrites the same file, so read it before the next build.
+    pub fn build_rust_module(&self) -> Result<PathBuf> {
+        self.prepare_rust_module_internal()
     }
 
     /// Builds the Rust module using the target directory shared by smoketests.
@@ -1471,7 +1574,12 @@ log = "0.4"
             .current_dir(self.project_dir.path())
             .env("CARGO_TARGET_DIR", &target_dir);
 
-        let build_output = build_cmd.output().expect("Failed to execute spacetime build");
+        let child = build_cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime build");
+        let build_output = wait_with_timeout(child, &["build", "--module-path", project_path]);
         eprintln!("[TIMING] spacetime build: {:?}", build_start.elapsed());
 
         if !build_output.status.success() {
