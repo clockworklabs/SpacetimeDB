@@ -1493,8 +1493,9 @@ pub(crate) fn table_impl_inner(
         }
     };
 
-    // Event tables are not accessible from views: their rows exist only within
+    // Event tables are not accessible from `ctx.db` in views: their rows exist only within
     // the transaction that inserted them, so a view over them has no defined result.
+    // Query views read them through the query builder instead.
     let trait_def_view = if args.event.is_none() {
         quote_spanned! {table_ident.span()=>
             #[allow(non_camel_case_types, dead_code)]
@@ -1584,19 +1585,15 @@ pub(crate) fn table_impl_inner(
 
     };
 
-    // Event tables are not accessible from views, including through the query builder.
-    let table_query_handle_def = if args.event.is_none() {
-        quote! {
-            #[allow(non_camel_case_types, dead_code)]
-            #vis trait #query_trait_ident {
-                fn #table_ident(&self) -> spacetimedb::query_builder::Table<#original_struct_ident> {
-                    spacetimedb::query_builder::Table::new(stringify!(#table_ident))
-                }
+    // Event tables are accessible through the query builder: a query view over them is an event view.
+    let table_query_handle_def = quote! {
+        #[allow(non_camel_case_types, dead_code)]
+        #vis trait #query_trait_ident {
+            fn #table_ident(&self) -> spacetimedb::query_builder::Table<#original_struct_ident> {
+                spacetimedb::query_builder::Table::new(stringify!(#table_ident))
             }
-            impl #query_trait_ident for spacetimedb::QueryBuilder {}
         }
-    } else {
-        quote! {}
+        impl #query_trait_ident for spacetimedb::QueryBuilder {}
     };
 
     let tablehandle_def = quote! {
