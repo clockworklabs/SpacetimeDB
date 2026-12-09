@@ -463,7 +463,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
 
           cd modules
-          # The sdk-manifests on windows-latest are messed up, so we need to update them.
+          # the sdk-manifests on windows-latest are messed up, so we need to update them
           # Use a coordinated set matching the .NET 10 SDK in global.json, not floating manifests.
           dotnet workload config --update-mode workload-set
           dotnet workload update --from-previous-sdk --version 10.0.100
