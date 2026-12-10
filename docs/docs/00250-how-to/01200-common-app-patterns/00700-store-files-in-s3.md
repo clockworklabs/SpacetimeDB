@@ -10,6 +10,11 @@ import TabItem from '@theme/TabItem';
 You need a module and a client connected to it, and an Amazon S3 bucket, or a bucket on an S3-compatible service such as Cloudflare R2. If you don't have a module yet, follow the [quickstart](../../00100-intro/00100-getting-started/00100-getting-started.md) for your language first.
 :::
 
+:::note
+Rust modules have built-in [File Storage](../../00200-core-concepts/00350-file-storage.md), which keeps files outside your tables and handles uploads and downloads for you.
+Follow this guide if you want the files in your own bucket, or if your module is in TypeScript, C# or C++, which don't support File Storage yet.
+:::
+
 In this guide, you'll let players upload files, list them, download them and delete them. The files go straight from the client to your bucket, so large files never pass through SpacetimeDB, and your database only keeps a record of each file. Your module signs short-lived URLs that each allow one kind of request on one file, so your S3 secret key never reaches the client. You'll sign them in [procedures](../../00200-core-concepts/00200-functions/00400-procedures.md), with the keys stored in [environment variables](../../00200-core-concepts/00100-databases/00700-environment-variables.md).
 
 ## How it works
