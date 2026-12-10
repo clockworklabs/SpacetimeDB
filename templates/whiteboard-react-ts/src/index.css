@@ -209,6 +209,11 @@ button:disabled {
   min-height: 1.25rem;
 }
 
+/* Sits close under the row it reports on. */
+.join-card .error {
+  margin-top: -0.75rem;
+}
+
 .board {
   inset: 0;
   overflow: hidden;
@@ -693,7 +698,17 @@ textarea.shape-text {
   padding: 0 4px 0 6px;
 }
 
-.top-menu {
+/* Under the phone menu button, which opens these when the top bar can't. */
+.dropdown {
+  position: fixed;
+  right: 12px;
+  top: 60px;
+  z-index: 20;
+}
+
+.menu {
+  align-items: stretch;
+  flex-direction: column;
   gap: 4px;
 }
 
@@ -1042,7 +1057,7 @@ textarea.shape-text {
 }
 
 /* The corner panels make room for the toolbar. */
-@media (max-width: 1279px) {
+@media (max-width: 1299px) {
   .corner {
     bottom: 70px;
   }

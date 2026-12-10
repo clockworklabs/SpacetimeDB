@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { forwardRef, useEffect, useState, type ComponentProps } from 'react';
 
 const DELAY_MS = 450;
 const GAP = 8;
@@ -14,20 +14,19 @@ type Tip = {
 };
 
 /** A button labelled by its tooltip. `keys` is its shortcut, such as "Ctrl Z". */
-export const TipButton = ({
-  tip,
-  keys,
-  className = 'icon-button',
-  ...rest
-}: ComponentProps<'button'> & { tip: string; keys?: string }) => (
+export const TipButton = forwardRef<
+  HTMLButtonElement,
+  ComponentProps<'button'> & { tip: string; keys?: string }
+>(({ tip, keys, className = 'icon-button', ...rest }, ref) => (
   <button
+    ref={ref}
     className={className}
     aria-label={keys ? `${tip} (${keys.replace(/ /g, '+')})` : tip}
     data-tip={tip}
     data-key={keys}
     {...rest}
   />
-);
+));
 
 /** Shows `data-tip` on hover after a pause, and at once on keyboard focus. */
 export const Tooltip = () => {

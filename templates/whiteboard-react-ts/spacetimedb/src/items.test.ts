@@ -196,6 +196,23 @@ describe('items', () => {
     });
   });
 
+  it('sets the line width of selected strokes only', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addNote, note());
+    alice.call(m.addStroke, stroke());
+    const [n, s] = items(test);
+    alice.call(m.selectItems, { itemIds: [n.id, s.id] });
+    alice.call(m.setLineWidth, { itemIds: [n.id, s.id], thickness: 8 });
+    expect(test.db.item.id.find(s.id)!.kind.value).toEqual({ thickness: 8 });
+    expect(test.db.item.id.find(n.id)).toEqual(n);
+    expect(() =>
+      alice.call(m.setLineWidth, { itemIds: [s.id], thickness: 5 })
+    ).toThrow('width');
+    alice.call(m.undo, {});
+    expect(test.db.item.id.find(s.id)!.kind.value).toEqual({ thickness: 3 });
+  });
+
   it('every write takes a fresh stamp', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');

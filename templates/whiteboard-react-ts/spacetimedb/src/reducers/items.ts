@@ -159,6 +159,18 @@ export const recolorItems = spacetimedb.reducer(
   }
 );
 
+export const setLineWidth = spacetimedb.reducer(
+  { itemIds: t.array(t.u64()), thickness: t.u8() },
+  (ctx, { itemIds, thickness }) => {
+    const me = actOnBoard(ctx);
+    const strokes = selectedBy(ctx, me, itemIds).filter(
+      row => row.kind.tag === 'Stroke'
+    );
+    const kind = { tag: 'Stroke', value: { thickness } } as const;
+    edit(ctx, me, board => strokes.forEach(row => board.update(row, { kind })));
+  }
+);
+
 export const bringToFront = spacetimedb.reducer(
   { itemIds: t.array(t.u64()) },
   (ctx, { itemIds }) => {

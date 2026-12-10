@@ -1,4 +1,4 @@
-import { REACTIONS } from '../config.ts';
+import { REACTIONS, THICKNESSES } from '../config.ts';
 import { viewOf } from '../items/index.ts';
 import { showing, visibleBox, zoomAt } from './camera.ts';
 import { copyText, keepOnly, pasteFrom } from './clipboard.ts';
@@ -64,6 +64,15 @@ export const commands = (s: Session) => {
     recolor(color: number) {
       s.ui.patch({ color });
       withSelection(itemIds => s.call('recolorItems', { itemIds, color }));
+    },
+    setThickness(thickness: number) {
+      s.ui.patch({ thickness });
+      withSelection(itemIds =>
+        s.call('setLineWidth', {
+          itemIds,
+          thickness: THICKNESSES[thickness].value,
+        })
+      );
     },
     selectAll: () => void selectAll(s),
     clearSelection: () => void select(s, []),

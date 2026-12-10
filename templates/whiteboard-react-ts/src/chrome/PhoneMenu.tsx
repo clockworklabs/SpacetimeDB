@@ -10,7 +10,6 @@ export const PhoneMenu = ({ run }: { run: Commands }) => {
   const s = useSession();
   const open = useStore(s.ui, u => u.menuOpen);
   const online = useStore(s.online);
-  const tool = useStore(s.ui, u => u.tool);
   const close = () => s.ui.patch({ menuOpen: false });
   const then = (action: () => void) => () => {
     close();
@@ -71,7 +70,7 @@ export const PhoneMenu = ({ run }: { run: Commands }) => {
             </div>
             <div className="sheet-row">
               <span className="label">Line</span>
-              <Thicknesses disabled={!online || tool !== 'pen'} />
+              <Thicknesses run={run} disabled={!online} />
             </div>
           </div>
         </div>

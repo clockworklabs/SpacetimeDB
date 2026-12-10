@@ -44,9 +44,30 @@ export const Swatches = ({
   );
 };
 
-export const Thicknesses = ({ disabled }: { disabled: boolean }) => {
+export const Thicknesses = ({
+  run,
+  disabled,
+}: {
+  run: Commands;
+  disabled: boolean;
+}) => {
   const s = useSession();
-  const thickness = useStore(s.ui, u => u.thickness);
+  const ids = useSelection(s);
+  const items = useStore(s.data, d => d.items);
+  const next = useStore(s.ui, u => u.thickness);
+  // Like Swatches, for the selected strokes.
+  const shown = useMemo(() => {
+    const widths = new Set(
+      ids.flatMap(id => {
+        const kind = items.get(id)?.kind;
+        return kind?.tag === 'Stroke' ? kind.value.thickness : [];
+      })
+    );
+    if (widths.size === 0) return next;
+    if (widths.size > 1) return undefined;
+    const [width] = widths;
+    return THICKNESSES.findIndex(t => t.value === width);
+  }, [ids, items, next]);
   return (
     <>
       {THICKNESSES.map(({ name, icon }, i) => (
@@ -54,9 +75,9 @@ export const Thicknesses = ({ disabled }: { disabled: boolean }) => {
           key={name}
           className="icon-button thickness"
           tip={name}
-          aria-pressed={thickness === i}
+          aria-pressed={shown === i}
           disabled={disabled}
-          onClick={() => s.ui.patch({ thickness: i })}
+          onClick={() => run.setThickness(i)}
         >
           <Icon d={ICONS.line} width={icon} />
         </TipButton>
@@ -165,7 +186,7 @@ export const Toolbar = ({ run }: { run: Commands }) => {
         <span className="divider" />
         <Swatches run={run} disabled={offline} />
         <span className="divider" />
-        <Thicknesses disabled={offline || tool !== 'pen'} />
+        <Thicknesses run={run} disabled={offline} />
         <span className="divider" />
         <TipButton
           tip="Add image"

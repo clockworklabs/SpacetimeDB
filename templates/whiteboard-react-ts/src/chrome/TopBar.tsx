@@ -15,8 +15,8 @@ const SHOWN = 4;
 
 const Status = () => {
   const s = useSession();
-  const online = useStore(s.online);
   const latency = useStore(s.latency);
+  const online = useStore(s.online);
   return (
     <span className="status" data-offline={!online || undefined}>
       <span className="status-dot" />
@@ -35,9 +35,7 @@ export const TopBar = ({
 }) => {
   const s = useSession();
   const people = usePeople(s);
-  const online = useStore(s.online);
   const following = useStore(s.ui, u => u.following);
-  const tray = useStore(s.ui, u => u.tray);
   const followed = people.find(p => p.id === following);
   const shown = people.length > SHOWN ? people.slice(0, SHOWN - 1) : people;
   const more = people.length - shown.length;
@@ -82,17 +80,6 @@ export const TopBar = ({
             </button>
           </div>
         )}
-        {tray === 'timer' && online && <TimerMenu />}
-        {tray === 'vote' && online && <VoteMenu />}
-        {tray === 'people' && more > 0 && (
-          <div
-            className="panel top-menu people-menu"
-            role="group"
-            aria-label="People"
-          >
-            <PeopleList run={run} />
-          </div>
-        )}
       </div>
 
       <div className="panel top-right">
@@ -126,15 +113,24 @@ export const TopBar = ({
               tray="people"
               label={`${more} more people`}
               className="avatar more"
+              menu={
+                <div
+                  className="panel menu people-menu"
+                  role="group"
+                  aria-label="People"
+                >
+                  <PeopleList run={run} />
+                </div>
+              }
             >
               +{more}
             </TrayButton>
           )}
         </div>
-        <TrayButton tray="timer" label="Timer">
+        <TrayButton tray="timer" label="Timer" menu={<TimerMenu />}>
           <Icon d={ICONS.timer} size={20} />
         </TrayButton>
-        <TrayButton tray="vote" label="Vote">
+        <TrayButton tray="vote" label="Vote" menu={<VoteMenu />}>
           <Icon d={ICONS.vote} size={20} />
         </TrayButton>
         <SpotlightButton run={run} />
