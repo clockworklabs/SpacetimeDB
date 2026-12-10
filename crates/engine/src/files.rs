@@ -230,11 +230,20 @@ impl DatabaseFiles {
         self.upload_slots.clone().try_acquire_owned().ok()
     }
 
-    /// Stops background uploads, because the database is closing.
+    /// Stops background uploads and maintenance, because the database is closing.
     ///
     /// Staged files whose uploads stop are persisted again when the database next opens.
+    /// Waits for a [`Self::unless_shut_down`] call in progress, so nothing it runs outlives this call.
     pub fn shut_down(&self) {
         self.shut_down.send_replace(true);
+    }
+
+    /// Runs `f` unless the database is closing, and holds off [`Self::shut_down`] until `f` returns.
+    ///
+    /// Maintenance commits through this, because committing after the durability is closed panics.
+    fn unless_shut_down<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        let shut_down = self.shut_down.borrow();
+        (!*shut_down).then(f)
     }
 
     /// Sleeps for `duration`, and returns `false` if the database closed in the meantime.
@@ -922,7 +931,7 @@ fn delete_staged(db: &RelationalDB, hashes: Vec<Hash>) -> Result<(), DBError> {
 /// - reclaiming unreferenced bytes every [`RECLAIM_INTERVAL`].
 ///
 /// Call once per database, after it is open.
-/// The tasks hold the database weakly, and stop once it is dropped.
+/// The tasks hold the database weakly, and stop once it is shut down or dropped.
 pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
     let Some(files) = db.files().cloned() else {
         return;
@@ -935,6 +944,7 @@ pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
     // crashed first. Its bytes are in the database, so persist them again.
     let identity = db.database_identity();
     let settler = runtime.clone();
+    let reclaimer_files = files.clone();
     let weak = Arc::downgrade(&db);
     runtime.spawn(async move {
         // Staged files that are never persisted count against the staging limit forever, so keep trying.
@@ -973,9 +983,13 @@ pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
         while persisted.recv_many(&mut batch, 256).await > 0 {
             let hashes = std::mem::take(&mut batch);
             let Some(db) = weak.upgrade() else { return };
-            let result = blocking.spawn_blocking(move || delete_staged(&db, hashes)).await;
-            if let Err(e) = result {
-                log::error!("failed to delete persisted staged files: {e}");
+            let deleted = blocking
+                .spawn_blocking(move || db.files()?.unless_shut_down(|| delete_staged(&db, hashes)))
+                .await;
+            match deleted {
+                None => return,
+                Some(Ok(())) => {}
+                Some(Err(e)) => log::error!("failed to delete persisted staged files: {e}"),
             }
         }
     });
@@ -984,28 +998,33 @@ pub fn spawn_file_maintenance(db: Arc<RelationalDB>, runtime: Handle) {
     let identity = db.database_identity();
     drop(db);
     let reclaimer = runtime.clone();
+    let files = reclaimer_files;
     runtime.spawn(async move {
         let mut opened = true;
         loop {
             // Expire upload records as soon as the database opens, since a host that restarts often
             // might otherwise never reach the first interval. Reclaim only on the interval.
             let just_opened = std::mem::take(&mut opened);
-            if !just_opened {
-                reclaimer.sleep(RECLAIM_INTERVAL).await;
+            if !just_opened && !files.sleep_unless_shut_down(RECLAIM_INTERVAL).await {
+                return;
             }
             let Some(db) = weak.upgrade() else { return };
             let expired = reclaimer
                 .spawn_blocking({
-                    let db = db.clone();
+                    let (db, files) = (db.clone(), files.clone());
                     move || {
-                        db.with_auto_commit(Workload::Internal, |tx| {
-                            expire_upload_records(&db, tx, Timestamp::now(), UPLOAD_KEY_RETENTION)
+                        files.unless_shut_down(|| {
+                            db.with_auto_commit(Workload::Internal, |tx| {
+                                expire_upload_records(&db, tx, Timestamp::now(), UPLOAD_KEY_RETENTION)
+                            })
                         })
                     }
                 })
                 .await;
-            if let Err(e) = expired {
-                log::warn!("[{identity}] failed to expire upload records: {e}");
+            match expired {
+                None => return,
+                Some(Ok(_)) => {}
+                Some(Err(e)) => log::warn!("[{identity}] failed to expire upload records: {e}"),
             }
             if just_opened {
                 continue;
@@ -1510,6 +1529,48 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(rt.block_on(files.store().size(&hash))?, Some(18));
+        Ok(())
+    }
+
+    /// After [`RelationalDB::shutdown`], committing panics, so nothing may commit.
+    /// The upload of a staged file, and the task that deletes its row once it is persisted, must stop too.
+    #[cfg(unix)]
+    #[test]
+    fn staged_rows_are_not_deleted_after_shutdown() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let stdb = TestDB::durable_with_files()?;
+        let rt = stdb.runtime().expect("durable").clone();
+        wait_for_snapshot(&stdb, &rt, 1);
+        let objects = stdb.path().expect("durable").files().0.join("objects");
+        let set_writable = |writable: bool| {
+            let mode = if writable { 0o755 } else { 0o555 };
+            std::fs::set_permissions(&objects, std::fs::Permissions::from_mode(mode))
+        };
+
+        // The store refuses writes, so the upload is still retrying when the database shuts down.
+        set_writable(false)?;
+        let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
+        create_file(
+            stdb.files().unwrap(),
+            &mut tx,
+            b"outlives shutdown",
+            None,
+            Timestamp::now(),
+        )?;
+        let _ = stdb.commit_tx(tx)?.expect("consumes an offset");
+        let hash = content_hash(b"outlives shutdown");
+        rt.block_on(stdb.shutdown());
+
+        // The store recovers while the database is shut down but not yet dropped,
+        // as it is while a host exits a module.
+        set_writable(true)?;
+        let files = stdb.files().expect("files are enabled").clone();
+        assert_eq!(files.unless_shut_down(|| ()), None);
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(rt.block_on(files.store().size(&hash))?, None, "the upload went on");
+        let staged = stdb.with_read_only(Workload::ForTests, |tx| staged_bytes(tx, hash))?;
+        assert!(staged.is_some(), "the staged row was deleted after the shutdown");
         Ok(())
     }
 

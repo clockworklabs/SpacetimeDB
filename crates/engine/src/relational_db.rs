@@ -436,6 +436,10 @@ impl RelationalDB {
     ///
     /// Returns the durable [TxOffset] in a `Some` otherwise.
     pub async fn shutdown(&self) -> Option<TxOffset> {
+        // File maintenance commits, which panics once the durability is closed.
+        if let Some(files) = &self.files {
+            files.shut_down();
+        }
         if let Some(durability) = &self.durability {
             return durability.close().await;
         }
