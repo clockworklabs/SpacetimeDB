@@ -616,7 +616,6 @@ fn main() -> Result<()> {
     let reports = load_reports(&args.reports_dir)?;
     let reruns = load_reruns(&args.reports_dir)?;
     if reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
-        // Nothing reran, so there is nothing to post.
         return Ok(());
     }
     let summary = summarize(&reports);

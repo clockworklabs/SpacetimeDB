@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
+use spacetimedb_data_structures::map::{HashCollectionExt as _, HashMap};
 
 use crate::bench::normalize::{canonical_mode, ensure_lang, ensure_mode, ensure_model};
 use crate::bench::types::{Results, RunOutcome};
@@ -87,7 +88,7 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
 }
 
 /// Model id -> task id -> fingerprint of the latest stored result.
-pub type StoredFingerprints = std::collections::HashMap<String, std::collections::HashMap<String, Option<String>>>;
+pub type StoredFingerprints = HashMap<String, HashMap<String, Option<String>>>;
 
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
 ///

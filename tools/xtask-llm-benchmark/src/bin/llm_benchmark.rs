@@ -879,15 +879,14 @@ fn filter_routes(config: &RunConfig) -> Vec<ModelRoute> {
 struct RoutePlan {
     route: ModelRoute,
     tasks: Vec<TaskPaths>,
-    /// Fingerprint of the model's latest stored result per task id.
-    stored: std::collections::HashMap<String, Option<String>>,
+    stored: HashMap<String, Option<String>>,
 }
 
 /// Tasks whose latest stored result is missing or has another fingerprint.
 fn changed_tasks(
     tasks: &[TaskPaths],
-    fingerprints: &std::collections::HashMap<String, String>,
-    stored: &std::collections::HashMap<String, Option<String>>,
+    fingerprints: &HashMap<String, String>,
+    stored: &HashMap<String, Option<String>>,
 ) -> Vec<TaskPaths> {
     tasks
         .iter()
@@ -925,7 +924,7 @@ async fn run_many_routes_for_mode(
     hash: &str,
     context: &str,
     lang: Lang,
-    fingerprints: &std::collections::HashMap<String, String>,
+    fingerprints: &HashMap<String, String>,
     config: &RunConfig,
     llm: &dyn LlmProvider,
     plans: &[RoutePlan],
@@ -1308,7 +1307,7 @@ mod tests {
         };
         let tasks = ["t_001", "t_002", "t_003", "t_004"].map(task);
         let fingerprints = tasks.iter().map(|t| (task_slug(&t.root), "now".to_string())).collect();
-        let stored = std::collections::HashMap::from([
+        let stored = HashMap::from_iter([
             ("t_001".to_string(), Some("now".to_string())),
             ("t_002".to_string(), Some("before".to_string())),
             ("t_003".to_string(), None),

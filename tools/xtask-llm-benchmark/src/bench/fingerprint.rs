@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result};
 use blake3::Hasher;
-use std::collections::HashMap;
+use spacetimedb_data_structures::map::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -14,7 +14,6 @@ use crate::context::hashing::normalize_lf;
 use crate::eval::Lang;
 use crate::generated::resolve_by_path;
 
-/// Fingerprint per task id.
 pub fn task_fingerprints(
     bench_root: &Path,
     tasks: &[TaskPaths],

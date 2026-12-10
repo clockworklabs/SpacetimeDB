@@ -206,7 +206,6 @@ jobs:
           INPUT_TASKS: ${{ inputs.tasks || '' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           INPUT_SKIP_TASK_CATALOG_UPLOAD: ${{ inputs.skip_task_catalog_upload || 'false' }}
-          # Scheduled runs rerun only results whose inputs changed; manual runs run what was picked.
           SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
         run: |
           LANG="$INPUT_LANGUAGE"

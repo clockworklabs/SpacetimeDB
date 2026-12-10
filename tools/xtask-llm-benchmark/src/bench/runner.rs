@@ -790,7 +790,7 @@ fn partition_results(
 fn finalize_batch(
     outcomes: Vec<RunOutcome>,
     pending: Vec<PendingRetry>,
-    stored: &std::collections::HashMap<String, Option<String>>,
+    stored: &HashMap<String, Option<String>>,
 ) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
     let Some(first) = pending.first() else {
         return Ok((outcomes, None));
@@ -1810,7 +1810,7 @@ mod build_cleanup_tests {
         assert_eq!(outcomes.len(), 2);
         assert_eq!(pending.len(), 1, "provider failures are not scored zeroes");
         assert_eq!(outcomes[0].passed_tests, 0);
-        let no_results = std::collections::HashMap::new();
+        let no_results = HashMap::new();
         assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results).is_ok());
         let error = finalize_batch(outcomes, pending, &no_results).unwrap_err();
         assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
@@ -1830,11 +1830,11 @@ mod build_cleanup_tests {
                 error: anyhow::anyhow!("provider unavailable"),
             }]
         };
-        let older = std::collections::HashMap::from([("t_001".to_string(), None)]);
+        let older = HashMap::from_iter([("t_001".to_string(), None)]);
         let (_, unfinished) = finalize_batch(Vec::new(), pending(), &older).unwrap();
         assert!(unfinished.is_some(), "the job must still fail");
 
-        let other = std::collections::HashMap::from([("t_002".to_string(), None)]);
+        let other = HashMap::from_iter([("t_002".to_string(), None)]);
         assert!(finalize_batch(Vec::new(), pending(), &other).is_err());
     }
 

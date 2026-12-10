@@ -53,7 +53,6 @@ pub struct PublishParams<'a> {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RunOutcome {
     pub hash: String,
-    /// See `bench::fingerprint`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
     pub task: String,
@@ -200,10 +199,9 @@ pub struct BenchRunContext<'a> {
     pub llm: &'a dyn LlmProvider,
     pub lang: Lang,
     pub tasks: &'a [TaskPaths],
-    /// Fingerprint per task id.
-    pub fingerprints: &'a std::collections::HashMap<String, String>,
+    pub fingerprints: &'a HashMap<String, String>,
     /// Fingerprint of this model's latest stored result per task id.
-    pub stored: &'a std::collections::HashMap<String, Option<String>>,
+    pub stored: &'a HashMap<String, Option<String>>,
     pub host: Option<String>,
     pub api_client: Option<ApiClient>,
     pub dry_run: bool,
@@ -219,7 +217,6 @@ pub struct RunConfig {
     pub lang: Lang,
     pub providers_filter: Option<HashSet<Vendor>>,
     pub selectors: Option<Vec<String>>,
-    /// Skip tasks whose stored result has the current fingerprint.
     pub skip_unchanged: bool,
     pub categories: Option<HashSet<String>>,
     pub model_filter: Option<HashMap<Vendor, HashSet<String>>>,
