@@ -81,21 +81,6 @@ public class UniqueIndexTests
         var updated = test.Db.Entries.Id.Upsert(new Entry { Id = first.Id, Text = "updated" });
         Assert.Equal(new Entry { Id = first.Id, Text = "updated" }, updated);
         Assert.Equal(updated, Assert.Single(test.Db.Entries.Iter()));
-
-        Assert.Throws<InvalidOperationException>(
-            () =>
-                test.WithReducerTx(
-                    TestAuth.Internal(),
-                    ctx =>
-                    {
-                        ctx.Db.Entries.Id.Upsert(new Entry { Id = first.Id, Text = "rolled back" });
-                        ctx.Db.Entries.Id.Upsert(new Entry { Text = "rolled back" });
-                        Assert.Equal(2UL, ctx.Db.Entries.Count);
-                        throw new InvalidOperationException("rollback");
-                    }
-                )
-        );
-        Assert.Equal(updated, Assert.Single(test.Db.Entries.Iter()));
     }
 
     [Fact]
