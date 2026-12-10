@@ -81,10 +81,6 @@ Direct indexes perform poorly when:
 
 Direct indexes only support single-column indexes on unsigned integer types. Use them for auto-increment primary keys or other dense sequential identifiers where you need maximum lookup performance.
 
-:::note
-Direct indexes are currently available in Rust and TypeScript. C# support is planned.
-:::
-
 <Tabs groupId="server-language" queryString>
 <TabItem value="typescript" label="TypeScript">
 
@@ -98,6 +94,24 @@ const position = table(
     z: t.f32(),
   }
 );
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+Put `[SpacetimeDB.Index.Direct]` on a `byte`, `ushort`, `uint`, or `ulong` field in an in-memory table. Mark the field with `[SpacetimeDB.PrimaryKey]` or `[SpacetimeDB.Unique]`. To convert an existing single-column B-tree, replace its declaration and keep its accessor name. Use the generated `Find` method for point lookups, such as `ctx.Db.Position.Id.Find(id)`.
+
+```csharp
+[SpacetimeDB.Table(Accessor = "Position", Public = true)]
+public partial struct Position
+{
+    [SpacetimeDB.PrimaryKey]
+    [SpacetimeDB.Index.Direct]
+    public uint Id;
+    public float X;
+    public float Y;
+    public float Z;
+}
 ```
 
 </TabItem>
@@ -148,7 +162,7 @@ const user = table(
 <TabItem value="csharp" label="C#">
 
 :::danger Use full namespace
-Never use bare `Index` — it conflicts with `System.Index`. Always write `SpacetimeDB.Index.BTree`. For table-level indexes, use `Columns = new[] { nameof(Col) }` or `new[] { "Col1", "Col2" }`, not collection expressions like `[nameof(X)]`.
+Use the full `SpacetimeDB.Index.BTree` or `SpacetimeDB.Index.Direct` name to avoid a conflict with `System.Index`. For table-level B-tree indexes, use an array such as `Columns = new[] { nameof(Col) }` or `Columns = new[] { "Col1", "Col2" }`.
 :::
 
 ```csharp
