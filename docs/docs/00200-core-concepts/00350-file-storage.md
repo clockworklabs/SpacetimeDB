@@ -11,6 +11,7 @@ Tables then refer to files by their IDs, so rows stay small while subscriptions,
 :::note
 File Storage is currently available in Rust modules and the Rust client SDK.
 Support for TypeScript, C# and C++ is coming.
+Until then, see [Storing Files in Tables](./00300-tables/00210-file-storage.md) for those languages.
 :::
 
 ## How File Storage works
