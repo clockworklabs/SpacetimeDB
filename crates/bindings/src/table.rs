@@ -862,15 +862,8 @@ impl<Tbl: Table, Col: Index + Column<Table = Tbl>> UniqueColumn<Tbl, Col::ColTyp
             .backend
             .index_id::<Col>()
             .expect("index_id_from_name() call failed");
-        match try_update::<Tbl>(&self.backend, index_id, new_row, buf) {
-            Ok(row) => Ok(row),
-            // The key of `new_row` was an auto-inc placeholder that an existing row happens to hold.
-            // The update generated a new key for `new_row`, which no row has, so insert it.
-            Err((sys::Errno::NO_SUCH_ROW, new_row)) => {
-                insert_with_backend::<Tbl>(&self.backend, new_row, IterBuf::take())
-            }
-            Err((e, _)) => Err(try_insert_error::<Tbl>(e).unwrap_or_else(|| panic!("unexpected upsert error: {e}"))),
-        }
+        try_update::<Tbl>(&self.backend, index_id, new_row, buf)
+            .map_err(|e| try_insert_error::<Tbl>(e).unwrap_or_else(|| panic!("unexpected upsert error: {e}")))
     }
 
     /// Updates the row whose primary key matches that of `new_row`,
@@ -1940,18 +1933,16 @@ fn try_insert_error<T: Table>(e: sys::Errno) -> Option<TryInsertError<T>> {
 #[track_caller]
 fn update<T: Table>(backend: &TableHandleBackend, index_id: IndexId, row: T::Row, buf: IterBuf) -> T::Row {
     // TODO(centril): introduce a `TryUpdateError`.
-    try_update::<T>(backend, index_id, row, buf).unwrap_or_else(|(e, _)| panic!("unexpected update error: {e}"))
+    try_update::<T>(backend, index_id, row, buf).unwrap_or_else(|e| panic!("unexpected update error: {e}"))
 }
 
 /// Update a row of type `T` to `row` using the index identified by `index_id`.
-///
-/// On failure, returns the error along with `row`.
 fn try_update<T: Table>(
     backend: &TableHandleBackend,
     index_id: IndexId,
     mut row: T::Row,
     mut buf: IterBuf,
-) -> Result<T::Row, (sys::Errno, T::Row)> {
+) -> Result<T::Row, sys::Errno> {
     if T::IS_EVENT {
         backend.assert_event_table_available(T::TABLE_NAME);
     }
@@ -1963,14 +1954,11 @@ fn try_update<T: Table>(
 
     // Insert row into table.
     // When table has an auto-incrementing column, we must re-decode the changed `buf`.
-    match backend.update_bsatn(table_id, index_id, &mut buf) {
-        Ok(gen_cols) => {
-            // Let the caller handle any generated columns written back by `sys::datastore_update_bsatn` to `buf`.
-            T::integrate_generated_columns(&mut row, &gen_cols);
-            Ok(row)
-        }
-        Err(e) => Err((e, row)),
-    }
+    backend.update_bsatn(table_id, index_id, &mut buf).map(|gen_cols| {
+        // Let the caller handle any generated columns written back by `sys::datastore_update_bsatn` to `buf`.
+        T::integrate_generated_columns(&mut row, &gen_cols);
+        row
+    })
 }
 
 /// A table iterator which yields values of the `TableType` corresponding to the table.

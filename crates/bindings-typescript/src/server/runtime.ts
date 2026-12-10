@@ -72,7 +72,7 @@ import {
   type QueryBuilder,
 } from './query.ts';
 import type { DbView, ReadonlyDbView } from './db_view.ts';
-import { errors, getErrorConstructor, SenderError } from './errors.ts';
+import { getErrorConstructor, SenderError } from './errors.ts';
 import { Range, type Bound } from './range.ts';
 import { makeRandom, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
@@ -1445,21 +1445,12 @@ export function makeTableView(
 
       BINARY_WRITER.reset(buf);
       serializeRow(BINARY_WRITER, row);
-      let generated;
-      try {
-        generated = backend.datastoreUpdateBsatn(
-          table_id,
-          index_id,
-          buf.buffer,
-          BINARY_WRITER.offset
-        );
-      } catch (e) {
-        // The key of `row` was an auto-inc placeholder that an existing row
-        // happens to hold. The update generated a new key for `row`, which no
-        // row has, so insert it.
-        if (e instanceof errors.NoSuchRow) return tableMethods.insert(row);
-        throw e;
-      }
+      const generated = backend.datastoreUpdateBsatn(
+        table_id,
+        index_id,
+        buf.buffer,
+        BINARY_WRITER.offset
+      );
       const ret = { ...row };
       integrateGeneratedColumns?.(
         ret,

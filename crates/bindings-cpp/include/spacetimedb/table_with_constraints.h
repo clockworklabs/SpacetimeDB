@@ -436,6 +436,7 @@ public:
             if (auto updated = this->get_table().update_by_index(get_index_id(), row)) {
                 return *updated;
             }
+            LOG_FATAL("Upsert failed: no row has the generated primary key");
         }
         return this->insert(row);
     }

@@ -284,15 +284,7 @@ public abstract class UniqueIndex<Handle, Row, T, RW> : IndexBase<Row>
         // Check for the row first, as a failed update would still advance the table's sequences.
         if (FindSingle(key) is not null)
         {
-            try
-            {
-                return UpdateRow(row, tableId);
-            }
-            catch (NoSuchRowException)
-            {
-                // The key of `row` was an auto-inc placeholder that an existing row happens to hold.
-                // The update generated a new key for `row`, which no row has, so insert it.
-            }
+            return UpdateRow(row, tableId);
         }
         var bytes = IStructuralReadWrite.ToBytes(row);
         var bytes_len = bytes.Length;
@@ -434,15 +426,7 @@ public abstract class RefUniqueIndex<Handle, Row, T, RW> : IndexBase<Row>
         // Check for the row first, as a failed update would still advance the table's sequences.
         if (FindSingle(key) is not null)
         {
-            try
-            {
-                return UpdateRow(row, tableId);
-            }
-            catch (NoSuchRowException)
-            {
-                // The key of `row` was an auto-inc placeholder that an existing row happens to hold.
-                // The update generated a new key for `row`, which no row has, so insert it.
-            }
+            return UpdateRow(row, tableId);
         }
         var bytes = IStructuralReadWrite.ToBytes(row);
         var bytes_len = bytes.Length;
