@@ -968,6 +968,43 @@ fn test_subscribing_with_different_identities() {
 }
 
 #[test]
+fn test_event_view_delivers_inserts_only() {
+    let test = Smoketest::builder().precompiled_module("views-event").build();
+    let sub = test
+        .subscribe(&["select * from test_events"])
+        .expect_rows(2)
+        .background()
+        .unwrap();
+    // A repeated event is delivered again, not deduplicated as an unchanged row.
+    test.call("emit_test_event", &["hit", "10"]).unwrap();
+    test.call("emit_test_event", &["hit", "10"]).unwrap();
+    let events = sub.collect().unwrap();
+
+    let projection = project_fields(events, "test_events", &["name", "value"]);
+    let hit = json!({"test_events": {"deletes": [], "inserts": [{"name": "hit", "value": 10}]}});
+    assert_eq!(json!(projection), json!([hit, hit]));
+}
+
+#[test]
+fn test_event_view_stores_nothing() {
+    let test = Smoketest::builder().precompiled_module("views-event").build();
+    test.call("emit_test_event", &["hit", "10"]).unwrap();
+
+    test.assert_sql(
+        "SELECT * FROM test_events",
+        r#" name | value
+------+-------"#,
+    );
+    let initial = test
+        .subscribe(&["select * from test_events"])
+        .expect_rows(0)
+        .run()
+        .unwrap();
+    // A table with no rows is left out of the initial update.
+    assert_eq!(json!(initial), json!([{}]));
+}
+
+#[test]
 fn test_query_view() {
     let test = Smoketest::builder().precompiled_module("views-query").build();
     test.assert_sql(
