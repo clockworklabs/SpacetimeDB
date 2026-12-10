@@ -854,7 +854,7 @@ fn test_context_supports_unique_index_find_update_and_delete() {
 }
 
 #[test]
-fn test_context_supports_unique_index_upsert() {
+fn test_context_supports_primary_key_upsert() {
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
     let accounts = test.db.test_utils_account();
     let account = |id, email: &str, name: &str| TestUtilsAccount {
@@ -873,13 +873,8 @@ fn test_context_supports_unique_index_upsert() {
     assert_eq!(renamed, account(alice.id, "alice@example.com", "Alice2"));
     assert_eq!(accounts.iter().collect::<Vec<_>>(), vec![renamed.clone()]);
 
-    // Upsert also works through a unique column that isn't the primary key.
-    let renamed = accounts
-        .email()
-        .upsert(account(alice.id, "alice@example.com", "Alice3"));
-    assert_eq!(accounts.iter().collect::<Vec<_>>(), vec![renamed.clone()]);
-    let bob = accounts.email().upsert(account(0, "bob@example.com", "Bob"));
-    // The upserts that updated a row didn't advance the sequence.
+    let bob = accounts.id().upsert(account(0, "bob@example.com", "Bob"));
+    // The upsert that updated a row didn't advance the sequence.
     assert_eq!(bob.id, alice.id + 1);
     assert_eq!(accounts.count(), 2);
 

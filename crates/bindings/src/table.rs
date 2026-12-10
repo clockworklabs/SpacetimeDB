@@ -835,22 +835,23 @@ impl<Tbl: Table, Col: Index + Column<Table = Tbl>> UniqueColumn<Tbl, Col::ColTyp
         update::<Tbl>(&self.backend, index_id, new_row, buf)
     }
 
-    /// Updates the row whose value in the unique column matches that of `new_row`,
+    /// Updates the row whose primary key matches that of `new_row`,
     /// or inserts `new_row` if there is no such row.
     ///
     /// Returns the new row as actually stored, with computed values substituted for any auto-inc placeholders.
     /// A placeholder gets a newly generated value even when a row is updated,
     /// so to keep an existing row's generated values, pass them in `new_row`.
     ///
-    /// Unlike [`Self::update`], this method can be called on any unique column.
-    /// If `new_row` has a different primary key than the row it replaces,
-    /// clients see the change as a delete and an insert rather than as an update.
+    /// Like [`Self::update`], this method can only be called on primary key columns, not any unique column.
     ///
     /// Returns an error if `new_row` would violate a constraint,
     /// in which case the table is left unchanged.
     #[track_caller]
     #[doc(alias = "try_insert_or_update")]
-    pub fn try_upsert(&self, new_row: Tbl::Row) -> Result<Tbl::Row, TryInsertError<Tbl>> {
+    pub fn try_upsert(&self, new_row: Tbl::Row) -> Result<Tbl::Row, TryInsertError<Tbl>>
+    where
+        Col: PrimaryKey,
+    {
         let buf = IterBuf::take();
         // Check for the row first, as a failed update would still advance the table's sequences.
         if find::<Tbl, Col>(&self.backend, Col::get_field(&new_row)).is_none() {
@@ -872,22 +873,23 @@ impl<Tbl: Table, Col: Index + Column<Table = Tbl>> UniqueColumn<Tbl, Col::ColTyp
         }
     }
 
-    /// Updates the row whose value in the unique column matches that of `new_row`,
+    /// Updates the row whose primary key matches that of `new_row`,
     /// or inserts `new_row` if there is no such row.
     ///
     /// Returns the new row as actually stored, with computed values substituted for any auto-inc placeholders.
     /// A placeholder gets a newly generated value even when a row is updated,
     /// so to keep an existing row's generated values, pass them in `new_row`.
     ///
-    /// Unlike [`Self::update`], this method can be called on any unique column.
-    /// If `new_row` has a different primary key than the row it replaces,
-    /// clients see the change as a delete and an insert rather than as an update.
+    /// Like [`Self::update`], this method can only be called on primary key columns, not any unique column.
     ///
     /// # Panics
     /// Panics if `new_row` would violate a constraint.
     #[track_caller]
     #[doc(alias = "insert_or_update")]
-    pub fn upsert(&self, new_row: Tbl::Row) -> Tbl::Row {
+    pub fn upsert(&self, new_row: Tbl::Row) -> Tbl::Row
+    where
+        Col: PrimaryKey,
+    {
         self.try_upsert(new_row).unwrap_or_else(|e| panic!("{e}"))
     }
 }

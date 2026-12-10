@@ -67,7 +67,7 @@ type AllColumnsPrimaryKey<
 /**
  * A type representing a database index,
  * which can either be unique or filter for a single value or range of values.
- * Unique indexes on primary key columns additionally support `update`.
+ * Unique indexes on primary key columns additionally support `update` and `upsert`.
  */
 export type Index<
   TableDef extends UntypedTableDef,
@@ -76,6 +76,19 @@ export type Index<
   ? AllColumnsPrimaryKey<TableDef, I['columns']> extends true
     ? UniqueIndex<TableDef, I> & {
         update(row: Prettify<RowType<TableDef>>): Prettify<RowType<TableDef>>;
+        /**
+         * Updates the row whose primary key matches that of `row`,
+         * or inserts `row` if there is no such row.
+         *
+         * Returns the row as stored, with any auto-increment placeholders
+         * replaced by their generated values. A placeholder gets a newly
+         * generated value even when a row is updated, so to keep an existing
+         * row's generated values, pass them in `row`.
+         *
+         * Throws if `row` would violate a constraint, in which case the table
+         * is left unchanged.
+         */
+        upsert(row: Prettify<RowType<TableDef>>): Prettify<RowType<TableDef>>;
       }
     : UniqueIndex<TableDef, I>
   : I['algorithm'] extends 'hash'
@@ -125,22 +138,6 @@ export interface UniqueIndex<
   I extends UntypedIndex<keyof TableDef['columns'] & string>,
 > extends ReadonlyUniqueIndex<TableDef, I> {
   delete(colVal: IndexVal<TableDef, I>): boolean;
-  /**
-   * Updates the row whose values in the indexed columns match those of `row`,
-   * or inserts `row` if there is no such row.
-   *
-   * Returns the row as stored, with any auto-increment placeholders replaced
-   * by their generated values. A placeholder gets a newly generated value even
-   * when a row is updated, so to keep an existing row's generated values, pass
-   * them in `row`.
-   *
-   * If `row` has a different primary key than the row it replaces, clients see
-   * the change as a delete and an insert rather than as an update.
-   *
-   * Throws if `row` would violate a constraint, in which case the table is
-   * left unchanged.
-   */
-  upsert(row: Prettify<RowType<TableDef>>): Prettify<RowType<TableDef>>;
 }
 
 /**

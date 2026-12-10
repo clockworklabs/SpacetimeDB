@@ -819,12 +819,12 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     private string IndexInstance(
         string identifier,
         bool writable = false,
-        bool withTable = false
+        bool primaryKey = false
     ) =>
         managedAccess ? "new(__access)"
         : sharedContexts
             ? writable
-                    ? $"__state.__index_{identifier.TrimStart('@')} ??= new(__state.InstanceId{(withTable ? ", __state" : "")})"
+                    ? $"__state.__index_{identifier.TrimStart('@')} ??= new(__state.InstanceId{(primaryKey ? ", __state" : "")})"
                 : $"__{identifier.TrimStart('@')} ??= new(__instanceId)"
         : "new()";
 
@@ -1247,11 +1247,24 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var identifier = index.AccessorIdentifier;
             var standardIndexName = index.StandardIndexName(tableAccessor);
             var primaryKey = ct.Attr.HasFlag(ColumnAttrs.PrimaryKey);
-            // Updates and upserts write through the table, so every unique index needs its handle.
-            var instanceTable = sharedContexts && !managedAccess;
+            var instanceTable = sharedContexts && !managedAccess && primaryKey;
             var tableArgument = instanceTable ? ", __table" : "";
             var updateMethod = primaryKey
-                ? $"public {globalName} Update({globalName} row) => DoUpdate(row{tableArgument});"
+                ? $$"""
+                    public {{globalName}} Update({{globalName}} row) => DoUpdate(row{{tableArgument}});
+                    /// <summary>
+                    /// Updates the row whose <c>{{f.Name}}</c> matches that of <paramref name="row"/>,
+                    /// or inserts <paramref name="row"/> if there is no such row.
+                    /// Throws if <paramref name="row"/> would violate a constraint,
+                    /// in which case the table is left unchanged.
+                    /// </summary>
+                    /// <remarks>
+                    /// A placeholder gets a newly generated value even when a row is updated,
+                    /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+                    /// </remarks>
+                    /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+                    public {{globalName}} Upsert({{globalName}} row) => DoUpsert(row.{{f.Identifier}}, row{{tableArgument}});
+                    """
                 : "";
             yield return $$"""
                 {{vis}} sealed class {{identifier}}UniqueIndex : {{uniqueIndexBase}}<{{tableAccessor.Identifier}}, {{globalName}}, {{f.Type.Name}}, {{f.Type.BSATNName}}> {
@@ -1262,23 +1275,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
                     public {{globalName}}? Find({{f.Type.Name}} key) => FindSingle(key);
                     {{updateMethod}}
-                    /// <summary>
-                    /// Updates the row whose <c>{{f.Name}}</c> matches that of <paramref name="row"/>,
-                    /// or inserts <paramref name="row"/> if there is no such row.
-                    /// Throws if <paramref name="row"/> would violate a constraint,
-                    /// in which case the table is left unchanged.
-                    /// </summary>
-                    /// <remarks>
-                    /// A placeholder gets a newly generated value even when a row is updated,
-                    /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-                    /// If <paramref name="row"/> has a different primary key than the row it replaces,
-                    /// clients see the change as a delete and an insert rather than as an update.
-                    /// </remarks>
-                    /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
-                    public {{globalName}} Upsert({{globalName}} row) => DoUpsert(row.{{f.Identifier}}, row{{tableArgument}});
                 }
                 {{vis}} {{identifier}}UniqueIndex {{identifier}} => {{IndexInstance(
-                    identifier, writable: true, withTable: true
+                    identifier, writable: true, primaryKey: primaryKey
                 )}};
                 """;
         }

@@ -418,13 +418,11 @@ static partial class Module
 
         Log.Info($"Upserted player {updated.name} with id {updated.id}; {ctx.Db.test_e.Count} players");
 
-        // Upsert also works through a unique column that isn't the primary key.
         var identities = ctx.Db.pk_multi_identity;
         var id = (uint)updated.id;
         var insertedIdentity = identities.id.Upsert(new PkMultiIdentity { id = id, other = 0 });
-        var moved = identities.other.Upsert(new PkMultiIdentity { id = id + 100, other = insertedIdentity.other });
         // An auto-inc placeholder gets a new value on update, as it does on insert.
-        var regenerated = identities.id.Upsert(new PkMultiIdentity { id = moved.id, other = 0 });
+        var regenerated = identities.id.Upsert(new PkMultiIdentity { id = id, other = 0 });
 
         Log.Info($"Upserted identity {regenerated.id} with other {regenerated.other} (was {insertedIdentity.other}); {identities.Count} identities");
     }

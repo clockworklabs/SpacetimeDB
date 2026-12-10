@@ -757,8 +757,6 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::DemoTable Upsert(global::DemoTable row) =>

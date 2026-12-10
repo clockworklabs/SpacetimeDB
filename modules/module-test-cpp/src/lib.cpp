@@ -395,12 +395,10 @@ SPACETIMEDB_REDUCER(add_player, ReducerContext ctx, std::string name) {
     LOG_INFO("Upserted player " + updated.name + " with id " + std::to_string(updated.id) + "; " +
              std::to_string(ctx.db[test_e].count()) + " players");
 
-    // Upsert also works through a unique column that isn't the primary key.
     uint32_t id = static_cast<uint32_t>(updated.id);
     PkMultiIdentity inserted_identity = ctx.db[pk_multi_identity_id].upsert(PkMultiIdentity{id, 0});
-    PkMultiIdentity moved = ctx.db[pk_multi_identity_other].upsert(PkMultiIdentity{id + 100, inserted_identity.other});
     // An auto-inc placeholder gets a new value on update, as it does on insert.
-    PkMultiIdentity regenerated = ctx.db[pk_multi_identity_id].upsert(PkMultiIdentity{moved.id, 0});
+    PkMultiIdentity regenerated = ctx.db[pk_multi_identity_id].upsert(PkMultiIdentity{id, 0});
 
     LOG_INFO("Upserted identity " + std::to_string(regenerated.id) + " with other " + std::to_string(regenerated.other) +
              " (was " + std::to_string(inserted_identity.other) + "); " +

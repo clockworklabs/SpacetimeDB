@@ -1425,7 +1425,7 @@ export function makeTableView(
 
     const columnNames = column_ids.map(id => rowType.value.elements[id].name!);
 
-    // Updates the row whose values in this unique index match `row`,
+    // Updates the row whose primary key matches that of `row`,
     // or inserts `row` if there is no such row.
     const upsert = (row: RowType<any>): RowType<any> => {
       const buf = LEAF_BUF;
@@ -1490,9 +1490,9 @@ export function makeTableView(
           );
           return num > 0;
         },
-        upsert,
       };
       if (isPrimaryKey) {
+        (base as any).upsert = upsert;
         (base as any).update = (row: RowType<any>): RowType<any> => {
           const buf = LEAF_BUF;
           BINARY_WRITER.reset(buf);
@@ -1540,9 +1540,9 @@ export function makeTableView(
           );
           return num > 0;
         },
-        upsert,
       };
       if (isPrimaryKey) {
+        (base as any).upsert = upsert;
         (base as any).update = (row: RowType<any>): RowType<any> => {
           const buf = LEAF_BUF;
           BINARY_WRITER.reset(buf);

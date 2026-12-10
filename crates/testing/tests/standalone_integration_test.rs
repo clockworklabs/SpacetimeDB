@@ -446,8 +446,7 @@ fn test_calling_a_reducer_cpp() {
 /// The ids show that neither upsert skipped a sequence value,
 /// and the row counts that the second upsert updated the row rather than inserting another.
 ///
-/// It then does the same through a unique column that isn't the primary key,
-/// and checks that updating a row with an auto-inc placeholder generates a new value.
+/// It then checks that updating a row with an auto-inc placeholder generates a new value.
 fn test_upsert_in_module(module_name: &'static str) {
     init();
 
@@ -468,9 +467,9 @@ fn test_upsert_in_module(module_name: &'static str) {
                 read_logs(&module).await,
                 [
                     "Upserted player Robert! with id 1; 1 players",
-                    "Upserted identity 101 with other 2 (was 1); 1 identities",
+                    "Upserted identity 1 with other 2 (was 1); 1 identities",
                     "Upserted player Joffrey! with id 2; 2 players",
-                    "Upserted identity 102 with other 4 (was 3); 2 identities",
+                    "Upserted identity 2 with other 4 (was 3); 2 identities",
                 ]
             );
         },

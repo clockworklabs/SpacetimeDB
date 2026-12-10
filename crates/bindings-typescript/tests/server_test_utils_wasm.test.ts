@@ -397,7 +397,7 @@ describe('server test-utils real wasm runtime', () => {
     ).toThrow();
   });
 
-  it('upserts through unique indexes', () => {
+  it('upserts through the primary key', () => {
     const { spacetime, moduleExports } = makeTableHandleModule();
     const test = createModuleTestHarness(spacetime, moduleExports);
 
@@ -414,11 +414,10 @@ describe('server test-utils real wasm runtime', () => {
     expect(test.db.item.count()).toBe(1n);
     expect(test.db.item.id.find(alpha.id)).toEqual(alpha2);
 
-    // Upsert also works through a unique index that isn't the primary key.
-    const alpha3 = test.db.item.name.upsert({ ...alpha, group: 'b' });
-    expect(alpha3).toEqual({ ...alpha, group: 'b' });
-    expect(test.db.item.count()).toBe(1n);
-    const beta = test.db.item.name.upsert({
+    // Other unique indexes don't have it.
+    expect('upsert' in test.db.item.name).toBe(false);
+
+    const beta = test.db.item.id.upsert({
       id: 0,
       name: 'Beta',
       group: 'b',

@@ -365,7 +365,7 @@ if (auto user = ctx.db[user_id].find(123)) {
 
 ### Upserting Rows
 
-Call `upsert` on a unique column to update the row with a matching value in that column, or insert the row if there isn't one:
+Call `upsert` on the primary key column to update the row with that primary key, or insert the row if there isn't one:
 
 <Tabs groupId="server-language" queryString>
 <TabItem value="typescript" label="TypeScript">
@@ -400,10 +400,7 @@ ctx.db[user_id].upsert(User{123, "Bob"});
 
 `upsert` returns the row as stored, with generated values in place of any auto-increment placeholders. If the row would violate a constraint, `upsert` fails and leaves the table unchanged.
 
-Unlike `update`, `upsert` is available on every unique column, not only the primary key. Two things follow from that:
-
-- An auto-increment placeholder gets a newly generated value even when `upsert` updates a row. To keep the existing row's generated values, such as its `id` when you upsert through `email`, find the row first and pass those values in.
-- If the new row has a different primary key than the row it replaces, clients see a delete and an insert rather than an update.
+Like `update`, `upsert` is only available on the primary key. An auto-increment placeholder in another column gets a newly generated value even when `upsert` updates a row, so to keep the existing row's generated values, pass them in.
 
 ### Deleting Rows
 

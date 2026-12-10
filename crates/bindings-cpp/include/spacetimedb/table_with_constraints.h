@@ -426,7 +426,7 @@ public:
         return false;
     }
     
-    /// Updates the row whose value in this column matches that of `row`,
+    /// Updates the row whose primary key matches that of `row`,
     /// or inserts `row` if there is no such row.
     /// Returns the row as stored, with any auto-increment placeholders replaced by their generated values.
     /// Rust equivalent: ctx.db.table().id().upsert(row)
@@ -504,20 +504,6 @@ public:
             return true;
         }
         return false;
-    }
-
-    /// Updates the row whose value in this column matches that of `row`,
-    /// or inserts `row` if there is no such row.
-    /// Returns the row as stored, with any auto-increment placeholders replaced by their generated values.
-    /// Rust equivalent: ctx.db.table().id().upsert(row)
-    TableType upsert(const TableType& row) const {
-        // Check for the row first, as a failed update would still advance the table's sequences.
-        if (find(this->get_field_value(row))) {
-            if (auto updated = this->get_table().update_by_index(get_index_id(), row)) {
-                return *updated;
-            }
-        }
-        return this->insert(row);
     }
 };
 

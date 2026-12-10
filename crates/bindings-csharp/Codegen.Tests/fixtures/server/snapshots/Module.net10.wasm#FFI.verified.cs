@@ -3258,8 +3258,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::BTreeViews Upsert(global::BTreeViews row) =>
@@ -3547,8 +3545,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::MultiTableRow Upsert(global::MultiTableRow row) =>
@@ -3735,42 +3731,21 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private readonly global::SpacetimeDB.Internal.TableHandle __table;
-
-            internal BarUniqueIndex(int instanceId, global::SpacetimeDB.Internal.TableHandle table)
+            internal BarUniqueIndex(int instanceId)
                 : base(
                     global::SpacetimeDB.Internal.Module.ResolveName(
                         instanceId,
                         "MultiTable2_Bar_idx_btree"
                     )
-                )
-            {
-                __table = table;
-            }
+                ) { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
-
-            /// <summary>
-            /// Updates the row whose <c>Bar</c> matches that of <paramref name="row"/>,
-            /// or inserts <paramref name="row"/> if there is no such row.
-            /// Throws if <paramref name="row"/> would violate a constraint,
-            /// in which case the table is left unchanged.
-            /// </summary>
-            /// <remarks>
-            /// A placeholder gets a newly generated value even when a row is updated,
-            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
-            /// </remarks>
-            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
-            public global::MultiTableRow Upsert(global::MultiTableRow row) =>
-                DoUpsert(row.Bar, row, __table);
         }
 
-        public BarUniqueIndex Bar => __state.__index_Bar ??= new(__state.InstanceId, __state);
+        public BarUniqueIndex Bar => __state.__index_Bar ??= new(__state.InstanceId);
     }
 
     public readonly struct PingLog
@@ -3937,8 +3912,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::PingRow Upsert(global::PingRow row) => DoUpsert(row.Id, row, __table);
@@ -3954,41 +3927,21 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.String
             >
         {
-            private readonly global::SpacetimeDB.Internal.TableHandle __table;
-
-            internal TagUniqueIndex(int instanceId, global::SpacetimeDB.Internal.TableHandle table)
+            internal TagUniqueIndex(int instanceId)
                 : base(
                     global::SpacetimeDB.Internal.Module.ResolveName(
                         instanceId,
                         "PingLog_Tag_idx_btree"
                     )
-                )
-            {
-                __table = table;
-            }
+                ) { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::PingRow? Find(string key) => FindSingle(key);
-
-            /// <summary>
-            /// Updates the row whose <c>Tag</c> matches that of <paramref name="row"/>,
-            /// or inserts <paramref name="row"/> if there is no such row.
-            /// Throws if <paramref name="row"/> would violate a constraint,
-            /// in which case the table is left unchanged.
-            /// </summary>
-            /// <remarks>
-            /// A placeholder gets a newly generated value even when a row is updated,
-            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
-            /// </remarks>
-            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
-            public global::PingRow Upsert(global::PingRow row) => DoUpsert(row.Tag, row, __table);
         }
 
-        public TagUniqueIndex Tag => __state.__index_Tag ??= new(__state.InstanceId, __state);
+        public TagUniqueIndex Tag => __state.__index_Tag ??= new(__state.InstanceId);
     }
 
     public readonly struct PingOutbox
@@ -4393,8 +4346,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::PublicTable Upsert(global::PublicTable row) =>
@@ -4551,48 +4502,22 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private readonly global::SpacetimeDB.Internal.TableHandle __table;
-
-            internal Unique1UniqueIndex(
-                int instanceId,
-                global::SpacetimeDB.Internal.TableHandle table
-            )
+            internal Unique1UniqueIndex(int instanceId)
                 : base(
                     global::SpacetimeDB.Internal.Module.ResolveName(
                         instanceId,
                         "RegressionMultipleUniqueIndexesHadSameName_Unique1_idx_btree"
                     )
-                )
-            {
-                __table = table;
-            }
+                ) { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
-
-            /// <summary>
-            /// Updates the row whose <c>Unique1</c> matches that of <paramref name="row"/>,
-            /// or inserts <paramref name="row"/> if there is no such row.
-            /// Throws if <paramref name="row"/> would violate a constraint,
-            /// in which case the table is left unchanged.
-            /// </summary>
-            /// <remarks>
-            /// A placeholder gets a newly generated value even when a row is updated,
-            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
-            /// </remarks>
-            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
-            public global::RegressionMultipleUniqueIndexesHadSameName Upsert(
-                global::RegressionMultipleUniqueIndexesHadSameName row
-            ) => DoUpsert(row.Unique1, row, __table);
         }
 
-        internal Unique1UniqueIndex Unique1 =>
-            __state.__index_Unique1 ??= new(__state.InstanceId, __state);
+        internal Unique1UniqueIndex Unique1 => __state.__index_Unique1 ??= new(__state.InstanceId);
 
         internal sealed class Unique2UniqueIndex
             : global::SpacetimeDB.Internal.UniqueIndex<
@@ -4602,48 +4527,22 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 SpacetimeDB.BSATN.U32
             >
         {
-            private readonly global::SpacetimeDB.Internal.TableHandle __table;
-
-            internal Unique2UniqueIndex(
-                int instanceId,
-                global::SpacetimeDB.Internal.TableHandle table
-            )
+            internal Unique2UniqueIndex(int instanceId)
                 : base(
                     global::SpacetimeDB.Internal.Module.ResolveName(
                         instanceId,
                         "RegressionMultipleUniqueIndexesHadSameName_Unique2_idx_btree"
                     )
-                )
-            {
-                __table = table;
-            }
+                ) { }
 
             // Important: don't move this to the base class.
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
-
-            /// <summary>
-            /// Updates the row whose <c>Unique2</c> matches that of <paramref name="row"/>,
-            /// or inserts <paramref name="row"/> if there is no such row.
-            /// Throws if <paramref name="row"/> would violate a constraint,
-            /// in which case the table is left unchanged.
-            /// </summary>
-            /// <remarks>
-            /// A placeholder gets a newly generated value even when a row is updated,
-            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
-            /// </remarks>
-            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
-            public global::RegressionMultipleUniqueIndexesHadSameName Upsert(
-                global::RegressionMultipleUniqueIndexesHadSameName row
-            ) => DoUpsert(row.Unique2, row, __table);
         }
 
-        internal Unique2UniqueIndex Unique2 =>
-            __state.__index_Unique2 ??= new(__state.InstanceId, __state);
+        internal Unique2UniqueIndex Unique2 => __state.__index_Unique2 ??= new(__state.InstanceId);
     }
 
     public readonly struct SendMessageTimer
@@ -4819,8 +4718,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             /// <remarks>
             /// A placeholder gets a newly generated value even when a row is updated,
             /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
-            /// If <paramref name="row"/> has a different primary key than the row it replaces,
-            /// clients see the change as a delete and an insert rather than as an update.
             /// </remarks>
             /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
             public global::Timers.SendMessageTimer Upsert(global::Timers.SendMessageTimer row) =>

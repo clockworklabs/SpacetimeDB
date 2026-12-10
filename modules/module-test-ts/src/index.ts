@@ -483,16 +483,11 @@ export const add_player = spacetimedb.reducer(
       `Upserted player ${updated.name} with id ${updated.id}; ${ctx.db.testE.count()} players`
     );
 
-    // Upsert also works through a unique column that isn't the primary key.
     const identities = ctx.db.pkMultiIdentity;
     const id = Number(updated.id);
     const insertedIdentity = identities.id.upsert({ id, other: 0 });
-    const moved = identities.other.upsert({
-      id: id + 100,
-      other: insertedIdentity.other,
-    });
     // An auto-inc placeholder gets a new value on update, as it does on insert.
-    const regenerated = identities.id.upsert({ id: moved.id, other: 0 });
+    const regenerated = identities.id.upsert({ id, other: 0 });
 
     console.info(
       `Upserted identity ${regenerated.id} with other ${regenerated.other} (was ${insertedIdentity.other}); ${identities.count()} identities`

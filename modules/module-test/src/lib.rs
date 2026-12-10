@@ -397,16 +397,11 @@ pub fn add_player(ctx: &ReducerContext, name: String) -> Result<(), String> {
         ctx.db.test_e().count()
     );
 
-    // Upsert also works through a unique column that isn't the primary key.
     let identities = ctx.db.pk_multi_identity();
     let id = updated.id as u32;
     let inserted = identities.id().try_upsert(PkMultiIdentity { id, other: 0 })?;
-    let moved = identities.other().try_upsert(PkMultiIdentity {
-        id: id + 100,
-        other: inserted.other,
-    })?;
     // An auto-inc placeholder gets a new value on update, as it does on insert.
-    let regenerated = identities.id().try_upsert(PkMultiIdentity { id: moved.id, other: 0 })?;
+    let regenerated = identities.id().try_upsert(PkMultiIdentity { id, other: 0 })?;
 
     log::info!(
         "Upserted identity {} with other {} (was {}); {} identities",

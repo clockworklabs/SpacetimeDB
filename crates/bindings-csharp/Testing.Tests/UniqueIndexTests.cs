@@ -99,12 +99,12 @@ public class UniqueIndexTests
     }
 
     [Fact]
-    public void ClassIndexesUpsertThroughAnyUniqueColumn()
+    public void ClassIndexesUpsert()
     {
         using var test = ModuleTestContext.Create(typeof(Account).Assembly);
         var first = test.Db.Accounts.Id.Upsert(new Account { Id = 1, Name = "first" });
         Assert.NotEqual(0UL, first.Serial);
-        test.Db.Accounts.Name.Upsert(new Account { Id = 2, Name = "second" });
+        test.Db.Accounts.Id.Upsert(new Account { Id = 2, Name = "second" });
         Assert.Equal(2UL, test.Db.Accounts.Count);
 
         // Upserting through the primary key keeps the row's place and can rename it.
@@ -120,26 +120,13 @@ public class UniqueIndexTests
         Assert.Null(test.Db.Accounts.Name.Find("first"));
         Assert.Equal(1UL, test.Db.Accounts.Name.Find("renamed")!.Id);
 
-        // Upserting through a unique column that isn't the primary key replaces the row with that name.
-        var moved = test.Db.Accounts.Name.Upsert(
-            new Account
-            {
-                Id = 3,
-                Serial = first.Serial,
-                Name = "renamed",
-            }
-        );
-        Assert.Equal(3UL, moved.Id);
-        Assert.Null(test.Db.Accounts.Id.Find(1));
-        Assert.Equal(2UL, test.Db.Accounts.Count);
-
         // A failed upsert leaves the table unchanged, whether it would have updated or inserted.
         Assert.Throws<UniqueConstraintViolationException>(
             () =>
                 test.Db.Accounts.Id.Upsert(
                     new Account
                     {
-                        Id = 3,
+                        Id = 1,
                         Serial = first.Serial,
                         Name = "second",
                     }
@@ -149,7 +136,7 @@ public class UniqueIndexTests
             () => test.Db.Accounts.Id.Upsert(new Account { Id = 4, Name = "second" })
         );
         Assert.Equal(2UL, test.Db.Accounts.Count);
-        Assert.Equal("renamed", test.Db.Accounts.Id.Find(3)!.Name);
+        Assert.Equal("renamed", test.Db.Accounts.Id.Find(1)!.Name);
         Assert.Equal(2UL, test.Db.Accounts.Name.Find("second")!.Id);
 
         // The same holds for a row that the failing transaction itself wrote.
@@ -160,7 +147,7 @@ public class UniqueIndexTests
                 ctx.Db.Accounts.Id.Upsert(
                     new Account
                     {
-                        Id = 3,
+                        Id = 1,
                         Serial = first.Serial,
                         Name = "pending",
                     }
@@ -170,13 +157,13 @@ public class UniqueIndexTests
                         ctx.Db.Accounts.Id.Upsert(
                             new Account
                             {
-                                Id = 3,
+                                Id = 1,
                                 Serial = first.Serial,
                                 Name = "second",
                             }
                         )
                 );
-                Assert.Equal("pending", ctx.Db.Accounts.Id.Find(3)!.Name);
+                Assert.Equal("pending", ctx.Db.Accounts.Id.Find(1)!.Name);
                 Assert.Equal(2UL, ctx.Db.Accounts.Count);
             }
         );
