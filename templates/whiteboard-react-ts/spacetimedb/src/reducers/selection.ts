@@ -1,5 +1,6 @@
 import { SenderError, t } from 'spacetimedb/server';
 import { actOnBoard, checkCount } from '../board/access';
+import { heldByOther, select } from '../board/selection';
 import spacetimedb from '../schema';
 
 /** Replaces the tab's selection, all or nothing. An empty list releases it. */
@@ -13,18 +14,10 @@ export const selectItems = spacetimedb.reducer(
       if (ctx.db.item.id.find(id)?.boardId !== me.boardId) {
         throw new SenderError('No such item');
       }
-      const held = ctx.db.selection.itemId.find(id);
-      if (held && held.presenceId !== me.id) {
+      if (heldByOther(ctx, me, id)) {
         throw new SenderError('Someone else has that selected');
       }
     }
-    ctx.db.selection.presenceId.delete(me.id);
-    for (const itemId of ids) {
-      ctx.db.selection.insert({
-        itemId,
-        presenceId: me.id,
-        boardId: me.boardId,
-      });
-    }
+    select(ctx, me, ids);
   }
 );

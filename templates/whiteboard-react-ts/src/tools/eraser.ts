@@ -38,13 +38,14 @@ export const eraserTool: Tool = {
         s.pointer.move(at.x, at.y, { tag: 'Move' });
       },
       async up() {
+        const shown = s.draft.get();
         const ids = [...found];
         for (let i = 0; i < ids.length; i += ITEMS_PER_CHANGE) {
           await s.call('eraseItems', {
             itemIds: ids.slice(i, i + ITEMS_PER_CHANGE),
           });
         }
-        s.draft.set({});
+        if (s.draft.get() === shown) s.draft.set({});
       },
       cancel: () => s.draft.set({}),
     };

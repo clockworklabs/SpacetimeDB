@@ -42,7 +42,7 @@ const pointsFields = () => ({
   points: t.array(StrokePoint),
 });
 
-export const ItemData = t.object('ItemData', itemFields());
+const ItemData = t.object('ItemData', itemFields());
 export const PointsData = t.object('PointsData', pointsFields());
 const LinkData = t.object('LinkData', {
   id: t.u64(),
@@ -64,13 +64,13 @@ const LinkChange = t.object('LinkChange', {
   link: LinkData,
   existedBefore: t.bool(),
 });
-export const Change = t.object('Change', {
+const Change = t.object('Change', {
   items: t.array(ItemChange),
   links: t.array(LinkChange),
 });
 
-export const HistoryStack = t.enum('HistoryStack', ['Undo', 'Redo']);
-export const Merge = t.enum('Merge', {
+const HistoryStack = t.enum('HistoryStack', ['Undo', 'Redo']);
+const Merge = t.enum('Merge', {
   None: t.unit(),
   Typing: t.u64(),
   Erase: t.unit(),
@@ -225,7 +225,8 @@ export const voteResult = table(
   }
 );
 
-// Private: no view reads these, except `my_player` for the caller's own row.
+// Private: views read only the caller's own rows, through `my_player` and
+// `my_votes`.
 
 export const player = table(
   { name: 'player' },

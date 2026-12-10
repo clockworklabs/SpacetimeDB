@@ -7,7 +7,7 @@ import { touchBoard } from './boards';
 import { forget, syncFlags } from './history';
 
 /** Takes a tab off the board. Its undo history stays for a rejoin. */
-export const dropPresence = (ctx: Ctx, presenceId: bigint) => {
+const dropPresence = (ctx: Ctx, presenceId: bigint) => {
   const row = ctx.db.presence.id.find(presenceId);
   ctx.db.presence.id.delete(presenceId);
   ctx.db.selection.presenceId.delete(presenceId);

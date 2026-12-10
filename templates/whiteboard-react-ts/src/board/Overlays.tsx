@@ -4,7 +4,8 @@ import type { StrokePoint } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
 import { TOOLS } from '../tools/index.ts';
 import type { Tool } from '../tools/types.ts';
-import { bounds, HANDLES, strokeOutline } from './geometry.ts';
+import { bounds, HANDLES } from './geometry.ts';
+import { strokeOutline } from './strokes.ts';
 import { useMeId } from './people.ts';
 import { useSelection } from './selection.ts';
 import { useSession } from './session.ts';
@@ -60,7 +61,7 @@ export const Ink = () => {
 };
 
 /** What the current tool shows while pressed. */
-export const Draft = () => {
+export const ToolPreview = () => {
   const s = useSession();
   const tool = useStore(s.ui, u => u.tool);
   const { Preview } = TOOLS[tool] as Tool;
@@ -79,6 +80,7 @@ export const SelectionFrame = () => {
   const tool = useStore(s.ui, u => u.tool);
   const editing = useStore(s.ui, u => u.editing);
   useStore(s.motion.version);
+  useStore(s.data, d => d.items);
   const box = bounds(ids.flatMap(id => s.motion.boxOf(id) ?? []));
   if (!box || editing !== undefined) return null;
   const pad = 6 / zoom;

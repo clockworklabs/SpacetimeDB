@@ -1,4 +1,4 @@
-import { boxAround, legalBox } from '../board/geometry.ts';
+import { boxAt } from '../board/geometry.ts';
 import { STICKER_SIZE } from '../config.ts';
 import type { Tool } from './types.ts';
 
@@ -10,7 +10,7 @@ export const stickerTool: Tool = {
   cursor: 'copy',
   down(s, { at }) {
     void s.call('addSticker', {
-      ...legalBox(boxAround(at, STICKER_SIZE)),
+      ...boxAt(at, STICKER_SIZE),
       emoji: s.ui.get().sticker,
     });
     return undefined;

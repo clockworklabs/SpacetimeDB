@@ -25,7 +25,7 @@ import { bounds } from './geometry.ts';
 import { Items } from './Items.tsx';
 import { Links } from './Links.tsx';
 import { Live } from './Live.tsx';
-import { Draft, Ink, SelectionFrame } from './Overlays.tsx';
+import { Ink, SelectionFrame, ToolPreview } from './Overlays.tsx';
 import { useMe, usePeople, useSpotlight } from './people.ts';
 import {
   createSession,
@@ -203,7 +203,7 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
           <Items />
           <Links />
           <Ink />
-          <Draft />
+          <ToolPreview />
           <SelectionFrame />
         </div>
         <Live />

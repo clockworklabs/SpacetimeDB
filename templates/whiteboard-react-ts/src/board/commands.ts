@@ -1,10 +1,10 @@
 import { REACTIONS } from '../config.ts';
 import { viewOf } from '../items/index.ts';
-import { showing, zoomAt } from './camera.ts';
+import { showing, visibleBox, zoomAt } from './camera.ts';
 import { copyText, keepOnly, pasteFrom } from './clipboard.ts';
 import { addImageFiles } from './images.ts';
 import { boardSvg, canvasMeasure, downloadPng } from './export.ts';
-import { bounds, type Point } from './geometry.ts';
+import { bounds, center, type Point } from './geometry.ts';
 import { select, selectAll, selectionOf } from './selection.ts';
 import type { Session } from './session.ts';
 
@@ -12,12 +12,11 @@ const ZOOM_STEP = 1.25;
 
 /** Actions shared by keys, buttons and menus. */
 export const commands = (s: Session) => {
-  const zoomBy = (factor: number) => {
-    const cam = s.camera.get();
+  const zoomTo = (zoom: number) => {
     const { width, height } = s.screen.get();
     s.stopFollowing();
     s.camera.animate(
-      zoomAt(cam, { x: width / 2, y: height / 2 }, cam.zoom * factor)
+      zoomAt(s.camera.get(), { x: width / 2, y: height / 2 }, zoom)
     );
   };
 
@@ -26,26 +25,14 @@ export const commands = (s: Session) => {
     return selectionOf(s).flatMap(id => items.get(id) ?? []);
   };
 
-  const viewCenter = () => {
-    const cam = s.camera.get();
-    const { width, height } = s.screen.get();
-    return {
-      x: cam.x + width / 2 / cam.zoom,
-      y: cam.y + height / 2 / cam.zoom,
-    };
-  };
+  const viewCenter = () => center(visibleBox(s.camera.get(), s.screen.get()));
   const here = () =>
     s.cursor.known ? { x: s.cursor.x, y: s.cursor.y } : viewCenter();
 
   return {
-    zoomIn: () => zoomBy(ZOOM_STEP),
-    zoomOut: () => zoomBy(1 / ZOOM_STEP),
-    resetZoom() {
-      const cam = s.camera.get();
-      const { width, height } = s.screen.get();
-      s.stopFollowing();
-      s.camera.animate(zoomAt(cam, { x: width / 2, y: height / 2 }, 1));
-    },
+    zoomIn: () => zoomTo(s.camera.get().zoom * ZOOM_STEP),
+    zoomOut: () => zoomTo(s.camera.get().zoom / ZOOM_STEP),
+    resetZoom: () => zoomTo(1),
     fit() {
       const box = bounds(s.data.get().items.values());
       s.stopFollowing();
@@ -122,15 +109,15 @@ export const commands = (s: Session) => {
       if (reaction >= REACTIONS.length) return;
       const at = here();
       s.pointer.now(at.x, at.y, { tag: 'React', value: reaction });
-      const me = s.me();
-      if (me)
-        s.live.bursts.push({
-          reaction,
-          presenceId: me.id,
-          ...at,
-          t: performance.now(),
-        });
+      s.live.bursts.push({ reaction, ...at, t: performance.now() });
       s.live.wake();
+    },
+
+    toggleFollow(presenceId: bigint) {
+      const { following } = s.ui.get();
+      s.ui.patch({
+        following: following === presenceId ? undefined : presenceId,
+      });
     },
 
     setSpotlight(on: boolean) {

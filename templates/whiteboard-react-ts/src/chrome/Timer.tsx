@@ -3,6 +3,7 @@ import { useSession } from '../board/session.ts';
 import { TIMER_MINUTES } from '../config.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TrayMenu } from './Tray.tsx';
 
 const TICK_MS = 250;
 
@@ -16,43 +17,16 @@ const useTimer = () => {
   return useStore(s.data, d => d.timers.values().next().value);
 };
 
-export const TimerButton = () => {
-  const s = useSession();
-  const open = useStore(s.ui, u => u.tray === 'timer');
-  const online = useStore(s.online);
-  return (
-    <button
-      className={open ? 'icon-button on' : 'icon-button'}
-      aria-label="Timer"
-      aria-expanded={open}
-      data-tip="Timer"
-      disabled={!online}
-      onClick={() => s.ui.patch({ tray: open ? undefined : 'timer' })}
-    >
-      <Icon d={ICONS.timer} size={20} />
-    </button>
-  );
-};
-
 export const TimerMenu = () => {
   const s = useSession();
-  const start = (minutes: number) => {
-    s.ui.patch({ tray: undefined });
-    void s.call('startTimer', { seconds: minutes * 60 });
-  };
   return (
-    <div className="panel top-menu" role="menu" aria-label="Timer">
-      {TIMER_MINUTES.map(minutes => (
-        <button
-          key={minutes}
-          className="text-button"
-          role="menuitem"
-          onClick={() => start(minutes)}
-        >
-          {minutes} min
-        </button>
-      ))}
-    </div>
+    <TrayMenu
+      label="Timer"
+      options={TIMER_MINUTES.map(minutes => ({
+        label: `${minutes} min`,
+        pick: () => void s.call('startTimer', { seconds: minutes * 60 }),
+      }))}
+    />
   );
 };
 

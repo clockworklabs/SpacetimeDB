@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { BUBBLE_LENGTH } from '../../spacetimedb/src/limits.ts';
+import { BUBBLE_LENGTH, CHAT_INTERVAL } from '../../spacetimedb/src/limits.ts';
 import { toScreen } from '../board/camera.ts';
 import { useMe } from '../board/people.ts';
 import { useSession } from '../board/session.ts';
 import { BUBBLE_MS } from '../config.ts';
 import { useStore } from '../util/store.ts';
 
-/** The server refuses messages closer together than its chat interval. */
-const SEND_MS = 250;
+/** The server refuses messages closer together than its chat interval, so leave some slack. */
+const SEND_MS = Number(CHAT_INTERVAL / 1000n) + 50;
 
 /** Types a message beside this tab's cursor; others see it as it is typed. */
 export const CursorChat = () => {
@@ -70,10 +70,7 @@ export const CursorChat = () => {
   };
 
   return (
-    <label
-      className="bubble mine chat"
-      style={{ left: at.x + 16, top: at.y + 20 }}
-    >
+    <label className="bubble mine" style={{ left: at.x + 16, top: at.y + 20 }}>
       <span className="bubble-name">{me.name}</span>
       <input
         autoFocus

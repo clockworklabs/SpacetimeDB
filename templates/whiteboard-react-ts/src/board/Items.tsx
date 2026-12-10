@@ -1,12 +1,12 @@
 import { memo, useCallback, useMemo, type CSSProperties } from 'react';
 import { VoteChip } from '../chrome/Voting.tsx';
 import { useMyVotes, useVoteRound } from './votes.ts';
-import { ME_COLOR, PERSON_COLORS } from '../config.ts';
+import { ME_COLOR } from '../config.ts';
 import { drawOrder, viewOf } from '../items/index.ts';
 import type { Item, StrokePoints } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
 import { intersects } from './geometry.ts';
-import { useMeId } from './people.ts';
+import { paintOf, useMeId } from './people.ts';
 import { useSession } from './session.ts';
 import { useDrawnBox } from './useDrawnBox.ts';
 
@@ -77,14 +77,12 @@ export const Items = () => {
   const meId = useMeId(s);
   const mine = useMemo(() => new Set(asked ?? []), [asked]);
 
-  const colorOf = (presenceId: bigint) =>
-    PERSON_COLORS[people.get(presenceId)?.color ?? 0];
   // While a selection is in flight, show what was asked for.
   const heldColor = (id: bigint) => {
     const holder = selection.get(id)?.presenceId;
     if (asked && mine.has(id)) return ME_COLOR;
     if (holder === undefined || (asked && holder === meId)) return undefined;
-    return holder === meId ? ME_COLOR : colorOf(holder);
+    return paintOf(people.get(holder), meId);
   };
 
   return (

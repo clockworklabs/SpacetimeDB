@@ -1,22 +1,14 @@
 import { SenderError, t } from 'spacetimedb/server';
 import { olderThan, requireOnBoard } from '../board/access';
-import {
-  COORD_LIMIT,
-  INK_POINTS_PER_TAB,
-  ITEM_COLORS,
-  REACTION_INTERVAL,
-  REACTIONS,
-  THICKNESSES,
-} from '../limits';
+import { withinCoordLimit } from '../board/store';
+import { knownColor, knownThickness } from '../items/checks';
+import { INK_POINTS_PER_TAB, REACTION_INTERVAL, REACTIONS } from '../limits';
 import spacetimedb, {
   PointerAction,
   StrokePoint,
   type Ctx,
   type Presence,
 } from '../schema';
-
-const onBoard = (v: number) =>
-  Number.isInteger(v) && Math.abs(v) <= COORD_LIMIT;
 
 type Check<A extends PointerAction> = (
   ctx: Ctx,
@@ -30,7 +22,12 @@ const holdsSomething = (ctx: Ctx, me: Presence) => {
 };
 
 const checkSize = (width: number, height: number) => {
-  if (!onBoard(width) || !onBoard(height) || width < 1 || height < 1)
+  if (
+    !withinCoordLimit(width) ||
+    !withinCoordLimit(height) ||
+    width < 1 ||
+    height < 1
+  )
     throw new SenderError('Size is out of range');
 };
 
@@ -52,11 +49,12 @@ const CHECKS: {
   },
   Drag(ctx, me, { value: { dx, dy } }) {
     holdsSomething(ctx, me);
-    if (!onBoard(dx) || !onBoard(dy)) throw new SenderError('Drag is too far');
+    if (!withinCoordLimit(dx) || !withinCoordLimit(dy))
+      throw new SenderError('Drag is too far');
   },
   Resize(ctx, me, { value: box }) {
     holdsSomething(ctx, me);
-    if (!onBoard(box.x) || !onBoard(box.y))
+    if (!withinCoordLimit(box.x) || !withinCoordLimit(box.y))
       throw new SenderError('Box is off the board');
     checkSize(box.width, box.height);
   },
@@ -74,7 +72,7 @@ export const movePointer = spacetimedb.reducer(
   { x: t.i32(), y: t.i32(), action: PointerAction },
   (ctx, { x, y, action }) => {
     const me = requireOnBoard(ctx);
-    if (!onBoard(x) || !onBoard(y))
+    if (!withinCoordLimit(x) || !withinCoordLimit(y))
       throw new SenderError('Pointer is off the board');
     (CHECKS[action.tag] as Check<PointerAction>)(ctx, me, action);
     ctx.db.pointer.insert({
@@ -92,11 +90,11 @@ export const addInk = spacetimedb.reducer(
   { color: t.u8(), thickness: t.u8(), points: t.array(StrokePoint) },
   (ctx, { color, thickness, points }) => {
     const me = requireOnBoard(ctx);
-    if (color >= ITEM_COLORS || !THICKNESSES.includes(thickness)) {
+    if (!knownColor(color) || !knownThickness(thickness)) {
       throw new SenderError('Unknown pen');
     }
     if (!points.length) throw new SenderError('No ink');
-    if (points.some(p => !onBoard(p.x) || !onBoard(p.y))) {
+    if (points.some(p => !withinCoordLimit(p.x) || !withinCoordLimit(p.y))) {
       throw new SenderError('Ink is off the board');
     }
     let total = points.length;

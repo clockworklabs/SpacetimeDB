@@ -1,6 +1,7 @@
 import { Timestamp } from 'spacetimedb';
 import { BOARD_IDLE_TIME, EMPTY_BOARD_TIME } from '../limits';
 import type { Ctx } from '../schema';
+import { clearTimer, clearVoting } from './meeting';
 
 /** When the sweep deletes a board nobody is on. Empty boards go sooner. */
 export const expiryOf = (ctx: Ctx, usage: { items: number }) =>
@@ -30,11 +31,8 @@ export const deleteBoard = (ctx: Ctx, boardId: bigint) => {
   ctx.db.ink.boardId.delete(boardId);
   ctx.db.bubble.boardId.delete(boardId);
   ctx.db.spotlight.boardId.delete(boardId);
-  ctx.db.timer.boardId.delete(boardId);
-  ctx.db.timerAlarm.boardId.delete(boardId);
-  ctx.db.voteRound.boardId.delete(boardId);
-  ctx.db.vote.boardId.delete(boardId);
-  ctx.db.voteResult.boardId.delete(boardId);
+  clearTimer(ctx, boardId);
+  clearVoting(ctx, boardId);
   ctx.db.boardUsage.boardId.delete(boardId);
   ctx.db.board.id.delete(boardId);
 };

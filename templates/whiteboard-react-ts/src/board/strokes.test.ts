@@ -6,7 +6,7 @@ import {
   POINTS_PER_STROKE,
   THICKNESSES,
 } from '../../spacetimedb/src/limits.ts';
-import { strokeFrom } from './geometry.ts';
+import { strokeFrom } from './strokes.ts';
 
 const line = (n: number, length: number) =>
   Array.from({ length: n }, (_, i) => ({

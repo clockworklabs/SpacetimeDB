@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { strokeOutline } from '../board/geometry.ts';
+import { strokeOutline } from '../board/strokes.ts';
 import { ITEM_COLORS } from '../config.ts';
 import type { BodyProps } from './types.ts';
 

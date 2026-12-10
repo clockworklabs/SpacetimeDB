@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { BUBBLE_MS, ME_COLOR, PERSON_COLORS, REACTIONS } from '../config.ts';
+import { BUBBLE_MS, ME_COLOR, REACTIONS } from '../config.ts';
 import type { Bubble, Presence } from '../module_bindings/types.ts';
 import {
-  BURST_LIFETIME,
-  LASER_LIFETIME,
+  BURST_MS,
+  LASER_MS,
   openPointers,
   type Peer,
 } from '../spacetime/live.ts';
@@ -16,16 +16,11 @@ import {
   type Camera,
 } from './camera.ts';
 import { center, type Box } from './geometry.ts';
-import { useMeId, useSpotlight } from './people.ts';
-import { useSession, type Session } from './session.ts';
+import { paintOf, useMeId, useSpotlight } from './people.ts';
+import { useSession } from './session.ts';
 
 const VIEW_MS = 120;
 const BURST_RISE = 64;
-
-const colorOf = (s: Session, presenceId: bigint) => {
-  if (presenceId === s.me()?.id) return ME_COLOR;
-  return PERSON_COLORS[s.data.get().people.get(presenceId)?.color ?? 0];
-};
 
 const drawTrail = (
   ctx: CanvasRenderingContext2D,
@@ -41,7 +36,7 @@ const drawTrail = (
   for (let i = 1; i < trail.length; i++) {
     const a = toScreen(cam, trail[i - 1]);
     const b = toScreen(cam, trail[i]);
-    ctx.globalAlpha = Math.max(0, 1 - (now - trail[i].t) / LASER_LIFETIME);
+    ctx.globalAlpha = Math.max(0, 1 - (now - trail[i].t) / LASER_MS);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -50,7 +45,7 @@ const drawTrail = (
   const head = toScreen(cam, trail[trail.length - 1]);
   ctx.globalAlpha = Math.max(
     0,
-    1 - (now - trail[trail.length - 1].t) / LASER_LIFETIME
+    1 - (now - trail[trail.length - 1].t) / LASER_MS
   );
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -86,7 +81,7 @@ const Cursor = ({
   <div
     ref={register}
     className="cursor"
-    style={{ '--paint': PERSON_COLORS[person.color] } as CSSProperties}
+    style={{ '--paint': paintOf(person) } as CSSProperties}
     hidden
   >
     <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -163,13 +158,15 @@ export const Live = () => {
         const dpr = window.devicePixelRatio || 1;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
+        const { people } = s.data.get();
         for (const [id, peer] of s.live.peers)
-          drawTrail(ctx, cam, peer.laser, colorOf(s, id), now);
+          if (peer.laser.length)
+            drawTrail(ctx, cam, peer.laser, paintOf(people.get(id)), now);
         drawTrail(ctx, cam, s.live.myLaser, ME_COLOR, now);
         ctx.font = '24px system-ui, sans-serif';
         ctx.textAlign = 'center';
         for (const burst of s.live.bursts) {
-          const age = (now - burst.t) / BURST_LIFETIME;
+          const age = (now - burst.t) / BURST_MS;
           const p = toScreen(cam, burst);
           ctx.globalAlpha = 1 - age;
           ctx.fillText(

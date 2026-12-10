@@ -2,7 +2,9 @@ import type { ShapeType } from '../module_bindings/types.ts';
 import type { ToolId } from '../tools/index.ts';
 import { createStore } from '../util/store.ts';
 
-export type Ui = {
+export type Tray = 'reactions' | 'timer' | 'vote' | 'people';
+
+type Ui = {
   tool: ToolId;
   /** Index into ITEM_COLORS for the next item. */
   color: number;
@@ -11,7 +13,7 @@ export type Ui = {
   shape: ShapeType['tag'];
   /** Index into STICKERS. */
   sticker: number;
-  tray: 'reactions' | 'timer' | 'vote' | undefined;
+  tray: Tray | undefined;
   /** The item whose text is open for typing. */
   editing: bigint | undefined;
   chatting: boolean;

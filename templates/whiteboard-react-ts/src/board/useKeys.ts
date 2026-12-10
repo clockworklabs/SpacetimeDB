@@ -39,10 +39,7 @@ const actionFor = (
         s.ui.patch({ tray: undefined, chatting: false, menuOpen: false });
     }
     if (ui.following !== undefined) return s.stopFollowing;
-    return () => {
-      s.ui.patch({ link: undefined });
-      run.clearSelection();
-    };
+    return run.clearSelection;
   }
   if (!s.online.get()) return undefined;
 

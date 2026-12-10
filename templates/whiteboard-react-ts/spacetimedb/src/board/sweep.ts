@@ -1,7 +1,4 @@
-import { Range, SenderError } from 'spacetimedb/server';
-import { ago } from '../board/access';
-import { deleteBoard, touchBoard } from '../board/boards';
-import { leavePresence } from '../board/presence';
+import { Range } from 'spacetimedb/server';
 import {
   BOARD_ROWS_PER_SWEEP,
   IMAGE_BYTES_PER_SWEEP,
@@ -10,13 +7,16 @@ import {
   PLAYERS_PER_SWEEP,
   TABS_PER_SWEEP,
 } from '../limits';
-import spacetimedb, { sweepTimer, type Ctx, type Player } from '../schema';
+import type { Ctx, Player } from '../schema';
+import { ago } from './access';
+import { deleteBoard, touchBoard } from './boards';
+import { leavePresence } from './presence';
 
 const before = <T>(value: T) =>
   new Range<T>({ tag: 'unbounded' }, { tag: 'excluded', value });
 
 /** Frees selections of idle tabs and forgets tabs that didn't rejoin. */
-const sweepTabs = (ctx: Ctx) => {
+export const sweepTabs = (ctx: Ctx) => {
   // Counts only tabs with work, so open idle tabs can't hold back the rest.
   const release: bigint[] = [];
   const forget: bigint[] = [];
@@ -33,7 +33,7 @@ const sweepTabs = (ctx: Ctx) => {
 };
 
 /** Deletes expired boards nobody is on, and puts off the rest. */
-const sweepBoards = (ctx: Ctx) => {
+export const sweepBoards = (ctx: Ctx) => {
   const unused: bigint[] = [];
   const inUse: bigint[] = [];
   let rows = 0;
@@ -55,7 +55,7 @@ const sweepBoards = (ctx: Ctx) => {
 };
 
 /** Forgets names not seen for a while, but not those of tabs still around. */
-const sweepPlayers = (ctx: Ctx) => {
+export const sweepPlayers = (ctx: Ctx) => {
   const players: Player[] = [];
   const unseen = before(ago(ctx, PLAYER_IDLE_TIME));
   for (const player of ctx.db.player.lastSeen.filter(unseen)) {
@@ -68,16 +68,3 @@ const sweepPlayers = (ctx: Ctx) => {
     else ctx.db.player.identity.update({ ...player, lastSeen: ctx.timestamp });
   }
 };
-
-export const sweep = spacetimedb.reducer(
-  { onSchedule: sweepTimer },
-  { timer: sweepTimer.rowType },
-  ctx => {
-    if (!ctx.senderAuth.isInternal) {
-      throw new SenderError('Only the scheduler runs the sweep');
-    }
-    sweepTabs(ctx);
-    sweepBoards(ctx);
-    sweepPlayers(ctx);
-  }
-);

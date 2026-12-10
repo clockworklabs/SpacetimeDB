@@ -9,6 +9,7 @@ import type {
   Presence,
 } from '../schema';
 import { olderThan } from './access';
+import { heldByOther } from './selection';
 import { editBoard, type BoardWriter } from './store';
 
 const NO_MERGE: Merge = { tag: 'None' };
@@ -124,13 +125,8 @@ export const syncFlags = (
   }
 };
 
-/** Records a change for undo. Typing or erasing in quick succession is one step. */
-export const record = (
-  ctx: Ctx,
-  me: Presence,
-  change: Change,
-  merge: Merge = NO_MERGE
-) => {
+/** Records a change for undo. Quick repeats of the same merge are one step. */
+const record = (ctx: Ctx, me: Presence, change: Change, merge: Merge) => {
   if (isEmpty(change)) return;
   const steps: HistoryStep[] = [];
   for (const step of stepsOf(ctx, me.id)) {
@@ -163,9 +159,17 @@ export const record = (
   syncFlags(ctx, me.id, steps);
 };
 
+/** Edits the tab's board and records the change for undo. */
+export const edit = (
+  ctx: Ctx,
+  me: Presence,
+  run: (board: BoardWriter) => void,
+  merge: Merge = NO_MERGE
+) => record(ctx, me, editBoard(ctx, me.boardId, run), merge);
+
 /**
- * Puts back what a change replaced, skipping anything changed since and
- * anything another tab holds.
+ * Puts back what a change replaced, skipping anything changed since, anything
+ * another tab holds and anything the board has no room for.
  */
 const reverse = (
   board: BoardWriter,
@@ -179,38 +183,41 @@ const reverse = (
     if (!untouched || heldByOther(id)) continue;
     if (!before) board.remove(current!);
     else if (current) board.update(current, before.item);
-    else if (board.valid(before.item.kind, before.points))
-      board.add({ ...before.item, id, points: before.points });
+    else {
+      const next = { ...before.item, id, points: before.points };
+      if (board.canAdd(next)) board.add(next);
+    }
   }
   for (const { link, existedBefore } of [...change.links].reverse()) {
     const current = board.linkById(link.id);
     if (!existedBefore) {
       if (current) board.unlink(current);
-    } else if (!current && board.canLink(link.fromItemId, link.toItemId)) {
+    } else if (
+      !current &&
+      board.hasRoomForLink() &&
+      board.canLink(link.fromItemId, link.toItemId)
+    ) {
       board.link(link.fromItemId, link.toItemId, link.id);
     }
   }
 };
 
 /**
- * Undoes or redoes the tab's latest step. Steps whose items all changed since
- * are dropped and the next one is tried.
+ * Undoes or redoes the tab's latest step. Steps with nothing left to put back
+ * (changed since, held, or no room on the board) are dropped and the next one
+ * is tried.
  */
 export const revert = (ctx: Ctx, me: Presence, from: HistoryStack) => {
   const to: HistoryStack = from === 'Undo' ? 'Redo' : 'Undo';
   const steps = stepsOf(ctx, me.id);
   if (!newest(steps, from))
     throw new SenderError(`Nothing to ${from.toLowerCase()}`);
-  const heldByOther = (id: bigint) => {
-    const held = ctx.db.selection.itemId.find(id);
-    return !!held && held.presenceId !== me.id;
-  };
   for (let step; (step = newest(steps, from));) {
     const change = changeOf(ctx, step);
     drop(ctx, step);
     steps.splice(steps.indexOf(step), 1);
     const undone = editBoard(ctx, me.boardId, board =>
-      reverse(board, change, heldByOther)
+      reverse(board, change, id => heldByOther(ctx, me, id))
     );
     if (!isEmpty(undone)) {
       steps.push(push(ctx, me.id, to, undone, NO_MERGE));

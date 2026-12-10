@@ -1,10 +1,6 @@
 import { INK_POINTS_PER_TAB, MAX_SIZE } from '../../spacetimedb/src/limits.ts';
-import {
-  pressureOf,
-  strokeFrom,
-  strokeGap,
-  type Point,
-} from '../board/geometry.ts';
+import type { Point } from '../board/geometry.ts';
+import { pressureOf, strokeFrom, strokeGap } from '../board/strokes.ts';
 import { THICKNESSES } from '../config.ts';
 import type { StrokePoint } from '../module_bindings/types.ts';
 import { PenPreview } from './PenPreview.tsx';
@@ -76,13 +72,14 @@ export const penTool: Tool = {
       },
       async up() {
         clearTimeout(timer);
+        const shown = s.draft.get();
         const stroke = strokeFrom(points, thickness);
         // A refused stroke rolls back, leaving its ink for others to see.
         const added =
           stroke &&
           (await s.call('addStroke', { ...stroke, color, thickness }));
         if (!added) void s.call('clearInk', {}, { quiet: true });
-        s.draft.set({});
+        if (s.draft.get() === shown) s.draft.set({});
       },
       cancel() {
         clearTimeout(timer);

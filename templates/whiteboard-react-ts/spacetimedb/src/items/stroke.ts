@@ -1,12 +1,13 @@
 import { SenderError } from 'spacetimedb/server';
-import { MIN_SIZE, POINTS_PER_STROKE, THICKNESSES } from '../limits';
+import { MIN_SIZE, POINTS_PER_STROKE } from '../limits';
+import { knownThickness } from './checks';
 import type { ItemHandler } from './types';
 
 export const stroke: ItemHandler<'Stroke'> = {
   erasable: true,
   votable: false,
   validate: (value, points) => {
-    if (!THICKNESSES.includes(value.thickness)) {
+    if (!knownThickness(value.thickness)) {
       throw new SenderError('Unknown line width');
     }
     if (!points) throw new SenderError('A stroke needs points');

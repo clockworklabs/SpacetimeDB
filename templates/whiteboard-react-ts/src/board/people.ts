@@ -6,6 +6,10 @@ import type { Session } from './session.ts';
 
 export type Person = Presence & { me: boolean; paint: string; initial: string };
 
+/** The color a person is drawn in. This tab always sees itself in its own color. */
+export const paintOf = (person: Presence | undefined, meId?: bigint) =>
+  person && person.id === meId ? ME_COLOR : PERSON_COLORS[person?.color ?? 0];
+
 /** Everyone on the board, this tab first, each with the color it is drawn in. */
 export const usePeople = (s: Session): Person[] => {
   const people = useStore(s.data, d => d.people);
@@ -15,7 +19,7 @@ export const usePeople = (s: Session): Person[] => {
       .map(p => ({
         ...p,
         me: p.id === meId,
-        paint: p.id === meId ? ME_COLOR : PERSON_COLORS[p.color],
+        paint: paintOf(p, meId),
         initial: [...p.name.trim()][0]?.toUpperCase() ?? '?',
       }))
       .sort((a, b) => Number(b.me) - Number(a.me) || (a.id < b.id ? -1 : 1));

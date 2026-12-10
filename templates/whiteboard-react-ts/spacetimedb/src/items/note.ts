@@ -1,4 +1,4 @@
-import { checkText, noPoints } from './text';
+import { checkText, noPoints } from './checks';
 import type { ItemHandler } from './types';
 
 export const note: ItemHandler<'Note'> = {

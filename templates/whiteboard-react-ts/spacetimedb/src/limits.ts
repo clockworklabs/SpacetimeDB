@@ -54,7 +54,8 @@ export const ACTIVITY_RESOLUTION = 30n * SECOND;
 export const SWEEP_INTERVAL = MINUTE;
 export const TABS_PER_SWEEP = 50;
 export const PLAYERS_PER_SWEEP = 100;
-/** Rows of stale boards one sweep deletes; it always takes at least one board. */
+// Row budget per sweep: one per expired board, plus the items, arrows and
+// images of each it deletes. The last board may overshoot it.
 export const BOARD_ROWS_PER_SWEEP = 20_000;
 export const IMAGE_BYTES_PER_SWEEP = 50_000_000;
 export const DUPLICATE_OFFSET = 24;

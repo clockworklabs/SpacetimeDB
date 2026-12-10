@@ -1,5 +1,5 @@
 import { SenderError } from 'spacetimedb/server';
-import { noPoints } from './text';
+import { noPoints } from './checks';
 import type { ItemHandler } from './types';
 
 export const image: ItemHandler<'Image'> = {

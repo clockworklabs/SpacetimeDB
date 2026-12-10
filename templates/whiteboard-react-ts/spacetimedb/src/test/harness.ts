@@ -9,7 +9,7 @@ export { m };
 export type Test = ReturnType<typeof newTest>;
 type Reducer<A> = (ctx: never, args: A) => void;
 
-export const START = new Timestamp(1_800_000_000_000_000n);
+const START = new Timestamp(1_800_000_000_000_000n);
 
 export const newTest = () => {
   const test = createModuleTestHarness(spacetime, m);

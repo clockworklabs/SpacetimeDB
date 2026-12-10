@@ -3,7 +3,7 @@ import { useStore } from '../util/store.ts';
 
 export const ShapePreview = () => {
   const s = useSession();
-  const box = useStore(s.draft, d => d.shape);
+  const box = useStore(s.draft, d => d.box);
   const shape = useStore(s.ui, u => u.shape);
   if (!box) return null;
   if (shape === 'Rect') return <rect className="shape-draft" {...box} />;

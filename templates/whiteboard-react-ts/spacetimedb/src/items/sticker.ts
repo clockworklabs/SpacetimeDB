@@ -1,6 +1,6 @@
 import { SenderError } from 'spacetimedb/server';
 import { STICKERS } from '../limits';
-import { noPoints } from './text';
+import { noPoints } from './checks';
 import type { ItemHandler } from './types';
 
 export const sticker: ItemHandler<'Sticker'> = {

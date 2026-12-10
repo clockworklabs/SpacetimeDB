@@ -3,44 +3,18 @@ import { useVoteRound } from '../board/votes.ts';
 import { VOTES_EACH } from '../config.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
-
-export const VoteButton = () => {
-  const s = useSession();
-  const open = useStore(s.ui, u => u.tray === 'vote');
-  const online = useStore(s.online);
-  return (
-    <button
-      className={open ? 'icon-button on' : 'icon-button'}
-      aria-label="Vote"
-      aria-expanded={open}
-      data-tip="Vote"
-      disabled={!online}
-      onClick={() => s.ui.patch({ tray: open ? undefined : 'vote' })}
-    >
-      <Icon d={ICONS.vote} size={20} />
-    </button>
-  );
-};
+import { TrayMenu } from './Tray.tsx';
 
 export const VoteMenu = () => {
   const s = useSession();
-  const start = (votesEach: number) => {
-    s.ui.patch({ tray: undefined });
-    void s.call('startVoting', { votesEach });
-  };
   return (
-    <div className="panel top-menu" role="menu" aria-label="Vote">
-      {VOTES_EACH.map(n => (
-        <button
-          key={n}
-          className="text-button"
-          role="menuitem"
-          onClick={() => start(n)}
-        >
-          {n === 1 ? '1 vote' : `${n} votes`} each
-        </button>
-      ))}
-    </div>
+    <TrayMenu
+      label="Vote"
+      options={VOTES_EACH.map(n => ({
+        label: `${n === 1 ? '1 vote' : `${n} votes`} each`,
+        pick: () => void s.call('startVoting', { votesEach: n }),
+      }))}
+    />
   );
 };
 

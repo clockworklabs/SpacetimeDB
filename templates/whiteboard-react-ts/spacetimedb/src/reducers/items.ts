@@ -1,17 +1,16 @@
 import { SenderError, t } from 'spacetimedb/server';
 import { actOnBoard, checkCount, selectedBy } from '../board/access';
-import { record } from '../board/history';
-import { editBoard, type BoardWriter } from '../board/store';
-import { handlerOf } from '../items';
+import { edit } from '../board/history';
 import { storeImage } from '../board/images';
+import { select } from '../board/selection';
+import { copyItems, pointsOf } from '../board/store';
+import { handlerOf } from '../items';
 import { DUPLICATE_OFFSET, POINTS_PER_PASTE } from '../limits';
 import spacetimedb, {
   ItemKind,
   PointsData,
   ShapeType,
-  type Ctx,
   type Item,
-  type Presence,
 } from '../schema';
 
 const box = { x: t.i32(), y: t.i32(), width: t.i32(), height: t.i32() };
@@ -24,56 +23,13 @@ const PasteItem = t.object('PasteItem', {
 });
 const PasteLink = t.object('PasteLink', { from: t.u32(), to: t.u32() });
 
-/** Replaces the tab's selection with items nobody else holds. */
-const select = (ctx: Ctx, me: Presence, items: Item[]) => {
-  ctx.db.selection.presenceId.delete(me.id);
-  for (const row of items) {
-    ctx.db.selection.insert({
-      itemId: row.id,
-      presenceId: me.id,
-      boardId: me.boardId,
-    });
-  }
-};
-
-/** Copies items, and the arrows among them, then selects the copies. */
-const copyItems = (
-  ctx: Ctx,
-  me: Presence,
-  board: BoardWriter,
-  items: (Omit<Item, 'id' | 'boardId' | 'z' | 'stamp'> & {
-    points?: PointsData;
-  })[],
-  links: { from: number; to: number }[]
-) => {
-  const copies = items.map(({ x, y, width, height, color, kind, points }) =>
-    board.add({ x, y, width, height, color, kind, points })
-  );
-  for (const { from, to } of links) {
-    if (!copies[from] || !copies[to])
-      throw new SenderError('Arrow end is missing');
-    board.link(copies[from].id, copies[to].id);
-  }
-  select(ctx, me, copies);
-};
-
-const pointsOf = (ctx: Ctx, itemId: bigint) => {
-  const row = ctx.db.strokePoints.itemId.find(itemId);
-  if (!row) return undefined;
-  const { baseWidth, baseHeight, points } = row;
-  return { baseWidth, baseHeight, points };
-};
-
-const edit = (ctx: Ctx, me: Presence, run: (board: BoardWriter) => void) =>
-  record(ctx, me, editBoard(ctx, me.boardId, run));
-
 export const addNote = spacetimedb.reducer(
   { ...box, color: t.u8(), text: t.string() },
   (ctx, { text, ...rest }) => {
     const me = actOnBoard(ctx);
     edit(ctx, me, board => {
       select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Note', value: { text } } }),
+        board.add({ ...rest, kind: { tag: 'Note', value: { text } } }).id,
       ]);
     });
   }
@@ -85,7 +41,8 @@ export const addShape = spacetimedb.reducer(
     const me = actOnBoard(ctx);
     edit(ctx, me, board => {
       select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Shape', value: { shape, text } } }),
+        board.add({ ...rest, kind: { tag: 'Shape', value: { shape, text } } })
+          .id,
       ]);
     });
   }
@@ -97,7 +54,7 @@ export const addFrame = spacetimedb.reducer(
     const me = actOnBoard(ctx);
     edit(ctx, me, board => {
       select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Frame', value: { title } } }),
+        board.add({ ...rest, kind: { tag: 'Frame', value: { title } } }).id,
       ]);
     });
   }
@@ -129,7 +86,7 @@ export const addImage = spacetimedb.reducer(
           ...rest,
           color: 0,
           kind: { tag: 'Image', value: { imageId } },
-        }),
+        }).id,
       ]);
     });
   }
@@ -174,10 +131,15 @@ export const nudgeItems = spacetimedb.reducer(
   (ctx, { itemIds, dx, dy }) => {
     const me = actOnBoard(ctx);
     const rows = selectedBy(ctx, me, itemIds);
-    const change = editBoard(ctx, me.boardId, board =>
-      rows.forEach(row => board.update(row, { x: row.x + dx, y: row.y + dy }))
+    edit(
+      ctx,
+      me,
+      board =>
+        rows.forEach(row =>
+          board.update(row, { x: row.x + dx, y: row.y + dy })
+        ),
+      { tag: 'Nudge' }
     );
-    record(ctx, me, change, { tag: 'Nudge' });
   }
 );
 
@@ -188,15 +150,14 @@ export const editText = spacetimedb.reducer(
     const [row] = selectedBy(ctx, me, [itemId]);
     const withText = handlerOf(row.kind).withText;
     if (!withText) throw new SenderError('That item has no text');
-    const change = editBoard(ctx, me.boardId, board => {
-      board.update(row, {
-        kind: {
-          ...row.kind,
-          value: withText(row.kind.value, text),
-        } as Item['kind'],
-      });
+    const kind = {
+      ...row.kind,
+      value: withText(row.kind.value, text),
+    } as Item['kind'];
+    edit(ctx, me, board => board.update(row, { kind }), {
+      tag: 'Typing',
+      value: itemId,
     });
-    record(ctx, me, change, { tag: 'Typing', value: itemId });
   }
 );
 
@@ -231,20 +192,13 @@ export const duplicateItems = spacetimedb.reducer(
         if (to !== undefined) links.push({ from: index.get(row.id)!, to });
       }
     }
-    edit(ctx, me, board => {
-      copyItems(
-        ctx,
-        me,
-        board,
-        rows.map(row => ({
-          ...row,
-          x: row.x + DUPLICATE_OFFSET,
-          y: row.y + DUPLICATE_OFFSET,
-          points: pointsOf(ctx, row.id),
-        })),
-        links
-      );
-    });
+    const copies = rows.map(row => ({
+      ...row,
+      x: row.x + DUPLICATE_OFFSET,
+      y: row.y + DUPLICATE_OFFSET,
+      points: pointsOf(ctx, row.id),
+    }));
+    edit(ctx, me, board => select(ctx, me, copyItems(board, copies, links)));
   }
 );
 
@@ -261,7 +215,7 @@ export const pasteItems = spacetimedb.reducer(
     );
     if (points > POINTS_PER_PASTE)
       throw new SenderError('Too much ink to paste');
-    edit(ctx, me, board => copyItems(ctx, me, board, items, links));
+    edit(ctx, me, board => select(ctx, me, copyItems(board, items, links)));
   }
 );
 
@@ -281,18 +235,22 @@ export const eraseItems = spacetimedb.reducer(
   (ctx, { itemIds }) => {
     const me = actOnBoard(ctx);
     checkCount(itemIds);
-    const change = editBoard(ctx, me.boardId, board => {
-      for (const id of new Set(itemIds)) {
-        const row = board.item(id);
-        if (
-          row &&
-          handlerOf(row.kind).erasable &&
-          !ctx.db.selection.itemId.find(id)
-        ) {
-          board.remove(row);
+    edit(
+      ctx,
+      me,
+      board => {
+        for (const id of new Set(itemIds)) {
+          const row = board.item(id);
+          if (
+            row &&
+            handlerOf(row.kind).erasable &&
+            !ctx.db.selection.itemId.find(id)
+          ) {
+            board.remove(row);
+          }
         }
-      }
-    });
-    record(ctx, me, change, { tag: 'Erase' });
+      },
+      { tag: 'Erase' }
+    );
   }
 );

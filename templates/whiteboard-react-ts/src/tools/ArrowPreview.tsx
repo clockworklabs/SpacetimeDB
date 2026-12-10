@@ -1,4 +1,4 @@
-import { arrowPath, boxOf } from '../board/geometry.ts';
+import { arrowPath } from '../board/geometry.ts';
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 
@@ -12,7 +12,15 @@ export const ArrowPreview = () => {
     arrow.target !== undefined ? items.get(arrow.target) : undefined;
   return (
     <>
-      {target && <rect className="arrow-target" {...boxOf(target)} />}
+      {target && (
+        <rect
+          className="arrow-target"
+          x={target.x}
+          y={target.y}
+          width={target.width}
+          height={target.height}
+        />
+      )}
       <path
         className="arrow-draft"
         d={arrowPath(from, target ?? arrow.to)}

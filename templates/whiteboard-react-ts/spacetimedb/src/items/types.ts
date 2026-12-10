@@ -1,14 +1,11 @@
 import type { Ctx, ItemKind, ItemKindTag, PointsData } from '../schema';
 
-export type KindValue<K extends ItemKindTag> = Extract<
-  ItemKind,
-  { tag: K }
->['value'];
+type KindValue<K extends ItemKindTag> = Extract<ItemKind, { tag: K }>['value'];
 
 export type Box = { x: number; y: number; width: number; height: number };
 
 /** The board an item is written to. */
-export type On = { ctx: Ctx; boardId: bigint };
+type On = { ctx: Ctx; boardId: bigint };
 
 export type ItemHandler<K extends ItemKindTag> = {
   /** The eraser may delete it. */

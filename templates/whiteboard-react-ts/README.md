@@ -1,4 +1,4 @@
-Get a multiplayer Spacetime whiteboard running with React and TypeScript.
+Get a shared Spacetime whiteboard running with React and TypeScript.
 
 ## Prerequisites
 
@@ -48,15 +48,17 @@ my-spacetime-app/
 │       ├── schema.ts         # Tables
 │       ├── views.ts          # One board's rows, by code
 │       ├── reducers/         # Player actions, meetings and the cleanup timer
-│       ├── board/            # Boards, starters, presence, undo history and edits
+│       ├── board/            # Boards, starters, presence, meetings, the sweep, undo and edits
 │       └── items/            # One handler per item kind
 ├── src/                      # React frontend
 │   ├── App.tsx               # Join screen or board, from the address
+│   ├── screens/              # The join screen
 │   ├── board/                # Camera, input, selection, motion and commands
 │   ├── items/                # How each item kind draws and exports
 │   ├── tools/                # One file per toolbar tool
 │   ├── spacetime/            # Subscriptions, pointer traffic and reducer calls
 │   ├── chrome/               # Toolbars, panels and menus
+│   ├── util/                 # Board codes and the store
 │   └── module_bindings/      # Auto-generated types
 └── package.json
 ```
@@ -98,7 +100,7 @@ spacetime sql "SELECT * FROM board_items('K7QXM2PA')"
 
 ## Understand undo
 
-Every edit records how to reverse itself, per presence. Undo skips steps that someone else's edit has since overwritten, and items someone else holds. Typing, erasing and nudging in quick succession each merge into one step. Steps are in `history`, and their changes in `history_change`, so counting steps never reads a change.
+Every edit records how to reverse itself, per presence. Undo skips steps that someone else's edit has since overwritten, items someone else holds, and what a full board has no room for. Typing, erasing and nudging in quick succession each merge into one step. Steps are in `history`, and their changes in `history_change`, so counting steps never reads a change.
 
 ## Customize the whiteboard
 

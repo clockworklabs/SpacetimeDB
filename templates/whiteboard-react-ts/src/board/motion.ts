@@ -1,3 +1,4 @@
+import type { Item } from '../module_bindings/types.ts';
 import type { BoardData } from '../spacetime/boardData.ts';
 import type { Live } from '../spacetime/live.ts';
 import { createStore } from '../util/store.ts';
@@ -31,20 +32,24 @@ export const createMotion = (data: () => BoardData, live: Live) => {
   };
   let shown = new Set<bigint>();
 
-  const boxOf = (id: bigint): Box | undefined => {
-    const item = data().items.get(id);
-    if (!item) return undefined;
-    const sent = pending.get(id);
+  /** Where an item is shown now, which may differ from its stored row. */
+  const shownBox = (item: Item): Box => {
+    const sent = pending.get(item.id);
     return (
-      local.get(id) ??
+      local.get(item.id) ??
       (sent?.stamp === item.stamp ? sent.box : undefined) ??
-      live.peerBox(id, item.stamp) ??
+      live.peerBox(item.id, item.stamp) ??
       item
     );
+  };
+  const boxOf = (id: bigint): Box | undefined => {
+    const item = data().items.get(id);
+    return item && shownBox(item);
   };
 
   return {
     version,
+    shownBox,
     boxOf,
 
     registerItem(id: bigint, el: HTMLElement | null) {

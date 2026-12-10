@@ -17,7 +17,6 @@ import { holderOf, select, selectionOf } from '../board/selection.ts';
 import type { Session } from '../board/session.ts';
 import { snap, type Guide } from '../board/snap.ts';
 import { viewOf } from '../items/index.ts';
-import type { Item } from '../module_bindings/types.ts';
 import { SelectPreview } from './SelectPreview.tsx';
 import type { Gesture, Tool, ToolEvent } from './types.ts';
 
@@ -54,11 +53,10 @@ const commit = async (s: Session) => {
 
 /** `ids`, and what lies inside any frame among them that nobody else holds. */
 const withContents = (s: Session, ids: readonly bigint[]) => {
-  const boxOf = (item: Item) => s.motion.boxOf(item.id) ?? item;
   const items = s.data.get().items;
   const frames = ids.flatMap(id => {
     const item = items.get(id);
-    return item && viewOf(item).back ? [boxOf(item)] : [];
+    return item && viewOf(item).back ? [s.motion.shownBox(item)] : [];
   });
   if (!frames.length) return ids;
   const taken = new Set(ids);
@@ -66,7 +64,7 @@ const withContents = (s: Session, ids: readonly bigint[]) => {
     item =>
       !taken.has(item.id) &&
       !holderOf(s, item.id) &&
-      frames.some(f => encloses(f, boxOf(item)))
+      frames.some(f => encloses(f, s.motion.shownBox(item)))
   );
   if (ids.length + inside.length > ITEMS_PER_CHANGE) {
     s.ui.notify('Too much inside to move together');
@@ -88,7 +86,7 @@ const drag = (
   const view = visibleBox(s.camera.get(), s.screen.get());
   const targets = [...s.data.get().items.values()]
     .filter(item => !from.has(item.id))
-    .map(item => s.motion.boxOf(item.id) ?? item)
+    .map(s.motion.shownBox)
     .filter(box => intersects(box, view));
   let moved = false;
   return {
@@ -173,7 +171,7 @@ const marquee = (
       s.draft.set({});
       const hit = [...s.data.get().items.values()]
         .filter(item => {
-          const b = s.motion.boxOf(item.id) ?? item;
+          const b = s.motion.shownBox(item);
           // A frame is taken only whole, so a box drawn inside one misses it.
           const hit = viewOf(item).back ? encloses(box, b) : intersects(box, b);
           return hit && !holderOf(s, item.id);
@@ -194,8 +192,8 @@ const down = (
     case 'handle':
       return resize(s, selected, target.handle);
     case 'link':
-      s.ui.patch({ link: target.id });
       if (selected.length) void select(s, []);
+      s.ui.patch({ link: target.id });
       return undefined;
     case 'item': {
       const { id } = target;

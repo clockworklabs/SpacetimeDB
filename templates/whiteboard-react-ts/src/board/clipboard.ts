@@ -7,7 +7,7 @@ import type {
   PasteLink,
   StrokePoints,
 } from '../module_bindings/types.ts';
-import { bounds, boxAround, center, legalBox, type Point } from './geometry.ts';
+import { bounds, boxAt, center, legalBox, type Point } from './geometry.ts';
 
 const FORMAT = 'whiteboard/v1';
 
@@ -82,7 +82,7 @@ export const pasteFrom = (
     return {
       items: [
         {
-          ...legalBox(boxAround(at, NOTE_SIZE)),
+          ...boxAt(at, NOTE_SIZE),
           color,
           kind,
           points: undefined,

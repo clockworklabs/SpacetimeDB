@@ -3,7 +3,7 @@ import { useReducer } from 'spacetimedb/react';
 import { NAME_LENGTH } from '../../spacetimedb/src/limits.ts';
 import { STARTERS } from '../config.ts';
 import { reducers } from '../module_bindings/index.ts';
-import { isCode, newCode, readCode } from '../util/codes.ts';
+import { CODE_LENGTH, isCode, newCode, readCode } from '../util/codes.ts';
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : 'The request failed';
@@ -113,7 +113,7 @@ export const Join = ({
             <span className="label">Board code</span>
             <input
               value={code}
-              maxLength={8}
+              maxLength={CODE_LENGTH}
               autoCapitalize="characters"
               spellCheck={false}
               className="code-input"

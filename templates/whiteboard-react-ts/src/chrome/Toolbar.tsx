@@ -6,6 +6,7 @@ import { ITEM_COLORS, REACTIONS, STICKERS, THICKNESSES } from '../config.ts';
 import { TOOLS, type ToolId } from '../tools/index.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TrayButton } from './Tray.tsx';
 
 /** The color the swatches show: the selection's, none when mixed, else the next color. */
 const useShownColor = () => {
@@ -20,7 +21,7 @@ const useShownColor = () => {
   }, [ids, items, next]);
 };
 
-export const ToolButton = ({
+const ToolButton = ({
   id,
   on,
   disabled,
@@ -73,7 +74,7 @@ export const Swatches = ({
   );
 };
 
-export const Widths = ({ disabled }: { disabled: boolean }) => {
+export const Thicknesses = ({ disabled }: { disabled: boolean }) => {
   const s = useSession();
   const thickness = useStore(s.ui, u => u.thickness);
   return (
@@ -81,7 +82,7 @@ export const Widths = ({ disabled }: { disabled: boolean }) => {
       {THICKNESSES.map(({ name, icon }, i) => (
         <button
           key={name}
-          className="icon-button width"
+          className="icon-button thickness"
           aria-label={name}
           aria-pressed={thickness === i}
           data-tip={name}
@@ -103,7 +104,7 @@ const ShapePicker = () => {
     { tag: 'Ellipse', name: 'Ellipse', icon: ICONS.ellipse },
   ] as const;
   return (
-    <div className="panel tray" role="group" aria-label="Shape">
+    <div className="panel" role="group" aria-label="Shape">
       {options.map(o => (
         <button
           key={o.tag}
@@ -124,7 +125,7 @@ const StickerPicker = () => {
   const s = useSession();
   const sticker = useStore(s.ui, u => u.sticker);
   return (
-    <div className="panel tray" role="group" aria-label="Sticker">
+    <div className="panel" role="group" aria-label="Sticker">
       {STICKERS.map(({ emoji, name }, i) => (
         <button
           key={name}
@@ -143,10 +144,10 @@ const StickerPicker = () => {
   );
 };
 
-export const ReactionTray = ({ run }: { run: Commands }) => {
+const ReactionTray = ({ run }: { run: Commands }) => {
   const s = useSession();
   return (
-    <div className="panel tray" role="menu" aria-label="Reactions">
+    <div className="panel" role="menu" aria-label="Reactions">
       {REACTIONS.map(({ emoji, name }, i) => (
         <button
           key={name}
@@ -187,7 +188,7 @@ export const Toolbar = ({ run }: { run: Commands }) => {
         <span className="divider" />
         <Swatches run={run} disabled={offline} />
         <span className="divider" />
-        <Widths disabled={offline || tool !== 'pen'} />
+        <Thicknesses disabled={offline || tool !== 'pen'} />
         <span className="divider" />
         <button
           className="icon-button"
@@ -198,19 +199,9 @@ export const Toolbar = ({ run }: { run: Commands }) => {
         >
           <Icon d={ICONS.image} />
         </button>
-        <button
-          className={tray === 'reactions' ? 'icon-button on' : 'icon-button'}
-          aria-label="React (R)"
-          aria-expanded={tray === 'reactions'}
-          data-tip="React"
-          data-key="R"
-          disabled={offline}
-          onClick={() =>
-            s.ui.patch({ tray: tray === 'reactions' ? undefined : 'reactions' })
-          }
-        >
+        <TrayButton tray="reactions" label="React" shortcut="R">
           <Icon d={ICONS.react} />
-        </button>
+        </TrayButton>
         <button
           className="icon-button"
           aria-label="Cursor chat (/)"

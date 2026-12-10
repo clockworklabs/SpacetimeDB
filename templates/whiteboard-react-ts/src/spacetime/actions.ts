@@ -2,8 +2,8 @@ import type { DbConnection } from '../module_bindings/index.ts';
 import { createStore } from '../util/store.ts';
 
 type Reducers = DbConnection['reducers'];
-export type ReducerName = keyof Reducers;
-export type ArgsOf<K extends ReducerName> = Parameters<Reducers[K]>[0];
+type ReducerName = keyof Reducers;
+type ArgsOf<K extends ReducerName> = Parameters<Reducers[K]>[0];
 
 const SMOOTHING = 0.3;
 

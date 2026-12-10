@@ -3,7 +3,7 @@ import { useStore } from '../util/store.ts';
 import { visibleBox } from './camera.ts';
 import { useSession } from './session.ts';
 
-/** Board units drawn beyond the screen, so small pans don't re-render. */
+/** Extra area drawn around the screen, as a share of it, so small pans don't re-render. */
 const MARGIN = 0.5;
 /** Steps the visible box snaps to, as a share of the screen. */
 const STEP = 0.25;

@@ -148,39 +148,23 @@ const specs = (conn: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
   },
 });
 
-// A record, so a field missing here fails to compile.
-const FIELDS = Object.keys({
-  items: 0,
-  points: 0,
-  images: 0,
-  links: 0,
-  people: 0,
-  selection: 0,
-  ink: 0,
-  bubbles: 0,
-  spotlights: 0,
-  timers: 0,
-  voteRounds: 0,
-  voteResults: 0,
-  myVotes: 0,
-} satisfies Record<Field, 0>) as Field[];
-
-const empty = (): BoardData =>
+const empty = (fields: Field[]): BoardData =>
   ({
     status: 'loading',
     board: undefined,
-    ...Object.fromEntries(FIELDS.map(f => [f, new Map()])),
+    ...Object.fromEntries(fields.map(f => [f, new Map()])),
   }) as BoardData;
 
-export type BoardDataStore = Store<BoardData> & { close(): void };
+type BoardDataStore = Store<BoardData> & { close(): void };
 
 /**
  * Subscribes to one board's views. The cache holds rows from every board this
  * connection has looked at, so rows are kept only for this board.
  */
 export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
-  const store = createStore(empty());
   const all = specs(conn);
+  const fields = Object.keys(all) as Field[];
+  const store = createStore(empty(fields));
   let boardId: bigint | undefined;
   let draft: Partial<{ [F in Field]: Map<bigint, Rows[F]> }> = {};
   let queued = false;
@@ -227,18 +211,18 @@ export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
       table.removeOnDelete(onDelete);
     });
   };
-  FIELDS.forEach(hook);
+  fields.forEach(hook);
 
   // Runs on the first subscribe and again after every reconnect.
   const load = () => {
     const board = [...conn.db.boardByCode.iter()].find(b => b.code === code);
     boardId = board?.id;
     const next = {
-      ...empty(),
+      ...empty(fields),
       status: board ? 'ready' : 'missing',
       board,
     } as BoardData;
-    for (const field of FIELDS) {
+    for (const field of fields) {
       const { table, key } = all[field] as Spec<Rows[Field]>;
       const rows = new Map<bigint, Rows[Field]>();
       for (const row of table.iter())
@@ -262,7 +246,7 @@ export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
     )
     .subscribe([
       `SELECT * FROM board_by_code(${quoted})`,
-      ...FIELDS.map(f => `SELECT * FROM ${all[f].view}(${quoted})`),
+      ...fields.map(f => `SELECT * FROM ${all[f].view}(${quoted})`),
     ]);
 
   return {

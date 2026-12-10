@@ -8,7 +8,7 @@ import { stroke } from './stroke.ts';
 import type { ItemView, KindTag } from './types.ts';
 
 /** One entry per item kind; a new kind adds a file and a line here. */
-export const ITEM_VIEWS: { [K in KindTag]: ItemView<K> } = {
+const ITEM_VIEWS: { [K in KindTag]: ItemView<K> } = {
   Note: note,
   Shape: shape,
   Stroke: stroke,

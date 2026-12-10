@@ -16,7 +16,8 @@ export const TextEditor = ({
   itemId: bigint;
   text: string;
   className: string;
-  onTab?: (backwards: boolean) => Promise<void>;
+  /** Starts the next note: to the right, or below with Shift. */
+  onTab?: (below: boolean) => Promise<void>;
   /** One short line: Enter ends the edit. */
   title?: boolean;
 }) => {

@@ -8,7 +8,7 @@ import type {
 } from '../module_bindings/types.ts';
 
 export type KindTag = ItemKind['tag'];
-export type ItemOf<K extends KindTag> = Omit<Item, 'kind'> & {
+type ItemOf<K extends KindTag> = Omit<Item, 'kind'> & {
   kind: Extract<ItemKind, { tag: K }>;
 };
 

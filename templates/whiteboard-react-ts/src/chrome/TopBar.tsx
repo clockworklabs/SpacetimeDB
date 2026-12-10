@@ -1,16 +1,13 @@
 import type { CSSProperties } from 'react';
 import type { Commands } from '../board/commands.ts';
-import {
-  useMe,
-  usePeople,
-  useSpotlight,
-  type Person,
-} from '../board/people.ts';
+import { usePeople, type Person } from '../board/people.ts';
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
-import { TimerButton, TimerMenu, TimerPill } from './Timer.tsx';
-import { VoteButton, VoteMenu, VotePill } from './Voting.tsx';
+import { PeopleList, SpotlightButton } from './People.tsx';
+import { TimerMenu, TimerPill } from './Timer.tsx';
+import { TrayButton } from './Tray.tsx';
+import { VoteMenu, VotePill } from './Voting.tsx';
 
 /** Avatars beyond this show as a count. */
 const SHOWN = 4;
@@ -44,18 +41,14 @@ const Avatar = ({
   </button>
 );
 
-export const Status = () => {
+const Status = () => {
   const s = useSession();
   const online = useStore(s.online);
   const latency = useStore(s.latency);
   return (
-    <span
-      className="status"
-      role="status"
-      aria-label={online ? 'Round trip' : 'Offline, reconnecting'}
-      data-offline={!online || undefined}
-    >
+    <span className="status" data-offline={!online || undefined}>
       <span className="status-dot" />
+      <span className="sr-only">{online ? 'Round trip' : 'Reconnecting'}</span>
       {online ? (latency === undefined ? '— ms' : `${latency} ms`) : 'OFFLINE'}
     </span>
   );
@@ -70,15 +63,12 @@ export const TopBar = ({
 }) => {
   const s = useSession();
   const people = usePeople(s);
-  const me = useMe(s);
   const online = useStore(s.online);
   const following = useStore(s.ui, u => u.following);
   const tray = useStore(s.ui, u => u.tray);
-  const spotlight = useSpotlight(s);
   const followed = people.find(p => p.id === following);
-  const hidden = people.length - SHOWN;
-  const shown = people.slice(0, hidden > 0 ? SHOWN - 1 : SHOWN);
-  const mine = spotlight !== undefined && spotlight === me?.id;
+  const shown = people.length > SHOWN ? people.slice(0, SHOWN - 1) : people;
+  const more = people.length - shown.length;
 
   const copyLink = async () => {
     try {
@@ -125,13 +115,22 @@ export const TopBar = ({
               {followed.initial}
             </span>
             <span className="follow-name">{followed.name}</span>
-            <button className="text-button joined" onClick={s.stopFollowing}>
+            <button className="text-button compact" onClick={s.stopFollowing}>
               Stop
             </button>
           </div>
         )}
         {tray === 'timer' && online && <TimerMenu />}
         {tray === 'vote' && online && <VoteMenu />}
+        {tray === 'people' && more > 0 && (
+          <div
+            className="panel top-menu people-menu"
+            role="group"
+            aria-label="People"
+          >
+            <PeopleList run={run} />
+          </div>
+        )}
       </div>
 
       <div className="panel top-right">
@@ -141,36 +140,26 @@ export const TopBar = ({
               key={p.id.toString()}
               person={p}
               following={p.id === following}
-              onClick={
-                p.me
-                  ? undefined
-                  : () =>
-                      s.ui.patch({
-                        following: p.id === following ? undefined : p.id,
-                      })
-              }
+              onClick={p.me ? undefined : () => run.toggleFollow(p.id)}
             />
           ))}
-          {hidden > 0 && (
-            <span
+          {more > 0 && (
+            <TrayButton
+              tray="people"
+              label={`${more} more people`}
               className="avatar more"
-              aria-label={`${hidden + 1} more people`}
             >
-              +{hidden + 1}
-            </span>
+              +{more}
+            </TrayButton>
           )}
         </div>
-        <TimerButton />
-        <VoteButton />
-        <button
-          className="text-button"
-          aria-pressed={mine}
-          disabled={!online || (people.length < 2 && !mine)}
-          onClick={() => run.setSpotlight(!mine)}
-        >
-          <Icon d={ICONS.spotlight} size={18} />
-          Spotlight
-        </button>
+        <TrayButton tray="timer" label="Timer">
+          <Icon d={ICONS.timer} size={20} />
+        </TrayButton>
+        <TrayButton tray="vote" label="Vote">
+          <Icon d={ICONS.vote} size={20} />
+        </TrayButton>
+        <SpotlightButton run={run} />
         <button className="text-button" onClick={run.exportPng}>
           <Icon d={ICONS.export} size={18} />
           Export

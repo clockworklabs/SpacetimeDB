@@ -4,7 +4,7 @@ import type { Gesture, Target, ToolEvent } from '../tools/types.ts';
 import { viewOf } from '../items/index.ts';
 import { toBoard, zoomAt } from './camera.ts';
 import { addNote } from './create.ts';
-import { boxAround, HANDLES, legalBox, type Point } from './geometry.ts';
+import { boxAt, HANDLES, type Point } from './geometry.ts';
 import { holderOf, select } from './selection.ts';
 import type { Session } from './session.ts';
 import { NOTE_SIZE } from '../config.ts';
@@ -178,11 +178,7 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
         return;
       const target = targetAt(e);
       if (target.kind === 'empty') {
-        void addNote(
-          s,
-          legalBox(boxAround(boardOf(e), NOTE_SIZE)),
-          s.ui.get().color
-        );
+        void addNote(s, boxAt(boardOf(e), NOTE_SIZE), s.ui.get().color);
         return;
       }
       if (target.kind !== 'item' || holderOf(s, target.id)) return;

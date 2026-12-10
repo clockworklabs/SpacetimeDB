@@ -27,12 +27,15 @@ export const storeImage = (
     const used = new Set<bigint>();
     for (const item of ctx.db.item.boardId.filter(boardId))
       if (item.kind.tag === 'Image') used.add(item.kind.value.imageId);
+    const unused: { id: bigint; size: number }[] = [];
+    for (const row of ctx.db.image.boardId.filter(boardId))
+      if (!used.has(row.id))
+        unused.push({ id: row.id, size: row.bytes.length });
     let { images, imageBytes } = usage;
-    for (const row of [...ctx.db.image.boardId.filter(boardId)]) {
-      if (used.has(row.id)) continue;
-      ctx.db.image.id.delete(row.id);
+    for (const { id, size } of unused) {
+      ctx.db.image.id.delete(id);
       images--;
-      imageBytes -= row.bytes.length;
+      imageBytes -= size;
     }
     usage = { ...usage, images, imageBytes };
     if (!fits(usage, bytes.length))

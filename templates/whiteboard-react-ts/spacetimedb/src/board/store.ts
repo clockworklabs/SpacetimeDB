@@ -1,24 +1,16 @@
 import { SenderError } from 'spacetimedb/server';
 import { handlerOf } from '../items';
+import { knownColor } from '../items/checks';
 import type { Box } from '../items/types';
 import {
   COORD_LIMIT,
-  ITEM_COLORS,
   ITEMS_PER_BOARD,
   LINKS_PER_BOARD,
   MAX_SIZE,
   MIN_SIZE,
   POINTS_PER_BOARD,
 } from '../limits';
-import type {
-  Change,
-  Ctx,
-  Item,
-  ItemData,
-  ItemKind,
-  Link,
-  PointsData,
-} from '../schema';
+import type { Change, Ctx, Item, ItemData, Link, PointsData } from '../schema';
 import { expiryOf } from './boards';
 
 export type NewItem = Box & {
@@ -33,19 +25,25 @@ export type NewItem = Box & {
 
 const emptyChange = (): Change => ({ items: [], links: [] });
 
-export const dataOf = ({
-  id: _id,
-  boardId: _boardId,
-  ...data
-}: Item): ItemData => data;
+const dataOf = ({ id: _id, boardId: _boardId, ...data }: Item): ItemData =>
+  data;
+
+/** An item's stroke points, without the row's keys. */
+export const pointsOf = (ctx: Ctx, itemId: bigint): PointsData | undefined => {
+  const row = ctx.db.strokePoints.itemId.find(itemId);
+  if (!row) return undefined;
+  const { itemId: _itemId, boardId: _boardId, ...points } = row;
+  return points;
+};
+
+const inRange = (v: number, min: number, max: number) =>
+  Number.isInteger(v) && v >= min && v <= max;
+
+export const withinCoordLimit = (v: number) =>
+  inRange(v, -COORD_LIMIT, COORD_LIMIT);
 
 const checkBox = ({ x, y, width, height }: Box) => {
-  const inRange = (v: number, min: number, max: number) =>
-    Number.isInteger(v) && v >= min && v <= max;
-  if (
-    !inRange(x, -COORD_LIMIT, COORD_LIMIT) ||
-    !inRange(y, -COORD_LIMIT, COORD_LIMIT)
-  ) {
+  if (!withinCoordLimit(x) || !withinCoordLimit(y)) {
     throw new SenderError('Item is off the board');
   }
   if (
@@ -57,9 +55,7 @@ const checkBox = ({ x, y, width, height }: Box) => {
 };
 
 const checkColor = (color: number) => {
-  if (!Number.isInteger(color) || color < 0 || color >= ITEM_COLORS) {
-    throw new SenderError('Unknown color');
-  }
+  if (!knownColor(color)) throw new SenderError('Unknown color');
 };
 
 /**
@@ -94,10 +90,22 @@ class BoardWriter {
     return row?.boardId === this.boardId ? row : undefined;
   }
 
-  /** Whether an item of this kind could be written, such as on undo. */
-  valid(kind: ItemKind, points: PointsData | undefined) {
+  #checkAdd({ points, ...data }: NewItem) {
+    checkBox(data);
+    checkColor(data.color);
+    handlerOf(data.kind).validate(data.kind.value, points, this.#on);
+    if (this.#usage.items >= ITEMS_PER_BOARD)
+      throw new SenderError('Board is full');
+    const pointCount = points?.points.length ?? 0;
+    if (this.#usage.strokePoints + pointCount > POINTS_PER_BOARD) {
+      throw new SenderError('Board has too much ink');
+    }
+  }
+
+  /** Whether `add` would take the item, such as on undo. */
+  canAdd(next: NewItem) {
     try {
-      handlerOf(kind).validate(kind.value, points, this.#on);
+      this.#checkAdd(next);
       return true;
     } catch (error) {
       if (error instanceof SenderError) return false;
@@ -106,16 +114,10 @@ class BoardWriter {
   }
 
   add(next: NewItem): Item {
+    this.#checkAdd(next);
     const { points, ...data } = next;
-    checkBox(data);
-    checkColor(data.color);
-    handlerOf(data.kind).validate(data.kind.value, points, this.#on);
     const usage = this.#usage;
-    if (usage.items >= ITEMS_PER_BOARD) throw new SenderError('Board is full');
     const pointCount = points?.points.length ?? 0;
-    if (usage.strokePoints + pointCount > POINTS_PER_BOARD) {
-      throw new SenderError('Board has too much ink');
-    }
     const z = data.z ?? usage.topZ + 1;
     usage.topZ = Math.max(usage.topZ, z);
     const row = this.ctx.db.item.insert({
@@ -149,7 +151,7 @@ class BoardWriter {
     if (next.kind) {
       if (next.kind.tag !== row.kind.tag)
         throw new SenderError('Kinds never change');
-      const points = this.ctx.db.strokePoints.itemId.find(row.id) ?? undefined;
+      const points = pointsOf(this.ctx, row.id);
       handlerOf(next.kind).validate(next.kind.value, points, this.#on);
     }
     this.#usage.topZ = Math.max(this.#usage.topZ, updated.z);
@@ -169,7 +171,7 @@ class BoardWriter {
 
   remove(row: Item) {
     for (const l of this.linksOf(row.id)) this.unlink(l);
-    const points = this.ctx.db.strokePoints.itemId.find(row.id);
+    const points = pointsOf(this.ctx, row.id);
     if (points) {
       this.ctx.db.strokePoints.itemId.delete(row.id);
       this.#usage.strokePoints -= points.points.length;
@@ -180,13 +182,9 @@ class BoardWriter {
     this.ctx.db.voteResult.itemId.delete(row.id);
     this.ctx.db.item.id.delete(row.id);
     this.#usage.items -= 1;
-    const { itemId: _i, boardId: _b, ...pointsData } = points ?? {};
     this.change.items.push({
       id: row.id,
-      before: {
-        item: dataOf(row),
-        points: points ? (pointsData as PointsData) : undefined,
-      },
+      before: { item: dataOf(row), points },
       stampAfter: undefined,
     });
   }
@@ -215,11 +213,15 @@ class BoardWriter {
     );
   }
 
+  hasRoomForLink() {
+    return this.#usage.links < LINKS_PER_BOARD;
+  }
+
   link(fromItemId: bigint, toItemId: bigint, id = 0n): Link {
     if (!this.canLink(fromItemId, toItemId)) {
       throw new SenderError('An arrow joins two different items once');
     }
-    if (this.#usage.links >= LINKS_PER_BOARD) {
+    if (!this.hasRoomForLink()) {
       throw new SenderError('Board has too many arrows');
     }
     const row = this.ctx.db.link.insert({
@@ -263,4 +265,25 @@ export const editBoard = (
   edit(writer);
   writer.save();
   return writer.change;
+};
+
+/**
+ * Adds copies of items, and of the arrows among them, which name their ends
+ * by index. Returns the copies' ids.
+ */
+export const copyItems = (
+  board: BoardWriter,
+  items: (Box & Pick<NewItem, 'color' | 'kind' | 'points'>)[],
+  links: { from: number; to: number }[]
+): bigint[] => {
+  const ids = items.map(
+    ({ x, y, width, height, color, kind, points }) =>
+      board.add({ x, y, width, height, color, kind, points }).id
+  );
+  for (const { from, to } of links) {
+    if (ids[from] === undefined || ids[to] === undefined)
+      throw new SenderError('Arrow end is missing');
+    board.link(ids[from], ids[to]);
+  }
+  return ids;
 };

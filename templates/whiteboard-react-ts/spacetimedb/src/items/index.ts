@@ -7,7 +7,7 @@ import { sticker } from './sticker';
 import { stroke } from './stroke';
 import type { ItemHandler } from './types';
 
-export const ITEMS: { [K in ItemKindTag]: ItemHandler<K> } = {
+const ITEMS: { [K in ItemKindTag]: ItemHandler<K> } = {
   Note: note,
   Shape: shape,
   Stroke: stroke,

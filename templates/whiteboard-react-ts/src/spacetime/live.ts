@@ -4,15 +4,15 @@ import type { Box, Point } from '../board/geometry.ts';
 import { bounds, mapBox, moveBox } from '../board/geometry.ts';
 import type { BoardData } from './boardData.ts';
 
-const LASER_MS = 700;
-const BURST_MS = 1600;
+export const LASER_MS = 700;
+export const BURST_MS = 1600;
 const STALE_MS = 3000;
-const SEND_MS = 40;
+const POINTER_MS = 40;
 /** A peer's trail never holds more, however fast it sends. */
 const LASER_POINTS = 64;
 
 /** What a peer is doing to the items it holds, captured when it started. */
-type Gesture = {
+type PeerGesture = {
   tag: 'Drag' | 'Resize';
   /** Item boxes and stamps when the gesture started. */
   start: Map<bigint, { box: Box; stamp: bigint }>;
@@ -26,13 +26,12 @@ export type Peer = {
   target: Point;
   seen: number;
   view?: Box;
-  gesture?: Gesture;
+  gesture?: PeerGesture;
   laser: { x: number; y: number; t: number }[];
 };
 
-export type Burst = {
+type Burst = {
   reaction: number;
-  presenceId: bigint;
   x: number;
   y: number;
   t: number;
@@ -59,9 +58,9 @@ export const createLive = (data: () => BoardData) => {
   };
 
   const startGesture = (
-    tag: Gesture['tag'],
+    tag: PeerGesture['tag'],
     presenceId: bigint
-  ): Gesture | undefined => {
+  ): PeerGesture | undefined => {
     const { selection, items } = data();
     const start = new Map<bigint, { box: Box; stamp: bigint }>();
     for (const [itemId, s] of selection) {
@@ -107,7 +106,7 @@ export const createLive = (data: () => BoardData) => {
           if (peer.laser.length > LASER_POINTS) peer.laser.shift();
         }
         if (action.tag === 'React')
-          bursts.push({ reaction: action.value, presenceId, x, y, t: now });
+          bursts.push({ reaction: action.value, x, y, t: now });
     }
     wake();
   };
@@ -168,8 +167,6 @@ const trim = (trail: { t: number }[], before: number) => {
 };
 
 export type Live = ReturnType<typeof createLive>;
-export const LASER_LIFETIME = LASER_MS;
-export const BURST_LIFETIME = BURST_MS;
 
 /** Receives pointers for one board. */
 export const openPointers = (
@@ -192,7 +189,7 @@ export const openPointers = (
 };
 
 /**
- * Sends the pointer at most once per frame budget. Gestures that must arrive
+ * Sends the pointer at most once per `POINTER_MS`. Gestures that must arrive
  * (reactions) go out at once.
  */
 export const createPointerSender = (
@@ -212,7 +209,7 @@ export const createPointerSender = (
   return {
     move(x: number, y: number, action: PointerAction) {
       queued = { x: Math.round(x), y: Math.round(y), action };
-      const wait = SEND_MS - (performance.now() - last);
+      const wait = POINTER_MS - (performance.now() - last);
       if (wait <= 0) flush();
       else timer ??= setTimeout(flush, wait);
     },

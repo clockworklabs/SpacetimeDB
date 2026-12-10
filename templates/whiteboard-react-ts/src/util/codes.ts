@@ -1,16 +1,16 @@
 import { CODE_PATTERN } from '../../spacetimedb/src/limits.ts';
 
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const LENGTH = 8;
+export const CODE_LENGTH = 8;
 // The largest multiple of the alphabet size below 256, so every letter is
 // equally likely.
 const FAIR = 256 - (256 % ALPHABET.length);
 
 export const newCode = () => {
   let code = '';
-  while (code.length < LENGTH) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(LENGTH))) {
-      if (byte < FAIR && code.length < LENGTH)
+  while (code.length < CODE_LENGTH) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(CODE_LENGTH))) {
+      if (byte < FAIR && code.length < CODE_LENGTH)
         code += ALPHABET[byte % ALPHABET.length];
     }
   }

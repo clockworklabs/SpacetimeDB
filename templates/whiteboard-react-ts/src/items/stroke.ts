@@ -1,4 +1,4 @@
-import { strokeHit, strokeOutline } from '../board/geometry.ts';
+import { strokeHit, strokeOutline } from '../board/strokes.ts';
 import { ITEM_COLORS } from '../config.ts';
 import { StrokeBody } from './StrokeBody.tsx';
 import type { ItemView } from './types.ts';

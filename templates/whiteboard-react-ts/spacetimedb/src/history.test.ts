@@ -4,6 +4,7 @@ import {
   HISTORY_RECORDS,
   ITEMS_PER_BOARD,
   ITEMS_PER_CHANGE,
+  LINKS_PER_BOARD,
   MERGE_WINDOW,
   POINTS_PER_STROKE,
 } from './limits';
@@ -279,7 +280,7 @@ describe('undo and redo', () => {
     expect(Number(test.db.history.count())).toBe(HISTORY_RECORDS);
   });
 
-  it('an undo that would break a limit changes nothing', () => {
+  it('undo skips a deleted item the full board has no room for', () => {
     const test = newTest();
     const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
     const kind = { tag: 'Note' as const, value: { text: '' } };
@@ -299,15 +300,53 @@ describe('undo and redo', () => {
       });
     }
     bob.call(m.selectItems, { itemIds: [] });
-    const [row] = items(test);
-    alice.call(m.selectItems, { itemIds: [row.id] });
-    alice.call(m.deleteItems, { itemIds: [row.id] });
+    const [gone, kept] = items(test);
+    alice.call(m.selectItems, { itemIds: [gone.id, kept.id] });
+    alice.call(m.recolorItems, { itemIds: [kept.id], color: 2 });
+    alice.call(m.deleteItems, { itemIds: [gone.id] });
     bob.call(m.pasteItems, { items: [item], links: [] });
 
-    expect(() => alice.call(m.undo, {})).toThrow('Board is full');
-    expect(test.db.item.id.find(row.id)).toBeNull();
-    bob.call(m.undo, {});
     alice.call(m.undo, {});
-    expect(test.db.item.id.find(row.id)).not.toBeNull();
+    expect(test.db.item.id.find(gone.id)).toBeNull();
+    expect(test.db.item.id.find(kept.id)!.color).toBe(0);
+    expect(alice.me()!.canUndo).toBe(false);
+  });
+
+  it('undo skips a deleted arrow the full board has no room for', () => {
+    const test = newTest();
+    const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
+    alice.call(m.addNote, note('a'));
+    alice.call(m.addNote, note('b'));
+    const [a, b] = items(test);
+    alice.call(m.addLink, { fromItemId: a.id, toItemId: b.id });
+    alice.call(m.deleteLink, { linkId: [...test.db.link.iter()][0].id });
+    const item = {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      color: 0,
+      kind: { tag: 'Note' as const, value: { text: '' } },
+      points: undefined,
+    };
+    // Rings of pasted notes fill the arrow limit; the last paste leaves room
+    // for alice's two notes and closes with two extra arrows.
+    for (let left = LINKS_PER_BOARD; left > 0; left -= ITEMS_PER_CHANGE) {
+      const last = left <= ITEMS_PER_CHANGE;
+      const n = last ? left - 2 : ITEMS_PER_CHANGE;
+      const links = Array.from({ length: n }, (_, i) => ({
+        from: i,
+        to: (i + 1) % n,
+      }));
+      if (last) links.push({ from: 0, to: 2 }, { from: 0, to: 3 });
+      bob.call(m.pasteItems, { items: Array(n).fill(item), links });
+    }
+    expect(Number(test.db.link.count())).toBe(LINKS_PER_BOARD);
+
+    // Both arrow steps have nothing to put back, so undo removes note b.
+    alice.call(m.undo, {});
+    expect(Number(test.db.link.count())).toBe(LINKS_PER_BOARD);
+    expect(test.db.item.id.find(b.id)).toBeNull();
+    expect(test.db.item.id.find(a.id)).not.toBeNull();
   });
 });
