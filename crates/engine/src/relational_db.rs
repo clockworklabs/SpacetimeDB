@@ -710,7 +710,6 @@ impl RelationalDB {
                 | SnapshotError::ReadObject { .. }
                 | SnapshotError::Serialize { .. }
                 | SnapshotError::Incomplete { .. }
-                | SnapshotError::Locked { .. }
                 | SnapshotError::NotDirectory { .. }
                 | SnapshotError::Lockfile(_)
                 | SnapshotError::Io(_) => true,
@@ -1042,11 +1041,6 @@ impl RelationalDB {
         };
         let files = DatabaseFiles::new(Arc::new(crate::files::NullFileStore), runtime, unlimited);
         self.files = Some(files);
-    }
-
-    /// The repository this database's snapshots are written to, if it takes snapshots.
-    pub fn snapshot_repo(&self) -> Option<Arc<DynSnapshotRepo>> {
-        self.snapshot_worker.as_ref().map(|worker| worker.snapshot_repo())
     }
 
     /// Get the [`DurableOffset`] of this database, or `None` if this is an
@@ -4497,13 +4491,6 @@ mod tests {
         let snapshots_path = stdb.path().unwrap().snapshots();
         snapshots_path.create()?;
         let repo = SnapshotRepository::open(snapshots_path, stdb.database_identity(), 85)?;
-
-        // Let the worker finish the snapshot it takes after opening, so that it doesn't hold
-        // the lock on the snapshot this test takes next.
-        let mut snapshots = stdb.subscribe_to_snapshots().expect("snapshots are enabled");
-        stdb.runtime().expect("durable").block_on(async {
-            tokio::time::timeout(Duration::from_secs(10), snapshots.wait_for(|latest| latest.is_some())).await
-        })??;
 
         // Ensure that an initial snapshot exists,
         // but ignore if the snapshot worker won the race.

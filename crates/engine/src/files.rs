@@ -417,7 +417,7 @@ impl DatabaseFiles {
 
     /// Deletes every object in the store that nothing can still need.
     ///
-    /// `roots` must hold every hash that `st_file` rows name and that retained snapshots list.
+    /// `roots` must hold every hash that `st_file` and `st_file_deleted` rows name.
     /// Staged files still being persisted are added here. Objects persisted within `grace` are spared,
     /// which covers uploads whose `st_file` row hasn't committed yet.
     ///
@@ -711,8 +711,9 @@ pub fn delete_file(db: &RelationalDB, tx: &mut MutTx, id: FileId) -> Result<bool
 /// Removes the records of files deleted before `horizon`, the oldest transaction offset that a revert
 /// can still reach. Returns how many it removed.
 ///
-/// Every state from `horizon` on has these files deleted, so nothing can restore them. Once no retained
-/// snapshot lists their hashes either, reclamation deletes their bytes.
+/// Every state from `horizon` on has these files deleted, so nothing can restore them, and reclamation
+/// deletes their bytes. `horizon` must not be after the oldest snapshot that can still be restored:
+/// that snapshot's files would lose their bytes.
 ///
 /// A standalone host keeps its whole commitlog, which can be replayed from the start, so it never
 /// purges. A host that truncates or archives history would call this with the start of what it keeps.
@@ -839,13 +840,12 @@ impl spacetimedb_durability::Durability for FilePersistingDurability {
 /// How often the maintenance task reclaims unreferenced file bytes.
 pub const RECLAIM_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
-/// The hashes reclamation must keep for `db`: those that `st_file` and `st_file_deleted` rows name,
-/// and those that retained snapshots list.
+/// The hashes reclamation must keep for `db`: those that `st_file` and `st_file_deleted` rows name.
 ///
-/// Because a deleted file's row stays until it is purged, a file inserted and deleted between two
-/// snapshots stays a root, so reverting to a point between the snapshots never needs reclaimed bytes.
+/// A deleted file's row stays until [`purge_deleted_files`] removes it, so every file that a state
+/// a revert can still reach names is a root, including the files of retained snapshots.
 pub fn reclamation_roots(db: &RelationalDB) -> Result<HashSet<Hash>, DBError> {
-    let mut roots = db.with_read_only(Workload::Internal, |tx| -> Result<HashSet<Hash>, DBError> {
+    db.with_read_only(Workload::Internal, |tx| -> Result<HashSet<Hash>, DBError> {
         let live = tx
             .iter(ST_FILE_ID)?
             .map(|row| Ok(StFileRow::try_from(row?)?.content_hash));
@@ -853,11 +853,7 @@ pub fn reclamation_roots(db: &RelationalDB) -> Result<HashSet<Hash>, DBError> {
             .iter(ST_FILE_DELETED_ID)?
             .map(|row| Ok(StFileDeletedRow::try_from(row?)?.content_hash));
         live.chain(deleted).collect()
-    })?;
-    if let Some(repo) = db.snapshot_repo() {
-        roots.extend(repo.retained_file_hashes().map_err(|e| DBError::Other(e.into()))?);
-    }
-    Ok(roots)
+    })
 }
 
 /// Deletes the file bytes that `db` can no longer need. See [`reclamation_roots`].
@@ -1038,7 +1034,6 @@ mod tests {
     use spacetimedb_durability::{Durability as _, Transaction, TxOffset};
     use spacetimedb_file_store::{ByteStream, LocalFileStore, Spool, Spooled, StoredObject};
     use spacetimedb_lib::file::content_hash;
-    use std::collections::BTreeMap;
     use std::io;
     use std::ops::Range;
     use tokio::sync::Semaphore;
@@ -1404,11 +1399,10 @@ mod tests {
     }
 
     #[test]
-    fn created_files_are_persisted_cleaned_up_and_snapshotted() -> anyhow::Result<()> {
+    fn created_files_are_persisted_and_cleaned_up() -> anyhow::Result<()> {
         let stdb = TestDB::durable_with_files()?;
         let rt = stdb.runtime().expect("durable").clone();
         let files = stdb.files().expect("files are enabled").clone();
-        wait_for_snapshot(&stdb, &rt, 1);
 
         let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
         let file_ref = create_file(
@@ -1436,8 +1430,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(rt.block_on(files.store().size(&hash))?, Some(12));
-        // Nothing counts as staged anymore.
-        assert!(files.has_room_to_stage(files.limits().max_staged_bytes));
+        // Nothing counts as staged anymore. The scan of staged rows that runs after opening may
+        // have found the row and started persisting it again, so this can take a moment.
+        wait_for_staged_files(&stdb, offset)?;
 
         // The row is found by its reference, and only with the right secret.
         let row = stdb.with_read_only(Workload::ForTests, |tx| live_file_row_for_ref(tx, file_ref))?;
@@ -1448,12 +1443,6 @@ mod tests {
         assert!(stdb
             .with_read_only(Workload::ForTests, |tx| live_file_row_for_ref(tx, forged))?
             .is_none());
-
-        // A snapshot lists the file, so reclamation keeps it while the snapshot is retained.
-        let repo = stdb.snapshot_repo().expect("snapshots are enabled");
-        assert!(!repo.retained_file_hashes()?.contains(&hash));
-        stdb.take_snapshot(&*repo)?.expect("a snapshot is taken");
-        assert!(repo.retained_file_hashes()?.contains(&hash));
         Ok(())
     }
 
@@ -1725,7 +1714,7 @@ mod tests {
     }
 
     #[test]
-    fn deleted_files_stay_until_purged_and_snapshots_keep_their_bytes() -> anyhow::Result<()> {
+    fn deleted_files_stay_until_purged() -> anyhow::Result<()> {
         let stdb = TestDB::durable_with_files()?;
         let rt = stdb.runtime().expect("durable").clone();
         let runtime = Handle::tokio(rt.clone());
@@ -1740,32 +1729,21 @@ mod tests {
         let size = |contents: &[u8]| rt.block_on(files.store().size(&content_hash(contents))).unwrap();
         let now = Timestamp::now();
         let created = std::cell::RefCell::new(Vec::new());
-        wait_for_snapshot(&stdb, &rt, 1);
 
-        // `live` stays. `snapshotted` is deleted after a snapshot captures it.
-        // `deleted` is created and deleted between snapshots. `orphan` is an upload nothing recorded.
+        // `live` stays, `deleted` is deleted, and `orphan` is an upload nothing recorded.
         commit_and_confirm(&|tx| {
             created
                 .borrow_mut()
                 .push(create_file(stdb.files().unwrap(), tx, b"live", None, now)?);
             created
                 .borrow_mut()
-                .push(create_file(stdb.files().unwrap(), tx, b"snapshotted", None, now)?);
-            Ok(())
-        })?;
-        stdb.take_snapshot(&*stdb.snapshot_repo().expect("snapshots are enabled"))?
-            .expect("a snapshot is taken");
-        commit_and_confirm(&|tx| {
-            created
-                .borrow_mut()
                 .push(create_file(stdb.files().unwrap(), tx, b"deleted", None, now)?);
             Ok(())
         })?;
-        let [_live, snapshotted, deleted] = created.borrow()[..] else {
+        let [_live, deleted] = created.borrow()[..] else {
             unreachable!()
         };
         let deleted_at = commit_and_confirm(&|tx| {
-            assert!(delete_file(&stdb, tx, snapshotted.id_unchecked())?);
             assert!(delete_file(&stdb, tx, deleted.id_unchecked())?);
             Ok(())
         })?;
@@ -1784,13 +1762,12 @@ mod tests {
         // History from before the deletion is gone, so the records go too.
         commit_and_confirm(&|tx| {
             assert_eq!(purge_deleted_files(&stdb, tx, deleted_at)?, 0, "not before the horizon");
-            assert_eq!(purge_deleted_files(&stdb, tx, deleted_at + 1)?, 2);
+            assert_eq!(purge_deleted_files(&stdb, tx, deleted_at + 1)?, 1);
             Ok(())
         })?;
         let stats = rt.block_on(reclaim_files(&stdb, Duration::ZERO, &runtime))?;
         assert_eq!(stats.deleted_objects, 1);
         assert_eq!(size(b"live"), Some(4));
-        assert_eq!(size(b"snapshotted"), Some(11), "a retained snapshot still lists it");
         assert_eq!(size(b"deleted"), None);
         Ok(())
     }
@@ -1835,7 +1812,6 @@ mod tests {
         let stdb = TestDB::durable_with_files()?;
         let rt = stdb.runtime().expect("durable").clone();
         let files = stdb.files().expect("files are enabled").clone();
-        wait_for_snapshot(&stdb, &rt, 1);
 
         // The pass gathers its roots before the file exists.
         let stale_roots = reclamation_roots(&stdb)?;
@@ -1887,31 +1863,6 @@ mod tests {
             .unwrap();
         assert_eq!(stats.deleted_objects, 1);
         assert_eq!(files.store().size(&hash).await.unwrap(), None);
-    }
-
-    /// Reclamation deletes nothing while a snapshot is being written or compressed, since the files
-    /// that snapshot references can't be listed until it's done.
-    #[test]
-    fn reclamation_waits_for_locked_snapshots() -> anyhow::Result<()> {
-        let stdb = TestDB::durable_with_files()?;
-        let rt = stdb.runtime().expect("durable").clone();
-        let runtime = Handle::tokio(rt.clone());
-        let files = stdb.files().expect("files are enabled").clone();
-        wait_for_snapshot(&stdb, &rt, 1);
-        let repo = stdb.snapshot_repo().expect("snapshots are enabled");
-        let snapshot = repo.latest_snapshot()?.expect("the worker took a snapshot");
-        let orphan = content_hash(b"orphan");
-        rt.block_on(files.store().persist_bytes(orphan, Bytes::from_static(b"orphan")))?;
-
-        let snapshot_dir = stdb.path().expect("durable").snapshots().snapshot_dir(snapshot);
-        let lock = spacetimedb_snapshot::SnapshotLock::acquire(&snapshot_dir)?;
-        assert!(rt.block_on(reclaim_files(&stdb, Duration::ZERO, &runtime)).is_err());
-        assert_eq!(rt.block_on(files.store().size(&orphan))?, Some(6));
-
-        drop(lock);
-        let stats = rt.block_on(reclaim_files(&stdb, Duration::ZERO, &runtime))?;
-        assert_eq!(stats.deleted_objects, 1);
-        Ok(())
     }
 
     #[test]
@@ -1981,73 +1932,6 @@ mod tests {
         Ok(offset)
     }
 
-    /// A snapshot lockfile left behind by a crash mid-snapshot must not disable reclamation forever.
-    /// Nothing removes such a lockfile, and `retained_file_hashes` refuses to answer while one exists.
-    #[test]
-    fn a_stale_snapshot_lockfile_does_not_block_reclamation_forever() -> anyhow::Result<()> {
-        let stdb = TestDB::durable_with_files()?;
-        let rt = stdb.runtime().expect("durable").clone();
-        wait_for_snapshot(&stdb, &rt, 1);
-        let now = Timestamp::now();
-        let contents: &[u8] = b"deleted and purged";
-        let hash = content_hash(contents);
-
-        // A file that no snapshot lists is created, deleted and purged, so its bytes are reclaimable.
-        let file = std::cell::Cell::new(None);
-        repro_commit_and_confirm(&stdb, |tx| {
-            file.set(Some(create_file(stdb.files().unwrap(), tx, contents, None, now)?));
-            Ok(())
-        })?;
-        let file = file.get().unwrap();
-        let deleted_at = repro_commit_and_confirm(&stdb, |tx| {
-            assert!(delete_file(&stdb, tx, file.id_unchecked())?);
-            Ok(())
-        })?;
-        repro_commit_and_confirm(&stdb, |tx| {
-            assert_eq!(purge_deleted_files(&stdb, tx, deleted_at + 1)?, 1);
-            Ok(())
-        })?;
-        let files = stdb.files().expect("files are enabled").clone();
-        assert_eq!(rt.block_on(files.store().size(&hash))?, Some(contents.len() as u64));
-
-        // The host crashes while writing a snapshot: its lockfile stays on disk, held by no one.
-        let repo = stdb.snapshot_repo().expect("snapshots are enabled");
-        let snapshot = repo.latest_snapshot()?.expect("the worker took a snapshot");
-        let snapshot_dir = stdb.path().expect("durable").snapshots().snapshot_dir(snapshot);
-        std::mem::forget(spacetimedb_fs_utils::lockfile::Lockfile::for_file(&snapshot_dir)?);
-        drop(repo);
-        drop(files);
-
-        // After a restart, reclamation should eventually recover.
-        let stdb = stdb.reopen()?;
-        let rt = stdb.runtime().expect("durable").clone();
-        let runtime = Handle::tokio(rt.clone());
-        let files = stdb.files().expect("files are enabled").clone();
-        let mut last_err = None;
-        let mut reclaimed = false;
-        for _ in 0..10 {
-            match rt.block_on(reclaim_files(&stdb, Duration::ZERO, &runtime)) {
-                Ok(_) => {
-                    reclaimed = true;
-                    break;
-                }
-                Err(e) => last_err = Some(format!("{e:#}")),
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        assert!(
-            reclaimed,
-            "reclamation never recovered from a stale snapshot lockfile: {}",
-            last_err.unwrap_or_default()
-        );
-        assert_eq!(
-            rt.block_on(files.store().size(&hash))?,
-            None,
-            "the purged bytes were reclaimed"
-        );
-        Ok(())
-    }
-
     /// Creating a file whose bytes are already persisted doesn't stage them again, which would write
     /// the whole file into the commitlog, and reclamation spares them until that transaction commits.
     #[test]
@@ -2055,7 +1939,6 @@ mod tests {
         let stdb = TestDB::durable_with_files()?;
         let rt = stdb.runtime().expect("durable").clone();
         let files = stdb.files().expect("files are enabled").clone();
-        wait_for_snapshot(&stdb, &rt, 1);
         let contents: &[u8] = b"the same bytes twice";
         let hash = content_hash(contents);
 
@@ -2141,53 +2024,6 @@ mod tests {
             println!(
                 "files={with_files}: {TXS} txs committed in {committed:?}, all confirmed after {confirmed:?} ({:?}/tx)",
                 confirmed / TXS as u32
-            );
-        }
-        Ok(())
-    }
-
-    /// Prints how long a snapshot takes with many files, since the manifest's file list is built
-    /// by scanning `st_file` while the snapshot holds the datastore lock. Run with `--ignored --nocapture`.
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    #[allow(clippy::disallowed_macros, reason = "measurements print their results")]
-    fn measure_snapshot_with_many_files() -> anyhow::Result<()> {
-        for files in [0, 100_000, 1_000_000] {
-            let stdb = TestDB::durable()?;
-            let rt = stdb.runtime().expect("durable").clone();
-            wait_for_snapshot(&stdb, &rt, 1);
-            const BATCH: usize = 50_000;
-            for batch in 0..files / BATCH {
-                stdb.with_auto_commit(Workload::ForTests, |tx| -> Result<(), DBError> {
-                    for i in 0..BATCH {
-                        let n = (batch * BATCH + i) as u64;
-                        let mut row = file_row(&n.to_le_bytes());
-                        // Half the files share contents, as copies would.
-                        row.content_hash = content_hash(&(n / 2).to_le_bytes());
-                        insert_file_row(tx, &row)?;
-                    }
-                    Ok(())
-                })?;
-            }
-            // The same work the snapshot does under its lock to build the manifest's file list.
-            let start = std::time::Instant::now();
-            let distinct = stdb.with_read_only(Workload::ForTests, |tx| -> Result<usize, DBError> {
-                let mut hashes = BTreeMap::new();
-                for row in tx.iter(ST_FILE_ID)? {
-                    let row = StFileRow::try_from(row?)?;
-                    hashes.insert(row.content_hash, row.size);
-                }
-                Ok(hashes.len())
-            })?;
-            let scan = start.elapsed();
-            let repo = stdb.snapshot_repo().expect("snapshots are enabled");
-            let start = std::time::Instant::now();
-            stdb.take_snapshot(&*repo)?.expect("a snapshot is taken");
-            let snapshot = start.elapsed();
-            assert_eq!(repo.retained_file_hashes()?.len(), distinct);
-            println!(
-                "{files} files ({distinct} distinct hashes): listing them took {scan:?}; \
-                 the whole snapshot, including st_file's pages, took {snapshot:?}"
             );
         }
         Ok(())

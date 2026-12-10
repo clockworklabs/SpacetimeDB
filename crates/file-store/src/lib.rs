@@ -512,10 +512,9 @@ pub struct ReclaimStats {
 ///
 /// The caller must include in `roots` every hash that:
 ///
-/// - a retained snapshot lists,
 /// - a live `st_file` row names,
-/// - an `st_file` row inserted in the retained commitlog names,
-///   since reverting to a point in that log restores the row, and
+/// - an `st_file` row that a retained snapshot holds or the retained commitlog inserts names,
+///   since reverting to that point restores the row, and
 /// - a transaction in flight may still commit.
 ///
 /// The grace period covers uploads that have been persisted but whose `st_file` row hasn't
