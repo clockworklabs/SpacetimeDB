@@ -91,6 +91,17 @@ const useSpotlightFollow = (s: Session) => {
   }, [s, holder, meId]);
 };
 
+/** Tells the followed tab to send its view. */
+const useShareFollowing = (s: Session) => {
+  const following = useStore(s.ui, u => u.following);
+  const me = useMe(s);
+  // Checks again on every change to this tab's row, so a rejoin retries.
+  useEffect(() => {
+    if (me && me.following !== following)
+      void s.call('setFollowing', { presenceId: following }, { quiet: true });
+  }, [s, me, following]);
+};
+
 /** Places the world and the grid from the camera, without a React render. */
 const useCameraStyle = (
   s: Session,
@@ -150,6 +161,7 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
 
   useJoin(s, onLeave);
   useSpotlightFollow(s);
+  useShareFollowing(s);
   useScreen(s, viewport);
   useCameraStyle(s, viewport, world);
   useBoardInput(s, viewport);

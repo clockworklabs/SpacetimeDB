@@ -152,6 +152,8 @@ export const presence = table(
     color: t.u8(),
     canUndo: t.bool(),
     canRedo: t.bool(),
+    /** Whose view this tab follows, so that tab knows to send it. */
+    following: t.option(t.u64()),
   }
 );
 

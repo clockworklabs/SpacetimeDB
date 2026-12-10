@@ -64,6 +64,7 @@ import RedoReducer from './redo_reducer';
 import RetractVoteReducer from './retract_vote_reducer';
 import SayReducer from './say_reducer';
 import SelectItemsReducer from './select_items_reducer';
+import SetFollowingReducer from './set_following_reducer';
 import SetNameReducer from './set_name_reducer';
 import SetSpotlightReducer from './set_spotlight_reducer';
 import StartTimerReducer from './start_timer_reducer';
@@ -259,6 +260,7 @@ const reducersSchema = __reducers(
   __reducerSchema('retract_vote', RetractVoteReducer),
   __reducerSchema('say', SayReducer),
   __reducerSchema('select_items', SelectItemsReducer),
+  __reducerSchema('set_following', SetFollowingReducer),
   __reducerSchema('set_name', SetNameReducer),
   __reducerSchema('set_spotlight', SetSpotlightReducer),
   __reducerSchema('start_timer', StartTimerReducer),

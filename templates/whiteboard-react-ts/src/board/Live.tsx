@@ -16,7 +16,7 @@ import {
   type Camera,
 } from './camera.ts';
 import { center, type Box } from './geometry.ts';
-import { useMeId } from './people.ts';
+import { useMeId, useSpotlight } from './people.ts';
 import { useSession, type Session } from './session.ts';
 
 const VIEW_MS = 120;
@@ -198,9 +198,23 @@ export const Live = () => {
     };
   }, [s]);
 
-  // Tells others what this tab sees, for following. Sent again for newcomers.
-  const present = [...people.keys()].join();
+  // A peer sends its view only while followed, so an older one may be stale.
+  const following = useStore(s.ui, u => u.following);
   useEffect(() => {
+    const peer =
+      following === undefined ? undefined : s.live.peers.get(following);
+    if (peer) peer.view = undefined;
+  }, [s, following]);
+
+  // Tells followers what this tab sees. Sent again for each new follower.
+  const spotlit = useSpotlight(s);
+  const followers = others
+    .filter(p => p.following === meId)
+    .map(p => p.id)
+    .join();
+  const watched = followers || (meId !== undefined && spotlit === meId);
+  useEffect(() => {
+    if (!watched) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const send = () => {
       timer = undefined;
@@ -225,7 +239,7 @@ export const Live = () => {
       clearTimeout(timer);
       stops.forEach(stop => stop());
     };
-  }, [s, present]);
+  }, [s, watched]);
 
   const size = useStore(s.screen);
   const dpr = window.devicePixelRatio || 1;

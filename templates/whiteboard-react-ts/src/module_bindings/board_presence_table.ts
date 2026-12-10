@@ -18,4 +18,5 @@ export default __t.row({
   color: __t.u8(),
   canUndo: __t.bool().name('can_undo'),
   canRedo: __t.bool().name('can_redo'),
+  following: __t.option(__t.u64()),
 });

@@ -118,6 +118,15 @@ describe('chat and spotlight', () => {
     bob.call(m.setSpotlight, { on: false });
     expect(holder()).toBeUndefined();
   });
+
+  it('a rejoined tab follows nobody until it says so again', () => {
+    const test = newTest();
+    const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
+    bob.call(m.setFollowing, { presenceId: alice.me()!.id });
+    expect(bob.me()!.following).toBe(alice.me()!.id);
+    bob.call(m.joinBoard, { code: CODE, previousPresenceId: bob.me()!.id });
+    expect(bob.me()!.following).toBeUndefined();
+  });
 });
 
 describe('sweep', () => {

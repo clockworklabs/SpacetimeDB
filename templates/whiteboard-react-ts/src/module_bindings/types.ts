@@ -376,6 +376,7 @@ export const Presence = __t.object('Presence', {
   color: __t.u8(),
   canUndo: __t.bool(),
   canRedo: __t.bool(),
+  following: __t.option(__t.u64()),
 });
 export type Presence = __Infer<typeof Presence>;
 

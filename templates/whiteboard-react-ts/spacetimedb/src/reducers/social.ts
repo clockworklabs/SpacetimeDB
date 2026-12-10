@@ -43,3 +43,13 @@ export const setSpotlight = spacetimedb.reducer(
     }
   }
 );
+
+/** Records whose view this tab follows. */
+export const setFollowing = spacetimedb.reducer(
+  { presenceId: t.option(t.u64()) },
+  (ctx, { presenceId }) => {
+    const me = requireOnBoard(ctx);
+    if (me.following !== presenceId)
+      ctx.db.presence.id.update({ ...me, following: presenceId });
+  }
+);

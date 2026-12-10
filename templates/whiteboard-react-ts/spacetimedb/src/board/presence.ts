@@ -88,6 +88,7 @@ export const joinBoard = (
     color,
     canUndo: false,
     canRedo: false,
+    following: undefined,
   });
   if (resumed) {
     ctx.db.presencePrivate.presenceId.update({
