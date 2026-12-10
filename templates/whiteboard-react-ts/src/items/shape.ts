@@ -33,4 +33,5 @@ export const shape: ItemView<'Shape'> = {
     );
   },
   keepRatio: false,
+  votable: true,
 };

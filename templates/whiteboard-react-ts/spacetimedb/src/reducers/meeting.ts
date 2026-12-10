@@ -1,6 +1,7 @@
 import { ScheduleAt, Timestamp } from 'spacetimedb';
 import { SenderError, t } from 'spacetimedb/server';
 import { actOnBoard } from '../board/access';
+import { handlerOf } from '../items';
 import { TIMER_LONGEST, TIMER_STEP, VOTES_EACH } from '../limits';
 import spacetimedb, { timerAlarm, type Ctx } from '../schema';
 
@@ -100,8 +101,10 @@ export const castVote = spacetimedb.reducer(
   (ctx, { itemId }) => {
     const me = actOnBoard(ctx);
     const round = openRound(ctx, me.boardId);
-    if (ctx.db.item.id.find(itemId)?.boardId !== me.boardId)
-      throw new SenderError('No such item');
+    const item = ctx.db.item.id.find(itemId);
+    if (item?.boardId !== me.boardId) throw new SenderError('No such item');
+    if (!handlerOf(item.kind).votable)
+      throw new SenderError('That item takes no votes');
     if (myVotes(ctx, me.boardId).length >= round.votesEach)
       throw new SenderError('No votes left');
     ctx.db.vote.insert({

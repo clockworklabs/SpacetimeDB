@@ -32,7 +32,7 @@ Open [http://localhost:5173](http://localhost:5173), pick a name and start a bla
 - Click someone's avatar to follow their view, or turn on Spotlight so everyone follows you.
 - Press `R` for reactions, `/` for cursor chat, and `L` for the laser.
 - Start a timer everyone sees, or a vote. Votes stay secret until the round ends.
-- The map in the corner shows the whole board and everyone's view. Press it to go there.
+- The map in the corner shows the whole board and your view. Press it to go there.
 - Export saves the board as a PNG, drawn in the browser.
 
 ## Explore the project structure

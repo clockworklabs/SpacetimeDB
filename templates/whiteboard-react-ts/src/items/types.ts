@@ -43,6 +43,8 @@ export type ItemView<K extends KindTag> = {
   keepRatio: boolean;
   /** Drawn behind other kinds, and grabbed only by its title. */
   back?: boolean;
+  /** People can vote on it. Matches the server's handler. */
+  votable?: boolean;
 };
 
 /** Width of `text` at `size` px in the board font. */

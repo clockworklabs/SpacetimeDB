@@ -51,7 +51,7 @@ const ItemNode = memo(
         style={style}
       >
         <view.Body item={item} points={points} editing={editing} />
-        {voting !== undefined && (
+        {voting !== undefined && viewOf(item).votable && (
           <VoteChip itemId={item.id} open={voting} votes={votes ?? 0} />
         )}
       </div>

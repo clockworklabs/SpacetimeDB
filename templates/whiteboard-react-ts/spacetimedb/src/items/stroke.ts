@@ -4,6 +4,7 @@ import type { ItemHandler } from './types';
 
 export const stroke: ItemHandler<'Stroke'> = {
   erasable: true,
+  votable: false,
   validate: (value, points) => {
     if (!THICKNESSES.includes(value.thickness)) {
       throw new SenderError('Unknown line width');

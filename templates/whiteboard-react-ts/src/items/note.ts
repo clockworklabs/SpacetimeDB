@@ -31,4 +31,5 @@ export const note: ItemView<'Note'> = {
     );
   },
   keepRatio: false,
+  votable: true,
 };

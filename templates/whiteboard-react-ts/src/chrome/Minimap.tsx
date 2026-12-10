@@ -2,7 +2,7 @@ import { useEffect, useRef, type PointerEvent } from 'react';
 import { visibleBox } from '../board/camera.ts';
 import { bounds, type Box, type Point } from '../board/geometry.ts';
 import { useSession, type Session } from '../board/session.ts';
-import { ITEM_COLORS, ME_COLOR, PERSON_COLORS } from '../config.ts';
+import { ITEM_COLORS, ME_COLOR } from '../config.ts';
 import { viewOf } from '../items/index.ts';
 
 const WIDTH = 200;
@@ -30,13 +30,9 @@ const draw = (
   ctx: CanvasRenderingContext2D,
   held: Fit | undefined
 ): Fit => {
-  const { items, people } = s.data.get();
+  const { items } = s.data.get();
   const mine = visibleBox(s.camera.get(), s.screen.get());
-  const views = [...s.live.peers]
-    .filter(([id, peer]) => peer.view && people.has(id))
-    .map(([id, peer]) => ({ box: peer.view!, color: people.get(id)!.color }));
-  const fit =
-    held ?? fitOf(bounds([...items.values(), mine, ...views.map(v => v.box)])!);
+  const fit = held ?? fitOf(bounds([...items.values(), mine])!);
   const rect = (b: Box) =>
     [
       (b.x - fit.x) * fit.scale,
@@ -60,10 +56,6 @@ const draw = (
   }
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1.5;
-  for (const v of views) {
-    ctx.strokeStyle = PERSON_COLORS[v.color];
-    ctx.strokeRect(...rect(v.box));
-  }
   ctx.strokeStyle = ME_COLOR;
   ctx.fillStyle = 'rgb(76 244 144 / 8%)';
   ctx.fillRect(...rect(mine));
@@ -72,7 +64,7 @@ const draw = (
   return fit;
 };
 
-/** The whole board, with this tab's view and everyone else's. Press to go there. */
+/** The whole board and this tab's view. Press to go there. */
 export const Minimap = () => {
   const s = useSession();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -102,7 +94,6 @@ export const Minimap = () => {
       s.data.subscribe(request),
       s.camera.subscribe(request),
       s.screen.subscribe(request),
-      s.live.onWake(request),
     ];
     return () => {
       cancelAnimationFrame(queued);

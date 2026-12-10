@@ -141,4 +141,15 @@ describe('voting', () => {
     expect([...test.db.voteRound.iter()]).toEqual([]);
     expect(() => alice.call(m.startVoting, { votesEach: 11 })).toThrow('votes');
   });
+
+  it('takes votes on notes, shapes and images only', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addSticker, { x: 0, y: 0, width: 72, height: 72, emoji: 0 });
+    const [sticker] = items(test);
+    alice.call(m.startVoting, { votesEach: 3 });
+    expect(() => alice.call(m.castVote, { itemId: sticker.id })).toThrow(
+      'no votes'
+    );
+  });
 });

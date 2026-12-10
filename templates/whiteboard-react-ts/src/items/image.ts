@@ -16,4 +16,5 @@ export const image: ItemView<'Image'> = {
     return `<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none" href="data:${row.mime};base64,${base64(row.bytes)}"/>`;
   },
   keepRatio: true,
+  votable: true,
 };
