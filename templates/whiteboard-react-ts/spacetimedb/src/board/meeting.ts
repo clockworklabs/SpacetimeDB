@@ -3,7 +3,6 @@ import { SenderError } from 'spacetimedb/server';
 import { TIMER_LONGEST } from '../limits';
 import type { Ctx } from '../schema';
 
-/** Runs the board's timer until `endsAt`, replacing any alarm it had. */
 export const runTimer = (ctx: Ctx, boardId: bigint, endsAt: bigint) => {
   if (endsAt - ctx.timestamp.microsSinceUnixEpoch > TIMER_LONGEST)
     throw new SenderError('Timers run an hour at most');
@@ -21,12 +20,11 @@ export const ringTimer = (ctx: Ctx, boardId: bigint) => {
   const row = ctx.db.timer.boardId.find(boardId);
   // A stopped or extended timer leaves nothing for an old alarm to ring.
   if (
-    !row ||
-    row.done ||
-    row.endsAt.microsSinceUnixEpoch > ctx.timestamp.microsSinceUnixEpoch
+    row &&
+    !row.done &&
+    row.endsAt.microsSinceUnixEpoch <= ctx.timestamp.microsSinceUnixEpoch
   )
-    return;
-  ctx.db.timer.boardId.update({ ...row, done: true });
+    ctx.db.timer.boardId.update({ ...row, done: true });
 };
 
 export const clearTimer = (ctx: Ctx, boardId: bigint) => {
@@ -45,7 +43,6 @@ export const openRound = (ctx: Ctx, boardId: bigint) => {
   return round;
 };
 
-/** Closes the open round and stores its counts. */
 export const closeRound = (ctx: Ctx, boardId: bigint) => {
   const round = openRound(ctx, boardId);
   const counts = new Map<bigint, number>();

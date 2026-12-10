@@ -13,6 +13,7 @@ import {
   note,
   onBoard,
   OTHER_CODE,
+  pasteNote,
   points,
   selectedBy,
   stroke,
@@ -73,14 +74,12 @@ describe('items', () => {
       mime,
       bytes: new Uint8Array(size),
     });
-    expect(() => alice.call(m.addImage, picture(10, 'text/html'))).toThrow(
-      'type'
-    );
-    expect(() => alice.call(m.addImage, picture(IMAGE_BYTES + 1))).toThrow(
-      'large'
-    );
-    expect(() => alice.call(m.addImage, picture(0))).toThrow('empty');
-    alice.call(m.addImage, picture(100));
+    const upload = (size: number, mime?: string) => () =>
+      alice.call(m.addImage, picture(size, mime));
+    expect(upload(10, 'text/html')).toThrow('type');
+    expect(upload(IMAGE_BYTES + 1)).toThrow('large');
+    expect(upload(0)).toThrow('empty');
+    upload(100)();
     const [row] = items(test);
     expect(row.kind.tag).toBe('Image');
     alice.call(m.deleteItems, { itemIds: [row.id] });
@@ -91,10 +90,8 @@ describe('items', () => {
       n + IMAGE_BYTES <= IMAGE_BYTES_PER_BOARD;
       n += IMAGE_BYTES
     )
-      alice.call(m.addImage, picture(IMAGE_BYTES));
-    expect(() => alice.call(m.addImage, picture(IMAGE_BYTES))).toThrow(
-      'too many'
-    );
+      upload(IMAGE_BYTES)();
+    expect(upload(IMAGE_BYTES)).toThrow('too many');
 
     // A deleted picture's room goes to the next upload, and undoing the
     // delete then skips the picture that is gone.
@@ -107,15 +104,7 @@ describe('items', () => {
     expect(items(test).some(i => i.id === row.id)).toBe(false);
 
     const [bob] = onBoard(test, OTHER_CODE, 'bob');
-    const pasted = {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 200,
-      color: 0,
-      kind: row.kind,
-      points: undefined,
-    };
+    const pasted = { ...pasteNote(), kind: row.kind };
     expect(() =>
       bob.call(m.pasteItems, { items: [pasted], links: [] })
     ).toThrow('not on this board');
@@ -250,16 +239,7 @@ describe('items', () => {
   it('pastes items through the same checks', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
-    const kind = { tag: 'Note' as const, value: { text: 'pasted' } };
-    const item = {
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      color: 0,
-      kind,
-      points: undefined,
-    };
+    const item = pasteNote('pasted');
     alice.call(m.pasteItems, {
       items: [item, { ...item, x: 200 }],
       links: [{ from: 0, to: 1 }],

@@ -1,25 +1,10 @@
 import { ITEMS_PER_CHANGE } from '../../spacetimedb/src/limits.ts';
 import type { Point } from '../board/geometry.ts';
-import type { Session } from '../board/session.ts';
 import { viewOf } from '../items/index.ts';
 import type { Tool } from './types.ts';
 
-/** Eraser radius in screen pixels. */
+/** In screen pixels. */
 const RADIUS = 10;
-
-const hits = (s: Session, at: Point, found: Set<bigint>) => {
-  const { items, points, selection } = s.data.get();
-  const radius = RADIUS / s.camera.get().zoom;
-  let added = false;
-  for (const item of items.values()) {
-    if (found.has(item.id) || selection.has(item.id)) continue;
-    if (viewOf(item).erases?.(item, points.get(item.id), at, radius)) {
-      found.add(item.id);
-      added = true;
-    }
-  }
-  return added;
-};
 
 export const eraserTool: Tool = {
   label: 'Eraser',
@@ -29,7 +14,15 @@ export const eraserTool: Tool = {
   down(s, { at }) {
     const found = new Set<bigint>();
     const sweep = (p: Point) => {
-      if (hits(s, p, found)) s.draft.set({ removing: new Set(found) });
+      const { items, points, selection } = s.data.get();
+      const radius = RADIUS / s.camera.get().zoom;
+      const before = found.size;
+      for (const item of items.values()) {
+        if (found.has(item.id) || selection.has(item.id)) continue;
+        if (viewOf(item).erases?.(item, points.get(item.id), p, radius))
+          found.add(item.id);
+      }
+      if (found.size > before) s.draft.set({ removing: new Set(found) });
     };
     sweep(at);
     return {

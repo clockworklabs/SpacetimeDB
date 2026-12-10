@@ -18,6 +18,5 @@ export const frame: ItemView<'Frame'> = {
       `<text x="${x + PAD}" y="${y + PAD + TITLE_SIZE}" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="${TITLE_SIZE}" font-weight="700" fill="${color}">${escapeXml(item.kind.value.title)}</text>`
     );
   },
-  keepRatio: false,
   back: true,
 };

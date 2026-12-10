@@ -4,7 +4,7 @@ import type { StrokePoint } from '../module_bindings/types.ts';
 import { useStore } from '../util/store.ts';
 import { TOOLS } from '../tools/index.ts';
 import type { Tool } from '../tools/types.ts';
-import { bounds, HANDLES } from './geometry.ts';
+import { bounds, grow, HANDLES } from './geometry.ts';
 import { strokeOutline } from './strokes.ts';
 import { useMeId } from './people.ts';
 import { useSelection } from './selection.ts';
@@ -36,18 +36,12 @@ export const Ink = () => {
       bigint,
       { points: StrokePoint[]; color: number; thickness: number }
     >();
-    for (const row of [...rows.values()].sort((a, b) =>
-      a.id < b.id ? -1 : 1
-    )) {
-      if (row.presenceId === meId) continue;
-      const stroke = byTab.get(row.presenceId);
-      if (stroke) stroke.points = [...stroke.points, ...row.points];
-      else
-        byTab.set(row.presenceId, {
-          points: row.points,
-          color: row.color,
-          thickness: row.thickness,
-        });
+    const sorted = [...rows.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    for (const { presenceId, points, color, thickness } of sorted) {
+      if (presenceId === meId) continue;
+      const stroke = byTab.get(presenceId);
+      if (stroke) stroke.points = [...stroke.points, ...points];
+      else byTab.set(presenceId, { points, color, thickness });
     }
     return [...byTab];
   }, [rows, meId]);
@@ -60,7 +54,6 @@ export const Ink = () => {
   );
 };
 
-/** What the current tool shows while pressed. */
 export const ToolPreview = () => {
   const s = useSession();
   const tool = useStore(s.ui, u => u.tool);
@@ -72,7 +65,9 @@ export const ToolPreview = () => {
   );
 };
 
-/** This tab's selection frame and resize handles. */
+const resizeCursor = (h: number, v: number) =>
+  `${h === 0 ? 'ns' : v === 0 ? 'ew' : h === v ? 'nwse' : 'nesw'}-resize`;
+
 export const SelectionFrame = () => {
   const s = useSession();
   const ids = useSelection(s);
@@ -86,12 +81,7 @@ export const SelectionFrame = () => {
   const pad = 6 / zoom;
   const size = 10 / zoom;
   const hit = 24 / zoom;
-  const outer = {
-    x: box.x - pad,
-    y: box.y - pad,
-    width: box.width + pad * 2,
-    height: box.height + pad * 2,
-  };
+  const outer = grow(box, pad);
   return (
     <div
       className="selection"
@@ -114,14 +104,7 @@ export const SelectionFrame = () => {
               top: ((v + 1) / 2) * outer.height - hit / 2,
               width: hit,
               height: hit,
-              cursor:
-                h === 0
-                  ? 'ns-resize'
-                  : v === 0
-                    ? 'ew-resize'
-                    : h === v
-                      ? 'nwse-resize'
-                      : 'nesw-resize',
+              cursor: resizeCursor(h, v),
             }}
           >
             <span

@@ -10,7 +10,6 @@ import type { Session } from './session.ts';
 
 const ZOOM_STEP = 1.25;
 
-/** Actions shared by keys, buttons and menus. */
 export const commands = (s: Session) => {
   const zoomTo = (zoom: number) => {
     const { width, height } = s.screen.get();
@@ -18,6 +17,11 @@ export const commands = (s: Session) => {
     s.camera.animate(
       zoomAt(s.camera.get(), { x: width / 2, y: height / 2 }, zoom)
     );
+  };
+
+  const withSelection = (act: (itemIds: bigint[]) => unknown) => {
+    const itemIds = selectionOf(s);
+    if (itemIds.length) void act(itemIds);
   };
 
   const selectedRows = () => {
@@ -49,25 +53,17 @@ export const commands = (s: Session) => {
         void s.call('deleteLink', { linkId: link });
         return;
       }
-      const ids = selectionOf(s);
-      if (ids.length) void s.call('deleteItems', { itemIds: ids });
+      withSelection(itemIds => s.call('deleteItems', { itemIds }));
     },
-    duplicate() {
-      const ids = selectionOf(s);
-      if (ids.length) void s.call('duplicateItems', { itemIds: ids });
-    },
-    bringToFront() {
-      const ids = selectionOf(s);
-      if (ids.length) void s.call('bringToFront', { itemIds: ids });
-    },
-    nudge(dx: number, dy: number) {
-      const ids = selectionOf(s);
-      if (ids.length) void s.call('nudgeItems', { itemIds: ids, dx, dy });
-    },
+    duplicate: () =>
+      withSelection(itemIds => s.call('duplicateItems', { itemIds })),
+    bringToFront: () =>
+      withSelection(itemIds => s.call('bringToFront', { itemIds })),
+    nudge: (dx: number, dy: number) =>
+      withSelection(itemIds => s.call('nudgeItems', { itemIds, dx, dy })),
     recolor(color: number) {
       s.ui.patch({ color });
-      const ids = selectionOf(s);
-      if (ids.length) void s.call('recolorItems', { itemIds: ids, color });
+      withSelection(itemIds => s.call('recolorItems', { itemIds, color }));
     },
     selectAll: () => void selectAll(s),
     clearSelection: () => void select(s, []),
@@ -77,7 +73,7 @@ export const commands = (s: Session) => {
         s.ui.patch({ editing: row.id });
     },
 
-    copy(): string | undefined {
+    copy() {
       const rows = selectedRows();
       if (!rows.length) return undefined;
       const { points, links } = s.data.get();
@@ -92,7 +88,6 @@ export const commands = (s: Session) => {
       if (dropped) s.ui.notify('Images paste only on the board they came from');
       if (items.length) void s.call('pasteItems', { items, links });
     },
-    /** Adds image files at `at`, or the middle of the view. */
     addImages(files: File[], at?: Point) {
       void addImageFiles(s, files, at ?? viewCenter());
     },
@@ -120,9 +115,7 @@ export const commands = (s: Session) => {
       });
     },
 
-    setSpotlight(on: boolean) {
-      void s.call('setSpotlight', { on });
-    },
+    setSpotlight: (on: boolean) => void s.call('setSpotlight', { on }),
 
     async exportPng() {
       const { items, points, links, images } = s.data.get();

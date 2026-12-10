@@ -24,11 +24,10 @@ const targetAt = (e: { clientX: number; clientY: number }): Target => {
   return { kind: 'empty' };
 };
 
-/** Pointer, wheel and touch input on the board. */
 export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
   useEffect(() => {
     const el = ref.current!;
-    const screenOf = (e: { clientX: number; clientY: number }): Point => {
+    const screenOf = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
@@ -46,8 +45,6 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
     let space = false;
     const touches = new Map<number, Point>();
     let pinch: { distance: number; mid: Point } | undefined;
-
-    const userMoved = () => s.stopFollowing();
 
     const endGesture = (cancel: boolean, e?: PointerEvent) => {
       if (!gesture) return;
@@ -112,7 +109,7 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
           y: zoomed.y - (next.mid.y - pinch.mid.y) / zoomed.zoom,
         });
         pinch = next;
-        userMoved();
+        s.stopFollowing();
         return;
       }
       if (pan) {
@@ -124,7 +121,7 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
           y: cam.y - (p.y - pan!.last.y) / zoom,
         }));
         pan.last = p;
-        userMoved();
+        s.stopFollowing();
         return;
       }
       if (gesture) gesture.move(eventOf(e));
@@ -154,23 +151,24 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const cam = s.camera.get();
+      // Line and page scrolls count as 30 pixels a step.
+      const scale = e.deltaMode ? 30 : 1;
       if (e.ctrlKey || e.metaKey) {
         s.camera.set(
           zoomAt(
             cam,
             screenOf(e),
-            cam.zoom * Math.exp(-e.deltaY * WHEEL_ZOOM * (e.deltaMode ? 30 : 1))
+            cam.zoom * Math.exp(-e.deltaY * WHEEL_ZOOM * scale)
           )
         );
       } else {
-        const scale = e.deltaMode ? 30 : 1;
         s.camera.set({
           ...cam,
           x: cam.x + (e.deltaX * scale) / cam.zoom,
           y: cam.y + (e.deltaY * scale) / cam.zoom,
         });
       }
-      userMoved();
+      s.stopFollowing();
     };
 
     const doubleClick = (e: MouseEvent) => {

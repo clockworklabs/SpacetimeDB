@@ -15,7 +15,7 @@ import type {
   VoteResult,
   VoteRound,
 } from '../module_bindings/types.ts';
-import { createStore, type Store } from '../util/store.ts';
+import { createStore } from '../util/store.ts';
 
 type Rows = {
   items: Item;
@@ -23,17 +23,12 @@ type Rows = {
   images: Image;
   links: Link;
   people: Presence;
-  /** Keyed by item id. */
   selection: Selection;
   ink: Ink;
-  /** Keyed by presence id. */
   bubbles: Bubble;
   spotlights: Spotlight;
-  /** Keyed by board id. */
   timers: Timer;
-  /** Keyed by board id. */
   voteRounds: VoteRound;
-  /** Keyed by item id. */
   voteResults: VoteResult;
   /** This person's votes, while a round is open. */
   myVotes: Vote;
@@ -42,13 +37,10 @@ type Field = keyof Rows;
 
 export type BoardData = {
   status: 'loading' | 'ready' | 'missing' | 'failed';
-  /** Why the subscription failed. */
   error?: string;
   board: Board | undefined;
 } & { readonly [F in Field]: ReadonlyMap<bigint, Rows[F]> };
 
-// Board views have no primary key, so a changed row arrives as a delete and
-// an insert, in either order. A delete only removes the row it names.
 type Table<R> = {
   iter(): Iterable<R>;
   onInsert(cb: (ctx: EventContext, row: R) => void): void;
@@ -66,106 +58,64 @@ type Spec<R> = {
 const json = (value: unknown) =>
   JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? `${v}n` : v));
 const equal = (a: unknown, b: unknown) => json(a) === json(b);
+const always = () => true;
 
-const specs = (conn: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
-  items: {
-    table: conn.db.boardItems,
-    view: 'board_items',
-    key: r => r.id,
-    same: (a, b) => a.stamp === b.stamp,
-  },
-  points: {
-    table: conn.db.boardStrokePoints,
-    view: 'board_stroke_points',
-    key: r => r.itemId,
-    same: () => true,
-  },
-  images: {
-    table: conn.db.boardImages,
-    view: 'board_images',
-    key: r => r.id,
-    same: () => true,
-  },
-  links: {
-    table: conn.db.boardLinks,
-    view: 'board_links',
-    key: r => r.id,
-    same: equal,
-  },
-  people: {
-    table: conn.db.boardPresence,
-    view: 'board_presence',
-    key: r => r.id,
-    same: equal,
-  },
-  selection: {
-    table: conn.db.boardSelection,
-    view: 'board_selection',
-    key: r => r.itemId,
-    same: equal,
-  },
-  ink: {
-    table: conn.db.boardInk,
-    view: 'board_ink',
-    key: r => r.id,
-    same: equal,
-  },
-  bubbles: {
-    table: conn.db.boardBubbles,
-    view: 'board_bubbles',
-    key: r => r.presenceId,
-    same: equal,
-  },
-  spotlights: {
-    table: conn.db.boardSpotlight,
-    view: 'board_spotlight',
-    key: r => r.boardId,
-    same: equal,
-  },
-  timers: {
-    table: conn.db.boardTimer,
-    view: 'board_timer',
-    key: r => r.boardId,
-    same: equal,
-  },
-  voteRounds: {
-    table: conn.db.boardVoteRound,
-    view: 'board_vote_round',
-    key: r => r.boardId,
-    same: equal,
-  },
-  voteResults: {
-    table: conn.db.boardVoteResults,
-    view: 'board_vote_results',
-    key: r => r.itemId,
-    same: equal,
-  },
-  myVotes: {
-    table: conn.db.myVotes,
-    view: 'my_votes',
-    key: r => r.id,
-    same: equal,
-  },
+// Board views have no primary key, so a changed row arrives as a delete and
+// an insert, in either order. `same` tells whether a delete names the row held.
+const spec = <R>(
+  table: Table<R>,
+  view: string,
+  key: (row: R) => bigint,
+  same: (a: R, b: R) => boolean = equal
+): Spec<R> => ({ table, view, key, same });
+
+const specs = ({ db }: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
+  items: spec(
+    db.boardItems,
+    'board_items',
+    r => r.id,
+    (a, b) => a.stamp === b.stamp
+  ),
+  points: spec(
+    db.boardStrokePoints,
+    'board_stroke_points',
+    r => r.itemId,
+    always
+  ),
+  images: spec(db.boardImages, 'board_images', r => r.id, always),
+  links: spec(db.boardLinks, 'board_links', r => r.id),
+  people: spec(db.boardPresence, 'board_presence', r => r.id),
+  selection: spec(db.boardSelection, 'board_selection', r => r.itemId),
+  ink: spec(db.boardInk, 'board_ink', r => r.id),
+  bubbles: spec(db.boardBubbles, 'board_bubbles', r => r.presenceId),
+  spotlights: spec(db.boardSpotlight, 'board_spotlight', r => r.boardId),
+  timers: spec(db.boardTimer, 'board_timer', r => r.boardId),
+  voteRounds: spec(db.boardVoteRound, 'board_vote_round', r => r.boardId),
+  voteResults: spec(db.boardVoteResults, 'board_vote_results', r => r.itemId),
+  myVotes: spec(db.myVotes, 'my_votes', r => r.id),
 });
 
-const empty = (fields: Field[]): BoardData =>
-  ({
-    status: 'loading',
-    board: undefined,
-    ...Object.fromEntries(fields.map(f => [f, new Map()])),
-  }) as BoardData;
-
-type BoardDataStore = Store<BoardData> & { close(): void };
-
 /**
- * Subscribes to one board's views. The cache holds rows from every board this
- * connection has looked at, so rows are kept only for this board.
+ * The client cache holds rows from every board this connection has opened, so
+ * keep only this board's.
  */
-export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
+export const openBoard = (conn: DbConnection, code: string) => {
   const all = specs(conn);
   const fields = Object.keys(all) as Field[];
-  const store = createStore(empty(fields));
   let boardId: bigint | undefined;
+
+  const snapshot = (status: BoardData['status'], board?: Board) => {
+    const data: Record<string, unknown> = { status, board };
+    for (const field of fields) {
+      const { table, key } = all[field] as Spec<Rows[Field]>;
+      const rows = new Map<bigint, Rows[Field]>();
+      for (const row of table.iter())
+        if (row.boardId === boardId) rows.set(key(row), row);
+      data[field] = rows;
+    }
+    return data as BoardData;
+  };
+  const store = createStore(snapshot('loading'));
   let draft: Partial<{ [F in Field]: Map<bigint, Rows[F]> }> = {};
   let queued = false;
 
@@ -180,11 +130,7 @@ export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
     change: (rows: Map<bigint, Rows[F]>) => void
   ) => {
     const current = store.get()[field] as ReadonlyMap<bigint, Rows[F]>;
-    const rows = (draft[field] ??= new Map(current) as never) as Map<
-      bigint,
-      Rows[F]
-    >;
-    change(rows);
+    change((draft[field] ??= new Map(current) as never));
     if (!queued) {
       queued = true;
       queueMicrotask(flush);
@@ -217,20 +163,8 @@ export const openBoard = (conn: DbConnection, code: string): BoardDataStore => {
   const load = () => {
     const board = [...conn.db.boardByCode.iter()].find(b => b.code === code);
     boardId = board?.id;
-    const next = {
-      ...empty(fields),
-      status: board ? 'ready' : 'missing',
-      board,
-    } as BoardData;
-    for (const field of fields) {
-      const { table, key } = all[field] as Spec<Rows[Field]>;
-      const rows = new Map<bigint, Rows[Field]>();
-      for (const row of table.iter())
-        if (row.boardId === boardId) rows.set(key(row), row);
-      (next as Record<Field, unknown>)[field] = rows;
-    }
     draft = {};
-    store.set(next);
+    store.set(snapshot(board ? 'ready' : 'missing', board));
   };
 
   const quoted = `'${code}'`;

@@ -3,7 +3,6 @@ import { usePeople } from '../board/people.ts';
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 
-/** Tells screen reader users who joins and leaves, whom they follow, and when the connection drops. */
 export const Announcer = () => {
   const s = useSession();
   const people = usePeople(s);

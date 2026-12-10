@@ -3,25 +3,22 @@ import { BOARD_IDLE_TIME, EMPTY_BOARD_TIME } from '../limits';
 import type { Ctx } from '../schema';
 import { clearTimer, clearVoting } from './meeting';
 
-/** When the sweep deletes a board nobody is on. Empty boards go sooner. */
 export const expiryOf = (ctx: Ctx, usage: { items: number }) =>
   new Timestamp(
     ctx.timestamp.microsSinceUnixEpoch +
       (usage.items ? BOARD_IDLE_TIME : EMPTY_BOARD_TIME)
   );
 
-/** Restarts the board's idle clock. */
 export const touchBoard = (ctx: Ctx, boardId: bigint) => {
   const usage = ctx.db.boardUsage.boardId.find(boardId);
-  if (usage) {
+  if (usage)
     ctx.db.boardUsage.boardId.update({
       ...usage,
       expiresAt: expiryOf(ctx, usage),
     });
-  }
 };
 
-/** Deletes a board nobody is on, with everything on it. */
+/** Only for a board nobody is on. */
 export const deleteBoard = (ctx: Ctx, boardId: bigint) => {
   ctx.db.item.boardId.delete(boardId);
   ctx.db.strokePoints.boardId.delete(boardId);

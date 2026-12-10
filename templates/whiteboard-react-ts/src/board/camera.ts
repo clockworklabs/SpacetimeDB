@@ -39,7 +39,6 @@ export const zoomAt = (cam: Camera, screen: Point, zoom: number): Camera => {
   return { x: p.x - screen.x / next, y: p.y - screen.y / next, zoom: next };
 };
 
-/** A camera that shows all of `box`, centered. */
 export const showing = (
   box: Box,
   size: Size,
@@ -66,8 +65,6 @@ export const showing = (
 };
 
 const ease = (t: number) => 1 - (1 - t) ** 3;
-const reducedMotion = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const createCamera = () => {
   const store = createStore<Camera>({ x: -400, y: -300, zoom: 1 });
@@ -87,20 +84,18 @@ export const createCamera = () => {
     },
     animate(to: Camera) {
       stop();
-      if (reducedMotion()) return store.set(to);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        return store.set(to);
       const from = store.get();
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / ANIMATION_MS);
         const k = ease(t);
-        // Interpolate zoom in log space so it feels even.
-        const zoom = Math.exp(
-          Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * k
-        );
         store.set({
           x: from.x + (to.x - from.x) * k,
           y: from.y + (to.y - from.y) * k,
-          zoom,
+          // Eases zoom in log space so it feels even.
+          zoom: from.zoom * (to.zoom / from.zoom) ** k,
         });
         frame = t < 1 ? requestAnimationFrame(step) : 0;
       };

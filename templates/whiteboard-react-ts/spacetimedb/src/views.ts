@@ -153,7 +153,6 @@ export const boardVoteResults = spacetimedb.anonymousView(
     )
 );
 
-/** The caller's own votes on a board. */
 export const myVotes = spacetimedb.view(
   { name: 'my_votes', public: true },
   code,

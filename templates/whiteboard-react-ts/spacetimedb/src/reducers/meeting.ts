@@ -11,12 +11,9 @@ export const startTimer = spacetimedb.reducer(
   (ctx, { seconds }) => {
     const me = actOnBoard(ctx);
     if (seconds < 1) throw new SenderError('Timers run a second at least');
-    const micros = BigInt(seconds) * 1_000_000n;
-    meeting.runTimer(
-      ctx,
-      me.boardId,
-      ctx.timestamp.microsSinceUnixEpoch + micros
-    );
+    const endsAt =
+      ctx.timestamp.microsSinceUnixEpoch + BigInt(seconds) * 1_000_000n;
+    meeting.runTimer(ctx, me.boardId, endsAt);
   }
 );
 
@@ -45,7 +42,7 @@ export const ringTimer = spacetimedb.reducer(
   }
 );
 
-/** Opens a round, clearing the last one. Anyone on the board may run one. */
+/** Clears the last round. Anyone on the board may run one. */
 export const startVoting = spacetimedb.reducer(
   { votesEach: t.u8() },
   (ctx, { votesEach }) => {
@@ -57,7 +54,7 @@ export const startVoting = spacetimedb.reducer(
   }
 );
 
-/** One vote on an item. A person may put several on one item. */
+/** A person may put several votes on one item. */
 export const castVote = spacetimedb.reducer(
   { itemId: t.u64() },
   (ctx, { itemId }) => {
@@ -91,7 +88,6 @@ export const retractVote = spacetimedb.reducer(
   }
 );
 
-/** Closes the round and shows the counts. */
 export const endVoting = spacetimedb.reducer(ctx => {
   meeting.closeRound(ctx, actOnBoard(ctx).boardId);
 });

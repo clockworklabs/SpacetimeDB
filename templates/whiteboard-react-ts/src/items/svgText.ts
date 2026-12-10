@@ -43,7 +43,7 @@ export const svgLines = (
     size,
     color,
     centered,
-  }: { x: number; y: number; size: number; color: string; centered: boolean }
+  }: { x: number; y: number; size: number; color: string; centered?: boolean }
 ) => {
   const lineHeight = size * 1.35;
   const top = centered ? y - (lines.length * lineHeight) / 2 : y;

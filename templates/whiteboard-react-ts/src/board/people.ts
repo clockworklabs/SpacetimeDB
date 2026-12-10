@@ -6,11 +6,10 @@ import type { Session } from './session.ts';
 
 export type Person = Presence & { me: boolean; paint: string; initial: string };
 
-/** The color a person is drawn in. This tab always sees itself in its own color. */
+/** This tab always draws itself in `ME_COLOR`. */
 export const paintOf = (person: Presence | undefined, meId?: bigint) =>
   person && person.id === meId ? ME_COLOR : PERSON_COLORS[person?.color ?? 0];
 
-/** Everyone on the board, this tab first, each with the color it is drawn in. */
 export const usePeople = (s: Session): Person[] => {
   const people = useStore(s.data, d => d.people);
   const meId = useMeId(s);
@@ -31,7 +30,4 @@ export const useMe = (s: Session) => useStore(s.data, d => s.me(d));
 export const useMeId = (s: Session) => useStore(s.data, d => s.me(d)?.id);
 
 export const useSpotlight = (s: Session) =>
-  useStore(s.data, d => {
-    for (const spot of d.spotlights.values()) return spot.presenceId;
-    return undefined;
-  });
+  useStore(s.data, d => d.spotlights.values().next().value?.presenceId);

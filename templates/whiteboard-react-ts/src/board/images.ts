@@ -13,7 +13,7 @@ const GAP = 24;
 const encode = (canvas: HTMLCanvasElement, type: string, quality: number) =>
   new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, quality));
 
-/** Re-encodes an image small enough to store. Drops its metadata too. */
+/** Re-encodes an image small enough to store, dropping its metadata. */
 const shrink = async (file: Blob) => {
   const bitmap = await createImageBitmap(file);
   const { width, height } = bitmap;
@@ -47,9 +47,8 @@ const shrink = async (file: Blob) => {
 /** Adds image files side by side, the first centered on `at`. */
 export const addImageFiles = async (s: Session, files: File[], at: Point) => {
   let left: number | undefined;
-  for (const file of files
-    .filter(f => f.type.startsWith('image/'))
-    .slice(0, AT_ONCE)) {
+  const images = files.filter(f => f.type.startsWith('image/'));
+  for (const file of images.slice(0, AT_ONCE)) {
     try {
       const { blob, width, height } = await shrink(file);
       const fit = Math.min(1, IMAGE_SIZE / Math.max(width, height));

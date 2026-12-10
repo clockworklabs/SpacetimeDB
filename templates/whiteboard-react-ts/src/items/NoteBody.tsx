@@ -5,7 +5,7 @@ import { TextEditor } from './TextEditor.tsx';
 import type { BodyProps } from './types.ts';
 
 export const NoteBody = ({ item, editing }: BodyProps<'Note'>) => {
-  const session = useSession();
+  const s = useSession();
   const { text } = item.kind.value;
   return (
     <div
@@ -18,8 +18,8 @@ export const NoteBody = ({ item, editing }: BodyProps<'Note'>) => {
           itemId={item.id}
           text={text}
           onTab={async below => {
-            const row = session.data.get().items.get(item.id);
-            if (row) await nextNote(session, row, below);
+            const row = s.data.get().items.get(item.id);
+            if (row) await nextNote(s, row, below);
           }}
         />
       ) : (

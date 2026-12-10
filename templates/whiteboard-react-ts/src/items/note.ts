@@ -26,10 +26,8 @@ export const note: ItemView<'Note'> = {
         y: item.y + PAD,
         size: SIZE,
         color: INK,
-        centered: false,
       })
     );
   },
-  keepRatio: false,
   votable: true,
 };

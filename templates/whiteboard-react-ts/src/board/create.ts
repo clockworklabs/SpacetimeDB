@@ -17,9 +17,8 @@ const selectedAfter = (s: Session, after: bigint) =>
   new Promise<bigint | undefined>(resolve => {
     const find = () => {
       const me = s.me()?.id;
-      for (const sel of s.data.get().selection.values()) {
+      for (const sel of s.data.get().selection.values())
         if (sel.presenceId === me && sel.itemId > after) return sel.itemId;
-      }
       return undefined;
     };
     const done = (id: bigint | undefined) => {
@@ -36,7 +35,6 @@ const selectedAfter = (s: Session, after: bigint) =>
     if (now !== undefined) done(now);
   });
 
-/** Adds an item and opens its text for typing. */
 export const addAndEdit = async (s: Session, add: () => Promise<boolean>) => {
   const before = newest(s);
   if (!(await add())) return;
@@ -47,7 +45,6 @@ export const addAndEdit = async (s: Session, add: () => Promise<boolean>) => {
 export const addNote = (s: Session, box: Box, color: number) =>
   addAndEdit(s, () => s.call('addNote', { ...box, color, text: '' }));
 
-/** Starts a note beside `from`: to the right, or below when `below`. */
 export const nextNote = (s: Session, from: Item, below: boolean) =>
   addNote(
     s,

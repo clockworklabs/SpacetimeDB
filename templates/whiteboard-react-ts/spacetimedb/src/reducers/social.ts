@@ -17,16 +17,14 @@ export const say = spacetimedb.reducer(
       ...mine,
       lastChatAt: ctx.timestamp,
     });
-
     ctx.db.bubble.presenceId.delete(me.id);
     const said = text.trim();
-    if (said) {
+    if (said)
       ctx.db.bubble.insert({
         presenceId: me.id,
         boardId: me.boardId,
         text: said,
       });
-    }
   }
 );
 
@@ -44,7 +42,6 @@ export const setSpotlight = spacetimedb.reducer(
   }
 );
 
-/** Records whose view this tab follows. */
 export const setFollowing = spacetimedb.reducer(
   { presenceId: t.option(t.u64()) },
   (ctx, { presenceId }) => {

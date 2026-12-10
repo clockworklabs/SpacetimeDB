@@ -3,6 +3,7 @@ import { useVoteRound } from '../board/votes.ts';
 import { VOTES_EACH } from '../config.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TipButton } from './Tooltip.tsx';
 import { TrayMenu } from './Tray.tsx';
 
 export const VoteMenu = () => {
@@ -11,14 +12,13 @@ export const VoteMenu = () => {
     <TrayMenu
       label="Vote"
       options={VOTES_EACH.map(n => ({
-        label: `${n === 1 ? '1 vote' : `${n} votes`} each`,
+        label: `${n} ${n === 1 ? 'vote' : 'votes'} each`,
         pick: () => void s.call('startVoting', { votesEach: n }),
       }))}
     />
   );
 };
 
-/** Votes left while a round is open, then the total once it closes. */
 export const VotePill = () => {
   const s = useSession();
   const round = useVoteRound(s);
@@ -44,20 +44,17 @@ export const VotePill = () => {
           End
         </button>
       )}
-      <button
-        className="icon-button"
-        aria-label="Clear votes"
-        data-tip="Clear votes"
+      <TipButton
+        tip="Clear votes"
         disabled={!online}
         onClick={() => void s.call('clearVoting', {})}
       >
         <Icon d={ICONS.stop} size={18} />
-      </button>
+      </TipButton>
     </div>
   );
 };
 
-/** On each item: this person's votes and buttons while open, the count once closed. */
 export const VoteChip = ({
   itemId,
   open,

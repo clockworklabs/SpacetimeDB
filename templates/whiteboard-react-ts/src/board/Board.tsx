@@ -36,13 +36,9 @@ import {
 import { useBoardInput } from './useBoardInput.ts';
 import { useKeys } from './useKeys.ts';
 
-/** Grid dot spacing in board units. */
 const GRID = 24;
 
-/**
- * Joins the board, and joins again after a reconnect, taking back the old
- * presence. A refused join leaves with the reason.
- */
+/** Rejoins after a reconnect, taking back the old presence. */
 const useJoin = (s: Session, onLeave: (error: string) => void) => {
   const { isActive, connectionId } = useSpacetimeDB();
   const status = useStore(s.data, d => d.status);
@@ -74,7 +70,6 @@ const useJoin = (s: Session, onLeave: (error: string) => void) => {
   );
 };
 
-/** Follows whoever turns on the spotlight, until it ends or this tab looks away. */
 const useSpotlightFollow = (s: Session) => {
   const holder = useSpotlight(s);
   const meId = useMe(s)?.id;
@@ -102,7 +97,7 @@ const useShareFollowing = (s: Session) => {
   }, [s, me, following]);
 };
 
-/** Places the world and the grid from the camera, without a React render. */
+/** Moves the world and grid straight from the camera, skipping React. */
 const useCameraStyle = (
   s: Session,
   viewport: React.RefObject<HTMLElement>,
@@ -122,7 +117,7 @@ const useCameraStyle = (
   }, [s, viewport, world]);
 };
 
-/** Tracks the viewport size, and frames the board once its rows arrive. */
+/** Also frames the board once its rows arrive. */
 const useScreen = (s: Session, viewport: React.RefObject<HTMLElement>) => {
   const status = useStore(s.data, d => d.status);
   useLayoutEffect(() => {
@@ -224,7 +219,6 @@ const BoardScreen = ({ onLeave }: { onLeave: (error?: string) => void }) => {
   );
 };
 
-/** One open board. The session lives as long as the code and the connection. */
 export const Board = ({
   code,
   onLeave,

@@ -1,6 +1,5 @@
 import { createContext, useContext } from 'react';
 import type { DbConnection } from '../module_bindings/index.ts';
-import type { PointerAction, Presence } from '../module_bindings/types.ts';
 import { createActions } from '../spacetime/actions.ts';
 import { openBoard, type BoardData } from '../spacetime/boardData.ts';
 import { createLive, createPointerSender } from '../spacetime/live.ts';
@@ -18,11 +17,10 @@ export interface Draft {
   removing?: ReadonlySet<bigint>;
 }
 
-/** Everything one open board needs, shared through context. */
 export const createSession = (conn: DbConnection, code: string) => {
   const data = openBoard(conn, code);
   const ui = createUi();
-  const { call, latency } = createActions(conn, text => ui.notify(text));
+  const { call, latency } = createActions(conn, ui.notify);
   const live = createLive(data.get);
   const motion = createMotion(data.get, live);
   const camera = createCamera();
@@ -31,16 +29,14 @@ export const createSession = (conn: DbConnection, code: string) => {
   const online = createStore(false);
   /** This tab's last pointer position on the board. */
   const cursor = { x: 0, y: 0, known: false };
-  const pointer = createPointerSender((x, y, action: PointerAction) => {
+  const pointer = createPointerSender((x, y, action) => {
     void call('movePointer', { x, y, action }, { quiet: true });
   });
 
   let lastMe: bigint | undefined;
-  /**
-   * This tab's presence. Each tab has its own connection id, and a reconnect
-   * gets a new one, so the old presence stays mine until the rejoin replaces it.
-   */
-  const me = (d: BoardData = data.get()): Presence | undefined => {
+  // Each tab has its own connection id, and a reconnect gets a new one, so the
+  // old presence stays mine until the rejoin replaces it.
+  const me = (d: BoardData = data.get()) => {
     for (const p of d.people.values()) {
       if (p.connectionId.isEqual(conn.connectionId)) {
         lastMe = p.id;
@@ -71,7 +67,6 @@ export const createSession = (conn: DbConnection, code: string) => {
       me();
       return lastMe;
     },
-    /** Leaves a follow because this tab moved the view itself. */
     stopFollowing() {
       if (ui.get().following !== undefined) ui.patch({ following: undefined });
     },

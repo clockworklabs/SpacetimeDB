@@ -5,10 +5,6 @@ import { STARTERS } from '../config.ts';
 import { reducers } from '../module_bindings/index.ts';
 import { CODE_LENGTH, isCode, newCode, readCode } from '../util/codes.ts';
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : 'The request failed';
-
-/** Picks a name, then starts a board or joins one by code. */
 export const Join = ({
   connected,
   savedName,
@@ -43,7 +39,7 @@ export const Join = ({
       if (trimmed !== savedName) await setName({ name: trimmed });
       onOpen(await action());
     } catch (caught) {
-      setError(messageOf(caught));
+      setError(caught instanceof Error ? caught.message : 'The request failed');
     } finally {
       setBusy(false);
     }

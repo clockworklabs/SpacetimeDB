@@ -6,46 +6,8 @@ import { ITEM_COLORS, REACTIONS, STICKERS, THICKNESSES } from '../config.ts';
 import { TOOLS, type ToolId } from '../tools/index.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TipButton } from './Tooltip.tsx';
 import { TrayButton } from './Tray.tsx';
-
-/** The color the swatches show: the selection's, none when mixed, else the next color. */
-const useShownColor = () => {
-  const s = useSession();
-  const ids = useSelection(s);
-  const items = useStore(s.data, d => d.items);
-  const next = useStore(s.ui, u => u.color);
-  return useMemo(() => {
-    const colors = new Set(ids.flatMap(id => items.get(id)?.color ?? []));
-    if (colors.size === 0) return next;
-    return colors.size === 1 ? [...colors][0] : undefined;
-  }, [ids, items, next]);
-};
-
-const ToolButton = ({
-  id,
-  on,
-  disabled,
-}: {
-  id: ToolId;
-  on: boolean;
-  disabled: boolean;
-}) => {
-  const s = useSession();
-  const tool = TOOLS[id];
-  return (
-    <button
-      className={on ? 'icon-button on' : 'icon-button'}
-      aria-label={`${tool.label} (${tool.key})`}
-      aria-pressed={on}
-      data-tip={tool.label}
-      data-key={tool.key}
-      disabled={disabled}
-      onClick={() => s.ui.patch({ tool: id, tray: undefined })}
-    >
-      <Icon d={tool.icon} />
-    </button>
-  );
-};
 
 export const Swatches = ({
   run,
@@ -54,21 +16,29 @@ export const Swatches = ({
   run: Commands;
   disabled: boolean;
 }) => {
-  const shown = useShownColor();
+  const s = useSession();
+  const ids = useSelection(s);
+  const items = useStore(s.data, d => d.items);
+  const next = useStore(s.ui, u => u.color);
+  // The selection's color, none when mixed, else the color for new items.
+  const shown = useMemo(() => {
+    const colors = new Set(ids.flatMap(id => items.get(id)?.color ?? []));
+    if (colors.size === 0) return next;
+    return colors.size === 1 ? [...colors][0] : undefined;
+  }, [ids, items, next]);
   return (
     <>
       {ITEM_COLORS.map(({ name, value }, i) => (
-        <button
+        <TipButton
           key={name}
           className="icon-button swatch"
-          aria-label={name}
+          tip={name}
           aria-pressed={shown === i}
-          data-tip={name}
           disabled={disabled}
           onClick={() => run.recolor(i)}
         >
           <span style={{ '--swatch': value } as CSSProperties} />
-        </button>
+        </TipButton>
       ))}
     </>
   );
@@ -80,17 +50,16 @@ export const Thicknesses = ({ disabled }: { disabled: boolean }) => {
   return (
     <>
       {THICKNESSES.map(({ name, icon }, i) => (
-        <button
+        <TipButton
           key={name}
           className="icon-button thickness"
-          aria-label={name}
+          tip={name}
           aria-pressed={thickness === i}
-          data-tip={name}
           disabled={disabled}
           onClick={() => s.ui.patch({ thickness: i })}
         >
           <Icon d={ICONS.line} width={icon} />
-        </button>
+        </TipButton>
       ))}
     </>
   );
@@ -106,16 +75,15 @@ const ShapePicker = () => {
   return (
     <div className="panel" role="group" aria-label="Shape">
       {options.map(o => (
-        <button
+        <TipButton
           key={o.tag}
           className={shape === o.tag ? 'icon-button on' : 'icon-button'}
-          aria-label={o.name}
+          tip={o.name}
           aria-pressed={shape === o.tag}
-          data-tip={o.name}
           onClick={() => s.ui.patch({ shape: o.tag })}
         >
           <Icon d={o.icon} />
-        </button>
+        </TipButton>
       ))}
     </div>
   );
@@ -127,18 +95,17 @@ const StickerPicker = () => {
   return (
     <div className="panel" role="group" aria-label="Sticker">
       {STICKERS.map(({ emoji, name }, i) => (
-        <button
+        <TipButton
           key={name}
           className={
             sticker === i ? 'icon-button emoji on' : 'icon-button emoji'
           }
-          aria-label={name}
+          tip={name}
           aria-pressed={sticker === i}
-          data-tip={name}
           onClick={() => s.ui.patch({ sticker: i })}
         >
           {emoji}
-        </button>
+        </TipButton>
       ))}
     </div>
   );
@@ -149,12 +116,12 @@ const ReactionTray = ({ run }: { run: Commands }) => {
   return (
     <div className="panel" role="menu" aria-label="Reactions">
       {REACTIONS.map(({ emoji, name }, i) => (
-        <button
+        <TipButton
           key={name}
           className="icon-button emoji"
           role="menuitem"
-          aria-label={name}
-          data-tip={name}
+          tip={name}
+          // Shown in the tip only; the label stays the name.
           data-key={String(i + 1)}
           onClick={() => {
             run.react(i);
@@ -162,7 +129,7 @@ const ReactionTray = ({ run }: { run: Commands }) => {
           }}
         >
           {emoji}
-        </button>
+        </TipButton>
       ))}
     </div>
   );
@@ -183,35 +150,41 @@ export const Toolbar = ({ run }: { run: Commands }) => {
       </div>
       <div className="panel toolbar" role="toolbar" aria-label="Tools">
         {(Object.keys(TOOLS) as ToolId[]).map(id => (
-          <ToolButton key={id} id={id} on={tool === id} disabled={offline} />
+          <TipButton
+            key={id}
+            className={tool === id ? 'icon-button on' : 'icon-button'}
+            tip={TOOLS[id].label}
+            keys={TOOLS[id].key}
+            aria-pressed={tool === id}
+            disabled={offline}
+            onClick={() => s.ui.patch({ tool: id, tray: undefined })}
+          >
+            <Icon d={TOOLS[id].icon} />
+          </TipButton>
         ))}
         <span className="divider" />
         <Swatches run={run} disabled={offline} />
         <span className="divider" />
         <Thicknesses disabled={offline || tool !== 'pen'} />
         <span className="divider" />
-        <button
-          className="icon-button"
-          aria-label="Add image"
-          data-tip="Add image"
+        <TipButton
+          tip="Add image"
           disabled={offline}
           onClick={() => run.pickImages()}
         >
           <Icon d={ICONS.image} />
-        </button>
+        </TipButton>
         <TrayButton tray="reactions" label="React" shortcut="R">
           <Icon d={ICONS.react} />
         </TrayButton>
-        <button
-          className="icon-button"
-          aria-label="Cursor chat (/)"
-          data-tip="Cursor chat"
-          data-key="/"
+        <TipButton
+          tip="Cursor chat"
+          keys="/"
           disabled={offline}
           onClick={() => s.ui.patch({ chatting: true, tray: undefined })}
         >
           <Icon d={ICONS.chat} />
-        </button>
+        </TipButton>
       </div>
     </div>
   );

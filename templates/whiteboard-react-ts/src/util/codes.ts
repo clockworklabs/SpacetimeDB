@@ -2,8 +2,7 @@ import { CODE_PATTERN } from '../../spacetimedb/src/limits.ts';
 
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 8;
-// The largest multiple of the alphabet size below 256, so every letter is
-// equally likely.
+// Bytes from here up are dropped, so every letter is equally likely.
 const FAIR = 256 - (256 % ALPHABET.length);
 
 export const newCode = () => {

@@ -120,8 +120,7 @@ export const strokePoints = table(
   }
 );
 
-// Kept when its item is deleted, so undo can bring the picture back. When
-// the board's image caps are reached, rows no item uses are deleted.
+// Kept when its item is deleted, so undo can bring the picture back.
 export const image = table(
   { name: 'image' },
   {
@@ -195,7 +194,6 @@ export const spotlight = table(
   }
 );
 
-/** One countdown per board. `done` flips when the server's alarm rings. */
 export const timer = table(
   { name: 'timer' },
   {
@@ -205,7 +203,7 @@ export const timer = table(
   }
 );
 
-/** One voting round per board. Counts stay hidden until it closes. */
+// Counts stay hidden until the round closes.
 export const voteRound = table(
   { name: 'vote_round' },
   {
@@ -215,7 +213,6 @@ export const voteRound = table(
   }
 );
 
-/** A closed round's count for one item. */
 export const voteResult = table(
   { name: 'vote_result' },
   {
@@ -225,8 +222,7 @@ export const voteResult = table(
   }
 );
 
-// Private: views read only the caller's own rows, through `my_player` and
-// `my_votes`.
+// Private. Views show callers only their own `player` and `vote` rows.
 
 export const player = table(
   { name: 'player' },
@@ -238,8 +234,7 @@ export const player = table(
   }
 );
 
-// A person's votes, by identity, so a new tab can't vote again. Each
-// person sees only their own, through `my_votes`.
+// By identity, so a new tab can't vote again.
 export const vote = table(
   { name: 'vote' },
   {
@@ -277,8 +272,7 @@ export const boardUsage = table(
   }
 );
 
-// One undo or redo step. The change is apart, so reading a tab's steps
-// doesn't decode every change.
+// The change is a separate row, so listing a tab's steps doesn't decode it.
 export const history = table(
   { name: 'history' },
   {
@@ -360,7 +354,6 @@ export type ItemData = Infer<typeof ItemData>;
 export type ItemKind = Infer<typeof ItemKind>;
 export type ItemKindTag = ItemKind['tag'];
 export type PointsData = Infer<typeof PointsData>;
-export type StrokePoint = Infer<typeof StrokePoint>;
 export type Link = Infer<typeof link.rowType>;
 export type Presence = Infer<typeof presence.rowType>;
 export type Player = Infer<typeof player.rowType>;

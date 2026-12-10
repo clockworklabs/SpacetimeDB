@@ -1,5 +1,5 @@
 import { INK_POINTS_PER_TAB, MAX_SIZE } from '../../spacetimedb/src/limits.ts';
-import type { Point } from '../board/geometry.ts';
+import { clamp, type Point } from '../board/geometry.ts';
 import { pressureOf, strokeFrom, strokeGap } from '../board/strokes.ts';
 import { THICKNESSES } from '../config.ts';
 import type { StrokePoint } from '../module_bindings/types.ts';
@@ -25,15 +25,13 @@ export const penTool: Tool = {
     const thickness = THICKNESSES[index].value;
     const first = { x: Math.round(at.x), y: Math.round(at.y) };
     const points: StrokePoint[] = [{ ...first, pressure: pressureOf(e) }];
-    // A stroke's box has a largest size, so the pen stays inside it.
+    // Keeps the stroke's box within the server's MAX_SIZE.
     const reach = MAX_SIZE - Math.ceil(thickness) * 2;
     const gap = strokeGap(thickness);
     const span = { x0: first.x, x1: first.x, y0: first.y, y1: first.y };
-    const clamp = (v: number, lo: number, hi: number) =>
-      Math.min(Math.max(Math.round(v), lo), hi);
     const inReach = (p: Point) => ({
-      x: clamp(p.x, span.x1 - reach, span.x0 + reach),
-      y: clamp(p.y, span.y1 - reach, span.y0 + reach),
+      x: clamp(Math.round(p.x), span.x1 - reach, span.x0 + reach),
+      y: clamp(Math.round(p.y), span.y1 - reach, span.y0 + reach),
     });
     let sent = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;

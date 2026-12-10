@@ -28,7 +28,6 @@ export const center = (b: Box): Point => ({
   y: b.y + b.height / 2,
 });
 
-/** A box of `size` centered on `c`, inside what the server accepts. */
 export const boxAt = (c: Point, size: { width: number; height: number }) =>
   legalBox({ x: c.x - size.width / 2, y: c.y - size.height / 2, ...size });
 
@@ -74,6 +73,13 @@ export const moveBox = (b: Box, dx: number, dy: number): Box => ({
   ...b,
   x: b.x + dx,
   y: b.y + dy,
+});
+
+export const grow = (b: Box, pad: number): Box => ({
+  x: b.x - pad,
+  y: b.y - pad,
+  width: b.width + pad * 2,
+  height: b.height + pad * 2,
 });
 
 /** Rounds to whole units and keeps the box inside what the server accepts. */
@@ -127,10 +133,7 @@ export const mapBox = (b: Box, from: Box, to: Box): Box => {
   };
 };
 
-const sideToward = (
-  b: Box,
-  target: Point
-): Point & { dx: number; dy: number } => {
+const sideToward = (b: Box, target: Point) => {
   const c = center(b);
   const dx = target.x - c.x;
   const dy = target.y - c.y;

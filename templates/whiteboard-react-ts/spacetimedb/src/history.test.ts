@@ -16,6 +16,7 @@ import {
   newTest,
   note,
   onBoard,
+  pasteNote,
   stroke,
   type Test,
 } from './test/harness';
@@ -113,18 +114,8 @@ describe('undo and redo', () => {
   it('round-trips a paste with its arrows', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
-    const kind = { tag: 'Note' as const, value: { text: 'p' } };
-    const item = {
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      color: 0,
-      kind,
-      points: undefined,
-    };
     alice.call(m.pasteItems, {
-      items: [item, item],
+      items: [pasteNote('p'), pasteNote('p')],
       links: [{ from: 0, to: 1 }],
     });
     const pasted = snapshot(test);
@@ -283,16 +274,7 @@ describe('undo and redo', () => {
   it('undo skips a deleted item the full board has no room for', () => {
     const test = newTest();
     const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
-    const kind = { tag: 'Note' as const, value: { text: '' } };
-    const item = {
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      color: 0,
-      kind,
-      points: undefined,
-    };
+    const item = pasteNote();
     for (let n = 0; n < ITEMS_PER_BOARD; n += ITEMS_PER_CHANGE) {
       bob.call(m.pasteItems, {
         items: Array(ITEMS_PER_CHANGE).fill(item),
@@ -320,15 +302,7 @@ describe('undo and redo', () => {
     const [a, b] = items(test);
     alice.call(m.addLink, { fromItemId: a.id, toItemId: b.id });
     alice.call(m.deleteLink, { linkId: [...test.db.link.iter()][0].id });
-    const item = {
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      color: 0,
-      kind: { tag: 'Note' as const, value: { text: '' } },
-      points: undefined,
-    };
+    const item = pasteNote();
     // Rings of pasted notes fill the arrow limit; the last paste leaves room
     // for alice's two notes and closes with two extra arrows.
     for (let left = LINKS_PER_BOARD; left > 0; left -= ITEMS_PER_CHANGE) {

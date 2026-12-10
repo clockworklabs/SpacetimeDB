@@ -18,7 +18,6 @@ export type BodyProps<K extends KindTag> = {
   editing: boolean;
 };
 
-/** Everything the client knows about one kind of item. */
 export type ItemView<K extends KindTag> = {
   Body: ComponentType<BodyProps<K>>;
   /** Screen reader name. */
@@ -40,7 +39,7 @@ export type ItemView<K extends KindTag> = {
     radius: number
   ) => boolean;
   /** Corner handles keep the shape. */
-  keepRatio: boolean;
+  keepRatio?: boolean;
   /** Drawn behind other kinds, and grabbed only by its title. */
   back?: boolean;
   /** People can vote on it. Matches the server's handler. */

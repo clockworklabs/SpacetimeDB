@@ -16,6 +16,13 @@ export const PhoneMenu = ({ run }: { run: Commands }) => {
     close();
     action();
   };
+  const actions = [
+    ['Timer', ICONS.timer, () => s.ui.patch({ tray: 'timer' })],
+    ['Vote', ICONS.vote, () => s.ui.patch({ tray: 'vote' })],
+    ['Image', ICONS.image, () => run.pickImages()],
+    ['React', ICONS.react, () => s.ui.patch({ tray: 'reactions' })],
+    ['Chat', ICONS.chat, () => s.ui.patch({ chatting: true })],
+  ] as const;
 
   return (
     <>
@@ -38,46 +45,17 @@ export const PhoneMenu = ({ run }: { run: Commands }) => {
             <PeopleList run={run} onPick={close} />
             <div className="actions">
               <SpotlightButton run={run} onPick={close} />
-              <button
-                className="text-button"
-                disabled={!online}
-                onClick={then(() => s.ui.patch({ tray: 'timer' }))}
-              >
-                <Icon d={ICONS.timer} size={18} />
-                Timer
-              </button>
-              <button
-                className="text-button"
-                disabled={!online}
-                onClick={then(() => s.ui.patch({ tray: 'vote' }))}
-              >
-                <Icon d={ICONS.vote} size={18} />
-                Vote
-              </button>
-              <button
-                className="text-button"
-                disabled={!online}
-                onClick={then(() => run.pickImages())}
-              >
-                <Icon d={ICONS.image} size={18} />
-                Image
-              </button>
-              <button
-                className="text-button"
-                disabled={!online}
-                onClick={then(() => s.ui.patch({ tray: 'reactions' }))}
-              >
-                <Icon d={ICONS.react} size={18} />
-                React
-              </button>
-              <button
-                className="text-button"
-                disabled={!online}
-                onClick={then(() => s.ui.patch({ chatting: true }))}
-              >
-                <Icon d={ICONS.chat} size={18} />
-                Chat
-              </button>
+              {actions.map(([label, icon, act]) => (
+                <button
+                  key={label}
+                  className="text-button"
+                  disabled={!online}
+                  onClick={then(act)}
+                >
+                  <Icon d={icon} size={18} />
+                  {label}
+                </button>
+              ))}
               <button className="text-button" onClick={then(run.fit)}>
                 <Icon d={ICONS.fit} size={18} />
                 Fit

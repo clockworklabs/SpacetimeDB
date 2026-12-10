@@ -6,24 +6,22 @@ export type Tray = 'reactions' | 'timer' | 'vote' | 'people';
 
 type Ui = {
   tool: ToolId;
-  /** Index into ITEM_COLORS for the next item. */
+  /** Index into ITEM_COLORS. */
   color: number;
   /** Index into THICKNESSES. */
   thickness: number;
   shape: ShapeType['tag'];
   /** Index into STICKERS. */
   sticker: number;
-  tray: Tray | undefined;
-  /** The item whose text is open for typing. */
-  editing: bigint | undefined;
+  tray?: Tray;
+  editing?: bigint;
   chatting: boolean;
-  /** The presence whose view this tab follows. */
-  following: bigint | undefined;
+  following?: bigint;
   /** The selection sent but not yet confirmed. */
-  selecting: readonly bigint[] | undefined;
+  selecting?: readonly bigint[];
   /** The arrow picked for deleting. Arrows aren't held, so this stays local. */
-  link: bigint | undefined;
-  notice: { id: number; text: string } | undefined;
+  link?: bigint;
+  notice?: { id: number; text: string };
   menuOpen: boolean;
 };
 
@@ -36,13 +34,7 @@ export const createUi = () => {
     thickness: 0,
     shape: 'Rect',
     sticker: 0,
-    tray: undefined,
-    editing: undefined,
     chatting: false,
-    following: undefined,
-    selecting: undefined,
-    link: undefined,
-    notice: undefined,
     menuOpen: false,
   });
   let noticeId = 0;

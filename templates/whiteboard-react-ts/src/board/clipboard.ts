@@ -11,12 +11,9 @@ import { bounds, boxAt, center, legalBox, type Point } from './geometry.ts';
 
 const FORMAT = 'whiteboard/v1';
 
-type Copied = { format: typeof FORMAT; items: PasteItem[]; links: PasteLink[] };
+type Paste = { items: PasteItem[]; links: PasteLink[] };
+type Copied = Paste & { format: typeof FORMAT };
 
-const json = (value: unknown) =>
-  JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
-
-/** Text for the clipboard holding items and the arrows among them. */
 export const copyText = (
   items: readonly Item[],
   points: ReadonlyMap<bigint, StrokePoints>,
@@ -48,18 +45,12 @@ export const copyText = (
     const to = index.get(link.toItemId);
     if (from !== undefined && to !== undefined) copied.links.push({ from, to });
   }
-  return json(copied);
+  return JSON.stringify(copied, (_k, v) =>
+    typeof v === 'bigint' ? v.toString() : v
+  );
 };
 
-/**
- * What to paste for clipboard text, centered on `at`. Plain text becomes a
- * note; anything unreadable pastes nothing.
- */
-export const pasteFrom = (
-  text: string,
-  at: Point,
-  color: number
-): { items: PasteItem[]; links: PasteLink[] } => {
+export const pasteFrom = (text: string, at: Point, color: number): Paste => {
   const nothing = { items: [], links: [] };
   let copied: Copied | undefined;
   try {
@@ -79,17 +70,8 @@ export const pasteFrom = (
     const trimmed = text.trim().slice(0, TEXT_LENGTH);
     if (!trimmed) return nothing;
     const kind = { tag: 'Note' as const, value: { text: trimmed } };
-    return {
-      items: [
-        {
-          ...boxAt(at, NOTE_SIZE),
-          color,
-          kind,
-          points: undefined,
-        },
-      ],
-      links: [],
-    };
+    const note = { ...boxAt(at, NOTE_SIZE), color, kind, points: undefined };
+    return { items: [note], links: [] };
   }
   const items = copied.items.slice(0, ITEMS_PER_CHANGE);
   const box = bounds(items);
@@ -108,9 +90,8 @@ export const pasteFrom = (
   };
 };
 
-/** The pasted items `keep` accepts, with the arrows between them. */
 export const keepOnly = (
-  { items, links }: { items: PasteItem[]; links: PasteLink[] },
+  { items, links }: Paste,
   keep: (item: PasteItem) => boolean
 ) => {
   const index = new Map<number, number>();

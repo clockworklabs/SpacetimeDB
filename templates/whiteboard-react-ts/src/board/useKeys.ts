@@ -19,12 +19,7 @@ const NUDGE: Record<string, [number, number]> = {
   arrowdown: [0, 1],
 };
 
-/** The action for a key press, if it has one. */
-const actionFor = (
-  e: KeyboardEvent,
-  s: Session,
-  run: Commands
-): (() => void) | undefined => {
+const actionFor = (e: KeyboardEvent, s: Session, run: Commands) => {
   const k = e.key.toLowerCase();
   const mod = e.ctrlKey || e.metaKey;
   const ui = s.ui.get();
@@ -73,7 +68,6 @@ const actionFor = (
   return undefined;
 };
 
-/** Board shortcuts and the clipboard. Editing keys do nothing while offline. */
 export const useKeys = (s: Session, run: Commands) => {
   useEffect(() => {
     const keyDown = (e: KeyboardEvent) => {

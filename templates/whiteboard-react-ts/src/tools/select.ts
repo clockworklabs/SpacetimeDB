@@ -18,7 +18,7 @@ import type { Session } from '../board/session.ts';
 import { snap, type Guide } from '../board/snap.ts';
 import { viewOf } from '../items/index.ts';
 import { SelectPreview } from './SelectPreview.tsx';
-import type { Gesture, Tool, ToolEvent } from './types.ts';
+import type { Gesture, Tool } from './types.ts';
 
 declare module '../board/session.ts' {
   interface Draft {
@@ -41,7 +41,6 @@ const boxesOf = (s: Session, ids: readonly bigint[]) => {
   return boxes;
 };
 
-/** Sends the gesture's boxes; on refusal they snap back. */
 const commit = async (s: Session) => {
   const boxes = s.motion.drop();
   if (boxes.size === 0) return;
@@ -82,7 +81,6 @@ const drag = (
 ): Gesture => {
   const from = boxesOf(s, ids);
   const outer = bounds(from.values());
-  // Lines to snap to: items on screen that aren't moving.
   const view = visibleBox(s.camera.get(), s.screen.get());
   const targets = [...s.data.get().items.values()]
     .filter(item => !from.has(item.id))
@@ -96,7 +94,6 @@ const drag = (
       const { zoom } = s.camera.get();
       moved ||= Math.hypot(dx, dy) * zoom > SLOP;
       if (!moved) return;
-      // Alt drags freely.
       if (outer && !e.altKey) {
         const snapped = snap(moveBox(outer, dx, dy), targets, SNAP / zoom);
         dx += snapped.dx;
@@ -183,62 +180,57 @@ const marquee = (
   };
 };
 
-const down = (
-  s: Session,
-  { at, e, target }: ToolEvent
-): Gesture | undefined => {
-  const selected = selectionOf(s);
-  switch (target.kind) {
-    case 'handle':
-      return resize(s, selected, target.handle);
-    case 'link':
-      if (selected.length) void select(s, []);
-      s.ui.patch({ link: target.id });
-      return undefined;
-    case 'item': {
-      const { id } = target;
-      const holder = holderOf(s, id);
-      if (holder) {
-        s.ui.notify(`${holder.name} has that selected`);
-        return undefined;
-      }
-      if (e.shiftKey) {
-        void select(
-          s,
-          selected.includes(id)
-            ? selected.filter(x => x !== id)
-            : [...selected, id]
-        );
-        return undefined;
-      }
-      const ids = selected.includes(id) ? selected : [id];
-      // A frame carries what lies inside it, held only while it moves.
-      const moving = withContents(s, ids);
-      if (moving !== selected) void select(s, moving);
-      return drag(
-        s,
-        moving,
-        at,
-        () => {
-          if (moving.length > 1) void select(s, [id]);
-        },
-        () => {
-          if (moving !== ids) void select(s, ids);
-        }
-      );
-    }
-    case 'empty':
-      s.ui.patch({ link: undefined });
-      if (!e.shiftKey && selected.length) void select(s, []);
-      return marquee(s, at, e.shiftKey ? selected : []);
-  }
-};
-
 export const selectTool: Tool = {
   label: 'Select',
   key: 'V',
   icon: 'M5 3l14 7-6 2-2 6z',
   cursor: 'default',
-  down,
+  down(s, { at, e, target }) {
+    const selected = selectionOf(s);
+    switch (target.kind) {
+      case 'handle':
+        return resize(s, selected, target.handle);
+      case 'link':
+        if (selected.length) void select(s, []);
+        s.ui.patch({ link: target.id });
+        return undefined;
+      case 'item': {
+        const { id } = target;
+        const holder = holderOf(s, id);
+        if (holder) {
+          s.ui.notify(`${holder.name} has that selected`);
+          return undefined;
+        }
+        if (e.shiftKey) {
+          void select(
+            s,
+            selected.includes(id)
+              ? selected.filter(x => x !== id)
+              : [...selected, id]
+          );
+          return undefined;
+        }
+        const ids = selected.includes(id) ? selected : [id];
+        // A frame carries what lies inside it, held only while it moves.
+        const moving = withContents(s, ids);
+        if (moving !== selected) void select(s, moving);
+        return drag(
+          s,
+          moving,
+          at,
+          () => {
+            if (moving.length > 1) void select(s, [id]);
+          },
+          () => {
+            if (moving !== ids) void select(s, ids);
+          }
+        );
+      }
+      case 'empty':
+        s.ui.patch({ link: undefined });
+        if (!e.shiftKey && selected.length) void select(s, []);
+        return marquee(s, at, e.shiftKey ? selected : []);
+    }
+  },
   Preview: SelectPreview,
 };

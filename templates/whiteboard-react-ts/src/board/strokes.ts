@@ -1,9 +1,10 @@
-import { MIN_SIZE, POINTS_PER_STROKE } from '../../spacetimedb/src/limits.ts';
+import { POINTS_PER_STROKE } from '../../spacetimedb/src/limits.ts';
 import type { PointsData, StrokePoint } from '../module_bindings/types.ts';
 import {
   bounds,
   clamp,
   contains,
+  grow,
   legalBox,
   type Box,
   type Point,
@@ -15,21 +16,12 @@ const PRESSURE_DEFAULT = 128;
 export const strokeGap = (thickness: number) => Math.max(1, thickness / 4);
 
 /** Normalizes a pen gesture in board units into a stroke's box and points. */
-export const strokeFrom = (
-  gesture: StrokePoint[],
-  thickness: number
-): (Box & { points: PointsData }) | undefined => {
+export const strokeFrom = (gesture: StrokePoint[], thickness: number) => {
   if (gesture.length === 0) return undefined;
   const kept = thin(gesture, strokeGap(thickness), POINTS_PER_STROKE);
   if (kept.length === 1) kept.push({ ...kept[0] });
-  const pad = Math.ceil(thickness);
-  const raw = bounds(kept.map(p => ({ x: p.x, y: p.y, width: 0, height: 0 })))!;
-  const box = legalBox({
-    x: raw.x - pad,
-    y: raw.y - pad,
-    width: Math.max(MIN_SIZE, raw.width + pad * 2),
-    height: Math.max(MIN_SIZE, raw.height + pad * 2),
-  });
+  const raw = bounds(kept.map(p => ({ ...p, width: 0, height: 0 })))!;
+  const box = legalBox(grow(raw, Math.ceil(thickness)));
   const points = kept.map(p => ({
     x: clamp(Math.round(p.x - box.x), 0, box.width),
     y: clamp(Math.round(p.y - box.y), 0, box.height),
@@ -49,7 +41,7 @@ const thin = (points: StrokePoint[], gap: number, max: number) => {
     if (Math.hypot(p.x - last.x, p.y - last.y) >= gap) kept.push(p);
   }
   const end = points[points.length - 1];
-  if (kept[kept.length - 1] !== end && points.length > 1) kept.push(end);
+  if (kept[kept.length - 1] !== end) kept.push(end);
   if (kept.length <= max) return kept;
   const step = (kept.length - 1) / (max - 1);
   return Array.from({ length: max }, (_, i) => kept[Math.round(i * step)]);
@@ -131,13 +123,7 @@ export const strokeHit = (
   p: Point,
   radius: number
 ) => {
-  const grown = {
-    x: box.x - radius,
-    y: box.y - radius,
-    width: box.width + 2 * radius,
-    height: box.height + 2 * radius,
-  };
-  if (!contains(grown, p)) return false;
+  if (!contains(grow(box, radius), p)) return false;
   const sx = box.width / data.baseWidth;
   const sy = box.height / data.baseHeight;
   const at = (q: StrokePoint) => ({ x: box.x + q.x * sx, y: box.y + q.y * sy });

@@ -6,10 +6,9 @@ import { useSession } from '../board/session.ts';
 import { BUBBLE_MS } from '../config.ts';
 import { useStore } from '../util/store.ts';
 
-/** The server refuses messages closer together than its chat interval, so leave some slack. */
+// The server refuses messages closer together than CHAT_INTERVAL, so add slack.
 const SEND_MS = Number(CHAT_INTERVAL / 1000n) + 50;
 
-/** Types a message beside this tab's cursor; others see it as it is typed. */
 export const CursorChat = () => {
   const s = useSession();
   const chatting = useStore(s.ui, u => u.chatting);
@@ -37,7 +36,7 @@ export const CursorChat = () => {
       timer.current = setTimeout(flush, SEND_MS);
   };
 
-  /** Clears words left up, open or not, unless newer ones are on the way. */
+  // Clears words left up, open or not, unless newer ones are on the way.
   const expire = () => {
     if (timer.current) return;
     latest.current = '';
@@ -46,7 +45,7 @@ export const CursorChat = () => {
 
   useEffect(() => {
     if (!chatting) return;
-    // Peers show a bubble again only if its row changes, so the next send clears it first.
+    // Peers reshow a bubble only when its row changes, so clear the old one first.
     clearing.current = sent.current !== '';
     latest.current = '';
     setText('');

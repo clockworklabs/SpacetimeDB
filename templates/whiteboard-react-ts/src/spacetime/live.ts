@@ -8,13 +8,12 @@ export const LASER_MS = 700;
 export const BURST_MS = 1600;
 const STALE_MS = 3000;
 const POINTER_MS = 40;
-/** A peer's trail never holds more, however fast it sends. */
+/** Caps a peer's trail, however fast it sends. */
 const LASER_POINTS = 64;
 
 /** What a peer is doing to the items it holds, captured when it started. */
 type PeerGesture = {
   tag: 'Drag' | 'Resize';
-  /** Item boxes and stamps when the gesture started. */
   start: Map<bigint, { box: Box; stamp: bigint }>;
   from: Box;
   to: Box;
@@ -30,39 +29,20 @@ export type Peer = {
   laser: { x: number; y: number; t: number }[];
 };
 
-type Burst = {
-  reaction: number;
-  x: number;
-  y: number;
-  t: number;
-};
-
 /**
  * Pointer traffic is too frequent for React state, so it lives here and the
  * board's frame loop draws it.
  */
 export const createLive = (data: () => BoardData) => {
   const peers = new Map<bigint, Peer>();
-  const bursts: Burst[] = [];
+  const bursts: { reaction: number; x: number; y: number; t: number }[] = [];
   const myLaser: Peer['laser'] = [];
   const wakers = new Set<() => void>();
   const wake = () => wakers.forEach(w => w());
 
-  const peerOf = (id: bigint, at: Point) => {
-    let peer = peers.get(id);
-    if (!peer) {
-      peer = { at, target: at, seen: 0, laser: [] };
-      peers.set(id, peer);
-    }
-    return peer;
-  };
-
-  const startGesture = (
-    tag: PeerGesture['tag'],
-    presenceId: bigint
-  ): PeerGesture | undefined => {
+  const startGesture = (tag: PeerGesture['tag'], presenceId: bigint) => {
     const { selection, items } = data();
-    const start = new Map<bigint, { box: Box; stamp: bigint }>();
+    const start: PeerGesture['start'] = new Map();
     for (const [itemId, s] of selection) {
       const item = items.get(itemId);
       if (s.presenceId === presenceId && item)
@@ -75,7 +55,11 @@ export const createLive = (data: () => BoardData) => {
   const receive = ({ presenceId, x, y, action }: Pointer) => {
     const now = performance.now();
     const at = { x, y };
-    const peer = peerOf(presenceId, at);
+    let peer = peers.get(presenceId);
+    if (!peer) {
+      peer = { at, target: at, seen: 0, laser: [] };
+      peers.set(presenceId, peer);
+    }
     peer.seen = now;
     switch (action.tag) {
       case 'View':
@@ -121,21 +105,17 @@ export const createLive = (data: () => BoardData) => {
       return () => wakers.delete(waker);
     },
     wake,
-    forget(presenceId: bigint) {
-      peers.delete(presenceId);
-    },
 
     /** The box a peer is showing for an item mid-gesture, if any. */
-    peerBox(itemId: bigint, stamp: bigint): Box | undefined {
-      for (const peer of peers.values()) {
-        const start = peer.gesture?.start.get(itemId);
-        if (!start || start.stamp !== stamp) continue;
-        return mapBox(start.box, peer.gesture!.from, peer.gesture!.to);
+    peerBox(itemId: bigint, stamp: bigint) {
+      for (const { gesture: g } of peers.values()) {
+        const start = g?.start.get(itemId);
+        if (g && start?.stamp === stamp) return mapBox(start.box, g.from, g.to);
       }
       return undefined;
     },
 
-    /** Eases cursors and drops expired effects. Returns whether anything is still moving. */
+    /** Eases cursors and drops old effects; returns whether anything moves. */
     tick(now: number) {
       let busy = false;
       for (const peer of peers.values()) {
@@ -154,7 +134,7 @@ export const createLive = (data: () => BoardData) => {
         if (peer.laser.length) busy = true;
       }
       trim(myLaser, now - LASER_MS);
-      while (bursts.length && bursts[0].t < now - BURST_MS) bursts.shift();
+      trim(bursts, now - BURST_MS);
       return busy || myLaser.length > 0 || bursts.length > 0;
     },
   };
@@ -168,7 +148,6 @@ const trim = (trail: { t: number }[], before: number) => {
 
 export type Live = ReturnType<typeof createLive>;
 
-/** Receives pointers for one board. */
 export const openPointers = (
   conn: DbConnection,
   boardId: bigint,
@@ -188,10 +167,7 @@ export const openPointers = (
   };
 };
 
-/**
- * Sends the pointer at most once per `POINTER_MS`. Gestures that must arrive
- * (reactions) go out at once.
- */
+/** `now` skips the throttle, for gestures that must arrive. */
 export const createPointerSender = (
   send: (x: number, y: number, action: PointerAction) => void
 ) => {
@@ -215,10 +191,8 @@ export const createPointerSender = (
     },
     now(x: number, y: number, action: PointerAction) {
       clearTimeout(timer);
-      timer = undefined;
-      queued = undefined;
-      last = performance.now();
-      send(Math.round(x), Math.round(y), action);
+      queued = { x: Math.round(x), y: Math.round(y), action };
+      flush();
     },
     dispose() {
       clearTimeout(timer);

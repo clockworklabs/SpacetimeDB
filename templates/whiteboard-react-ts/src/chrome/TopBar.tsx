@@ -1,45 +1,17 @@
 import type { CSSProperties } from 'react';
 import type { Commands } from '../board/commands.ts';
-import { usePeople, type Person } from '../board/people.ts';
+import { usePeople } from '../board/people.ts';
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
 import { PeopleList, SpotlightButton } from './People.tsx';
 import { TimerMenu, TimerPill } from './Timer.tsx';
+import { TipButton } from './Tooltip.tsx';
 import { TrayButton } from './Tray.tsx';
 import { VoteMenu, VotePill } from './Voting.tsx';
 
 /** Avatars beyond this show as a count. */
 const SHOWN = 4;
-
-const Avatar = ({
-  person,
-  following,
-  onClick,
-}: {
-  person: Person;
-  following: boolean;
-  onClick?: () => void;
-}) => (
-  <button
-    className="avatar"
-    data-me={person.me || undefined}
-    data-following={following || undefined}
-    style={{ '--paint': person.paint } as CSSProperties}
-    aria-label={
-      person.me
-        ? `${person.name} (you)`
-        : following
-          ? `Following ${person.name}`
-          : `Follow ${person.name}`
-    }
-    data-tip={person.me ? `${person.name} (you)` : person.name}
-    aria-pressed={person.me ? undefined : following}
-    onClick={onClick}
-  >
-    {person.initial}
-  </button>
-);
 
 const Status = () => {
   const s = useSession();
@@ -82,24 +54,14 @@ export const TopBar = ({
   return (
     <header className="top">
       <div className="panel top-left">
-        <button
-          className="icon-button"
-          aria-label="Leave board"
-          data-tip="Leave board"
-          onClick={onLeave}
-        >
+        <TipButton tip="Leave board" onClick={onLeave}>
           <Icon d={ICONS.leave} size={20} />
-        </button>
+        </TipButton>
         <span className="divider" />
         <span className="code">{s.code}</span>
-        <button
-          className="icon-button"
-          aria-label="Copy link"
-          data-tip="Copy link"
-          onClick={copyLink}
-        >
+        <TipButton tip="Copy link" onClick={copyLink}>
           <Icon d={ICONS.link} size={20} />
-        </button>
+        </TipButton>
       </div>
 
       <div className="top-center">
@@ -135,14 +97,30 @@ export const TopBar = ({
 
       <div className="panel top-right">
         <div className="avatars">
-          {shown.map(p => (
-            <Avatar
-              key={p.id.toString()}
-              person={p}
-              following={p.id === following}
-              onClick={p.me ? undefined : () => run.toggleFollow(p.id)}
-            />
-          ))}
+          {shown.map(p => {
+            const on = p.id === following;
+            return (
+              <button
+                key={p.id.toString()}
+                className="avatar"
+                data-me={p.me || undefined}
+                data-following={on || undefined}
+                style={{ '--paint': p.paint } as CSSProperties}
+                aria-label={
+                  p.me
+                    ? `${p.name} (you)`
+                    : on
+                      ? `Following ${p.name}`
+                      : `Follow ${p.name}`
+                }
+                data-tip={p.me ? `${p.name} (you)` : p.name}
+                aria-pressed={p.me ? undefined : on}
+                onClick={p.me ? undefined : () => run.toggleFollow(p.id)}
+              >
+                {p.initial}
+              </button>
+            );
+          })}
           {more > 0 && (
             <TrayButton
               tray="people"

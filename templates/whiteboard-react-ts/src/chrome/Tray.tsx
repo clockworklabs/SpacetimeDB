@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { useSession } from '../board/session.ts';
 import type { Tray } from '../board/ui.ts';
 import { useStore } from '../util/store.ts';
+import { TipButton } from './Tooltip.tsx';
 
-/** Opens and closes one tray. */
 export const TrayButton = ({
   tray,
   label,
@@ -21,21 +21,19 @@ export const TrayButton = ({
   const open = useStore(s.ui, u => u.tray === tray);
   const online = useStore(s.online);
   return (
-    <button
+    <TipButton
       className={open ? `${className} on` : className}
-      aria-label={shortcut ? `${label} (${shortcut})` : label}
+      tip={label}
+      keys={shortcut}
       aria-expanded={open}
-      data-tip={label}
-      data-key={shortcut}
       disabled={!online}
       onClick={() => s.ui.patch({ tray: open ? undefined : tray })}
     >
       {children}
-    </button>
+    </TipButton>
   );
 };
 
-/** A list of choices that closes once one is picked. */
 export const TrayMenu = ({
   label,
   options,

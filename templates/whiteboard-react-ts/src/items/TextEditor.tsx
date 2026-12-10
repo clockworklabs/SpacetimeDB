@@ -5,7 +5,6 @@ import { useSession } from '../board/session.ts';
 
 const SEND_MS = 250;
 
-/** Edits an item's text in place. Typing is sent as you go. */
 export const TextEditor = ({
   itemId,
   text,
@@ -54,12 +53,6 @@ export const TextEditor = ({
     if (!held && ui.get().editing === itemId) ui.patch({ editing: undefined });
   }, [held, ui, itemId]);
 
-  const change = (next: string) => {
-    setValue(next);
-    latest.current = next;
-    timer.current ??= setTimeout(() => flush.current(), SEND_MS);
-  };
-
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     if (e.key === 'Escape' || (e.key === 'Enter' && title)) {
@@ -68,8 +61,7 @@ export const TextEditor = ({
     } else if (e.key === 'Tab' && onTab) {
       e.preventDefault();
       if (handing) return;
-      // Sent while this item is still held; the next one takes the hold, so
-      // typing waits for its editor.
+      // Sends while this item is still held; typing waits for the next editor.
       flush.current();
       setHanding(true);
       void onTab(e.shiftKey).finally(() => setHanding(false));
@@ -87,7 +79,11 @@ export const TextEditor = ({
       onFocus={e =>
         e.currentTarget.setSelectionRange(value.length, value.length)
       }
-      onChange={e => change(e.target.value)}
+      onChange={e => {
+        setValue(e.target.value);
+        latest.current = e.target.value;
+        timer.current ??= setTimeout(() => flush.current(), SEND_MS);
+      }}
       onKeyDown={keyDown}
       onBlur={() => ui.patch({ editing: undefined })}
       onPointerDown={e => e.stopPropagation()}

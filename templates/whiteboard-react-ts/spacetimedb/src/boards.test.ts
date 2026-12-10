@@ -11,6 +11,7 @@ import {
 import {
   CODE,
   create,
+  disconnect,
   items,
   later,
   m,
@@ -19,44 +20,33 @@ import {
   onBoard,
   OTHER_CODE,
   tab,
-  type Tab,
-  type Test,
   usage,
 } from './test/harness';
-
-const disconnect = (test: Test, t: Tab) =>
-  test.withReducerTx(t.auth, ctx => m.clientDisconnected(ctx, {}));
 
 describe('boards and presence', () => {
   it('rejects malformed and taken codes', () => {
     const test = newTest();
     const t = tab(test, 'alice');
     t.call(m.setName, { name: 'Alice' });
-    expect(() => t.call(m.createBoard, { code: 'short', starter: 0 })).toThrow(
-      'Malformed'
-    );
-    expect(() =>
-      t.call(m.createBoard, { code: 'K7QX2MPI', starter: 0 })
-    ).toThrow('Malformed');
-    t.call(m.createBoard, { code: CODE, starter: 0 });
-    expect(() => t.call(m.createBoard, { code: CODE, starter: 0 })).toThrow(
-      'taken'
-    );
+    const make = (code: string) => () =>
+      t.call(m.createBoard, { code, starter: 0 });
+    expect(make('short')).toThrow('Malformed');
+    expect(make('K7QX2MPI')).toThrow('Malformed');
+    make(CODE)();
+    expect(make(CODE)).toThrow('taken');
   });
 
   it('needs a name to create a board, and paces one identity', () => {
     const test = newTest();
     const t = tab(test, 'alice');
-    expect(() => t.call(m.createBoard, { code: CODE, starter: 0 })).toThrow(
-      'name'
-    );
+    const make = (code: string) => () =>
+      t.call(m.createBoard, { code, starter: 0 });
+    expect(make(CODE)).toThrow('name');
     t.call(m.setName, { name: 'Alice' });
-    t.call(m.createBoard, { code: CODE, starter: 0 });
-    expect(() =>
-      t.call(m.createBoard, { code: OTHER_CODE, starter: 0 })
-    ).toThrow('Slow down');
+    make(CODE)();
+    expect(make(OTHER_CODE)).toThrow('Slow down');
     later(test, BOARD_CREATE_INTERVAL + 1n);
-    t.call(m.createBoard, { code: OTHER_CODE, starter: 0 });
+    make(OTHER_CODE)();
   });
 
   it('starts a board from a starter, counted like any edit', () => {

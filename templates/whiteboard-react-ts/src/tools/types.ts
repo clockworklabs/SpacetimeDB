@@ -14,11 +14,11 @@ export type ToolEvent = {
   at: Point;
   e: PointerEvent;
   target: Target;
-  /** Board units for any client position, such as coalesced events. */
+  /** Board point for a client position, such as a coalesced event. */
   toBoard(client: { clientX: number; clientY: number }): Point;
 };
 
-/** A press in progress. Each move or release gets the same event shape. */
+/** A press in progress. */
 export type Gesture = {
   move(ev: ToolEvent): void;
   up(ev: ToolEvent): void;

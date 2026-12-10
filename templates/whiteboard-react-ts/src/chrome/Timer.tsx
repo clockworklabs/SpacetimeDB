@@ -3,6 +3,7 @@ import { useSession } from '../board/session.ts';
 import { TIMER_MINUTES } from '../config.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
+import { TipButton } from './Tooltip.tsx';
 import { TrayMenu } from './Tray.tsx';
 
 const TICK_MS = 250;
@@ -10,11 +11,6 @@ const TICK_MS = 250;
 const clock = (ms: number) => {
   const seconds = Math.ceil(Math.max(0, ms) / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-};
-
-const useTimer = () => {
-  const s = useSession();
-  return useStore(s.data, d => d.timers.values().next().value);
 };
 
 export const TimerMenu = () => {
@@ -30,10 +26,10 @@ export const TimerMenu = () => {
   );
 };
 
-/** The board's countdown. The server says when it is done; the clock only counts. */
+/** The server says when the timer is done; the clock only counts. */
 export const TimerPill = () => {
   const s = useSession();
-  const timer = useTimer();
+  const timer = useStore(s.data, d => d.timers.values().next().value);
   const online = useStore(s.online);
   const [now, setNow] = useState(Date.now);
   const running = !!timer && !timer.done;
@@ -53,24 +49,21 @@ export const TimerPill = () => {
     >
       <Icon d={ICONS.timer} size={18} />
       <span className="pill-value">{clock(left)}</span>
-      <button
+      <TipButton
         className="text-button"
-        aria-label="Add a minute"
-        data-tip="Add a minute"
+        tip="Add a minute"
         disabled={!online}
         onClick={() => void s.call('extendTimer', {})}
       >
         +1
-      </button>
-      <button
-        className="icon-button"
-        aria-label="Stop timer"
-        data-tip="Stop timer"
+      </TipButton>
+      <TipButton
+        tip="Stop timer"
         disabled={!online}
         onClick={() => void s.call('stopTimer', {})}
       >
         <Icon d={ICONS.stop} size={18} />
-      </button>
+      </TipButton>
     </div>
   );
 };

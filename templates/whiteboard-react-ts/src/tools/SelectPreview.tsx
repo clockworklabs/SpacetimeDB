@@ -8,27 +8,16 @@ export const SelectPreview = () => {
   return (
     <>
       {marquee && <rect className="marquee" {...marquee} />}
-      {guides?.map(g =>
-        g.axis === 'x' ? (
-          <line
-            key={`x${g.at}`}
-            className="guide"
-            x1={g.at}
-            x2={g.at}
-            y1={g.from}
-            y2={g.to}
-          />
-        ) : (
-          <line
-            key={`y${g.at}`}
-            className="guide"
-            x1={g.from}
-            x2={g.to}
-            y1={g.at}
-            y2={g.at}
-          />
-        )
-      )}
+      {guides?.map(({ axis, at, from, to }) => (
+        <line
+          key={`${axis}${at}`}
+          className="guide"
+          x1={axis === 'x' ? at : from}
+          x2={axis === 'x' ? at : to}
+          y1={axis === 'x' ? from : at}
+          y2={axis === 'x' ? to : at}
+        />
+      ))}
     </>
   );
 };

@@ -5,14 +5,9 @@ import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 import { Icon, ICONS } from './Icon.tsx';
 
-/** Everyone on the board, each with a button to follow them. */
-export const PeopleList = ({
-  run,
-  onPick,
-}: {
-  run: Commands;
-  onPick?: () => void;
-}) => {
+type Props = { run: Commands; onPick?: () => void };
+
+export const PeopleList = ({ run, onPick }: Props) => {
   const s = useSession();
   const people = usePeople(s);
   const following = useStore(s.ui, u => u.following);
@@ -47,14 +42,7 @@ export const PeopleList = ({
   );
 };
 
-/** Turns this tab's spotlight on or off. It needs someone else on the board to turn on. */
-export const SpotlightButton = ({
-  run,
-  onPick,
-}: {
-  run: Commands;
-  onPick?: () => void;
-}) => {
+export const SpotlightButton = ({ run, onPick }: Props) => {
   const s = useSession();
   const online = useStore(s.online);
   const alone = useStore(s.data, d => d.people.size < 2);

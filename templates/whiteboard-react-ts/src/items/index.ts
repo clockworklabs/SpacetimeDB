@@ -17,11 +17,9 @@ const ITEM_VIEWS: { [K in KindTag]: ItemView<K> } = {
   Image: image,
 };
 
-type AnyView = ItemView<KindTag>;
-
-/** The view for a row. A row's kind always matches its view, which TypeScript can't see. */
-export const viewOf = (item: Item): AnyView =>
-  ITEM_VIEWS[item.kind.tag] as unknown as AnyView;
+// A row's kind always matches its view, which TypeScript can't see.
+export const viewOf = (item: Item) =>
+  ITEM_VIEWS[item.kind.tag] as unknown as ItemView<KindTag>;
 
 /** Back kinds first, then by `z`. */
 export const drawOrder = (a: Item, b: Item) =>

@@ -36,7 +36,7 @@ export const tab = (test: Test, subject: string) => {
     );
   return { auth, call, me };
 };
-export type Tab = ReturnType<typeof tab>;
+type Tab = ReturnType<typeof tab>;
 
 export const CODE = 'K7QX2MPA';
 export const OTHER_CODE = 'WHYZ3456';
@@ -48,7 +48,6 @@ export const create = (test: Test, code: string) => {
   creator.call(m.createBoard, { code, starter: 0 });
 };
 
-/** Named tabs joined to one board. */
 export const onBoard = (test: Test, code: string, ...names: string[]) => {
   if (!test.db.board.code.find(code)) create(test, code);
   return names.map(name => {
@@ -59,9 +58,12 @@ export const onBoard = (test: Test, code: string, ...names: string[]) => {
   });
 };
 
-export const note = (text = 'hi', x = 0, y = 0) => ({
-  x,
-  y,
+export const disconnect = (test: Test, t: Tab) =>
+  test.withReducerTx(t.auth, ctx => m.clientDisconnected(ctx, {}));
+
+export const note = (text = 'hi') => ({
+  x: 0,
+  y: 0,
   width: 160,
   height: 140,
   color: 0,
@@ -74,14 +76,24 @@ export const points = (n = 3) => ({
   points: Array.from({ length: n }, (_, i) => ({ x: i, y: i, pressure: 128 })),
 });
 
-export const stroke = (x = 0, y = 0) => ({
+export const stroke = (x = 0) => ({
   x,
-  y,
+  y: 0,
   width: 100,
   height: 100,
   color: 1,
   thickness: 3,
   points: points(),
+});
+
+export const pasteNote = (text = '') => ({
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+  color: 0,
+  kind: { tag: 'Note' as const, value: { text } },
+  points: undefined,
 });
 
 export const items = (test: Test) =>

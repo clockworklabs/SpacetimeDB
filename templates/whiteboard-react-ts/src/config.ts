@@ -55,7 +55,7 @@ export const STICKER_SIZE = { width: 72, height: 72 };
 /** Longest side of a new image, in board units. */
 export const IMAGE_SIZE = 480;
 
-/** How long a chat bubble shows. Its sender then clears it, so newcomers don't see it. */
+/** Its sender clears a chat bubble after this, so newcomers don't see it. */
 export const BUBBLE_MS = 6000;
 
 export const TIMER_MINUTES = [1, 3, 5, 10];

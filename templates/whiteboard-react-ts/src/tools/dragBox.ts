@@ -18,7 +18,6 @@ declare module '../board/session.ts' {
 /** Smaller drags are taken as a click and get the default size. */
 const MIN_DRAG = 16;
 
-/** Drags out a box, then adds an item in it and opens its text. */
 export const dragBox = (
   s: Session,
   start: Point,

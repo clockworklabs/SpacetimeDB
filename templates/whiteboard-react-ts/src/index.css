@@ -18,7 +18,7 @@
   --red: #ff4c4c;
   --ink: #141416;
   --notch: 7px;
-  /** Height of a corner panel. */
+  /* Height of a corner panel. */
   --corner: 50px;
   --sans: Inter, 'Segoe UI', Arial, sans-serif;
   --mono: 'Source Code Pro', ui-monospace, Consolas, monospace;
@@ -84,8 +84,6 @@ button:disabled {
   text-transform: uppercase;
 }
 
-/* Join */
-
 .join {
   align-items: center;
   background: radial-gradient(
@@ -109,7 +107,6 @@ button:disabled {
 
 .join .join-card {
   align-items: stretch;
-  display: flex;
   flex-direction: column;
   gap: 1.25rem;
   padding: 1.5rem;
@@ -194,7 +191,8 @@ button:disabled {
   height: 2.75rem;
 }
 
-.join button.secondary:hover:not(:disabled) {
+.join button.secondary:hover:not(:disabled),
+.join button[aria-checked='true'] {
   border-color: var(--green);
   color: var(--green);
 }
@@ -205,18 +203,11 @@ button:disabled {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.join button[aria-checked='true'] {
-  border-color: var(--green);
-  color: var(--green);
-}
-
 .error {
   color: var(--red);
   font-size: 0.8125rem;
   min-height: 1.25rem;
 }
-
-/* Board */
 
 .board {
   inset: 0;
@@ -264,10 +255,7 @@ button:disabled {
   will-change: transform;
 }
 
-.items {
-  position: absolute;
-}
-
+.items,
 .item {
   position: absolute;
 }
@@ -293,20 +281,26 @@ button:disabled {
 }
 
 .note-text,
-.shape-text {
+.shape-text,
+.frame-title-text {
   background: none;
   border: 0;
-  height: 100%;
   overflow: hidden;
-  overflow-wrap: anywhere;
   padding: 0;
   resize: none;
-  white-space: pre-wrap;
   width: 100%;
 }
 
+.note-text,
+.shape-text {
+  height: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 textarea.note-text,
-textarea.shape-text {
+textarea.shape-text,
+textarea.frame-title-text {
   outline: none;
   user-select: text;
 }
@@ -355,24 +349,13 @@ textarea.shape-text {
 }
 
 .frame-title-text {
-  background: none;
-  border: 0;
   color: var(--frame);
   font-size: 18px;
   font-weight: 700;
   height: 24px;
   line-height: 24px;
-  overflow: hidden;
-  padding: 0;
-  resize: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-  width: 100%;
-}
-
-textarea.frame-title-text {
-  outline: none;
-  user-select: text;
 }
 
 .picture {
@@ -491,8 +474,6 @@ textarea.frame-title-text {
   border-style: solid;
 }
 
-/* Others, live */
-
 .live {
   inset: 0;
   pointer-events: none;
@@ -561,8 +542,6 @@ textarea.frame-title-text {
   padding: 0;
   width: 220px;
 }
-
-/* Chrome */
 
 .panel {
   align-items: center;
@@ -681,7 +660,8 @@ textarea.frame-title-text {
   z-index: 10;
 }
 
-.top > * {
+.top > *,
+.top-center > * {
   pointer-events: auto;
 }
 
@@ -695,15 +675,8 @@ textarea.frame-title-text {
   flex-direction: column;
   gap: 8px;
   min-height: 1px;
-}
-
-/* Clicks between the pills reach the board. */
-.top > .top-center {
+  /* Clicks between the pills reach the board. */
   pointer-events: none;
-}
-
-.top-center > * {
-  pointer-events: auto;
 }
 
 .top-right {
@@ -722,7 +695,6 @@ textarea.frame-title-text {
 
 .top-menu {
   gap: 4px;
-  padding: 4px;
 }
 
 .people-menu {
@@ -1075,7 +1047,6 @@ textarea.frame-title-text {
     bottom: calc(70px + var(--corner) + 8px);
   }
 
-  /* Timers, votes and following drop below the bar. */
   .top-center {
     grid-column: 1 / -1;
     grid-row: 2;

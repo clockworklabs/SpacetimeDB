@@ -23,13 +23,10 @@ export type NewItem = Box & {
   stamp?: bigint;
 };
 
-const emptyChange = (): Change => ({ items: [], links: [] });
-
 const dataOf = ({ id: _id, boardId: _boardId, ...data }: Item): ItemData =>
   data;
 
-/** An item's stroke points, without the row's keys. */
-export const pointsOf = (ctx: Ctx, itemId: bigint): PointsData | undefined => {
+export const pointsOf = (ctx: Ctx, itemId: bigint) => {
   const row = ctx.db.strokePoints.itemId.find(itemId);
   if (!row) return undefined;
   const { itemId: _itemId, boardId: _boardId, ...points } = row;
@@ -43,15 +40,13 @@ export const withinCoordLimit = (v: number) =>
   inRange(v, -COORD_LIMIT, COORD_LIMIT);
 
 const checkBox = ({ x, y, width, height }: Box) => {
-  if (!withinCoordLimit(x) || !withinCoordLimit(y)) {
+  if (!withinCoordLimit(x) || !withinCoordLimit(y))
     throw new SenderError('Item is off the board');
-  }
   if (
     !inRange(width, MIN_SIZE, MAX_SIZE) ||
     !inRange(height, MIN_SIZE, MAX_SIZE)
-  ) {
+  )
     throw new SenderError('Item size is out of range');
-  }
 };
 
 const checkColor = (color: number) => {
@@ -64,7 +59,7 @@ const checkColor = (color: number) => {
  * as a `Change` that undo can reverse.
  */
 class BoardWriter {
-  readonly change = emptyChange();
+  readonly change: Change = { items: [], links: [] };
   #usage;
 
   constructor(
@@ -85,7 +80,7 @@ class BoardWriter {
     return this.#usage.stamp;
   }
 
-  item(id: bigint): Item | undefined {
+  item(id: bigint) {
     const row = this.ctx.db.item.id.find(id);
     return row?.boardId === this.boardId ? row : undefined;
   }
@@ -97,12 +92,10 @@ class BoardWriter {
     if (this.#usage.items >= ITEMS_PER_BOARD)
       throw new SenderError('Board is full');
     const pointCount = points?.points.length ?? 0;
-    if (this.#usage.strokePoints + pointCount > POINTS_PER_BOARD) {
+    if (this.#usage.strokePoints + pointCount > POINTS_PER_BOARD)
       throw new SenderError('Board has too much ink');
-    }
   }
 
-  /** Whether `add` would take the item, such as on undo. */
   canAdd(next: NewItem) {
     try {
       this.#checkAdd(next);
@@ -113,7 +106,7 @@ class BoardWriter {
     }
   }
 
-  add(next: NewItem): Item {
+  add(next: NewItem) {
     this.#checkAdd(next);
     const { points, ...data } = next;
     const usage = this.#usage;
@@ -144,7 +137,7 @@ class BoardWriter {
     return row;
   }
 
-  update(row: Item, next: Partial<ItemData>): Item {
+  update(row: Item, next: Partial<ItemData>) {
     const updated = { ...row, ...next, stamp: next.stamp ?? this.#stamp() };
     checkBox(updated);
     checkColor(updated.color);
@@ -164,8 +157,7 @@ class BoardWriter {
     return updated;
   }
 
-  /** Bring to the front of the stack. */
-  raise(row: Item): Item {
+  raise(row: Item) {
     return this.update(row, { z: this.#usage.topZ + 1 });
   }
 
@@ -189,20 +181,19 @@ class BoardWriter {
     });
   }
 
-  linksOf(itemId: bigint): Link[] {
+  linksOf(itemId: bigint) {
     return [
       ...this.ctx.db.link.fromItemId.filter(itemId),
       ...this.ctx.db.link.toItemId.filter(itemId),
     ];
   }
 
-  linkById(id: bigint): Link | undefined {
+  linkById(id: bigint) {
     const row = this.ctx.db.link.id.find(id);
     return row?.boardId === this.boardId ? row : undefined;
   }
 
-  /** Two different items on this board, not yet joined either way. */
-  canLink(fromItemId: bigint, toItemId: bigint): boolean {
+  canLink(fromItemId: bigint, toItemId: bigint) {
     return (
       fromItemId !== toItemId &&
       !!this.item(fromItemId) &&
@@ -217,13 +208,11 @@ class BoardWriter {
     return this.#usage.links < LINKS_PER_BOARD;
   }
 
-  link(fromItemId: bigint, toItemId: bigint, id = 0n): Link {
-    if (!this.canLink(fromItemId, toItemId)) {
+  link(fromItemId: bigint, toItemId: bigint, id = 0n) {
+    if (!this.canLink(fromItemId, toItemId))
       throw new SenderError('An arrow joins two different items once');
-    }
-    if (!this.hasRoomForLink()) {
+    if (!this.hasRoomForLink())
       throw new SenderError('Board has too many arrows');
-    }
     const row = this.ctx.db.link.insert({
       id,
       boardId: this.boardId,
@@ -255,27 +244,23 @@ const linkData = ({ id, fromItemId, toItemId }: Link) => ({
 
 export type { BoardWriter };
 
-/** Runs `edit` with a writer for the board and returns what it changed. */
 export const editBoard = (
   ctx: Ctx,
   boardId: bigint,
   edit: (board: BoardWriter) => void
-): Change => {
+) => {
   const writer = new BoardWriter(ctx, boardId);
   edit(writer);
   writer.save();
   return writer.change;
 };
 
-/**
- * Adds copies of items, and of the arrows among them, which name their ends
- * by index. Returns the copies' ids.
- */
+/** Arrows name their ends by index into `items`. Returns the copies' ids. */
 export const copyItems = (
   board: BoardWriter,
   items: (Box & Pick<NewItem, 'color' | 'kind' | 'points'>)[],
   links: { from: number; to: number }[]
-): bigint[] => {
+) => {
   const ids = items.map(
     ({ x, y, width, height, color, kind, points }) =>
       board.add({ x, y, width, height, color, kind, points }).id

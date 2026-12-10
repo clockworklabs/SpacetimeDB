@@ -3,14 +3,16 @@ import { actOnBoard, checkCount, selectedBy } from '../board/access';
 import { edit } from '../board/history';
 import { storeImage } from '../board/images';
 import { select } from '../board/selection';
-import { copyItems, pointsOf } from '../board/store';
+import { copyItems, pointsOf, type NewItem } from '../board/store';
 import { handlerOf } from '../items';
 import { DUPLICATE_OFFSET, POINTS_PER_PASTE } from '../limits';
 import spacetimedb, {
   ItemKind,
   PointsData,
   ShapeType,
+  type Ctx,
   type Item,
+  type Presence,
 } from '../schema';
 
 const box = { x: t.i32(), y: t.i32(), width: t.i32(), height: t.i32() };
@@ -23,71 +25,59 @@ const PasteItem = t.object('PasteItem', {
 });
 const PasteLink = t.object('PasteLink', { from: t.u32(), to: t.u32() });
 
+const addSelected = (ctx: Ctx, me: Presence, item: NewItem) =>
+  edit(ctx, me, board => select(ctx, me, [board.add(item).id]));
+
 export const addNote = spacetimedb.reducer(
   { ...box, color: t.u8(), text: t.string() },
-  (ctx, { text, ...rest }) => {
-    const me = actOnBoard(ctx);
-    edit(ctx, me, board => {
-      select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Note', value: { text } } }).id,
-      ]);
-    });
-  }
+  (ctx, { text, ...rest }) =>
+    addSelected(ctx, actOnBoard(ctx), {
+      ...rest,
+      kind: { tag: 'Note', value: { text } },
+    })
 );
 
 export const addShape = spacetimedb.reducer(
   { ...box, color: t.u8(), shape: ShapeType, text: t.string() },
-  (ctx, { shape, text, ...rest }) => {
-    const me = actOnBoard(ctx);
-    edit(ctx, me, board => {
-      select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Shape', value: { shape, text } } })
-          .id,
-      ]);
-    });
-  }
+  (ctx, { shape, text, ...rest }) =>
+    addSelected(ctx, actOnBoard(ctx), {
+      ...rest,
+      kind: { tag: 'Shape', value: { shape, text } },
+    })
 );
 
 export const addFrame = spacetimedb.reducer(
   { ...box, color: t.u8(), title: t.string() },
-  (ctx, { title, ...rest }) => {
-    const me = actOnBoard(ctx);
-    edit(ctx, me, board => {
-      select(ctx, me, [
-        board.add({ ...rest, kind: { tag: 'Frame', value: { title } } }).id,
-      ]);
-    });
-  }
+  (ctx, { title, ...rest }) =>
+    addSelected(ctx, actOnBoard(ctx), {
+      ...rest,
+      kind: { tag: 'Frame', value: { title } },
+    })
 );
 
 export const addSticker = spacetimedb.reducer(
   { ...box, emoji: t.u8() },
   (ctx, { emoji, ...rest }) => {
     const me = actOnBoard(ctx);
-    edit(ctx, me, board => {
+    edit(ctx, me, board =>
       board.add({
         ...rest,
         color: 0,
         kind: { tag: 'Sticker', value: { emoji } },
-      });
-    });
+      })
+    );
   }
 );
 
-/** Stores a picture on the board and places it. */
 export const addImage = spacetimedb.reducer(
   { ...box, mime: t.string(), bytes: t.byteArray() },
   (ctx, { mime, bytes, ...rest }) => {
     const me = actOnBoard(ctx);
     const imageId = storeImage(ctx, me.boardId, mime, bytes);
-    edit(ctx, me, board => {
-      select(ctx, me, [
-        board.add({
-          ...rest,
-          color: 0,
-          kind: { tag: 'Image', value: { imageId } },
-        }).id,
-      ]);
+    addSelected(ctx, me, {
+      ...rest,
+      color: 0,
+      kind: { tag: 'Image', value: { imageId } },
     });
   }
 );
@@ -98,17 +88,16 @@ export const addStroke = spacetimedb.reducer(
   (ctx, { thickness, points, ...rest }) => {
     const me = actOnBoard(ctx);
     ctx.db.ink.presenceId.delete(me.id);
-    edit(ctx, me, board => {
+    edit(ctx, me, board =>
       board.add({
         ...rest,
         points,
         kind: { tag: 'Stroke', value: { thickness } },
-      });
-    });
+      })
+    );
   }
 );
 
-/** Moves and resizes selected items in one step. */
 export const transformItems = spacetimedb.reducer(
   { boxes: t.array(ItemBox) },
   (ctx, { boxes }) => {
@@ -125,7 +114,7 @@ export const transformItems = spacetimedb.reducer(
   }
 );
 
-/** Moves selected items from where they are now. Quick repeats are one undo step. */
+/** Moves selected items by an offset. Quick repeats are one undo step. */
 export const nudgeItems = spacetimedb.reducer(
   { itemIds: t.array(t.u64()), dx: t.i32(), dy: t.i32() },
   (ctx, { itemIds, dx, dy }) => {
@@ -219,7 +208,6 @@ export const pasteItems = spacetimedb.reducer(
   }
 );
 
-/** Deletes selected items with their arrows. */
 export const deleteItems = spacetimedb.reducer(
   { itemIds: t.array(t.u64()) },
   (ctx, { itemIds }) => {
@@ -229,7 +217,7 @@ export const deleteItems = spacetimedb.reducer(
   }
 );
 
-/** Deletes erasable items nobody holds; ids that don't qualify are skipped. */
+/** Skips ids that are not erasable or that someone holds. */
 export const eraseItems = spacetimedb.reducer(
   { itemIds: t.array(t.u64()) },
   (ctx, { itemIds }) => {
@@ -245,9 +233,8 @@ export const eraseItems = spacetimedb.reducer(
             row &&
             handlerOf(row.kind).erasable &&
             !ctx.db.selection.itemId.find(id)
-          ) {
+          )
             board.remove(row);
-          }
         }
       },
       { tag: 'Erase' }

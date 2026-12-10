@@ -31,7 +31,6 @@ const checkSize = (width: number, height: number) => {
     throw new SenderError('Size is out of range');
 };
 
-/** What each action must satisfy before it is sent. */
 const CHECKS: {
   [K in PointerAction['tag']]: Check<Extract<PointerAction, { tag: K }>>;
 } = {
@@ -63,11 +62,8 @@ const CHECKS: {
 
 // Pointer traffic doesn't count as activity, so an open but idle tab still
 // releases its selection.
-
 // shortcut: no rate limit, since one would add a stored write to every call.
 // The client throttles; limit messages per connection at the edge.
-
-/** Broadcasts the tab's pointer. Nothing is stored. */
 export const movePointer = spacetimedb.reducer(
   { x: t.i32(), y: t.i32(), action: PointerAction },
   (ctx, { x, y, action }) => {
@@ -90,13 +86,11 @@ export const addInk = spacetimedb.reducer(
   { color: t.u8(), thickness: t.u8(), points: t.array(StrokePoint) },
   (ctx, { color, thickness, points }) => {
     const me = requireOnBoard(ctx);
-    if (!knownColor(color) || !knownThickness(thickness)) {
+    if (!knownColor(color) || !knownThickness(thickness))
       throw new SenderError('Unknown pen');
-    }
     if (!points.length) throw new SenderError('No ink');
-    if (points.some(p => !withinCoordLimit(p.x) || !withinCoordLimit(p.y))) {
+    if (points.some(p => !withinCoordLimit(p.x) || !withinCoordLimit(p.y)))
       throw new SenderError('Ink is off the board');
-    }
     let total = points.length;
     for (const row of ctx.db.ink.presenceId.filter(me.id))
       total += row.points.length;

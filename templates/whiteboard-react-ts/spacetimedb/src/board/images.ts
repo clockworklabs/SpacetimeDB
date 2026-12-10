@@ -22,7 +22,7 @@ export const storeImage = (
     throw new SenderError('Unsupported image type');
   if (!bytes.length) throw new SenderError('Image is empty');
   if (bytes.length > IMAGE_BYTES) throw new SenderError('Image is too large');
-  let usage = ctx.db.boardUsage.boardId.find(boardId)!;
+  const usage = ctx.db.boardUsage.boardId.find(boardId)!;
   if (!fits(usage, bytes.length)) {
     const used = new Set<bigint>();
     for (const item of ctx.db.item.boardId.filter(boardId))
@@ -31,20 +31,16 @@ export const storeImage = (
     for (const row of ctx.db.image.boardId.filter(boardId))
       if (!used.has(row.id))
         unused.push({ id: row.id, size: row.bytes.length });
-    let { images, imageBytes } = usage;
     for (const { id, size } of unused) {
       ctx.db.image.id.delete(id);
-      images--;
-      imageBytes -= size;
+      usage.images--;
+      usage.imageBytes -= size;
     }
-    usage = { ...usage, images, imageBytes };
     if (!fits(usage, bytes.length))
       throw new SenderError('Board has too many images');
   }
-  ctx.db.boardUsage.boardId.update({
-    ...usage,
-    images: usage.images + 1,
-    imageBytes: usage.imageBytes + bytes.length,
-  });
+  usage.images++;
+  usage.imageBytes += bytes.length;
+  ctx.db.boardUsage.boardId.update(usage);
   return ctx.db.image.insert({ id: 0n, boardId, mime, bytes }).id;
 };

@@ -4,8 +4,6 @@ import { noPoints } from './checks';
 import type { ItemHandler } from './types';
 
 export const frame: ItemHandler<'Frame'> = {
-  erasable: false,
-  votable: false,
   validate: (value, points) => {
     if (value.title.length > TITLE_LENGTH)
       throw new SenderError('Title is too long');

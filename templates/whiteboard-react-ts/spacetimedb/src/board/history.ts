@@ -58,12 +58,11 @@ const drop = (ctx: Ctx, step: HistoryStep) => {
   ctx.db.historyChange.historyId.delete(step.id);
 };
 
-/** Deletes a tab's undo and redo. */
 export const forget = (ctx: Ctx, presenceId: bigint) => {
   for (const step of stepsOf(ctx, presenceId)) drop(ctx, step);
 };
 
-/** Folds `next` into `prev`: an item changed twice in a row keeps its first `before`. */
+/** An item changed twice in a row keeps its first `before`. */
 const combine = (prev: Change, next: Change): Change => {
   const items = [...prev.items];
   for (const change of next.items) {
@@ -97,7 +96,7 @@ const push = (
   return step;
 };
 
-/** Drops the oldest steps over budget. The newest stays even when it alone is over. */
+/** The newest step stays even when it alone is over budget. */
 const trim = (ctx: Ctx, steps: HistoryStep[]) => {
   steps.sort((a, b) => (a.id < b.id ? -1 : 1));
   let bytes = steps.reduce((sum, s) => sum + s.bytes, 0);
@@ -111,7 +110,6 @@ const trim = (ctx: Ctx, steps: HistoryStep[]) => {
   }
 };
 
-/** Keeps the tab's public undo and redo flags in step with its history. */
 export const syncFlags = (
   ctx: Ctx,
   presenceId: bigint,
@@ -125,7 +123,7 @@ export const syncFlags = (
   }
 };
 
-/** Records a change for undo. Quick repeats of the same merge are one step. */
+/** Quick repeats of the same merge are one step. */
 const record = (ctx: Ctx, me: Presence, change: Change, merge: Merge) => {
   if (isEmpty(change)) return;
   const steps: HistoryStep[] = [];
@@ -202,13 +200,9 @@ const reverse = (
   }
 };
 
-/**
- * Undoes or redoes the tab's latest step. Steps with nothing left to put back
- * (changed since, held, or no room on the board) are dropped and the next one
- * is tried.
- */
+/** Steps with nothing left to put back are dropped and the next is tried. */
 export const revert = (ctx: Ctx, me: Presence, from: HistoryStack) => {
-  const to: HistoryStack = from === 'Undo' ? 'Redo' : 'Undo';
+  const to = from === 'Undo' ? 'Redo' : 'Undo';
   const steps = stepsOf(ctx, me.id);
   if (!newest(steps, from))
     throw new SenderError(`Nothing to ${from.toLowerCase()}`);

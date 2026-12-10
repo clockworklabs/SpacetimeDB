@@ -16,6 +16,8 @@ const item = (id: bigint, x: number): Item => ({
   kind: { tag: 'Note', value: { text: `n${id}` } },
 });
 
+const at = { x: 0, y: 0 };
+
 describe('clipboard', () => {
   it('round-trips items and the arrows among them, centered on the pointer', () => {
     const items = [item(1n, 0), item(2n, 200)];
@@ -37,16 +39,14 @@ describe('clipboard', () => {
   });
 
   it('turns plain text into a note and ignores blank text', () => {
-    const { items } = pasteFrom(' hello ', { x: 0, y: 0 }, 3);
+    const { items } = pasteFrom(' hello ', at, 3);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       color: 3,
       kind: { tag: 'Note', value: { text: 'hello' } },
     });
-    expect(pasteFrom('  ', { x: 0, y: 0 }, 0).items).toEqual([]);
+    expect(pasteFrom('  ', at, 0).items).toEqual([]);
   });
-
-  const at = { x: 0, y: 0 };
 
   it('cuts long text to what a note holds', () => {
     const { items } = pasteFrom('a'.repeat(TEXT_LENGTH + 5), at, 0);
@@ -57,14 +57,11 @@ describe('clipboard', () => {
   });
 
   it('pastes nothing for our format with no items or no links', () => {
-    const empty = JSON.stringify({
-      format: 'whiteboard/v1',
-      items: [],
-      links: [],
-    });
-    expect(pasteFrom(empty, at, 0).items).toEqual([]);
-    const noLinks = JSON.stringify({ format: 'whiteboard/v1', items: [] });
-    expect(pasteFrom(noLinks, at, 0).items).toEqual([]);
+    for (const copied of [
+      { format: 'whiteboard/v1', items: [], links: [] },
+      { format: 'whiteboard/v1', items: [] },
+    ])
+      expect(pasteFrom(JSON.stringify(copied), at, 0).items).toEqual([]);
   });
 
   it('keeps the arrows among the items it keeps', () => {
@@ -98,7 +95,7 @@ describe('clipboard', () => {
       kind: { tag: 'Image', value: { imageId: 42n } },
     };
     const text = copyText([picture], new Map(), []);
-    const { items } = pasteFrom(text, { x: 0, y: 0 }, 0);
+    const { items } = pasteFrom(text, at, 0);
     expect(items[0].kind).toEqual({ tag: 'Image', value: { imageId: 42n } });
   });
 });

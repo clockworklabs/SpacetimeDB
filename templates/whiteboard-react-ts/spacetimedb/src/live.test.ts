@@ -18,6 +18,7 @@ import {
 import {
   CODE,
   create,
+  disconnect,
   items,
   later,
   m,
@@ -132,21 +133,16 @@ describe('chat and spotlight', () => {
 describe('sweep', () => {
   const codes = (test: Test) =>
     [...test.db.board.iter()].map(b => b.code).sort();
+  const tick = {
+    timer: { scheduledId: 0n, scheduledAt: ScheduleAt.interval(0n) },
+  };
   const sweep = (test: Test) =>
-    test.withReducerTx(TestAuth.internal(), ctx =>
-      m.sweep(ctx as never, {
-        timer: { scheduledId: 0n, scheduledAt: ScheduleAt.interval(0n) },
-      })
-    );
+    test.withReducerTx(TestAuth.internal(), ctx => m.sweep(ctx as never, tick));
 
   it('only the scheduler runs it', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
-    expect(() =>
-      alice.call(m.sweep, {
-        timer: { scheduledId: 0n, scheduledAt: ScheduleAt.interval(0n) },
-      })
-    ).toThrow('scheduler');
+    expect(() => alice.call(m.sweep, tick)).toThrow('scheduler');
   });
 
   it('frees selections of idle tabs only', () => {
@@ -164,7 +160,7 @@ describe('sweep', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
     alice.call(m.addNote, note());
-    test.withReducerTx(alice.auth, ctx => m.clientDisconnected(ctx, {}));
+    disconnect(test, alice);
     later(test, IDLE_TIME + 1n);
     sweep(test);
     expect(test.db.presencePrivate.count()).toBe(0n);
@@ -180,7 +176,7 @@ describe('sweep', () => {
     later(test, 1n);
     for (const name of names('gone', TABS_PER_SWEEP + 1)) {
       const [t] = onBoard(test, OTHER_CODE, name);
-      test.withReducerTx(t.auth, ctx => m.clientDisconnected(ctx, {}));
+      disconnect(test, t);
     }
     later(test, IDLE_TIME + 1n);
     sweep(test);

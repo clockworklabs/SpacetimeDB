@@ -32,7 +32,6 @@ export const createMotion = (data: () => BoardData, live: Live) => {
   };
   let shown = new Set<bigint>();
 
-  /** Where an item is shown now, which may differ from its stored row. */
   const shownBox = (item: Item): Box => {
     const sent = pending.get(item.id);
     return (
@@ -61,7 +60,6 @@ export const createMotion = (data: () => BoardData, live: Live) => {
       else linkEls.delete(id);
     },
 
-    /** Shows this tab's gesture. */
     preview(boxes: Map<bigint, Box>) {
       local.clear();
       boxes.forEach((box, id) => local.set(id, box));
@@ -91,13 +89,11 @@ export const createMotion = (data: () => BoardData, live: Live) => {
     /** Writes moved boxes to the DOM. Returns whether anything is away from its row. */
     apply() {
       const { items, links } = data();
-      for (const [id, sent] of pending) {
+      for (const [id, sent] of pending)
         if (items.get(id)?.stamp !== sent.stamp) pending.delete(id);
-      }
       const candidates = new Set<bigint>([...local.keys(), ...pending.keys()]);
-      for (const peer of live.peers.values()) {
+      for (const peer of live.peers.values())
         peer.gesture?.start.forEach((_, id) => candidates.add(id));
-      }
       const moved = new Set<bigint>();
       for (const id of candidates) {
         const item = items.get(id);
@@ -112,15 +108,10 @@ export const createMotion = (data: () => BoardData, live: Live) => {
         const el = itemEls.get(id);
         if (!moved.has(id) && item && el) place(el, item);
       }
+      const touched = (id: bigint) => moved.has(id) || shown.has(id);
       if (moved.size || shown.size) {
         for (const link of links.values()) {
-          if (
-            !moved.has(link.fromItemId) &&
-            !moved.has(link.toItemId) &&
-            !shown.has(link.fromItemId) &&
-            !shown.has(link.toItemId)
-          )
-            continue;
+          if (!touched(link.fromItemId) && !touched(link.toItemId)) continue;
           const from = boxOf(link.fromItemId);
           const to = boxOf(link.toItemId);
           const el = linkEls.get(link.id);

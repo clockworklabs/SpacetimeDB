@@ -1,7 +1,6 @@
 import { useSession } from '../board/session.ts';
 import { useStore } from '../util/store.ts';
 
-/** The latest message, in a fixed slot above the toolbar. */
 export const Notice = () => {
   const s = useSession();
   const notice = useStore(s.ui, u => u.notice);

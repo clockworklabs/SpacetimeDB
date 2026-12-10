@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import { visibleBox } from '../board/camera.ts';
-import { bounds, type Box, type Point } from '../board/geometry.ts';
+import { bounds, type Box } from '../board/geometry.ts';
 import { useSession, type Session } from '../board/session.ts';
 import { ITEM_COLORS, ME_COLOR } from '../config.ts';
 import { viewOf } from '../items/index.ts';
@@ -24,7 +24,7 @@ const fitOf = (box: Box): Fit => {
   };
 };
 
-/** Draws the map, keeping `held` while a press is steering it. */
+// Keeps the `held` fit while a press steers the map, so it stays still.
 const draw = (
   s: Session,
   ctx: CanvasRenderingContext2D,
@@ -64,7 +64,6 @@ const draw = (
   return fit;
 };
 
-/** The whole board and this tab's view. Press to go there. */
 export const Minimap = () => {
   const s = useSession();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -104,7 +103,7 @@ export const Minimap = () => {
   const go = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const { x, y, scale } = fit.current;
-    const at: Point = {
+    const at = {
       x: x + (e.clientX - r.left) / scale,
       y: y + (e.clientY - r.top) / scale,
     };
@@ -115,6 +114,11 @@ export const Minimap = () => {
       x: at.x - width / 2 / cam.zoom,
       y: at.y - height / 2 / cam.zoom,
     }));
+  };
+
+  const release = () => {
+    pressed.current = false;
+    redraw.current();
   };
 
   return (
@@ -132,14 +136,8 @@ export const Minimap = () => {
         onPointerMove={e => {
           if (pressed.current) go(e);
         }}
-        onPointerUp={() => {
-          pressed.current = false;
-          redraw.current();
-        }}
-        onPointerCancel={() => {
-          pressed.current = false;
-          redraw.current();
-        }}
+        onPointerUp={release}
+        onPointerCancel={release}
       />
     </div>
   );

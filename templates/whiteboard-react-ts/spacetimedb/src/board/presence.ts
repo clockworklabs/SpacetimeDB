@@ -6,7 +6,7 @@ import { presenceOf } from './access';
 import { touchBoard } from './boards';
 import { forget, syncFlags } from './history';
 
-/** Takes a tab off the board. Its undo history stays for a rejoin. */
+/** Keeps the tab's undo history for a rejoin. */
 const dropPresence = (ctx: Ctx, presenceId: bigint) => {
   const row = ctx.db.presence.id.find(presenceId);
   ctx.db.presence.id.delete(presenceId);
@@ -23,14 +23,13 @@ const dropPresence = (ctx: Ctx, presenceId: bigint) => {
     ctx.db.player.identity.update({ ...player, lastSeen: ctx.timestamp });
 };
 
-/** Deletes a tab's presence and everything keyed to it. */
 export const leavePresence = (ctx: Ctx, presenceId: bigint) => {
   dropPresence(ctx, presenceId);
   ctx.db.presencePrivate.presenceId.delete(presenceId);
   forget(ctx, presenceId);
 };
 
-/** Drops a disconnected tab and starts the wait for it to rejoin. */
+/** Starts the wait for the tab to rejoin. */
 export const disconnectPresence = (ctx: Ctx, presenceId: bigint) => {
   dropPresence(ctx, presenceId);
   const row = ctx.db.presencePrivate.presenceId.find(presenceId);
@@ -41,7 +40,6 @@ export const disconnectPresence = (ctx: Ctx, presenceId: bigint) => {
     });
 };
 
-/** How many are on the board, and the color fewest of them have. */
 const crowd = (ctx: Ctx, boardId: bigint) => {
   const uses = new Array<number>(PERSON_COLORS).fill(0);
   let count = 0;

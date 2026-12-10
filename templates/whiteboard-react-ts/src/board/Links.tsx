@@ -29,7 +29,6 @@ const LinkPath = memo(
   }
 );
 
-/** Arrows between items, drawn above them. */
 export const Links = () => {
   const s = useSession();
   const links = useStore(s.data, d => d.links);
@@ -39,28 +38,23 @@ export const Links = () => {
   return (
     <svg className="links" aria-hidden="true">
       <defs>
-        <marker
-          id="head"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto"
-        >
-          <path d="M0 0L10 5L0 10z" className="head" />
-        </marker>
-        <marker
-          id="head-picked"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto"
-        >
-          <path d="M0 0L10 5L0 10z" className="head picked" />
-        </marker>
+        {['head', 'head-picked'].map(id => (
+          <marker
+            key={id}
+            id={id}
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto"
+          >
+            <path
+              d="M0 0L10 5L0 10z"
+              className={id === 'head' ? 'head' : 'head picked'}
+            />
+          </marker>
+        ))}
       </defs>
       {[...links.values()].map(link => {
         const from = items.get(link.fromItemId);

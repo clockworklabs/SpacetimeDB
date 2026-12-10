@@ -13,9 +13,8 @@ const mine = (
 ) => {
   if (asked) return [...asked];
   const ids: bigint[] = [];
-  for (const sel of selection.values()) {
+  for (const sel of selection.values())
     if (sel.presenceId === meId) ids.push(sel.itemId);
-  }
   return ids;
 };
 
@@ -42,11 +41,10 @@ export const select = async (s: Session, ids: readonly bigint[]) => {
     s.ui.notify(`Selected the first ${ITEMS_PER_CHANGE} items`);
   const asked = ids.slice(0, ITEMS_PER_CHANGE);
   s.ui.patch({ selecting: asked, link: undefined });
-  await s.call('selectItems', { itemIds: [...asked] });
+  await s.call('selectItems', { itemIds: asked });
   if (s.ui.get().selecting === asked) s.ui.patch({ selecting: undefined });
 };
 
-/** Selects every item nobody else holds. */
 export const selectAll = (s: Session) =>
   select(
     s,

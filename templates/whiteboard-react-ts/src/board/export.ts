@@ -6,7 +6,7 @@ import type {
   Link,
   StrokePoints,
 } from '../module_bindings/types.ts';
-import { arrowPath, bounds } from './geometry.ts';
+import { arrowPath, bounds, grow } from './geometry.ts';
 
 const PAD = 48;
 const BACKGROUND = '#060606';
@@ -14,7 +14,6 @@ const ARROW = '#b6c0cf';
 /** Browsers refuse canvases much larger than this. */
 const MAX_PIXELS = 8192;
 
-/** The whole board as an SVG document, or undefined when it is empty. */
 export const boardSvg = (
   items: Iterable<Item>,
   points: ReadonlyMap<bigint, StrokePoints>,
@@ -26,10 +25,7 @@ export const boardSvg = (
   const box = bounds(rows);
   if (!box) return undefined;
   const byId = new Map(rows.map(r => [r.id, r]));
-  const x = box.x - PAD;
-  const y = box.y - PAD;
-  const width = box.width + PAD * 2;
-  const height = box.height + PAD * 2;
+  const { x, y, width, height } = grow(box, PAD);
   const arrows = [...links]
     .map(l => {
       const from = byId.get(l.fromItemId);
@@ -64,7 +60,6 @@ export const canvasMeasure = (): Measure => {
   };
 };
 
-/** Downloads the board as a PNG, drawn at twice its size where it fits. */
 export const downloadPng = async (
   doc: { svg: string; width: number; height: number },
   name: string

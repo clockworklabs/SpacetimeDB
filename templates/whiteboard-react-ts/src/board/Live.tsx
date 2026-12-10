@@ -30,23 +30,22 @@ const drawTrail = (
   now: number
 ) => {
   if (!trail.length) return;
+  const fade = (t: number) => Math.max(0, 1 - (now - t) / LASER_MS);
   ctx.strokeStyle = color;
   ctx.lineCap = 'round';
   ctx.lineWidth = 5;
   for (let i = 1; i < trail.length; i++) {
     const a = toScreen(cam, trail[i - 1]);
     const b = toScreen(cam, trail[i]);
-    ctx.globalAlpha = Math.max(0, 1 - (now - trail[i].t) / LASER_MS);
+    ctx.globalAlpha = fade(trail[i].t);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
-  const head = toScreen(cam, trail[trail.length - 1]);
-  ctx.globalAlpha = Math.max(
-    0,
-    1 - (now - trail[trail.length - 1].t) / LASER_MS
-  );
+  const last = trail[trail.length - 1];
+  const head = toScreen(cam, last);
+  ctx.globalAlpha = fade(last.t);
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(head.x, head.y, 5, 0, Math.PI * 2);
@@ -101,10 +100,8 @@ const Cursor = ({
   </div>
 );
 
-/**
- * Cursors, lasers and reactions, drawn by one frame loop that runs only
- * while something moves. It also applies motion and follows a view.
- */
+// One frame loop draws cursors, lasers and reactions, applies motion and
+// follows a view. It runs only while something moves.
 export const Live = () => {
   const s = useSession();
   const people = useStore(s.data, d => d.people);
@@ -122,7 +119,7 @@ export const Live = () => {
 
   useEffect(() => {
     for (const id of s.live.peers.keys())
-      if (!people.has(id)) s.live.forget(id);
+      if (!people.has(id)) s.live.peers.delete(id);
   }, [s, people]);
 
   useEffect(() => {
@@ -198,8 +195,7 @@ export const Live = () => {
   // A peer sends its view only while followed, so an older one may be stale.
   const following = useStore(s.ui, u => u.following);
   useEffect(() => {
-    const peer =
-      following === undefined ? undefined : s.live.peers.get(following);
+    const peer = following !== undefined && s.live.peers.get(following);
     if (peer) peer.view = undefined;
   }, [s, following]);
 

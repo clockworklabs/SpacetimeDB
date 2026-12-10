@@ -2,7 +2,6 @@ import { boxAt } from '../board/geometry.ts';
 import { STICKER_SIZE } from '../config.ts';
 import type { Tool } from './types.ts';
 
-/** Each click places the picked sticker; the tool stays on for more. */
 export const stickerTool: Tool = {
   label: 'Sticker',
   key: 'K',
