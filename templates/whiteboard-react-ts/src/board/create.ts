@@ -1,6 +1,6 @@
 import { NOTE_SIZE } from '../config.ts';
 import type { Item } from '../module_bindings/types.ts';
-import type { Box } from './geometry.ts';
+import { legalBox, type Box } from './geometry.ts';
 import type { Session } from './session.ts';
 
 const GAP = 24;
@@ -48,10 +48,10 @@ export const addNote = (s: Session, box: Box, color: number) =>
 export const nextNote = (s: Session, from: Item, below: boolean) =>
   addNote(
     s,
-    {
+    legalBox({
       x: below ? from.x : from.x + from.width + GAP,
       y: below ? from.y + from.height + GAP : from.y,
       ...NOTE_SIZE,
-    },
+    }),
     from.color
   );

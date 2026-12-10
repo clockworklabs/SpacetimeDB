@@ -959,6 +959,10 @@ textarea.shape-text {
   z-index: 50;
 }
 
+.tooltip.below {
+  transform: translateX(-50%);
+}
+
 .tooltip kbd {
   font-family: var(--mono);
   font-size: 0.6875rem;

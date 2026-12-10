@@ -13,12 +13,15 @@ export const eraserTool: Tool = {
   cursor: 'cell',
   down(s, { at }) {
     const found = new Set<bigint>();
+    const meId = s.me()?.id;
     const sweep = (p: Point) => {
       const { items, points, selection } = s.data.get();
       const radius = RADIUS / s.camera.get().zoom;
       const before = found.size;
       for (const item of items.values()) {
-        if (found.has(item.id) || selection.has(item.id)) continue;
+        const holder = selection.get(item.id)?.presenceId;
+        if (found.has(item.id) || (holder !== undefined && holder !== meId))
+          continue;
         if (viewOf(item).erases?.(item, points.get(item.id), p, radius))
           found.add(item.id);
       }

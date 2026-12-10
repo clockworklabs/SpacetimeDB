@@ -289,16 +289,19 @@ describe('items', () => {
     expect(counters(test)).toEqual(recount(test));
   });
 
-  it('the eraser deletes only strokes nobody holds', () => {
+  it('the eraser deletes strokes no one else holds', () => {
     const test = newTest();
     const [alice, bob] = onBoard(test, CODE, 'alice', 'bob');
     alice.call(m.addNote, note());
     alice.call(m.addStroke, stroke());
     alice.call(m.addStroke, stroke(10));
-    const [n, held, free] = items(test);
+    alice.call(m.addStroke, stroke(20));
+    const [n, held, free, mine] = items(test);
     bob.call(m.selectItems, { itemIds: [held.id] });
-    alice.call(m.selectItems, { itemIds: [] });
-    alice.call(m.eraseItems, { itemIds: [n.id, held.id, free.id, 999n] });
+    alice.call(m.selectItems, { itemIds: [mine.id] });
+    alice.call(m.eraseItems, {
+      itemIds: [n.id, held.id, free.id, mine.id, 999n],
+    });
     expect(items(test).map(r => r.id)).toEqual([n.id, held.id]);
   });
 });

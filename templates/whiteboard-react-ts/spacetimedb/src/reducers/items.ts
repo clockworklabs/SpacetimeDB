@@ -2,7 +2,7 @@ import { SenderError, t } from 'spacetimedb/server';
 import { actOnBoard, checkCount, selectedBy } from '../board/access';
 import { edit } from '../board/history';
 import { storeImage } from '../board/images';
-import { select } from '../board/selection';
+import { heldByOther, select } from '../board/selection';
 import { copyItems, pointsOf, type NewItem } from '../board/store';
 import { handlerOf } from '../items';
 import { DUPLICATE_OFFSET, POINTS_PER_PASTE } from '../limits';
@@ -229,11 +229,7 @@ export const eraseItems = spacetimedb.reducer(
       board => {
         for (const id of new Set(itemIds)) {
           const row = board.item(id);
-          if (
-            row &&
-            handlerOf(row.kind).erasable &&
-            !ctx.db.selection.itemId.find(id)
-          )
+          if (row && handlerOf(row.kind).erasable && !heldByOther(ctx, me, id))
             board.remove(row);
         }
       },

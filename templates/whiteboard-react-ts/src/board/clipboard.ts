@@ -12,6 +12,12 @@ import { bounds, boxAt, center, legalBox, type Point } from './geometry.ts';
 const FORMAT = 'whiteboard/v1';
 
 type Paste = { items: PasteItem[]; links: PasteLink[] };
+
+const isItem = (item: PasteItem | null) =>
+  typeof item?.kind?.tag === 'string' &&
+  [item.x, item.y, item.width, item.height].every(Number.isFinite);
+const isIndex = (n: number, length: number) =>
+  Number.isInteger(n) && n >= 0 && n < length;
 type Copied = Paste & { format: typeof FORMAT };
 
 export const copyText = (
@@ -59,7 +65,11 @@ export const pasteFrom = (text: string, at: Point, color: number): Paste => {
       k === 'imageId' ? BigInt(v) : v
     ) as Copied;
     if (parsed?.format === FORMAT) {
-      if (!Array.isArray(parsed.items) || !Array.isArray(parsed.links))
+      if (
+        !Array.isArray(parsed.items) ||
+        !Array.isArray(parsed.links) ||
+        !parsed.items.every(isItem)
+      )
         return nothing;
       copied = parsed;
     }
@@ -85,7 +95,7 @@ export const pasteFrom = (text: string, at: Point, color: number): Paste => {
       ...legalBox({ ...item, x: item.x + dx, y: item.y + dy }),
     })),
     links: copied.links.filter(
-      l => l.from < items.length && l.to < items.length
+      l => isIndex(l?.from, items.length) && isIndex(l?.to, items.length)
     ),
   };
 };

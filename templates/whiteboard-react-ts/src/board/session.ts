@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { DbConnection } from '../module_bindings/index.ts';
+import type { Image } from '../module_bindings/types.ts';
 import { createActions } from '../spacetime/actions.ts';
 import { openBoard, type BoardData } from '../spacetime/boardData.ts';
 import { createLive, createPointerSender } from '../spacetime/live.ts';
@@ -32,6 +33,9 @@ export const createSession = (conn: DbConnection, code: string) => {
   const pointer = createPointerSender((x, y, action) => {
     void call('movePointer', { x, y, action }, { quiet: true });
   });
+
+  // Image rows never change, so each id gets one object URL.
+  const imageUrls = new Map<bigint, string>();
 
   let lastMe: bigint | undefined;
   // Each tab has its own connection id, and a reconnect gets a new one, so the
@@ -67,12 +71,21 @@ export const createSession = (conn: DbConnection, code: string) => {
       me();
       return lastMe;
     },
+    imageUrl(row: Image) {
+      let url = imageUrls.get(row.id);
+      if (!url) {
+        url = URL.createObjectURL(new Blob([row.bytes], { type: row.mime }));
+        imageUrls.set(row.id, url);
+      }
+      return url;
+    },
     stopFollowing() {
       if (ui.get().following !== undefined) ui.patch({ following: undefined });
     },
     close() {
       pointer.dispose();
       data.close();
+      for (const url of imageUrls.values()) URL.revokeObjectURL(url);
     },
   };
 };

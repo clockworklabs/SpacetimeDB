@@ -98,11 +98,9 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
         touches.set(e.pointerId, screenOf(e));
         const next = pinchOf();
         const cam = s.camera.get();
-        const zoomed = zoomAt(
-          cam,
-          next.mid,
-          (cam.zoom * next.distance) / pinch.distance
-        );
+        const scale =
+          pinch.distance && next.distance ? next.distance / pinch.distance : 1;
+        const zoomed = zoomAt(cam, next.mid, cam.zoom * scale);
         s.camera.set({
           ...zoomed,
           x: zoomed.x - (next.mid.x - pinch.mid.x) / zoomed.zoom,

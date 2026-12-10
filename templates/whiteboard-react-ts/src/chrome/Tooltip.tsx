@@ -2,8 +2,16 @@ import { useEffect, useState, type ComponentProps } from 'react';
 
 const DELAY_MS = 450;
 const GAP = 8;
+/** Room a tooltip needs above its control, or it shows below. */
+const ROOM = 40;
 
-type Tip = { text: string; key?: string; x: number; y: number };
+type Tip = {
+  text: string;
+  key?: string;
+  x: number;
+  y: number;
+  below: boolean;
+};
 
 /** A button labelled by its tooltip. `keys` is its shortcut, such as "Ctrl Z". */
 export const TipButton = ({
@@ -37,7 +45,8 @@ export const Tooltip = () => {
         text: el.dataset.tip!,
         key: el.dataset.key,
         x: r.left + r.width / 2,
-        y: r.top - GAP,
+        y: r.top < ROOM ? r.bottom + GAP : r.top - GAP,
+        below: r.top < ROOM,
       });
     };
     const hide = () => {
@@ -70,7 +79,11 @@ export const Tooltip = () => {
 
   if (!tip) return null;
   return (
-    <div className="tooltip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
+    <div
+      className={tip.below ? 'tooltip below' : 'tooltip'}
+      role="tooltip"
+      style={{ left: tip.x, top: tip.y }}
+    >
       {tip.text}
       {tip.key && <kbd>{tip.key}</kbd>}
     </div>

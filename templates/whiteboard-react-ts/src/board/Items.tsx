@@ -88,7 +88,13 @@ export const Items = () => {
   return (
     <div className="items">
       {sorted
-        .filter(item => item.id === editing || intersects(item, drawn))
+        // Held items may be dragged into view, so they are always drawn.
+        .filter(
+          item =>
+            item.id === editing ||
+            selection.has(item.id) ||
+            intersects(item, drawn)
+        )
         .map(item => (
           <ItemNode
             key={item.id.toString()}

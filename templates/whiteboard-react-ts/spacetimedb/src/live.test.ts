@@ -128,6 +128,17 @@ describe('chat and spotlight', () => {
     bob.call(m.joinBoard, { code: CODE, previousPresenceId: bob.me()!.id });
     expect(bob.me()!.following).toBeUndefined();
   });
+
+  it('follows only someone else on the same board', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    const [eve] = onBoard(test, OTHER_CODE, 'eve');
+    const refused = 'Follow someone else on this board';
+    for (const presenceId of [alice.me()!.id, eve.me()!.id])
+      expect(() => alice.call(m.setFollowing, { presenceId })).toThrow(refused);
+    alice.call(m.setFollowing, { presenceId: 999n });
+    expect(alice.me()!.following).toBe(999n);
+  });
 });
 
 describe('sweep', () => {

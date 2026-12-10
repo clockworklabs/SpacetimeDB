@@ -33,6 +33,7 @@ export const Links = () => {
   const s = useSession();
   const links = useStore(s.data, d => d.links);
   const items = useStore(s.data, d => d.items);
+  const selection = useStore(s.data, d => d.selection);
   const picked = useStore(s.ui, u => u.link);
   const drawn = useDrawnBox();
   return (
@@ -59,7 +60,10 @@ export const Links = () => {
       {[...links.values()].map(link => {
         const from = items.get(link.fromItemId);
         const to = items.get(link.toItemId);
-        if (!from || !to || !intersects(arrowBox(from, to), drawn)) return null;
+        const held =
+          selection.has(link.fromItemId) || selection.has(link.toItemId);
+        if (!from || !to || !(held || intersects(arrowBox(from, to), drawn)))
+          return null;
         return (
           <LinkPath
             key={link.id.toString()}

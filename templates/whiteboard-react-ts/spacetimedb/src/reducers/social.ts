@@ -46,6 +46,13 @@ export const setFollowing = spacetimedb.reducer(
   { presenceId: t.option(t.u64()) },
   (ctx, { presenceId }) => {
     const me = requireOnBoard(ctx);
+    // Someone who just left may still be followed, so only a known stranger is refused.
+    const them =
+      presenceId === undefined
+        ? undefined
+        : ctx.db.presence.id.find(presenceId);
+    if (presenceId === me.id || (them && them.boardId !== me.boardId))
+      throw new SenderError('Follow someone else on this board');
     if (me.following !== presenceId)
       ctx.db.presence.id.update({ ...me, following: presenceId });
   }

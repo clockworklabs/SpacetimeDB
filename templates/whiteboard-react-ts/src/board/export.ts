@@ -86,7 +86,7 @@ export const downloadPng = async (
     link.href = URL.createObjectURL(png);
     link.download = `${name}.png`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(link.href));
   } finally {
     URL.revokeObjectURL(url);
   }

@@ -1,5 +1,5 @@
 {
-  "description": "Multiplayer whiteboard with React and TypeScript server",
+  "description": "Shared whiteboard with React and TypeScript server",
   "client_framework": "React",
   "client_lang": "typescript",
   "server_lang": "typescript",

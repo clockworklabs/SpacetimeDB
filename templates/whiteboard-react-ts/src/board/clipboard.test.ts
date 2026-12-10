@@ -60,6 +60,8 @@ describe('clipboard', () => {
     for (const copied of [
       { format: 'whiteboard/v1', items: [], links: [] },
       { format: 'whiteboard/v1', items: [] },
+      { format: 'whiteboard/v1', items: [null], links: [] },
+      { format: 'whiteboard/v1', items: [{}], links: [] },
     ])
       expect(pasteFrom(JSON.stringify(copied), at, 0).items).toEqual([]);
   });

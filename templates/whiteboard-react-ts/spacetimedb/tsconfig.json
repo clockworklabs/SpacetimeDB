@@ -19,8 +19,6 @@
     "allowSyntheticDefaultImports": false,
     "useDefineForClassFields": true,
 
-    // Crucial when using esbuild/swc/babel instead of tsc emit:
-    "verbatimModuleSyntax": true,
     "isolatedModules": true
   },
   "include": ["src/**/*.ts", "vitest.config.ts"],
