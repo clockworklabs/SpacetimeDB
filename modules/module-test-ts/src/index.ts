@@ -111,6 +111,12 @@ const testFRow = {
   field: foobar,
 };
 
+// Rust: #[table(accessor = test_event, public, event)] pub struct TestEvent { name: String, value: u64 }
+const testEvent = table(
+  { public: true, event: true },
+  { name: t.string(), value: t.u64() }
+);
+
 // Rust: #[spacetimedb::table(name = private_table, private)]
 const privateTableRow = {
   name: t.string(),
@@ -220,6 +226,9 @@ const spacetimedb = schema({
   // test_f (public) with Foobar field
   testF: table({ public: true }, testFRow),
 
+  // test_event (public event table)
+  testEvent,
+
   // private_table (explicit private)
   privateTable: table(
     { name: 'private_table', public: false },
@@ -288,6 +297,13 @@ export const myPlayer = spacetimedb.view(
   playerLikeRow.optional(),
   // FIXME: this should not be necessary; change `OptionBuilder` to accept `null|undefined` for `none`
   ctx => ctx.db.player.identity.find(ctx.sender) ?? undefined
+);
+
+// A query view over an event table is an event view.
+export const testEvents = spacetimedb.anonymousView(
+  { public: true },
+  t.query(testEvent.rowType),
+  ctx => ctx.from.testEvent
 );
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -583,11 +583,9 @@ error[E0599]: no method named `audit_event` found for struct `LocalReadOnly` in 
     |                    ^^^^^^^^^^^ method not found in `LocalReadOnly`
     |
     = help: items from traits can only be used if the trait is implemented and in scope
-note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
-   --> tests/ui/views.rs:234:20
-    |
-234 | #[table(accessor = audit_event, event)]
-    |                    ^^^^^^^^^^^
+    = note: the following traits define an item `audit_event`, perhaps you need to implement one of them:
+            candidate #1: `audit_event`
+            candidate #2: `audit_event__query`
 
 error[E0599]: no method named `audit_event` found for struct `LocalReadOnly` in the current scope
    --> tests/ui/views.rs:250:20
@@ -596,34 +594,6 @@ error[E0599]: no method named `audit_event` found for struct `LocalReadOnly` in 
     |                    ^^^^^^^^^^^ method not found in `LocalReadOnly`
     |
     = help: items from traits can only be used if the trait is implemented and in scope
-note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
-   --> tests/ui/views.rs:234:20
-    |
-234 | #[table(accessor = audit_event, event)]
-    |                    ^^^^^^^^^^^
-
-error[E0599]: no method named `audit_event` found for struct `QueryBuilder` in the current scope
-   --> tests/ui/views.rs:257:14
-    |
-257 |     ctx.from.audit_event()
-    |              ^^^^^^^^^^^ method not found in `QueryBuilder`
-    |
-    = help: items from traits can only be used if the trait is implemented and in scope
-note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
-   --> tests/ui/views.rs:234:20
-    |
-234 | #[table(accessor = audit_event, event)]
-    |                    ^^^^^^^^^^^
-
-error[E0599]: no method named `audit_event` found for struct `QueryBuilder` in the current scope
-   --> tests/ui/views.rs:263:14
-    |
-263 |     ctx.from.audit_event()
-    |              ^^^^^^^^^^^ method not found in `QueryBuilder`
-    |
-    = help: items from traits can only be used if the trait is implemented and in scope
-note: `audit_event` defines an item `audit_event`, perhaps you need to implement it
-   --> tests/ui/views.rs:234:20
-    |
-234 | #[table(accessor = audit_event, event)]
-    |                    ^^^^^^^^^^^
+    = note: the following traits define an item `audit_event`, perhaps you need to implement one of them:
+            candidate #1: `audit_event`
+            candidate #2: `audit_event__query`

@@ -40,6 +40,7 @@ import {
   getQueryAccessorName,
   toSql,
   type Query,
+  type QueryBuilder,
 } from '../query.ts';
 import { TestDatastoreBackend } from './backend.ts';
 import {
@@ -65,7 +66,10 @@ export interface ModuleTestHarness<S extends UntypedSchemaDef> {
   procedureContext(auth: TestAuth): ProcedureCtx<S>;
   procedureContextBuilder(auth: TestAuth): ProcedureContextBuilder<S>;
   viewContext(auth: TestAuth): ViewCtx<S>;
+  /** The context of a `t.query(...)` view: `from` has event tables. */
+  viewContext(auth: TestAuth, opts: { query: true }): ViewCtx<S, S>;
   anonymousViewContext(): AnonymousViewCtx<S>;
+  anonymousViewContext(opts: { query: true }): AnonymousViewCtx<S, S>;
   runQuery<Row>(query: Query<any>): Row[];
 }
 
@@ -317,20 +321,32 @@ class ModuleTestHarnessImpl<S extends UntypedSchemaDef>
     return new ProcedureContextBuilderImpl(this, auth);
   }
 
-  // Like the module runtime, view contexts leave out event tables.
-  viewContext(auth: TestAuth): ViewCtx<S> {
+  // Like the module runtime, view contexts leave out event tables, except in
+  // `from` for `t.query(...)` views.
+  viewContext(auth: TestAuth): ViewCtx<S>;
+  viewContext(auth: TestAuth, opts: { query: true }): ViewCtx<S, S>;
+  viewContext(auth: TestAuth, opts?: { query: true }): ViewCtx<S, any> {
     return freeze({
       sender: this.#sender(auth),
       db: makeDbView(this.#schema, this.#backend, true),
-      from: makeQueryBuilder(withoutEventTables(this.#schema.schemaType)),
-    }) as ViewCtx<S>;
+      from: this.#viewFrom(opts),
+    }) as ViewCtx<S, any>;
   }
 
-  anonymousViewContext(): AnonymousViewCtx<S> {
+  anonymousViewContext(): AnonymousViewCtx<S>;
+  anonymousViewContext(opts: { query: true }): AnonymousViewCtx<S, S>;
+  anonymousViewContext(opts?: { query: true }): AnonymousViewCtx<S, any> {
     return freeze({
       db: makeDbView(this.#schema, this.#backend, true),
-      from: makeQueryBuilder(withoutEventTables(this.#schema.schemaType)),
-    }) as AnonymousViewCtx<S>;
+      from: this.#viewFrom(opts),
+    }) as AnonymousViewCtx<S, any>;
+  }
+
+  #viewFrom(opts?: { query: true }): QueryBuilder<any> {
+    const schemaType = this.#schema.schemaType;
+    return makeQueryBuilder(
+      opts?.query ? schemaType : withoutEventTables(schemaType)
+    );
   }
 
   runQuery<Row>(query: Query<any>): Row[] {

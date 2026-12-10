@@ -707,7 +707,7 @@ public partial class Module
         return null;
     }
 
-    // Event tables are not accessible from views, through `Db` or `From`.
+    // Event tables are not accessible from views through `Db`.
     [SpacetimeDB.View(Accessor = "event_table_view", Public = true)]
     public static Player? EventTableView(ViewContext ctx)
     {
@@ -720,18 +720,6 @@ public partial class Module
     {
         var _ = ctx.Db.ViewAuditEvent;
         return null;
-    }
-
-    [SpacetimeDB.View(Accessor = "event_table_view_query_builder", Public = true)]
-    public static IQuery<ViewAuditEvent> EventTableViewQueryBuilder(ViewContext ctx)
-    {
-        return ctx.From.ViewAuditEvent();
-    }
-
-    [SpacetimeDB.View(Accessor = "event_table_view_anon_query_builder", Public = true)]
-    public static IQuery<ViewAuditEvent> EventTableViewAnonQueryBuilder(AnonymousViewContext ctx)
-    {
-        return ctx.From.ViewAuditEvent();
     }
 }
 

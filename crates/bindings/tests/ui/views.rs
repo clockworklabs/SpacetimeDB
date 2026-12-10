@@ -251,16 +251,4 @@ fn event_table_view_anon(ctx: &AnonymousViewContext) -> Vec<AuditEvent> {
     vec![]
 }
 
-/// Event tables should not be available through `ctx.from` in views.
-#[view(accessor = event_table_view_query_builder, public)]
-fn event_table_view_query_builder(ctx: &ViewContext) -> impl Query<AuditEvent> {
-    ctx.from.audit_event()
-}
-
-/// Event tables should not be available through `ctx.from` in views.
-#[view(accessor = event_table_view_anon_query_builder, public)]
-fn event_table_view_anon_query_builder(ctx: &AnonymousViewContext) -> impl Query<AuditEvent> {
-    ctx.from.audit_event()
-}
-
 fn main() {}

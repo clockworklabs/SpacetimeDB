@@ -5,8 +5,8 @@ use spacetimedb::http::{Body, HandlerContext, Request, Response, Router};
 use spacetimedb::spacetimedb_lib::db::raw_def::v9::TableAccess;
 use spacetimedb::spacetimedb_lib::{self, bsatn};
 use spacetimedb::{
-    duration, table, CaseConversionPolicy, ConnectionId, Deserialize, Identity, ReducerContext, SpacetimeType, Table,
-    TimeDuration, Timestamp, ViewContext,
+    duration, table, AnonymousViewContext, CaseConversionPolicy, ConnectionId, Deserialize, Identity, Query,
+    ReducerContext, SpacetimeType, Table, TimeDuration, Timestamp, ViewContext,
 };
 use spacetimedb::{log, ProcedureContext};
 
@@ -118,6 +118,12 @@ pub enum TestF {
     Baz(String),
 }
 
+#[table(accessor = test_event, public, event)]
+pub struct TestEvent {
+    pub name: String,
+    pub value: u64,
+}
+
 // // All tables are private by default.
 const _: () = assert!(matches!(get_table_access(test_e::test_e), TableAccess::Private));
 
@@ -222,6 +228,12 @@ impl Foo<'_> {
 #[spacetimedb::view(accessor = my_player, public)]
 fn my_player(ctx: &ViewContext) -> Option<Player> {
     ctx.db.player().identity().find(ctx.sender())
+}
+
+// A query view over an event table is an event view.
+#[spacetimedb::view(accessor = test_events, public)]
+fn test_events(ctx: &AnonymousViewContext) -> impl Query<TestEvent> {
+    ctx.from.test_event()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

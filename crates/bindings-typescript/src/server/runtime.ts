@@ -471,6 +471,8 @@ type FlatSubmoduleDispatch = {
   /** Like `dbView_`, without event tables, for views. */
   viewDbView_: ReadonlyDbView<any> | undefined;
   queryBuilder_: QueryBuilder<any> | undefined;
+  /** The exception to `queryBuilder_`: a `t.query(...)` view's `from` has event tables. */
+  queryViewQueryBuilder_: QueryBuilder<any> | undefined;
   /** e.g. "alias." for a submodule with namespace alias "alias" */
   namePrefix: string;
   subDispatches: SubmoduleDispatchInfo[];
@@ -496,6 +498,7 @@ function flattenSubmoduleDispatches(
       dbView_: undefined,
       viewDbView_: undefined,
       queryBuilder_: undefined,
+      queryViewQueryBuilder_: undefined,
       namePrefix,
       subDispatches: d.subDispatches,
     });
@@ -512,6 +515,7 @@ class ModuleHooksImpl implements ModuleHooks {
   #dbView_: DbView<any> | undefined;
   #viewDbView_: ReadonlyDbView<any> | undefined;
   #viewFrom_: QueryBuilder<any> | undefined;
+  #queryViewFrom_: QueryBuilder<any> | undefined;
   #consumerAs_: object | undefined;
   #reducerArgsDeserializers;
   #consumerReducerCount: number;
@@ -567,6 +571,19 @@ class ModuleHooksImpl implements ModuleHooks {
     ));
   }
 
+  /** The exception to `#viewFrom`: a `t.query(...)` view's `from` has event tables. */
+  get #queryViewFrom() {
+    return (this.#queryViewFrom_ ??= makeQueryBuilder(this.#schema.schemaType));
+  }
+
+  /** A view's `from`: only `t.query(...)` views get event tables. */
+  #viewFromFor(submoduleIdx: number | undefined, query: boolean) {
+    if (submoduleIdx === undefined) {
+      return query ? this.#queryViewFrom : this.#viewFrom;
+    }
+    return this.#getSubmoduleQueryBuilder(submoduleIdx, query);
+  }
+
   #buildRootDbView(excludeEvents: boolean): object {
     const rootTables = Object.values(this.#schema.schemaType.tables)
       .filter(table => !(excludeEvents && table.tableDef.isEvent))
@@ -609,22 +626,30 @@ class ModuleHooksImpl implements ModuleHooks {
     ));
   }
 
-  /** Query builder for views, scoped to the submodule's own tables, without
-   *  event tables. Like the db view, it names each table by accessor path
-   *  (`namePrefix` holds accessor keys): the host resolves that alias, but not
-   *  an accessor namespace joined to a table's explicit canonical name. */
-  #getSubmoduleQueryBuilder(submoduleIdx: number): QueryBuilder<any> {
+  /** Query builder for views, scoped to the submodule's own tables. Only
+   *  `t.query(...)` views get event tables. Like the db view, it names each
+   *  table by accessor path (`namePrefix` holds accessor keys): the host
+   *  resolves that alias, but not an accessor namespace joined to a table's
+   *  explicit canonical name. */
+  #getSubmoduleQueryBuilder(
+    submoduleIdx: number,
+    includeEvents: boolean
+  ): QueryBuilder<any> {
     const m = this.#flatSubmodules[submoduleIdx];
-    return (m.queryBuilder_ ??= makeQueryBuilder({
-      tables: Object.fromEntries(
-        Object.entries(m.schemaTables)
-          .filter(([, def]) => !def.tableDef.isEvent)
-          .map(([key, def]) => [
-            key,
-            { ...def, sourceName: m.namePrefix + def.accessorName },
-          ])
-      ),
-    }));
+    const build = () =>
+      makeQueryBuilder({
+        tables: Object.fromEntries(
+          Object.entries(m.schemaTables)
+            .filter(([, def]) => includeEvents || !def.tableDef.isEvent)
+            .map(([key, def]) => [
+              key,
+              { ...def, sourceName: m.namePrefix + def.accessorName },
+            ])
+        ),
+      });
+    return includeEvents
+      ? (m.queryViewQueryBuilder_ ??= build())
+      : (m.queryBuilder_ ??= build());
   }
 
   get #reducerCtx() {
@@ -719,13 +744,12 @@ class ModuleHooksImpl implements ModuleHooks {
     let viewFns: Views;
     let localId: number;
     let dbView: ReadonlyDbView<any>;
-    let from: QueryBuilder<any>;
+    let submoduleIdx: number | undefined;
 
     if (id < this.#consumerViewCount) {
       viewFns = moduleCtx.views;
       localId = id;
       dbView = this.#viewDbView;
-      from = this.#viewFrom;
     } else {
       let offset = this.#consumerViewCount;
       let found = false;
@@ -735,7 +759,7 @@ class ModuleHooksImpl implements ModuleHooks {
           viewFns = m.viewFns;
           localId = id - offset;
           dbView = this.#getSubmoduleViewDbView(i);
-          from = this.#getSubmoduleQueryBuilder(i);
+          submoduleIdx = i;
           found = true;
           break;
         }
@@ -744,13 +768,18 @@ class ModuleHooksImpl implements ModuleHooks {
       if (!found) throw new RangeError(`unknown viewId ${id}`);
     }
 
-    const { fn, deserializeParams, serializeReturn, returnTypeBaseSize } =
-      viewFns![localId!];
+    const {
+      fn,
+      query,
+      deserializeParams,
+      serializeReturn,
+      returnTypeBaseSize,
+    } = viewFns![localId!];
     const ctx: ViewCtx<any> = freeze({
       env: environment,
       sender: new Identity(sender),
       db: dbView!,
-      from: from!,
+      from: this.#viewFromFor(submoduleIdx, query),
     });
     const args = deserializeParams(new BinaryReader(argsBuf));
     const ret = callUserFunction(fn, ctx, args);
@@ -770,13 +799,12 @@ class ModuleHooksImpl implements ModuleHooks {
     let anonViewFns: AnonViews;
     let localId: number;
     let dbView: ReadonlyDbView<any>;
-    let from: QueryBuilder<any>;
+    let submoduleIdx: number | undefined;
 
     if (id < this.#consumerAnonViewCount) {
       anonViewFns = moduleCtx.anonViews;
       localId = id;
       dbView = this.#viewDbView;
-      from = this.#viewFrom;
     } else {
       let offset = this.#consumerAnonViewCount;
       let found = false;
@@ -786,7 +814,7 @@ class ModuleHooksImpl implements ModuleHooks {
           anonViewFns = m.anonViewFns;
           localId = id - offset;
           dbView = this.#getSubmoduleViewDbView(i);
-          from = this.#getSubmoduleQueryBuilder(i);
+          submoduleIdx = i;
           found = true;
           break;
         }
@@ -795,12 +823,17 @@ class ModuleHooksImpl implements ModuleHooks {
       if (!found) throw new RangeError(`unknown anonViewId ${id}`);
     }
 
-    const { fn, deserializeParams, serializeReturn, returnTypeBaseSize } =
-      anonViewFns![localId!];
+    const {
+      fn,
+      query,
+      deserializeParams,
+      serializeReturn,
+      returnTypeBaseSize,
+    } = anonViewFns![localId!];
     const ctx: AnonymousViewCtx<any> = freeze({
       env: environment,
       db: dbView!,
-      from: from!,
+      from: this.#viewFromFor(submoduleIdx, query),
     });
     const args = deserializeParams(new BinaryReader(argsBuf));
     const ret = callUserFunction(fn, ctx, args);

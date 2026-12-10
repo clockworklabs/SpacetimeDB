@@ -1342,6 +1342,17 @@ export class ArrayBuilder<Element extends TypeBuilder<any, any>>
   }
 }
 
+/**
+ * The return type of a view that returns a query. See `t.query`.
+ * The host sees it as `{ __query__: T }`, the return type of a query view.
+ */
+export class QueryReturnBuilder<
+  Element extends TypeBuilder<any, any>,
+> extends ArrayBuilder<Element> {
+  // Keeps an `ArrayBuilder` from type-checking as a `QueryReturnBuilder`.
+  readonly isQuery = true;
+}
+
 export class ByteArrayBuilder
   extends TypeBuilder<
     Uint8Array,
@@ -4003,6 +4014,18 @@ export const t = {
     e: Element
   ): ArrayBuilder<Element> {
     return new ArrayBuilder(e);
+  },
+
+  /**
+   * Creates the return type of a view that returns a query, such as `ctx.from.player`.
+   * The view's `ctx.from` also has the module's event tables.
+   * @param row The row type of the query, such as `player.rowType`.
+   * @returns A new {@link QueryReturnBuilder} instance
+   */
+  query<Element extends TypeBuilder<any, any>>(
+    row: Element
+  ): QueryReturnBuilder<Element> {
+    return new QueryReturnBuilder(row);
   },
 
   enum: enumImpl,

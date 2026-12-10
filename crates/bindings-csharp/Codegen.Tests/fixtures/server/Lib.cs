@@ -313,6 +313,19 @@ public class Module
         return ctx.From.PublicTable().Where(cols => cols.Id.Eq(0));
     }
 
+    // Query views can read event tables through `From`.
+    [SpacetimeDB.View(Accessor = "private_table_query", Public = true)]
+    public static IQuery<PrivateTable> PrivateTableQuery(ViewContext ctx)
+    {
+        return ctx.From.PrivateTable();
+    }
+
+    [SpacetimeDB.View(Accessor = "private_table_query_anon", Public = true)]
+    public static IQuery<PrivateTable> PrivateTableQueryAnon(AnonymousViewContext ctx)
+    {
+        return ctx.From.PrivateTable();
+    }
+
     [SpacetimeDB.View(Accessor = "find_public_table__by_identity", Public = true)]
     public static PublicTable? FindPublicTableByIdentity(AnonymousViewContext ctx)
     {

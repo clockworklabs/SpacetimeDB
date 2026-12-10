@@ -461,6 +461,18 @@ describe('server test-utils real wasm runtime', () => {
       expect(Object.keys(ctx.db).sort()).toEqual(['audit', 'person']);
     });
   });
+
+  it('gives t.query view contexts event tables in from only', () => {
+    const { spacetime, moduleExports } = makeEventTableModule();
+    const harness = createModuleTestHarness(spacetime, moduleExports);
+    const viewCtx = harness.viewContext(TestAuth.internal(), { query: true });
+    const anonViewCtx = harness.anonymousViewContext({ query: true });
+
+    expect(Object.keys(viewCtx.db)).toEqual(['person']);
+    expect(Object.keys(viewCtx.from)).toEqual(['person', 'audit']);
+    expect(Object.keys(anonViewCtx.db)).toEqual(['person']);
+    expect(Object.keys(anonViewCtx.from)).toEqual(['person', 'audit']);
+  });
 });
 
 function makeModule() {

@@ -1153,6 +1153,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoketest-module-views-event"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "smoketest-module-views-primary-key-auto-migrate"
 version = "0.1.0"
 dependencies = [
