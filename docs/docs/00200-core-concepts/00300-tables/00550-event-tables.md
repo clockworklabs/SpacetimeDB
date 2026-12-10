@@ -229,7 +229,7 @@ Row-level security applies to event tables with the same semantics as regular ta
 Event tables are fully functional for the use cases described above, but a few capabilities are intentionally restricted for the initial release:
 
 - **Subscription joins.** Event tables cannot currently be used as the lookup (right/inner) table in a subscription join. While this is well-defined (the noop semantics make joined results behave as event tables too), it is restricted for ease of implementation and will be relaxed in a future release.
-- **Views.** Event tables cannot currently be accessed within view functions. Although the proposal defines clear semantics for this (event-table-ness is "infectious," meaning a view that joins on an event table itself becomes an event table), this is deferred to a future release.
+- **Views.** Views cannot read event tables through `ctx.db`. A view that returns a query over an event table is an [event view](../00200-functions/00500-views.md#event-views). Like the event table, it stores nothing, and clients receive each row as an insert.
 
 ## Use Cases
 
