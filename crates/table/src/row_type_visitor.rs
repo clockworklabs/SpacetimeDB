@@ -362,6 +362,12 @@ pub struct VarLenVisitorProgram {
     insns: Arc<[Insn]>,
 }
 
+impl VarLenVisitorProgram {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.insns.is_empty()
+    }
+}
+
 impl MemoryUsage for VarLenVisitorProgram {
     fn heap_usage(&self) -> usize {
         let Self { insns } = self;
