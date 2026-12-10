@@ -12,7 +12,7 @@ describe('table cache policies', () => {
       expect(
         ctx.rawModuleDefV10().sections.find(s => s.tag === 'TableCachePolicies')
           ?.value
-      ).toEqual([]);
+      ).toBeUndefined();
     }
   });
 

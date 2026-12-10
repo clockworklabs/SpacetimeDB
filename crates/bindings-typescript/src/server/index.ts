@@ -32,6 +32,8 @@ export { toCamelCase } from '../lib/util.ts';
 export type { Uuid } from '../lib/uuid.ts';
 export type { Random } from './rng.ts';
 export type { ViewExport, ViewCtx, AnonymousViewCtx } from './views.ts';
+export { droppedSchema, type DroppedSchema } from './schema.ts';
+export type { MigrationContext, MigrationExport } from './migration.ts';
 export { Range, type Bound } from './range.ts';
 export {
   Headers,
