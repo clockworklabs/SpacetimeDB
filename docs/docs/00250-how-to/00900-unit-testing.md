@@ -810,6 +810,7 @@ Use `test.db.message.insert(...)`, `.iter()`, and `.count()`, with the same acce
 Use `test.db.message().insert(...)`, `.iter()`, and `.count()`, with the same accessors as `ctx.db`. Import the `spacetimedb::Table` trait.
 
 Create a new `TestContext` for each test: `TestContext::clone()` shares the existing database.
+To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test.
 
 </TabItem>
 <TabItem value="csharp" label="C#">

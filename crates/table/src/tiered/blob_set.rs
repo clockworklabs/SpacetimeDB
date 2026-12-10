@@ -1,5 +1,12 @@
 use super::metrics::{CacheTier, EvictionDirection, ObjectType};
-use std::{num::NonZeroUsize, ops::Deref, sync::Arc};
+use std::{
+    num::NonZeroUsize,
+    ops::Deref,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
 
 use parking_lot::{Mutex, RwLock};
 use spacetimedb_data_structures::{
@@ -50,6 +57,12 @@ pub struct BlobSetInner {
     resident: Arc<mem::ResidentObjects>,
     storage: Arc<TieredStorage>,
     entries: RwLock<IntMap<BlobHashWrapper, BlobEntry>>,
+    /// The sum of [resident_blob_bytes] over the resident entries.
+    ///
+    /// Every commit reads this total, so it is maintained where an entry's
+    /// residency changes instead of being recounted from `entries`. It is
+    /// only modified while the `entries` write lock is held.
+    resident_bytes: AtomicU64,
     /// Scratch allocation for collecting eviction candidates.
     evictable: Mutex<Vec<BlobEvictionCandidate>>,
 }
@@ -61,6 +74,7 @@ impl BlobSet {
             resident,
             storage,
             entries: <_>::default(),
+            resident_bytes: AtomicU64::new(0),
             evictable: <_>::default(),
         })
     }
@@ -81,14 +95,17 @@ impl BlobSet {
     /// All blobs in the map will initially be resident, bypassing the memory budget.
     pub fn from_blob_map(resident: Arc<mem::ResidentObjects>, storage: Arc<TieredStorage>, map: BlobMap) -> Self {
         let mut entries = IntMap::default();
+        let mut resident_bytes = 0;
         for (key, BlobMapEntry { uses, blob }) in map.inner {
             let frame = resident.register_blob_unchecked(blob);
+            let blob = BlobHandle { frame };
+            resident_bytes += resident_blob_bytes(&blob);
             entries.insert(
                 key,
                 BlobEntry::Resident {
                     uses: uses.get(),
                     pins: 0,
-                    blob: BlobHandle { frame },
+                    blob,
                     backing: None,
                     disk_pins: 0,
                 },
@@ -99,6 +116,7 @@ impl BlobSet {
             resident,
             storage,
             entries: RwLock::new(entries),
+            resident_bytes: AtomicU64::new(resident_bytes),
             evictable: <_>::default(),
         })
     }
@@ -217,6 +235,7 @@ impl BlobSet {
                     backing: None,
                     disk_pins: DiskRetention::is_required(eviction_policy).into(),
                 });
+                self.resident_bytes_add(&handle);
                 Ok(handle)
             }
             hash_map::Entry::Occupied(mut entry) => match entry.get_mut() {
@@ -264,6 +283,7 @@ impl BlobSet {
                         backing: Some(backing),
                         disk_pins,
                     });
+                    self.resident_bytes_add(&handle);
 
                     Ok(handle)
                 }
@@ -318,6 +338,9 @@ impl BlobSet {
                 let blob_entry = entry.get();
                 let size = blob_entry.size();
                 if blob_entry.uses() == 0 {
+                    if let BlobEntry::Resident { blob, .. } = blob_entry {
+                        self.resident_bytes_subtract(blob);
+                    }
                     entry.remove();
                 }
 
@@ -372,6 +395,7 @@ impl BlobSet {
                             disk_pins: backing.pins(),
                             backing: Some(backing.clone()),
                         };
+                        self.resident_bytes_add(&handle);
                         Ok(handle)
                     }
                 }
@@ -543,19 +567,9 @@ impl BlobSet {
         BlobScan::new(&self.storage, self.entries.read())
     }
 
-    /// Sums size + hash bytes of each resident blob in the set.
+    /// The size + hash bytes of each resident blob in the set, summed.
     pub fn resident_bytes_used_by_blobs(&self) -> u64 {
-        self.entries
-            .read()
-            .iter()
-            .filter_map(|(_, entry)| {
-                if let BlobEntry::Resident { blob, .. } = entry {
-                    Some(blob.size() + (ObjectKey::SIZE as u64))
-                } else {
-                    None
-                }
-            })
-            .sum()
+        self.resident_bytes.load(Ordering::Relaxed)
     }
 
     /// Sums size * uses of each blob in the set.
@@ -591,6 +605,19 @@ impl BlobSet {
 
     pub(crate) fn keys(&self) -> Vec<BlobHashWrapper> {
         self.entries.read().keys().copied().collect()
+    }
+
+    /// Recounts what [Self::resident_bytes_used_by_blobs] tracks.
+    #[cfg(test)]
+    fn resident_bytes_recount(&self) -> u64 {
+        self.entries
+            .read()
+            .values()
+            .filter_map(|entry| match entry {
+                BlobEntry::Resident { blob, .. } => Some(resident_blob_bytes(blob)),
+                BlobEntry::NonResident { .. } => None,
+            })
+            .sum()
     }
 }
 
@@ -845,7 +872,29 @@ impl IntoIterator for BlobMap {
     }
 }
 
+/// The memory attributed to one resident blob: its bytes and its hash.
+fn resident_blob_bytes(blob: &BlobHandle) -> u64 {
+    blob.size() + (ObjectKey::SIZE as u64)
+}
+
 impl BlobSetInner {
+    /// Account for `blob` becoming a resident entry.
+    ///
+    /// The caller must hold the `entries` write lock.
+    fn resident_bytes_add(&self, blob: &BlobHandle) {
+        self.resident_bytes
+            .fetch_add(resident_blob_bytes(blob), Ordering::Relaxed);
+    }
+
+    /// Account for the resident entry of `blob` being evicted or removed.
+    ///
+    /// The caller must hold the `entries` write lock.
+    fn resident_bytes_subtract(&self, blob: &BlobHandle) {
+        let bytes = resident_blob_bytes(blob);
+        let bytes_before = self.resident_bytes.fetch_sub(bytes, Ordering::Relaxed);
+        assert!(bytes_before >= bytes, "resident blob bytes underflow");
+    }
+
     pub(super) fn evict(&self, target_usage: u64) -> Result<u64, EvictionError> {
         let mut bytes_freed = 0;
 
@@ -907,6 +956,7 @@ impl BlobSetInner {
                     size,
                     backing,
                 };
+                self.resident_bytes_subtract(&blob);
                 self.resident
                     .metrics()
                     .evicted(ObjectType::Blob, EvictionDirection::MemoryToDisk, size);
@@ -1066,6 +1116,40 @@ mod tests {
             prop_assert_eq!(set.num_blobs(), 0);
             prop_assert_eq!(set.bytes_used_by_blobs(), 0);
             prop_assert_eq!(set.resident_bytes_used_by_blobs(), 0);
+        }
+
+        #[test]
+        fn resident_bytes_match_a_recount_after_every_residency_change(
+            restored in any::<bool>(),
+            operations in vec((0..4u8, 0..8u8), 0..64),
+        ) {
+            // Eight distinct blobs, so that operations often hit the same entry.
+            let blob = |index: u8| vec![index; usize::from(index) + 1];
+            let resident = Arc::new(ResidentObjects::new(ByteBudget::unlimited()));
+            let storage = Arc::new(TieredStorage::new_for_test());
+            let set = if restored {
+                let mut map = BlobMap::default();
+                let bytes = blob(0);
+                map.insert_with_uses(&BlobHash::hash_from_bytes(&bytes), NonZeroUsize::MIN, bytes.into_boxed_slice());
+                BlobSet::from_blob_map(resident, storage, map)
+            } else {
+                BlobSet::new(resident, storage)
+            };
+            prop_assert_eq!(set.resident_bytes_used_by_blobs(), set.resident_bytes_recount());
+
+            for (operation, index) in operations {
+                let bytes = blob(index);
+                let hash = BlobHashWrapper::hash_from_bytes(&bytes);
+                // Freeing or reading a blob that is not in the set is an error,
+                // which must leave the total unchanged as well.
+                match operation {
+                    0 => drop(set.insert(EvictionPolicy::Disk, &bytes).unwrap()),
+                    1 => drop(set.free_ref(hash, EvictionPolicy::Disk)),
+                    2 => drop(set.get(hash)),
+                    _ => drop(set.evict(0).unwrap()),
+                }
+                prop_assert_eq!(set.resident_bytes_used_by_blobs(), set.resident_bytes_recount());
+            }
         }
 
         #[test]

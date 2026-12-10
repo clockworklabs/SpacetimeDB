@@ -2235,6 +2235,20 @@ pub mod tests_utils {
             })
         }
 
+        /// Fork the committed state of an in-memory test database.
+        pub fn fork_in_memory(source: &RelationalDB) -> Result<RelationalDB, DBError> {
+            assert!(source.durability.is_none());
+            assert!(source.snapshot_worker.is_none());
+            Ok(RelationalDB::new(
+                source.database_identity,
+                source.owner_identity,
+                source.inner.fork_for_test()?,
+                None,
+                None,
+            )
+            .with_row_count(Self::row_count_fn()))
+        }
+
         /// Create a [`TestDB`] which stores data in a local commitlog.
         ///
         /// Note that flushing the log is an asynchronous process. [`Self::reopen`]
