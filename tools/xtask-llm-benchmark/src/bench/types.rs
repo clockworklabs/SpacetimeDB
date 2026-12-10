@@ -118,6 +118,7 @@ impl RunOutcome {
     }
 }
 
+#[derive(Clone)]
 pub struct TaskPaths {
     pub root: PathBuf,
     pub answers_csharp: PathBuf,
@@ -195,7 +196,7 @@ pub struct BenchRunContext<'a> {
     pub context: &'a str,
     pub llm: &'a dyn LlmProvider,
     pub lang: Lang,
-    pub selectors: Option<&'a [String]>,
+    pub tasks: &'a [TaskPaths],
     pub host: Option<String>,
     pub api_client: Option<ApiClient>,
     pub dry_run: bool,
@@ -211,7 +212,6 @@ pub struct RunConfig {
     pub lang: Lang,
     pub providers_filter: Option<HashSet<Vendor>>,
     pub selectors: Option<Vec<String>>,
-    pub force: bool,
     pub categories: Option<HashSet<String>>,
     pub model_filter: Option<HashMap<Vendor, HashSet<String>>>,
     pub host: Option<String>,

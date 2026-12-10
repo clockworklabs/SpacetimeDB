@@ -13,10 +13,10 @@ use tokio::runtime::Runtime;
 use xtask_llm_benchmark::api::ApiClient;
 use xtask_llm_benchmark::bench::bench_route_concurrency;
 use xtask_llm_benchmark::bench::runner::{
-    delete_databases, ensure_goldens_built_once, run_selected_or_all_for_model_async_for_lang,
-    validate_goldens_for_lang,
+    build_goldens_only_for_lang, delete_databases, run_model_batch, select_tasks, validate_goldens_for_lang,
 };
 use xtask_llm_benchmark::bench::types::{BenchRunContext, RouteRun, RunConfig, RunOutcome};
+use xtask_llm_benchmark::bench::TaskPaths;
 use xtask_llm_benchmark::context::constants::ALL_MODES;
 use xtask_llm_benchmark::context::{build_context, compute_processed_context_hash};
 use xtask_llm_benchmark::eval::Lang;
@@ -110,10 +110,6 @@ struct RunArgs {
     /// Build/publish and self-score goldens (skip LLM calls)
     #[arg(long, conflicts_with = "hash_only")]
     goldens_only: bool,
-
-    /// Re-run even if hashes match
-    #[arg(long)]
-    force: bool,
 
     /// Comma separated or space separated list of benchmark categories (e.g. basic,schema)
     #[arg(long, num_args = 1.., value_delimiter = ',')]
@@ -270,7 +266,6 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         lang: args.lang,
         providers_filter: args.providers.map(|v| v.into_iter().map(|vv| vv.0).collect()),
         selectors: args.tasks.as_ref().map(|v| v.to_vec()),
-        force: args.force,
         categories: categories_to_set(args.categories),
         model_filter: model_filter_from_groups(args.models),
         host: None,
@@ -708,6 +703,7 @@ fn run_mode_benchmarks(
     }
 
     let llm_provider = llm_provider.expect("llm provider required for normal runs");
+    let tasks = select_tasks(bench_root, config.selectors.as_deref())?;
 
     let (route_runs, status) = if lang == Lang::CSharp {
         // C# batches run sequentially with fresh server state to bound cross-model memory growth.
@@ -723,6 +719,7 @@ fn run_mode_benchmarks(
                     &hash,
                     &context,
                     lang,
+                    &tasks,
                     &config,
                     llm_provider.as_ref(),
                     std::slice::from_ref(route),
@@ -743,6 +740,7 @@ fn run_mode_benchmarks(
                 &hash,
                 &context,
                 lang,
+                &tasks,
                 config,
                 llm_provider.as_ref(),
                 &routes,
@@ -832,12 +830,12 @@ async fn run_many_routes_for_mode(
     hash: &str,
     context: &str,
     lang: Lang,
+    tasks: &[TaskPaths],
     config: &RunConfig,
     llm: &dyn LlmProvider,
     routes: &[ModelRoute],
 ) -> (Vec<RouteRun>, Result<()>) {
     let rbuf = bench_route_concurrency();
-    let selectors = config.selectors.as_deref();
     let host = config.host.clone();
     let api_client = config.api_client.clone();
     let dry_run = config.dry_run;
@@ -859,7 +857,7 @@ async fn run_many_routes_for_mode(
             let golden_databases = if lang == Lang::CSharp {
                 Vec::new() // C# references are owned and deleted by each active task.
             } else {
-                ensure_goldens_built_once(host.clone(), bench_root, lang, selectors, &golden_scope).await?
+                build_goldens_only_for_lang(host.clone(), bench_root, lang, tasks, &golden_scope).await?
             };
 
             let per = BenchRunContext {
@@ -870,7 +868,7 @@ async fn run_many_routes_for_mode(
                 context,
                 llm,
                 lang,
-                selectors,
+                tasks,
                 host,
                 api_client,
                 dry_run,
@@ -878,7 +876,7 @@ async fn run_many_routes_for_mode(
                 dry_run_id,
             };
 
-            let run_result = run_selected_or_all_for_model_async_for_lang(&per).await;
+            let run_result = run_model_batch(&per).await;
             let cleanup_result = delete_databases(golden_databases).await;
             let outcomes = match (run_result, cleanup_result) {
                 (Ok(outcomes), Ok(())) => outcomes,
@@ -1208,7 +1206,6 @@ mod tests {
             lang: Lang::Rust,
             hash_only: false,
             goldens_only: false,
-            force: false,
             categories: None,
             tasks: None,
             providers: None,
@@ -1229,7 +1226,6 @@ mod tests {
             lang: Lang::Rust,
             providers_filter: None,
             selectors: None,
-            force: false,
             categories: None,
             model_filter: None,
             host: None,

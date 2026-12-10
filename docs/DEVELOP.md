@@ -225,9 +225,6 @@ cargo llm run \
 cargo llm run --hash-only         # build context only (no provider calls)
 cargo llm run --goldens-only      # build/check goldens only
 
-# Be aggressive (skip some safety checks)
-cargo llm run --force
-
 # CI sanity check per language
 cargo llm ci-check --lang rust
 cargo llm ci-check --lang csharp

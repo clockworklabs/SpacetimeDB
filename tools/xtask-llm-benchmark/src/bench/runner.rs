@@ -89,16 +89,6 @@ fn record_task_result(
 
 /// Build the golden databases and return handles that keep their owning CLI
 /// sessions alive until scoring has finished.
-pub async fn ensure_goldens_built_once(
-    host: Option<String>,
-    bench_root: &Path,
-    lang: Lang,
-    selectors: Option<&[String]>,
-    golden_scope: &str,
-) -> Result<Vec<PublishedDatabase>> {
-    build_goldens_only_for_lang(host, bench_root, lang, selectors, golden_scope).await
-}
-
 fn with_build_cleanup<T>(project: &Path, lang: Lang, publish: impl FnOnce() -> Result<T>) -> Result<T> {
     let result = publish();
     // Only task-local outputs: never follow the shared Cargo target override or shared caches.
@@ -315,7 +305,7 @@ async fn ensure_environment_healthy(cfg: &BenchRunContext<'_>) -> Result<()> {
         cfg.host.clone(),
         cfg.bench_root,
         cfg.lang,
-        Some(&["t_000".to_string()]),
+        &select_tasks(cfg.bench_root, Some(&["t_000".to_string()]))?,
         &format!("{route_tag}-control"),
     )
     .await
@@ -416,7 +406,7 @@ impl TaskRunner {
             cfg.host.clone(),
             &self.bench_root,
             cfg.lang,
-            Some(&[task_slug(&task.root)]),
+            std::slice::from_ref(task),
             &scope,
         )
         .await
@@ -891,11 +881,10 @@ async fn upload_batch_for_context(
     Ok(())
 }
 
-pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
+pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
     let total_wall = Instant::now();
 
-    // 1) run per-task LLM builds + scoring
-    let tasks = discover_tasks(cfg.bench_root)?;
+    let tasks = cfg.tasks.to_vec();
     let mut record = BatchRecord::new(cfg, &tasks)?;
     let runner = TaskRunner::new(
         PathBuf::from(cfg.bench_root),
@@ -1054,236 +1043,13 @@ pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Resu
     Ok(outcomes)
 }
 
-// run only selected tasks by selectors like 1/01/001 or t_001
-pub async fn run_selected_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
-    let total_wall = Instant::now();
-
-    let wanted: HashSet<String> = cfg
-        .selectors
-        .iter()
-        .flat_map(|s| s.iter())
-        .map(|s| normalize_task_selector(s.as_str()))
-        .collect::<Result<_>>()?;
-
-    let tasks = discover_tasks(cfg.bench_root)?;
-    let selected: Vec<TaskPaths> = tasks
-        .into_iter()
-        .filter(|t| {
-            let name = t
-                .root
-                .file_name()
-                .and_then(|x: &std::ffi::OsStr| x.to_str())
-                .unwrap_or("");
-            wanted.iter().any(|w| name.starts_with(w))
-        })
-        .collect();
-
-    if selected.is_empty() {
-        bail!("no tasks matched {:?}", wanted);
-    }
-
-    let mut record = BatchRecord::new(cfg, &selected)?;
-    let runner = TaskRunner::new(
-        PathBuf::from(cfg.bench_root),
-        SpacetimeRustPublisher,
-        DotnetPublisher,
-        TypeScriptPublisher,
-    );
-    let lang_name = cfg.lang.as_str();
-    let buf = match cfg.lang {
-        Lang::CSharp => bench_csharp_concurrency(),
-        Lang::Rust => bench_rust_concurrency(),
-        _ => bench_concurrency(),
-    };
-
-    let results: Vec<(TaskPaths, Result<RunOutcome, RunOneError>)> = collect_recorded_attempts(
-        selected.into_iter().map(|task| {
-            let runner = &runner;
-            let route = cfg.route;
-            let lang = cfg.lang;
-            let lang_name = lang_name.to_string();
-            let context = cfg.context;
-            let hash = cfg.hash;
-            let llm = cfg.llm;
-
-            async move {
-                let started = Utc::now();
-                let run_cfg = RunContext {
-                    lang_name: &lang_name,
-                    lang,
-                    mode: cfg.mode,
-                    route,
-                    context,
-                    hash,
-                    llm,
-                    host: cfg.host.clone(),
-                };
-
-                let result = runner.run_one(&task, &run_cfg).await;
-                (task, result, started)
-            }
-        }),
-        buf,
-        |(task, result, started)| record_task_result(&mut record, task, result, started),
-    )
-    .await?;
-
-    let (mut outcomes, retry_tasks) = partition_results(results)?;
-
-    // Retry provider-error tasks until all pass or none make progress
-    let pending = {
-        const MAX_RETRY_ROUNDS: usize = 3;
-        let mut pending = retry_tasks;
-        for round in 1..=MAX_RETRY_ROUNDS {
-            if pending.is_empty() {
-                break;
-            }
-            eprintln!(
-                "[runner] retry round {}/{}: {} tasks with provider errors",
-                round,
-                MAX_RETRY_ROUNDS,
-                pending.len()
-            );
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-
-            let retry_results: Vec<(TaskPaths, Result<RunOutcome, RunOneError>)> = collect_recorded_attempts(
-                pending.drain(..).map(|pending_retry| {
-                    let runner = &runner;
-                    let route = cfg.route;
-                    let lang = cfg.lang;
-                    let lang_name = lang_name.to_string();
-                    let context = cfg.context;
-                    let hash = cfg.hash;
-                    let llm = cfg.llm;
-                    let host = cfg.host.clone();
-                    let task = pending_retry.task;
-
-                    async move {
-                        let started = Utc::now();
-                        let run_cfg = RunContext {
-                            lang_name: &lang_name,
-                            lang,
-                            mode: cfg.mode,
-                            route,
-                            context,
-                            hash,
-                            llm,
-                            host,
-                        };
-                        let result = runner.run_one(&task, &run_cfg).await;
-                        (task, result, started)
-                    }
-                }),
-                buf,
-                |(task, result, started)| record_task_result(&mut record, task, result, started),
-            )
-            .await?;
-
-            let (new_outcomes, still_failing) = partition_results(retry_results)?;
-
-            if new_outcomes.is_empty() && !still_failing.is_empty() {
-                eprintln!(
-                    "[runner] no tasks recovered in retry round {} — provider may be down, keeping {} failures",
-                    round,
-                    still_failing.len()
-                );
-                pending = still_failing;
-                break;
-            }
-
-            outcomes.extend(new_outcomes);
-            pending = still_failing;
-        }
-        pending
-    };
-    let outcomes = finalize_batch(outcomes, pending)?;
-
-    ensure_environment_healthy(cfg).await?;
-    record.complete()?;
-
-    if cfg.dry_run {
-        let _ = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
-    } else if !outcomes.is_empty() {
-        let analysis = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
-    }
-
-    println!(
-        "\u{2713} [{}] {}: total {}",
-        lang_name,
-        cfg.route.display_name,
-        fmt_dur(total_wall.elapsed()),
-    );
-    Ok(outcomes)
-}
-
-pub async fn run_selected_or_all_for_model_async_for_lang(ctx: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
-    if let Some(sels) = ctx.selectors
-        && !sels.is_empty()
-    {
-        let sel_cfg = BenchRunContext {
-            bench_root: ctx.bench_root,
-            mode: ctx.mode,
-            hash: ctx.hash,
-            route: ctx.route,
-            context: ctx.context,
-            llm: ctx.llm,
-            lang: ctx.lang,
-            selectors: Option::from(sels),
-            host: ctx.host.clone(),
-            api_client: ctx.api_client.clone(),
-            dry_run: ctx.dry_run,
-            local_analysis: ctx.local_analysis,
-            dry_run_id: ctx.dry_run_id.clone(),
-        };
-        return run_selected_for_model_async_for_lang(&sel_cfg).await;
-    }
-
-    run_all_for_model_async_for_lang(ctx).await
-}
-
 pub async fn build_goldens_only_for_lang(
     host: Option<String>,
     bench_root: &Path,
     lang: Lang,
-    selectors: Option<&[String]>,
+    tasks: &[TaskPaths],
     golden_scope: &str,
 ) -> Result<Vec<PublishedDatabase>> {
-    let tasks = if let Some(sels) = selectors {
-        let wanted: HashSet<String> = sels.iter().map(|s| normalize_task_selector(s)).collect::<Result<_>>()?;
-        let all = discover_tasks(bench_root)?;
-        let filtered: Vec<TaskPaths> = all
-            .into_iter()
-            .filter(|t| {
-                let name = t
-                    .root
-                    .file_name()
-                    .and_then(|x: &std::ffi::OsStr| x.to_str())
-                    .unwrap_or("");
-                wanted.iter().any(|w| name.starts_with(w))
-            })
-            .collect();
-        if filtered.is_empty() {
-            bail!("no tasks matched {:?}", wanted);
-        }
-        filtered
-    } else {
-        discover_tasks(bench_root)?
-    };
-
     let runner = TaskRunner::new(
         PathBuf::from(bench_root),
         SpacetimeRustPublisher,
@@ -1297,15 +1063,15 @@ pub async fn build_goldens_only_for_lang(
         _ => bench_concurrency(),
     };
 
-    let databases = stream::iter(tasks.into_iter().map(|task| {
+    let databases = stream::iter(tasks.iter().map(|task| {
         let runner = &runner;
         let host_clone = host.clone();
         async move {
             let category = category_slug(&task.root);
             let task_id = task_slug(&task.root);
             let golden_db = golden_db_name(&category, &task_id, golden_scope);
-            let golden_src_text = load_golden_source(&task, lang)?;
-            let migration_setup = load_migration_setup_source(&task, lang)?;
+            let golden_src_text = load_golden_source(task, lang)?;
+            let migration_setup = load_migration_setup_source(task, lang)?;
             println!("→ [{}] build golden {} {}", lang_name, category, task_id);
             if let Some(setup_source) = migration_setup {
                 let setup_database = runner
@@ -1374,27 +1140,11 @@ pub async fn validate_goldens_for_lang(
     selectors: Option<&[String]>,
 ) -> Result<()> {
     let route_tag = "golden-validation";
+    let tasks = select_tasks(bench_root, selectors)?;
     let shared_goldens = if lang == Lang::CSharp {
         Vec::new()
     } else {
-        build_goldens_only_for_lang(host.clone(), bench_root, lang, selectors, route_tag).await?
-    };
-
-    let tasks = if let Some(sels) = selectors {
-        let wanted: HashSet<String> = sels.iter().map(|s| normalize_task_selector(s)).collect::<Result<_>>()?;
-        let filtered: Vec<TaskPaths> = discover_tasks(bench_root)?
-            .into_iter()
-            .filter(|task| {
-                let name = task.root.file_name().and_then(|name| name.to_str()).unwrap_or("");
-                wanted.iter().any(|wanted| name.starts_with(wanted))
-            })
-            .collect();
-        if filtered.is_empty() {
-            bail!("no tasks matched {:?}", wanted);
-        }
-        filtered
-    } else {
-        discover_tasks(bench_root)?
+        build_goldens_only_for_lang(host.clone(), bench_root, lang, &tasks, route_tag).await?
     };
 
     let runner = TaskRunner::new(
@@ -1411,14 +1161,7 @@ pub async fn validate_goldens_for_lang(
     // preserve the scorer ordering declared by its spec.
     for task in tasks {
         let golden_databases = if lang == Lang::CSharp {
-            build_goldens_only_for_lang(
-                host.clone(),
-                bench_root,
-                lang,
-                Some(&[task_slug(&task.root)]),
-                route_tag,
-            )
-            .await?
+            build_goldens_only_for_lang(host.clone(), bench_root, lang, std::slice::from_ref(&task), route_tag).await?
         } else {
             Vec::new()
         };
@@ -1518,6 +1261,29 @@ pub async fn validate_goldens_for_lang(
 
     println!("✓ [{}] goldens behavior/scorer validation: complete", lang_name);
     Ok(())
+}
+
+/// Tasks matching any selector (`1`, `t_001`, or a task directory name); all tasks when there are none.
+pub fn select_tasks(bench_root: &Path, selectors: Option<&[String]>) -> Result<Vec<TaskPaths>> {
+    let tasks = discover_tasks(bench_root)?;
+    let Some(selectors) = selectors.filter(|s| !s.is_empty()) else {
+        return Ok(tasks);
+    };
+    let wanted: HashSet<String> = selectors
+        .iter()
+        .map(|s| normalize_task_selector(s))
+        .collect::<Result<_>>()?;
+    let selected: Vec<TaskPaths> = tasks
+        .into_iter()
+        .filter(|task| {
+            let name = task.root.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            wanted.iter().any(|wanted| name.starts_with(wanted))
+        })
+        .collect();
+    if selected.is_empty() {
+        bail!("no tasks matched {:?}", wanted);
+    }
+    Ok(selected)
 }
 
 fn discover_tasks(benchmarks_root: &Path) -> Result<Vec<TaskPaths>> {
