@@ -888,7 +888,7 @@ async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) ->
         return Ok(merge_failures(outcomes, Vec::new()));
     };
     let (lang, mode, model) = (cfg.lang.as_str(), cfg.mode.to_string(), cfg.route.model_id());
-    let (stored, _) =
+    let stored =
         tokio::task::spawn_blocking(move || api.fetch_failures(Some(lang), Some(&mode), Some(&model), None)).await??;
     let carried = stored
         .into_iter()
@@ -1780,7 +1780,7 @@ mod build_cleanup_tests {
     }
 
     #[test]
-    fn provider_failures_reject_the_whole_batch_but_model_failures_remain_scores() {
+    fn unfinished_tasks_need_older_results_and_model_failures_remain_scores() {
         let task = || TaskPaths {
             root: PathBuf::from("basics/t_001"),
             answers_csharp: PathBuf::new(),
@@ -1812,30 +1812,20 @@ mod build_cleanup_tests {
         assert_eq!(outcomes[0].passed_tests, 0);
         let no_results = HashMap::new();
         assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results).is_ok());
-        let error = finalize_batch(outcomes, pending, &no_results).unwrap_err();
+        let error = finalize_batch(outcomes.clone(), pending, &no_results).unwrap_err();
         assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
         assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
-    }
 
-    #[test]
-    fn unfinished_tasks_with_older_results_still_upload_the_rest() {
         let pending = || {
             vec![PendingRetry {
-                task: TaskPaths {
-                    root: PathBuf::from("basics/t_001"),
-                    answers_csharp: PathBuf::new(),
-                    answers_rust: PathBuf::new(),
-                    answers_typescript: PathBuf::new(),
-                },
+                task: task(),
                 error: anyhow::anyhow!("provider unavailable"),
             }]
         };
         let older = HashMap::from_iter([("t_001".to_string(), None)]);
-        let (_, unfinished) = finalize_batch(Vec::new(), pending(), &older).unwrap();
+        let (uploaded, unfinished) = finalize_batch(outcomes, pending(), &older).unwrap();
+        assert_eq!(uploaded.len(), 2);
         assert!(unfinished.is_some(), "the job must still fail");
-
-        let other = HashMap::from_iter([("t_002".to_string(), None)]);
-        assert!(finalize_batch(Vec::new(), pending(), &other).is_err());
     }
 
     #[test]

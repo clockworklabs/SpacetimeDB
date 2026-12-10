@@ -87,7 +87,8 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
     Ok(routes)
 }
 
-/// Model id -> task id -> fingerprint of the latest stored result.
+/// Model id -> task id -> fingerprint of the latest stored result; `None` for results
+/// uploaded before fingerprints existed.
 pub type StoredFingerprints = HashMap<String, HashMap<String, Option<String>>>;
 
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
@@ -208,8 +209,6 @@ impl ApiClient {
         Ok(total_uploaded)
     }
 
-    /// The latest stored result's fingerprint for each model and task; `None` for results
-    /// uploaded before fingerprints existed.
     pub fn fetch_fingerprints(&self, lang: &str, mode: &str) -> Result<StoredFingerprints> {
         let url = format!("{}/api/llm-benchmark-hash", self.base_url);
         let resp = self
@@ -405,7 +404,7 @@ impl ApiClient {
         mode: Option<&str>,
         model: Option<&str>,
         date: Option<&str>,
-    ) -> Result<(Vec<serde_json::Value>, Option<String>)> {
+    ) -> Result<Vec<serde_json::Value>> {
         let mut params = vec!["failures=true".to_string()];
         if let Some(l) = lang {
             params.push(format!("lang={}", urlencoding::encode(l)));
@@ -430,9 +429,7 @@ impl ApiClient {
 
         if resp.status().is_success() {
             let body: serde_json::Value = resp.json().context("parse failures response")?;
-            let date = body["date"].as_str().map(String::from);
-            let results = body["results"].as_array().cloned().unwrap_or_default();
-            Ok((results, date))
+            Ok(body["results"].as_array().cloned().unwrap_or_default())
         } else {
             let status = resp.status();
             let body = resp.text().unwrap_or_default();

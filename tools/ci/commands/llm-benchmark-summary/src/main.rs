@@ -222,24 +222,18 @@ fn load_reruns(directory: &Path) -> Result<Option<Counts>> {
     let mut reruns: Option<Counts> = None;
     for entry in entries {
         let path = entry?.path();
-        let counts = if path.is_dir() {
-            load_reruns(&path)?
-        } else if path
+        if !path
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with("rerun-"))
         {
-            let file: Value = serde_json::from_slice(&fs::read(&path)?)
-                .with_context(|| format!("reading rerun counts {}", path.display()))?;
-            Some((file["ran"].as_u64().unwrap_or(0), file["total"].as_u64().unwrap_or(0)))
-        } else {
-            None
-        };
-        if let Some((ran, total)) = counts {
-            let sum = reruns.get_or_insert((0, 0));
-            sum.0 += ran;
-            sum.1 += total;
+            continue;
         }
+        let file: Value = serde_json::from_slice(&fs::read(&path)?)
+            .with_context(|| format!("reading rerun counts {}", path.display()))?;
+        let sum = reruns.get_or_insert((0, 0));
+        sum.0 += file["ran"].as_u64().unwrap_or(0);
+        sum.1 += file["total"].as_u64().unwrap_or(0);
     }
     Ok(reruns)
 }

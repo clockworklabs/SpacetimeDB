@@ -501,17 +501,15 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
         return Ok(());
     }
 
-    let date = args.date.as_deref().unwrap();
+    let run_date = args.date.as_deref().unwrap();
 
     // Fetch failures from the API
-    let (failures, run_date) = api.fetch_failures(
+    let failures = api.fetch_failures(
         args.lang.as_deref(),
         args.mode.as_deref(),
         args.model.as_deref(),
-        Some(date),
+        Some(run_date),
     )?;
-
-    let run_date = run_date.unwrap_or_else(|| date.to_string());
 
     if failures.is_empty() {
         println!("No failures found for date {}.", run_date);
@@ -574,7 +572,7 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
                 println!("Analysis written to: {}", path.display());
             }
         } else {
-            api.upload_analysis(lang, mode, model, &analysis, &run_date)?;
+            api.upload_analysis(lang, mode, model, &analysis, run_date)?;
         }
     }
 
