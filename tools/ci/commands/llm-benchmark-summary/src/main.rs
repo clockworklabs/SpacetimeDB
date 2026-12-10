@@ -341,9 +341,7 @@ fn payload(summary: &Summary, reruns: Option<Counts>, run_url: &str, run_label: 
             .join("\n")
     };
     let rates = match reruns {
-        Some((ran, planned)) => format!(
-            "Reran {ran} of {planned} results; the rates cover only those.\n{rates}"
-        ),
+        Some((ran, planned)) => format!("Reran {ran} of {planned} results; the rates cover only those.\n{rates}"),
         None => rates,
     };
     let mut lines: Vec<_> = summary
