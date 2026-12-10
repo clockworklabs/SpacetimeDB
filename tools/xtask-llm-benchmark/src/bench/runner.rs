@@ -87,8 +87,6 @@ fn record_task_result(
     }
 }
 
-/// Build the golden databases and return handles that keep their owning CLI
-/// sessions alive until scoring has finished.
 fn with_build_cleanup<T>(project: &Path, lang: Lang, publish: impl FnOnce() -> Result<T>) -> Result<T> {
     let result = publish();
     // Only task-local outputs: never follow the shared Cargo target override or shared caches.
@@ -1068,6 +1066,8 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
     }
 }
 
+/// Build the golden databases and return handles that keep their owning CLI
+/// sessions alive until scoring has finished.
 pub async fn build_goldens_only_for_lang(
     host: Option<String>,
     bench_root: &Path,

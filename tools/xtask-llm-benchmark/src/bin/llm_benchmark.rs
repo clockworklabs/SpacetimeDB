@@ -114,7 +114,7 @@ struct RunArgs {
 
     /// Run only tasks whose latest uploaded result has another fingerprint or none.
     /// With --hash-only, print what would run.
-    #[arg(long, conflicts_with = "goldens_only")]
+    #[arg(long, conflicts_with_all = ["goldens_only", "dry_run"])]
     skip_unchanged: bool,
 
     /// Comma separated or space separated list of benchmark categories (e.g. basic,schema)
@@ -253,7 +253,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     });
     let should_fetch_remote_routes = should_fetch_remote_routes(&args);
 
-    let needs_api_client = should_fetch_remote_routes || !dry_run || args.skip_unchanged;
+    let needs_api_client = should_fetch_remote_routes || !dry_run;
     let api_client = if needs_api_client {
         ApiClient::from_env().context("failed to initialize API client")?
     } else {
@@ -277,7 +277,6 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         model_filter: model_filter_from_groups(args.models),
         host: None,
         api_client: upload_client.clone(),
-        lookup_client: api_client.clone(),
         dry_run,
         local_analysis,
         dry_run_id: dry_run_id.clone(),
@@ -713,12 +712,12 @@ fn run_mode_benchmarks(
 
     let tasks = select_tasks(bench_root, config.selectors.as_deref())?;
     let fingerprints = task_fingerprints(bench_root, &tasks, lang, mode, &context)?;
-    let mut stored = stored_fingerprints(config, lang, mode)?;
+    let stored = stored_fingerprints(config, lang, mode)?;
     let total = routes.len() * tasks.len();
     let plans: Vec<RoutePlan> = routes
         .into_iter()
         .filter_map(|route| {
-            let stored = stored.remove(&route.model_id()).unwrap_or_default();
+            let stored = stored.get(&route.model_id()).cloned().unwrap_or_default();
             let tasks = if config.skip_unchanged {
                 changed_tasks(&tasks, &fingerprints, &stored)
             } else {
@@ -733,19 +732,11 @@ fn run_mode_benchmarks(
             (!tasks.is_empty()).then_some(RoutePlan { route, tasks, stored })
         })
         .collect();
-    if config.skip_unchanged
-        && let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty())
-    {
-        // Read by `cargo ci other-workflows llm-benchmark-summary`.
-        let ran: usize = plans.iter().map(|plan| plan.tasks.len()).sum();
-        fs::create_dir_all(&dir)?;
-        fs::write(
-            Path::new(&dir).join(format!("rerun-{lang_str}-{mode}.json")),
-            serde_json::json!({"ran": ran, "total": total}).to_string(),
-        )?;
+    if config.hash_only {
+        return Ok((Vec::new(), Ok(())));
     }
-
-    if config.hash_only || plans.is_empty() {
+    if plans.is_empty() {
+        write_rerun_counts(config, lang, mode, 0, total)?;
         return Ok((Vec::new(), Ok(())));
     }
 
@@ -814,7 +805,22 @@ fn run_mode_benchmarks(
     }
 
     let all_outcomes: Vec<RunOutcome> = route_runs.into_iter().flat_map(|rr| rr.outcomes).collect();
+    write_rerun_counts(config, lang, mode, all_outcomes.len(), total)?;
     Ok((all_outcomes, status))
+}
+
+/// Read by `cargo ci other-workflows llm-benchmark-summary` for the Discord post.
+fn write_rerun_counts(config: &RunConfig, lang: Lang, mode: &str, ran: usize, total: usize) -> Result<()> {
+    let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty() && config.skip_unchanged)
+    else {
+        return Ok(());
+    };
+    fs::create_dir_all(&dir)?;
+    fs::write(
+        Path::new(&dir).join(format!("rerun-{}-{mode}.json", lang.as_str())),
+        serde_json::json!({"ran": ran, "total": total}).to_string(),
+    )?;
+    Ok(())
 }
 
 /// Routes to run: when `model_filter` is set (from --models), only routes whose vendor and
@@ -895,11 +901,7 @@ fn changed_tasks(
 
 /// Every uploading run needs these to upload a partial batch; `--skip-unchanged` cannot run without them.
 fn stored_fingerprints(config: &RunConfig, lang: Lang, mode: &str) -> Result<StoredFingerprints> {
-    let Some(api) = config
-        .lookup_client
-        .as_ref()
-        .filter(|_| config.skip_unchanged || !config.dry_run)
-    else {
+    let Some(api) = config.api_client.as_ref() else {
         anyhow::ensure!(
             !config.skip_unchanged,
             "--skip-unchanged needs LLM_BENCHMARK_UPLOAD_URL"
@@ -1351,7 +1353,6 @@ mod tests {
             model_filter: None,
             host: None,
             api_client: None,
-            lookup_client: None,
             dry_run: false,
             local_analysis: false,
             dry_run_id: None,

@@ -53,7 +53,7 @@ fn formats_downloaded_reports_and_reports_io_errors() {
     assert!(run().status.success());
     assert_eq!(
         payload()["embeds"][0]["description"],
-        "Reran 1 of 4 results; the others are unchanged.
+        "Reran 1 of 4 results; the rates cover only those.
 No analysis reports were produced."
     );
     fs::remove_file(&reruns).unwrap();

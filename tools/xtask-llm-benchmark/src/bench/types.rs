@@ -226,8 +226,6 @@ pub struct RunConfig {
     pub host: Option<String>,
     /// API client for uploading results to the remote database
     pub api_client: Option<ApiClient>,
-    /// API client for reading stored results, also set on dry runs
-    pub lookup_client: Option<ApiClient>,
     /// When true, run benchmarks but don't upload results
     pub dry_run: bool,
     /// When true, generate analysis markdown locally during dry runs

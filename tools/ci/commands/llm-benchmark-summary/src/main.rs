@@ -342,7 +342,7 @@ fn payload(summary: &Summary, reruns: Option<Counts>, run_url: &str, run_label: 
     };
     let rates = match reruns {
         Some((ran, planned)) => format!(
-            "Reran {ran} of {planned} results; the others are unchanged.
+            "Reran {ran} of {planned} results; the rates cover only those.
 {rates}"
         ),
         None => rates,
