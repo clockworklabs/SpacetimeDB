@@ -603,11 +603,12 @@ record TableAccessor
 enum TableIndexType
 {
     BTree,
+    Direct,
 }
 
 /// <summary>
 /// Represents an index on a database table accessor, used to optimize queries.
-/// Supports B-tree indexing (and potentially other types in the future).
+/// Supports B-tree and direct indexing.
 /// </summary>
 record TableIndex
 {
@@ -631,7 +632,7 @@ record TableIndex
     /// <param name="canonicalName">Explicit canonical name override for this index, if any.</param>
     /// <param name="columns">The columns that make up this index.</param>
     /// <param name="tableName">The name of the table this index belongs to, if any.</param>
-    /// <param name="type">The type of index (currently only B-tree is supported).</param>
+    /// <param name="type">The index algorithm.</param>
     private TableIndex(
         string? accessorName,
         string? canonicalName,
@@ -646,7 +647,7 @@ record TableIndex
         AccessorName = accessorName ?? columnNames;
         CanonicalName = canonicalName;
         Type = type;
-        StandardNameSuffix = $"_{columnNames}_idx_{Type.ToString().ToLower()}";
+        StandardNameSuffix = $"_{columnNames}_idx_{Type.ToString().ToLowerInvariant()}";
     }
 
     /// <summary>
@@ -733,26 +734,49 @@ record TableIndex
     public TableIndex(ColumnRef col, AttributeData data, DiagReporter diag)
         : this(col, data.ParseAs<global::SpacetimeDB.Index.BTreeAttribute>(), data, diag) { }
 
+    public TableIndex(global::SpacetimeDB.Index.DirectAttribute attr, ColumnRef col)
+        : this(
+            attr.Accessor,
+            attr.Name,
+            ImmutableArray.Create(col),
+            attr.Table,
+            TableIndexType.Direct
+        ) { }
+
     // `FullName` and Roslyn have different ways of representing nested types in full names -
     // one uses a `Parent+Child` syntax, the other uses `Parent.Child`.
     // Manually fixup one to the other.
     private static readonly string BTreeAttrName =
         typeof(global::SpacetimeDB.Index.BTreeAttribute).FullName.Replace('+', '.');
 
+    private static readonly string DirectAttrName =
+        typeof(global::SpacetimeDB.Index.DirectAttribute).FullName.Replace('+', '.');
+
     public static bool CanParse(AttributeData data) =>
         data.AttributeClass?.ToString() == BTreeAttrName;
 
-    public string GenerateIndexDef(TableAccessor tableAccessor) =>
-        $$"""
+    public static bool IsDirectAttribute(AttributeData data) =>
+        data.AttributeClass?.ToString() == DirectAttrName;
+
+    public bool AppliesTo(TableAccessor table) => Table is null || Table == table.Name;
+
+    public bool IndexesOnly(int column) =>
+        Columns.Array.Length == 1 && Columns.Array[0].Index == column;
+
+    public string GenerateIndexDef(TableAccessor tableAccessor)
+    {
+        var columns =
+            Type == TableIndexType.Direct
+                ? $"{Columns.Array[0].Index}"
+                : $"[{string.Join(", ", Columns.Select(c => c.Index))}]";
+        return $$"""
             new(
                 SourceName: "{{StandardIndexName(tableAccessor)}}",
                 AccessorName: "{{AccessorName}}",
-                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.{{Type}}([{{string.Join(
-                    ", ",
-                    Columns.Select(c => c.Index)
-                )}}])
+                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.{{Type}}({{columns}})
             )
             """;
+    }
 
     public string StandardIndexName(TableAccessor tableAccessor) =>
         tableAccessor.Name + StandardNameSuffix;
@@ -964,16 +988,134 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 }
             }
         }
+        var tableIndexes = context
+            .TargetSymbol.GetAttributes()
+            .Where(TableIndex.CanParse)
+            .Select(a => new TableIndex(this, a, diag))
+            .ToImmutableArray();
         Indexes = new(
-            context
-                .TargetSymbol.GetAttributes()
-                .Where(TableIndex.CanParse)
-                .Select(a => new TableIndex(this, a, diag))
-                .ToImmutableArray()
+            tableIndexes.AddRange(
+                ParseDirectIndexes((INamedTypeSymbol)context.TargetSymbol, tableIndexes, diag)
+            )
         );
         if (sharedContexts)
         {
             ValidateGeneratedNames(diag, typeSyntax.GetLocation());
+        }
+    }
+
+    private IEnumerable<TableIndex> ParseDirectIndexes(
+        INamedTypeSymbol row,
+        ImmutableArray<TableIndex> tableIndexes,
+        DiagReporter diag
+    )
+    {
+        foreach (var field in row.GetMembers().OfType<IFieldSymbol>())
+        {
+            var attributes = field.GetAttributes().Where(TableIndex.IsDirectAttribute).ToArray();
+            if (attributes.Length == 0)
+            {
+                continue;
+            }
+            var column = Members.FirstOrDefault(col => col.Name == field.Name);
+            var indexedTables = new HashSet<string>();
+            foreach (var data in attributes)
+            {
+                void Error(string message) =>
+                    diag.Report(ErrorDescriptor.InvalidDirectIndex, (data, message));
+
+                if (column is null)
+                {
+                    Error(
+                        $"A direct index must be declared on a table column. '{field.Name}' is not a table column."
+                    );
+                    continue;
+                }
+                if (
+                    field.Type.SpecialType
+                    is not (
+                        SpecialType.System_Byte
+                        or SpecialType.System_UInt16
+                        or SpecialType.System_UInt32
+                        or SpecialType.System_UInt64
+                    )
+                )
+                {
+                    Error(
+                        $"A direct index requires a byte, ushort, uint, or ulong column. '{field.Name}' has type '{field.Type}'."
+                    );
+                    continue;
+                }
+
+                var attr = data.ParseAs<global::SpacetimeDB.Index.DirectAttribute>();
+                if (
+                    attr.Accessor is { } accessor
+                    && (
+                        !SyntaxFacts.IsValidIdentifier(accessor)
+                        || accessor.StartsWith("@", StringComparison.Ordinal)
+                    )
+                )
+                {
+                    Error($"The direct index accessor '{accessor}' must be a C# identifier.");
+                    continue;
+                }
+                var index = new TableIndex(attr, new ColumnRef(column.ColumnIndex, column.Name));
+                var tables = TableAccessors.Where(index.AppliesTo).ToArray();
+                if (tables.Length == 0)
+                {
+                    Error(
+                        $"Unknown table accessor '{attr.Table}' for the direct index on '{field.Name}'."
+                    );
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(attr.Name) && tables.Length > 1)
+                {
+                    Error(
+                        $"Specify Table when setting Name on the direct index on '{field.Name}' for a row shared by multiple tables."
+                    );
+                    continue;
+                }
+
+                var valid = true;
+                foreach (var table in tables)
+                {
+                    var target = $"'{table.Name}.{field.Name}'";
+                    if (!column.GetAttrs(table).HasFlag(ColumnAttrs.Unique))
+                    {
+                        Error($"A direct index requires [PrimaryKey] or [Unique] on {target}.");
+                    }
+                    else if (table.CachePolicy != TableCachePolicy.RequiredInMemory)
+                    {
+                        Error(
+                            $"A direct index on {target} requires CachePolicy = RequiredInMemory."
+                        );
+                    }
+                    else if (
+                        tableIndexes
+                            .Concat(column.Indexes)
+                            .Any(i => i.AppliesTo(table) && i.IndexesOnly(column.ColumnIndex))
+                    )
+                    {
+                        Error(
+                            $"Replace the single-column B-tree index on {target} with the direct index."
+                        );
+                    }
+                    else if (indexedTables.Contains(table.Name))
+                    {
+                        Error($"Only one direct index can be declared on {target}.");
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    valid = false;
+                }
+                if (valid)
+                {
+                    indexedTables.UnionWith(tables.Select(table => table.Name));
+                    yield return index;
+                }
+            }
         }
     }
 
@@ -1946,9 +2088,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             .Where(c => c.Attr.HasFlag(filterByAttr));
 
     public IEnumerable<TableIndex> GetIndexes(TableAccessor tableAccessor) =>
-        Indexes
-            .Concat(Members.SelectMany(m => m.Indexes))
-            .Where(i => i.Table == null || i.Table == tableAccessor.Name);
+        Indexes.Concat(Members.SelectMany(m => m.Indexes)).Where(i => i.AppliesTo(tableAccessor));
 
     /// <summary>
     /// The unique columns with their index. Like Rust, a declared single-column index on a
@@ -1961,10 +2101,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             .Select(c =>
                 (
                     c,
-                    GetIndexes(tableAccessor)
-                        .FirstOrDefault(i =>
-                            i.Columns.Array.Length == 1 && i.Columns.Array[0].Index == c.Pos
-                        ) ?? new TableIndex(new ColumnRef(c.Pos, c.Col.Name))
+                    GetIndexes(tableAccessor).FirstOrDefault(i => i.IndexesOnly(c.Pos))
+                        ?? new TableIndex(new ColumnRef(c.Pos, c.Col.Name))
                 )
             );
 
@@ -3645,6 +3783,28 @@ public class Module : IIncrementalGenerator
             )
             .ReportDiagnostics(context)
             .WithTrackingName("SpacetimeDB.Outbox.Parse");
+
+        context.RegisterSourceOutput(
+            context
+                .SyntaxProvider.ForAttributeWithMetadataName(
+                    fullyQualifiedMetadataName: typeof(global::SpacetimeDB.Index.DirectAttribute).FullName!,
+                    predicate: (node, ct) => true, // already covered by attribute restrictions
+                    transform: (context, ct) =>
+                        context.TargetSymbol is not IFieldSymbol field
+                        || field
+                            .ContainingType.GetAttributes()
+                            .Any(a =>
+                                a.AttributeClass?.ToString() == typeof(TableAttribute).FullName
+                                || a.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName
+                            )
+                            ? null
+                            : ErrorDescriptor.InvalidDirectIndex.ToDiag(
+                                (context.Attributes[0], "[Index.Direct] requires a [Table] column.")
+                            )
+                )
+                .Where(diag => diag is not null),
+            (ctx, diag) => ctx.ReportDiagnostic(diag!)
+        );
 
         foreach (var tables in new[] { rowTables, outboxTables })
         {
