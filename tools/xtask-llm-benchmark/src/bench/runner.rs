@@ -884,17 +884,9 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
 /// This batch's failures, then the model's stored failures on tasks it did not run,
 /// so the analysis covers every task the model currently fails.
 async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<TaskFailure>> {
-    if cfg
-        .stored
-        .keys()
-        .all(|task| outcomes.iter().any(|outcome| &outcome.task == task))
-    {
+    let Some(api) = cfg.api_client.clone() else {
         return Ok(merge_failures(outcomes, Vec::new()));
-    }
-    let api = cfg
-        .api_client
-        .clone()
-        .context("reading the model's older failures needs LLM_BENCHMARK_UPLOAD_URL")?;
+    };
     let (lang, mode, model) = (cfg.lang.as_str(), cfg.mode.to_string(), cfg.route.model_id());
     let (stored, _) =
         tokio::task::spawn_blocking(move || api.fetch_failures(Some(lang), Some(&mode), Some(&model), None)).await??;

@@ -11,7 +11,9 @@ pub enum BuildTool {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ScoreDetails {
     pub pass: bool,
+    #[serde(default)]
     pub partial: f32,
+    #[serde(default)]
     pub notes: Value,
 }
 

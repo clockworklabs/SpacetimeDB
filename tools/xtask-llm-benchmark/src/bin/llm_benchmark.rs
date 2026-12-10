@@ -174,7 +174,7 @@ struct AnalyzeArgs {
     model: Option<String>,
 
     /// Run date (YYYY-MM-DD). If omitted, lists available dates.
-    #[arg(long)]
+    #[arg(long, requires = "model")]
     date: Option<String>,
 
     /// Print analysis to stdout instead of uploading
