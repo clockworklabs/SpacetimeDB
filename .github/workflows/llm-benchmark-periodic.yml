@@ -49,6 +49,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_unchanged:
+        description: 'Rerun only results whose inputs changed'
+        required: false
+        type: boolean
+        default: false
       attachment_format:
         description: 'File format of the details attached to the Discord post'
         required: false
@@ -206,7 +211,7 @@ jobs:
           INPUT_TASKS: ${{ inputs.tasks || '' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           INPUT_SKIP_TASK_CATALOG_UPLOAD: ${{ inputs.skip_task_catalog_upload || 'false' }}
-          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
+          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' || inputs.skip_unchanged }}
         run: |
           LANG="$INPUT_LANGUAGE"
           MODEL_SET="$INPUT_MODEL_SET"
