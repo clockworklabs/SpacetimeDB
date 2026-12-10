@@ -397,7 +397,7 @@ impl ApiClient {
         }
     }
 
-    /// Fetch failure results from `GET /api/llm-benchmark-results?failures=true`.
+    /// Fetch each task's latest result, up to `date` when given, where that result failed.
     pub fn fetch_failures(
         &self,
         lang: Option<&str>,
@@ -410,7 +410,7 @@ impl ApiClient {
             params.push(format!("lang={}", urlencoding::encode(l)));
         }
         if let Some(m) = mode {
-            params.push(format!("mode={}", urlencoding::encode(m)));
+            params.push(format!("mode={}", urlencoding::encode(canonical_mode(m))));
         }
         if let Some(m) = model {
             params.push(format!("model={}", urlencoding::encode(m)));

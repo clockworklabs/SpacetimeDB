@@ -10,8 +10,33 @@ use std::path::Path;
 
 const MAX_CONTEXT_CHARS: usize = 20_000;
 
+/// A failed task with model output, from this run or a stored result.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskFailure {
+    #[serde(rename = "taskId")]
+    pub task: String,
+    pub passed_tests: u32,
+    pub total_tests: u32,
+    pub llm_output: String,
+    pub scorer_details: Option<HashMap<String, ScoreDetails>>,
+}
+
+impl TaskFailure {
+    pub fn from_outcome(outcome: &RunOutcome) -> Option<Self> {
+        (outcome.passed_tests < outcome.total_tests).then_some(())?;
+        Some(Self {
+            task: outcome.task.clone(),
+            passed_tests: outcome.passed_tests,
+            total_tests: outcome.total_tests,
+            llm_output: outcome.llm_output.clone()?,
+            scorer_details: outcome.scorer_details.clone(),
+        })
+    }
+}
+
 pub async fn run_analysis(
-    outcomes: &[RunOutcome],
+    failures: &[TaskFailure],
     lang: &str,
     mode: &str,
     model_name: &str,
@@ -19,16 +44,11 @@ pub async fn run_analysis(
     bench_root: &Path,
     llm: &dyn LlmProvider,
 ) -> Result<Option<String>> {
-    let failures: Vec<&RunOutcome> = outcomes
-        .iter()
-        .filter(|o| o.passed_tests < o.total_tests && o.llm_output.is_some())
-        .collect();
-
     if failures.is_empty() {
         return Ok(None);
     }
 
-    let prompt = build_prompt(lang, mode, model_name, context, bench_root, &failures);
+    let prompt = build_prompt(lang, mode, model_name, context, bench_root, failures);
 
     let route = analysis_route()?;
 
@@ -137,7 +157,7 @@ pub fn build_prompt(
     model_name: &str,
     context: &str,
     bench_root: &Path,
-    failures: &[&RunOutcome],
+    failures: &[TaskFailure],
 ) -> String {
     let lang_display = match lang {
         "rust" => "Rust",
@@ -171,9 +191,11 @@ pub fn build_prompt(
             prompt.push_str(&format!("Error: {}\n", reasons.join("; ")));
         }
 
-        if let Some(ref out) = f.llm_output {
-            prompt.push_str(&format!("Generated:\n```{}\n{}\n```\n", lang, truncate(out, 1500)));
-        }
+        prompt.push_str(&format!(
+            "Generated:\n```{}\n{}\n```\n",
+            lang,
+            truncate(&f.llm_output, 1500)
+        ));
 
         if let Some(golden) = read_golden(bench_root, &f.task, lang) {
             prompt.push_str(&format!("Expected:\n```{}\n{}\n```\n", lang, truncate(&golden, 1500)));
@@ -446,14 +468,15 @@ mod tests {
 
     #[test]
     fn live_prompt_supplies_context_for_gap_analysis() {
-        let failed = outcome("t_001", 0, 1);
+        let mut failed = outcome("t_001", 0, 1);
+        failed.llm_output = Some("export {}".to_string());
         let prompt = build_prompt(
             "typescript",
             "guidelines",
             "test-model",
             "Use transactions for procedure writes.",
             Path::new("missing-benchmark-root"),
-            &[&failed],
+            &[TaskFailure::from_outcome(&failed).unwrap()],
         );
 
         assert!(prompt.contains("### Context supplied to the model"));

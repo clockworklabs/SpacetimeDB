@@ -358,7 +358,12 @@ jobs:
           if [ "$RUN_RESULT" != "success" ] && [ -d reports ]; then
             find reports -name 'rerun-*.json' -delete
           fi
-          cargo ci other-workflows llm-benchmark-summary             --reports-dir reports             --run-url "$RUN_URL"             --run-label "$RUN_LABEL"             --output discord-payload.json             --attachment "$ATTACHMENT"
+          cargo ci other-workflows llm-benchmark-summary \
+            --reports-dir reports \
+            --run-url "$RUN_URL" \
+            --run-label "$RUN_LABEL" \
+            --output discord-payload.json \
+            --attachment "$ATTACHMENT"
 
       - name: Post Discord summary
         if: github.event_name == 'schedule' || inputs.post_discord

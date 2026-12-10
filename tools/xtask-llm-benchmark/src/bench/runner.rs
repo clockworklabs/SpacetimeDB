@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::task;
 
+use crate::bench::analysis::TaskFailure;
 use crate::bench::publishers::{DotnetPublisher, PublishedDatabase, SpacetimeRustPublisher, TypeScriptPublisher};
 use crate::bench::records::BatchRecord;
 use crate::bench::templates::materialize_project;
@@ -844,8 +845,9 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
         return Ok(None);
     }
 
+    let failures = current_failures(cfg, outcomes).await?;
     let analysis = crate::bench::analysis::run_analysis(
-        outcomes,
+        &failures,
         cfg.lang.as_str(),
         cfg.mode,
         &cfg.route.display_name,
@@ -877,6 +879,40 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
     }
 
     Ok(analysis)
+}
+
+/// This batch's failures, then the model's stored failures on tasks it did not run,
+/// so the analysis covers every task the model currently fails.
+async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<TaskFailure>> {
+    if cfg
+        .stored
+        .keys()
+        .all(|task| outcomes.iter().any(|outcome| &outcome.task == task))
+    {
+        return Ok(merge_failures(outcomes, Vec::new()));
+    }
+    let api = cfg
+        .api_client
+        .clone()
+        .context("reading the model's older failures needs LLM_BENCHMARK_UPLOAD_URL")?;
+    let (lang, mode, model) = (cfg.lang.as_str(), cfg.mode.to_string(), cfg.route.model_id());
+    let (stored, _) =
+        tokio::task::spawn_blocking(move || api.fetch_failures(Some(lang), Some(&mode), Some(&model), None)).await??;
+    let carried = stored
+        .into_iter()
+        .map(serde_json::from_value::<TaskFailure>)
+        .collect::<Result<Vec<_>, _>>()
+        .context("reading the model's older failures")?;
+    Ok(merge_failures(outcomes, carried))
+}
+
+fn merge_failures(outcomes: &[RunOutcome], mut carried: Vec<TaskFailure>) -> Vec<TaskFailure> {
+    let ran: HashSet<&str> = outcomes.iter().map(|outcome| outcome.task.as_str()).collect();
+    carried.retain(|failure| !ran.contains(failure.task.as_str()));
+    carried.sort_by(|a, b| a.task.cmp(&b.task));
+    let mut failures: Vec<TaskFailure> = outcomes.iter().filter_map(TaskFailure::from_outcome).collect();
+    failures.extend(carried);
+    failures
 }
 
 async fn upload_batch_for_context(
@@ -1808,6 +1844,35 @@ mod build_cleanup_tests {
 
         let other = std::collections::HashMap::from([("t_002".to_string(), None)]);
         assert!(finalize_batch(Vec::new(), pending(), &other).is_err());
+    }
+
+    #[test]
+    fn analysis_covers_new_failures_then_older_failures_on_tasks_not_rerun() {
+        let outcome = |task: &str, passed: u32| -> RunOutcome {
+            serde_json::from_value(json!({
+                "hash": "", "task": task, "lang": "rust", "golden_published": true, "model_name": "m",
+                "total_tests": 1, "passed_tests": passed, "llm_output": "new", "category": null,
+                "route_api_model": null, "scorer_details": null,
+            }))
+            .unwrap()
+        };
+        // The website's shape for a stored result.
+        let stored = |task: &str| -> TaskFailure {
+            serde_json::from_value(json!({
+                "taskId": task, "passedTests": 0, "totalTests": 1, "llmOutput": "old",
+                "scorerDetails": {"schema": {"pass": false, "partial": 0.0, "notes": {"error": "x"}}},
+            }))
+            .unwrap()
+        };
+        let merged = merge_failures(
+            &[outcome("t_009", 0), outcome("t_002", 1)],
+            vec![stored("t_005"), stored("t_002"), stored("t_003")],
+        );
+        let tasks: Vec<_> = merged
+            .iter()
+            .map(|f| (f.task.as_str(), f.llm_output.as_str()))
+            .collect();
+        assert_eq!(tasks, [("t_009", "new"), ("t_003", "old"), ("t_005", "old")]);
     }
 
     #[tokio::test]
