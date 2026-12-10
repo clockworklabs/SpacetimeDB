@@ -11,13 +11,16 @@ use spacetimedb_sats::layout::Size;
 use super::metrics::{CacheTier, ObjectType};
 use crate::{
     indexes::{PageIndex, RowPointer},
-    page::{Page, PageCapacity},
+    page::{Page, PageCapacity, PageMetadata},
     pages::Pages,
     table::{BlobNumBytes, PreparedInsert, Table, TableError},
     tiered::{
         blob_set::BlobHandle,
         map::PageHash,
-        page_manager::{PageFrameWriteGuard, PageHandle, PageManager, PageSlot, PageSlotHandle, ReservedPage},
+        page_manager::{
+            PageBlobReferences, PageBlobVisitor, PageFrameWriteGuard, PageHandle, PageManager, PageSlot,
+            PageSlotHandle, ReservedPage,
+        },
         storage::DiskObject,
         BlobSet, BudgetPermit, EvictionError, EvictionPolicy, Object, ObjectStoreError, PageError, PageRead, PageRef,
     },
@@ -30,6 +33,7 @@ pub struct PageSet {
     pub eviction_policy: EvictionPolicy,
     pub(crate) memory_limit_exempt: bool,
     fixed_row_size: Size,
+    blob_visitor: Option<Arc<PageBlobVisitor>>,
     pub(crate) manager: Arc<PageManager>,
     storage: PageStorage,
 }
@@ -111,6 +115,7 @@ impl ResidentPages {
         manager: &Arc<PageManager>,
         fixed_row_size: Size,
         eviction_policy: EvictionPolicy,
+        blob_visitor: Option<&Arc<PageBlobVisitor>>,
     ) -> TieredPages {
         assert_eq!(self.pages.len(), self.permits.len());
         let mut tiered = TieredPages {
@@ -122,9 +127,12 @@ impl ResidentPages {
         // empty slots too: compacting the slots would invalidate row pointers.
         for (page, permit) in self.pages.into_page_slots().zip(self.permits) {
             assert_eq!(page.is_some(), permit.is_some());
-            tiered
-                .slots
-                .push(manager.adopt_resident(page.zip(permit), fixed_row_size, eviction_policy));
+            tiered.slots.push(manager.adopt_resident(
+                page.zip(permit),
+                fixed_row_size,
+                eviction_policy,
+                blob_visitor.cloned(),
+            ));
         }
         tiered
     }
@@ -359,7 +367,12 @@ impl PageSet {
         self.storage = match old {
             PageStorage::Resident(resident) => {
                 assert!(matches!(policy, EvictionPolicy::Memory | EvictionPolicy::Disk));
-                PageStorage::Tiered(resident.into_tiered(&self.manager, self.fixed_row_size, policy))
+                PageStorage::Tiered(resident.into_tiered(
+                    &self.manager,
+                    self.fixed_row_size,
+                    policy,
+                    self.blob_visitor.as_ref(),
+                ))
             }
             PageStorage::Tiered(tiered) if policy == EvictionPolicy::Never => {
                 PageStorage::Resident(tiered.into_resident(&self.manager, self.fixed_row_size))
@@ -423,9 +436,22 @@ impl PageSet {
             eviction_policy,
             memory_limit_exempt: false,
             fixed_row_size,
+            blob_visitor: None,
             manager,
             storage,
         }
+    }
+
+    /// Update the visitor without loading pages. A compatible layout change
+    /// leaves existing summaries valid, but later writes can use new variants.
+    pub(crate) fn set_blob_visitor(&mut self, row_size: Size, program: crate::row_type_visitor::VarLenVisitorProgram) {
+        let visitor = (!program.is_empty()).then(|| Arc::new(PageBlobVisitor { row_size, program }));
+        if let PageStorage::Tiered(tiered) = &self.storage {
+            for slot in &tiered.slots {
+                slot.lock_ref().set_blob_visitor(visitor.clone());
+            }
+        }
+        self.blob_visitor = visitor;
     }
 
     /// Populate this [PageSet] with the `pages` acquired externally.
@@ -450,6 +476,7 @@ impl PageSet {
         self.manager.register_unchecked(
             self.eviction_policy,
             self.fixed_row_size,
+            self.blob_visitor.as_ref(),
             pages,
             &mut self.storage.tiered_mut().slots,
         );
@@ -735,7 +762,9 @@ impl PageSet {
         let allocation = self.manager.with_eviction_retry(|| {
             let reservation = self.manager.reserve(fixed_row_size)?;
 
-            Ok(self.manager.redeem_pinned(reservation, self.eviction_policy))
+            Ok(self
+                .manager
+                .redeem_pinned(reservation, self.eviction_policy, self.blob_visitor.clone()))
         });
         let (slot, pin) = allocation.inspect_err(|_| {
             if free_page.is_some() {
@@ -759,7 +788,9 @@ impl PageSet {
     ///
     /// Pages are reserved during [Self::prepare_commit].
     fn register(&mut self, index: PageIndex, reservation: ReservedPage) -> PageHandle {
-        let (slot, pin) = self.manager.redeem_pinned(reservation, self.eviction_policy);
+        let (slot, pin) = self
+            .manager
+            .redeem_pinned(reservation, self.eviction_policy, self.blob_visitor.clone());
         // SAFETY: The page is resident. The index was obtained during commit
         // planning.
         unsafe { self.install_page_slot(index, slot, pin) }
@@ -1059,44 +1090,71 @@ impl PageSet {
         }
     }
 
-    pub(crate) fn snapshot(&mut self) -> impl Iterator<Item = Option<PageSnapshot>> {
+    pub(super) fn snapshot(&mut self) -> impl Iterator<Item = Option<CapturedPage>> {
         use itertools::Either::*;
 
-        // TODO: Resident pages are serialized eagerly to bsatn. Instead, we
-        // should do that lazily as the page is being written, so as to use
-        // memory only for one page at a time.
-        // Requires some form of copy-on-write.
+        // TODO: Resident pages without backing are serialized eagerly to BSATN.
+        // Defer serialization until the writer needs the bytes, so it can reuse an existing object by hash.
         match &mut self.storage {
-            PageStorage::Resident(resident) => {
-                let iter = resident
-                    .pages
-                    .iter_mut()
-                    .map(|page| page.as_deref_mut().map(Object::from).map(PageSnapshot::Memory));
+            PageStorage::Resident(resident) => Left(resident.pages.iter_mut().map(|page| {
+                let page = page.as_deref_mut()?;
+                let blob_references = self
+                    .blob_visitor
+                    .as_ref()
+                    .map_or_else(PageBlobReferences::default, |visitor| visitor.collect(page));
 
-                Left(iter)
-            }
-            PageStorage::Tiered(tiered) => {
-                let iter = tiered.slots.iter().map(|handle| {
-                    let slot = handle.lock_ref();
-                    match &*slot {
-                        PageSlot::Absent => None,
-                        PageSlot::NonResident { backing, .. }
-                        | PageSlot::Resident {
-                            backing: Some(backing), ..
-                        } => Some(PageSnapshot::Stored(backing.clone())),
-                        PageSlot::Resident {
-                            handle, backing: None, ..
-                        } => Some(PageSnapshot::Memory(Object::from(handle))),
+                Some(CapturedPage {
+                    metadata: page.metadata(self.fixed_row_size),
+                    blob_references,
+                    object: PageSnapshot::Memory(Object::from(page)),
+                })
+            })),
+            PageStorage::Tiered(tiered) => Right(tiered.slots.iter().map(|handle| {
+                let mut slot = handle.lock_ref();
+                match &mut *slot {
+                    PageSlot::Absent => None,
+                    PageSlot::NonResident {
+                        backing,
+                        metadata,
+                        blob_references,
+                        ..
+                    } => Some(CapturedPage {
+                        metadata: *metadata,
+                        blob_references: blob_references.clone(),
+                        object: PageSnapshot::Stored(backing.clone()),
+                    }),
+                    PageSlot::Resident {
+                        handle,
+                        backing,
+                        metadata,
+                        blob_references,
+                        ..
+                    } => {
+                        let blob_references = blob_references.get(|| handle.read()).clone();
+                        let object = match backing {
+                            Some(backing) => PageSnapshot::Stored(backing.clone()),
+                            None => PageSnapshot::Memory(Object::from(&*handle)),
+                        };
+
+                        Some(CapturedPage {
+                            metadata: *metadata,
+                            blob_references,
+                            object,
+                        })
                     }
-                });
-
-                Right(iter)
-            }
+                }
+            })),
         }
     }
 }
 
-pub(crate) enum PageSnapshot {
+pub(super) struct CapturedPage {
+    pub metadata: PageMetadata,
+    pub blob_references: PageBlobReferences,
+    pub object: PageSnapshot,
+}
+
+pub(super) enum PageSnapshot {
     Memory(Object),
     Stored(DiskObject),
 }
@@ -1134,8 +1192,13 @@ impl PageSet {
 
 impl MemoryUsage for PageSet {
     fn heap_usage(&self) -> usize {
-        // The manager is shared by all page sets of a database.
-        match &self.storage {
+        // The manager is shared by all page sets of a database. Count the
+        // visitor wrapper here, as its program is already counted by the table.
+        let visitor_bytes = self
+            .blob_visitor
+            .as_ref()
+            .map_or(0, |_| 2 * size_of::<usize>() + size_of::<PageBlobVisitor>());
+        let page_bytes = match &self.storage {
             PageStorage::Resident(pages) => {
                 pages.pages.heap_usage()
                     + if pages.permits.spilled() {
@@ -1147,7 +1210,9 @@ impl MemoryUsage for PageSet {
             PageStorage::Tiered(pages) => {
                 pages.slots.heap_usage() + pages.free_page_slots.heap_usage() + pages.non_full_pages.heap_usage()
             }
-        }
+        };
+
+        visitor_bytes + page_bytes
     }
 }
 
@@ -1681,7 +1746,7 @@ mod tests {
         let (manager, _blobs) = shared_page_and_blob_cache(1);
         let mut pages = PageSet::new(manager.clone(), EvictionPolicy::Memory, Size(8));
         let reservation = manager.reserve(Size(8)).unwrap();
-        let (slot, pin) = manager.redeem_pinned(reservation, EvictionPolicy::Memory);
+        let (slot, pin) = manager.redeem_pinned(reservation, EvictionPolicy::Memory, None);
 
         // Simulate another set requesting eviction after publication but before
         // installation. The allocation pin must keep the page resident.

@@ -1,76 +1,132 @@
-use std::{io, num::NonZeroUsize, path::Path, sync::Arc};
+use std::{collections::BTreeMap, io, path::Path, sync::Arc};
 
 use spacetimedb_primitives::TableId;
 
 use crate::{
     blob_store::BlobHash,
+    page::PageMetadata,
+    table::Table,
     tiered::{
         blob_set::BlobData,
         error::SnapshotError,
+        page_manager::PageBlobReferences,
         page_set::PageSnapshot,
         storage::{write_atomically, DiskObject},
-        Fsync, Object, ObjectKey, PageHash, PageSet, TieredDatabaseStorage, TieredStorage,
+        EvictionPolicy, Fsync, Object, ObjectKey, PageHash, TieredDatabaseStorage, TieredStorage,
     },
 };
 
-pub type PageHashes = Vec<Option<PageHash>>;
-
 pub struct Snapshot {
-    blobs: Vec<(BlobHash, NonZeroUsize)>,
-    tables: Vec<(TableId, PageHashes)>,
+    pub blobs: Vec<SnapshotBlob>,
+    pub tables: Vec<SnapshotTable>,
+}
+
+pub struct SnapshotTable {
+    pub id: TableId,
+    pub pages: Vec<Option<SnapshotPage>>,
+    pub blob_bytes: u64,
+}
+
+pub struct SnapshotPage {
+    pub hash: PageHash,
+    pub metadata: PageMetadata,
+    pub blob_refs: PageBlobReferences,
+}
+
+pub struct SnapshotBlob {
+    pub hash: BlobHash,
+    pub size_bytes: u64,
+    // NOTE: This is the refcount of blobs actually referenced from pages in the
+    // snapshot. That is, it can be smaller than the refcount in the BlobSet,
+    // because view and event tables are not snapshotted.
+    pub uses: u64,
+    pub memory_pins: u64,
+    pub disk_pins: u64,
+}
+
+#[derive(Default)]
+struct BlobCounts {
+    uses: u64,
+    memory_pins: u64,
+    disk_pins: u64,
 }
 
 impl Snapshot {
-    pub fn create<'a>(
+    pub(super) fn create<'a>(
         database_storage: &TieredDatabaseStorage,
         snapshot_storage: &(impl SnapshotObjectWriter + ?Sized),
-        page_sets: impl IntoIterator<Item = (TableId, &'a mut PageSet)>,
+        tables: impl IntoIterator<Item = &'a mut Table>,
     ) -> Result<Self, SnapshotError> {
-        let mut blobs = Vec::new();
-        for blob in database_storage.blobs.scan().into_iter() {
-            let snapshot_object = match blob.data {
+        let mut blob_counts = BTreeMap::<BlobHash, BlobCounts>::new();
+        let mut captured_tables = Vec::new();
+        for table in tables {
+            let id = table.schema.table_id;
+            let blob_bytes = table.blob_store_bytes();
+            let page_set = table.pages_mut();
+            let policy = page_set.eviction_policy;
+            let mut pages = Vec::new();
+
+            // Collect only references from captured pages. Catalog counts can
+            // also include omitted tables and stale references from V0.
+            for page in page_set.snapshot() {
+                let Some(page) = page else {
+                    pages.push(None);
+                    continue;
+                };
+                for &(hash, count) in page.blob_references.as_slice() {
+                    let counts = blob_counts.entry(hash).or_default();
+                    let count = u64::from(count);
+                    counts.uses += count;
+                    match policy {
+                        EvictionPolicy::Never => counts.memory_pins += count,
+                        EvictionPolicy::Memory => counts.disk_pins += count,
+                        EvictionPolicy::Disk => {}
+                    }
+                }
+                let object = match page.object {
+                    PageSnapshot::Memory(object) => SnapshotObject::Memory(object),
+                    PageSnapshot::Stored(backing) => SnapshotObject::from_backing(backing, &database_storage.store)?,
+                };
+                let hash = *object.key().as_page_hash().expect("object key must be a page hash");
+                snapshot_storage.write_snapshot_object(object)?;
+                pages.push(Some(SnapshotPage {
+                    hash,
+                    metadata: page.metadata,
+                    blob_refs: page.blob_references,
+                }));
+            }
+
+            captured_tables.push(SnapshotTable { id, pages, blob_bytes });
+        }
+        captured_tables.sort_unstable_by_key(|table| table.id);
+
+        let scan = database_storage.blobs.scan();
+        let mut blobs = Vec::with_capacity(blob_counts.len());
+        for (hash, counts) in blob_counts {
+            let blob = scan
+                .get(hash)
+                .expect("captured blob reference must have a catalog entry");
+            let object = match blob.data {
                 BlobData::Stored { backing }
                 | BlobData::Resident {
                     backing: Some(backing), ..
                 } => SnapshotObject::from_backing(backing, &database_storage.store)?,
                 BlobData::Resident { bytes, backing: None } => SnapshotObject::Memory(bytes.into()),
             };
-
-            snapshot_storage.write_snapshot_object(snapshot_object)?;
-            blobs.push((blob.hash, blob.uses));
+            snapshot_storage.write_snapshot_object(object)?;
+            blobs.push(SnapshotBlob {
+                hash,
+                size_bytes: blob.size_bytes,
+                uses: counts.uses,
+                memory_pins: counts.memory_pins,
+                disk_pins: counts.disk_pins,
+            });
         }
 
-        let mut tables = Vec::new();
-        for (id, page_set) in page_sets {
-            let mut pages = Vec::new();
-            for page in page_set.snapshot() {
-                let Some(page) = page else {
-                    pages.push(None);
-                    continue;
-                };
-                let snapshot_object = match page {
-                    PageSnapshot::Memory(object) => SnapshotObject::Memory(object),
-                    PageSnapshot::Stored(backing) => SnapshotObject::from_backing(backing, &database_storage.store)?,
-                };
-                let hash = snapshot_object
-                    .key()
-                    .as_page_hash()
-                    .copied()
-                    .expect("object key must be a page hash");
-                snapshot_storage.write_snapshot_object(snapshot_object)?;
-                pages.push(Some(hash));
-            }
-
-            tables.push((id, pages));
-        }
-
-        Ok(Self { blobs, tables })
-    }
-
-    #[allow(clippy::type_complexity)]
-    pub fn into_parts(self) -> (Vec<(BlobHash, NonZeroUsize)>, Vec<(TableId, PageHashes)>) {
-        let Self { blobs, tables } = self;
-        (blobs, tables)
+        Ok(Self {
+            blobs,
+            tables: captured_tables,
+        })
     }
 }
 
@@ -158,8 +214,8 @@ pub struct RemoteObject<'a> {
 
 impl RemoteObject<'_> {
     pub fn write(&self, dst: impl AsRef<Path>, fsync: Fsync) -> io::Result<()> {
-        let bytes = self.store.read(self.key).map_err(io::Error::other)?;
-        write_atomically(&bytes, dst.as_ref(), fsync)
+        let object = self.store.snapshot_object(self.key).map_err(io::Error::other)?;
+        write_atomically(object.as_bytes(), dst.as_ref(), fsync)
     }
 }
 
@@ -187,4 +243,225 @@ impl<T: SnapshotObjectReader + ?Sized> SnapshotObjectReader for Arc<T> {
 /// on the variant of [SnapshotObject] supplied.
 pub trait SnapshotObjectWriter {
     fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    use proptest::prelude::*;
+    use spacetimedb_lib::Identity;
+    use spacetimedb_memory_usage::MemoryUsage;
+    use spacetimedb_sats::{product, AlgebraicType, AlgebraicValue};
+    use spacetimedb_schema::schema::TableSchema;
+
+    use super::*;
+    use crate::{
+        indexes::SquashedOffset,
+        tiered::{
+            metrics::{Metrics, ObjectType, OperationMetrics},
+            BackingStore, ByteBudget, MemoryObjectStore, ObjectBytes, ObjectMetadata, ObjectStore, ObjectStoreError,
+            TieredStorageConfig,
+        },
+    };
+
+    #[derive(Debug, Default)]
+    struct Remote {
+        objects: MemoryObjectStore,
+        reads: AtomicU64,
+        writes: AtomicU64,
+    }
+
+    impl MemoryUsage for Remote {
+        fn heap_usage(&self) -> usize {
+            self.objects.heap_usage()
+        }
+    }
+
+    impl ObjectStore for Remote {
+        fn stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+            self.objects.stat(key)
+        }
+
+        fn read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+            self.reads.fetch_add(1, Relaxed);
+            self.objects.read(key)
+        }
+
+        fn write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+            self.writes.fetch_add(1, Relaxed);
+            self.objects.write(object)
+        }
+    }
+
+    impl SnapshotObjectWriter for Remote {
+        fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()> {
+            if self.stat(object.key())?.is_none() {
+                self.write(object.into_object()?)?;
+            }
+
+            Ok(())
+        }
+    }
+
+    fn table(storage: &TieredDatabaseStorage, id: u32) -> Table {
+        let mut schema = TableSchema::from_product_type([AlgebraicType::U64, AlgebraicType::String].into());
+        schema.table_id = TableId(id);
+        Table::new(
+            schema.into(),
+            SquashedOffset::COMMITTED_STATE,
+            storage.pages().clone(),
+            EvictionPolicy::Disk,
+        )
+    }
+
+    #[test]
+    fn snapshot_reuses_remote_pages_without_faulting_or_transferring_payloads() {
+        let remote = Arc::new(Remote::default());
+        let faults = Arc::new(AtomicU64::default());
+        let metrics = Metrics::new(Identity::ZERO, 0, || 0, {
+            let faults = faults.clone();
+            move |_, observation| {
+                if matches!(
+                    observation,
+                    Some(OperationMetrics::FaultFinished {
+                        object: ObjectType::Page,
+                        ..
+                    })
+                ) {
+                    faults.fetch_add(1, Relaxed);
+                }
+            }
+        });
+        let mut config = TieredStorageConfig::new_for_test().with_metrics(metrics);
+        config.remote_store = Some(BackingStore {
+            object_store: Box::new(remote.clone()),
+            budget: ByteBudget::unlimited(),
+        });
+        let storage = TieredDatabaseStorage::empty(config);
+        let mut tables = [table(&storage, 1), table(&storage, 2)];
+        let payload = "x".repeat(1024);
+        let hash = BlobHash::hash_from_bytes(payload.as_bytes());
+        for table in &mut tables {
+            table
+                .insert(
+                    storage.blobs(),
+                    &product![u64::from(table.schema.table_id.0), payload.clone()],
+                )
+                .unwrap();
+        }
+
+        // Every live object is remote-only, and the snapshot shares that
+        // destination. Any payload request or cache promotion is observable.
+        tables[0].pages().evict(0).unwrap();
+        assert_ne!(storage.store().evict(0).unwrap(), 0);
+        let [(_, memory), (_, disk)] = storage.budgets();
+        assert_eq!(memory.usage().accounted_bytes(), 0);
+        assert_eq!(disk.usage().accounted_bytes(), 0);
+        let writes = remote.writes.load(Relaxed);
+
+        let snapshot = storage.create_snapshot(remote.as_ref(), tables.iter_mut()).unwrap();
+        assert_eq!(faults.load(Relaxed), 0);
+        assert_eq!(remote.reads.load(Relaxed), 0);
+        assert_eq!(remote.writes.load(Relaxed), writes);
+        assert_eq!(memory.usage().accounted_bytes(), 0);
+        assert_eq!(disk.usage().accounted_bytes(), 0);
+        assert_eq!(snapshot.blobs[0].uses, 2);
+        for table in &snapshot.tables {
+            let page = table.pages[0].as_ref().unwrap();
+            assert!(remote.stat(page.hash.into()).unwrap().is_some());
+            assert_eq!(page.blob_refs.as_slice(), &[(hash, 1)]);
+        }
+
+        // A write invalidates the first page's summary. Capturing it again
+        // refreshes only that page and still reuses the second page by key.
+        tables[0].insert(storage.blobs(), &product![3u64, payload]).unwrap();
+        let reads = remote.reads.load(Relaxed);
+        let writes = remote.writes.load(Relaxed);
+        let faults_before_capture = faults.load(Relaxed);
+        let snapshot = storage.create_snapshot(remote.as_ref(), tables.iter_mut()).unwrap();
+        assert_eq!(remote.reads.load(Relaxed), reads);
+        assert_eq!(remote.writes.load(Relaxed), writes + 1);
+        assert_eq!(faults.load(Relaxed), faults_before_capture);
+        assert_eq!(snapshot.blobs[0].uses, 3);
+        assert_eq!(
+            snapshot.tables[0].pages[0].as_ref().unwrap().blob_refs.as_slice(),
+            &[(hash, 2)]
+        );
+        assert_eq!(
+            snapshot.tables[1].pages[0].as_ref().unwrap().blob_refs.as_slice(),
+            &[(hash, 1)]
+        );
+    }
+
+    #[test]
+    fn snapshot_counts_new_sum_variant_written_to_an_existing_page() {
+        let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+        let schema =
+            TableSchema::from_product_type([AlgebraicType::sum([AlgebraicType::String, AlgebraicType::U64])].into());
+        let mut table = Table::new(
+            schema.into(),
+            SquashedOffset::COMMITTED_STATE,
+            storage.pages().clone(),
+            EvictionPolicy::Disk,
+        );
+        table
+            .insert(storage.blobs(), &product![AlgebraicValue::sum(1, 0u64.into())])
+            .unwrap();
+        table.pages().evict(0).unwrap();
+
+        // Extending the sum preserves the page layout but requires a visitor
+        // that understands the newly added variant on existing slots.
+        let mut columns = table.schema.columns().to_vec();
+        columns[0].col_type = AlgebraicType::sum([AlgebraicType::String, AlgebraicType::U64, AlgebraicType::String]);
+        table.change_columns_to(columns).unwrap();
+        let payload = "x".repeat(1024);
+        let hash = BlobHash::hash_from_bytes(payload.as_bytes());
+        table
+            .insert(storage.blobs(), &product![AlgebraicValue::sum(2, payload.into())])
+            .unwrap();
+
+        let snapshot = storage.create_snapshot(&Remote::default(), [&mut table]).unwrap();
+        let page = snapshot.tables[0].pages[0].as_ref().unwrap();
+        assert_eq!(page.metadata.num_rows, 2);
+        assert_eq!(page.blob_refs.as_slice(), &[(hash, 1)]);
+    }
+
+    proptest! {
+        #[test]
+        fn capture_counts_live_refs_after_writes_and_eviction(
+            // Repeated row IDs alternate insertion and deletion. Eviction at
+            // different points exercises both fault-in and dirty summaries.
+            changes in proptest::collection::vec((0u64..12, any::<bool>()), 1..36),
+        ) {
+            let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+            let mut table = table(&storage, 1);
+            let mut live = BTreeMap::new();
+            let payload = "x".repeat(1024);
+            let hash = BlobHash::hash_from_bytes(payload.as_bytes());
+            let remote = Remote::default();
+            for (id, evict) in changes {
+                if let Some(pointer) = live.remove(&id) {
+                    table.delete(storage.blobs(), pointer, |_| ()).unwrap().unwrap();
+                } else {
+                    let value = if id % 2 == 0 { payload.as_str() } else { "" };
+                    let (_, row) = table.insert(storage.blobs(), &product![id, value]).unwrap();
+                    live.insert(id, row.pointer());
+                }
+                if evict {
+                    table.pages().evict(0).unwrap();
+                }
+
+                let snapshot = storage.create_snapshot(&remote, [&mut table]).unwrap();
+                let expected = live.keys().filter(|id| *id % 2 == 0).count() as u16;
+                let actual = snapshot.tables[0].pages.iter().flatten()
+                    .flat_map(|page| page.blob_refs.as_slice())
+                    .copied().collect::<Vec<_>>();
+                let entries = if expected == 0 { vec![] } else { vec![(hash, expected)] };
+                prop_assert_eq!(actual, entries);
+                prop_assert_eq!(snapshot.blobs.first().map_or(0, |blob| blob.uses), u64::from(expected));
+                prop_assert_eq!(snapshot.tables[0].blob_bytes, payload.len() as u64 * u64::from(expected));
+            }
+        }
+    }
 }

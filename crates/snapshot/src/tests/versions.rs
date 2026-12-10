@@ -16,7 +16,7 @@ use crate::remote::{synchronize_snapshot, RawObjectProvider};
 const TABLE: TableId = TableId(17);
 const EMPTY_TABLE: TableId = TableId(99);
 const OFFSET: TxOffset = 42;
-const BLOB_USES: u32 = 3;
+const BLOB_USES: u16 = 2;
 
 #[derive(Clone, Copy, Debug)]
 enum Version {
@@ -35,28 +35,24 @@ impl Version {
     }
 }
 
-fn v0_manifest(offset: TxOffset) -> v0::Snapshot {
-    v0::Snapshot {
-        magic: MAGIC,
-        version: v0::SNAPSHOT_VERSION,
-        database_identity: Identity::ZERO,
-        replica_id: 7,
-        module_abi_version: CURRENT_MODULE_ABI_VERSION,
-        tx_offset: offset,
-        blobs: vec![],
-        tables: vec![],
-    }
+fn new_table(id: TableId, storage: &TieredDatabaseStorage) -> Table {
+    table_with_policy(id, storage, EvictionPolicy::Never)
 }
 
-fn new_table(id: TableId, storage: &TieredDatabaseStorage) -> Table {
-    let mut schema = TableSchema::from_product_type([AlgebraicType::U64].into());
+fn table_with_policy(id: TableId, storage: &TieredDatabaseStorage, policy: EvictionPolicy) -> Table {
+    let mut schema =
+        TableSchema::from_product_type([AlgebraicType::U64, AlgebraicType::String, AlgebraicType::String].into());
     schema.table_id = id;
     Table::new(
         schema.into(),
         SquashedOffset::COMMITTED_STATE,
         storage.pages().clone(),
-        EvictionPolicy::Never,
+        policy,
     )
+}
+
+fn fixture_payload(bytes: &[u8]) -> String {
+    format!("{}{bytes:x?}", "x".repeat(1024))
 }
 
 fn capture(
@@ -70,38 +66,20 @@ fn capture(
     let lockfile = Lockfile::for_file(&dir)?;
     dir.create()?;
     let manifest = match version {
-        Version::V0 => Snapshot::V0(v0_manifest(offset)),
-        Version::V1 => Snapshot::V1(v1::Snapshot::new(v0_manifest(offset))),
+        Version::V0 => Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, offset)),
+        Version::V1 => Snapshot::V1(v1::Snapshot::empty(Identity::ZERO, 7, offset)),
     };
     let mut writable = manifest.into_writable(&dir)?;
 
     let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let mut tables = [new_table(TABLE, &storage), new_table(EMPTY_TABLE, &storage)];
-    tables[0].insert(storage.blobs(), &product![row])?;
+    let payload = fixture_payload(bytes);
+    tables[0].insert(storage.blobs(), &product![row, payload.clone(), payload])?;
 
-    for _ in 0..BLOB_USES {
-        storage.blobs().insert(EvictionPolicy::Memory, bytes)?;
-    }
-
-    let (blobs, tables) = storage.create_snapshot(&writable, tables.iter_mut())?.into_parts();
-    writable.set_blobs(blobs.into_iter().map(|(hash, uses)| BlobEntry {
-        hash,
-        uses: uses.get() as _,
-    }));
-    writable.set_tables(tables.into_iter().map(|(table_id, pages)| {
-        let mut pages = pages
-            .into_iter()
-            .map(|maybe_hash| maybe_hash.map(Into::into).unwrap_or(ZERO_HASH_DENOTING_ABSENT_PAGE))
-            .collect::<Vec<_>>();
-
-        // Add an empty (i.e. absent) page to check that it doesn't end up in a
-        // snapshot.
-        if table_id == TABLE {
-            pages.push(ZERO_HASH_DENOTING_ABSENT_PAGE);
-        }
-
-        TableEntry { table_id, pages }
-    }));
+    let mut captured = storage.create_snapshot(&writable, tables.iter_mut())?;
+    // Exercise sparse slots without writing or fetching an object for the hole.
+    captured.tables[0].pages.push(None);
+    writable.set_capture(captured)?;
 
     let manifest = writable.manifest();
     let pending = UnflushedSnapshot {
@@ -116,22 +94,6 @@ fn capture(
     assert_eq!(pending.sync_all()?.0, dir.0);
 
     Ok(manifest)
-}
-
-fn at_version(manifest: &Snapshot, version: Version, offset: TxOffset) -> Snapshot {
-    let mut snapshot = match (version, manifest) {
-        (Version::V0, Snapshot::V0(_)) | (Version::V1, Snapshot::V1(_)) => manifest.clone(),
-        (Version::V1, Snapshot::V0(inner)) => Snapshot::V1(v1::Snapshot::new(inner.clone())),
-        (Version::V0, Snapshot::V1(inner)) => {
-            // Downgrading is only a test fixture operation: V0 and V1 share
-            // object encodings, so remote transfer can exercise either layout.
-            let mut inner = (**inner).clone();
-            inner.version = v0::SNAPSHOT_VERSION;
-            Snapshot::V0(inner)
-        }
-    };
-    *snapshot.tx_offset_mut() = offset;
-    snapshot
 }
 
 fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) -> anyhow::Result<()> {
@@ -177,7 +139,6 @@ fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) ->
 
 fn assert_restored(root: &SnapshotsPath, offset: TxOffset, bytes: &[u8], row: u64) -> anyhow::Result<()> {
     let repo = SnapshotRepository::open(root.clone(), Identity::ZERO, 7)?;
-    let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let pool = PagePool::new_for_test();
     let mut restored = repo.read_snapshot(offset, &pool)?;
     assert_eq!(restored.database_identity, Identity::ZERO);
@@ -187,10 +148,11 @@ fn assert_restored(root: &SnapshotsPath, offset: TxOffset, bytes: &[u8], row: u6
     assert_eq!(restored.read_metrics.blob.files, 1);
     assert_eq!(restored.read_metrics.page.files, 1);
     assert_eq!(restored.read_metrics.absent_pages, 1);
+    let payload = fixture_payload(bytes);
     let blobs = restored.blob_store.iter().collect::<Vec<_>>();
     assert_eq!(blobs.len(), 1);
-    assert_eq!(*blobs[0].0, BlobHash::hash_from_bytes(bytes).into());
-    assert_eq!(blobs[0].1.blob.as_ref(), bytes);
+    assert_eq!(*blobs[0].0, BlobHash::hash_from_bytes(payload.as_bytes()).into());
+    assert_eq!(blobs[0].1.blob.as_ref(), payload.as_bytes());
     assert_eq!(blobs[0].1.uses.get() as u64, u64::from(BLOB_USES));
 
     // Verify reconstructed row contents as well as metadata and page hashes.
@@ -200,11 +162,15 @@ fn assert_restored(root: &SnapshotsPath, offset: TxOffset, bytes: &[u8], row: u6
     assert_eq!(pages.len(), 2);
     assert!(pages[0].is_some());
     assert!(pages[1].is_none());
+    let storage = TieredDatabaseStorage::from_snapshot(TieredStorageConfig::new_for_test(), restored.blob_store);
     let mut table = new_table(TABLE, &storage);
-    // SAFETY: The fixture was captured from a table with this same U64 schema.
+    // SAFETY: The fixture was captured from a table with this same schema.
     unsafe { table.set_pages(pages, storage.blobs())? };
     let mut rows = table.scan_rows(storage.blobs());
-    assert_eq!(rows.next().unwrap()?.to_product_value(), product![row]);
+    assert_eq!(
+        rows.next().unwrap()?.to_product_value(),
+        product![row, payload.clone(), payload]
+    );
     assert!(rows.next().is_none());
 
     Ok(())
@@ -225,28 +191,6 @@ fn v1_writes_separate_page_and_blob_namespaces() -> anyhow::Result<()> {
 }
 
 proptest! {
-    #[test]
-    fn v1_conversion_sets_version_one(
-        source_version in any::<u8>(),
-        offset in any::<u64>(),
-        hash in any::<[u8; 32]>(),
-        uses in any::<u32>(),
-    ) {
-        let mut source = v0_manifest(offset);
-        source.version = source_version;
-        source.blobs.push(BlobEntry { hash: BlobHash { data: hash }, uses });
-        let converted = v1::Snapshot::new(source.clone());
-        prop_assert_eq!(converted.version, v1::SNAPSHOT_VERSION);
-
-        // Conversion changes only the wire version and must serialize as V1
-        // without the fixture correcting the stored version field.
-        source.version = v1::SNAPSHOT_VERSION;
-        let encoded = bsatn::to_vec(&converted).unwrap();
-        prop_assert_eq!(&encoded, &bsatn::to_vec(&source).unwrap());
-        let decoded: v1::Snapshot = bsatn::from_slice(&encoded).unwrap();
-        prop_assert_eq!(decoded.version, v1::SNAPSHOT_VERSION);
-    }
-
     #[test]
     fn reads_both_versions(
         bytes in vec(any::<u8>(), 0..1024),
@@ -279,13 +223,12 @@ proptest! {
 #[test]
 fn v1_deserialization_requires_version_one() -> anyhow::Result<()> {
     // Exhaust every possible version byte, including V0 and future versions.
+    let mut encoded = bsatn::to_vec(&v1::Snapshot::empty(Identity::ZERO, 7, OFFSET))?;
     for version in 0..=u8::MAX {
-        let mut manifest = v0_manifest(OFFSET);
-        manifest.version = version;
-        let encoded = bsatn::to_vec(&manifest)?;
+        encoded[common::VERSION_OFFSET] = version;
         let decoded = bsatn::from_slice::<v1::Snapshot>(&encoded);
         if version == v1::SNAPSHOT_VERSION {
-            assert_eq!(decoded?.version, v1::SNAPSHOT_VERSION);
+            assert_eq!(decoded?.tx_offset, OFFSET);
         } else {
             assert!(decoded.is_err(), "V1 accepted wire version {version}");
         }
@@ -377,7 +320,7 @@ fn no_fetch() -> impl RawObjectProvider {
 async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow::Result<()> {
     struct Test {
         bytes: &'static [u8],
-        original: Snapshot,
+        manifests: [Snapshot; 2],
         provider: Arc<WritableSnapshot>,
     }
 
@@ -385,10 +328,11 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
         async fn run(&self, parent_version: Version, child_version: Version) -> anyhow::Result<()> {
             let target = tempdir()?;
             let root = SnapshotsPath::from_path_unchecked(target.path());
-            let parent = at_version(&self.original, parent_version, OFFSET);
+            let parent = self.manifests[usize::from(parent_version.number())].clone();
             // Seed the target with the parent snapshot.
             synchronize_snapshot(self.provider.clone(), root.clone(), parent).await?;
-            let child = at_version(&self.original, child_version, OFFSET + 1);
+            let mut child = self.manifests[usize::from(child_version.number())].clone();
+            *child.tx_offset_mut() = OFFSET + 1;
 
             let stats = if matches!((parent_version, child_version), (Version::V1, Version::V0)) {
                 let stats = synchronize_snapshot(self.provider.clone(), root.clone(), child.clone()).await?;
@@ -423,12 +367,20 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
     let bytes = b"a blob shared across snapshot formats";
     let source = tempdir()?;
     let source_root = SnapshotsPath::from_path_unchecked(source.path());
+    let source_v0 = tempdir()?;
+    let legacy = capture(
+        &SnapshotsPath::from_path_unchecked(source_v0.path()),
+        Version::V0,
+        OFFSET,
+        bytes,
+        123,
+    )?;
     let original = capture(&source_root, Version::V1, OFFSET, bytes, 123)?;
     let provider = Arc::new(original.clone().into_writable(&source_root.snapshot_dir(OFFSET))?);
 
     let test = Test {
         bytes,
-        original,
+        manifests: [legacy, original],
         provider,
     };
 
@@ -439,6 +391,91 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
     }
 
     drop(source);
+
+    Ok(())
+}
+
+#[test]
+fn v0_parent_hardlink_rejects_an_occupied_object_path() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let bytes = b"parent blob";
+    capture(&root, Version::V0, OFFSET, bytes, 123)?;
+
+    let offset = OFFSET + 1;
+    let dir = root.snapshot_dir(offset);
+    dir.create()?;
+    let manifest = Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, offset));
+    let writable = manifest.into_writable(&dir)?;
+
+    // An occupied V0 path provides no proof that it contains the same object,
+    // uage and blob keys share the same namespace.
+    let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+    let payload = fixture_payload(bytes);
+    let blob = storage.blobs().insert(EvictionPolicy::Memory, payload.as_bytes())?;
+    let object = tiered::Object::from(&blob);
+    let path = writable.file_path(object.key());
+    fs::create_dir_all(path.parent().unwrap())?;
+    fs::write(&path, b"wrong object")?;
+
+    let error = writable
+        .write_snapshot_object(tiered::SnapshotObject::Memory(object))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(path)?, b"wrong object");
+
+    Ok(())
+}
+
+#[test]
+fn v1_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let repo = SnapshotRepository::open(root.clone(), Identity::ZERO, 7)?;
+    let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+    let mut tables = [
+        new_table(TABLE, &storage),
+        table_with_policy(TableId(18), &storage, EvictionPolicy::Memory),
+    ];
+    let mut omitted = table_with_policy(TableId(19), &storage, EvictionPolicy::Memory);
+    let shared = fixture_payload(b"shared");
+    let excluded = fixture_payload(b"excluded");
+    tables[0].insert(storage.blobs(), &product![0u64, shared.clone(), shared.clone()])?;
+    tables[1].insert(storage.blobs(), &product![1u64, shared.clone(), ""])?;
+    omitted.insert(storage.blobs(), &product![2u64, shared.clone(), excluded.clone()])?;
+    // An inherited V0 catalog reference can outlive the row that owned it.
+    storage.blobs().insert(EvictionPolicy::Disk, shared.as_bytes())?;
+
+    repo.create_snapshot(OFFSET, &storage, tables.iter_mut())?.sync_all()?;
+    let (manifest, _) = Snapshot::read_from_file(&root.snapshot_dir(OFFSET).snapshot_file(OFFSET))?;
+    let Snapshot::V1(manifest) = manifest else {
+        unreachable!("V1 is the current write version");
+    };
+    let restored = repo.read_snapshot(OFFSET, &PagePool::new_for_test())?;
+
+    let size = shared.len() as u64;
+    let hash = BlobHash::hash_from_bytes(shared.as_bytes());
+    assert_eq!(manifest.tables[0].blob_bytes, 2 * size);
+    assert_eq!(manifest.tables[1].blob_bytes, size);
+    assert_eq!(manifest.blobs.len(), 1);
+    let blob = &manifest.blobs[0];
+    assert_eq!(blob.hash, hash);
+    assert_eq!(
+        (blob.size_bytes, blob.uses, blob.memory_pins, blob.disk_pins),
+        (size, 3, 2, 1)
+    );
+    assert_eq!(restored.blob_store.iter().next().unwrap().1.uses.get(), 3);
+    for (table, count) in manifest.tables.iter().zip([2, 1]) {
+        let entry = table.pages[0].as_ref().unwrap();
+        let page = restored.tables[&table.table_id][0].as_ref().unwrap();
+        assert_eq!(entry.metadata, page.metadata(tables[0].row_size()));
+        assert_eq!(entry.blob_refs, [(hash, count)]);
+    }
+
+    let writable = Snapshot::V1(manifest).into_writable(&root.snapshot_dir(OFFSET))?;
+    assert!(!writable
+        .file_path(BlobHash::hash_from_bytes(excluded.as_bytes()).into())
+        .exists());
 
     Ok(())
 }
