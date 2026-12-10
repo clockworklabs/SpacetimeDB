@@ -70,6 +70,25 @@ impl GithubRelease {
     }
 
     fn wait_for_workflow(&self, run_id: &str) -> Result<(), String> {
+        let endpoint = format!("repos/{REPO}/actions/runs/{run_id}");
+        for attempt in 0..=12 {
+            let output = cmd!("gh", "api", &endpoint)
+                .stdout_capture()
+                .stderr_capture()
+                .unchecked()
+                .run()
+                .map_err(|e| format!("Failed to query workflow run {run_id}: {e}"))?;
+            if output.status.success() {
+                break;
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if attempt == 12 || !stderr.contains("HTTP 404") {
+                return Err(format!("Failed to query workflow run {run_id}: {stderr}"));
+            }
+            println!("Workflow run {run_id} is not visible yet; retrying in 5 seconds...");
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+
         let cmd = cmd!("gh", "run", "watch", run_id, "--repo", REPO, "--exit-status");
         println!("$> {:?}", cmd);
         cmd.run()
