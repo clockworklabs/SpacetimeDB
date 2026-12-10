@@ -115,6 +115,7 @@ use std::os::raw::c_void;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
+use syscall::call_call_migration;
 use tokio::sync::{mpsc, oneshot};
 use v8::script_compiler::{compile_module, Source};
 use v8::{
@@ -2072,14 +2073,10 @@ impl WasmInstance for V8Instance<'_, '_, '_> {
         (result, None)
     }
 
-    // TODO: migrations aren't supported in JS modules yet.
-    fn call_migration(&mut self, _op: MigrationOp<'_>, _budget: FunctionBudget) -> MigrationExecuteResult {
-        ExecutionResult {
-            stats: ExecutionStats::default(),
-            call_result: Err(ExecutionError::Trap(anyhow::anyhow!(
-                "migrations are not supported in JS modules"
-            ))),
-        }
+    fn call_migration(&mut self, op: MigrationOp<'_>, budget: FunctionBudget) -> MigrationExecuteResult {
+        common_call(self, budget, op, |scope, hooks, op| {
+            call_call_migration(scope, hooks, op)
+        })
     }
 }
 
