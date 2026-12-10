@@ -13,6 +13,17 @@ pub struct TestUtilsUser {
     name: String,
 }
 
+#[table(accessor = test_utils_account)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestUtilsAccount {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    #[unique]
+    email: String,
+    name: String,
+}
+
 #[table(accessor = test_utils_event, public, event)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct TestUtilsEvent {
@@ -840,6 +851,64 @@ fn test_context_supports_unique_index_find_update_and_delete() {
 
     assert!(test.db.test_utils_user().id().delete(11));
     assert_eq!(test.db.test_utils_user().count(), 0);
+}
+
+#[test]
+fn test_context_supports_unique_index_upsert() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    let accounts = test.db.test_utils_account();
+    let account = |id, email: &str, name: &str| TestUtilsAccount {
+        id,
+        email: email.to_owned(),
+        name: name.to_owned(),
+    };
+
+    // No row has this key, so upsert inserts and fills in the generated id.
+    let alice = accounts.id().upsert(account(0, "alice@example.com", "Alice"));
+    assert_ne!(alice.id, 0);
+    assert_eq!(accounts.id().find(alice.id), Some(alice.clone()));
+
+    // A row has this primary key, so upsert updates it.
+    let renamed = accounts.id().upsert(account(alice.id, "alice@example.com", "Alice2"));
+    assert_eq!(renamed, account(alice.id, "alice@example.com", "Alice2"));
+    assert_eq!(accounts.iter().collect::<Vec<_>>(), vec![renamed.clone()]);
+
+    // Upsert also works through a unique column that isn't the primary key.
+    let renamed = accounts
+        .email()
+        .upsert(account(alice.id, "alice@example.com", "Alice3"));
+    assert_eq!(accounts.iter().collect::<Vec<_>>(), vec![renamed.clone()]);
+    let bob = accounts.email().upsert(account(0, "bob@example.com", "Bob"));
+    // The upserts that updated a row didn't advance the sequence.
+    assert_eq!(bob.id, alice.id + 1);
+    assert_eq!(accounts.count(), 2);
+
+    // A failed upsert leaves the table unchanged, whether it would have updated or inserted.
+    assert!(matches!(
+        accounts.id().try_upsert(account(alice.id, "bob@example.com", "Alice4")),
+        Err(spacetimedb::TryInsertError::UniqueConstraintViolation(_))
+    ));
+    assert!(matches!(
+        accounts.id().try_upsert(account(0, "bob@example.com", "Bob2")),
+        Err(spacetimedb::TryInsertError::UniqueConstraintViolation(_))
+    ));
+    let mut rows = accounts.iter().collect::<Vec<_>>();
+    rows.sort_by_key(|row| row.id);
+    assert_eq!(rows, vec![renamed, bob]);
+
+    // The same holds for a row that the failing transaction itself wrote.
+    test.with_reducer_tx(TestAuth::internal(), |ctx| {
+        let accounts = ctx.db.test_utils_account();
+        let pending = accounts.id().upsert(account(alice.id, "alice@example.com", "Alice5"));
+        assert!(matches!(
+            accounts.id().try_upsert(account(alice.id, "bob@example.com", "Alice6")),
+            Err(spacetimedb::TryInsertError::UniqueConstraintViolation(_))
+        ));
+        assert_eq!(accounts.id().find(alice.id), Some(pending));
+        assert_eq!(accounts.count(), 2);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
 }
 
 #[cfg(feature = "unstable")]

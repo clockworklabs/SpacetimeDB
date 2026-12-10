@@ -72,7 +72,7 @@ import {
   type QueryBuilder,
 } from './query.ts';
 import type { DbView, ReadonlyDbView } from './db_view.ts';
-import { getErrorConstructor, SenderError } from './errors.ts';
+import { errors, getErrorConstructor, SenderError } from './errors.ts';
 import { Range, type Bound } from './range.ts';
 import { makeRandom, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
@@ -1422,6 +1422,51 @@ export function makeTableView(
     ];
 
     let index: Index<any, any>;
+
+    const columnNames = column_ids.map(id => rowType.value.elements[id].name!);
+
+    // Updates the row whose values in this unique index match `row`,
+    // or inserts `row` if there is no such row.
+    const upsert = (row: RowType<any>): RowType<any> => {
+      const buf = LEAF_BUF;
+      BINARY_WRITER.reset(buf);
+      for (let i = 0; i < numColumns; i++) {
+        indexSerializers[i](BINARY_WRITER, row[columnNames[i]]);
+      }
+      const iter_id = backend.datastoreIndexScanPointBsatn(
+        index_id,
+        buf.buffer,
+        BINARY_WRITER.offset
+      );
+      // Check for the row first, as a failed update would still advance the
+      // table's sequences.
+      const exists = tableIterateOne(iter_id, () => true, backend) !== null;
+      if (!exists) return tableMethods.insert(row);
+
+      BINARY_WRITER.reset(buf);
+      serializeRow(BINARY_WRITER, row);
+      let generated;
+      try {
+        generated = backend.datastoreUpdateBsatn(
+          table_id,
+          index_id,
+          buf.buffer,
+          BINARY_WRITER.offset
+        );
+      } catch (e) {
+        // The key of `row` was an auto-inc placeholder that an existing row
+        // happens to hold. The update generated a new key for `row`, which no
+        // row has, so insert it.
+        if (e instanceof errors.NoSuchRow) return tableMethods.insert(row);
+        throw e;
+      }
+      const ret = { ...row };
+      integrateGeneratedColumns?.(
+        ret,
+        generatedColumnsView(generated, buf.view)
+      );
+      return ret;
+    };
     if (isUnique && serializeSinglePoint) {
       // numColumns == 1, unique index
       const base = {
@@ -1445,6 +1490,7 @@ export function makeTableView(
           );
           return num > 0;
         },
+        upsert,
       };
       if (isPrimaryKey) {
         (base as any).update = (row: RowType<any>): RowType<any> => {
@@ -1494,6 +1540,7 @@ export function makeTableView(
           );
           return num > 0;
         },
+        upsert,
       };
       if (isPrimaryKey) {
         (base as any).update = (row: RowType<any>): RowType<any> => {
@@ -1700,6 +1747,7 @@ export function makeTableView(
       // Outbox indexes must also prevent deletes and updates at runtime.
       Reflect.deleteProperty(index, 'delete');
       Reflect.deleteProperty(index, 'update');
+      Reflect.deleteProperty(index, 'upsert');
     }
 
     // IMPORTANT: duplicate accessor handling.

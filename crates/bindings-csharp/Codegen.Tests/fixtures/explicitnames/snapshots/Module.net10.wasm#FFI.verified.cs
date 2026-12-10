@@ -747,6 +747,22 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
             public global::DemoTable? Find(int key) => FindSingle(key);
 
             public global::DemoTable Update(global::DemoTable row) => DoUpdate(row, __table);
+
+            /// <summary>
+            /// Updates the row whose <c>Id</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::DemoTable Upsert(global::DemoTable row) =>
+                DoUpsert(row.Id, row, __table);
         }
 
         public ByIdUniqueIndex ById => __state.__index_ById ??= new(__state.InstanceId, __state);

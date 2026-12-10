@@ -321,13 +321,21 @@ impl TableHandleBackend {
                 }
             }
             #[cfg(all(feature = "test-utils", not(target_arch = "wasm32")))]
-            Self::Test { datastore, .. } => datastore
-                .update_bsatn_generated_cols(table_id, index_id, row)
-                .map_err(|_| sys::Errno::HOST_CALL_FAILURE),
+            Self::Test { datastore, .. } => {
+                datastore
+                    .update_bsatn_generated_cols(table_id, index_id, row)
+                    .map_err(|err| {
+                        err.insert_errno_code()
+                            .and_then(sys::Errno::from_code)
+                            .unwrap_or(sys::Errno::HOST_CALL_FAILURE)
+                    })
+            }
             #[cfg(all(feature = "test-utils", not(target_arch = "wasm32")))]
-            Self::TestTx { tx } => tx
-                .update_bsatn_generated_cols(table_id, index_id, row)
-                .map_err(|_| sys::Errno::HOST_CALL_FAILURE),
+            Self::TestTx { tx } => tx.update_bsatn_generated_cols(table_id, index_id, row).map_err(|err| {
+                err.insert_errno_code()
+                    .and_then(sys::Errno::from_code)
+                    .unwrap_or(sys::Errno::HOST_CALL_FAILURE)
+            }),
         }
     }
 }
@@ -827,36 +835,60 @@ impl<Tbl: Table, Col: Index + Column<Table = Tbl>> UniqueColumn<Tbl, Col::ColTyp
         update::<Tbl>(&self.backend, index_id, new_row, buf)
     }
 
-    /// Inserts `new_row` into the table, first checking for an existing
-    /// row with a matching value in the unique column and deleting it if present.
+    /// Updates the row whose value in the unique column matches that of `new_row`,
+    /// or inserts `new_row` if there is no such row.
     ///
-    /// Be careful: in case of a constraint violation, this method will return Err,
-    /// but the previous row will be deleted. If you propagate the error, SpacetimeDB will
-    /// rollback the transaction and the old row will be restored. If you ignore the error,
-    /// the old row will be lost.
+    /// Returns the new row as actually stored, with computed values substituted for any auto-inc placeholders.
+    /// A placeholder gets a newly generated value even when a row is updated,
+    /// so to keep an existing row's generated values, pass them in `new_row`.
+    ///
+    /// Unlike [`Self::update`], this method can be called on any unique column.
+    /// If `new_row` has a different primary key than the row it replaces,
+    /// clients see the change as a delete and an insert rather than as an update.
+    ///
+    /// Returns an error if `new_row` would violate a constraint,
+    /// in which case the table is left unchanged.
     #[track_caller]
-    #[doc(alias = "try_upsert")]
-    #[cfg(feature = "unstable")]
-    pub fn try_insert_or_update(&self, new_row: Tbl::Row) -> Result<Tbl::Row, TryInsertError<Tbl>> {
-        let col_val = Col::get_field(&new_row);
-        // If the row doesn't exist, delete will return false, which we ignore.
-        let _ = self.delete(col_val);
-
-        // Then, insert the new row.
+    #[doc(alias = "try_insert_or_update")]
+    pub fn try_upsert(&self, new_row: Tbl::Row) -> Result<Tbl::Row, TryInsertError<Tbl>> {
         let buf = IterBuf::take();
-        insert_with_backend::<Tbl>(&self.backend, new_row, buf)
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if find::<Tbl, Col>(&self.backend, Col::get_field(&new_row)).is_none() {
+            return insert_with_backend::<Tbl>(&self.backend, new_row, buf);
+        }
+
+        let index_id = self
+            .backend
+            .index_id::<Col>()
+            .expect("index_id_from_name() call failed");
+        match try_update::<Tbl>(&self.backend, index_id, new_row, buf) {
+            Ok(row) => Ok(row),
+            // The key of `new_row` was an auto-inc placeholder that an existing row happens to hold.
+            // The update generated a new key for `new_row`, which no row has, so insert it.
+            Err((sys::Errno::NO_SUCH_ROW, new_row)) => {
+                insert_with_backend::<Tbl>(&self.backend, new_row, IterBuf::take())
+            }
+            Err((e, _)) => Err(try_insert_error::<Tbl>(e).unwrap_or_else(|| panic!("unexpected upsert error: {e}"))),
+        }
     }
 
-    /// Inserts `new_row` into the table, first checking for an existing
-    /// row with a matching value in the unique column and deleting it if present.
+    /// Updates the row whose value in the unique column matches that of `new_row`,
+    /// or inserts `new_row` if there is no such row.
+    ///
+    /// Returns the new row as actually stored, with computed values substituted for any auto-inc placeholders.
+    /// A placeholder gets a newly generated value even when a row is updated,
+    /// so to keep an existing row's generated values, pass them in `new_row`.
+    ///
+    /// Unlike [`Self::update`], this method can be called on any unique column.
+    /// If `new_row` has a different primary key than the row it replaces,
+    /// clients see the change as a delete and an insert rather than as an update.
     ///
     /// # Panics
-    /// Panics if either the delete or the insertion would violate a constraint.
+    /// Panics if `new_row` would violate a constraint.
     #[track_caller]
-    #[doc(alias = "upsert")]
-    #[cfg(feature = "unstable")]
-    pub fn insert_or_update(&self, new_row: Tbl::Row) -> Tbl::Row {
-        self.try_insert_or_update(new_row).unwrap_or_else(|e| panic!("{e}"))
+    #[doc(alias = "insert_or_update")]
+    pub fn upsert(&self, new_row: Tbl::Row) -> Tbl::Row {
+        self.try_upsert(new_row).unwrap_or_else(|e| panic!("{e}"))
     }
 }
 
@@ -1888,21 +1920,36 @@ fn insert_with_backend<T: Table>(
         T::integrate_generated_columns(&mut row, &gen_cols);
         row
     });
-    res.map_err(|e| {
-        let err = match e {
-            sys::Errno::UNIQUE_ALREADY_EXISTS => {
-                T::UniqueConstraintViolation::get().map(TryInsertError::UniqueConstraintViolation)
-            }
-            sys::Errno::AUTO_INC_OVERFLOW => T::AutoIncOverflow::get().map(TryInsertError::AutoIncOverflow),
-            _ => None,
-        };
-        err.unwrap_or_else(|| panic!("unexpected insertion error: {e}"))
-    })
+    res.map_err(|e| try_insert_error::<T>(e).unwrap_or_else(|| panic!("unexpected insertion error: {e}")))
+}
+
+/// Converts `e` to the [`TryInsertError`] it stands for, if it is a constraint violation that `T` can have.
+fn try_insert_error<T: Table>(e: sys::Errno) -> Option<TryInsertError<T>> {
+    match e {
+        sys::Errno::UNIQUE_ALREADY_EXISTS => {
+            T::UniqueConstraintViolation::get().map(TryInsertError::UniqueConstraintViolation)
+        }
+        sys::Errno::AUTO_INC_OVERFLOW => T::AutoIncOverflow::get().map(TryInsertError::AutoIncOverflow),
+        _ => None,
+    }
 }
 
 /// Update a row of type `T` to `row` using the index identified by `index_id`.
 #[track_caller]
-fn update<T: Table>(backend: &TableHandleBackend, index_id: IndexId, mut row: T::Row, mut buf: IterBuf) -> T::Row {
+fn update<T: Table>(backend: &TableHandleBackend, index_id: IndexId, row: T::Row, buf: IterBuf) -> T::Row {
+    // TODO(centril): introduce a `TryUpdateError`.
+    try_update::<T>(backend, index_id, row, buf).unwrap_or_else(|(e, _)| panic!("unexpected update error: {e}"))
+}
+
+/// Update a row of type `T` to `row` using the index identified by `index_id`.
+///
+/// On failure, returns the error along with `row`.
+fn try_update<T: Table>(
+    backend: &TableHandleBackend,
+    index_id: IndexId,
+    mut row: T::Row,
+    mut buf: IterBuf,
+) -> Result<T::Row, (sys::Errno, T::Row)> {
     if T::IS_EVENT {
         backend.assert_event_table_available(T::TABLE_NAME);
     }
@@ -1914,14 +1961,14 @@ fn update<T: Table>(backend: &TableHandleBackend, index_id: IndexId, mut row: T:
 
     // Insert row into table.
     // When table has an auto-incrementing column, we must re-decode the changed `buf`.
-    let res = backend.update_bsatn(table_id, index_id, &mut buf).map(|gen_cols| {
-        // Let the caller handle any generated columns written back by `sys::datastore_update_bsatn` to `buf`.
-        T::integrate_generated_columns(&mut row, &gen_cols);
-        row
-    });
-
-    // TODO(centril): introduce a `TryUpdateError`.
-    res.unwrap_or_else(|e| panic!("unexpected update error: {e}"))
+    match backend.update_bsatn(table_id, index_id, &mut buf) {
+        Ok(gen_cols) => {
+            // Let the caller handle any generated columns written back by `sys::datastore_update_bsatn` to `buf`.
+            T::integrate_generated_columns(&mut row, &gen_cols);
+            Ok(row)
+        }
+        Err(e) => Err((e, row)),
+    }
 }
 
 /// A table iterator which yields values of the `TableType` corresponding to the table.

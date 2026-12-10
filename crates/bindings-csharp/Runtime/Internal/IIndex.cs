@@ -37,6 +37,9 @@ public abstract class IndexBase<Row>
 
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     protected byte[] UpdateRow(byte[] row) => accessor.Update(indexName, row);
+
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    protected byte[] InsertRow(byte[] row) => accessor.Insert(row);
 #endif
 
     public IndexBase(string name)
@@ -248,7 +251,56 @@ public abstract class UniqueIndex<Handle, Row, T, RW> : IndexBase<Row>
         UpdateRow(row, table.Id);
 #endif
 
+    /// <summary>
+    /// Updates the row whose value in this index is <paramref name="key"/>,
+    /// or inserts <paramref name="row"/> if there is no such row.
+    /// <paramref name="key"/> must be the value of the indexed column in <paramref name="row"/>.
+    /// </summary>
+    protected Row DoUpsert(T key, Row row)
+    {
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if (FindSingle(key) is not null)
+        {
+            return DoUpdate(row);
+        }
+        var generated = InsertRow(IStructuralReadWrite.ToBytes(row));
+        return ITableView<Handle, Row>.IntegrateGeneratedColumns(row, generated, generated.Length);
+#else
+        return UpsertRow(key, row, ITableView<Handle, Row>.tableId);
+#endif
+    }
+
+    protected Row DoUpsert(T key, Row row, TableHandle table) =>
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+        DoUpsert(key, row);
+#else
+        UpsertRow(key, row, table.Id);
+#endif
+
 #if !NET10_0_OR_GREATER || SPACETIMEDB_WASM_RUNTIME
+    private Row UpsertRow(T key, Row row, FFI.TableId tableId)
+    {
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if (FindSingle(key) is not null)
+        {
+            try
+            {
+                return UpdateRow(row, tableId);
+            }
+            catch (NoSuchRowException)
+            {
+                // The key of `row` was an auto-inc placeholder that an existing row happens to hold.
+                // The update generated a new key for `row`, which no row has, so insert it.
+            }
+        }
+        var bytes = IStructuralReadWrite.ToBytes(row);
+        var bytes_len = bytes.Length;
+        FFI.datastore_insert_bsatn(tableId, bytes, ref bytes_len);
+
+        return ITableView<Handle, Row>.IntegrateGeneratedColumns(row, bytes, bytes_len);
+    }
+
     private Row UpdateRow(Row row, FFI.TableId tableId)
     {
         var bytes = IStructuralReadWrite.ToBytes(row);
@@ -349,7 +401,56 @@ public abstract class RefUniqueIndex<Handle, Row, T, RW> : IndexBase<Row>
         UpdateRow(row, table.Id);
 #endif
 
+    /// <summary>
+    /// Updates the row whose value in this index is <paramref name="key"/>,
+    /// or inserts <paramref name="row"/> if there is no such row.
+    /// <paramref name="key"/> must be the value of the indexed column in <paramref name="row"/>.
+    /// </summary>
+    protected Row DoUpsert(T key, Row row)
+    {
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if (FindSingle(key) is not null)
+        {
+            return DoUpdate(row);
+        }
+        var generated = InsertRow(IStructuralReadWrite.ToBytes(row));
+        return ITableView<Handle, Row>.IntegrateGeneratedColumns(row, generated, generated.Length);
+#else
+        return UpsertRow(key, row, ITableView<Handle, Row>.tableId);
+#endif
+    }
+
+    protected Row DoUpsert(T key, Row row, TableHandle table) =>
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+        DoUpsert(key, row);
+#else
+        UpsertRow(key, row, table.Id);
+#endif
+
 #if !NET10_0_OR_GREATER || SPACETIMEDB_WASM_RUNTIME
+    private Row UpsertRow(T key, Row row, FFI.TableId tableId)
+    {
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if (FindSingle(key) is not null)
+        {
+            try
+            {
+                return UpdateRow(row, tableId);
+            }
+            catch (NoSuchRowException)
+            {
+                // The key of `row` was an auto-inc placeholder that an existing row happens to hold.
+                // The update generated a new key for `row`, which no row has, so insert it.
+            }
+        }
+        var bytes = IStructuralReadWrite.ToBytes(row);
+        var bytes_len = bytes.Length;
+        FFI.datastore_insert_bsatn(tableId, bytes, ref bytes_len);
+
+        return ITableView<Handle, Row>.IntegrateGeneratedColumns(row, bytes, bytes_len);
+    }
+
     private Row UpdateRow(Row row, FFI.TableId tableId)
     {
         var bytes = IStructuralReadWrite.ToBytes(row);

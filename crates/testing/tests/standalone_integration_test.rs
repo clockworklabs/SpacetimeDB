@@ -441,6 +441,74 @@ fn test_calling_a_reducer_cpp() {
     test_calling_a_reducer_in_module("module-test-cpp");
 }
 
+/// Calls `add_player`, which upserts a new row and then upserts that row again.
+///
+/// The ids show that neither upsert skipped a sequence value,
+/// and the row counts that the second upsert updated the row rather than inserting another.
+///
+/// It then does the same through a unique column that isn't the primary key,
+/// and checks that updating a row with an auto-inc placeholder generates a new value.
+fn test_upsert_in_module(module_name: &'static str) {
+    init();
+
+    CompiledModule::compile(module_name, CompilationMode::Debug).with_module_async(
+        DEFAULT_CONFIG,
+        |mut module| async move {
+            let json =
+                r#"{"CallReducer": {"reducer": "add_player", "args": "[\"Robert\"]", "request_id": 0, "flags": 0 }}"#
+                    .to_string();
+            module.send_reducer_and_recv_update(json, 0).await.unwrap();
+
+            let json =
+                r#"{"CallReducer": {"reducer": "add_player", "args": "[\"Joffrey\"]", "request_id": 1, "flags": 0 }}"#
+                    .to_string();
+            module.send_reducer_and_recv_update(json, 1).await.unwrap();
+
+            assert_eq!(
+                read_logs(&module).await,
+                [
+                    "Upserted player Robert! with id 1; 1 players",
+                    "Upserted identity 101 with other 2 (was 1); 1 identities",
+                    "Upserted player Joffrey! with id 2; 2 players",
+                    "Upserted identity 102 with other 4 (was 3); 2 identities",
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+#[serial]
+fn test_upsert() {
+    test_upsert_in_module("module-test");
+}
+
+#[test]
+#[serial]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "NativeAOT-LLVM is only supported on Windows and Linux"
+)]
+fn test_upsert_csharp() {
+    test_upsert_in_module("module-test-cs");
+}
+
+#[test]
+#[serial]
+fn test_upsert_typescript() {
+    test_upsert_in_module("module-test-ts");
+}
+
+#[test]
+#[serial]
+fn test_upsert_cpp() {
+    if !emcc_is_available() {
+        log::info!("Skipping C++ module test because `emcc` is not available in PATH");
+        return;
+    }
+    test_upsert_in_module("module-test-cpp");
+}
+
 #[test]
 #[serial]
 fn test_calling_a_reducer_with_private_table() {

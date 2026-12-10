@@ -4981,6 +4981,21 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::Player? Find(SpacetimeDB.Identity key) => FindSingle(key);
+
+            /// <summary>
+            /// Updates the row whose <c>Identity</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::Player Upsert(global::Player row) => DoUpsert(row.Identity, row);
         }
 
         public IdentityUniqueIndex Identity => new();
@@ -5170,6 +5185,22 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestAutoIncNotInteger? Find(string key) => FindSingle(key);
+
+            /// <summary>
+            /// Updates the row whose <c>IdentityField</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::TestAutoIncNotInteger Upsert(global::TestAutoIncNotInteger row) =>
+                DoUpsert(row.IdentityField, row);
         }
 
         public IdentityFieldUniqueIndex IdentityField => new();
@@ -5880,6 +5911,22 @@ namespace SpacetimeDB.Internal.TableHandles
 
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>IdCorrectType</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::TestScheduleIssues Upsert(global::TestScheduleIssues row) =>
+                DoUpsert(row.IdCorrectType, row);
         }
 
         public IdCorrectTypeUniqueIndex IdCorrectType => new();
@@ -5989,6 +6036,22 @@ namespace SpacetimeDB.Internal.TableHandles
 
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>IdWrongType</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::TestScheduleIssues Upsert(global::TestScheduleIssues row) =>
+                DoUpsert(row.IdWrongType, row);
         }
 
         public IdWrongTypeUniqueIndex IdWrongType => new();
@@ -6098,6 +6161,22 @@ namespace SpacetimeDB.Internal.TableHandles
 
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>IdCorrectType</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::TestScheduleIssues Upsert(global::TestScheduleIssues row) =>
+                DoUpsert(row.IdCorrectType, row);
         }
 
         public IdCorrectTypeUniqueIndex IdCorrectType => new();
@@ -6213,6 +6292,22 @@ namespace SpacetimeDB.Internal.TableHandles
 
             public global::TestUniqueNotEquatable Update(global::TestUniqueNotEquatable row) =>
                 DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>PrimaryKeyField</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// If <paramref name="row"/> has a different primary key than the row it replaces,
+            /// clients see the change as a delete and an insert rather than as an update.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::TestUniqueNotEquatable Upsert(global::TestUniqueNotEquatable row) =>
+                DoUpsert(row.PrimaryKeyField, row);
         }
 
         public PrimaryKeyFieldUniqueIndex PrimaryKeyField => new();
