@@ -1201,15 +1201,15 @@ pub(crate) mod tests {
         StConstraintFields, StConstraintRow, StEventTableFields, StInboundMsgResultStatus, StInboundMsgRow,
         StInboundStreamRow, StIndexAlgorithm, StIndexFields, StIndexRow, StOutboundMsgRow, StOutboundStreamRow,
         StRowLevelSecurityFields, StScheduledFields, StSequenceFields, StSequenceRow, StTableRow, StVarFields,
-        StViewArgFields, StViewFields, ST_CLIENT_ID, ST_CLIENT_NAME, ST_COLUMN_ACCESSOR_ID, ST_COLUMN_ACCESSOR_NAME,
-        ST_COLUMN_ID, ST_COLUMN_NAME, ST_CONNECTION_CREDENTIALS_ID, ST_CONNECTION_CREDENTIALS_NAME, ST_CONSTRAINT_ID,
-        ST_CONSTRAINT_NAME, ST_EVENT_TABLE_ID, ST_EVENT_TABLE_NAME, ST_INDEX_ACCESSOR_ID, ST_INDEX_ACCESSOR_NAME,
-        ST_INDEX_ID, ST_INDEX_NAME, ST_MODULE_NAME, ST_RESERVED_SEQUENCE_RANGE, ST_ROW_LEVEL_SECURITY_ID,
-        ST_ROW_LEVEL_SECURITY_NAME, ST_SCHEDULED_ID, ST_SCHEDULED_NAME, ST_SEQUENCE_ID, ST_SEQUENCE_NAME,
-        ST_TABLE_ACCESSOR_ID, ST_TABLE_ACCESSOR_NAME, ST_TABLE_CACHE_POLICY_ID, ST_TABLE_CACHE_POLICY_NAME,
-        ST_TABLE_NAME, ST_VAR_ID, ST_VAR_NAME, ST_VIEW_ARG_ID, ST_VIEW_ARG_NAME, ST_VIEW_COLUMN_ID,
-        ST_VIEW_COLUMN_NAME, ST_VIEW_ID, ST_VIEW_NAME, ST_VIEW_PARAM_ID, ST_VIEW_PARAM_NAME, ST_VIEW_SUB_ID,
-        ST_VIEW_SUB_NAME,
+        StViewArgFields, StViewEventFields, StViewFields, ST_CLIENT_ID, ST_CLIENT_NAME, ST_COLUMN_ACCESSOR_ID,
+        ST_COLUMN_ACCESSOR_NAME, ST_COLUMN_ID, ST_COLUMN_NAME, ST_CONNECTION_CREDENTIALS_ID,
+        ST_CONNECTION_CREDENTIALS_NAME, ST_CONSTRAINT_ID, ST_CONSTRAINT_NAME, ST_EVENT_TABLE_ID, ST_EVENT_TABLE_NAME,
+        ST_INDEX_ACCESSOR_ID, ST_INDEX_ACCESSOR_NAME, ST_INDEX_ID, ST_INDEX_NAME, ST_MODULE_NAME,
+        ST_RESERVED_SEQUENCE_RANGE, ST_ROW_LEVEL_SECURITY_ID, ST_ROW_LEVEL_SECURITY_NAME, ST_SCHEDULED_ID,
+        ST_SCHEDULED_NAME, ST_SEQUENCE_ID, ST_SEQUENCE_NAME, ST_TABLE_ACCESSOR_ID, ST_TABLE_ACCESSOR_NAME,
+        ST_TABLE_CACHE_POLICY_ID, ST_TABLE_CACHE_POLICY_NAME, ST_TABLE_NAME, ST_VAR_ID, ST_VAR_NAME, ST_VIEW_ARG_ID,
+        ST_VIEW_ARG_NAME, ST_VIEW_COLUMN_ID, ST_VIEW_COLUMN_NAME, ST_VIEW_EVENT_ID, ST_VIEW_EVENT_NAME, ST_VIEW_ID,
+        ST_VIEW_NAME, ST_VIEW_PARAM_ID, ST_VIEW_PARAM_NAME, ST_VIEW_SUB_ID, ST_VIEW_SUB_NAME,
     };
     use crate::system_tables::{
         ST_ENV_ID, ST_ENV_NAME, ST_INBOUND_MSG_ID, ST_INBOUND_MSG_NAME, ST_INBOUND_STREAM_ID, ST_INBOUND_STREAM_NAME,
@@ -1691,6 +1691,7 @@ pub(crate) mod tests {
             TableRow { id: ST_INBOUND_MSG_ID.into(), name: ST_INBOUND_MSG_NAME, ty: StTableType::System, access: StAccess::Private, primary_key: None },
             TableRow { id: ST_OUTBOX_ID.into(), name: ST_OUTBOX_NAME, ty: StTableType::System, access: StAccess::Private, primary_key: Some(ColId(0)) },
             TableRow { id: ST_TABLE_CACHE_POLICY_ID.into(), name: ST_TABLE_CACHE_POLICY_NAME, ty: StTableType::System, access: StAccess::Private, primary_key: Some(ColId(0)) },
+            TableRow { id: ST_VIEW_EVENT_ID.into(), name: ST_VIEW_EVENT_NAME, ty: StTableType::System, access: StAccess::Public, primary_key: Some(StViewEventFields::ViewId.into()) },
         ]));
         #[rustfmt::skip]
         assert_eq!(query.scan_st_columns()?, map_array([
@@ -1823,6 +1824,7 @@ pub(crate) mod tests {
 
             ColRow { table: ST_TABLE_CACHE_POLICY_ID.into(), pos: 0, name: "table_id", ty: TableId::get_type() },
             ColRow { table: ST_TABLE_CACHE_POLICY_ID.into(), pos: 1, name: "policy", ty: resolved_type_via_v9::<TableCachePolicy>() },
+            ColRow { table: ST_VIEW_EVENT_ID.into(), pos: 0, name: "view_id", ty: ViewId::get_type() },
         ]));
         #[rustfmt::skip]
         assert_eq!(query.scan_st_indexes()?, map_array([
@@ -1864,6 +1866,7 @@ pub(crate) mod tests {
             IndexRow { id: 36, table: ST_OUTBOUND_MSG_ID.into(), col: col_list![0, 1], name: "st_outbound_msg_stream_id_msg_id_idx_btree", },
             IndexRow { id: 37, table: ST_OUTBOX_ID.into(), col: col(0), name: "st_outbox_table_id_idx_btree", },
             IndexRow { id: 38, table: ST_TABLE_CACHE_POLICY_ID.into(), col: col(0), name: "st_table_cache_policy_table_id_idx_btree", },
+            IndexRow { id: 39, table: ST_VIEW_EVENT_ID.into(), col: col(0), name: "st_view_event_view_id_idx_btree", },
         ]));
         let start = ST_RESERVED_SEQUENCE_RANGE as i128 + 1;
         #[rustfmt::skip]
@@ -1919,6 +1922,7 @@ pub(crate) mod tests {
             ConstraintRow { constraint_id: 32, table_id: ST_OUTBOUND_MSG_ID.into(), unique_columns: col_list![0, 1], constraint_name: "st_outbound_msg_stream_id_msg_id_key", },
             ConstraintRow { constraint_id: 33, table_id: ST_OUTBOX_ID.into(), unique_columns: col(0), constraint_name: "st_outbox_table_id_key", },
             ConstraintRow { constraint_id: 34, table_id: ST_TABLE_CACHE_POLICY_ID.into(), unique_columns: col(0), constraint_name: "st_table_cache_policy_table_id_key", },
+            ConstraintRow { constraint_id: 35, table_id: ST_VIEW_EVENT_ID.into(), unique_columns: col(0), constraint_name: "st_view_event_view_id_key", },
             ]));
 
         // Verify we get back the tables correctly with the proper ids...
@@ -2089,6 +2093,82 @@ pub(crate) mod tests {
         verify_schemas_consistent(&mut tx, table_id);
         let schema = tx.get_schema(table_id).expect("should exist");
         assert_eq!(schema.view_info.as_ref().expect("should be a view").params, params);
+        Ok(())
+    }
+
+    /// Event views are marked in `st_view_event` and behave as event tables.
+    #[test]
+    fn test_event_view_marker() -> ResultTest<()> {
+        use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10Builder;
+        use spacetimedb_lib::db::view::QUERY_VIEW_RETURN_TAG;
+        use spacetimedb_sats::{u256, ProductType};
+        use spacetimedb_schema::def::ModuleDef;
+        use spacetimedb_schema::identifier::{Identifier, NamespacePath};
+
+        let mut builder = RawModuleDefV10Builder::new();
+        let row = ProductType::from([("id", AlgebraicType::U64)]);
+        let hit_ref = builder
+            .build_table_with_new_type("hit", row.clone(), true)
+            .with_event(true)
+            .finish();
+        let counter_ref = builder.build_table_with_new_type("counter", row, true).finish();
+        let query_of = |row_ref| AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(row_ref))]);
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+        builder.add_view("counters", 1, true, true, ProductType::unit(), query_of(counter_ref));
+        let module_def: ModuleDef = builder.finish().try_into()?;
+        let hits = module_def.view("hits").expect("view should exist");
+        let counters = module_def.view("counters").expect("view should exist");
+
+        let datastore = get_datastore()?;
+        let mut tx = begin_mut_tx(&datastore);
+        let (hits_view, hits_table) = tx.create_view(&module_def, hits)?;
+        let lib = NamespacePath::root().child(Identifier::for_test("lib"));
+        let (lib_hits_view, lib_hits_table) = tx.create_view_with_prefix(&module_def, hits, &lib)?;
+        let (counters_view, counters_table) = tx.create_view(&module_def, counters)?;
+        commit(&datastore, tx)?;
+
+        let is_marked = |tx: &MutTxId, view_id: ViewId| {
+            tx.iter_by_col_eq(ST_VIEW_EVENT_ID, StViewEventFields::ViewId, &view_id.into())
+                .unwrap()
+                .next()
+                .is_some()
+        };
+        let in_st_event_table = |tx: &MutTxId, table_id: TableId| {
+            tx.iter_by_col_eq(ST_EVENT_TABLE_ID, StEventTableFields::TableId, &table_id.into())
+                .unwrap()
+                .next()
+                .is_some()
+        };
+
+        let mut tx = begin_mut_tx(&datastore);
+        for (view_id, table_id, is_event) in [
+            (hits_view, hits_table, true),
+            (lib_hits_view, lib_hits_table, true),
+            (counters_view, counters_table, false),
+        ] {
+            verify_schemas_consistent(&mut tx, table_id);
+            assert_eq!(tx.get_schema(table_id).unwrap().is_event, is_event);
+            assert_eq!(is_marked(&tx, view_id), is_event);
+            assert!(!in_st_event_table(&tx, table_id));
+        }
+
+        let row = product![AlgebraicValue::U256(Box::new(u256::new(0))), 1u64];
+        insert(&datastore, &mut tx, hits_table, &row)?;
+        let tx_data = commit(&datastore, tx)?;
+        assert_eq!(
+            tx_data.inserts_for_table(hits_table).expect("should have inserts"),
+            &[row]
+        );
+
+        let mut tx = begin_mut_tx(&datastore);
+        assert_eq!(all_rows(&datastore, &tx, hits_table), []);
+        tx.drop_view(hits_view)?;
+        tx.drop_view(counters_view)?;
+        assert!(!is_marked(&tx, hits_view));
+        assert!(is_marked(&tx, lib_hits_view));
+        assert!(!is_marked(&tx, counters_view));
+        assert!(!in_st_event_table(&tx, counters_table));
+        commit(&datastore, tx)?;
         Ok(())
     }
 
@@ -2492,6 +2572,7 @@ pub(crate) mod tests {
             IndexRow { id: 36, table: ST_OUTBOUND_MSG_ID.into(), col: col_list![0, 1], name: "st_outbound_msg_stream_id_msg_id_idx_btree", },
             IndexRow { id: 37, table: ST_OUTBOX_ID.into(), col: col(0), name: "st_outbox_table_id_idx_btree", },
             IndexRow { id: 38, table: ST_TABLE_CACHE_POLICY_ID.into(), col: col(0), name: "st_table_cache_policy_table_id_idx_btree" },
+            IndexRow { id: 39, table: ST_VIEW_EVENT_ID.into(), col: col(0), name: "st_view_event_view_id_idx_btree" },
             IndexRow { id: seq_start,     table: FIRST_NON_SYSTEM_ID, col: col(0), name: "Foo_id_idx_btree",  },
             IndexRow { id: seq_start + 1, table: FIRST_NON_SYSTEM_ID, col: col(1), name: "Foo_name_idx_btree",  },
             IndexRow { id: seq_start + 2, table: FIRST_NON_SYSTEM_ID, col: col(2), name: "Foo_age_idx_btree",  },

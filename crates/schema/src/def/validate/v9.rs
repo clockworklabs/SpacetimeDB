@@ -549,6 +549,8 @@ impl ModuleValidatorV9<'_> {
             return_type_for_generate,
             product_type_ref,
             primary_key: None,
+            // V9 has no event tables.
+            is_event: false,
             return_columns,
             param_columns,
             accessor_name: name,
