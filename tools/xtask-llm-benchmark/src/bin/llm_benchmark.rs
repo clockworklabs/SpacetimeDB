@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
-use xtask_llm_benchmark::api::ApiClient;
-use xtask_llm_benchmark::bench::bench_route_concurrency;
+use xtask_llm_benchmark::api::{ApiClient, StoredFingerprints};
+use xtask_llm_benchmark::bench::fingerprint::task_fingerprints;
 use xtask_llm_benchmark::bench::runner::{
     build_goldens_only_for_lang, delete_databases, run_model_batch, select_tasks, validate_goldens_for_lang,
 };
 use xtask_llm_benchmark::bench::types::{BenchRunContext, RouteRun, RunConfig, RunOutcome};
 use xtask_llm_benchmark::bench::TaskPaths;
+use xtask_llm_benchmark::bench::{bench_route_concurrency, task_slug};
 use xtask_llm_benchmark::context::constants::ALL_MODES;
 use xtask_llm_benchmark::context::{build_context, compute_processed_context_hash};
 use xtask_llm_benchmark::eval::Lang;
@@ -110,6 +111,11 @@ struct RunArgs {
     /// Build/publish and self-score goldens (skip LLM calls)
     #[arg(long, conflicts_with = "hash_only")]
     goldens_only: bool,
+
+    /// Run only tasks whose latest uploaded result has another fingerprint or none.
+    /// With --hash-only, print what would run.
+    #[arg(long, conflicts_with = "goldens_only")]
+    skip_unchanged: bool,
 
     /// Comma separated or space separated list of benchmark categories (e.g. basic,schema)
     #[arg(long, num_args = 1.., value_delimiter = ',')]
@@ -247,7 +253,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     });
     let should_fetch_remote_routes = should_fetch_remote_routes(&args);
 
-    let needs_api_client = should_fetch_remote_routes || !dry_run;
+    let needs_api_client = should_fetch_remote_routes || !dry_run || args.skip_unchanged;
     let api_client = if needs_api_client {
         ApiClient::from_env().context("failed to initialize API client")?
     } else {
@@ -266,10 +272,12 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         lang: args.lang,
         providers_filter: args.providers.map(|v| v.into_iter().map(|vv| vv.0).collect()),
         selectors: args.tasks.as_ref().map(|v| v.to_vec()),
+        skip_unchanged: args.skip_unchanged,
         categories: categories_to_set(args.categories),
         model_filter: model_filter_from_groups(args.models),
         host: None,
         api_client: upload_client.clone(),
+        lookup_client: api_client.clone(),
         dry_run,
         local_analysis,
         dry_run_id: dry_run_id.clone(),
@@ -287,6 +295,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
 
     // Upload task catalog before running benchmarks
     if !args.skip_task_catalog_upload
+        && !args.hash_only
         && let Some(ref api) = upload_client
         && let Err(e) = api.upload_task_catalog(&bench_root)
     {
@@ -669,7 +678,7 @@ fn should_fetch_remote_routes(args: &RunArgs) -> bool {
     args.model_source == ModelSource::Remote
         && args.models.is_none()
         && args.route_overrides.is_none()
-        && !args.hash_only
+        && (!args.hash_only || args.skip_unchanged)
         && !args.goldens_only
 }
 
@@ -690,7 +699,7 @@ fn run_mode_benchmarks(
 
     println!("{:<12} [{:<10}] hash: {}", mode, lang_str, short_hash(&hash));
 
-    if config.hash_only {
+    if config.hash_only && !config.skip_unchanged {
         return Ok((Vec::new(), Ok(())));
     }
 
@@ -702,12 +711,50 @@ fn run_mode_benchmarks(
         return Ok((Vec::new(), Ok(())));
     }
 
-    let llm_provider = llm_provider.expect("llm provider required for normal runs");
     let tasks = select_tasks(bench_root, config.selectors.as_deref())?;
+    let fingerprints = task_fingerprints(bench_root, &tasks, lang, mode, &context)?;
+    let mut stored = stored_fingerprints(config, lang, mode)?;
+    let total = routes.len() * tasks.len();
+    let plans: Vec<RoutePlan> = routes
+        .into_iter()
+        .filter_map(|route| {
+            let stored = stored.remove(&route.model_id()).unwrap_or_default();
+            let tasks = if config.skip_unchanged {
+                changed_tasks(&tasks, &fingerprints, &stored)
+            } else {
+                tasks.clone()
+            };
+            println!(
+                "   ↳ {}: {}/{} tasks to run",
+                route.display_name,
+                tasks.len(),
+                fingerprints.len()
+            );
+            (!tasks.is_empty()).then_some(RoutePlan { route, tasks, stored })
+        })
+        .collect();
+    if config.skip_unchanged
+        && let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty())
+    {
+        // Read by `cargo ci other-workflows llm-benchmark-summary`.
+        let ran: usize = plans.iter().map(|plan| plan.tasks.len()).sum();
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            Path::new(&dir).join(format!("rerun-{lang_str}-{mode}.json")),
+            serde_json::json!({"ran": ran, "total": total}).to_string(),
+        )?;
+    }
+
+    if config.hash_only || plans.is_empty() {
+        return Ok((Vec::new(), Ok(())));
+    }
+
+    let llm_provider = llm_provider.expect("llm provider required for normal runs");
 
     let (route_runs, status) = if lang == Lang::CSharp {
         // C# batches run sequentially with fresh server state to bound cross-model memory growth.
-        let runs = routes.iter().enumerate().map(|(index, route)| {
+        let runs = plans.iter().enumerate().map(|(index, plan)| {
+            let route = &plan.route;
             let tag = xtask_llm_benchmark::bench::run_scope_tag(mode, route.vendor.slug(), &route.api_model);
             let scope = format!("csharp-{index}-{tag}");
             with_isolated_server(&scope, |host| async {
@@ -719,10 +766,10 @@ fn run_mode_benchmarks(
                     &hash,
                     &context,
                     lang,
-                    &tasks,
+                    &fingerprints,
                     &config,
                     llm_provider.as_ref(),
-                    std::slice::from_ref(route),
+                    std::slice::from_ref(plan),
                 )
                 .await;
                 status?;
@@ -740,10 +787,10 @@ fn run_mode_benchmarks(
                 &hash,
                 &context,
                 lang,
-                &tasks,
+                &fingerprints,
                 config,
                 llm_provider.as_ref(),
-                &routes,
+                &plans,
             ))
     };
 
@@ -823,6 +870,52 @@ fn filter_routes(config: &RunConfig) -> Vec<ModelRoute> {
     routes
 }
 
+struct RoutePlan {
+    route: ModelRoute,
+    tasks: Vec<TaskPaths>,
+    /// Fingerprint of the model's latest stored result per task id.
+    stored: std::collections::HashMap<String, Option<String>>,
+}
+
+/// Tasks whose latest stored result is missing or has another fingerprint.
+fn changed_tasks(
+    tasks: &[TaskPaths],
+    fingerprints: &std::collections::HashMap<String, String>,
+    stored: &std::collections::HashMap<String, Option<String>>,
+) -> Vec<TaskPaths> {
+    tasks
+        .iter()
+        .filter(|task| {
+            let id = task_slug(&task.root);
+            stored.get(&id).and_then(Option::as_ref) != fingerprints.get(&id)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Every uploading run needs these to upload a partial batch; `--skip-unchanged` cannot run without them.
+fn stored_fingerprints(config: &RunConfig, lang: Lang, mode: &str) -> Result<StoredFingerprints> {
+    let Some(api) = config
+        .lookup_client
+        .as_ref()
+        .filter(|_| config.skip_unchanged || !config.dry_run)
+    else {
+        anyhow::ensure!(
+            !config.skip_unchanged,
+            "--skip-unchanged needs LLM_BENCHMARK_UPLOAD_URL"
+        );
+        return Ok(StoredFingerprints::new());
+    };
+    match api.fetch_fingerprints(lang.as_str(), mode) {
+        Ok(stored) => Ok(stored),
+        Err(error) if !config.skip_unchanged => {
+            eprintln!("[warn] {error:#}; a batch with unfinished tasks will not upload");
+            Ok(StoredFingerprints::new())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_many_routes_for_mode(
     bench_root: &Path,
@@ -830,10 +923,10 @@ async fn run_many_routes_for_mode(
     hash: &str,
     context: &str,
     lang: Lang,
-    tasks: &[TaskPaths],
+    fingerprints: &std::collections::HashMap<String, String>,
     config: &RunConfig,
     llm: &dyn LlmProvider,
-    routes: &[ModelRoute],
+    plans: &[RoutePlan],
 ) -> (Vec<RouteRun>, Result<()>) {
     let rbuf = bench_route_concurrency();
     let host = config.host.clone();
@@ -842,7 +935,8 @@ async fn run_many_routes_for_mode(
     let local_analysis = config.local_analysis;
     let dry_run_id = config.dry_run_id.clone();
 
-    let runs = futures::stream::iter(routes.iter().map(|route| {
+    let runs = futures::stream::iter(plans.iter().map(|plan| {
+        let route = &plan.route;
         let host = host.clone();
         let api_client = api_client.clone();
         let dry_run_id = dry_run_id.clone();
@@ -857,7 +951,7 @@ async fn run_many_routes_for_mode(
             let golden_databases = if lang == Lang::CSharp {
                 Vec::new() // C# references are owned and deleted by each active task.
             } else {
-                build_goldens_only_for_lang(host.clone(), bench_root, lang, tasks, &golden_scope).await?
+                build_goldens_only_for_lang(host.clone(), bench_root, lang, &plan.tasks, &golden_scope).await?
             };
 
             let per = BenchRunContext {
@@ -868,7 +962,9 @@ async fn run_many_routes_for_mode(
                 context,
                 llm,
                 lang,
-                tasks,
+                tasks: &plan.tasks,
+                fingerprints,
+                stored: &plan.stored,
                 host,
                 api_client,
                 dry_run,
@@ -1200,12 +1296,36 @@ mod tests {
         assert!(status.is_ok());
     }
 
+    #[test]
+    fn changed_tasks_skips_only_results_with_the_same_fingerprint() {
+        let task = |id: &str| TaskPaths {
+            root: PathBuf::from("basics").join(id),
+            answers_csharp: PathBuf::new(),
+            answers_rust: PathBuf::new(),
+            answers_typescript: PathBuf::new(),
+        };
+        let tasks = ["t_001", "t_002", "t_003", "t_004"].map(task);
+        let fingerprints = tasks.iter().map(|t| (task_slug(&t.root), "now".to_string())).collect();
+        let stored = std::collections::HashMap::from([
+            ("t_001".to_string(), Some("now".to_string())),
+            ("t_002".to_string(), Some("before".to_string())),
+            ("t_003".to_string(), None),
+        ]);
+
+        let ids: Vec<String> = changed_tasks(&tasks, &fingerprints, &stored)
+            .iter()
+            .map(|t| task_slug(&t.root))
+            .collect();
+        assert_eq!(ids, ["t_002", "t_003", "t_004"]);
+    }
+
     fn base_run_args() -> RunArgs {
         RunArgs {
             modes: None,
             lang: Lang::Rust,
             hash_only: false,
             goldens_only: false,
+            skip_unchanged: false,
             categories: None,
             tasks: None,
             providers: None,
@@ -1226,10 +1346,12 @@ mod tests {
             lang: Lang::Rust,
             providers_filter: None,
             selectors: None,
+            skip_unchanged: false,
             categories: None,
             model_filter: None,
             host: None,
             api_client: None,
+            lookup_client: None,
             dry_run: false,
             local_analysis: false,
             dry_run_id: None,

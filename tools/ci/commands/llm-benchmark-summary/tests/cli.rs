@@ -42,6 +42,22 @@ fn formats_downloaded_reports_and_reports_io_errors() {
         "No analysis reports were produced."
     );
 
+    // A run that skipped every unchanged result has nothing to post.
+    let reruns = reports.join("rerun-rust-guidelines.json");
+    fs::create_dir_all(&reports).unwrap();
+    fs::write(&reruns, r#"{"ran":0,"total":4}"#).unwrap();
+    fs::remove_file(&output).unwrap();
+    assert!(run().status.success());
+    assert!(!output.exists());
+    fs::write(&reruns, r#"{"ran":1,"total":4}"#).unwrap();
+    assert!(run().status.success());
+    assert_eq!(
+        payload()["embeds"][0]["description"],
+        "Reran 1 of 4 results; the others are unchanged.
+No analysis reports were produced."
+    );
+    fs::remove_file(&reruns).unwrap();
+
     fs::create_dir_all(reports.join("nested")).unwrap();
     fs::write(
         reports.join("nested").join("typescript.md"),

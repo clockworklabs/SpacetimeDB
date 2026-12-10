@@ -206,6 +206,8 @@ jobs:
           INPUT_TASKS: ${{ inputs.tasks || '' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           INPUT_SKIP_TASK_CATALOG_UPLOAD: ${{ inputs.skip_task_catalog_upload || 'false' }}
+          # Scheduled runs rerun only results whose inputs changed; manual runs run what was picked.
+          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
         run: |
           LANG="$INPUT_LANGUAGE"
           MODEL_SET="$INPUT_MODEL_SET"
@@ -254,6 +256,9 @@ jobs:
           fi
           if [ "$SKIP_TASK_CATALOG_UPLOAD" = "true" ]; then
             EXTRA_ARGS+=(--skip-task-catalog-upload)
+          fi
+          if [ "$SKIP_UNCHANGED" = "true" ]; then
+            EXTRA_ARGS+=(--skip-unchanged)
           fi
 
           if [ "$MODEL_SET" = "website_active" ]; then
@@ -364,6 +369,11 @@ jobs:
         run: |
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
             echo "::warning::LLM_BENCHMARK_DISCORD_WEBHOOK_URL is not configured"
+            exit 0
+          fi
+
+          if [ ! -f discord-payload.json ]; then
+            echo "Nothing reran; no summary to post."
             exit 0
           fi
 

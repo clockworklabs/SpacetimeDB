@@ -86,12 +86,16 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
     Ok(routes)
 }
 
+/// Model id -> task id -> fingerprint of the latest stored result.
+pub type StoredFingerprints = std::collections::HashMap<String, std::collections::HashMap<String, Option<String>>>;
+
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
 ///
 /// Supports endpoints owned by spacetime-web:
 /// - `POST /api/llm-benchmark-upload` - upload benchmark results
 /// - `POST /api/llm-benchmark-tasks` - upload task catalog
 /// - `GET /api/llm-benchmark-models?active=true` - fetch active benchmark models
+/// - `GET /api/llm-benchmark-hash?lang=&mode=` - fetch stored result fingerprints
 #[derive(Clone)]
 pub struct ApiClient {
     base_url: String,
@@ -201,6 +205,43 @@ impl ApiClient {
         }
 
         Ok(total_uploaded)
+    }
+
+    /// The latest stored result's fingerprint for each model and task; `None` for results
+    /// uploaded before fingerprints existed.
+    pub fn fetch_fingerprints(&self, lang: &str, mode: &str) -> Result<StoredFingerprints> {
+        let url = format!("{}/api/llm-benchmark-hash", self.base_url);
+        let resp = self
+            .client()?
+            .get(&url)
+            .query(&[("lang", lang), ("mode", canonical_mode(mode))])
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .send()
+            .context("fetch stored fingerprints failed")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            anyhow::bail!(
+                "fetch stored fingerprints failed: {status} - {}",
+                resp.text().unwrap_or_default()
+            );
+        }
+
+        #[derive(serde::Deserialize)]
+        struct Row {
+            model: String,
+            task: String,
+            fingerprint: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Body {
+            results: Vec<Row>,
+        }
+        let body: Body = resp.json().context("parse stored fingerprints")?;
+        let mut stored = StoredFingerprints::new();
+        for row in body.results {
+            stored.entry(row.model).or_default().insert(row.task, row.fingerprint);
+        }
+        Ok(stored)
     }
 
     /// Fetch active/available benchmark models from the website model registry.

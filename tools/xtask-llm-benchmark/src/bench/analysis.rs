@@ -381,6 +381,7 @@ mod tests {
 
     fn outcome(task: &str, passed_tests: u32, total_tests: u32) -> RunOutcome {
         RunOutcome {
+            fingerprint: None,
             hash: String::new(),
             task: task.to_string(),
             lang: "typescript".to_string(),

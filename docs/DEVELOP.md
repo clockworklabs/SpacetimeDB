@@ -224,6 +224,7 @@ cargo llm run \
 # Dry runs
 cargo llm run --hash-only         # build context only (no provider calls)
 cargo llm run --goldens-only      # build/check goldens only
+cargo llm run --hash-only --skip-unchanged   # list what the weekly run would rerun
 
 # CI sanity check per language
 cargo llm ci-check --lang rust

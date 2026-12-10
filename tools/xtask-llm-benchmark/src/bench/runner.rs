@@ -676,6 +676,7 @@ impl TaskRunner {
         );
 
         Ok(RunOutcome {
+            fingerprint: None,
             hash: cfg.hash.to_string(),
             task: task_id.clone(),
             lang: cfg.lang_name.to_string(),
@@ -784,15 +785,31 @@ fn partition_results(
     Ok((good, retry))
 }
 
-fn finalize_batch(outcomes: Vec<RunOutcome>, pending: Vec<PendingRetry>) -> Result<Vec<RunOutcome>> {
-    // A partial batch would change the score denominator. Reject it, not just the failed tasks.
-    if let Some(first) = pending.first() {
-        bail!(
-            "{} tasks still have provider/setup errors after retries; refusing to upload the entire batch. First failure at {}: {:#}",
-            pending.len(), first.task.root.display(), first.error
-        );
+/// A partial batch would change the score denominator, so it may only upload when every
+/// unfinished task keeps an older result. Returns the uploadable outcomes and, for a partial
+/// batch, the error to report once they are uploaded.
+fn finalize_batch(
+    outcomes: Vec<RunOutcome>,
+    pending: Vec<PendingRetry>,
+    stored: &std::collections::HashMap<String, Option<String>>,
+) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
+    let Some(first) = pending.first() else {
+        return Ok((outcomes, None));
+    };
+    let error = anyhow!(
+        "{} tasks still have provider/setup errors after retries. First failure at {}: {:#}",
+        pending.len(),
+        first.task.root.display(),
+        first.error
+    );
+    if pending.iter().all(|p| stored.contains_key(&task_slug(&p.task.root))) {
+        Ok((
+            outcomes,
+            Some(error.context("uploading the finished tasks; the rest keep their older results")),
+        ))
+    } else {
+        Err(error.context("refusing to upload the entire batch"))
     }
-    Ok(outcomes)
 }
 
 fn dry_run_analysis_path(run_id: &str, lang_name: &str, mode: &str, route: &ModelRoute) -> PathBuf {
@@ -1002,14 +1019,19 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
         retry_tasks = still_failing;
     }
 
-    let outcomes = finalize_batch(outcomes, retry_tasks)?;
+    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.stored)?;
+    for outcome in &mut outcomes {
+        outcome.fingerprint = cfg.fingerprints.get(&outcome.task).cloned();
+    }
 
     println!("[runner] completed batch: {} results", outcomes.len());
 
     // A broken server or build environment turns later publish failures into misleading zeroes.
     // Refuse to analyze or upload any batch that cannot pass a final environment check.
     ensure_environment_healthy(cfg).await?;
-    record.complete()?;
+    if unfinished.is_none() {
+        record.complete()?;
+    }
 
     if cfg.dry_run {
         let _ = match maybe_generate_analysis(cfg, &outcomes).await {
@@ -1040,7 +1062,10 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
         fmt_dur(total_wall.elapsed())
     );
 
-    Ok(outcomes)
+    match unfinished {
+        Some(error) => Err(error),
+        None => Ok(outcomes),
+    }
 }
 
 pub async fn build_goldens_only_for_lang(
@@ -1314,6 +1339,7 @@ fn build_rejected_outcome(
         notes: json!({"phase": "generation", "error": format!("{error:#}")}),
     };
     RunOutcome {
+        fingerprint: None,
         hash: cfg.hash.to_string(),
         task: task_slug(&task.root),
         lang: cfg.lang_name.to_string(),
@@ -1756,18 +1782,32 @@ mod build_cleanup_tests {
         assert_eq!(outcomes.len(), 2);
         assert_eq!(pending.len(), 1, "provider failures are not scored zeroes");
         assert_eq!(outcomes[0].passed_tests, 0);
-        assert!(finalize_batch(outcomes.clone(), Vec::new()).is_ok());
-        let error = finalize_batch(outcomes, pending).unwrap_err().to_string();
-        assert!(error.contains("refusing to upload"), "{error}");
-        assert!(error.contains("402 Payment Required"), "{error}");
-        assert!(finalize_batch(
-            Vec::new(),
+        let no_results = std::collections::HashMap::new();
+        assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results).is_ok());
+        let error = finalize_batch(outcomes, pending, &no_results).unwrap_err();
+        assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
+        assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
+    }
+
+    #[test]
+    fn unfinished_tasks_with_older_results_still_upload_the_rest() {
+        let pending = || {
             vec![PendingRetry {
-                task: task(),
+                task: TaskPaths {
+                    root: PathBuf::from("basics/t_001"),
+                    answers_csharp: PathBuf::new(),
+                    answers_rust: PathBuf::new(),
+                    answers_typescript: PathBuf::new(),
+                },
                 error: anyhow::anyhow!("provider unavailable"),
             }]
-        )
-        .is_err());
+        };
+        let older = std::collections::HashMap::from([("t_001".to_string(), None)]);
+        let (_, unfinished) = finalize_batch(Vec::new(), pending(), &older).unwrap();
+        assert!(unfinished.is_some(), "the job must still fail");
+
+        let other = std::collections::HashMap::from([("t_002".to_string(), None)]);
+        assert!(finalize_batch(Vec::new(), pending(), &other).is_err());
     }
 
     #[tokio::test]
