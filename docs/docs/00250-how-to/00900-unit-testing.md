@@ -810,7 +810,7 @@ Use `test.db.message.insert(...)`, `.iter()`, and `.count()`, with the same acce
 Use `test.db.message().insert(...)`, `.iter()`, and `.count()`, with the same accessors as `ctx.db`. Import the `spacetimedb::Table` trait.
 
 Create a new `TestContext` for each test: `TestContext::clone()` shares the existing database.
-To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test.
+To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test. Forks copy committed rows, indexes, sequence progress, identity, clock, RNG progress, and environment values; later changes are independent. Templates retain the state captured when created. Both operations return an error while a mutable transaction is open, so call them outside `with_reducer_tx` / `with_tx`. Configure procedure hooks and HTTP responders on each procedure context; scheduled rows still need explicit calls.
 
 </TabItem>
 <TabItem value="csharp" label="C#">
