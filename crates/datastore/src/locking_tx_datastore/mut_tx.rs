@@ -89,7 +89,7 @@ use spacetimedb_table::{
     table_index::{IndexCannotSeekRange, IndexKey, IndexSeekRangeResult, PointOrRange, TableIndex},
     tiered::BlobSet,
 };
-use std::{marker::PhantomData, sync::Arc, time::Duration};
+use std::{fmt, marker::PhantomData, sync::Arc, time::Duration};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct ViewCallInfo {
@@ -165,6 +165,7 @@ impl MemoryUsage for ViewInstanceArgs {
 }
 
 #[derive(Debug)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub(super) struct ViewInstanceState {
     pub(super) args: ViewInstanceArgs,
     pub(super) active_subscribers: HashMap<Identity, u64>,
@@ -400,6 +401,7 @@ pub const MAX_VIEW_POINTS_PER_TABLE: usize = 1_000;
 
 /// A data structure for tracking the database rows/keys that are read by views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub struct ViewReadSets {
     tables: IntMap<TableId, TableReadSet>,
     /// The dependencies of each call. Used to remove a call's read set without scanning `tables`.
@@ -413,6 +415,7 @@ pub struct ViewReadSets {
 pub(super) type ViewDependency = (ViewCallInfo, TableId, Option<(ColList, AlgebraicValue)>);
 
 #[derive(PartialEq, Eq, Hash)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 enum ReadKey {
     Table(TableId),
     Point(TableId, ColList, AlgebraicValue),
@@ -599,6 +602,7 @@ type IndexColReadSet = HashMap<ColList, IndexKeyReadSet>;
 
 /// A table-level read set for views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 struct TableReadSet {
     table_scans: HashSet<ViewCallInfo>,
     index_reads: IndexColReadSet,
@@ -729,6 +733,12 @@ pub struct MutTxId {
     pub metrics: ExecutionMetrics,
     // Marks `MutTxId` as `!Send` by embedding a non-`Send` type.
     pub(crate) _not_send: PhantomData<std::rc::Rc<()>>,
+}
+
+impl fmt::Debug for MutTxId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MutTxId").finish_non_exhaustive()
+    }
 }
 
 // The transaction-local blob map is inline to avoid an allocation when empty.
@@ -1632,6 +1642,112 @@ impl MutTxId {
         self.update_st_table_row(table_id, |st| st.table_name = new_name)
     }
 
+    /// Moves the table `table_id` out of the way of a new table with the same names.
+    ///
+    /// Renames the table to `new_name` and each of its indexes with `rename_index`,
+    /// and moves the accessor names of the table and its indexes under `accessor_prefix`.
+    /// Column accessor names are kept, now keyed by `new_name`.
+    /// Accessor rows are keyed by canonical name, so leaving them would let the new table's
+    /// accessors resolve to this table, and dropping this table later would delete the
+    /// new table's accessor rows. Renaming rather than removing them lets callers still find
+    /// this table by its accessor name under `accessor_prefix`.
+    /// All of it is undone if the transaction rolls back.
+    pub fn move_table_aside(&mut self, table_id: TableId, prefix: &NamespacePath) -> Result<()> {
+        assert!(!prefix.is_empty(), "moving a table aside must rename its accessors");
+        let schema = self.schema_for_table(table_id)?;
+        let old_name = schema.table_name.clone();
+        let new_name = old_name.append_namespace(prefix);
+        assert_eq!(self.find_st_table_row(table_id)?.table_name, old_name);
+
+        let new_alias = schema.alias.as_ref().map(|alias| alias.append_namespace(prefix));
+        self.drop_st_table_accessor(&old_name)?;
+        self.insert_st_table_accessor(&new_name, new_alias.as_ref())?;
+
+        let column_accessors = self
+            .iter_by_col_eq(
+                ST_COLUMN_ACCESSOR_ID,
+                StColumnAccessorFields::TableName,
+                &old_name.as_ref().into(),
+            )?
+            .map(|row| StColumnAccessorRow::try_from(row?))
+            .collect::<Result<Vec<_>>>()?;
+        self.drop_st_column_accessor(&old_name)?;
+        for row in column_accessors {
+            assert_eq!(row.table_name, old_name);
+            self.insert_st_column_accessor(&new_name, &row.col_name, Some(&row.accessor_name))?;
+        }
+
+        self.update_st_table_row(table_id, |st| st.table_name = new_name.clone())?;
+
+        let mut index_names = Vec::with_capacity(schema.indexes.len());
+        for index in &schema.indexes {
+            let new_index_name = NamespacedIdentifier::new(&index.index_name)
+                .unwrap()
+                .append_namespace(prefix)
+                .into();
+            let new_index_alias = index.alias.as_ref().map(|alias| {
+                NamespacedIdentifier::new(alias)
+                    .unwrap()
+                    .append_namespace(prefix)
+                    .into()
+            });
+            self.drop_st_index_accessor(&index.index_name)?;
+            self.insert_st_index_accessor(&new_index_name, new_index_alias.as_ref())?;
+            self.update_st_index_row(index.index_id, |st| st.index_name = new_index_name.clone())?;
+            index_names.push((index.index_id, new_index_name, new_index_alias));
+        }
+
+        let ((tx_table, ..), (commit_table, ..)) = self.get_or_create_insert_table_mut(table_id)?;
+        tx_table.with_mut_schema_and_clone(commit_table, |s| {
+            s.table_name = new_name;
+            s.alias = new_alias;
+            assert_eq!(s.indexes.len(), index_names.len());
+            for (index, (index_id, new_index_name, new_index_alias)) in s.indexes.iter_mut().zip(index_names) {
+                assert_eq!(index.index_id, index_id);
+                index.index_name = new_index_name;
+                index.alias = new_index_alias;
+            }
+        });
+
+        // Rollback undoes these in reverse, restoring the aliases before the names.
+        self.push_schema_change(PendingSchemaChange::TableRename(table_id, old_name));
+        for index in &schema.indexes {
+            self.push_schema_change(PendingSchemaChange::IndexRename(
+                table_id,
+                index.index_id,
+                index.index_name.clone(),
+            ));
+        }
+        self.push_schema_change(PendingSchemaChange::TableAlterAccessorName(
+            table_id,
+            schema.alias.clone(),
+        ));
+        for index in &schema.indexes {
+            self.push_schema_change(PendingSchemaChange::IndexAlterSourceName(
+                table_id,
+                index.index_id,
+                index.alias.clone(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn update_st_index_row<R>(&mut self, index_id: IndexId, updater: impl FnOnce(&mut StIndexRow) -> R) -> Result<R> {
+        let st_index_ref = self
+            .iter_by_col_eq(ST_INDEX_ID, StIndexFields::IndexId, &index_id.into())?
+            .next()
+            .transpose()?
+            .ok_or_else(|| TableError::IdNotFound(SystemTable::st_index, index_id.into()))?;
+        let ptr = st_index_ref.pointer();
+        let mut row = StIndexRow::try_from(st_index_ref)?;
+
+        self.delete(ST_INDEX_ID, ptr)?;
+        let ret = updater(&mut row);
+        self.insert_via_serialize_bsatn(ST_INDEX_ID, &row)?;
+
+        Ok(ret)
+    }
+
     fn update_st_table_row<R>(&mut self, table_id: TableId, updater: impl FnOnce(&mut StTableRow) -> R) -> Result<R> {
         // Fetch the row.
         let st_table_ref = self
@@ -2153,6 +2269,37 @@ impl MutTxId {
         }
 
         Ok(table_id)
+    }
+
+    /// Copy the sequence state of `from_table` onto `to_table`, which recreates it
+    /// (for example in a manual migration).
+    ///
+    /// Each sequence of `to_table` takes the `allocated` value of the sequence of
+    /// `from_table` with the same name, so it keeps handing out values the old table hasn't.
+    /// Sequences with no counterpart in `from_table` keep their start value.
+    pub fn copy_sequence_allocations(&mut self, from_table: TableId, to_table: TableId) -> Result<()> {
+        let from_schema = self.schema_for_table(from_table)?;
+        let to_schema = self.schema_for_table(to_table)?;
+        for to_seq in to_schema.sequences.iter() {
+            let Some(from_seq) = from_schema
+                .sequences
+                .iter()
+                .find(|seq| seq.sequence_name == to_seq.sequence_name)
+            else {
+                continue;
+            };
+            let allocated = self
+                .iter_by_col_eq(
+                    ST_SEQUENCE_ID,
+                    StSequenceFields::SequenceId,
+                    &from_seq.sequence_id.into(),
+                )?
+                .last()
+                .ok_or(SequenceError::NotFound(from_seq.sequence_id))??
+                .read_col(StSequenceFields::Allocated)?;
+            self.update_st_sequence_row(to_seq.sequence_id, |st| st.allocated = allocated)?;
+        }
+        Ok(())
     }
 
     /// Create an index.

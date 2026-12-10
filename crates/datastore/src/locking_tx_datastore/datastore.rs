@@ -36,6 +36,7 @@ use spacetimedb_lib::{ConnectionId, Identity};
 use spacetimedb_primitives::{ColId, ColList, ConstraintId, IndexId, SequenceId, TableId, ViewId};
 use spacetimedb_sats::memory_usage::MemoryUsage;
 use spacetimedb_sats::{AlgebraicValue, ProductValue};
+use spacetimedb_schema::identifier::NamespacePath;
 use spacetimedb_schema::table_name::TableName;
 use spacetimedb_schema::{
     reducer_name::ReducerName,
@@ -112,6 +113,23 @@ impl Locking {
             committed_state: Arc::new(RwLock::new(CommittedState::new(storage))),
             database_identity,
         }
+    }
+
+    /// Copy the committed state into isolated, in-memory storage for native tests.
+    ///
+    /// Returns an error if a mutable transaction is in progress.
+    #[cfg(any(test, feature = "test"))]
+    pub fn fork_for_test(&self) -> Result<Self> {
+        // A test may call this from inside its own transaction.
+        let state = self
+            .committed_state
+            .try_read()
+            .ok_or_else(|| anyhow!("cannot fork a test datastore with an open mutable transaction"))?;
+        let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+        Ok(Self {
+            committed_state: Arc::new(RwLock::new(state.fork_for_test(storage)?)),
+            database_identity: self.database_identity,
+        })
     }
 
     /// IMPORTANT! This the most delicate function in the entire codebase.
@@ -439,6 +457,19 @@ impl Locking {
         defaults: Vec<AlgebraicValue>,
     ) -> Result<TableId> {
         tx.add_columns_to_table(table_id, column_schemas, defaults)
+    }
+
+    pub fn copy_sequence_allocations_mut_tx(
+        &self,
+        tx: &mut MutTxId,
+        from_table: TableId,
+        to_table: TableId,
+    ) -> Result<()> {
+        tx.copy_sequence_allocations(from_table, to_table)
+    }
+
+    pub fn move_table_aside_mut_tx(&self, tx: &mut MutTxId, table_id: TableId, prefix: &NamespacePath) -> Result<()> {
+        tx.move_table_aside(table_id, prefix)
     }
 }
 
