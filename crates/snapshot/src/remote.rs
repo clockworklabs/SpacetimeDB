@@ -333,9 +333,8 @@ impl<P: RawObjectProvider> SnapshotFetcher<P> {
     async fn fetch_blobs(&self) -> Result<()> {
         let tasks = self
             .manifest
-            .blobs()
-            .iter()
-            .map(|entry| self.fetch_blob(entry.hash))
+            .object_keys()
+            .filter_map(|key| key.as_blob_hash().map(|hash| self.fetch_blob((*hash).into())))
             .collect::<Box<[_]>>();
         stream::iter(tasks)
             .map(Ok)
@@ -346,9 +345,8 @@ impl<P: RawObjectProvider> SnapshotFetcher<P> {
     async fn fetch_pages(&self) -> Result<()> {
         let tasks = self
             .manifest
-            .tables()
-            .iter()
-            .flat_map(|entry| entry.present_pages().map(|hash| self.fetch_page(hash)))
+            .object_keys()
+            .filter_map(|key| key.as_page_hash().map(|hash| self.fetch_page(*hash)))
             .collect::<Box<[_]>>();
         stream::iter(tasks)
             .map(Ok)
@@ -789,10 +787,7 @@ impl AsyncWrite for AsyncBufWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::{default_page_pool, BufPool, RawObjectProvider, SnapshotFetcher, ZSTD_MAGIC_BYTES};
-    use crate::{
-        v0, Snapshot, SnapshotError, SnapshotRepository, TableEntry, CURRENT_MODULE_ABI_VERSION,
-        CURRENT_SNAPSHOT_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
-    };
+    use crate::{v0, Snapshot, SnapshotError, SnapshotRepository, TableEntry, ZERO_HASH_DENOTING_ABSENT_PAGE};
     use pretty_assertions::assert_matches;
     use spacetimedb_lib::Identity;
     use spacetimedb_paths::{server::SnapshotsPath, FromPathUnchecked};
@@ -808,16 +803,7 @@ mod tests {
     use zstd_framed::AsyncZstdWriter;
 
     const ZEROES: &[u8] = &[0; 32];
-    const DUMMY_SNAPSHOT: v0::Snapshot = v0::Snapshot {
-        magic: MAGIC,
-        version: CURRENT_SNAPSHOT_VERSION,
-        database_identity: Identity::ZERO,
-        replica_id: 1,
-        module_abi_version: CURRENT_MODULE_ABI_VERSION,
-        tx_offset: 1_000_001,
-        blobs: vec![],
-        tables: vec![],
-    };
+    const DUMMY_SNAPSHOT: v0::Snapshot = v0::Snapshot::empty(Identity::ZERO, 1, 1_000_001);
 
     /// [`BlobProvider`] that serves only zeroes.
     fn zeroes_provider() -> impl RawObjectProvider {

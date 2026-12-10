@@ -308,7 +308,7 @@ impl TableInner {
     }
 }
 
-static_assert_size!(Table, 328);
+static_assert_size!(Table, 336);
 
 impl MemoryUsage for Table {
     fn heap_usage(&self) -> usize {
@@ -661,6 +661,9 @@ impl Table {
         // Set the new layout and friends.
         self.inner.row_layout = new_row_layout;
         self.inner.static_layout = new_static_layout;
+        self.inner
+            .pages
+            .set_blob_visitor(self.inner.row_layout.size(), new_visitor_prog.clone());
         self.inner.visitor_prog = new_visitor_prog;
 
         // Update the schema.
@@ -687,6 +690,9 @@ impl Table {
         self.inner.row_layout = other.inner.row_layout.clone();
         self.inner.static_layout = other.inner.static_layout.clone();
         self.inner.visitor_prog = other.inner.visitor_prog.clone();
+        self.inner
+            .pages
+            .set_blob_visitor(self.inner.row_layout.size(), self.inner.visitor_prog.clone());
 
         self.use_schema_of(other);
         self.compute_index_types();
@@ -2338,6 +2344,11 @@ impl Table {
         (self.num_pages() * PAGE_DATA_SIZE) + (self.blob_store_bytes.0)
     }
 
+    /// Logical blob bytes, counting each reference to a shared blob.
+    pub(crate) fn blob_store_bytes(&self) -> u64 {
+        self.blob_store_bytes.0 as u64
+    }
+
     /// Returns the bytes occupied by this table's allocated physical row pages.
     pub fn page_bytes(&self) -> u64 {
         (self.num_pages() * mem::size_of::<Page>()) as u64
@@ -3365,12 +3376,15 @@ impl Table {
         eviction_policy: EvictionPolicy,
     ) -> Self {
         let fixed_row_size = row_layout.size();
+        let mut pages = PageSet::new(page_manager, eviction_policy, fixed_row_size);
+        pages.set_blob_visitor(fixed_row_size, visitor_prog.clone());
+
         Self {
             inner: TableInner {
                 row_layout,
                 static_layout,
                 visitor_prog,
-                pages: PageSet::new(page_manager, eviction_policy, fixed_row_size),
+                pages,
             },
             is_scheduler: schema.schedule.is_some(),
             is_outbox: schema.outbox.is_some(),

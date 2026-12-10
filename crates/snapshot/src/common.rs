@@ -22,16 +22,22 @@ use spacetimedb_paths::{
 use spacetimedb_primitives::TableId;
 use spacetimedb_table::{
     blob_store::BlobHash,
-    page::Page,
     page_pool::PagePool,
     tiered::{BlobMap, ObjectKey, PageHash, SnapshotObjectReader},
 };
 use tempfile::NamedTempFile;
 
 use crate::{
-    v0, v1, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages, MAGIC, SNAPSHOT_DIR_EXT, ZERO_HASH_DENOTING_ABSENT_PAGE,
+    v0, v1, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics, TablePages, MAGIC,
+    SNAPSHOT_DIR_EXT,
 };
+
+/// Offset into a bsatn-encoded snapshot manifest where the version number
+/// starts.
+///
+/// The prefix `MAGIC, version` is expected to remain stable across manifest
+/// format versions. `MAGIC` is an array, so bsatn will prepend a u32 length.
+pub const VERSION_OFFSET: usize = size_of::<u32>() + MAGIC.len();
 
 pub(crate) fn read_from_file(path: &SnapshotFilePath) -> Result<(blake3::Hash, Snapshot, CompressType), SnapshotError> {
     read_from_file_with_metrics(path).map(|(hash, snapshot, compress_type, _metrics)| (hash, snapshot, compress_type))
@@ -76,16 +82,13 @@ pub(crate) fn read_from_reader(
     let hash = blake3::Hash::from_bytes(hash);
 
     // Figure out the version.
-    // A snapshot file doesn't have a header per-se, but let's pretend the magic
-    // and the version numbers are the header. Since `MAGIC` is an array, bsatn
-    // prefixes it with a length (u32 le). The version number is a single byte.
     //
     // TODO: The magic is validated in [Snapshot::read_snapshot], but we could
     // do it here already and avoid I/O.
-    const HEADER_LEN: usize = 4 + MAGIC.len() + 1;
+    const HEADER_LEN: usize = VERSION_OFFSET + 1;
     let mut magic_and_version = [8; HEADER_LEN];
     reader.read_exact(&mut magic_and_version).map_err(read_object)?;
-    let version = magic_and_version[HEADER_LEN - 1];
+    let version = magic_and_version[VERSION_OFFSET];
 
     // Read the `Snapshot`'s BSATN and compute its hash.
     let mut snapshot_bsatn = magic_and_version.to_vec();
@@ -115,15 +118,16 @@ pub(crate) fn read_from_reader(
 }
 
 pub(crate) fn reconstruct_blob_store(
-    blobs: &[BlobEntry],
+    blobs: impl Iterator<Item = (BlobHash, u64)>,
     repo: &(impl SnapshotObjectReader + ?Sized),
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<BlobMap, SnapshotError> {
     let mut blob_store = BlobMap::default();
 
     let mut buf = Vec::new();
-    for BlobEntry { hash, uses } in blobs {
-        let mut reader = repo.object_reader(ObjectKey::from(*hash))?;
+    for (hash, uses) in blobs {
+        let uses = usize::try_from(uses).expect("blob refcount exceeds native usize width");
+        let mut reader = repo.object_reader(ObjectKey::from(hash))?;
         reader.read_to_end(&mut buf)?;
 
         metrics.disk_bytes += buf.len() as u64;
@@ -135,17 +139,17 @@ pub(crate) fn reconstruct_blob_store(
 
         // Compare the computed hash to the one recorded in the `Snapshot`,
         // and fail if they do not match.
-        if *hash != computed_hash {
+        if hash != computed_hash {
             return Err(SnapshotError::hash_mismatch(
-                ObjectType::Blob(*hash),
+                ObjectType::Blob(hash),
                 hash.data,
                 computed_hash.data,
                 None,
             ));
         }
 
-        if let Some(uses) = NonZeroUsize::new(*uses as usize) {
-            blob_store.insert_with_uses(hash, uses, mem::take(&mut buf).into());
+        if let Some(uses) = NonZeroUsize::new(uses) {
+            blob_store.insert_with_uses(&hash, uses, mem::take(&mut buf).into());
         } else {
             buf.clear();
         }
@@ -165,75 +169,66 @@ pub(crate) fn reconstruct_blob_store(
 /// is missing or corrupted,
 /// as detected by comparing the hash of its bytes to the hash recorded in `self`.
 pub(crate) fn reconstruct_tables(
-    tables: &[TableEntry],
+    tables: impl Iterator<Item = (TableId, impl Iterator<Item = Option<blake3::Hash>>)>,
     repo: &(impl SnapshotObjectReader + ?Sized),
     page_pool: &PagePool,
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
     tables
-        .iter()
-        .map(|tbl| reconstruct_one_table(repo, tbl, page_pool, metrics))
+        .map(|(id, slots)| Ok((id, reconstruct_one_table_pages(repo, slots, page_pool, metrics)?)))
         .collect()
 }
 
-fn reconstruct_one_table(
-    repo: &(impl SnapshotObjectReader + ?Sized),
-    TableEntry { table_id, pages }: &TableEntry,
-    page_pool: &PagePool,
-    metrics: &mut SnapshotReadKindMetrics,
-) -> Result<(TableId, TablePages), SnapshotError> {
-    Ok((*table_id, reconstruct_one_table_pages(repo, pages, page_pool, metrics)?))
-}
-
 /// Read all the pages referenced by `pages` from the `object_repo`.
+///
+/// A `None` value in the iterator denotes an absent page at that slot.
 ///
 /// Fails if any of the pages files is missing or corrupted,
 /// as detected by comparing the hash of its bytes to the hash listed in `pages`.
 fn reconstruct_one_table_pages(
     repo: &(impl SnapshotObjectReader + ?Sized),
-    pages: &[blake3::Hash],
+    pages: impl Iterator<Item = Option<blake3::Hash>>,
     page_pool: &PagePool,
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<TablePages, SnapshotError> {
     let mut buf = Vec::new();
     pages
-        .iter()
-        .map(|hash| {
-            if *hash == ZERO_HASH_DENOTING_ABSENT_PAGE {
-                Ok(None)
-            } else {
-                // Read the BSATN bytes of the on-disk page object.
-                // SAFETY: Manifest table entries contain page addresses.
-                // The content hash of the decoded page is checked below.
-                let key = unsafe { PageHash::from_blake3(*hash) }.into();
-                let mut reader = repo.object_reader(key)?;
-                reader.read_to_end(&mut buf)?;
+        .map(|maybe_present_page| {
+            maybe_present_page
+                .map(|hash| {
+                    // Read the BSATN bytes of the on-disk page object.
+                    // SAFETY: Manifest table entries contain page addresses.
+                    // The content hash of the decoded page is checked below.
+                    let key = unsafe { PageHash::from_blake3(hash) }.into();
+                    let mut reader = repo.object_reader(key)?;
+                    reader.read_to_end(&mut buf)?;
 
-                metrics.disk_bytes += buf.len() as u64;
+                    metrics.disk_bytes += buf.len() as u64;
 
-                // Deserialize the bytes into a `Page`.
-                let page = page_pool.take_deserialize_from(&buf);
-                buf.clear();
-                let page = page.map_err(|cause| SnapshotError::deserialize(ObjectType::Page(*hash), None, cause))?;
+                    // Deserialize the bytes into a `Page`.
+                    let page = page_pool.take_deserialize_from(&buf);
+                    buf.clear();
+                    let page = page.map_err(|cause| SnapshotError::deserialize(ObjectType::Page(hash), None, cause))?;
 
-                // Compute the hash of the page.
-                let hash_start = Instant::now();
-                let computed_hash = page.content_hash();
-                metrics.hash_time += hash_start.elapsed();
+                    // Compute the hash of the page.
+                    let hash_start = Instant::now();
+                    let computed_hash = page.content_hash();
+                    metrics.hash_time += hash_start.elapsed();
 
-                // Compare the computed hash to the one recorded in the `Snapshot`,
-                // and fail if they do not match.
-                if *hash != computed_hash {
-                    return Err(SnapshotError::hash_mismatch(
-                        ObjectType::Page(*hash),
-                        *hash.as_bytes(),
-                        *computed_hash.as_bytes(),
-                        None,
-                    ));
-                }
+                    // Compare the computed hash to the one recorded in the `Snapshot`,
+                    // and fail if they do not match.
+                    if hash != computed_hash {
+                        return Err(SnapshotError::hash_mismatch(
+                            ObjectType::Page(hash),
+                            *hash.as_bytes(),
+                            *computed_hash.as_bytes(),
+                            None,
+                        ));
+                    }
 
-                Ok::<Option<Box<Page>>, SnapshotError>(Some(page))
-            }
+                    Ok(page)
+                })
+                .transpose()
         })
         .collect()
 }

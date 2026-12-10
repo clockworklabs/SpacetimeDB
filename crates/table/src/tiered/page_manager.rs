@@ -1,5 +1,6 @@
 use super::metrics::{with_fault, CacheTier, EvictionDirection, Fault, Metrics, ObjectType};
 use std::{
+    collections::BTreeMap,
     ops::{Deref, DerefMut},
     sync::{Arc, Weak},
 };
@@ -13,9 +14,11 @@ use spacetimedb_memory_usage::MemoryUsage;
 use spacetimedb_sats::layout::Size;
 
 use crate::{
+    blob_store::BlobHash,
     indexes::{max_rows_in_page, PAGE_SIZE},
     page::{Page, PageMetadata},
     page_pool::PagePool,
+    row_type_visitor::VarLenVisitorProgram,
     tiered::{
         error::{EvictionError, PageError},
         map::PageHash,
@@ -42,6 +45,66 @@ impl Deref for PageFrameReadGuard {
 
     fn deref(&self) -> &Self::Target {
         &self.guard
+    }
+}
+
+/// The layout needed to read blob hashes from a table's resident pages.
+#[derive(Clone, Debug)]
+pub(super) struct PageBlobVisitor {
+    pub row_size: Size,
+    pub program: VarLenVisitorProgram,
+}
+
+impl PageBlobVisitor {
+    pub(super) fn collect(&self, page: &Page) -> PageBlobReferences {
+        use crate::var_len::VarLenMembers;
+
+        let mut counts = BTreeMap::<_, u16>::new();
+        for offset in page.iter_fixed_len(self.row_size) {
+            let row = page.get_row_data(offset, self.row_size);
+            // SAFETY: The page belongs to the table whose layout supplied this visitor.
+            for reference in unsafe { self.program.visit_var_len(row) }.filter(|reference| reference.is_large_blob()) {
+                // SAFETY: A live blob reference points to a granule containing its hash.
+                let granule = unsafe { page.iter_var_len_object(reference.first_granule) }
+                    .next()
+                    .expect("large blob has a hash granule");
+                // Each reference owns a hash granule, so the count fits in u16.
+                *counts.entry(granule.blob_hash()).or_default() += 1;
+            }
+        }
+
+        PageBlobReferences((!counts.is_empty()).then(|| counts.into_iter().collect()))
+    }
+}
+
+/// Sorted blob hashes and their uses. Pages without blob references allocate nothing.
+#[derive(Clone, Debug, Default)]
+pub struct PageBlobReferences(Option<Arc<[(BlobHash, u16)]>>);
+
+impl PageBlobReferences {
+    pub fn as_slice(&self) -> &[(BlobHash, u16)] {
+        self.0.as_deref().unwrap_or_default()
+    }
+}
+
+/// Cached blob uses for a resident page. The blobs themselves may be on any tier.
+#[derive(Debug)]
+pub struct ResidentPageBlobReferences {
+    visitor: Option<Arc<PageBlobVisitor>>,
+    summary: Option<PageBlobReferences>,
+}
+
+impl ResidentPageBlobReferences {
+    fn new(visitor: Option<Arc<PageBlobVisitor>>) -> Self {
+        Self { visitor, summary: None }
+    }
+
+    pub(super) fn get(&mut self, page: impl FnOnce() -> PageFrameReadGuard) -> &PageBlobReferences {
+        self.summary.get_or_insert_with(|| {
+            self.visitor
+                .as_ref()
+                .map_or_else(PageBlobReferences::default, |visitor| visitor.collect(&page()))
+        })
     }
 }
 
@@ -97,6 +160,7 @@ impl Drop for PageFrameWriteGuard {
         let PageSlot::Resident {
             handle: _,
             metadata,
+            blob_references,
             backing,
             eviction_policy: _,
         } = &mut *self.slot_guard
@@ -104,6 +168,7 @@ impl Drop for PageFrameWriteGuard {
             unreachable!("slot lock serves as proof that page is resident")
         };
         *metadata = new_metadata;
+        blob_references.summary = None;
         backing.take();
     }
 }
@@ -196,12 +261,26 @@ impl PageSlotHandle {
 
 impl MemoryUsage for PageSlotHandle {
     fn heap_usage(&self) -> usize {
-        let maybe_resident = {
+        let (maybe_resident, blob_references_bytes) = {
             let slot = self.slot.lock();
-            slot.page().cloned()
+            let references = match &*slot {
+                PageSlot::Absent => None,
+                PageSlot::Resident { blob_references, .. } => blob_references.summary.as_ref(),
+                PageSlot::NonResident { blob_references, .. } => Some(blob_references),
+            };
+            let bytes = references
+                .and_then(|references| references.0.as_ref())
+                .map_or(0, |hashes| {
+                    // Charge the summary to its slot. A capture may hold a temporary clone.
+                    2 * size_of::<usize>() + size_of_val(hashes.as_ref())
+                });
+            (slot.page().cloned(), bytes)
         };
-        let refcounts = std::mem::size_of::<usize>() * 2;
-        refcounts + std::mem::size_of::<Mutex<PageSlot>>() + maybe_resident.as_ref().map_or(0, MemoryUsage::heap_usage)
+        let refcounts = size_of::<usize>() * 2;
+        refcounts
+            + size_of::<Mutex<PageSlot>>()
+            + blob_references_bytes
+            + maybe_resident.as_ref().map_or(0, MemoryUsage::heap_usage)
     }
 }
 
@@ -227,6 +306,7 @@ pub enum PageSlot {
     Resident {
         handle: PageHandle,
         metadata: PageMetadata,
+        blob_references: ResidentPageBlobReferences,
         // `Some` if the page is clean and present in backing storage.
         backing: Option<DiskObject>,
         eviction_policy: EvictionPolicy,
@@ -235,11 +315,21 @@ pub enum PageSlot {
     #[allow(unused)]
     NonResident {
         metadata: PageMetadata,
+        blob_visitor: Option<Arc<PageBlobVisitor>>,
+        blob_references: PageBlobReferences,
         backing: DiskObject,
     },
 }
 
 impl PageSlot {
+    pub(super) fn set_blob_visitor(&mut self, visitor: Option<Arc<PageBlobVisitor>>) {
+        match self {
+            Self::Absent => {}
+            Self::Resident { blob_references, .. } => blob_references.visitor = visitor,
+            Self::NonResident { blob_visitor, .. } => *blob_visitor = visitor,
+        }
+    }
+
     pub fn is_resident(&self) -> bool {
         matches!(self, Self::Resident { .. })
     }
@@ -473,6 +563,7 @@ impl PageManager {
         page: Option<(Box<Page>, BudgetPermit)>,
         fixed_row_size: Size,
         eviction_policy: EvictionPolicy,
+        blob_visitor: Option<Arc<PageBlobVisitor>>,
     ) -> PageSlotHandle {
         let Some((page, permit)) = page else {
             return PageSlotHandle {
@@ -483,7 +574,8 @@ impl PageManager {
         let inner = self
             .resident
             .reserve_page_with_permit(permit, PooledPage::new(page, self.pool.clone()));
-        self.redeem(ReservedPage { inner, metadata }, eviction_policy)
+        let (slot, _) = self.redeem_pinned(ReservedPage { inner, metadata }, eviction_policy, blob_visitor);
+        slot
     }
 
     /// Take a loaded page out of its slot so a memory table can own it directly.
@@ -646,7 +738,12 @@ impl PageManager {
 
                 Ok(Some(handle.clone()))
             }
-            PageSlot::NonResident { metadata, backing } => {
+            PageSlot::NonResident {
+                metadata,
+                blob_visitor,
+                blob_references,
+                backing,
+            } => {
                 self.metrics().lookup(ObjectType::Page, CacheTier::Memory, false);
                 let fault = fault.get_or_insert_with(|| self.metrics().fault(ObjectType::Page));
                 let reservation = self.resident.reserve_page(false, || {
@@ -663,6 +760,10 @@ impl PageManager {
                 *slot_guard = PageSlot::Resident {
                     handle: handle.clone(),
                     metadata: *metadata,
+                    blob_references: ResidentPageBlobReferences {
+                        visitor: blob_visitor.clone(),
+                        summary: Some(blob_references.clone()),
+                    },
                     backing: Some(backing.clone()),
                     eviction_policy,
                 };
@@ -714,7 +815,8 @@ impl PageManager {
     /// The page must have been created by [Self::reserve()] on the same page
     /// manager instance.
     pub fn redeem(&self, reservation: ReservedPage, eviction_policy: EvictionPolicy) -> PageSlotHandle {
-        self.redeem_pinned(reservation, eviction_policy).0
+        let (slot, _) = self.redeem_pinned(reservation, eviction_policy, None);
+        slot
     }
 
     /// Keep a pin until the caller has installed the slot and acquired its own handle.
@@ -722,6 +824,7 @@ impl PageManager {
         &self,
         ReservedPage { inner, metadata }: ReservedPage,
         eviction_policy: EvictionPolicy,
+        blob_visitor: Option<Arc<PageBlobVisitor>>,
     ) -> (PageSlotHandle, PageHandle) {
         let slot = Arc::new(Mutex::new(PageSlot::Absent));
         let handle = {
@@ -734,6 +837,7 @@ impl PageManager {
             *slot_guard = PageSlot::Resident {
                 handle: handle.clone(),
                 metadata,
+                blob_references: ResidentPageBlobReferences::new(blob_visitor),
                 backing: None,
                 eviction_policy,
             };
@@ -760,6 +864,7 @@ impl PageManager {
         &self,
         eviction_policy: EvictionPolicy,
         fixed_row_size: Size,
+        blob_visitor: Option<&Arc<PageBlobVisitor>>,
         pages: impl IntoIterator<Item = Option<Box<Page>>>,
         slots: &mut Vec<PageSlotHandle>,
     ) {
@@ -776,6 +881,7 @@ impl PageManager {
                 *slot_guard = PageSlot::Resident {
                     handle: PageHandle { frame },
                     metadata,
+                    blob_references: ResidentPageBlobReferences::new(blob_visitor.cloned()),
                     // NOTE: The page is in snapshot storage, but not
                     // necessarily in the local tier.
                     backing: None,
@@ -846,9 +952,10 @@ impl PageEviction {
             let PageSlot::Resident {
                 handle: page_handle,
                 metadata,
+                blob_references,
                 backing,
                 eviction_policy,
-            } = &*slot
+            } = &mut *slot
             else {
                 continue;
             };
@@ -868,11 +975,15 @@ impl PageEviction {
                 // Elevates the chances of creating garbage.
                 None => self
                     .storage
-                    .write(page_handle.into(), *eviction_policy)
+                    .write((&*page_handle).into(), *eviction_policy)
                     .map_err(Box::new)?,
             };
+            // Capture references under the slot lock before discarding the frame.
+            let summary = blob_references.get(|| page_handle.read()).clone();
             *slot = PageSlot::NonResident {
                 metadata: *metadata,
+                blob_visitor: blob_references.visitor.clone(),
+                blob_references: summary,
                 backing,
             };
             self.resident.evict_page(candidate);
