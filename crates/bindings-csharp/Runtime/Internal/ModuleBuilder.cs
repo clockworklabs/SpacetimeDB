@@ -1,6 +1,7 @@
 namespace SpacetimeDB.Internal;
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using SpacetimeDB.BSATN;
@@ -47,6 +48,7 @@ public sealed class ModuleBuilder
 
     private readonly Typespace typespace = new();
     private readonly List<RawSubmoduleV10> submoduleDefs = [];
+    private readonly List<RawMigrationDefV10> migrationDefs = [];
     private readonly List<RawTypeDefV10> typeDefs = [];
     private readonly List<RawTableDefV10> tableDefs = [];
     private readonly List<RawTableCachePolicyV10> tableCachePolicyDefs = [];
@@ -96,6 +98,41 @@ public sealed class ModuleBuilder
         {
             explicitNames.Add(new ExplicitNameEntry.Namespace(new NameMapping(accessor, name)));
         }
+    }
+
+    public void RegisterMigration(
+        ReadOnlySpan<byte> schemaHash,
+        Action<MigrationBuilder> describeDropped
+    )
+    {
+        if (schemaHash.Length != 32)
+        {
+            throw new ArgumentException(
+                $"A schema hash is 32 bytes, got {schemaHash.Length}",
+                nameof(schemaHash)
+            );
+        }
+
+        var hash = new SpacetimeDB.U256(
+            upper: new SpacetimeDB.U128(
+                upper: BinaryPrimitives.ReadUInt64LittleEndian(schemaHash[24..32]),
+                lower: BinaryPrimitives.ReadUInt64LittleEndian(schemaHash[16..24])
+            ),
+            lower: new SpacetimeDB.U128(
+                upper: BinaryPrimitives.ReadUInt64LittleEndian(schemaHash[8..16]),
+                lower: BinaryPrimitives.ReadUInt64LittleEndian(schemaHash[0..8])
+            )
+        );
+        var name = "migration_" + Convert.ToHexString(schemaHash).ToLowerInvariant();
+
+        if (migrationDefs.Any(migration => migration.SchemaHash == hash))
+        {
+            throw new ArgumentException($"`{name}` is already registered", nameof(schemaHash));
+        }
+
+        var dropped = new MigrationBuilder();
+        describeDropped(dropped);
+        migrationDefs.Add(new RawMigrationDefV10(hash, name, dropped.Build()));
     }
 
     // Receives types to store the reference in the dictionary so that we can resolve it later and to avoid infinite recursion inside `makeType`.
@@ -189,6 +226,12 @@ public sealed class ModuleBuilder
         where T : IStructuralReadWrite, new()
         where View : ITableView<View, T>, new() =>
         RegisterTable(View.MakeTableDesc(TypeRegistrar), View.MakeScheduleDesc(), View.CachePolicy);
+
+    // For migration's dropped tables (without a table view type).
+    internal void RegisterTable(
+        Func<ITypeRegistrar, RawTableDefV10> makeTableDesc,
+        TableCachePolicy cachePolicy
+    ) => RegisterTable(makeTableDesc(TypeRegistrar), null, cachePolicy);
 
     internal void RegisterTable(
         RawTableDefV10 table,
@@ -327,15 +370,23 @@ public sealed class ModuleBuilder
             }
         }
 
-        var sections = new List<RawModuleDefV10Section>
-        {
-            new RawModuleDefV10Section.Typespace(typespace),
-            new RawModuleDefV10Section.Environment(environment),
-        };
+        var sections = new List<RawModuleDefV10Section>();
 
+        if (typespace.Types.Count > 0)
+        {
+            sections.Add(new RawModuleDefV10Section.Typespace(typespace));
+        }
+        if (environment.Count > 0)
+        {
+            sections.Add(new RawModuleDefV10Section.Environment(environment));
+        }
         if (submoduleDefs.Count > 0)
         {
             sections.Add(new RawModuleDefV10Section.Submodules([.. submoduleDefs]));
+        }
+        if (migrationDefs.Count > 0)
+        {
+            sections.Add(new RawModuleDefV10Section.Migrations(migrationDefs));
         }
         if (typeDefs.Count > 0)
         {

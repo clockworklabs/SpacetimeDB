@@ -1407,7 +1407,11 @@ impl Smoketest {
     }
 
     /// Creates a C# module project in `project_dir_name` (with `spacetime init`), writes
-    /// `module_source` as its `Lib.cs`, and points it at the local bindings. Returns the module path.
+    /// `module_source` as its `Lib.cs`, and points it at the local bindings. Returns the module
+    /// path, without publishing it.
+    ///
+    /// The project is created the first time; later calls, and publishing it with
+    /// [`PublishBuilder::source`], reuse it, keeping any other files written into it.
     pub fn prepare_csharp_module_source(
         &mut self,
         project_dir_name: &str,
@@ -1416,17 +1420,19 @@ impl Smoketest {
     ) -> Result<PathBuf> {
         let module_root = self.project_dir.path().join(project_dir_name);
         let module_root_str = module_root.to_str().context("Invalid C# project path")?;
-        self.spacetime(&[
-            "init",
-            "--non-interactive",
-            "--lang",
-            "csharp",
-            "--dotnet-version",
-            "10",
-            "--project-path",
-            module_root_str,
-            module_name,
-        ])?;
+        if !module_root.exists() {
+            self.spacetime(&[
+                "init",
+                "--non-interactive",
+                "--lang",
+                "csharp",
+                "--dotnet-version",
+                "10",
+                "--project-path",
+                module_root_str,
+                module_name,
+            ])?;
+        }
 
         let module_path = module_root.join("spacetimedb");
         fs::write(module_path.join("Lib.cs"), module_source).context("Failed to write C# module code")?;

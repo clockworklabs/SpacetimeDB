@@ -1254,7 +1254,7 @@ fn write_if_changed(path: PathBuf, original: String, updated: String) -> anyhow:
     Ok(())
 }
 
-fn find_first_csproj(dir: &Path) -> anyhow::Result<Option<PathBuf>> {
+pub(crate) fn find_first_csproj(dir: &Path) -> anyhow::Result<Option<PathBuf>> {
     if !dir.is_dir() {
         return Ok(None);
     }
