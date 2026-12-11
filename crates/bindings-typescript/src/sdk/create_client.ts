@@ -24,7 +24,8 @@ import {
 } from '../lib/type_builders.ts';
 import { makeQueryBuilder, type QueryBuilder } from '../lib/query.ts';
 import type { NestAccessors, SnakeCase } from '../lib/type_util.ts';
-import { toSnakeCase } from '../lib/util.ts';
+import { accessorSlot } from '../lib/accessor_path.ts';
+import { hasOwn, toSnakeCase } from '../lib/util.ts';
 import type { DbConnectionConfig } from './db_connection_impl.ts';
 import { DbConnectionImpl } from './db_connection_impl.ts';
 import { DbConnectionBuilder as Builder } from './db_connection_builder.ts';
@@ -270,7 +271,7 @@ function looksLikeFunctionSchema(value: unknown): boolean {
     value !== null &&
     'kind' in value &&
     typeof value.kind === 'string' &&
-    Object.hasOwn(FUNCTION_KINDS, value.kind) &&
+    hasOwn(FUNCTION_KINDS, value.kind) &&
     'schema' in value &&
     'params' in value &&
     'returnType' in value &&
@@ -306,25 +307,8 @@ function withAliases<
 /** Turn dotted accessor paths into the same nested API used by connections. */
 function nest<T extends Record<string, unknown>>(flat: T): NestAccessors<T> {
   const result: Record<string, unknown> = Object.create(null);
-  const namespaces = new Map<string, Record<string, unknown>>();
   for (const [path, value] of Object.entries(flat)) {
-    const dot = path.lastIndexOf('.');
-    let target = result;
-    let prefix = '';
-    for (const part of dot < 0 ? [] : path.slice(0, dot).split('.')) {
-      prefix += `${part}.`;
-      let namespace = namespaces.get(prefix);
-      if (!namespace) {
-        if (part in target)
-          throw new TypeError(`Duplicate client accessor: ${prefix}`);
-        const created: Record<string, unknown> = Object.create(null);
-        namespaces.set(prefix, created);
-        target[part] = created;
-        namespace = created;
-      }
-      target = namespace;
-    }
-    const key = path.slice(dot + 1);
+    const [target, key] = accessorSlot(result, path);
     if (key in target)
       throw new TypeError(`Duplicate client accessor: ${path}`);
     target[key] = value;
@@ -483,7 +467,7 @@ export function createClient<
     },
     viewsWithArgs,
   };
-  // The one place this function asserts a type. `collect` walks the schema
+  // The only type assertion in `createClient` itself. `collect` walks the schema
   // values, `Remote` is computed from the schema type, and the type checker
   // cannot relate a loop to a mapped type. Everything below is checked against
   // `Remote`, and the tests check `Remote` against the object.

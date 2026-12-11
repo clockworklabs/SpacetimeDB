@@ -48,14 +48,24 @@ const client = createClient(moduleSchema, {
   tableAliases: { people_legacy: 'people' },
 });
 
+type IsUnion<T, U = T> = T extends unknown
+  ? [U] extends [T]
+    ? false
+    : true
+  : never;
+
 /**
  * Checks one expected literal twice: the compiler checks it against the type
  * of `actual`, and the test checks it against the value. Refuses an `actual`
- * whose type is plain `string`, which would accept any expected value.
+ * whose type is `string` or a union, which would accept more than one value.
  */
 function expectLiteral<T extends string>(
   actual: T,
-  expected: string extends T ? never : NoInfer<T>
+  expected: string extends T
+    ? never
+    : IsUnion<T> extends true
+      ? never
+      : NoInfer<T>
 ) {
   expect(actual).toBe(expected);
 }
@@ -151,6 +161,12 @@ describe('module schemas', () => {
     expectLiteral(toSnakeCase('some_Identifier-name'), 'some_identifier_name');
     expectLiteral(toSnakeCase('a'), 'a');
     expectLiteral(toSnakeCase(''), '');
+    const either = Math.random() < 2 ? 'a' : 'b';
+    // @ts-expect-error a union type is not one literal
+    expectLiteral(either, 'a');
+    const wide: string = 'a';
+    // @ts-expect-error `string` is not one literal
+    expectLiteral(wide, 'a');
   });
 
   test('type-level and runtime names agree under each case policy', () => {
