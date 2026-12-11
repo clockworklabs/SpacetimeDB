@@ -74,6 +74,12 @@ pub enum NodesError {
     NotInAnonTransaction,
     #[error("ABI call not allowed while holding open a transaction: {0}")]
     WouldBlockTransaction(AbiCall),
+    #[error("ABI call is only allowed in procedures and HTTP handlers")]
+    NotInProcedure,
+    #[error("requested {requested} random bytes, exceeding the {max}-byte limit")]
+    RandomBytesLengthExceeded { requested: usize, max: usize },
+    #[error("failed to read OS random bytes: {0}")]
+    RandomBytesFailed(String),
     #[error("table with name `{0}` start with 'st_' and that is reserved for internal system tables.")]
     SystemName(TableName),
     #[error("internal db error: {0}")]

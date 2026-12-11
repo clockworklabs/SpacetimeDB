@@ -1494,9 +1494,8 @@ pub struct ProcedureContext {
 
     /// Methods for performing HTTP requests.
     pub http: crate::http::HttpClient,
-    // TODO: Change rng?
-    // Complex and requires design because we may want procedure RNG to behave differently from reducer RNG,
-    // as it could actually be seeded by OS randomness rather than a deterministic source.
+    /// Deterministic timestamp-seeded RNG, retained for compatibility with [`ReducerContext::rng`].
+    /// For cryptographically secure OS randomness, use [`Self::fill_random_bytes`] or [`Self::random_bytes`].
     #[cfg(feature = "rand08")]
     rng: std::cell::OnceCell<StdbRng>,
     /// A counter used for generating UUIDv7 values.
@@ -1662,6 +1661,26 @@ impl ProcedureContext {
             let _ = timestamp;
             panic!("ProcedureContext::sleep_until() is only available in wasm or native test-utils contexts")
         }
+    }
+
+    /// Fill `dest` with cryptographically secure random bytes supplied by the host OS.
+    ///
+    /// Unlike `ProcedureContext::rng`, which is deterministically seeded from the procedure's
+    /// timestamp, this method draws from the host operating system's CSPRNG and is suitable for
+    /// authentication challenges, session tokens, nonces, and keys.
+    ///
+    /// Up to [`MAX_RANDOM_BYTES`] (65,536) bytes may be requested per call, with a cumulative
+    /// host budget of 1 MiB per procedure invocation.
+    pub fn fill_random_bytes(&self, dest: &mut [u8]) -> Result<(), RandomBytesError> {
+        fill_procedure_random_bytes(dest)
+    }
+
+    /// Allocate and return `len` cryptographically secure random bytes supplied by the host OS.
+    ///
+    /// Up to [`MAX_RANDOM_BYTES`] (65,536) bytes may be requested per call, with a cumulative
+    /// host budget of 1 MiB per procedure invocation.
+    pub fn random_bytes(&self, len: usize) -> Result<Vec<u8>, RandomBytesError> {
+        procedure_random_bytes_vec(len)
     }
 
     /// Acquire a mutable transaction
@@ -2585,6 +2604,110 @@ impl std::ops::DerefMut for IterBuf {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.buf
     }
+}
+
+/// Maximum number of cryptographically secure random bytes returned by a single
+/// [`ProcedureContext::fill_random_bytes`] or [`ProcedureContext::random_bytes`] call (64 KiB).
+pub const MAX_RANDOM_BYTES: usize = sys::procedure::MAX_RANDOM_BYTES;
+
+/// Error returned when requesting OS-seeded random bytes from a procedure or HTTP handler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RandomBytesError {
+    /// The requested byte length exceeds [`MAX_RANDOM_BYTES`] (65,536 bytes).
+    LengthExceeded { requested: usize, max: usize },
+    /// The cumulative per-invocation random byte budget (1 MiB) has been exhausted.
+    BudgetExhausted,
+    /// The host failed or refused to supply random bytes.
+    Host(String),
+}
+
+impl std::fmt::Display for RandomBytesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LengthExceeded { requested, max } => {
+                write!(f, "requested {requested} random bytes, exceeding the {max}-byte limit")
+            }
+            Self::BudgetExhausted => write!(f, "per-invocation random byte budget exceeded"),
+            Self::Host(msg) => write!(f, "host failed to supply random bytes: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for RandomBytesError {}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn map_host_random_bytes_errno(errno: sys::Errno) -> RandomBytesError {
+    // Oversized single calls (> MAX_RANDOM_BYTES) are rejected locally before invoking the host,
+    // so host `NO_SPACE` indicates exhaustion of the cumulative per-invocation budget.
+    if errno == sys::Errno::NO_SPACE {
+        RandomBytesError::BudgetExhausted
+    } else {
+        RandomBytesError::Host(errno.to_string())
+    }
+}
+
+pub(crate) fn fill_procedure_random_bytes(dest: &mut [u8]) -> Result<(), RandomBytesError> {
+    if dest.len() > MAX_RANDOM_BYTES {
+        return Err(RandomBytesError::LengthExceeded {
+            requested: dest.len(),
+            max: MAX_RANDOM_BYTES,
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if dest.is_empty() {
+            return Ok(());
+        }
+        sys::procedure::random_bytes(dest).map_err(map_host_random_bytes_errno)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if dest.is_empty() {
+            return Ok(());
+        }
+        getrandom::fill(dest).map_err(|err| RandomBytesError::Host(err.to_string()))
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod random_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn native_procedure_random_bytes_works_without_default_features() {
+        let a = procedure_random_bytes_vec(32).expect("32-byte native OS CSPRNG read must succeed");
+        let b = procedure_random_bytes_vec(32).expect("second 32-byte native OS CSPRNG read must succeed");
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, vec![0u8; 32]);
+        assert_ne!(a, b);
+        assert!(matches!(
+            procedure_random_bytes_vec(MAX_RANDOM_BYTES + 1),
+            Err(RandomBytesError::LengthExceeded {
+                requested,
+                max: MAX_RANDOM_BYTES,
+            }) if requested == MAX_RANDOM_BYTES + 1
+        ));
+        assert_eq!(
+            map_host_random_bytes_errno(sys::Errno::NO_SPACE),
+            RandomBytesError::BudgetExhausted
+        );
+        assert!(matches!(
+            map_host_random_bytes_errno(sys::Errno::HOST_CALL_FAILURE),
+            RandomBytesError::Host(_)
+        ));
+    }
+}
+
+pub(crate) fn procedure_random_bytes_vec(len: usize) -> Result<Vec<u8>, RandomBytesError> {
+    if len > MAX_RANDOM_BYTES {
+        return Err(RandomBytesError::LengthExceeded {
+            requested: len,
+            max: MAX_RANDOM_BYTES,
+        });
+    }
+    let mut buf = vec![0u8; len];
+    fill_procedure_random_bytes(&mut buf)?;
+    Ok(buf)
 }
 
 #[cfg(feature = "unstable")]

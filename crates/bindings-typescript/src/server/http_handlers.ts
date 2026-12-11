@@ -233,6 +233,11 @@ export interface HandlerContext<S extends UntypedSchemaDef = UntypedSchemaDef> {
   readonly random: Random;
   readonly as: HandlerAliasViews<S>;
   withTx<T>(body: (ctx: TransactionCtx<S>) => T): T;
+  /**
+   * Returns `length` cryptographically secure random bytes from the host OS
+   * (up to 65,536 bytes per call, and 1 MiB cumulative per invocation).
+   */
+  randomBytes(length: number): Uint8Array;
   newUuidV4(): Uuid;
   newUuidV7(): Uuid;
 }

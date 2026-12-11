@@ -1516,3 +1516,31 @@ ctx.procedures.ask_ai_then(
 :::warning
 **Security note:** Never hardcode API keys in your client code. Consider storing them securely on the server side or using environment variables during development.
 :::
+
+## Cryptographic Randomness
+
+Unlike `ctx.random` / `ctx.rng()`, which is seeded from the call timestamp and must not be used for secrets or nonces, procedures and HTTP handlers can request OS-seeded cryptographically secure random bytes from the host (up to 65,536 bytes per call, and 1 MiB cumulative per invocation).
+
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+export const issueNonce = spacetimedb.procedure(t.byteArray(), ctx => {
+  return ctx.randomBytes(32);
+});
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+#[spacetimedb::procedure]
+pub fn issue_nonce(ctx: &mut ProcedureContext) -> Result<Vec<u8>, String> {
+    ctx.random_bytes(32).map_err(|e| e.to_string())
+}
+```
+
+You can also fill an existing buffer in place with `ctx.fill_random_bytes(&mut buf)`.
+
+</TabItem>
+</Tabs>

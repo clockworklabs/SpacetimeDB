@@ -1,9 +1,28 @@
 import * as _syscalls2_0 from 'spacetime:sys@2.0';
 import * as _syscalls2_1 from 'spacetime:sys@2.1';
+import * as _syscalls2_3 from 'spacetime:sys@2.3';
 
 import type { u128, u16, u256, u32 } from 'spacetime:sys@2.0';
 
-export const sys = { ..._syscalls2_0, ..._syscalls2_1 };
+export const sys = { ..._syscalls2_0, ..._syscalls2_1, ..._syscalls2_3 };
+
+/** Maximum number of random bytes returned by a single `randomBytes` call (64 KiB). */
+export const MAX_PROCEDURE_RANDOM_BYTES = 65_536;
+
+export function assertValidRandomBytesLength(length: number): number {
+  if (typeof length !== 'number') {
+    throw new TypeError('length must be a non-negative integer');
+  }
+  if (!Number.isInteger(length) || length < 0) {
+    throw new RangeError('length must be a non-negative integer');
+  }
+  if (length > MAX_PROCEDURE_RANDOM_BYTES) {
+    throw new RangeError(
+      `requested ${length} random bytes, exceeding the ${MAX_PROCEDURE_RANDOM_BYTES}-byte limit`
+    );
+  }
+  return length;
+}
 
 export interface DatastoreBackend {
   identity(): u256;
@@ -67,6 +86,7 @@ export interface DatastoreBackend {
     request: Uint8Array,
     body: Uint8Array | string
   ): [Uint8Array, Uint8Array];
+  procedureRandomBytes(length: u32): Uint8Array;
 }
 
 type u64ish = number | bigint;
@@ -95,4 +115,5 @@ export const hostBackend: DatastoreBackend = {
   procedureCommitMutTx: sys.procedure_commit_mut_tx,
   procedureAbortMutTx: sys.procedure_abort_mut_tx,
   procedureHttpRequest: sys.procedure_http_request,
+  procedureRandomBytes: sys.procedure_random_bytes,
 };

@@ -33,7 +33,11 @@ import {
   ReducerCtxImpl,
   runWithTx,
 } from './runtime.ts';
-import { hostBackend, type DatastoreBackend } from './backend.ts';
+import {
+  assertValidRandomBytesLength,
+  hostBackend,
+  type DatastoreBackend,
+} from './backend.ts';
 import {
   exportContext,
   registerExport,
@@ -122,6 +126,11 @@ export interface ProcedureCtx<S extends UntypedSchemaDef> {
   readonly as: ProcedureAliasViews<S>;
   withTx<T>(body: (ctx: TransactionCtx<S>) => T): T;
   sleep(duration: TimeDuration): void;
+  /**
+   * Returns `length` cryptographically secure random bytes from the host OS
+   * (up to 65,536 bytes per call, and 1 MiB cumulative per invocation).
+   */
+  randomBytes(length: number): Uint8Array;
   newUuidV4(): Uuid;
   newUuidV7(): Uuid;
 }
@@ -281,6 +290,12 @@ export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
 
   sleep(duration: TimeDuration): void {
     this.#sleep(duration);
+  }
+
+  randomBytes(length: number): Uint8Array {
+    return this.#backend.procedureRandomBytes(
+      assertValidRandomBytesLength(length)
+    );
   }
 
   get as() {

@@ -1175,3 +1175,34 @@ fn procedure_context_sleep_does_not_move_clock_back_after_hook() {
     assert_eq!(procedure.timestamp, later_time);
     assert_eq!(test.clock.now(), later_time);
 }
+
+#[cfg(feature = "unstable")]
+#[test]
+fn procedure_context_random_bytes_returns_os_entropy_and_enforces_limit() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    let procedure = test.procedure_context(TestAuth::internal());
+
+    assert_eq!(procedure.random_bytes(0).unwrap(), Vec::<u8>::new());
+
+    let first = procedure.random_bytes(32).unwrap();
+    let second = procedure.random_bytes(32).unwrap();
+    assert_eq!(first.len(), 32);
+    assert_ne!(first, vec![0u8; 32]);
+    assert_ne!(first, second);
+
+    let mut filled = [0u8; 48];
+    procedure.fill_random_bytes(&mut filled).unwrap();
+    assert_ne!(filled, [0u8; 48]);
+
+    let at_limit = procedure.random_bytes(spacetimedb::MAX_RANDOM_BYTES).unwrap();
+    assert_eq!(at_limit.len(), spacetimedb::MAX_RANDOM_BYTES);
+
+    let err = procedure.random_bytes(spacetimedb::MAX_RANDOM_BYTES + 1).unwrap_err();
+    assert_eq!(
+        err,
+        spacetimedb::RandomBytesError::LengthExceeded {
+            requested: spacetimedb::MAX_RANDOM_BYTES + 1,
+            max: spacetimedb::MAX_RANDOM_BYTES,
+        }
+    );
+}

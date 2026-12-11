@@ -41,6 +41,8 @@ getrandom02 = { workspace = true, optional = true, features = ["custom"] }
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Native host-test OS CSPRNG for `ProcedureContext` / `HandlerContext` independent of `rand08`.
+getrandom = "0.3"
 spacetimedb-auth = { workspace = true, optional = true }
 spacetimedb-test-datastore = { workspace = true, optional = true }
 
