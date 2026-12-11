@@ -1,6 +1,11 @@
 import { INK_POINTS_PER_TAB, MAX_SIZE } from '../../spacetimedb/src/limits.ts';
 import { clamp, type Point } from '../board/geometry.ts';
-import { pressureOf, strokeFrom, strokeGap } from '../board/strokes.ts';
+import {
+  pressureOf,
+  STROKE_PAD,
+  strokeFrom,
+  strokeGap,
+} from '../board/strokes.ts';
 import { THICKNESSES } from '../config.ts';
 import type { StrokePoint } from '../module_bindings/types.ts';
 import { PenPreview } from './PenPreview.tsx';
@@ -26,7 +31,7 @@ export const penTool: Tool = {
     const first = { x: Math.round(at.x), y: Math.round(at.y) };
     const points: StrokePoint[] = [{ ...first, pressure: pressureOf(e) }];
     // Keeps the stroke's box within the server's MAX_SIZE.
-    const reach = MAX_SIZE - Math.ceil(thickness) * 2;
+    const reach = MAX_SIZE - STROKE_PAD * 2;
     const gap = strokeGap(thickness);
     const span = { x0: first.x, x1: first.x, y0: first.y, y1: first.y };
     const inReach = (p: Point) => ({

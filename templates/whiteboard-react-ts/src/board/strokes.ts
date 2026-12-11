@@ -1,4 +1,5 @@
 import { POINTS_PER_STROKE } from '../../spacetimedb/src/limits.ts';
+import { THICKNESSES } from '../config.ts';
 import type { PointsData, StrokePoint } from '../module_bindings/types.ts';
 import {
   bounds,
@@ -12,6 +13,9 @@ import {
 
 const PRESSURE_DEFAULT = 128;
 
+/** Room around a stroke's points for any line width, so widths can change. */
+export const STROKE_PAD = Math.ceil(Math.max(...THICKNESSES.map(t => t.value)));
+
 /** Points closer than this to the last kept one add nothing to a stroke. */
 export const strokeGap = (thickness: number) => Math.max(1, thickness / 4);
 
@@ -21,7 +25,7 @@ export const strokeFrom = (gesture: StrokePoint[], thickness: number) => {
   const kept = thin(gesture, strokeGap(thickness), POINTS_PER_STROKE);
   if (kept.length === 1) kept.push({ ...kept[0] });
   const raw = bounds(kept.map(p => ({ ...p, width: 0, height: 0 })))!;
-  const box = legalBox(grow(raw, Math.ceil(thickness)));
+  const box = legalBox(grow(raw, STROKE_PAD));
   const points = kept.map(p => ({
     x: clamp(Math.round(p.x - box.x), 0, box.width),
     y: clamp(Math.round(p.y - box.y), 0, box.height),

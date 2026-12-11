@@ -6,7 +6,7 @@ import {
   POINTS_PER_STROKE,
   THICKNESSES,
 } from '../../spacetimedb/src/limits.ts';
-import { strokeFrom } from './strokes.ts';
+import { STROKE_PAD, strokeFrom } from './strokes.ts';
 
 const line = (n: number, length: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -20,7 +20,7 @@ const line = (n: number, length: number) =>
 describe('strokes from the pen', () => {
   for (const thickness of THICKNESSES) {
     it(`fit the server's limits at width ${thickness}`, () => {
-      const reach = MAX_SIZE - Math.ceil(thickness) * 2;
+      const reach = MAX_SIZE - STROKE_PAD * 2;
       for (const gesture of [
         line(1, 0),
         line(2, 3),

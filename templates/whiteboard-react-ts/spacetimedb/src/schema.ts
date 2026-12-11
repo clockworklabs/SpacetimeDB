@@ -356,6 +356,7 @@ export type ItemKindTag = ItemKind['tag'];
 export type PointsData = Infer<typeof PointsData>;
 export type Link = Infer<typeof link.rowType>;
 export type Presence = Infer<typeof presence.rowType>;
+export type PresencePrivate = Infer<typeof presencePrivate.rowType>;
 export type Player = Infer<typeof player.rowType>;
 export type Change = Infer<typeof Change>;
 export type Merge = Infer<typeof Merge>;

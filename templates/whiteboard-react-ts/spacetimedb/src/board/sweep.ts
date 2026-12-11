@@ -7,7 +7,7 @@ import {
   PLAYERS_PER_SWEEP,
   TABS_PER_SWEEP,
 } from '../limits';
-import type { Ctx, Player } from '../schema';
+import type { Ctx, Player, PresencePrivate } from '../schema';
 import { ago } from './access';
 import { deleteBoard, touchBoard } from './boards';
 import { leavePresence } from './presence';
@@ -15,21 +15,28 @@ import { leavePresence } from './presence';
 const before = <T>(value: T) =>
   new Range<T>({ tag: 'unbounded' }, { tag: 'excluded', value });
 
-/** Frees selections of idle tabs and forgets tabs that didn't rejoin. */
+/**
+ * Frees selections of idle tabs and forgets tabs that didn't rejoin. Open idle
+ * tabs with nothing selected go to the back of the line.
+ */
 export const sweepTabs = (ctx: Ctx) => {
-  // Counts only tabs with work, so open idle tabs can't hold back the rest.
-  const release: bigint[] = [];
-  const forget: bigint[] = [];
+  const tabs: PresencePrivate[] = [];
   const idle = before(ago(ctx, IDLE_TIME));
   for (const tab of ctx.db.presencePrivate.lastActive.filter(idle)) {
-    if (release.length + forget.length >= TABS_PER_SWEEP) break;
-    const id = tab.presenceId;
-    if (!ctx.db.presence.id.find(id)) forget.push(id);
-    else if (!ctx.db.selection.presenceId.filter(id).next().done)
-      release.push(id);
+    if (tabs.length >= TABS_PER_SWEEP) break;
+    tabs.push(tab);
   }
-  release.forEach(id => ctx.db.selection.presenceId.delete(id));
-  forget.forEach(id => leavePresence(ctx, id));
+  for (const tab of tabs) {
+    const id = tab.presenceId;
+    if (!ctx.db.presence.id.find(id)) leavePresence(ctx, id);
+    else if (!ctx.db.selection.presenceId.filter(id).next().done)
+      ctx.db.selection.presenceId.delete(id);
+    else
+      ctx.db.presencePrivate.presenceId.update({
+        ...tab,
+        lastActive: ctx.timestamp,
+      });
+  }
 };
 
 /** Deletes expired boards nobody is on, and puts off the rest. */

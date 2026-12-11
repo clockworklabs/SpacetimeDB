@@ -154,7 +154,7 @@ export const recolorItems = spacetimedb.reducer(
   { itemIds: t.array(t.u64()), color: t.u8() },
   (ctx, { itemIds, color }) => {
     const me = actOnBoard(ctx);
-    const rows = selectedBy(ctx, me, itemIds);
+    const rows = selectedBy(ctx, me, itemIds).filter(r => r.color !== color);
     edit(ctx, me, board => rows.forEach(row => board.update(row, { color })));
   }
 );
@@ -164,7 +164,7 @@ export const setLineWidth = spacetimedb.reducer(
   (ctx, { itemIds, thickness }) => {
     const me = actOnBoard(ctx);
     const strokes = selectedBy(ctx, me, itemIds).filter(
-      row => row.kind.tag === 'Stroke'
+      row => row.kind.tag === 'Stroke' && row.kind.value.thickness !== thickness
     );
     const kind = { tag: 'Stroke', value: { thickness } } as const;
     edit(ctx, me, board => strokes.forEach(row => board.update(row, { kind })));

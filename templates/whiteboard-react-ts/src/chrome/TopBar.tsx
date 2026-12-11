@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { Commands } from '../board/commands.ts';
 import { usePeople } from '../board/people.ts';
 import { useSession } from '../board/session.ts';
@@ -39,6 +39,10 @@ export const TopBar = ({
   const followed = people.find(p => p.id === following);
   const shown = people.length > SHOWN ? people.slice(0, SHOWN - 1) : people;
   const more = people.length - shown.length;
+  // The tray outlives its button when people leave.
+  useEffect(() => {
+    if (!more && s.ui.get().tray === 'people') s.ui.patch({ tray: undefined });
+  }, [s, more]);
 
   const copyLink = async () => {
     try {

@@ -72,6 +72,8 @@ export const useKeys = (s: Session, run: Commands) => {
   useEffect(() => {
     const keyDown = (e: KeyboardEvent) => {
       if (typing(e.target) || e.defaultPrevented) return;
+      if (e.target instanceof HTMLButtonElement && /^(Enter| )$/.test(e.key))
+        return;
       const action = actionFor(e, s, run);
       if (!action) return;
       e.preventDefault();

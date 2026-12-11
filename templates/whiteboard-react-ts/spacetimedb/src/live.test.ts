@@ -179,7 +179,7 @@ describe('sweep', () => {
     expect(test.db.historyChange.count()).toBe(0n);
   });
 
-  it('forgets tabs a batch at a time, past open idle ones', () => {
+  it('forgets tabs a batch at a time, after open idle ones take their turn', () => {
     const test = newTest();
     const names = (prefix: string, n: number) =>
       Array.from({ length: n }, (_, i) => `${prefix}${i}`);
@@ -190,10 +190,16 @@ describe('sweep', () => {
       disconnect(test, t);
     }
     later(test, IDLE_TIME + 1n);
+    const count = () => Number(test.db.presencePrivate.count());
     sweep(test);
-    expect(Number(test.db.presencePrivate.count())).toBe(TABS_PER_SWEEP + 1);
+    expect(count()).toBe(TABS_PER_SWEEP * 2 + 1);
     sweep(test);
-    expect(Number(test.db.presencePrivate.count())).toBe(TABS_PER_SWEEP);
+    expect(count()).toBe(TABS_PER_SWEEP + 1);
+    sweep(test);
+    expect(count()).toBe(TABS_PER_SWEEP);
+    // The open tabs went to the back, so the next sweep finds nothing.
+    sweep(test);
+    expect(count()).toBe(TABS_PER_SWEEP);
   });
 
   it('deletes stale boards nobody is on, a row budget at a time', () => {

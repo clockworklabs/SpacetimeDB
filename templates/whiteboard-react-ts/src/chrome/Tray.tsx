@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -23,6 +24,14 @@ const Dropdown = ({
   children: ReactNode;
 }) => {
   const [at, setAt] = useState<CSSProperties>();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    el.querySelector('button')?.focus();
+    return () => {
+      if (el.contains(document.activeElement)) anchor.current?.focus();
+    };
+  }, [anchor]);
   useLayoutEffect(() => {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
@@ -37,8 +46,16 @@ const Dropdown = ({
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [anchor]);
+  const arrows = (e: KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const buttons = [...box.current!.querySelectorAll('button')];
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    buttons.at((i + step) % buttons.length)?.focus();
+  };
   return createPortal(
-    <div className="dropdown" style={at}>
+    <div className="dropdown" ref={box} style={at} onKeyDown={arrows}>
       {children}
     </div>,
     document.body

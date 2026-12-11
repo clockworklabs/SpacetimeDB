@@ -213,6 +213,21 @@ describe('items', () => {
     expect(test.db.item.id.find(s.id)!.kind.value).toEqual({ thickness: 3 });
   });
 
+  it('skips widths and colors an item already has', () => {
+    const test = newTest();
+    const [alice] = onBoard(test, CODE, 'alice');
+    alice.call(m.addStroke, stroke());
+    alice.call(m.addNote, note());
+    const [s, n] = items(test);
+    alice.call(m.selectItems, { itemIds: [s.id, n.id] });
+    alice.call(m.setLineWidth, { itemIds: [s.id], thickness: 3 });
+    alice.call(m.recolorItems, { itemIds: [n.id], color: n.color });
+    expect(test.db.item.id.find(s.id)).toEqual(s);
+    expect(test.db.item.id.find(n.id)).toEqual(n);
+    alice.call(m.undo, {});
+    expect(test.db.item.id.find(n.id)).toBeNull();
+  });
+
   it('every write takes a fresh stamp', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
