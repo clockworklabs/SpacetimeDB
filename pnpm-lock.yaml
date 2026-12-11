@@ -211,6 +211,22 @@ importers:
         specifier: ^5.0.0
         version: 5.9.3
 
+  crates/bindings-typescript/sdk-test-client:
+    dependencies:
+      spacetimedb:
+        specifier: workspace:*
+        version: link:..
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.33
+      esbuild:
+        specifier: ^0.24.0
+        version: 0.24.2
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+
   crates/bindings-typescript/test-app:
     dependencies:
       react:
