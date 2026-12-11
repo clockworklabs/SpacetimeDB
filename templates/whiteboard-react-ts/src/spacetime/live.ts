@@ -1,0 +1,201 @@
+import type { DbConnection } from '../module_bindings/index.ts';
+import type { Pointer, PointerAction } from '../module_bindings/types.ts';
+import type { Box, Point } from '../board/geometry.ts';
+import { bounds, mapBox, moveBox } from '../board/geometry.ts';
+import type { BoardData } from './boardData.ts';
+
+export const LASER_MS = 700;
+export const BURST_MS = 1600;
+const STALE_MS = 3000;
+const POINTER_MS = 40;
+/** Caps a peer's trail, however fast it sends. */
+const LASER_POINTS = 64;
+
+/** What a peer is doing to the items it holds, captured when it started. */
+type PeerGesture = {
+  tag: 'Drag' | 'Resize';
+  start: Map<bigint, { box: Box; stamp: bigint }>;
+  from: Box;
+  to: Box;
+};
+
+export type Peer = {
+  /** Shown position, eased toward `target`. */
+  at: Point;
+  target: Point;
+  seen: number;
+  view?: Box;
+  gesture?: PeerGesture;
+  laser: { x: number; y: number; t: number }[];
+};
+
+/**
+ * Pointer traffic is too frequent for React state, so it lives here and the
+ * board's frame loop draws it.
+ */
+export const createLive = (data: () => BoardData) => {
+  const peers = new Map<bigint, Peer>();
+  const bursts: { reaction: number; x: number; y: number; t: number }[] = [];
+  const myLaser: Peer['laser'] = [];
+  const wakers = new Set<() => void>();
+  const wake = () => wakers.forEach(w => w());
+
+  const startGesture = (tag: PeerGesture['tag'], presenceId: bigint) => {
+    const { selection, items } = data();
+    const start: PeerGesture['start'] = new Map();
+    for (const [itemId, s] of selection) {
+      const item = items.get(itemId);
+      if (s.presenceId === presenceId && item)
+        start.set(itemId, { box: item, stamp: item.stamp });
+    }
+    const from = bounds([...start.values()].map(s => s.box));
+    return from && { tag, start, from, to: from };
+  };
+
+  const receive = ({ presenceId, x, y, action }: Pointer) => {
+    const now = performance.now();
+    const at = { x, y };
+    let peer = peers.get(presenceId);
+    if (!peer) {
+      peer = { at, target: at, seen: 0, laser: [] };
+      peers.set(presenceId, peer);
+    }
+    peer.seen = now;
+    switch (action.tag) {
+      case 'View':
+        peer.view = {
+          x: x - action.value.width / 2,
+          y: y - action.value.height / 2,
+          ...action.value,
+        };
+        break;
+      case 'Drag':
+      case 'Resize': {
+        if (peer.gesture?.tag !== action.tag)
+          peer.gesture = startGesture(action.tag, presenceId);
+        const g = peer.gesture;
+        if (g)
+          g.to =
+            action.tag === 'Drag'
+              ? moveBox(g.from, action.value.dx, action.value.dy)
+              : action.value;
+        peer.target = at;
+        break;
+      }
+      default:
+        peer.gesture = undefined;
+        peer.target = at;
+        if (action.tag === 'Laser') {
+          peer.laser.push({ x, y, t: now });
+          if (peer.laser.length > LASER_POINTS) peer.laser.shift();
+        }
+        if (action.tag === 'React')
+          bursts.push({ reaction: action.value, x, y, t: now });
+    }
+    wake();
+  };
+
+  return {
+    peers,
+    bursts,
+    myLaser,
+    receive,
+    onWake(waker: () => void) {
+      wakers.add(waker);
+      return () => wakers.delete(waker);
+    },
+    wake,
+
+    /** The box a peer is showing for an item mid-gesture, if any. */
+    peerBox(itemId: bigint, stamp: bigint) {
+      for (const { gesture: g } of peers.values()) {
+        const start = g?.start.get(itemId);
+        if (g && start?.stamp === stamp) return mapBox(start.box, g.from, g.to);
+      }
+      return undefined;
+    },
+
+    /** Eases cursors and drops old effects; returns whether anything moves. */
+    tick(now: number) {
+      let busy = false;
+      for (const peer of peers.values()) {
+        const dx = peer.target.x - peer.at.x;
+        const dy = peer.target.y - peer.at.y;
+        if (Math.abs(dx) + Math.abs(dy) > 0.5) {
+          peer.at = { x: peer.at.x + dx * 0.35, y: peer.at.y + dy * 0.35 };
+          busy = true;
+        } else {
+          peer.at = peer.target;
+        }
+        if (peer.gesture && now - peer.seen > STALE_MS)
+          peer.gesture = undefined;
+        if (peer.gesture) busy = true;
+        trim(peer.laser, now - LASER_MS);
+        if (peer.laser.length) busy = true;
+      }
+      trim(myLaser, now - LASER_MS);
+      trim(bursts, now - BURST_MS);
+      return busy || myLaser.length > 0 || bursts.length > 0;
+    },
+  };
+};
+
+const trim = (trail: { t: number }[], before: number) => {
+  let n = 0;
+  while (n < trail.length && trail[n].t < before) n++;
+  if (n) trail.splice(0, n);
+};
+
+export type Live = ReturnType<typeof createLive>;
+
+export const openPointers = (
+  conn: DbConnection,
+  boardId: bigint,
+  me: () => bigint | undefined,
+  live: Live
+) => {
+  const onInsert = (_: unknown, row: Pointer) => {
+    if (row.boardId === boardId && row.presenceId !== me()) live.receive(row);
+  };
+  conn.db.pointer.onInsert(onInsert);
+  const handle = conn
+    .subscriptionBuilder()
+    .subscribe(`SELECT * FROM pointer WHERE board_id = ${boardId}`);
+  return () => {
+    conn.db.pointer.removeOnInsert(onInsert);
+    if (!handle.isEnded()) handle.unsubscribe();
+  };
+};
+
+/** `now` skips the throttle, for gestures that must arrive. */
+export const createPointerSender = (
+  send: (x: number, y: number, action: PointerAction) => void
+) => {
+  let last = 0;
+  let queued: { x: number; y: number; action: PointerAction } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    timer = undefined;
+    if (!queued) return;
+    last = performance.now();
+    const { x, y, action } = queued;
+    queued = undefined;
+    send(x, y, action);
+  };
+  return {
+    move(x: number, y: number, action: PointerAction) {
+      queued = { x: Math.round(x), y: Math.round(y), action };
+      const wait = POINTER_MS - (performance.now() - last);
+      if (wait <= 0) flush();
+      else timer ??= setTimeout(flush, wait);
+    },
+    now(x: number, y: number, action: PointerAction) {
+      clearTimeout(timer);
+      queued = { x: Math.round(x), y: Math.round(y), action };
+      flush();
+    },
+    dispose() {
+      clearTimeout(timer);
+    },
+  };
+};

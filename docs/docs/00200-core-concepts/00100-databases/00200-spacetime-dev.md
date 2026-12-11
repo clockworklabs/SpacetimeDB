@@ -73,6 +73,7 @@ Choose from several built-in templates:
 - `chat-console-rs` - Complete Rust chat implementation
 - `chat-console-cs` - Complete C# chat implementation
 - `chat-react-ts` - Complete TypeScript chat implementation
+- `whiteboard-react-ts` - Whiteboard app with React and TypeScript server
 
 You can also clone an existing project by entering a GitHub repository (`owner/repo`) or git URL.
 
