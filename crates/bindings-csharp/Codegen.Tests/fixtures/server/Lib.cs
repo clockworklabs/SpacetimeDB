@@ -117,6 +117,13 @@ public partial record NamedTaggedEnum
 [SpacetimeDB.Table(Event = true)]
 public partial class PrivateTable { }
 
+[SpacetimeDB.Table]
+public partial class ClassRowTable
+{
+    [SpacetimeDB.PrimaryKey]
+    public uint Id;
+}
+
 [SpacetimeDB.Table(Public = true)]
 public partial struct PublicTable
 {

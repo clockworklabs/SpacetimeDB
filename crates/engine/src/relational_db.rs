@@ -1498,6 +1498,23 @@ impl RelationalDB {
         Ok(self.inner.rename_table_mut_tx(tx, table_id, new_name)?)
     }
 
+    /// Gives each sequence of `to_table` the state of the same-named sequence of `from_table`.
+    /// See [`MutTxId::copy_sequence_allocations`].
+    pub fn copy_sequence_allocations(
+        &self,
+        tx: &mut MutTx,
+        from_table: TableId,
+        to_table: TableId,
+    ) -> Result<(), DBError> {
+        Ok(self.inner.copy_sequence_allocations_mut_tx(tx, from_table, to_table)?)
+    }
+
+    /// Renames a table, its indexes and their accessor names, so that a new table
+    /// can take its names. See [`MutTxId::move_table_aside`].
+    pub fn move_table_aside(&self, tx: &mut MutTx, table_id: TableId, prefix: &NamespacePath) -> Result<(), DBError> {
+        Ok(self.inner.move_table_aside_mut_tx(tx, table_id, prefix)?)
+    }
+
     pub fn view_id_from_name_mut(&self, tx: &MutTx, view_name: &str) -> Result<Option<ViewId>, DBError> {
         Ok(self.inner.view_id_from_name_mut_tx(tx, view_name)?)
     }
@@ -2216,6 +2233,20 @@ pub mod tests_utils {
                 durable: None,
                 want_snapshot_repo: false,
             })
+        }
+
+        /// Fork the committed state of an in-memory test database.
+        pub fn fork_in_memory(source: &RelationalDB) -> Result<RelationalDB, DBError> {
+            assert!(source.durability.is_none());
+            assert!(source.snapshot_worker.is_none());
+            Ok(RelationalDB::new(
+                source.database_identity,
+                source.owner_identity,
+                source.inner.fork_for_test()?,
+                None,
+                None,
+            )
+            .with_row_count(Self::row_count_fn()))
         }
 
         /// Create a [`TestDB`] which stores data in a local commitlog.
@@ -4285,10 +4316,10 @@ mod tests {
             let mut hard_linked_on = 0;
             let mut hard_linked_off = 0;
 
-            let (snapshot, compress) = Snapshot::read_from_file(&snapshot_dir.snapshot_file(last_compress))?;
+            let (manifest, compress) = Snapshot::read_from_file(&snapshot_dir.snapshot_file(last_compress))?;
             assert!(compress.is_compressed());
-            let repo = SnapshotRepository::object_repo(&snapshot_dir)?;
-            for (_, path) in snapshot.files(&repo) {
+            let snapshot = manifest.into_writable(&snapshot_dir)?;
+            for path in snapshot.file_paths() {
                 match path.metadata()?.nlink() {
                     0 => hard_linked_off += 1,
                     _ => hard_linked_on += 1,
