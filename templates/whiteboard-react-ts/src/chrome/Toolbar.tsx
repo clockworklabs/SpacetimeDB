@@ -86,27 +86,65 @@ export const Thicknesses = ({
   );
 };
 
+const Choices = <T,>({
+  label,
+  options,
+  value,
+  pick,
+}: {
+  label: string;
+  options: readonly { value: T; name: string; icon: string }[];
+  value: T;
+  pick: (value: T) => void;
+}) => (
+  <div className="panel" role="group" aria-label={label}>
+    {options.map(o => (
+      <TipButton
+        key={o.name}
+        className={value === o.value ? 'icon-button on' : 'icon-button'}
+        tip={o.name}
+        aria-pressed={value === o.value}
+        onClick={() => pick(o.value)}
+      >
+        <Icon d={o.icon} />
+      </TipButton>
+    ))}
+  </div>
+);
+
+const SHAPES = [
+  { value: 'Rect', name: 'Rectangle', icon: ICONS.rect },
+  { value: 'Ellipse', name: 'Ellipse', icon: ICONS.ellipse },
+] as const;
+
+const FRAMES = [
+  { value: false, name: 'Frame', icon: ICONS.frame },
+  { value: true, name: 'Column', icon: ICONS.column },
+] as const;
+
 const ShapePicker = () => {
   const s = useSession();
   const shape = useStore(s.ui, u => u.shape);
-  const options = [
-    { tag: 'Rect', name: 'Rectangle', icon: ICONS.rect },
-    { tag: 'Ellipse', name: 'Ellipse', icon: ICONS.ellipse },
-  ] as const;
   return (
-    <div className="panel" role="group" aria-label="Shape">
-      {options.map(o => (
-        <TipButton
-          key={o.tag}
-          className={shape === o.tag ? 'icon-button on' : 'icon-button'}
-          tip={o.name}
-          aria-pressed={shape === o.tag}
-          onClick={() => s.ui.patch({ shape: o.tag })}
-        >
-          <Icon d={o.icon} />
-        </TipButton>
-      ))}
-    </div>
+    <Choices
+      label="Shape"
+      options={SHAPES}
+      value={shape}
+      pick={shape => s.ui.patch({ shape })}
+    />
+  );
+};
+
+const FramePicker = () => {
+  const s = useSession();
+  const column = useStore(s.ui, u => u.column);
+  return (
+    <Choices
+      label="Frame"
+      options={FRAMES}
+      value={column}
+      pick={column => s.ui.patch({ column })}
+    />
   );
 };
 
@@ -167,6 +205,7 @@ export const Toolbar = ({ run }: { run: Commands }) => {
       <div className="tray-slot">
         {tray === 'reactions' && online && <ReactionTray run={run} />}
         {!tray && tool === 'shape' && online && <ShapePicker />}
+        {!tray && tool === 'frame' && online && <FramePicker />}
         {!tray && tool === 'sticker' && online && <StickerPicker />}
       </div>
       <div className="panel toolbar" role="toolbar" aria-label="Tools">

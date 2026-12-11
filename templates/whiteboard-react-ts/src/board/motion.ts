@@ -65,7 +65,7 @@ export const createMotion = (data: () => BoardData, live: Live) => {
       boxes.forEach((box, id) => local.set(id, box));
       bump();
     },
-    /** Ends the gesture; its boxes stay shown until the server confirms or refuses them. */
+    /** Ends the gesture; its boxes stay shown until the server answers. */
     drop() {
       const { items } = data();
       const sent = new Map(local);
@@ -81,7 +81,8 @@ export const createMotion = (data: () => BoardData, live: Live) => {
       local.clear();
       bump();
     },
-    refused(ids: Iterable<bigint>) {
+    /** The rows hold the server's answer, even one that left them as they were. */
+    settled(ids: Iterable<bigint>) {
       for (const id of ids) pending.delete(id);
       bump();
     },

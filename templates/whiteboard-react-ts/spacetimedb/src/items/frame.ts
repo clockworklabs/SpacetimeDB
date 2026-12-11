@@ -9,5 +9,5 @@ export const frame: ItemHandler<'Frame'> = {
       throw new SenderError('Title is too long');
     noPoints(points);
   },
-  withText: (_value, title) => ({ title }),
+  withText: (value, title) => ({ ...value, title }),
 };

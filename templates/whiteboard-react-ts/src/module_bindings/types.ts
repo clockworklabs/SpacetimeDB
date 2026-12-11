@@ -119,6 +119,7 @@ export type DragDelta = __Infer<typeof DragDelta>;
 
 export const FrameItem = __t.object('FrameItem', {
   title: __t.string(),
+  column: __t.bool(),
 });
 export type FrameItem = __Infer<typeof FrameItem>;
 

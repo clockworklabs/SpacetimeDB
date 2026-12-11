@@ -47,11 +47,11 @@ export const addShape = spacetimedb.reducer(
 );
 
 export const addFrame = spacetimedb.reducer(
-  { ...box, color: t.u8(), title: t.string() },
-  (ctx, { title, ...rest }) =>
+  { ...box, color: t.u8(), title: t.string(), column: t.bool() },
+  (ctx, { title, column, ...rest }) =>
     addSelected(ctx, actOnBoard(ctx), {
       ...rest,
-      kind: { tag: 'Frame', value: { title } },
+      kind: { tag: 'Frame', value: { title, column } },
     })
 );
 

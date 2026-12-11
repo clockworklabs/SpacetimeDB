@@ -60,7 +60,7 @@ describe('boards and presence', () => {
     expect(items(test).map(i => i.kind)).toEqual(
       ['Went well', 'To improve', 'Action items'].map(title => ({
         tag: 'Frame',
-        value: { title },
+        value: { title, column: true },
       }))
     );
     expect(usage(test).items).toBe(3);

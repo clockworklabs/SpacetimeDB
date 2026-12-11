@@ -15,6 +15,8 @@ export const ICONS = {
   image: 'M4 5h16v14H4zM4 16l5-5 5 5 2-2 4 4M15 9.5h.01',
   line: 'M5 15c3-6 6 2 9-3s4-2 5-2',
   rect: 'M4 6h16v12H4z',
+  frame: 'M7 3v18M17 3v18M3 7h18M3 17h18',
+  column: 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h8',
   ellipse: 'M3 12a9 6.5 0 1 0 18 0a9 6.5 0 1 0-18 0',
   menu: 'M4 7h16M4 12h16M4 17h16',
   timer:

@@ -11,6 +11,8 @@ type Ui = {
   /** Index into THICKNESSES. */
   thickness: number;
   shape: ShapeType['tag'];
+  /** Whether the frame tool makes columns. */
+  column: boolean;
   /** Index into STICKERS. */
   sticker: number;
   tray?: Tray;
@@ -33,6 +35,7 @@ export const createUi = () => {
     color: 0,
     thickness: 0,
     shape: 'Rect',
+    column: false,
     sticker: 0,
     chatting: false,
     menuOpen: false,

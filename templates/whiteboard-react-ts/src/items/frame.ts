@@ -8,7 +8,8 @@ const PAD = 16;
 
 export const frame: ItemView<'Frame'> = {
   Body: FrameBody,
-  label: item => `Frame, ${item.kind.value.title || 'untitled'}`,
+  label: ({ kind: { value } }) =>
+    `${value.column ? 'Column' : 'Frame'}, ${value.title || 'untitled'}`,
   text: item => item.kind.value.title,
   svg(item) {
     const color = ITEM_COLORS[item.color]?.value;

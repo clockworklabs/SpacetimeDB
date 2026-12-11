@@ -14,7 +14,8 @@ export const ItemKind = t.enum('ItemKind', {
   Note: t.object('NoteItem', { text: t.string() }),
   Shape: t.object('ShapeItem', { shape: ShapeType, text: t.string() }),
   Stroke: t.object('StrokeItem', { thickness: t.u8() }),
-  Frame: t.object('FrameItem', { title: t.string() }),
+  /** A column stacks the notes dropped in it. */
+  Frame: t.object('FrameItem', { title: t.string(), column: t.bool() }),
   Sticker: t.object('StickerItem', { emoji: t.u8() }),
   Image: t.object('ImageItem', { imageId: t.u64() }),
 });

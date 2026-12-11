@@ -1,4 +1,9 @@
-import { ITEMS_PER_CHANGE } from '../../spacetimedb/src/limits.ts';
+import { ITEMS_PER_CHANGE, MAX_SIZE } from '../../spacetimedb/src/limits.ts';
+import {
+  columnOf,
+  gapAbove,
+  stackLayout,
+} from '../../spacetimedb/src/stack.ts';
 import {
   bounds,
   boxBetween,
@@ -44,10 +49,10 @@ const boxesOf = (s: Session, ids: readonly bigint[]) => {
 const commit = async (s: Session) => {
   const boxes = s.motion.drop();
   if (boxes.size === 0) return;
-  const ok = await s.call('transformItems', {
+  await s.call('transformItems', {
     boxes: [...boxes].map(([id, b]) => ({ id, ...legalBox(b) })),
   });
-  if (!ok) s.motion.refused(boxes.keys());
+  s.motion.settled(boxes.keys());
 };
 
 /** `ids`, and what lies inside any frame among them that nobody else holds. */
@@ -72,6 +77,48 @@ const withContents = (s: Session, ids: readonly bigint[]) => {
   return [...ids, ...inside.map(item => item.id)];
 };
 
+/**
+ * Where notes dragged over a column will land, as the server stacks them,
+ * and the line that shows it.
+ */
+const landing = (s: Session, from: ReadonlyMap<bigint, Box>, outer: Box) => {
+  const items = [...s.data.get().items.values()];
+  const columns = items.flatMap(item =>
+    item.kind.tag === 'Frame' && item.kind.value.column
+      ? [{ id: item.id, z: item.z, box: s.motion.shownBox(item) }]
+      : []
+  );
+  const staying = new Map<bigint, { id: bigint; box: Box }[]>();
+  for (const item of items) {
+    if (item.kind.tag !== 'Note' || from.has(item.id)) continue;
+    const box = s.motion.shownBox(item);
+    const column = columnOf(columns, box);
+    if (!column) continue;
+    const cards = staying.get(column.id) ?? [];
+    cards.push({ id: item.id, box });
+    staying.set(column.id, cards);
+  }
+  return (dx: number, dy: number) => {
+    const column = columnOf(columns, moveBox(outer, dx, dy));
+    if (!column) return undefined;
+    const cards = [...from].map(([id, b]) => ({ id, box: moveBox(b, dx, dy) }));
+    const { slots, height } = stackLayout(column.box, [
+      ...(staying.get(column.id) ?? []),
+      ...cards,
+    ]);
+    if (height > MAX_SIZE) return undefined;
+    const boxes = new Map(cards.map(({ id }) => [id, slots.get(id)!]));
+    const first = [...boxes.values()].reduce((a, b) => (b.y < a.y ? b : a));
+    const guide: Guide = {
+      axis: 'y',
+      at: gapAbove(first),
+      from: first.x,
+      to: first.x + first.width,
+    };
+    return { boxes, guide };
+  };
+};
+
 const drag = (
   s: Session,
   ids: readonly bigint[],
@@ -86,7 +133,19 @@ const drag = (
     .filter(item => !from.has(item.id))
     .map(s.motion.shownBox)
     .filter(box => intersects(box, view));
+  // A dragged column carries its notes, so they don't land anywhere new.
+  const items = [...from.keys()].map(id => s.data.get().items.get(id));
+  const notes = new Map(
+    [...from].filter((_, i) => items[i]?.kind.tag === 'Note')
+  );
+  const notesBox = bounds(notes.values());
+  const land =
+    notesBox && !items.some(i => i?.kind.tag === 'Frame' && i.kind.value.column)
+      ? landing(s, notes, notesBox)
+      : undefined;
   let moved = false;
+  let shown = new Map<bigint, Box>();
+  let landed: Map<bigint, Box> | undefined;
   return {
     move({ at, e }) {
       let dx = at.x - start.x;
@@ -94,7 +153,10 @@ const drag = (
       const { zoom } = s.camera.get();
       moved ||= Math.hypot(dx, dy) * zoom > SLOP;
       if (!moved) return;
-      if (outer && !e.altKey) {
+      const into = land?.(dx, dy);
+      landed = into?.boxes;
+      if (into) s.draft.set({ guides: [into.guide] });
+      else if (outer && !e.altKey) {
         const snapped = snap(moveBox(outer, dx, dy), targets, SNAP / zoom);
         dx += snapped.dx;
         dy += snapped.dy;
@@ -102,13 +164,13 @@ const drag = (
       } else s.draft.set({});
       dx = Math.round(dx);
       dy = Math.round(dy);
-      s.motion.preview(
-        new Map([...from].map(([id, b]) => [id, moveBox(b, dx, dy)]))
-      );
+      shown = new Map([...from].map(([id, b]) => [id, moveBox(b, dx, dy)]));
+      s.motion.preview(shown);
       s.pointer.move(at.x, at.y, { tag: 'Drag', value: { dx, dy } });
     },
     up() {
       s.draft.set({});
+      if (landed) s.motion.preview(new Map([...shown, ...landed]));
       if (moved) void commit(s).then(onMoved);
       else onClick();
     },

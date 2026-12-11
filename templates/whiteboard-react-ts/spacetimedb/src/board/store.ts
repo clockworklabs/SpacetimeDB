@@ -12,6 +12,7 @@ import {
 } from '../limits';
 import type { Change, Ctx, Item, ItemData, Link, PointsData } from '../schema';
 import { expiryOf } from './boards';
+import { restack } from './columns';
 
 export type NewItem = Box & {
   color: number;
@@ -25,6 +26,9 @@ export type NewItem = Box & {
 
 const dataOf = ({ id: _id, boardId: _boardId, ...data }: Item): ItemData =>
   data;
+
+export const json = (value: unknown) =>
+  JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
 
 export const pointsOf = (ctx: Ctx, itemId: bigint) => {
   const row = ctx.db.strokePoints.itemId.find(itemId);
@@ -83,6 +87,10 @@ class BoardWriter {
   item(id: bigint) {
     const row = this.ctx.db.item.id.find(id);
     return row?.boardId === this.boardId ? row : undefined;
+  }
+
+  items() {
+    return this.ctx.db.item.boardId.filter(this.boardId);
   }
 
   #checkAdd({ points, ...data }: NewItem) {
@@ -230,6 +238,27 @@ class BoardWriter {
     this.change.links.push({ link: linkData(row), existedBefore: true });
   }
 
+  /** Forgets writes that left an item as it was, stamp included. */
+  dropNoOps() {
+    const first = new Map<bigint, ItemData | undefined>();
+    for (const { id, before } of this.change.items)
+      if (!first.has(id)) first.set(id, before?.item);
+    const same = new Set<bigint>();
+    for (const [id, was] of first) {
+      const now = this.item(id);
+      if (
+        !was ||
+        !now ||
+        json({ ...dataOf(now), stamp: was.stamp }) !== json(was)
+      )
+        continue;
+      this.ctx.db.item.id.update({ ...now, stamp: was.stamp });
+      same.add(id);
+    }
+    if (same.size)
+      this.change.items = this.change.items.filter(c => !same.has(c.id));
+  }
+
   save() {
     this.#usage.expiresAt = expiryOf(this.ctx, this.#usage);
     this.ctx.db.boardUsage.boardId.update(this.#usage);
@@ -251,6 +280,8 @@ export const editBoard = (
 ) => {
   const writer = new BoardWriter(ctx, boardId);
   edit(writer);
+  restack(writer);
+  writer.dropNoOps();
   writer.save();
   return writer.change;
 };

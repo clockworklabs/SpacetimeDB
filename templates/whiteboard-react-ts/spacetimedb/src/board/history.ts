@@ -10,12 +10,9 @@ import type {
 } from '../schema';
 import { olderThan } from './access';
 import { heldByOther } from './selection';
-import { editBoard, type BoardWriter } from './store';
+import { editBoard, json, type BoardWriter } from './store';
 
 const NO_MERGE: Merge = { tag: 'None' };
-
-const json = (value: unknown) =>
-  JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
 
 const byteSize = (change: Change) => json(change).length;
 

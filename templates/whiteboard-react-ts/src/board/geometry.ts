@@ -66,8 +66,7 @@ export const encloses = (outer: Box, inner: Box) =>
   inner.x + inner.width <= outer.x + outer.width &&
   inner.y + inner.height <= outer.y + outer.height;
 
-export const contains = (b: Box, p: Point) =>
-  p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+export { contains } from '../../spacetimedb/src/stack.ts';
 
 export const moveBox = (b: Box, dx: number, dy: number): Box => ({
   ...b,

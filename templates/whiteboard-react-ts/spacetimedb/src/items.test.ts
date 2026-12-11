@@ -110,10 +110,17 @@ describe('items', () => {
     ).toThrow('not on this board');
   });
 
-  it('adds a frame and edits its title', () => {
+  it('adds a frame and edits its title, keeping it a column', () => {
     const test = newTest();
     const [alice] = onBoard(test, CODE, 'alice');
-    const frame = { x: 0, y: 0, width: 600, height: 400, color: 2 };
+    const frame = {
+      x: 0,
+      y: 0,
+      width: 600,
+      height: 400,
+      color: 2,
+      column: true,
+    };
     expect(() =>
       alice.call(m.addFrame, { ...frame, title: 'x'.repeat(81) })
     ).toThrow('long');
@@ -122,7 +129,7 @@ describe('items', () => {
     alice.call(m.editText, { itemId: row.id, text: 'Went well' });
     expect(items(test)[0].kind).toEqual({
       tag: 'Frame',
-      value: { title: 'Went well' },
+      value: { title: 'Went well', column: true },
     });
   });
 

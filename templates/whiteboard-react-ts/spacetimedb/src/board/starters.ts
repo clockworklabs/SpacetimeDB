@@ -4,7 +4,7 @@ const WIDTH = 520;
 const HEIGHT = 720;
 const GAP = 40;
 
-/** Frames side by side, centered on the view a new board opens at. */
+/** Columns side by side, centered on the view a new board opens at. */
 const columns = (frames: [title: string, color: number][]): NewItem[] => {
   const left = -(frames.length * WIDTH + (frames.length - 1) * GAP) / 2;
   return frames.map(([title, color], i) => ({
@@ -13,7 +13,7 @@ const columns = (frames: [title: string, color: number][]): NewItem[] => {
     width: WIDTH,
     height: HEIGHT,
     color,
-    kind: { tag: 'Frame', value: { title } },
+    kind: { tag: 'Frame', value: { title, column: true } },
   }));
 };
 

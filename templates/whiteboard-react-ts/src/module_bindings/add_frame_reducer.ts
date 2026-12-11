@@ -17,4 +17,5 @@ export default {
   height: __t.i32(),
   color: __t.u8(),
   title: __t.string(),
+  column: __t.bool(),
 };
