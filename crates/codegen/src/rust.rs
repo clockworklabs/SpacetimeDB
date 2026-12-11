@@ -11,6 +11,7 @@ use crate::util::{
 };
 use crate::CodegenOptions;
 use crate::DroppedSchema;
+use crate::MigrationFiles;
 use crate::OutputFile;
 use convert_case::{Case, Casing};
 use spacetimedb_lib::sats::layout::PrimitiveType;
@@ -772,7 +773,7 @@ impl {func_name} for super::RemoteProcedures {{
         }]
     }
 
-    fn generate_migration(&self, dropped: &DroppedSchema) -> anyhow::Result<OutputFile> {
+    fn generate_migration(&self, dropped: &DroppedSchema) -> anyhow::Result<MigrationFiles> {
         Ok(migration::generate_migration(dropped))
     }
 }

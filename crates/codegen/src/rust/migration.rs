@@ -1,13 +1,19 @@
 //! Generates the skeleton of a manual migration, as Rust module code.
 //!
-//! The output declares the dropped tables of the old schema in a `#[spacetimedb::migration]` module,
-//! and a `migrate` function for the user to fill in.
-//! Unlike the rest of this crate, the output is *module* code, not client code,
-//! and the user is expected to edit it.
+//! The output is two files, so that the migration can be generated again without losing the user's work:
+//!
+//! - One declares the dropped tables of the old schema in a `#[spacetimedb::migration]` module.
+//!   It's generated anew every time, and the user doesn't edit it.
+//! - The other, a submodule of the first, holds a `migrate` function for the user to fill in.
+//!   It's only written if it doesn't exist yet.
+//!
+//! The attribute must sit on an inline module, since a macro can't see the items of `mod dropped;`,
+//! which is why the tables are the parent and the function is the submodule, not the reverse.
+//! Unlike the rest of this crate, the output is *module* code, not client code.
 
 use super::{type_ref_name, write_type_in_context, Indenter, TypeContext, INDENT};
 use crate::code_indenter::CodeIndenter;
-use crate::{DroppedSchema, OutputFile};
+use crate::{DroppedSchema, MigrationFiles, OutputFile, GENERATED_MIGRATION_MARKER};
 use convert_case::{Case, Casing};
 use itertools::Itertools;
 use spacetimedb_lib::db::raw_def::v9::TableAccess;
@@ -19,7 +25,10 @@ use spacetimedb_schema::type_for_generate::{AlgebraicTypeDef, AlgebraicTypeUse};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Deref;
 
-pub(super) fn generate_migration(dropped: &DroppedSchema) -> OutputFile {
+/// The name of the submodule, and so of the file, that holds the `migrate` function.
+const MIGRATE_MOD: &str = "migrate";
+
+pub(super) fn generate_migration(dropped: &DroppedSchema) -> MigrationFiles {
     let module = dropped.old;
     let hash = dropped.hash.to_hex();
     let mod_name = format!("migration_{}", &hash[..16]);
@@ -45,11 +54,11 @@ pub(super) fn generate_migration(dropped: &DroppedSchema) -> OutputFile {
 
     print_header(out, &hash, &mod_name);
     writeln!(out);
-    writeln!(out, "use spacetimedb::MigrationContext;");
+    writeln!(out, "mod {MIGRATE_MOD};");
     writeln!(out);
 
     writeln!(out, "#[spacetimedb::migration(");
-    writeln!(out, "{INDENT}function = migrate,");
+    writeln!(out, "{INDENT}function = {MIGRATE_MOD}::migrate,");
     writeln!(out, "{INDENT}hash = 0x{hash},");
     writeln!(out, ")]");
     if tables.is_empty() {
@@ -71,13 +80,24 @@ pub(super) fn generate_migration(dropped: &DroppedSchema) -> OutputFile {
             }
         });
     }
-    writeln!(out);
 
-    define_migrate_fn(out, &tables, &dropped.removed);
+    let mut migrate = CodeIndenter::new(String::new(), INDENT);
+    print_migrate_header(&mut migrate, &hash);
+    writeln!(migrate);
+    writeln!(migrate, "use super::Dropped;");
+    writeln!(migrate, "use spacetimedb::MigrationContext;");
+    writeln!(migrate);
+    define_migrate_fn(&mut migrate, &tables, &dropped.removed);
 
-    OutputFile {
-        filename: format!("{mod_name}.rs"),
-        code: output.into_inner(),
+    MigrationFiles {
+        dropped: OutputFile {
+            filename: format!("{mod_name}.rs"),
+            code: output.into_inner(),
+        },
+        migrate: OutputFile {
+            filename: format!("{mod_name}/{MIGRATE_MOD}.rs"),
+            code: migrate.into_inner(),
+        },
     }
 }
 
@@ -127,10 +147,14 @@ fn print_header(out: &mut Indenter, hash: &str, mod_name: &str) {
     writeln!(
         out,
         "\
+{GENERATED_MIGRATION_MARKER} Don't edit this file:
+// generating the migration again overwrites it.
+//
 // A migration from the database schema with hash
 // {hash}.
 //
-// Include it in your module with `mod {mod_name};`, then fill in `migrate`.
+// Include it in your module with `mod {mod_name};`,
+// then fill in `migrate` in the `{MIGRATE_MOD}` submodule, which is yours to edit.
 //
 // When this module is published to a database with that schema,
 // every table that the new schema removes or changes incompatibly is moved under `dropped`,
@@ -138,8 +162,20 @@ fn print_header(out: &mut Indenter, hash: &str, mod_name: &str) {
 // of the update, to copy the rows worth keeping into the new tables. The dropped tables are
 // deleted after it returns. If it fails, the publish is aborted and the database is unchanged.
 //
-// `mod dropped` declares the old schema of those tables. Don't change it, but you can remove
-// tables you don't need to read from."
+// `mod dropped` declares the old schema of those tables."
+    );
+}
+
+fn print_migrate_header(out: &mut Indenter, hash: &str) {
+    writeln!(
+        out,
+        "\
+// The migration from the database schema with hash
+// {hash}.
+//
+// `spacetime migrate generate` wrote this file once, and won't overwrite it.
+// The tables it reads from are declared in `mod dropped` of the parent module,
+// which is generated anew whenever the migration is."
     );
 }
 
@@ -147,14 +183,14 @@ fn define_migrate_fn(out: &mut Indenter, tables: &[(&TableDef, String)], removed
     writeln!(
         out,
         "\
-/// Copies the rows the new schema should keep out of the tables in [`dropped`].
+/// Copies the rows the new schema should keep out of the tables in [`super::dropped`].
 ///
 /// Anything not copied is lost once this returns."
     );
     if tables.is_empty() {
         block(
             out,
-            "fn migrate(_ctx: &MigrationContext<Dropped>) -> Result<(), String>",
+            "pub(super) fn migrate(_ctx: &MigrationContext<Dropped>) -> Result<(), String>",
             |out| {
                 writeln!(out, "// No tables are dropped by this migration.");
                 writeln!(out, "Ok(())");
@@ -165,7 +201,7 @@ fn define_migrate_fn(out: &mut Indenter, tables: &[(&TableDef, String)], removed
     let is_removed = |table: &TableDef| removed.contains(&table.name);
     block(
         out,
-        "fn migrate(ctx: &MigrationContext<Dropped>) -> Result<(), String>",
+        "pub(super) fn migrate(ctx: &MigrationContext<Dropped>) -> Result<(), String>",
         |out| {
             writeln!(out, "// TODO: Copy the rows of each dropped table into the new tables.");
             // Only a changed table has a new version to copy rows into.
