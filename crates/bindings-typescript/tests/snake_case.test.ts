@@ -24,27 +24,52 @@ function expectLiteral<T extends string>(
 }
 
 describe('toSnakeCase', () => {
-  test('the SnakeCase type gives the value toSnakeCase returns', () => {
+  // Each expected value is the output of `convert_case` 0.6 `Case::Snake`,
+  // which the server uses to derive names, for the same input.
+  test('toSnakeCase and the SnakeCase type both give the server name', () => {
     expectLiteral(toSnakeCase('fooBar'), 'foo_bar');
+    expectLiteral(toSnakeCase('FooBar'), 'foo_bar');
     expectLiteral(toSnakeCase('foo_bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('someIdentifier-name'), 'some_identifier_name');
-    // A capital always gets an underscore before it, even at the start or
-    // after a separator.
-    expectLiteral(toSnakeCase('FooBar'), '_foo_bar');
-    expectLiteral(toSnakeCase('User_Name'), '_user__name');
-    expectLiteral(toSnakeCase('foo-Bar'), 'foo__bar');
-    expectLiteral(toSnakeCase('fooBAR'), 'foo_b_a_r');
-    expectLiteral(toSnakeCase('foo2Bar'), 'foo2_bar');
-    // A run of dashes and whitespace is one underscore.
     expectLiteral(toSnakeCase('foo-bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo--bar'), 'foo_bar');
     expectLiteral(toSnakeCase('foo bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo - \tbar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo-_bar'), 'foo__bar');
-    // Only ASCII capitals get an underscore.
-    expectLiteral(toSnakeCase('\u00c9cole\u00c9'), '\u00e9cole\u00e9');
+    expectLiteral(toSnakeCase('foo--bar'), 'foo_bar');
+    expectLiteral(toSnakeCase('foo__bar'), 'foo_bar');
+    expectLiteral(toSnakeCase('foo-_bar'), 'foo_bar');
+    expectLiteral(toSnakeCase('foo_Bar'), 'foo_bar');
+    expectLiteral(toSnakeCase('foo-Bar'), 'foo_bar');
+    expectLiteral(toSnakeCase('User_Name'), 'user_name');
+    expectLiteral(toSnakeCase('someIdentifier-name'), 'some_identifier_name');
+    expectLiteral(toSnakeCase('some_Identifier-name'), 'some_identifier_name');
+    expectLiteral(toSnakeCase('fooBAR'), 'foo_bar');
+    expectLiteral(toSnakeCase('HTTPServer'), 'http_server');
+    expectLiteral(toSnakeCase('parseHTTPResponse'), 'parse_http_response');
+    expectLiteral(toSnakeCase('XMLHttpRequest'), 'xml_http_request');
+    expectLiteral(toSnakeCase('foo2Bar'), 'foo_2_bar');
+    expectLiteral(toSnakeCase('foo2bar'), 'foo_2_bar');
+    expectLiteral(toSnakeCase('player2'), 'player_2');
+    expectLiteral(toSnakeCase('player2Score'), 'player_2_score');
+    expectLiteral(toSnakeCase('Player1'), 'player_1');
+    expectLiteral(toSnakeCase('v2'), 'v_2');
+    expectLiteral(toSnakeCase('ab12CD34ef'), 'ab_12_cd_34_ef');
+    expectLiteral(toSnakeCase('A'), 'a');
     expectLiteral(toSnakeCase('a'), 'a');
+    expectLiteral(toSnakeCase('aB'), 'a_b');
+    expectLiteral(toSnakeCase('AB'), 'ab');
+    expectLiteral(toSnakeCase('ABc'), 'a_bc');
+    expectLiteral(toSnakeCase('_foo'), 'foo');
+    expectLiteral(toSnakeCase('foo_'), 'foo');
+    expectLiteral(toSnakeCase('__foo'), 'foo');
+    expectLiteral(toSnakeCase('-foo'), 'foo');
+    expectLiteral(toSnakeCase('ÉcoleÉ'), 'école_é');
+    expectLiteral(toSnakeCase('écoleÉtude'), 'école_étude');
+    expectLiteral(toSnakeCase('myTable_v2'), 'my_table_v_2');
+    expectLiteral(toSnakeCase('ID'), 'id');
+    expectLiteral(toSnakeCase('userID'), 'user_id');
+    expectLiteral(toSnakeCase('userId'), 'user_id');
+    expectLiteral(toSnakeCase('getHTTP2Stream'), 'get_http_2_stream');
     expectLiteral(toSnakeCase(''), '');
+    // Only a space counts as whitespace, as on the server.
+    expectLiteral(toSnakeCase('foo\tbar'), 'foo\tbar');
   });
 
   test('expectLiteral accepts only a single literal type', () => {

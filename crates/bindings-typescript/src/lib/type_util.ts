@@ -119,52 +119,60 @@ export type NestAccessors<T extends Record<string, unknown>> = Readonly<
   }>;
 };
 
-type AsciiUpper =
-  | 'A'
-  | 'B'
-  | 'C'
-  | 'D'
-  | 'E'
-  | 'F'
-  | 'G'
-  | 'H'
-  | 'I'
-  | 'J'
-  | 'K'
-  | 'L'
-  | 'M'
-  | 'N'
-  | 'O'
-  | 'P'
-  | 'Q'
-  | 'R'
-  | 'S'
-  | 'T'
-  | 'U'
-  | 'V'
-  | 'W'
-  | 'X'
-  | 'Y'
-  | 'Z';
-type SnakeSeparator = '-' | ' ' | '\t' | '\n' | '\r';
-type SkipSnakeSeparators<S extends string> =
-  S extends `${SnakeSeparator}${infer Tail}` ? SkipSnakeSeparators<Tail> : S;
+type Digit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+type SnakeSeparator = '_' | '-' | ' ';
+type CharKind<C extends string> = C extends Digit
+  ? 'digit'
+  : Uppercase<C> extends Lowercase<C>
+    ? 'other'
+    : C extends Uppercase<C>
+      ? 'upper'
+      : 'lower';
+type FirstChar<S extends string> = S extends `${infer C}${string}` ? C : '';
+// A new word starts at `C` when the characters around it are one of these.
+type StartsWord<Prev extends string, C extends string, Next extends string> = [
+  CharKind<Prev>,
+  CharKind<C>,
+] extends
+  | ['lower', 'upper']
+  | ['upper', 'digit']
+  | ['digit', 'upper']
+  | ['digit', 'lower']
+  | ['lower', 'digit']
+  ? true
+  : [CharKind<Prev>, CharKind<C>, CharKind<Next>] extends [
+        'upper',
+        'upper',
+        'lower',
+      ]
+    ? true
+    : false;
+type AppendWord<Out extends string, Word extends string> = Word extends ''
+  ? Out
+  : Out extends ''
+    ? Word
+    : `${Out}_${Word}`;
+type SnakeCaseImpl<
+  S extends string,
+  Prev extends string,
+  Out extends string,
+  Word extends string,
+> = S extends `${infer C}${infer Tail}`
+  ? C extends SnakeSeparator
+    ? SnakeCaseImpl<Tail, C, AppendWord<Out, Word>, ''>
+    : StartsWord<Prev, C, FirstChar<Tail>> extends true
+      ? SnakeCaseImpl<Tail, C, AppendWord<Out, Word>, Lowercase<C>>
+      : SnakeCaseImpl<Tail, C, Out, `${Word}${Lowercase<C>}`>
+  : AppendWord<Out, Word>;
 
 /**
- * The type of `toSnakeCase(s)`, following that function step by step:
- * - an underscore goes before every ASCII capital, including the first
- *   character ("FooBar" -> "_foo_bar")
- * - each run of dashes and whitespace becomes one underscore
- *   ("some-name" -> "some_name")
- * - everything is lowercased
+ * The type of `toSnakeCase(s)`: the name the server derives for an accessor
+ * under the snake-case policy, e.g. "parseHTTPResponse2" becomes
+ * "parse_http_response_2". See `toSnakeCase` for the rule.
  */
-export type SnakeCase<S extends string> = S extends `${infer Head}${infer Tail}`
-  ? Head extends AsciiUpper
-    ? `_${Lowercase<Head>}${SnakeCase<Tail>}`
-    : Head extends SnakeSeparator
-      ? `_${SnakeCase<SkipSnakeSeparators<Tail>>}`
-      : `${Lowercase<Head>}${SnakeCase<Tail>}`
-  : Lowercase<S>;
+export type SnakeCase<S extends string> = string extends S
+  ? Lowercase<S>
+  : SnakeCaseImpl<S, '', '', ''>;
 
 type PascalCaseImpl<S extends string> = S extends `${infer Head}_${infer Tail}`
   ? `${Capitalize<Head>}${PascalCaseImpl<Tail>}`
