@@ -54,6 +54,7 @@ enum-map.workspace = true
 flate2.workspace = true
 futures.workspace = true
 futures-util.workspace = true
+getrandom02.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 humantime.workspace = true

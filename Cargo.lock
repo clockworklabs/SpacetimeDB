@@ -8567,6 +8567,7 @@ dependencies = [
  "flate2",
  "futures",
  "futures-util",
+ "getrandom 0.2.16",
  "http",
  "http-body-util",
  "humantime",
