@@ -121,6 +121,8 @@ jobs:
               --json 'workflow,state,name' |
               jq '.[]
                 | select(.workflow != "Discord notifications")
+                # This can fail when a stacked PR merges into master
+                | select((.workflow == "Git tree checks" and .name == "Based on `master`") | not)
                 | select(.state != "SUCCESS" and .state != "NEUTRAL" and .state != "SKIPPED")
               ' |
               jq -r '"\(.workflow) / \(.name): \(.state)"'
