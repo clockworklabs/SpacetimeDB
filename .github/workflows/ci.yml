@@ -171,7 +171,7 @@ jobs:
 
       - &verify-openssl-assembler
         name: Verify OpenSSL assembler
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.OPENSSL_RUST_USE_NASM == '1'
         shell: pwsh
         run: nasm -v
 
@@ -299,6 +299,18 @@ jobs:
       OPENSSL_RUST_USE_NASM: "1"
     steps: *upload-build-artifact-steps
 
+  upload-build-artifacts-windows-arm64:
+    needs: [merge_queue_noop, lints]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    name: Upload build artifacts (Windows ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    env:
+      RUST_BACKTRACE: full
+      ARTIFACT_SUFFIX: windows-arm64
+      EXE_SUFFIX: .exe
+    steps: *upload-build-artifact-steps
+
   smoketest_build_linux:
     needs: [upload-build-artifacts-linux]
     name: Build smoketests (Linux)
@@ -383,6 +395,18 @@ jobs:
       ARTIFACT_SUFFIX: windows
       EXE_SUFFIX: .exe
       OPENSSL_RUST_USE_NASM: "1"
+      SMOKETEST_SUITE: all
+    steps: *smoketest-build-steps
+
+  smoketest_build_windows_arm64:
+    needs: [upload-build-artifacts-windows-arm64]
+    name: Build smoketests (Windows ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    env:
+      RUST_BACKTRACE: full
+      ARTIFACT_SUFFIX: windows-arm64
+      EXE_SUFFIX: .exe
       SMOKETEST_SUITE: all
     steps: *smoketest-build-steps
 
@@ -570,6 +594,22 @@ jobs:
       PARTITION_COUNT: 4
     steps: *smoketest-partition-steps
 
+  smoketest_partitions_windows_arm64:
+    needs: [smoketest_build_windows_arm64]
+    name: Smoketests (Windows ARM64 ${{ matrix.partition }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4]
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: full
+      SPACETIMEDB_CPP_DIR: ${{ github.workspace }}/crates/bindings-cpp
+      ARTIFACT_SUFFIX: windows-arm64
+      PARTITION_COUNT: 4
+    steps: *smoketest-partition-steps
+
   # this is a no-op version of the above check with a trivially-passing body.
   # we can't just let the check be entirely skipped because each matrix target is a required check,
   # and skipping this check means that the matrix isn't "populated" so the required checks wouldn't be met.
@@ -585,6 +625,10 @@ jobs:
           - name: Windows 2/4
           - name: Windows 3/4
           - name: Windows 4/4
+          - name: Windows ARM64 1/4
+          - name: Windows ARM64 2/4
+          - name: Windows ARM64 3/4
+          - name: Windows ARM64 4/4
     # These no-op jobs only preserve required smoketest check names after CI reuse or for docs-only changes.
     runs-on: spacetimedb-linux-small
     steps:
@@ -1595,6 +1639,7 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, runner: spacetimedb-linux-small }
           - { target: aarch64-apple-darwin, runner: macos-latest }
           - { target: x86_64-pc-windows-msvc, runner: windows-latest }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     env:
       # Make action Node runtimes use the filtered CA bundle created by the setup action.
@@ -1649,6 +1694,7 @@ jobs:
           - { target: x86_64-unknown-linux-gnu }
           - { target: aarch64-apple-darwin }
           - { target: x86_64-pc-windows-msvc }
+          - { target: aarch64-pc-windows-msvc }
     # These no-op jobs only preserve required update-flow check names after CI reuse or for docs-only changes.
     runs-on: spacetimedb-linux-small
     steps:
