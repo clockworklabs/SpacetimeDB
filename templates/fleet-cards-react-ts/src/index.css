@@ -1,0 +1,201 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --space: #060606;
+  --surface: #141416;
+  --n1: #e6e9f0;
+  --n3: #b6c0cf;
+  --n4: #6f7987;
+  --n5: #363840;
+  --n6: #202126;
+  --text: #f4f6fc;
+  --green: #4cf490;
+  --blue: #02befa;
+  --yellow: #fbdc8e;
+  --teal: #00ccb4;
+  --orange: #ff9e9e;
+  --red: #ff4c4c;
+  --mark: #f4f6fc;
+  --disc: #090a0c;
+  --ring-grey: #8d929b;
+  --line: rgb(213 216 222 / 55%);
+  --rail: #b9bec6;
+  --channel: #0b0c0e;
+  --bloom: drop-shadow(0 0 1.6px rgb(255 255 255 / 45%));
+  --card-w: 150px;
+  --card-h: 224px;
+  --sans: Inter, 'Segoe UI', Arial, sans-serif;
+  --mono: 'Source Code Pro', ui-monospace, Consolas, monospace;
+
+  color-scheme: dark;
+  font-family: var(--sans);
+  color: var(--text);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background:
+    radial-gradient(60% 50% at 5% 105%, rgb(76 244 144 / 9%), transparent 70%),
+    var(--space);
+  background-attachment: fixed;
+  margin: 0;
+  min-height: 100vh;
+  min-width: 320px;
+}
+
+body::before {
+  background-image:
+    linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 4%) 1px, transparent 1px);
+  background-position: center;
+  background-size: 56px 56px;
+  content: '';
+  inset: 0;
+  mask-image: radial-gradient(ellipse at center, #000 10%, transparent 72%);
+  pointer-events: none;
+  position: fixed;
+  z-index: -1;
+}
+
+body::after {
+  animation: twinkle 7s ease-in-out infinite alternate;
+  background-image:
+    radial-gradient(1px 1px at 23px 41px, #fff, transparent),
+    radial-gradient(1px 1px at 131px 97px, #cfe0ff, transparent),
+    radial-gradient(1.5px 1.5px at 211px 19px, #fff, transparent),
+    radial-gradient(1px 1px at 67px 173px, #fff, transparent),
+    radial-gradient(1px 1px at 179px 229px, #ffe9c9, transparent),
+    radial-gradient(1px 1px at 251px 151px, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 89px 311px, #d9ccff, transparent),
+    radial-gradient(1px 1px at 367px 263px, #fff, transparent),
+    radial-gradient(2px 2px at 419px 73px, #fff, transparent),
+    radial-gradient(1px 1px at 307px 397px, #c9ffe0, transparent),
+    radial-gradient(1.5px 1.5px at 151px 547px, #fff, transparent),
+    radial-gradient(2px 2px at 613px 331px, #cfe0ff, transparent),
+    radial-gradient(1px 1px at 487px 619px, #fff, transparent);
+  background-size:
+    277px 277px,
+    277px 277px,
+    277px 277px,
+    277px 277px,
+    277px 277px,
+    277px 277px,
+    449px 449px,
+    449px 449px,
+    449px 449px,
+    449px 449px,
+    701px 701px,
+    701px 701px,
+    701px 701px;
+  content: '';
+  inset: 0;
+  opacity: 0.9;
+  pointer-events: none;
+  position: fixed;
+  z-index: -1;
+}
+
+@keyframes twinkle {
+  to {
+    opacity: 0.55;
+  }
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+.label {
+  color: var(--n4);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.value {
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
+button {
+  --fill: var(--green);
+
+  background:
+    linear-gradient(135deg, transparent 7px, var(--fill) 7.5px) left / 51% 100%
+      no-repeat,
+    linear-gradient(-45deg, transparent 7px, var(--fill) 7.5px) right / 51% 100%
+      no-repeat;
+  border: 0;
+  color: var(--space);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 0.7rem 1.3rem;
+  text-transform: uppercase;
+}
+
+button:hover:not(:disabled) {
+  --fill: var(--text);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+button.large {
+  font-size: 0.9375rem;
+  padding: 0.95rem 2.2rem;
+}
+
+button.secondary {
+  background: transparent;
+  border: 1px solid var(--n5);
+  color: var(--n1);
+}
+
+button.secondary:hover:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+input {
+  background: rgb(13 13 14 / 80%);
+  border: 1px solid var(--n5);
+  border-radius: 0;
+  padding: 0.7rem 0.8rem;
+}
+
+input:focus-visible {
+  border-color: var(--green);
+  outline: none;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::after {
+    animation: none;
+  }
+}

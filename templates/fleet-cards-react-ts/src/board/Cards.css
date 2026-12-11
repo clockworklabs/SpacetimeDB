@@ -1,0 +1,745 @@
+.stat {
+  align-items: center;
+  color: var(--n3);
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.stat .icon {
+  flex: none;
+  width: 11px;
+}
+
+.stat-cost {
+  color: var(--blue);
+}
+
+.stat-value {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.stat-hull.damaged,
+.stat-hull.damaged .stat-value {
+  color: var(--red);
+}
+
+:is(.unit, .hand-card, .mothership, .slot) {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0;
+  padding: 0;
+  text-transform: none;
+}
+
+:is(.hand-card, .mothership, .slot):disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.unit {
+  display: grid;
+  flex: none;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  height: var(--ship);
+  padding: 0 0 2px;
+  position: relative;
+  transition: translate 0.18s;
+  width: var(--unit-w);
+}
+
+.unit[aria-disabled='true'] {
+  cursor: default;
+}
+
+@keyframes land {
+  from {
+    filter: brightness(3);
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+.unit.landing {
+  animation: land 0.42s var(--impact) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+
+.unit.landing .unit-ring::after {
+  animation: ring-pulse 0.5s calc(var(--impact) + 0.1s) ease-out backwards;
+  border: 2px solid var(--side);
+  border-radius: 50%;
+  content: '';
+  inset: -2px;
+  opacity: 0;
+  position: absolute;
+}
+
+@keyframes ring-pulse {
+  from {
+    opacity: 0.9;
+    scale: 0.7;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1.55;
+  }
+}
+
+.unit-art {
+  display: block;
+  margin-bottom: 3px;
+  position: relative;
+  width: 104px;
+}
+
+.zone.ally .unit.idle {
+  --mark: #aab1bd;
+}
+
+.zone.ally .unit.idle .emblem-glyphs {
+  opacity: 0.3;
+}
+
+.zone.ally .unit.idle .emblem.holo :is(.ship-art, .emblem-glyphs) {
+  filter: none;
+}
+
+.zone.ally .unit.idle .emblem.holo .emblem-mark::after {
+  display: none;
+}
+
+.zone.ally .unit.idle .unit-name {
+  color: var(--n4);
+}
+
+.zone.ally .unit.idle .unit-stats {
+  opacity: 0.6;
+}
+
+.unit-ring {
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  height: 114px;
+  left: 50%;
+  position: absolute;
+  top: -5px;
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+  translate: -50% 0;
+  width: 114px;
+}
+
+.unit.can-attack .emblem-glyphs {
+  animation: glyphs-ready 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes glyphs-ready {
+  from {
+    filter: drop-shadow(0 0 0 var(--side));
+    opacity: 0.55;
+  }
+
+  to {
+    filter: drop-shadow(0 0 3px var(--side));
+    opacity: 1;
+  }
+}
+
+.unit.can-attack:hover {
+  translate: 0 -4px;
+}
+
+.unit.selected {
+  --glyph: var(--text);
+
+  translate: 0 -12px;
+}
+
+.unit.selected .unit-ring {
+  border-color: var(--text);
+  box-shadow: 0 0 10px rgb(255 255 255 / 45%);
+}
+
+.unit.selected .emblem-glyphs {
+  animation: none;
+  opacity: 1;
+}
+
+/* A monospace letter is up to 0.6em wide, plus the letter-spacing. The
+   12px is the ability mark. */
+.unit-name {
+  align-items: center;
+  color: var(--n3);
+  display: flex;
+  font-family: var(--mono);
+  font-size: clamp(
+    0.4375rem,
+    (var(--unit-w) - 12px) / 0.7 / var(--letters),
+    0.625rem
+  );
+  font-weight: 600;
+  height: 12px;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  max-width: 100%;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.unit-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unit-ability {
+  background: var(--glyph);
+  flex: none;
+  height: 5px;
+  margin-left: 6px;
+  rotate: 45deg;
+  width: 5px;
+}
+
+/* A border cannot follow clip-path cuts, so the plate is two clipped layers. */
+.unit-stats {
+  --plate: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 24px;
+  isolation: isolate;
+  position: relative;
+  width: 92px;
+}
+
+.unit-stats::before,
+.unit-stats::after {
+  clip-path: var(--plate);
+  content: '';
+  position: absolute;
+  z-index: -1;
+}
+
+.unit-stats::before {
+  background: var(--line);
+  inset: 0;
+  opacity: 0.7;
+}
+
+.unit-stats::after {
+  background: #0a0b0d;
+  inset: 1px;
+}
+
+.unit-stats .stat + .stat {
+  border-left: 1px solid color-mix(in srgb, var(--n1) 22%, transparent);
+}
+
+.hand-slot {
+  flex: 0 1 var(--card-w);
+  height: var(--card-h);
+  min-width: 64px;
+  position: relative;
+}
+
+.hand-slot:last-child {
+  flex-shrink: 0;
+}
+
+.hand-card {
+  --tint: var(--n4);
+  --glyph: var(--green);
+
+  display: block;
+  height: 100%;
+  position: relative;
+  text-align: left;
+  transform-origin: 50% 100%;
+  transition:
+    translate 0.18s,
+    scale 0.18s,
+    filter 0.18s;
+  width: var(--card-w);
+}
+
+.hand-card.spell {
+  --tint: var(--green);
+  --glyph: var(--tint);
+}
+
+.hand-card.spell.harm {
+  --tint: var(--red);
+}
+
+.hand-card.holo:not(.spell) {
+  --tint: var(--glyph);
+}
+
+.hand-card.holo .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 55%, transparent);
+}
+
+.hand-card.holo .card::after {
+  background:
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+    ),
+    linear-gradient(
+      115deg,
+      transparent 22%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 44%,
+      rgb(255 255 255 / 16%) 50%,
+      color-mix(in srgb, var(--glyph) 24%, transparent) 56%,
+      transparent 78%
+    );
+  content: '';
+  inset: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  position: absolute;
+}
+
+.hand-card.holo .frame-edge {
+  stroke: var(--glyph);
+}
+
+.hand-card.holo .frame-rail {
+  stroke: color-mix(in srgb, var(--glyph) 50%, #fff);
+}
+
+.hand-card.holo .frame-line {
+  stroke: color-mix(in srgb, var(--glyph) 45%, #fff);
+}
+
+.hand-card.holo .card-name {
+  color: color-mix(in srgb, var(--glyph) 40%, #fff);
+}
+
+.hand-slot .hand-card.holo {
+  transform: perspective(700px)
+    rotateX(calc((var(--lean-y, 0.5) - 0.5) * -18deg))
+    rotateY(calc((var(--lean-x, 0.5) - 0.5) * 22deg));
+  transition:
+    translate 0.18s,
+    scale 0.18s,
+    filter 0.18s,
+    transform 0.12s;
+}
+
+.hand-slot .hand-card.holo:hover:not(:disabled) .card::after {
+  background:
+    radial-gradient(
+      circle at calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%),
+      rgb(255 255 255 / 28%),
+      transparent 38%
+    ),
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+    ),
+    linear-gradient(
+        115deg,
+        rgb(255 76 76 / 42%),
+        rgb(251 220 142 / 42%),
+        rgb(76 244 144 / 42%),
+        rgb(2 190 250 / 42%),
+        rgb(176 123 255 / 42%),
+        rgb(255 76 76 / 42%)
+      )
+      calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%) / 300%
+      300%;
+}
+
+/* A sideways swipe scrolls the hand; any other drag moves the card. */
+.hand-card:not(:disabled) {
+  touch-action: pan-x;
+}
+
+.hand-card:disabled :is(.card-frame, .card-art, .stat .icon) {
+  opacity: 0.42;
+}
+
+.hand-card:disabled :is(.card-name, .card-ability, .card-keyword, .stat-value) {
+  color: var(--n3);
+}
+
+.hand-card:disabled .emblem.holo .emblem-mark::after {
+  display: none;
+}
+
+.hand-card.holo:disabled .card::after {
+  opacity: 0.4;
+}
+
+.hand-card.holo:disabled .card {
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 22%, transparent);
+}
+
+.hand-card:hover,
+.hand-card.armed {
+  scale: 1.08;
+  translate: 0 -10px;
+  z-index: 2;
+}
+
+.hand-card:hover:not(:disabled) {
+  filter: drop-shadow(
+    0 0 12px color-mix(in srgb, var(--tint) 55%, transparent)
+  );
+}
+
+.hand-card.armed:not(:disabled) {
+  filter: brightness(1.15) drop-shadow(0 0 6px var(--tint))
+    drop-shadow(0 0 20px var(--tint));
+}
+
+.hand-card.away {
+  visibility: hidden;
+}
+
+.card {
+  background:
+    linear-gradient(
+      110deg,
+      transparent 14%,
+      rgb(255 255 255 / 3.5%) 14% 40%,
+      transparent 40% 58%,
+      rgb(255 255 255 / 2.5%) 58% 64%,
+      transparent 64%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--tint, var(--n4)) 12%, transparent),
+      transparent 46%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--tint, var(--n4)) 9%, #121418),
+      #08090b
+    );
+  box-shadow: inset 0 0 12px
+    color-mix(in srgb, var(--tint, var(--n4)) 32%, transparent);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  inset: 0;
+  position: absolute;
+}
+
+.card-frame {
+  filter: var(--bloom);
+  inset: 0;
+  position: absolute;
+}
+
+.card-frame * {
+  fill: none;
+}
+
+.card-cost {
+  display: grid;
+  filter: var(--bloom);
+  height: 30px;
+  inset: 16px 0 auto;
+  place-items: center;
+  position: absolute;
+}
+
+.card-cost .stat {
+  gap: 8px;
+}
+
+.card-cost .icon {
+  width: 16px;
+}
+
+.card-cost .stat-value {
+  font-size: 1.4375rem;
+}
+
+.card-art {
+  left: 25px;
+  position: absolute;
+  top: 56px;
+  width: 100px;
+}
+
+.card-back .card-art {
+  left: 17px;
+  top: 54px;
+  width: 116px;
+}
+
+/* The constant is the box width over a letter's width per px of font size. */
+.card-name {
+  align-content: center;
+  display: grid;
+  font-family: var(--mono);
+  font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
+  font-weight: 700;
+  height: 22px;
+  inset: 164px 20px auto;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  position: absolute;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.card-foot {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  height: 16px;
+  inset: 192px 23px auto;
+  justify-content: center;
+  position: absolute;
+}
+
+.card-foot .stat-value {
+  font-size: 0.8125rem;
+}
+
+.card-type {
+  color: var(--n3);
+  font-family: var(--mono);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.card:not(.card-back) .emblem-disc {
+  fill: color-mix(in srgb, var(--glyph) 16%, var(--disc));
+}
+
+.card.has-ability .card-art {
+  left: 36px;
+  top: 50px;
+  width: 78px;
+}
+
+.hand-card:not(.holo) .has-ability .card-art::before {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--glyph) 35%, transparent),
+    transparent
+  );
+  content: '';
+  inset: -6px -24px;
+  position: absolute;
+}
+
+/* Flat sides up and down, clear of the frame and the text. */
+.card-art .emblem-shield {
+  rotate: 30deg;
+  transform-origin: 60px 60px;
+}
+
+.card-ability {
+  align-content: center;
+  color: var(--n1);
+  display: grid;
+  font-family: var(--mono);
+  font-size: clamp(0.4375rem, 400px / var(--letters), 0.5rem);
+  font-weight: 700;
+  height: 32px;
+  inset: 122px 20px auto;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  position: absolute;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.card-keyword {
+  color: var(--teal);
+}
+
+.cast {
+  /* The middle of the card, which may be wider than its slot. */
+  left: calc(var(--card-w) / 2);
+  position: absolute;
+  top: 48px;
+  translate: -50% 0;
+  z-index: 3;
+}
+
+.dragged-card {
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--tint) 70%, transparent)
+  );
+  height: var(--card-h);
+  pointer-events: none;
+  position: fixed;
+  scale: 1.05;
+  transition: none;
+  z-index: 30;
+}
+
+.dragged-card.returning {
+  scale: 1;
+  transition:
+    translate 0.18s ease-out,
+    scale 0.18s ease-out;
+}
+
+.bay .deck-pile {
+  justify-self: end;
+  margin-right: 34px;
+}
+
+.deck-pile {
+  display: block;
+  height: calc(var(--card-h) / 2);
+  position: relative;
+  width: calc(var(--card-w) / 2);
+}
+
+.deck-pile .card {
+  height: var(--card-h);
+  inset: auto auto 0 0;
+  scale: 0.5;
+  transform-origin: bottom left;
+  width: var(--card-w);
+}
+
+.deck-pile .card:nth-child(2) {
+  translate: 5px -5px;
+}
+
+.deck-pile .card:nth-child(3) {
+  translate: 10px -10px;
+}
+
+@media (max-width: 960px) {
+  .unit-name {
+    font-size: clamp(
+      0.4375rem,
+      (var(--unit-w) - 12px) / 0.64 / var(--letters),
+      0.59375rem
+    );
+    letter-spacing: 0.04em;
+  }
+}
+
+@media (max-width: 960px), (max-width: 1180px) and (max-height: 867px) {
+  .unit-art {
+    width: 84px;
+  }
+
+  .unit-ring {
+    height: 92px;
+    top: -4px;
+    width: 92px;
+  }
+
+  .unit-stats {
+    width: 84px;
+  }
+}
+
+@media (max-width: 860px) {
+  .unit {
+    flex: 0 1 var(--unit-w);
+    height: auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .unit-art {
+    width: 100%;
+  }
+
+  .unit-ring {
+    aspect-ratio: 1;
+    height: auto;
+    top: -3px;
+    width: calc(100% + 6px);
+  }
+
+  .unit-name {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+
+  .unit-stats {
+    height: 20px;
+    width: calc(100% - 6px);
+  }
+
+  .unit .stat {
+    gap: 3px;
+  }
+
+  .unit .stat .icon {
+    width: 9px;
+  }
+
+  .unit .stat-value {
+    font-size: 0.75rem;
+  }
+
+  .hand-slot {
+    flex-shrink: 0;
+  }
+
+  /* A scrolling hand clips anything that grows past its edge. */
+  .hand-card:hover,
+  .hand-card.armed {
+    scale: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unit,
+  .unit-ring::after,
+  .emblem-glyphs,
+  .unit-art::after {
+    animation: none !important;
+  }
+
+  .unit,
+  .unit-ring,
+  .hand-card,
+  .hand-slot .hand-card.holo {
+    transition: none;
+  }
+
+  .hand-slot .hand-card.holo {
+    transform: none;
+  }
+}

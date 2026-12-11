@@ -1,0 +1,89 @@
+.game-menu {
+  position: relative;
+}
+
+.gear {
+  background: none;
+  color: var(--n4);
+  display: grid;
+  height: 28px;
+  padding: 4px;
+  place-items: center;
+  transition: color 0.15s;
+  width: 28px;
+}
+
+.gear svg {
+  fill: none;
+  height: 100%;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  transition: rotate 0.3s ease-out;
+  width: 100%;
+}
+
+.gear:hover:not(:disabled),
+.gear[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.gear[aria-expanded='true'] svg {
+  rotate: 60deg;
+}
+
+.game-menu-list {
+  background: var(--surface);
+  border: 1px solid var(--n5);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 60%);
+  display: grid;
+  min-width: 160px;
+  padding: 6px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+}
+
+.game-menu-list button {
+  background: none;
+  color: var(--n1);
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+}
+
+/* A light, not a new label, so the menu keeps its width. */
+.game-menu-list button.switch {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.game-menu-list button.switch::after {
+  background: var(--n5);
+  border-radius: 50%;
+  content: '';
+  height: 8px;
+  width: 8px;
+}
+
+.game-menu-list button.switch[aria-pressed='true']::after {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+.game-menu-list button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.game-menu-list button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gear,
+  .gear svg {
+    transition: none;
+  }
+}
