@@ -44,7 +44,7 @@ use spacetimedb_schema::{
     },
 };
 #[cfg(feature = "durability")]
-use spacetimedb_snapshot::{BoxedPendingSnapshot, DynSnapshotRepo, ReconstructedSnapshot};
+use spacetimedb_snapshot::{DynSnapshotRepo, PersistSnapshot, ReconstructedSnapshot};
 use spacetimedb_table::tiered::{TieredDatabaseStorage, TieredStorageConfig};
 use spacetimedb_table::{indexes::RowPointer, table::RowRef};
 use std::borrow::Cow;
@@ -285,10 +285,12 @@ impl Locking {
     /// Returns an error if [`DynSnapshotRepo::create_snapshot`] returns an
     /// error.
     #[cfg(feature = "durability")]
-    pub fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>> {
-        Self::take_snapshot_internal(&self.committed_state, repo)?
-            .map(|(_offset, snap)| snap.sync_all().map_err(Into::into))
-            .transpose()
+    pub async fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>> {
+        if let Some(pending) = Self::take_snapshot_internal(&self.committed_state, repo)? {
+            return Ok(pending.await.map(Some)?);
+        }
+
+        Ok(None)
     }
 
     pub fn assert_system_tables_match(&self) -> Result<()> {
@@ -314,7 +316,7 @@ impl Locking {
     pub fn take_snapshot_internal(
         committed_state: &RwLock<CommittedState>,
         repo: &DynSnapshotRepo,
-    ) -> Result<Option<(TxOffset, BoxedPendingSnapshot)>> {
+    ) -> Result<Option<PersistSnapshot>> {
         let mut committed_state = committed_state.write();
         let Some(tx_offset) = committed_state.next_tx_offset.checked_sub(1) else {
             return Ok(None);
@@ -328,9 +330,9 @@ impl Locking {
 
         let storage = committed_state.storage.clone();
         let mut tables = committed_state.tables_for_snapshot();
-        let unflushed_snapshot = repo.create_snapshot(tx_offset, &storage, &mut tables)?;
+        let unflushed_snapshot = repo.create_snapshot(tx_offset, storage, &mut tables)?;
 
-        Ok(Some((tx_offset, unflushed_snapshot)))
+        Ok(Some(unflushed_snapshot))
     }
 
     /// Returns a list over all the currently connected clients,

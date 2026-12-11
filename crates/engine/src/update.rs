@@ -1581,7 +1581,9 @@ mod test {
 
     fn take_snapshot(stdb: &TestDB) -> anyhow::Result<()> {
         let snapshot_repo = open_snapshot_repo(stdb.path().unwrap().snapshots(), Identity::ZERO, 0)?;
-        stdb.take_snapshot(snapshot_repo.as_ref())?
+
+        let rt = stdb.runtime().expect("TestDB must be configured with durability");
+        rt.block_on(stdb.take_snapshot(snapshot_repo.as_ref()))?
             .expect("snapshot should succeed");
         Ok(())
     }

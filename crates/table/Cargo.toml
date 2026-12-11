@@ -38,6 +38,7 @@ spacetimedb-lib = { workspace = true, features = ["memory-usage"] }
 spacetimedb-schema.workspace = true
 
 ahash.workspace = true
+async-trait.workspace = true
 blake3.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 bytes.workspace = true
