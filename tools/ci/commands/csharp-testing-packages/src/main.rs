@@ -3,6 +3,8 @@
 use anyhow::{bail, ensure, Context, Result};
 use clap::{ArgAction, Parser, Subcommand};
 use duct::cmd;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -33,6 +35,15 @@ enum Command {
         #[arg(long, action = ArgAction::Set, default_value_t = false)]
         all_platforms: bool,
     },
+    /// Hash the inputs of this pipeline, so CI can reuse earlier results when nothing changed.
+    ///
+    /// `native-fingerprint` covers what goes into the native library. `full-fingerprint` also covers
+    /// the C# sources, the acceptance template and this workflow.
+    Fingerprint {
+        /// Commit to fingerprint. Release fingerprints the tag's commit, not the checked-out one.
+        #[arg(long, default_value = "HEAD")]
+        rev: String,
+    },
     /// Build the native bridge for the host, check its linkage, and run the managed tests against it.
     Native {
         #[arg(long)]
@@ -40,6 +51,9 @@ enum Command {
         /// Staging directory; the library is written to <OUT>/<RID>/.
         #[arg(long, default_value = "native")]
         out: PathBuf,
+        /// Use the library already in <OUT>/<RID>/, restored from an earlier run, instead of building it.
+        #[arg(long, action = ArgAction::Set, default_value_t = false)]
+        prebuilt: bool,
     },
     /// Pack BSATN.Runtime, Runtime and Testing, and check the Testing package's contents.
     Pack {
@@ -95,6 +109,32 @@ const PLATFORMS: &[Platform] = &[
     },
 ];
 
+const FFI_PACKAGE: &str = "spacetimedb-test-datastore-ffi";
+
+/// Bump to invalidate every cached result, for example after changing what the fingerprints cover.
+const FINGERPRINT_VERSION: &str = "v1";
+
+/// Inputs to the native library besides its crates' own directories.
+const NATIVE_BUILD_INPUTS: &[&str] = &[
+    "Cargo.lock",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+    // Platforms, runner images and the checks a cached library has passed.
+    "tools/ci/commands/csharp-testing-packages",
+];
+
+/// Inputs to the packages and their tests, on top of the native ones.
+const PACKAGE_INPUTS: &[&str] = &[
+    "crates/bindings-csharp",
+    "global.json",
+    // Testing.Tests/Module compiles generated files from here.
+    "modules/module-test-cs/Receiver",
+    // The acceptance test restores the packages into this template and runs its tests.
+    "templates/chat-console-cs",
+    ".github/workflows/csharp-testing.yml",
+];
+
 /// The newest glibc symbol version the Linux bridge may require: Ubuntu 22.04's.
 const MAX_GLIBC: (u32, u32) = (2, 35);
 
@@ -111,7 +151,8 @@ fn main() -> Result<()> {
             use_release_tag,
             all_platforms,
         ),
-        Command::Native { rid, out } => native(platform(&rid)?, &out),
+        Command::Fingerprint { rev } => fingerprint(&rev),
+        Command::Native { rid, out, prebuilt } => native(platform(&rid)?, &out, prebuilt),
         Command::Pack {
             version,
             native_dir,
@@ -211,33 +252,141 @@ fn trusted_tag_commit(tag: &str) -> Result<String> {
     bail!("Release tag {tag} must belong to protected master or release/* history")
 }
 
-fn native(platform: &Platform, out: &Path) -> Result<()> {
-    // A cross-compiled binary alone is not platform coverage.
-    let host = cmd!("rustc", "-vV").read()?;
-    ensure!(
-        host.lines().any(|line| line == format!("host: {}", platform.target)),
-        "{} must be built on a {} host",
-        platform.rid,
-        platform.target
-    );
-    cmd!(
-        "cargo",
-        "build",
-        "--locked",
-        "--release",
-        "--target",
-        platform.target,
-        "-p",
-        "spacetimedb-test-datastore-ffi"
-    )
-    .run()?;
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+    workspace_root: PathBuf,
+}
 
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
-    let built = target_dir.join(platform.target).join("release").join(platform.library);
+#[derive(Deserialize)]
+struct Package {
+    name: String,
+    manifest_path: PathBuf,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    name: String,
+    /// `None` for normal dependencies; "dev" or "build" otherwise.
+    kind: Option<String>,
+    /// Set for path dependencies, which are the workspace crates whose sources we must hash.
+    path: Option<PathBuf>,
+}
+
+/// Directories of the path crates that `root` links, excluding dev-dependencies, relative to the workspace root.
+fn crate_closure(metadata: &Metadata, root: &str) -> Result<BTreeSet<String>> {
+    let by_name: BTreeMap<_, _> = metadata.packages.iter().map(|p| (p.name.as_str(), p)).collect();
+    let mut seen = BTreeSet::new();
+    let mut dirs = BTreeSet::new();
+    let mut stack = vec![root];
+    while let Some(name) = stack.pop() {
+        if !seen.insert(name) {
+            continue;
+        }
+        let package = by_name
+            .get(name)
+            .with_context(|| format!("{name} is a path dependency but not a workspace member"))?;
+        let dir = package
+            .manifest_path
+            .parent()
+            .context("manifest has no parent")?
+            .strip_prefix(&metadata.workspace_root)
+            .with_context(|| format!("{name} is outside the workspace"))?;
+        dirs.insert(dir.to_str().context("non-UTF-8 crate path")?.replace('\\', "/"));
+        for dependency in &package.dependencies {
+            if dependency.path.is_some() && dependency.kind.as_deref() != Some("dev") {
+                stack.push(&dependency.name);
+            }
+        }
+    }
+    Ok(dirs)
+}
+
+/// Hashes each path's git object id at `rev`. A missing path is an error, so a moved input can't
+/// silently drop out of the fingerprint.
+fn hash_paths(rev: &str, paths: &BTreeSet<String>) -> Result<String> {
+    let mut listing = format!("{FINGERPRINT_VERSION}\n");
+    for path in paths {
+        let id = cmd!("git", "rev-parse", "--verify", format!("{rev}:{path}"))
+            .stderr_null()
+            .read()
+            .with_context(|| format!("{path} does not exist at {rev}"))?;
+        listing.push_str(&format!("{id} {path}\n"));
+    }
+    print!("{listing}");
+    Ok(cmd!("git", "hash-object", "--stdin").stdin_bytes(listing).read()?)
+}
+
+fn fingerprint(rev: &str) -> Result<()> {
+    let commit = cmd!("git", "rev-parse", "--verify", format!("{rev}^{{commit}}")).read()?;
+    // Read the crate graph at `rev`. Release runs this from a checkout of another commit.
+    let head = cmd!("git", "rev-parse", "HEAD").read()?;
+    let worktree = tempfile::tempdir()?;
+    let manifest = if commit == head {
+        PathBuf::from("Cargo.toml")
+    } else {
+        cmd!("git", "worktree", "add", "--detach", worktree.path(), &commit).run()?;
+        worktree.path().join("Cargo.toml")
+    };
+    let metadata = cmd!(
+        "cargo",
+        "metadata",
+        "--format-version",
+        "1",
+        "--no-deps",
+        "--manifest-path",
+        &manifest
+    )
+    .read();
+    if commit != head {
+        cmd!("git", "worktree", "remove", "--force", worktree.path()).run()?;
+    }
+    let metadata: Metadata = serde_json::from_str(&metadata?)?;
+
+    let mut native = crate_closure(&metadata, FFI_PACKAGE)?;
+    native.extend(NATIVE_BUILD_INPUTS.iter().map(|path| path.to_string()));
+    let native_fingerprint = hash_paths(&commit, &native)?;
+
+    let mut full = native;
+    full.extend(PACKAGE_INPUTS.iter().map(|path| path.to_string()));
+    let full_fingerprint = hash_paths(&commit, &full)?;
+
+    set_output("native-fingerprint", &native_fingerprint)?;
+    set_output("full-fingerprint", &full_fingerprint)
+}
+
+fn native(platform: &Platform, out: &Path, prebuilt: bool) -> Result<()> {
     let staged_dir = out.join(platform.rid);
-    fs::create_dir_all(&staged_dir)?;
     let library = std::path::absolute(staged_dir.join(platform.library))?;
-    fs::copy(&built, &library).with_context(|| format!("Failed to copy {}", built.display()))?;
+    if prebuilt {
+        ensure!(library.is_file(), "--prebuilt needs a library at {}", library.display());
+    } else {
+        // A cross-compiled binary alone is not platform coverage.
+        let host = cmd!("rustc", "-vV").read()?;
+        ensure!(
+            host.lines().any(|line| line == format!("host: {}", platform.target)),
+            "{} must be built on a {} host",
+            platform.rid,
+            platform.target
+        );
+        cmd!(
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            platform.target,
+            "-p",
+            FFI_PACKAGE
+        )
+        .run()?;
+
+        let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
+        let built = target_dir.join(platform.target).join("release").join(platform.library);
+        fs::create_dir_all(&staged_dir)?;
+        fs::copy(&built, &library).with_context(|| format!("Failed to copy {}", built.display()))?;
+    }
 
     if platform.rid.starts_with("linux-") {
         check_linux_linkage(&library)?;
@@ -488,6 +637,60 @@ mod tests {
         assert_eq!(max_glibc(info), Some((2, 34)));
         assert_eq!(max_glibc("GLIBC_2.36"), Some((2, 36)));
         assert_eq!(max_glibc("nothing here"), None);
+    }
+
+    fn package(name: &str, dir: &str, dependencies: &[(&str, Option<&str>, bool)]) -> Package {
+        Package {
+            name: name.to_owned(),
+            manifest_path: PathBuf::from(format!("/repo/{dir}/Cargo.toml")),
+            dependencies: dependencies
+                .iter()
+                .map(|&(name, kind, is_path)| Dependency {
+                    name: name.to_owned(),
+                    kind: kind.map(str::to_owned),
+                    path: is_path.then(|| PathBuf::from("/repo/x")),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn crate_closure_follows_normal_and_build_path_dependencies() -> Result<()> {
+        let metadata = Metadata {
+            workspace_root: PathBuf::from("/repo"),
+            packages: vec![
+                package(
+                    "ffi",
+                    "crates/ffi",
+                    &[
+                        ("store", None, true),
+                        ("gen", Some("build"), true),
+                        ("bench", Some("dev"), true),
+                        ("serde", None, false),
+                    ],
+                ),
+                package("store", "crates/store", &[("table", None, true)]),
+                package("table", "crates/table", &[("store", None, true)]),
+                package("gen", "crates/gen", &[]),
+                package("bench", "crates/bench", &[("unrelated", None, true)]),
+                package("unrelated", "crates/unrelated", &[]),
+            ],
+        };
+        let dirs = crate_closure(&metadata, "ffi")?;
+        assert_eq!(
+            dirs.into_iter().collect::<Vec<_>>(),
+            ["crates/ffi", "crates/gen", "crates/store", "crates/table"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn crate_closure_rejects_unknown_path_dependencies() {
+        let metadata = Metadata {
+            workspace_root: PathBuf::from("/repo"),
+            packages: vec![package("ffi", "crates/ffi", &[("missing", None, true)])],
+        };
+        assert!(crate_closure(&metadata, "ffi").is_err());
     }
 
     #[test]
