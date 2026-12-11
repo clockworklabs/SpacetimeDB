@@ -6,7 +6,7 @@ expression: "plan.pretty_print(PrettyPrintStyle::NoColor).expect(\"should pretty
 Database Migration Plan
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-▸ Manual migration from schema 0x1728367dd74829b85059b8c56070d0628150aee2ddd5756cfdc3e07afe755e97
+▸ Manual migration from schema 0x483569d367d2c65e119eb9d777349d45de697010da8a9436bf59620ee1fee7ab
     ▸ Changed table Apples (recreated; old rows in dropped.Apples)
         ~ Modified: id (U64 → U32)
         + count: U32
