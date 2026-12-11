@@ -42,6 +42,7 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
 
     let gesture: Gesture | undefined;
     let pan: { last: Point } | undefined;
+    let lastMove: PointerEvent | undefined;
     let space = false;
     const touches = new Map<number, Point>();
     let pinch: { distance: number; mid: Point } | undefined;
@@ -92,6 +93,7 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
     };
 
     const move = (e: PointerEvent) => {
+      lastMove = e;
       const at = boardOf(e);
       Object.assign(s.cursor, { x: at.x, y: at.y, known: true });
       if (pinch && touches.has(e.pointerId)) {
@@ -209,7 +211,16 @@ export const useBoardInput = (s: Session, ref: RefObject<HTMLElement>) => {
     window.addEventListener('keydown', key);
     window.addEventListener('keyup', key);
     window.addEventListener('blur', blur);
+    // Moves made while joining or reconnecting were not sent, and the camera
+    // may have moved since.
+    const stopOnline = s.online.subscribe(() => {
+      if (!s.online.get() || !lastMove || gesture) return;
+      const at = boardOf(lastMove);
+      Object.assign(s.cursor, { x: at.x, y: at.y, known: true });
+      s.pointer.now(at.x, at.y, { tag: 'Move' });
+    });
     return () => {
+      stopOnline();
       endGesture(true);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
