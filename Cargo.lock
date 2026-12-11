@@ -9267,6 +9267,7 @@ name = "spacetimedb-table"
 version = "2.19.0"
 dependencies = [
  "ahash 0.8.12",
+ "async-trait",
  "blake3",
  "bytemuck",
  "bytes",
@@ -9358,6 +9359,7 @@ dependencies = [
 name = "spacetimedb-tiered-storage"
 version = "2.19.0"
 dependencies = [
+ "async-trait",
  "log",
  "spacetimedb-fs-utils",
  "spacetimedb-memory-usage",
@@ -9365,6 +9367,7 @@ dependencies = [
  "spacetimedb-snapshot",
  "spacetimedb-table",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
