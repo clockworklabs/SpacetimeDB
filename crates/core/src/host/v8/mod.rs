@@ -74,8 +74,9 @@ use crate::config::{V8Config, V8HeapPolicyConfig};
 use crate::host::host_controller::CallProcedureReturn;
 use crate::host::instance_env::{ChunkPool, InstanceEnv, TxSlot};
 use crate::host::module_host::{
-    call_identity_connected, init_database, ClientConnectedError, HttpHandlerCallError, OneOffQueryRequest, SqlCommand,
-    SqlCommandResult, ViewCommand, ViewCommandMetric, ViewCommandResult,
+    call_allow_file_delete, call_identity_connected, init_database, ClientConnectedError, FileDeleteOutcome,
+    HttpHandlerCallError, OneOffQueryRequest, SqlCommand, SqlCommandResult, ViewCommand, ViewCommandMetric,
+    ViewCommandResult,
 };
 use crate::host::scheduler::{CallScheduledFunctionResult, ScheduledFunctionParams};
 use crate::host::wasm_common::instrumentation::CallTimes;
@@ -104,7 +105,7 @@ use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api_messages::energy::FunctionBudget;
 use spacetimedb_datastore::locking_tx_datastore::FuncCallType;
 use spacetimedb_datastore::traits::Program;
-use spacetimedb_lib::{ConnectionId, Identity, RawModuleDef, Timestamp};
+use spacetimedb_lib::{ConnectionId, FileRef, Identity, RawModuleDef, Timestamp};
 use spacetimedb_schema::auto_migrate::MigrationPolicy;
 use spacetimedb_schema::def::ModuleDef;
 use spacetimedb_schema::identifier::NamespacedIdentifier;
@@ -503,6 +504,15 @@ impl JsMainInstance {
         self.request(UpdateEnvironmentRequest { environment }).await
     }
 
+    pub async fn insert_uploaded_file(
+        &self,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    ) -> anyhow::Result<crate::host::module_host::UploadedFileRecorded> {
+        self.request(InsertUploadedFileRequest { row, upload, uploader }).await
+    }
+
     pub async fn call_reducer(&self, params: CallReducerParams) -> ReducerCallResult {
         self.request(CallReducerRequest { params }).await.result
     }
@@ -560,6 +570,20 @@ impl JsMainInstance {
         self.request(CallIdentityConnectedRequest {
             caller_auth,
             caller_connection_id,
+        })
+        .await
+    }
+
+    pub async fn call_allow_file_delete(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    ) -> Result<FileDeleteOutcome, ReducerCallError> {
+        self.request(CallAllowFileDeleteRequest {
+            caller_identity,
+            caller_connection_id,
+            file_ref,
         })
         .await
     }
@@ -680,6 +704,14 @@ js_main_request! {
 }
 
 js_main_request! {
+    InsertUploadedFileRequest {
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    } => "insert_uploaded_file", anyhow::Result<crate::host::module_host::UploadedFileRecorded>, InsertUploadedFile
+}
+
+js_main_request! {
     CallReducerRequest {
         params: CallReducerParams,
     } => "call_reducer", ReducerCallResultWithTxOffset, CallReducer
@@ -714,6 +746,14 @@ js_main_request! {
         caller_auth: ConnectionAuthCtx,
         caller_connection_id: ConnectionId,
     } => "call_identity_connected", Result<(), ClientConnectedError>, CallIdentityConnected
+}
+
+js_main_request! {
+    CallAllowFileDeleteRequest {
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    } => "call_allow_file_delete", Result<FileDeleteOutcome, ReducerCallError>, CallAllowFileDelete
 }
 
 js_main_request! {
@@ -882,6 +922,13 @@ enum JsMainWorkerRequest {
         reply_tx: JsReplyTx<anyhow::Result<UpdateEnvironmentResult>>,
         environment: std::collections::BTreeMap<String, String>,
     },
+    /// See [`JsMainInstance::insert_uploaded_file`].
+    InsertUploadedFile {
+        reply_tx: JsReplyTx<anyhow::Result<crate::host::module_host::UploadedFileRecorded>>,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    },
     /// See [`JsMainInstance::call_reducer`].
     CallReducer {
         reply_tx: JsReplyTx<ReducerCallResultWithTxOffset>,
@@ -936,6 +983,13 @@ enum JsMainWorkerRequest {
         reply_tx: JsReplyTx<Result<(), ClientConnectedError>>,
         caller_auth: ConnectionAuthCtx,
         caller_connection_id: ConnectionId,
+    },
+    /// See [`JsMainInstance::call_allow_file_delete`].
+    CallAllowFileDelete {
+        reply_tx: JsReplyTx<Result<FileDeleteOutcome, ReducerCallError>>,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
     },
     /// See [`JsMainInstance::call_identity_disconnected`].
     CallIdentityDisconnected {
@@ -1498,6 +1552,14 @@ fn handle_main_worker_request(
                 (res, false)
             })
         }
+        JsMainWorkerRequest::InsertUploadedFile {
+            reply_tx,
+            row,
+            upload,
+            uploader,
+        } => handle_worker_request("insert_uploaded_file", reply_tx, || {
+            instance_common.insert_uploaded_file(row, upload, uploader, inst)
+        }),
         JsMainWorkerRequest::CallReducer { reply_tx, params } => {
             handle_worker_request("call_reducer", reply_tx, || {
                 let mut call_reducer = |tx, params| instance_common.call_reducer_with_tx(tx, params, inst);
@@ -1572,6 +1634,27 @@ fn handle_main_worker_request(
             };
             let mut trapped = false;
             let res = call_identity_connected(caller_auth, caller_connection_id, &info, call_reducer, &mut trapped);
+            (res, trapped)
+        }),
+        JsMainWorkerRequest::CallAllowFileDelete {
+            reply_tx,
+            caller_identity,
+            caller_connection_id,
+            file_ref,
+        } => handle_worker_request("call_allow_file_delete", reply_tx, || {
+            let call_reducer = |tx, params| {
+                let (res, trapped) = instance_common.call_reducer_with_tx(tx, params, inst);
+                (res.result, trapped)
+            };
+            let mut trapped = false;
+            let res = call_allow_file_delete(
+                caller_identity,
+                caller_connection_id,
+                file_ref,
+                &info,
+                call_reducer,
+                &mut trapped,
+            );
             (res, trapped)
         }),
         JsMainWorkerRequest::CallIdentityDisconnected {

@@ -1731,6 +1731,8 @@ fn ty_fmt_in<'a>(module: &'a ModuleDef, ty: &'a AlgebraicTypeUse, ctx: TypeConte
             AlgebraicTypeUse::Timestamp => write!(f, "{stdb}Timestamp"),
             AlgebraicTypeUse::TimeDuration => write!(f, "{stdb}TimeDuration"),
             AlgebraicTypeUse::Uuid => write!(f, "{stdb}Uuid"),
+            AlgebraicTypeUse::FileRef => write!(f, "{}", ty_fmt_in(module, &crate::util::FILE_REF_REPR, ctx)),
+            AlgebraicTypeUse::FileId => write!(f, "{}", ty_fmt_in(module, &crate::util::FILE_ID_REPR, ctx)),
             AlgebraicTypeUse::Unit => write!(f, "{stdb}Unit"),
             AlgebraicTypeUse::Option(inner_ty) => write!(f, "{}?", ty_fmt_in(module, inner_ty, ctx)),
             AlgebraicTypeUse::Result { ok_ty, err_ty } => write!(
@@ -1782,6 +1784,8 @@ fn ty_fmt_with_ns<'a>(module: &'a ModuleDef, ty: &'a AlgebraicTypeUse, namespace
         AlgebraicTypeUse::Timestamp => f.write_str("SpacetimeDB.Timestamp"),
         AlgebraicTypeUse::TimeDuration => f.write_str("SpacetimeDB.TimeDuration"),
         AlgebraicTypeUse::Uuid => f.write_str("SpacetimeDB.Uuid"),
+        AlgebraicTypeUse::FileRef => write!(f, "{}", ty_fmt_with_ns(module, &crate::util::FILE_REF_REPR, namespace)),
+        AlgebraicTypeUse::FileId => write!(f, "{}", ty_fmt_with_ns(module, &crate::util::FILE_ID_REPR, namespace)),
         AlgebraicTypeUse::Unit => f.write_str("SpacetimeDB.Unit"),
         AlgebraicTypeUse::Option(inner_ty) => write!(f, "{}?", ty_fmt_with_ns(module, inner_ty, namespace)),
         AlgebraicTypeUse::Result { ok_ty, err_ty } => write!(
@@ -1844,7 +1848,9 @@ fn default_init(ctx: &TypespaceForGenerate, ty: &AlgebraicTypeUse) -> Option<&'s
         | AlgebraicTypeUse::ConnectionId
         | AlgebraicTypeUse::Timestamp
         | AlgebraicTypeUse::TimeDuration
-        | AlgebraicTypeUse::Uuid => None,
+        | AlgebraicTypeUse::Uuid
+        | AlgebraicTypeUse::FileRef
+        | AlgebraicTypeUse::FileId => None,
         AlgebraicTypeUse::Never => unimplemented!("never types are not yet supported in C# output"),
     }
 }

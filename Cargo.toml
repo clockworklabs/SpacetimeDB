@@ -18,6 +18,7 @@ members = [
   "crates/execution",
   "crates/expr",
   "crates/guard",
+  "crates/file-store",
   "crates/fs-utils",
   "crates/index-scan-gate",
   "crates/lib",
@@ -65,6 +66,7 @@ members = [
   "modules/sdk-test-view-pk",
   "modules/sdk-test-procedural-view-pk",
   "modules/sdk-test-event-table",
+  "modules/sdk-test-files",
   "sdks/rust/tests/test-client",
   "sdks/rust/tests/test-counter",
   "sdks/rust/tests/connect_disconnect_client",
@@ -75,6 +77,7 @@ members = [
   "sdks/rust/tests/view-pk-client",
   "sdks/rust/tests/procedural-view-pk-client",
   "sdks/rust/tests/event-table-client",
+  "sdks/rust/tests/files-client",
   "tools/ci",
   "tools/ci/commands/test",
   "tools/ci/commands/test-csharp-build",
@@ -183,6 +186,7 @@ spacetimedb-durability = { path = "crates/durability", version = "=2.18.0" }
 spacetimedb-engine = { path = "crates/engine", version = "=2.18.0" }
 spacetimedb-execution = { path = "crates/execution", version = "=2.18.0" }
 spacetimedb-expr = { path = "crates/expr", version = "=2.18.0" }
+spacetimedb-file-store = { path = "crates/file-store", version = "=2.18.0" }
 spacetimedb-fs-utils = { path = "crates/fs-utils", version = "=2.18.0" }
 spacetimedb-guard = { path = "crates/guard", version = "=2.18.0" }
 spacetimedb-lib = { path = "crates/lib", default-features = false, version = "=2.18.0" }
@@ -330,6 +334,7 @@ serde_json = { version = "1.0.128", features = ["raw_value"] }
 serde_path_to_error = "0.1.9"
 serde_with = { version = "3.3.0", features = ["base64", "hex"] }
 serial_test = "2.0.0"
+sha2 = "0.10"
 sha3 = "0.10.0"
 slab = "0.4.7"
 sled = "0.34.7"
@@ -338,6 +343,7 @@ socket2 = "0.5"
 sourcemap = "9.3.1"
 sqlparser = "0.38.0"
 strum = { version = "0.25.0", features = ["derive"] }
+subtle = "2.6"
 syn = { version = "2", features = ["full", "extra-traits"] }
 syntect = { version = "5.0.0", default-features = false, features = ["default-fancy"] }
 tabled = "0.14.0"

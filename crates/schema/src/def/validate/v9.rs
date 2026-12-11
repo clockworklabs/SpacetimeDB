@@ -138,6 +138,7 @@ pub fn validate(def: RawModuleDefV9) -> Result<ModuleDef> {
             )
                 .combine_errors()?;
             check_scheduled_functions_exist(&mut tables, &reducers, &procedures)?;
+            super::v10::check_file_lifecycle_signatures(&reducers, &typespace)?;
             Ok((tables, types, reducers, procedures, views))
         });
 
@@ -2345,6 +2346,18 @@ mod tests {
         expect_error_matching!(result, ValidationError::DuplicateLifecycle { lifecycle } => {
             lifecycle == &Lifecycle::Init
         });
+    }
+
+    #[test]
+    fn allow_file_upload_with_the_wrong_parameters_is_rejected() {
+        for params in [ProductType::unit(), ProductType::from([("size", AlgebraicType::U64)])] {
+            let mut builder = RawModuleDefV9Builder::new();
+            builder.add_reducer("check_upload", params, Some(Lifecycle::AllowFileUpload));
+            let result: Result<ModuleDef> = builder.finish().try_into();
+            expect_error_matching!(result, ValidationError::FileLifecycleSignature { reducer, .. } => {
+                &reducer[..] == "check_upload"
+            });
+        }
     }
 
     #[test]

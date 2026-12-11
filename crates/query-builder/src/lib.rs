@@ -358,6 +358,34 @@ mod tests {
             r#"SELECT * FROM "player" WHERE ("player"."identity" <> 0x0000000000000000000000000000000000000000000000000000000000000001)"#
         );
 
+        struct Doc;
+        struct DocCols {
+            file: Col<Doc, spacetimedb_lib::FileRef>,
+            file_id: Col<Doc, spacetimedb_lib::FileId>,
+        }
+        impl HasCols for Doc {
+            type Cols = DocCols;
+            fn cols(table_name: &'static str) -> Self::Cols {
+                DocCols {
+                    file: Col::new(table_name, "file"),
+                    file_id: Col::new(table_name, "file_id"),
+                }
+            }
+        }
+        let file = spacetimedb_lib::FileRef::new(spacetimedb_lib::FileId(1), 2);
+        let q = Table::<Doc>::new("doc").r#where(|c| c.file.eq(file)).build();
+        assert_eq!(
+            q.sql,
+            r#"SELECT * FROM "doc" WHERE ("doc"."file" = 0x0000000000000000000000000000000200000000000000000000000000000001)"#
+        );
+        let q = Table::<Doc>::new("doc")
+            .r#where(|c| c.file_id.eq(file.id_unchecked()))
+            .build();
+        assert_eq!(
+            q.sql,
+            r#"SELECT * FROM "doc" WHERE ("doc"."file_id" = 0x00000000000000000000000000000001)"#
+        );
+
         let ts = spacetimedb_lib::Timestamp::UNIX_EPOCH + TimeDuration::from_micros(1000);
 
         let table = Table::<Player>::new("player");

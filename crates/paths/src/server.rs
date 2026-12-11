@@ -141,6 +141,16 @@ impl ReplicaDir {
     pub fn tables(&self) -> TablesDir {
         TablesDir(self.0.join("tables"))
     }
+
+    pub fn files(&self) -> FileStoreDir {
+        FileStoreDir(self.0.join("files"))
+    }
+}
+
+path_type! {
+    /// The directory holding the bytes of a database's files, when they are stored locally.
+    /// `{data-dir}/replicas/$replica_id/files/`
+    FileStoreDir: dir
 }
 
 path_type! {
