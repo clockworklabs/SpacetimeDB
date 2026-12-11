@@ -13,6 +13,11 @@ on:
       all-platforms:
         type: boolean
         default: true
+      # Release needs the packages themselves, so it never skips the pipeline. It still reuses
+      # native libraries that master already built and tested.
+      need-packages:
+        type: boolean
+        default: false
     outputs:
       package-version:
         value: ${{ jobs.prepare.outputs.package-version }}
@@ -22,6 +27,14 @@ on:
 permissions:
   contents: read
 
+# Reuse works through two cache entries, both written only by master pushes after every platform
+# passed (see `record`), so a pull request can never supply what master or release reads:
+# - csharp-testing-native-<native fingerprint>: the tested native libraries. When only C# code,
+#   the template or nothing at all changed, the native jobs test these instead of building.
+# - csharp-testing-pass-<full fingerprint>: a marker that this exact pipeline passed. CI skips
+#   everything after `prepare` when it exists.
+# `cargo ci other-workflows csharp-testing-packages fingerprint` lists what each fingerprint covers.
+
 jobs:
   prepare:
     runs-on: ubuntu-22.04
@@ -29,12 +42,22 @@ jobs:
       sha: ${{ steps.prepare.outputs.sha }}
       package-version: ${{ steps.prepare.outputs.package-version }}
       platforms: ${{ steps.prepare.outputs.platforms }}
+      native-fingerprint: ${{ steps.fingerprint.outputs.native-fingerprint }}
+      full-fingerprint: ${{ steps.fingerprint.outputs.full-fingerprint }}
+      native-cached: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
+      skip: ${{ steps.pass-cache.outputs.cache-hit == 'true' && !inputs.need-packages }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.use-release-tag && '0' || '1' }}
       - uses: dsherret/rust-toolchain-file@v1
+      - &cache-ci-tool
+        uses: Swatinem/rust-cache@v2
+        with:
+          # Only the cargo ci tool is compiled in this job.
+          key: csharp-testing-tool
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - id: prepare
         env:
           RELEASE_TAG: ${{ inputs.release-tag }}
@@ -43,8 +66,45 @@ jobs:
           cargo ci other-workflows csharp-testing-packages prepare
           --use-release-tag ${{ inputs.use-release-tag }} --all-platforms ${{ inputs.all-platforms }}
 
+      - id: fingerprint
+        run: >-
+          cargo ci other-workflows csharp-testing-packages fingerprint
+          --rev ${{ steps.prepare.outputs.sha }}
+
+      - id: pass-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: csharp-testing-pass
+          key: csharp-testing-pass-${{ steps.fingerprint.outputs.full-fingerprint }}
+          lookup-only: true
+          # Linux saves these entries and every platform reads them. The flag is part of the
+          # entry's identity, so every save and restore of them must set it.
+          enableCrossOsArchive: true
+      - id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: native
+          key: csharp-testing-native-${{ steps.fingerprint.outputs.native-fingerprint }}
+          lookup-only: true
+          enableCrossOsArchive: true
+
+      - name: Report reuse
+        env:
+          PASSED: ${{ steps.pass-cache.outputs.cache-hit == 'true' }}
+          NATIVE: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
+          NEED_PACKAGES: ${{ inputs.need-packages }}
+        run: |
+          if [[ "$PASSED" == true && "$NEED_PACKAGES" != true ]]; then
+            echo "::notice::Master already passed with these inputs; skipping C# testing packages."
+          elif [[ "$NATIVE" == true ]]; then
+            echo "::notice::Native inputs are unchanged; testing master's native libraries instead of building them."
+          else
+            echo "Native inputs changed or nothing is cached; building."
+          fi
+
   csharp_testing_native:
     needs: prepare
+    if: ${{ needs.prepare.outputs.skip != 'true' }}
     name: C# testing native bridge (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -60,18 +120,45 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - uses: dsherret/rust-toolchain-file@v1
-      - uses: Swatinem/rust-cache@v2
+
+      # If the entry `prepare` found was evicted since, this misses and the job builds instead.
+      - name: Restore tested native libraries
+        id: native
+        if: ${{ needs.prepare.outputs.native-cached == 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: native
+          key: csharp-testing-native-${{ needs.prepare.outputs.native-fingerprint }}
+          enableCrossOsArchive: true
+      - name: Keep only this platform's library
+        if: ${{ steps.native.outputs.cache-hit == 'true' }}
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: find native -mindepth 1 -maxdepth 1 ! -name "$RID" -exec rm -rf {} +
+
+      # The bridge's build cache takes minutes to restore on Windows, so skip it when not building.
+      - if: ${{ steps.native.outputs.cache-hit != 'true' }}
+        uses: Swatinem/rust-cache@v2
         with:
           key: csharp-testing-${{ matrix.rid }}
           # Only CI pushes to master populate the cache, so pull requests don't evict each other's entries
           # and release runs never write the cache every branch reads.
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+      - if: ${{ steps.native.outputs.cache-hit == 'true' }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          # Only the cargo ci tool is compiled when testing a restored library.
+          key: csharp-testing-tool-${{ matrix.rid }}
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
       - name: Build, inspect and test native bridge
-        run: cargo ci other-workflows csharp-testing-packages native --rid ${{ matrix.rid }}
+        run: >-
+          cargo ci other-workflows csharp-testing-packages native --rid ${{ matrix.rid }}
+          --prebuilt ${{ steps.native.outputs.cache-hit == 'true' }}
 
       - name: Upload tested native bridge
         uses: actions/upload-artifact@v4
@@ -92,6 +179,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - uses: dsherret/rust-toolchain-file@v1
+      - *cache-ci-tool
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -127,6 +215,11 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - uses: dsherret/rust-toolchain-file@v1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only the cargo ci tool is compiled in this job, but each platform needs its own build.
+          key: csharp-testing-tool-${{ matrix.rid }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -139,3 +232,42 @@ jobs:
         run: >-
           cargo ci other-workflows csharp-testing-packages accept
           --version ${{ needs.prepare.outputs.package-version }} --rid ${{ matrix.rid }}
+
+  # Save what later runs reuse. Only master pushes write, and only after every platform passed.
+  record:
+    needs: [prepare, csharp_testing_native, csharp_testing_packages]
+    if: >-
+      ${{
+        github.event_name == 'push' && github.ref == 'refs/heads/master'
+        && inputs.all-platforms && !inputs.use-release-tag
+      }}
+    name: Record C# testing results
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Download tested native libraries
+        if: ${{ needs.prepare.outputs.native-cached != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: spacetimedb-testing-native-*
+          merge-multiple: true
+          path: native
+      - name: Save tested native libraries
+        if: ${{ needs.prepare.outputs.native-cached != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: native
+          key: csharp-testing-native-${{ needs.prepare.outputs.native-fingerprint }}
+          enableCrossOsArchive: true
+
+      - name: Write pass marker
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+          RUN: ${{ github.run_id }}
+        run: echo "Passed at ${SHA} in run ${RUN}" > csharp-testing-pass
+      - name: Save pass marker
+        uses: actions/cache/save@v4
+        with:
+          path: csharp-testing-pass
+          key: csharp-testing-pass-${{ needs.prepare.outputs.full-fingerprint }}
+          enableCrossOsArchive: true
