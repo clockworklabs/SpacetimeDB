@@ -7688,6 +7688,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdk-test-enum-pk-module"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "sdk-test-event-table-module"
 version = "0.1.0"
 dependencies = [

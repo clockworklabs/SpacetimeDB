@@ -127,10 +127,14 @@ for dotnet_version in "${DOTNET_VERSIONS[@]}"; do
     # Publish module for procedure tests
     cargo spacetime publish --dotnet-version "$dotnet_version" -c -y --server "$SPACETIMEDB_SERVER_URL" -p "$STDB_PATH/modules/sdk-test-procedure" procedure-tests
 
+    # Publish module for plain enum primary key tests
+    cargo spacetime publish -c -y --server "$SPACETIMEDB_SERVER_URL" -p "$STDB_PATH/modules/sdk-test-enum-pk" enum-pk-tests
+
     # Run clients against the modules published with this .NET version.
     run_client "$SDK_PATH/examples~/regression-tests/client" "$dotnet_version"
     run_client "$SDK_PATH/examples~/regression-tests/republishing/client" "$dotnet_version"
     run_client "$SDK_PATH/examples~/regression-tests/procedure-client" "$dotnet_version"
+    run_client "$SDK_PATH/examples~/regression-tests/enum-pk-client" "$dotnet_version"
 
     if [ "$dotnet_version" = "10" ]; then
         # The module needs .NET 10; test its C# 9 bindings on both client runtimes.

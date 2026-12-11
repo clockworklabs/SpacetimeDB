@@ -85,6 +85,7 @@ fi
 
 cargo spacetime generate -y -l csharp -o "$SDK_PATH/examples~/regression-tests/client/module_bindings" --module-path "$SDK_PATH/examples~/regression-tests/server" "${BUILD_OPTIONS[@]}"
 cargo spacetime generate -y -l csharp -o "$SDK_PATH/examples~/regression-tests/republishing/client/module_bindings" --module-path "$SDK_PATH/examples~/regression-tests/republishing/server-republish" "${BUILD_OPTIONS[@]}"
+cargo spacetime generate -y -l csharp -o "$SDK_PATH/examples~/regression-tests/enum-pk-client/module_bindings" --module-path "$STDB_PATH/modules/sdk-test-enum-pk"
 cargo spacetime generate -y -l csharp -o "$SDK_PATH/examples~/regression-tests/procedure-client/module_bindings" --module-path "$STDB_PATH/modules/sdk-test-procedure" "${BUILD_OPTIONS[@]}"
 
 if [ -z "$DOTNET_VERSION" ] || [ "$DOTNET_VERSION" = "10" ]; then
