@@ -1,0 +1,7 @@
+Hello from a database
+
+This page did not come from a web server. Your browser asked a SpacetimeDB database for it, and a function inside that database built the HTML and sent it back.
+
+The post you are reading is a row in a table called post. The comments under it are rows in a table called comment. The stylesheet, the logo and the script that keeps the comments live are rows too, in two tables called site_file and site_file_blob.
+
+That is all there is. No web server sits in front of the database and no files sit on a disk next to it. You publish the module, deploy two folders, and the site is up.
