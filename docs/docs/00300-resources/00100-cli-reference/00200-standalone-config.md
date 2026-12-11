@@ -45,6 +45,21 @@ The `module-http` table controls outbound HTTP requests initiated by database mo
 Setting `enabled` to `false` blocks outbound requests from procedures and module HTTP handlers. Inbound HTTP handlers remain unaffected.
 Changing this setting requires restarting the server.
 
+#### `module-http.allow-private`
+
+```toml
+[[module-http.allow-private]]
+database = "c200..."
+targets = ["127.0.0.1:9000", "10.0.5.0/24"]
+```
+
+By default, outbound module HTTP requests refuse private and special-purpose IP addresses. `[[module-http.allow-private]]` lets self-hosted operators opt in specific targets:
+
+- `database`: Optional hex database identity. When omitted, the entry applies to every database published on this host.
+- `targets`: Exact `ip:port` endpoints (for IP-literal URLs on that address and port) and private CIDR networks (also matched after DNS resolution). Unspecified (`0.0.0.0/8`, `::/128`), link-local / known cloud metadata (`169.254.0.0/16`, Alibaba `100.100.100.200/32`, `fe80::/10`, Oracle `fd00:c1::a9fe:a9fe/128`, AWS `fd00:ec2::254/128`, GCP `fd20:ce::254/128`), multicast, reserved, and IPv4-embedding IPv6 ranges (`::ffff:0:0/96`, NAT64, Teredo, 6to4) cannot be allow-listed.
+
+Prefer exact `ip:port` endpoints over loopback CIDRs (`127.0.0.0/8`), which would expose other local services including SpacetimeDB's own HTTP and PostgreSQL ports. A CIDR network entry admits any hostname whose DNS record resolves into that range, including external domains; prefer exact endpoints when modules fetch user-supplied URLs. Redirects from public origins into allow-listed private destinations are refused.
+
 ### `logs`
 
 ```toml
