@@ -89,6 +89,24 @@ source revision once, builds and validates all three native platforms, assembles
 the complete package set, and runs package acceptance on each platform. The
 release workflow cannot publish until the reusable workflow succeeds.
 
+The workflow reuses earlier results when their inputs are unchanged.
+`cargo ci other-workflows csharp-testing-packages fingerprint` hashes two sets of
+inputs: the Rust crates and build settings that go into the native library, and
+everything else the packages and their tests read. After a master push passes on
+every platform, the workflow caches the tested native libraries under the first
+hash and a pass marker under the second. Later runs then:
+
+- skip the pipeline when the pass marker exists, unless they need the packages
+  themselves, as release does;
+- test the cached native libraries instead of building them when only the
+  second set changed; and
+- build as usual otherwise.
+
+Release always packs and runs acceptance with its own version, so a reused
+library is still tested on each platform before it ships. If you add an input
+that the fingerprint doesn't cover, add it to `NATIVE_BUILD_INPUTS` or
+`PACKAGE_INPUTS` in `tools/ci/commands/csharp-testing-packages/src/main.rs`.
+
 Release packages use the release tag without its leading `v`. Ordinary prerelease
 suffixes are preserved; `-hotfix<N>` is stripped to retain the existing NuGet
 hotfix convention. CI uses a unique `0.0.0-packagetest.*` version instead.
