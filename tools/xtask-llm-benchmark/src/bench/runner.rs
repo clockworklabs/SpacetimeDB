@@ -803,7 +803,7 @@ fn finalize_batch(
     if pending.iter().all(|p| stored.contains_key(&task_slug(&p.task.root))) {
         Ok((
             outcomes,
-            Some(error.context("uploading the finished tasks; the rest keep their older results")),
+            Some(error.context("keeping the finished tasks; the rest keep their older results")),
         ))
     } else {
         Err(error.context("refusing to upload the entire batch"))

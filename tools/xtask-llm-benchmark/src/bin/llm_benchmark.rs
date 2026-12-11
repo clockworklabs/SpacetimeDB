@@ -114,7 +114,7 @@ struct RunArgs {
 
     /// Run only tasks whose latest uploaded result has another fingerprint or none.
     /// With --hash-only, print what would run.
-    #[arg(long, conflicts_with_all = ["goldens_only", "dry_run"])]
+    #[arg(long, conflicts_with = "goldens_only")]
     skip_unchanged: bool,
 
     /// Comma separated or space separated list of benchmark categories (e.g. basic,schema)
@@ -252,13 +252,19 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     });
     let should_fetch_remote_routes = should_fetch_remote_routes(&args);
 
-    let needs_api_client = should_fetch_remote_routes || !dry_run;
+    let needs_api_client = should_fetch_remote_routes || !dry_run || args.skip_unchanged;
     let api_client = if needs_api_client {
         ApiClient::from_env().context("failed to initialize API client")?
     } else {
         None
     };
     let upload_client = if dry_run { None } else { api_client.clone() };
+    // A dry run reads stored results to skip unchanged ones, and never uploads.
+    let site_client = if args.skip_unchanged {
+        api_client.clone()
+    } else {
+        upload_client.clone()
+    };
 
     if upload_client.is_none() && !dry_run {
         eprintln!("[warn] LLM_BENCHMARK_UPLOAD_URL not set; results will not be uploaded");
@@ -275,7 +281,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         categories: categories_to_set(args.categories),
         model_filter: model_filter_from_groups(args.models),
         host: None,
-        api_client: upload_client.clone(),
+        api_client: site_client,
         dry_run,
         local_analysis,
         dry_run_id: dry_run_id.clone(),
@@ -1361,6 +1367,11 @@ mod tests {
             dry_run_id: None,
             route_overrides,
         }
+    }
+
+    #[test]
+    fn dry_run_can_skip_unchanged() {
+        assert!(Cli::try_parse_from(["llm", "run", "--dry-run", "--skip-unchanged"]).is_ok());
     }
 
     #[test]

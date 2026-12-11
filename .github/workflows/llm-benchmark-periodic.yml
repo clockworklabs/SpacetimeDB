@@ -82,13 +82,7 @@ jobs:
       - id: matrix
         env:
           INPUT_LANGUAGES: ${{ inputs.languages || 'rust,csharp,typescript' }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run }}
-          INPUT_SKIP_UNCHANGED: ${{ inputs.skip_unchanged }}
         run: |
-          if [ "$INPUT_DRY_RUN" = "true" ] && [ "$INPUT_SKIP_UNCHANGED" = "true" ]; then
-            echo "::error::Dry run and Skip unchanged cannot be combined."
-            exit 1
-          fi
           languages="$(jq -cn --arg value "$INPUT_LANGUAGES" '$value | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')"
           echo "languages=$languages" >> "$GITHUB_OUTPUT"
 
