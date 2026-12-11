@@ -899,8 +899,18 @@ fn cleanup_message(db: &RelationalDB, tx: &mut MutTxId, delivered: &DeliveredMes
     if !message_exists(db, tx, msg)? {
         return Ok(());
     }
+    // `delete_by_rel` logs and drops datastore errors, such as a tiered-storage
+    // limit, and reports them only as a lower count. Don't acknowledge a message
+    // whose row is still in the outbox; failing keeps it pending for a retry.
     if current_row_matches(db, tx, msg)? {
-        db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()]);
+        let deleted = db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()]);
+        anyhow::ensure!(
+            deleted == 1,
+            "failed to delete delivered outbox row: table {}, stream {}, sequence {}",
+            msg.table_name,
+            msg.stream_id.0,
+            msg.sequence
+        );
     }
     tx.ack_outbound_idc_msg(msg.stream_id.0, msg.sequence)?;
     Ok(())
