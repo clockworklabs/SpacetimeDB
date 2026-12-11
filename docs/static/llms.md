@@ -7,7 +7,7 @@
 Start with the agent setup guide. It installs the CLI, skills and MCP server for your agent and verifies them.
 
 - [Agent setup](https://spacetimedb.com/agent-setup.md): Step-by-step setup for Claude Code, Codex, Cursor and other coding agents
-- Claude Code plugin (skills + MCP server): `claude plugin marketplace add clockworklabs/SpacetimeDB`, then `claude plugin install spacetimedb@spacetimedb-plugins`
+- Claude Code plugin (skills + MCP server): `claude plugin marketplace add clockworklabs/SpacetimeDB --sparse .claude-plugin claude-plugin`, then `claude plugin install spacetimedb@spacetimedb-plugins`
 - [Agent skills index](https://spacetimedb.com/.well-known/agent-skills/index.json): SKILL.md files for each server and client language
 - [MCP Reference](https://spacetimedb.com/docs/resources/mcp): Inspect schemas, run SQL and call reducers from an agent via `spacetime mcp` or `POST /v1/mcp`
 - [Full documentation](https://spacetimedb.com/docs/llms-full.txt): Every docs page in one file
