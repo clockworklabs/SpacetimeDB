@@ -152,7 +152,7 @@ impl SnapshotWorker {
 struct SnapshotMetrics {
     snapshot_timing_total: Histogram,
     snapshot_timing_inner: Histogram,
-    snapshot_timing_fsync: Histogram,
+    snapshot_timing_persist: Histogram,
 }
 
 impl SnapshotMetrics {
@@ -160,7 +160,7 @@ impl SnapshotMetrics {
         Self {
             snapshot_timing_total: ENGINE_METRICS.snapshot_creation_time_total.with_label_values(&db),
             snapshot_timing_inner: ENGINE_METRICS.snapshot_creation_time_inner.with_label_values(&db),
-            snapshot_timing_fsync: ENGINE_METRICS.snapshot_creation_time_fsync.with_label_values(&db),
+            snapshot_timing_persist: ENGINE_METRICS.snapshot_creation_time_persist.with_label_values(&db),
         }
     }
 }
@@ -228,7 +228,6 @@ impl SnapshotWorkerActor {
     async fn take_snapshot(&self, state: SnapshotDatabaseState) -> anyhow::Result<TxOffset> {
         let timer = self.metrics.snapshot_timing_total.start_timer();
         let inner_timer = self.metrics.snapshot_timing_inner.clone();
-        let fsync_timer = self.metrics.snapshot_timing_fsync.clone();
 
         let snapshot_repo = self.snapshot_repo.clone();
         let runtime = self.rt.clone();
@@ -249,7 +248,7 @@ impl SnapshotWorkerActor {
             })
             .await?;
         let snapshot_offset = {
-            let _timer = fsync_timer.start_timer();
+            let _timer = self.metrics.snapshot_timing_persist.start_timer();
             pending_snapshot.persist().await?
         };
 
