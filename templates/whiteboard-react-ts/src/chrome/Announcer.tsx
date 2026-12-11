@@ -11,7 +11,7 @@ export const Announcer = () => {
   const online = useStore(s.online);
   const [message, setMessage] = useState('');
   const known = useRef<Map<bigint, string>>();
-  const wasOnline = useRef(online);
+  const beenOnline = useRef(false);
 
   // Waits for the board, so those already on it aren't announced.
   useEffect(() => {
@@ -38,11 +38,13 @@ export const Announcer = () => {
   }, [followedName]);
 
   useEffect(() => {
-    const was = wasOnline.current;
-    wasOnline.current = online;
-    if (ready && was !== online)
-      setMessage(online ? 'Back online' : 'Offline, reconnecting');
-  }, [ready, online]);
+    // Joining isn't coming back.
+    if (!beenOnline.current) {
+      beenOnline.current = online;
+      return;
+    }
+    setMessage(online ? 'Back online' : 'Offline, reconnecting');
+  }, [online]);
 
   return (
     <div className="sr-only" aria-live="polite">
