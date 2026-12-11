@@ -187,13 +187,23 @@ impl<M: SpacetimeModule> DbContextImpl<M> {
                         false,
                     );
                 }
-                let reconnecting = {
+                let (reconnecting, token) = {
                     let mut state = self.reconnect.lock().unwrap();
                     let reconnecting = state.reconnecting;
                     state.reconnecting = false;
                     state.attempt = 0;
-                    state.token = Some(token.to_string());
-                    reconnecting
+                    // Browser transports authenticate with a short-lived copy, which the server
+                    // sends back. Keep the original for reconnects and callbacks, and adopt the
+                    // server's token only when there is none (a new anonymous identity).
+                    let token = match state.token.as_deref() {
+                        Some(retained) if !retained.is_empty() => retained.to_owned(),
+                        _ => {
+                            let token = token.to_string();
+                            state.token = Some(token.clone());
+                            token
+                        }
+                    };
+                    (reconnecting, token)
                 };
                 *self.identity.lock().unwrap() = Some(identity);
                 *self.connection_id.lock().unwrap() = Some(conn_id);
