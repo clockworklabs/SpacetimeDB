@@ -158,6 +158,10 @@ export function toSnakeCase<T extends string>(str: T): SnakeCase<T> {
     .toLowerCase() as SnakeCase<T>;
 }
 
+export function capitalize<T extends string>(str: T): Capitalize<T> {
+  return (str.slice(0, 1).toUpperCase() + str.slice(1)) as Capitalize<T>;
+}
+
 export function bsatnBaseSize(typespace: Typespace, ty: AlgebraicType): number {
   const assumedArrayLength = 4;
   while (ty.tag === 'Ref') ty = typespace.types[ty.value];
