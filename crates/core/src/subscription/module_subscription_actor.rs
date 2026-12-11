@@ -4217,6 +4217,129 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn prune_joins_projecting_the_filtered_table() -> anyhow::Result<()> {
+        let db = relational_db()?;
+        let subs = ModuleSubscriptions::for_test_enclosing_runtime(db.clone());
+        let resource = db.create_table_for_test("res", &[("id", AlgebraicType::U8)], &[0.into()])?;
+        let location = db.create_table_for_test_with_the_works(
+            "loc",
+            &[("id", AlgebraicType::U8), ("chunk", AlgebraicType::U8)],
+            &[0.into(), 1.into()],
+            &[0.into()],
+            StAccess::Public,
+        )?;
+        let schema = ProductType::from([AlgebraicType::U8, AlgebraicType::U8]);
+        let a = product![9u8, 1u8];
+        let b = product![9u8, 2u8];
+        let c = product![9u8, 3u8];
+        commit_tx(&db, &subs, [], [(location, a.clone()), (location, product![8u8, 4u8])])?;
+
+        const A: &str = "select l.* from loc l join res r on l.id = r.id where l.chunk = 1";
+        const B: &str = "select l.* from loc l join res r on l.id = r.id where l.chunk = 2";
+        const C: &str = "select l.* from loc l join res r on l.id = r.id where l.chunk = 3";
+        let first = client_id_from_u8(1);
+        let (sender, mut rx) = client_connection(first, &db);
+        subscribe_multi(
+            &subs,
+            AuthCtx::new(db.owner_identity(), first.identity),
+            &[A, C],
+            sender,
+            &mut 0,
+        )
+        .await?;
+        assert!(matches!(
+            rx.recv().await,
+            Some(OutboundMessage::V1(SerializableMessage::Subscription(_)))
+        ));
+
+        let second = client_id_from_u8(2);
+        let (sender, mut rx2) = v2_client_connection(second, &db);
+        let set = ws_v2::QuerySetId::new(1);
+        subs.add_v2_subscription_inner::<crate::host::wasmtime::WasmtimeInstance>(
+            None,
+            sender,
+            AuthCtx::new(db.owner_identity(), second.identity),
+            ws_v2::Subscribe {
+                request_id: 1,
+                query_set_id: set,
+                query_strings: [B.into(), C.into()].into(),
+            },
+            Instant::now(),
+            None,
+        )?;
+        assert!(matches!(
+            rx2.recv().await,
+            Some(OutboundMessage::V2(ws_v2::ServerMessage::SubscribeApplied(_)))
+        ));
+
+        let metrics = commit_tx(&db, &subs, [], [(resource, product![8u8])])?;
+        assert_eq!(metrics.delta_queries_evaluated, 0, "unsubscribed chunk");
+        commit_tx(&db, &subs, [], [(resource, product![9u8])])?;
+        assert_tx_update_for_table(rx.recv(), location, &schema, [a.clone()], []).await;
+
+        commit_tx(&db, &subs, [(location, a.clone())], [(location, b.clone())])?;
+        assert_tx_update_for_table(rx.recv(), location, &schema, [], [a]).await;
+        assert_v2_tx_update_for_table(rx2.recv(), set, "loc", &schema, [b.clone()], []).await;
+        subs.remove_subscriber(first);
+        commit_tx(&db, &subs, [(location, b.clone())], [(location, c.clone())])?;
+        assert_v2_tx_update_for_table(rx2.recv(), set, "loc", &schema, [c.clone()], [b]).await;
+
+        // The location no longer exists at lookup time. Its deletion must
+        // still route to the old chunk and deliver the joined deletion.
+        commit_tx(&db, &subs, [(resource, product![9u8]), (location, c.clone())], [])?;
+        assert_v2_tx_update_for_table(rx2.recv(), set, "loc", &schema, [], [c]).await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn join_route_does_not_hide_unrouted_rls_alternative() -> anyhow::Result<()> {
+        let db = relational_db()?;
+        let subs = ModuleSubscriptions::for_test_enclosing_runtime(db.clone());
+        let res = db.create_table_for_test("res", &[("id", AlgebraicType::U8)], &[0.into()])?;
+        let loc = db.create_table_for_test_with_the_works(
+            "loc",
+            &[("id", AlgebraicType::U8), ("chunk", AlgebraicType::U8)],
+            &[0.into(), 1.into()],
+            &[0.into()],
+            StAccess::Public,
+        )?;
+        insert_rls_rules(
+            &db,
+            [loc, loc],
+            [
+                "select loc.* from loc join res on loc.id = res.id where loc.chunk = 1",
+                "select loc.* from loc join res on loc.id = res.id where loc.chunk > 2",
+            ],
+        )?;
+        let row = product![9u8, 3u8];
+        commit_tx(&db, &subs, [], [(loc, row.clone())])?;
+        let client = client_id_from_u8(1);
+        let (sender, mut rx) = client_connection(client, &db);
+        subscribe_multi(
+            &subs,
+            AuthCtx::new(db.owner_identity(), client.identity),
+            &["select * from loc"],
+            sender,
+            &mut 0,
+        )
+        .await?;
+        assert!(matches!(
+            rx.recv().await,
+            Some(OutboundMessage::V1(SerializableMessage::Subscription(_)))
+        ));
+        let metrics = commit_tx(&db, &subs, [], [(res, product![9u8])])?;
+        assert_eq!(metrics.delta_queries_matched, 1);
+        let schema = ProductType::from([AlgebraicType::U8, AlgebraicType::U8]);
+        assert_tx_update_for_table(rx.recv(), loc, &schema, [row.clone()], []).await;
+
+        // A write to the filtered table can also match only the range rule.
+        let metrics = commit_tx(&db, &subs, [(loc, row.clone())], [])?;
+        assert_eq!(metrics.delta_queries_matched, 1);
+        assert_tx_update_for_table(rx.recv(), loc, &schema, [], [row]).await;
+        Ok(())
+    }
+
     /// Test that we do not evaluate queries that we know will not match row updates
     #[tokio::test]
     async fn test_join_pruning() -> anyhow::Result<()> {

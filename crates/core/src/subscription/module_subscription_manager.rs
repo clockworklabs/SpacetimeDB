@@ -247,11 +247,6 @@ impl QueryState {
     pub fn query(&self) -> &Query {
         &self.query
     }
-
-    /// Return the search arguments for this query
-    fn search_args(&self) -> impl Iterator<Item = (TableId, ColId, AlgebraicValue)> + use<> {
-        self.query.search_args()
-    }
 }
 
 /// In this container, we keep track of parameterized subscription queries.
@@ -447,19 +442,13 @@ pub struct JoinEdges {
 }
 
 impl JoinEdges {
-    /// If this query has any join edges, add them to the map.
-    fn add_query(&mut self, qs: &QueryState) -> bool {
-        let mut inserted = false;
-        for (edge, rhs_val) in qs.query.join_edges() {
-            inserted = true;
-            self.edges
-                .entry(edge)
-                .or_default()
-                .entry(rhs_val)
-                .or_default()
-                .insert(qs.query.hash);
-        }
-        inserted
+    fn insert_query(&mut self, edge: JoinEdge, rhs_val: AlgebraicValue, hash: QueryHash) {
+        self.edges
+            .entry(edge)
+            .or_default()
+            .entry(rhs_val)
+            .or_default()
+            .insert(hash);
     }
 
     /// If this query has any join edges, remove them from the map.
@@ -1174,26 +1163,29 @@ impl SubscriptionManager {
         if !query_state.has_subscribers() {
             let hash = query_state.query.hash;
             let query = query_state.query();
-            let return_table = query.subscribed_table_id();
-            let mut table_ids = query.table_ids().collect::<HashSet<_>>();
-
-            // Update the index id mapping
             index_ids.insert_index_ids_for_query(query);
 
-            // Update the search arguments
-            for (table_id, col_id, arg) in query_state.search_args() {
-                table_ids.remove(&table_id);
-                search_args.insert_query(table_id, col_id, arg, hash);
-            }
-
-            // Update the join edges if the return table didn't have any search arguments
-            if table_ids.contains(&return_table) && join_edges.add_query(query_state) {
-                table_ids.remove(&return_table);
-            }
-
-            // Finally update the `tables` map if the query didn't have a search argument or a join edge for a table
-            for table_id in table_ids {
-                tables.entry(table_id).or_default().insert(hash);
+            // RLS fragments are alternatives. If even one needs the table-wide
+            // fallback, a route from another fragment must not remove it.
+            for fragment in query.plans_fragments() {
+                let mut unrouted = HashSet::default();
+                for id in fragment.table_ids() {
+                    if !unrouted.insert(id) {
+                        // A route for one alias of a self-join doesn't cover the other.
+                        tables.entry(id).or_default().insert(hash);
+                    }
+                }
+                for (id, col, value) in fragment.search_args() {
+                    unrouted.remove(&id);
+                    search_args.insert_query(id, col, value, hash);
+                }
+                if let Some((edge, value)) = fragment.join_edge() {
+                    unrouted.remove(&edge.lhs_table);
+                    join_edges.insert_query(edge, value, hash);
+                }
+                for id in unrouted {
+                    tables.entry(id).or_default().insert(hash);
+                }
             }
         }
     }
