@@ -785,11 +785,13 @@ fn partition_results(
 }
 
 /// A partial batch uploads only if every unfinished task has an older result, so the score
-/// denominator holds. The error is reported after the upload.
+/// denominator holds. A dry run always keeps the finished results. The error is reported after
+/// the upload.
 fn finalize_batch(
     outcomes: Vec<RunOutcome>,
     pending: Vec<PendingRetry>,
     stored: &HashMap<String, Option<String>>,
+    dry_run: bool,
 ) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
     let Some(first) = pending.first() else {
         return Ok((outcomes, None));
@@ -800,7 +802,7 @@ fn finalize_batch(
         first.task.root.display(),
         first.error
     );
-    if pending.iter().all(|p| stored.contains_key(&task_slug(&p.task.root))) {
+    if dry_run || pending.iter().all(|p| stored.contains_key(&task_slug(&p.task.root))) {
         Ok((
             outcomes,
             Some(error.context("keeping the finished tasks; the rest keep their older results")),
@@ -913,6 +915,7 @@ async fn upload_batch_for_context(
     outcomes: &[RunOutcome],
     analysis: Option<&str>,
 ) -> Result<()> {
+    anyhow::ensure!(!cfg.dry_run, "a dry run must not upload");
     if let Some(api) = cfg.api_client.clone() {
         let mode = cfg.mode.to_string();
         let outcomes = outcomes.to_vec();
@@ -1046,7 +1049,7 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
         retry_tasks = still_failing;
     }
 
-    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.stored)?;
+    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.stored, cfg.dry_run)?;
     for outcome in &mut outcomes {
         outcome.fingerprint = cfg.fingerprints.get(&outcome.task).cloned();
     }
@@ -1469,6 +1472,56 @@ fn normalize_task_selector(raw: &str) -> Result<String> {
 mod build_cleanup_tests {
     use super::*;
 
+    #[tokio::test]
+    async fn dry_run_never_uploads() {
+        struct NoProvider;
+        #[async_trait::async_trait]
+        impl crate::llm::LlmProvider for NoProvider {
+            async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
+                unreachable!()
+            }
+            async fn generate(
+                &self,
+                _: &ModelRoute,
+                _: &crate::llm::prompt::BuiltPrompt,
+            ) -> Result<crate::llm::LlmOutput> {
+                unreachable!()
+            }
+            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+                unreachable!()
+            }
+        }
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        site.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", site.local_addr().unwrap());
+        let route = ModelRoute::new("Test", crate::llm::types::Vendor::OpenAi, "test", None);
+        let (fingerprints, stored) = (HashMap::new(), HashMap::new());
+        let cfg = BenchRunContext {
+            bench_root: Path::new("."),
+            mode: "guidelines",
+            hash: "test",
+            route: &route,
+            context: "",
+            llm: &NoProvider,
+            lang: Lang::Rust,
+            tasks: &[],
+            fingerprints: &fingerprints,
+            stored: &stored,
+            host: None,
+            api_client: Some(crate::api::ApiClient::new(&url, "key").unwrap()),
+            dry_run: true,
+            local_analysis: false,
+            dry_run_id: None,
+        };
+        let outcome: RunOutcome = serde_json::from_value(json!({
+            "hash": "test", "task": "t_001", "lang": "rust", "model_name": "test",
+            "golden_published": true, "passed_tests": 1, "total_tests": 1
+        }))
+        .unwrap();
+        assert!(upload_batch_for_context(&cfg, &[outcome], None).await.is_err());
+        assert!(site.accept().is_err(), "a dry run reached the site");
+    }
+
     #[test]
     #[ignore = "requires local server binaries and packed C# SDK; no model calls or uploads"]
     fn csharp_references_are_scoped_to_successful_and_failed_tasks() {
@@ -1818,8 +1871,8 @@ mod build_cleanup_tests {
         assert_eq!(pending.len(), 1, "provider failures are not scored zeroes");
         assert_eq!(outcomes[0].passed_tests, 0);
         let no_results = HashMap::new();
-        assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results).is_ok());
-        let error = finalize_batch(outcomes.clone(), pending, &no_results).unwrap_err();
+        assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results, false).is_ok());
+        let error = finalize_batch(outcomes.clone(), pending, &no_results, false).unwrap_err();
         assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
         assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
 
@@ -1830,8 +1883,12 @@ mod build_cleanup_tests {
             }]
         };
         let older = HashMap::from_iter([("t_001".to_string(), None)]);
-        let (uploaded, unfinished) = finalize_batch(outcomes, pending(), &older).unwrap();
+        let (uploaded, unfinished) = finalize_batch(outcomes.clone(), pending(), &older, false).unwrap();
         assert_eq!(uploaded.len(), 2);
+        assert!(unfinished.is_some(), "the job must still fail");
+
+        let (kept, unfinished) = finalize_batch(outcomes, pending(), &no_results, true).unwrap();
+        assert_eq!(kept.len(), 2, "a dry run keeps finished results");
         assert!(unfinished.is_some(), "the job must still fail");
     }
 

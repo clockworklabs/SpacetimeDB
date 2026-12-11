@@ -71,7 +71,7 @@ impl RouterProvider {
 
 struct ResolvedClient<'a> {
     client: &'a dyn LlmClient,
-    endpoint_name: &'static str,
+    endpoint: Vendor,
     model: String,
     fallback_from: Option<&'static str>,
     search_enabled: bool,
@@ -84,14 +84,15 @@ impl LlmProvider for RouterProvider {
         let status = resolved.client.preflight(&resolved.model).await.with_context(|| {
             format!(
                 "{} credit preflight failed for model '{}'",
-                resolved.endpoint_name, resolved.model
+                resolved.endpoint.display_name(),
+                resolved.model
             )
         })?;
 
         eprintln!(
             "[preflight] {} -> {} '{}' OK ({})",
             route.display_name,
-            resolved.endpoint_name,
+            resolved.endpoint.display_name(),
             resolved.model,
             status.summary()
         );
@@ -119,7 +120,7 @@ impl LlmProvider for RouterProvider {
     fn call_id(&self, route: &ModelRoute, search_enabled: bool) -> Result<String> {
         let resolved = self.resolve_client(route, search_enabled)?;
         let reasoning = serde_json::to_string(&self.reasoning)?;
-        Ok(format!("{} {} {reasoning}", resolved.endpoint_name, resolved.model))
+        Ok(format!("{} {} {reasoning}", resolved.endpoint.slug(), resolved.model))
     }
 }
 
@@ -150,7 +151,7 @@ impl RouterProvider {
         if let Some(client) = direct {
             return Ok(ResolvedClient {
                 client,
-                endpoint_name: vendor.display_name(),
+                endpoint: vendor,
                 model: route.api_model.clone(),
                 fallback_from: None,
                 search_enabled: false,
@@ -175,10 +176,40 @@ impl RouterProvider {
 
         Ok(ResolvedClient {
             client,
-            endpoint_name: "OpenRouter",
+            endpoint: Vendor::OpenRouter,
             model,
             fallback_from,
             search_enabled,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::clients::http::HttpClient;
+
+    #[test]
+    fn call_id_changes_with_the_model_and_reasoning_effort() {
+        let call_id = |openrouter_model: &str, reasoning| {
+            let client = OpenRouterClient::new(HttpClient::new().unwrap(), "key".to_string());
+            let provider = RouterProvider::new(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(client),
+                Some(Vendor::OpenRouter),
+                reasoning,
+            );
+            let route = ModelRoute::new("M", Vendor::OpenAi, "m", Some(openrouter_model));
+            provider.call_id(&route, false).unwrap()
+        };
+        let base = call_id("openai/m", ReasoningEffort::Medium);
+        assert_eq!(base, r#"openrouter openai/m "medium""#);
+        assert_ne!(base, call_id("openai/m", ReasoningEffort::High));
+        assert_ne!(base, call_id("openai/m-2", ReasoningEffort::Medium));
     }
 }

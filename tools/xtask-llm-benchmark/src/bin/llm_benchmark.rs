@@ -723,9 +723,10 @@ fn run_mode_benchmarks(
     for route in routes {
         let stored = stored.get(&route.model_id()).cloned().unwrap_or_default();
         // An unresolvable route runs everything and fails alone at preflight.
-        let call_id = llm_provider
-            .call_id(&route, mode == "search")
-            .unwrap_or_else(|e| format!("unresolved: {e}"));
+        let call_id = llm_provider.call_id(&route, mode == "search").unwrap_or_else(|e| {
+            eprintln!("[warn] {}: {e:#}; all its tasks count as changed", route.display_name);
+            format!("unresolved: {e}")
+        });
         let fingerprints = call_fingerprints(&fingerprints, &call_id);
         let run = if config.skip_unchanged {
             changed_tasks(&tasks, &fingerprints, &stored)

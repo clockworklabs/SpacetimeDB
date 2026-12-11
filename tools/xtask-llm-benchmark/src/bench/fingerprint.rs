@@ -137,9 +137,9 @@ mod tests {
     #[test]
     fn call_fingerprints_change_with_the_call() {
         let tasks = HashMap::from_iter([("t_001".to_string(), "task".to_string())]);
-        let base = call_fingerprints(&tasks, "OpenRouter openai/m \"medium\"");
-        assert_eq!(base, call_fingerprints(&tasks, "OpenRouter openai/m \"medium\""));
-        assert_ne!(base, call_fingerprints(&tasks, "OpenRouter openai/m \"high\""));
-        assert_ne!(base, call_fingerprints(&tasks, "OpenAI m \"medium\""));
+        let base = call_fingerprints(&tasks, "openrouter openai/m \"medium\"");
+        assert_eq!(base, call_fingerprints(&tasks, "openrouter openai/m \"medium\""));
+        assert_ne!(base, call_fingerprints(&tasks, "openrouter openai/m \"high\""));
+        assert_ne!(base, call_fingerprints(&tasks, "openai m \"medium\""));
     }
 }
