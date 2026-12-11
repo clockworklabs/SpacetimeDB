@@ -15,7 +15,7 @@ use spacetimedb_schema::{
     schema::{IndexSchema, TableSchema},
 };
 use std::hint::black_box;
-use tempdir::TempDir;
+use tempfile::TempDir;
 
 pub type DbResult = (RelationalDB, TempDir, u32);
 

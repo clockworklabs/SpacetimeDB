@@ -238,7 +238,7 @@ mod test {
     const TEST_STRING: &[u8] = b"test string";
 
     fn with_test_dir_trie(f: impl FnOnce(DirTrie)) {
-        let root = tempdir::TempDir::new("test_dir_trie").unwrap();
+        let root = tempfile::TempDir::with_prefix("test_dir_trie").unwrap();
         let trie = DirTrie::open(root.path().to_path_buf()).unwrap();
         f(trie)
     }

@@ -339,17 +339,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "atty"
-version = "0.2.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9b39be18770d11421cdb1b9947a45dd3f37e93092cbf377614828a319d5fee8"
-dependencies = [
- "hermit-abi 0.1.19",
- "libc",
- "winapi",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -965,7 +954,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -974,7 +963,7 @@ name = "ci-cache-warm"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
  "tempfile",
 ]
@@ -984,7 +973,7 @@ name = "ci-check-release-deps"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "rollback-coordination",
  "tracing-subscriber",
 ]
@@ -995,7 +984,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "proc-macro2",
  "serde_json",
@@ -1007,7 +996,7 @@ name = "ci-cla-assistant"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "reqwest",
  "serde",
  "serde_json",
@@ -1019,7 +1008,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1029,7 +1018,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "regex",
  "serde_json",
@@ -1049,7 +1038,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "regex",
  "tempfile",
@@ -1062,7 +1051,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
 ]
 
 [[package]]
@@ -1071,7 +1060,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1080,7 +1069,7 @@ name = "ci-keynote-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "keynote-bench-harness",
  "spacetimedb-guard",
 ]
@@ -1091,7 +1080,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "regex",
  "serde_json",
@@ -1102,7 +1091,7 @@ name = "ci-llm-benchmark-summary"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "serde_json",
 ]
 
@@ -1112,7 +1101,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1122,7 +1111,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1133,7 +1122,7 @@ dependencies = [
  "anyhow",
  "ci-common",
  "ci-script-policy",
- "clap 4.5.50",
+ "clap",
 ]
 
 [[package]]
@@ -1141,7 +1130,7 @@ name = "ci-portable-datastore"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1150,7 +1139,7 @@ name = "ci-publish-checks"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1177,7 +1166,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "spacetimedb-testing",
 ]
@@ -1192,7 +1181,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
  "spacetimedb-guard",
  "tempfile",
@@ -1204,7 +1193,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1226,7 +1215,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
 ]
 
 [[package]]
@@ -1235,7 +1224,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1244,7 +1233,7 @@ name = "ci-update-flow"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
  "tempfile",
 ]
@@ -1254,7 +1243,7 @@ name = "ci-version-upgrade-check"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
 ]
 
@@ -1263,7 +1252,7 @@ name = "ci-workflow-coordinator"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
  "serde",
  "serde_json",
@@ -1274,7 +1263,7 @@ name = "ci-workflow-watch"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "serde",
  "serde_json",
 ]
@@ -1329,29 +1318,12 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "3.2.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71655c45cb9845d3270c9d6df84ebe72b4dad3c2ba3f7023ad47c144e4e473a5"
-dependencies = [
- "atty",
- "bitflags 1.3.2",
- "clap_derive 3.2.18",
- "clap_lex 0.2.4",
- "indexmap 1.9.3",
- "once_cell",
- "strsim 0.10.0",
- "termcolor",
- "textwrap",
-]
-
-[[package]]
-name = "clap"
 version = "4.5.50"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c2cfd7bf8a6017ddaa4e32ffe7403d547790db06bd171c1c53926faab501623"
 dependencies = [
  "clap_builder",
- "clap_derive 4.5.49",
+ "clap_derive",
 ]
 
 [[package]]
@@ -1360,7 +1332,7 @@ version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2a2617956a06d4885b490697b5307ebb09fec10b088afc18c81762d848c2339"
 dependencies = [
- "clap 4.5.50",
+ "clap",
 ]
 
 [[package]]
@@ -1371,22 +1343,9 @@ checksum = "0a4c05b9e80c5ccd3a7ef080ad7b6ba7d6fc00a985b8b157197075677c82c7a0"
 dependencies = [
  "anstream",
  "anstyle",
- "clap_lex 0.7.6",
- "strsim 0.11.1",
+ "clap_lex",
+ "strsim",
  "terminal_size",
-]
-
-[[package]]
-name = "clap_derive"
-version = "3.2.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea0c8bce528c4be4da13ea6fead8965e95b6073585a2f05204bd8f4119f82a65"
-dependencies = [
- "heck 0.4.1",
- "proc-macro-error",
- "proc-macro2",
- "quote",
- "syn 1.0.109",
 ]
 
 [[package]]
@@ -1399,15 +1358,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.107",
-]
-
-[[package]]
-name = "clap_lex"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2850f2f5a82cbf437dd5af4d49848fbdfc27c157c3d010345776f952765261c5"
-dependencies = [
- "os_str_bytes",
 ]
 
 [[package]]
@@ -1866,7 +1816,7 @@ dependencies = [
  "anes",
  "cast",
  "ciborium",
- "clap 4.5.50",
+ "clap",
  "criterion-plot",
  "futures",
  "is-terminal",
@@ -2059,7 +2009,7 @@ dependencies = [
  "ident_case",
  "proc-macro2",
  "quote",
- "strsim 0.11.1",
+ "strsim",
  "syn 2.0.107",
 ]
 
@@ -2846,12 +2796,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fuchsia-cprng"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a06f77d526c1a601b7c4cdd98f54b5eaabffc14d5f2f0296febdc7f357c6d3ba"
-
-[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2969,7 +2913,7 @@ name = "gen-bindings"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "replace-spacetimedb",
 ]
 
@@ -3066,9 +3010,9 @@ dependencies = [
 
 [[package]]
 name = "git2"
-version = "0.19.0"
+version = "0.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b903b73e45dc0c6c596f2d37eccece7c1c8bb6e4407b001096387c63d0d93724"
+checksum = "7b88256088d75a56f8ecfa070513a775dd9107f6530ef14919dac831af9cfe2b"
 dependencies = [
  "bitflags 2.10.0",
  "libc",
@@ -3330,15 +3274,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hermit-abi"
-version = "0.1.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62b467343b94ba476dcb2500d242dadbb39557df889310ac77c5d99100aaac33"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "hermit-abi"
@@ -3824,7 +3759,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e96d2465363ed2d81857759fc864cf6bb7997f79327aec028d65bd7989393685"
 dependencies = [
  "ahash 0.8.12",
- "clap 4.5.50",
+ "clap",
  "crossbeam-channel",
  "crossbeam-utils",
  "dashmap 6.1.0",
@@ -3931,7 +3866,7 @@ version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e04d7f318608d35d4b61ddd75cbdaee86b023ebe2bd5a66ee0915f0bf93095a9"
 dependencies = [
- "hermit-abi 0.5.2",
+ "hermit-abi",
  "libc",
  "windows-sys 0.59.0",
 ]
@@ -4276,9 +4211,9 @@ checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
 
 [[package]]
 name = "libgit2-sys"
-version = "0.17.0+1.8.1"
+version = "0.18.8+1.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10472326a8a6477c3c20a64547b0059e4b0d086869eee31e6d7da728a8eb7224"
+checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
 dependencies = [
  "cc",
  "libc",
@@ -4402,7 +4337,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "clap 4.5.50",
+ "clap",
  "regex",
  "serde",
  "serde_json",
@@ -4616,7 +4551,6 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7bddcd3bf5144b6392de80e04c347cd7fab2508f6df16a85fc496ecd5cec39bc"
 dependencies = [
- "clap 3.2.23",
  "rand 0.8.8",
 ]
 
@@ -4963,7 +4897,7 @@ version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
 dependencies = [
- "hermit-abi 0.5.2",
+ "hermit-abi",
  "libc",
 ]
 
@@ -5124,12 +5058,6 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "os_str_bytes"
-version = "6.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2355d85b9a3786f481747ced0e0ff2ba35213a1f9bd406ed906554d7af805a1"
 
 [[package]]
 name = "outref"
@@ -6565,19 +6493,6 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "552840b97013b1a26992c11eac34bdd778e464601a4c2054b5f0bff7c6761293"
-dependencies = [
- "fuchsia-cprng",
- "libc",
- "rand_core 0.3.1",
- "rdrand",
- "winapi",
-]
-
-[[package]]
-name = "rand"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
@@ -6627,21 +6542,6 @@ dependencies = [
  "ppv-lite86",
  "rand_core 0.9.3",
 ]
-
-[[package]]
-name = "rand_core"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a6fdeb83b075e8266dcc8762c22776f6877a63111121f5f8c7411e5be7eed4b"
-dependencies = [
- "rand_core 0.4.2",
-]
-
-[[package]]
-name = "rand_core"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c33a3c44ca05fa6f1807d8e6743f3824e8509beca625669633be0acbdf509dc"
 
 [[package]]
 name = "rand_core"
@@ -6703,15 +6603,6 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
-]
-
-[[package]]
-name = "rdrand"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "678054eb77286b51581ba43620cc911abf02758c91f93f479767aed0f90458b2"
-dependencies = [
- "rand_core 0.3.1",
 ]
 
 [[package]]
@@ -6792,7 +6683,7 @@ name = "regen"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
  "tempfile",
 ]
@@ -6843,15 +6734,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "remove_dir_all"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3acd125665422973a33ac9d3dd2df85edad0f4ae9b00dafb1a05e43a9f5ef8e7"
-dependencies = [
- "winapi",
-]
-
-[[package]]
 name = "rend"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6870,7 +6752,7 @@ checksum = "cadadef317c2f20755a64d7fdc48f9e7178ee6b0e1f7fce33fa60f1d68a276e6"
 name = "replace-spacetimedb"
 version = "0.1.0"
 dependencies = [
- "clap 4.5.50",
+ "clap",
  "ignore",
  "regex",
 ]
@@ -8290,7 +8172,7 @@ version = "2.18.0"
 dependencies = [
  "ahash 0.8.12",
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "convert_case 0.6.0",
  "criterion",
  "foldhash 0.2.0",
@@ -8320,7 +8202,7 @@ dependencies = [
  "spacetimedb-schema",
  "spacetimedb-table",
  "spacetimedb-testing",
- "tempdir",
+ "tempfile",
  "tikv-jemallocator",
  "tokio",
  "tracing-subscriber",
@@ -8354,7 +8236,7 @@ dependencies = [
  "bytes",
  "cargo_metadata",
  "chrono",
- "clap 4.5.50",
+ "clap",
  "clap-markdown",
  "colored",
  "convert_case 0.6.0",
@@ -8818,7 +8700,7 @@ dependencies = [
  "hex",
  "log",
  "rand 0.9.5",
- "tempdir",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "zstd-framed",
@@ -9003,7 +8885,7 @@ name = "spacetimedb-release"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
  "duct",
  "reqwest",
  "serde",
@@ -9219,7 +9101,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
- "clap 4.5.50",
+ "clap",
  "http",
  "log",
  "netstat2",
@@ -9324,7 +9206,7 @@ dependencies = [
  "anyhow",
  "axum",
  "bytes",
- "clap 4.5.50",
+ "clap",
  "duct",
  "env_logger 0.10.2",
  "futures",
@@ -9372,7 +9254,7 @@ version = "2.18.0"
 dependencies = [
  "anyhow",
  "bytes",
- "clap 4.5.50",
+ "clap",
  "colored",
  "dialoguer",
  "flate2",
@@ -9480,12 +9362,6 @@ dependencies = [
  "unicode-normalization",
  "unicode-properties",
 ]
-
-[[package]]
-name = "strsim"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73473c0e59e6d5812c5dfe2a064a6444949f089e20eec9a2e5506596494e4623"
 
 [[package]]
 name = "strsim"
@@ -9700,16 +9576,6 @@ name = "target-triple"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "591ef38edfb78ca4771ee32cf494cb8771944bee237a9b91fc9c1424ac4b777b"
-
-[[package]]
-name = "tempdir"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15f2b5fb00ccdf689e0149d1b1b3c03fead81c2b37735d812fa8bddbbf41b6d8"
-dependencies = [
- "rand 0.4.6",
- "remove_dir_all",
-]
 
 [[package]]
 name = "tempfile"
@@ -11950,7 +11816,7 @@ dependencies = [
  "async-trait",
  "blake3",
  "chrono",
- "clap 4.5.50",
+ "clap",
  "dotenvy",
  "futures",
  "heck 0.5.0",
