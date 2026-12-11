@@ -43,7 +43,11 @@ Before publishing, authenticate with SpacetimeDB:
 spacetime login
 ```
 
-This opens a browser window for authentication. Once complete, your credentials are saved locally.
+This opens a browser window for authentication. Once complete, your credentials are saved locally. This login also works with local servers.
+
+If no login is saved, the CLI offers browser login by default. Declining it shows a warning and asks you to confirm creating a server-issued identity; pressing Enter at this second prompt cancels. A server-issued identity works only on that server, and databases you publish belong to it. Running `spacetime login` later replaces its saved token, and a lost server-issued token cannot be recovered.
+
+For compatibility, `--yes` (including `--yes=skip-login`) or closed standard input can still create a server-issued identity when no login is saved. These are not substitutes for authentication: log in before running unattended publishes.
 
 ### Publishing a New Database
 
@@ -61,6 +65,8 @@ This command:
 4. Runs the `init` lifecycle reducer (if defined)
 5. Starts accepting client connections
 
+New databases receive a server-allocated identity; you cannot create one at an identity you supply. An existing database can be updated by name or identity. If a deleted database name is still registered, only its name owner can recreate it.
+
 After publishing, SpacetimeDB outputs your database identity. **Save this identity** - you'll need it for administrative tasks.
 
 ### Updating an Existing Database
@@ -76,17 +82,17 @@ SpacetimeDB will:
 1. Build your module
 2. Attempt to automatically migrate the schema
 3. Swap in the new module atomically
-4. Maintain active client connections
+4. Maintain active client connections unless the migration plan requires disconnecting them
 
 #### Breaking Changes
 
-If your update includes breaking changes that cannot be automatically migrated:
+If the migration plan is supported but breaks existing clients, approve it with:
 
 ```bash
 spacetime publish --break-clients <DATABASE_NAME>
 ```
 
-⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema.
+⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema. `--break-clients` does not bypass migration restrictions or implement a data transformation. For unsupported automatic changes, use [incremental migrations](./00500-migrations/00300-incremental-migrations.md) or, with compatible development builds, the [Rust manual migration API](./00500-migrations/00200-automatic-migrations.md#manual-migrations-in-rust-development-builds).
 
 If this publish is a major upgrade from 1.x to 2.0, read [1.x to 2.0 Upgrade Notes](../../00250-how-to/00600-migrating-to-2.0.md) first.
 

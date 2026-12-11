@@ -42,7 +42,7 @@ pub struct Entity {
 }
 ```
 
-Options: `accessor = snake_case` (required), `public`, `scheduled(reducer_fn)`, `index(...)`
+Options: `accessor = snake_case` (required), `public`, `scheduled(reducer_fn)`, `index(...)`, `cache_policy = required_in_memory | required_on_disk | no_requirement` (default: `required_in_memory`; see the concepts skill for storage semantics).
 
 `ctx.db` accessors use the `accessor` name (snake_case).
 
@@ -75,6 +75,12 @@ Options: `accessor = snake_case` (required), `public`, `scheduled(reducer_fn)`, 
 ```
 
 Defaults support compatible addition of a newly appended field. Do not place `#[default(...)]` on primary-key, unique, or auto-increment columns.
+
+## Manual Migrations (Development Builds)
+
+The Rust migration API landed after 2.18.0; use SDK/server builds containing #6025 and #6322. Migration code generation is not yet implemented. Apply `#[spacetimedb::migration(function = migrate, hash = ...)]` to an inline module of old struct/table definitions, conventionally `mod dropped`. Define `migrate` outside it, taking `&spacetimedb::MigrationContext<Dropped>`; `Result<(), String>` can reject the update. Import `Table`, preserve the old schema's field order/types and canonical table/index names, and expose old fields to the function. Omit `scheduled(...)` and `outbox(...)` options from the old declarations.
+
+The hash is a 32-byte old validated module-schema hash (64 hex digits after `0x`), not a WASM checksum or publish token. Without a match, ordinary automatic migration rules apply. Read old rows via `ctx.dropped.<accessor>()` and populate the new tables via `ctx.db.<accessor>()`; old rows are not automatically copied. Shared rollout/atomicity guidance and the current hash-extraction/test setup are in [Manual migrations](https://spacetimedb.com/docs/databases/automatic-migrations/#manual-migrations-in-rust-development-builds). Do not claim `TestContext` executes these host-dispatched migrations; validate with a compatible live host.
 
 ## Indexes
 
@@ -292,7 +298,7 @@ Construct a connection ID from a numeric representation with `ConnectionId::from
 
 A reducer calls a reducer in another database by inserting a row into an outbox table. The call is sent only if the transaction commits, runs exactly once, and runs in order with other calls through the same outbox to the same database. The sending reducer doesn't wait for it. Both databases must be on the same server.
 
-Generate receiver bindings by listing the receiving module under `dependencies` in the sending database's `spacetime.json`, then running `spacetime generate <sending-database>`. Rust bindings are written to `src/remote_bindings/`.
+Generate receiver bindings by listing the receiving module under `dependencies` in the sending database's `spacetime.json`, then running `spacetime generate <sending-database>`. Rust bindings are written to `src/remote_bindings/`, with `mod.rs` roots. Regenerate older bindings and remove obsolete `lib.rs` path overrides. With `game_world` imported as a module identifier, `spacetimedb::outbox!(game_world::admit_player);` generates `AdmitPlayerOutbox` with `msg_id`, `target`, and the reducer argument columns. Optional `accessor = custom_outbox` and `name = "custom_outbox"` override table names. Use a manual table (below) for extra columns, reducer arguments named `msg_id` or `target`, or multiple outboxes for the same reducer.
 
 ```json
 {
@@ -505,7 +511,7 @@ mod tests {
 }
 ```
 
-`with_reducer_tx` commits on `Ok` and rolls back on `Err` or panic unwinding; propagate reducer errors with `?` when the reducer returns `Result`. Create a new `TestContext` for each test: cloning shares the database. To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test. Use `TestAuth::from_jwt_payload(payload, connection_id)?` for client calls and `TestAuth::internal()` for the database itself. The harness exposes `clock`, `rng`, procedure/view contexts, and query execution. It does not simulate subscriptions, RLS, lifecycle calls, or timers. Invoke lifecycle/scheduled reducers explicitly and retain integration tests for host behavior.
+`with_reducer_tx` commits on `Ok` and rolls back on `Err` or panic unwinding; propagate reducer errors with `?` when the reducer returns `Result`. Create a new `TestContext` for each test: cloning shares the database. To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test. Forks copy committed rows, indexes, sequence progress, identity, clock, RNG progress, and environment values; later changes are independent. Templates retain the state captured when created. Both operations return an error while a mutable transaction is open, so call them outside `with_reducer_tx` / `with_tx`. Configure procedure hooks and HTTP responders on each procedure context; scheduled rows still need explicit calls. Use `TestAuth::from_jwt_payload(payload, connection_id)?` for client calls and `TestAuth::internal()` for the database itself. The harness exposes `clock`, `rng`, procedure/view contexts, and query execution. It does not simulate subscriptions, RLS, lifecycle calls, or timers. Invoke lifecycle/scheduled reducers explicitly and retain integration tests for host behavior.
 
 In SDK 2.13+, native tests support `ProcedureContext::with_tx` and environment reads. Use `TestContext::set_env` / `unset_env` for module-declared environment keys; undeclared keys and disallowed values are rejected. Clones share the same test environment. The `with_tx` panic workaround applies only to SDK 2.12.
 
