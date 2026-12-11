@@ -294,12 +294,6 @@ impl TableEntry {
 
 pub type PersistSnapshot = Pin<Box<dyn Future<Output = Result<TxOffset, SnapshotError>> + Send + 'static>>;
 
-pub trait PendingSnapshot: Send {
-    /// Make the snapshot state durable and return the finalized transaction
-    /// offset.
-    fn persist(self: Box<Self>) -> PersistSnapshot;
-}
-
 // We pass snapshot repos as `dyn` rather than compile-time generics for convenience,
 // as threading generics through a deep callstack would be a hassle.
 pub type DynSnapshotRepo = dyn SnapshotRepo;
