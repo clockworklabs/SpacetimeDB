@@ -70,30 +70,30 @@ impl GithubRelease {
     }
 
     fn wait_for_workflow(&self, run_id: &str) -> Result<(), String> {
-        let endpoint = format!("repos/{REPO}/actions/runs/{run_id}");
-        for attempt in 0..=12 {
-            let output = cmd!("gh", "api", &endpoint)
-                .stdout_capture()
+        let cmd = cmd!("gh", "run", "watch", run_id, "--repo", REPO, "--exit-status");
+        let mut retries = 0;
+        loop {
+            println!("$> {:?}", cmd);
+            let output = cmd
                 .stderr_capture()
                 .unchecked()
                 .run()
-                .map_err(|e| format!("Failed to query workflow run {run_id}: {e}"))?;
-            if output.status.success() {
-                break;
-            }
+                .map_err(|e| format!("Failed to execute watch workflow: {e}"))?;
             let stderr = String::from_utf8_lossy(&output.stderr);
-            if attempt == 12 || !stderr.contains("HTTP 404") {
-                return Err(format!("Failed to query workflow run {run_id}: {stderr}"));
+            eprint!("{stderr}");
+            if output.status.success() {
+                return Ok(());
             }
-            println!("Workflow run {run_id} is not visible yet; retrying in 5 seconds...");
+            if retries == 12 || !stderr.contains("HTTP 404: Not Found") {
+                return Err(format!(
+                    "Failed to execute watch workflow: command {:?} exited with {}: {stderr}",
+                    cmd, output.status
+                ));
+            }
+            retries += 1;
+            println!("Watching workflow run {run_id} returned HTTP 404: Not Found; retrying in 5 seconds...");
             std::thread::sleep(std::time::Duration::from_secs(5));
         }
-
-        let cmd = cmd!("gh", "run", "watch", run_id, "--repo", REPO, "--exit-status");
-        println!("$> {:?}", cmd);
-        cmd.run()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to execute watch workflow: {e}"))
     }
 
     fn publish_release(&self) -> Result<(), String> {
