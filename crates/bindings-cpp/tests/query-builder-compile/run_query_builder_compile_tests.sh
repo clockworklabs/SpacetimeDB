@@ -102,5 +102,6 @@ compile_should_fail "$SCRIPT_DIR/fail_implicit_numeric_where_types.cpp" "Column 
 compile_should_fail "$SCRIPT_DIR/fail_non_index_join.cpp" "no member named 'tenant_id'"
 compile_should_fail "$SCRIPT_DIR/fail_incompatible_join_types.cpp" "Semijoin indexed equality requires both sides to have the same value type."
 compile_should_fail "$SCRIPT_DIR/fail_event_lookup.cpp" "Lookup side of a semijoin must opt in via CanBeLookupTable."
+compile_should_fail "$SCRIPT_DIR/fail_view_event_table.cpp" "Event tables are not accessible from views."
 
 echo "All query-builder compile tests passed"

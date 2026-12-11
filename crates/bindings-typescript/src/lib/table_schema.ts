@@ -48,6 +48,7 @@ export type TableSchema<
   Row extends Record<string, ColumnBuilder<any, any, any>>,
   Idx extends readonly IndexOpts<keyof Row & string>[],
   Outbox extends OutboxMetadata | undefined = OutboxMetadata | undefined,
+  IsEvent extends boolean = boolean,
 > = {
   /**
    * The name of the table.
@@ -107,6 +108,11 @@ export type TableSchema<
    * live in a separate module from reducer/procedure definitions.
    */
   readonly schedule?: TableSchedule;
+
+  /**
+   * Whether this is an event table.
+   */
+  readonly isEvent: IsEvent;
 };
 
 export type UntypedTableSchema = TableSchema<

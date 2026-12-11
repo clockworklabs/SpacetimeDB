@@ -1493,20 +1493,26 @@ pub(crate) fn table_impl_inner(
         }
     };
 
-    let trait_def_view = quote_spanned! {table_ident.span()=>
-        #[allow(non_camel_case_types, dead_code)]
-        #vis trait #view_trait_ident {
+    // Event tables are not accessible from views: their rows exist only within
+    // the transaction that inserted them, so a view over them has no defined result.
+    let trait_def_view = if args.event.is_none() {
+        quote_spanned! {table_ident.span()=>
             #[allow(non_camel_case_types, dead_code)]
-            fn #table_ident(&self) -> #viewhandle_ident;
-        }
-        impl #view_trait_ident for spacetimedb::LocalReadOnly {
-            #[inline]
-            fn #table_ident(&self) -> #viewhandle_ident {
-                #viewhandle_ident {
-                    __backend: self.__table_backend(),
+            #vis trait #view_trait_ident {
+                #[allow(non_camel_case_types, dead_code)]
+                fn #table_ident(&self) -> #viewhandle_ident;
+            }
+            impl #view_trait_ident for spacetimedb::LocalReadOnly {
+                #[inline]
+                fn #table_ident(&self) -> #viewhandle_ident {
+                    #viewhandle_ident {
+                        __backend: self.__table_backend(),
+                    }
                 }
             }
         }
+    } else {
+        quote! {}
     };
 
     let cols_struct_fields = fields.iter().map(|col| {
@@ -1578,14 +1584,19 @@ pub(crate) fn table_impl_inner(
 
     };
 
-    let table_query_handle_def = quote! {
-           #[allow(non_camel_case_types, dead_code)]
-           #vis trait #query_trait_ident {
-               fn #table_ident(&self) -> spacetimedb::query_builder::Table<#original_struct_ident> {
-                   spacetimedb::query_builder::Table::new(stringify!(#table_ident))
-               }
-           }
-           impl #query_trait_ident for spacetimedb::QueryBuilder {}
+    // Event tables are not accessible from views, including through the query builder.
+    let table_query_handle_def = if args.event.is_none() {
+        quote! {
+            #[allow(non_camel_case_types, dead_code)]
+            #vis trait #query_trait_ident {
+                fn #table_ident(&self) -> spacetimedb::query_builder::Table<#original_struct_ident> {
+                    spacetimedb::query_builder::Table::new(stringify!(#table_ident))
+                }
+            }
+            impl #query_trait_ident for spacetimedb::QueryBuilder {}
+        }
+    } else {
+        quote! {}
     };
 
     let tablehandle_def = quote! {

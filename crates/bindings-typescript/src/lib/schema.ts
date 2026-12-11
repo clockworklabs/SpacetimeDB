@@ -62,6 +62,7 @@ export interface TableToSchema<
 > extends UntypedTableDef {
   accessorName: AccName;
   isOutbox: T['outbox'] extends OutboxMetadata ? true : false;
+  isEvent: T['isEvent'];
   columns: T['rowType']['row'];
   rowType: T['rowSpacetimeType'];
   // Declarative user-provided table-level indexes.
@@ -171,7 +172,7 @@ export function tableToSchema<
     // reinterpret `indexes` with unsafe casts.
     resolvedIndexes,
     tableDef,
-    ...(tableDef.isEvent ? { isEvent: true } : {}),
+    isEvent: schema.isEvent,
   };
 }
 

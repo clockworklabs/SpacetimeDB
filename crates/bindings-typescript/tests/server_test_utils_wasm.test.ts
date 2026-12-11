@@ -445,6 +445,22 @@ describe('server test-utils real wasm runtime', () => {
       )
     ).toEqual([{ id: 2, name: 'Bob' }]);
   });
+
+  it('leaves event tables out of view contexts', () => {
+    const { spacetime, moduleExports } = makeEventTableModule();
+    const harness = createModuleTestHarness(spacetime, moduleExports);
+    const viewCtx = harness.viewContext(TestAuth.internal());
+    const anonViewCtx = harness.anonymousViewContext();
+
+    expect(Object.keys(viewCtx.db)).toEqual(['person']);
+    expect(Object.keys(viewCtx.from)).toEqual(['person']);
+    expect(Object.keys(anonViewCtx.db)).toEqual(['person']);
+    expect(Object.keys(anonViewCtx.from)).toEqual(['person']);
+
+    harness.withReducerTx(TestAuth.internal(), ctx => {
+      expect(Object.keys(ctx.db).sort()).toEqual(['audit', 'person']);
+    });
+  });
 });
 
 function makeModule() {
@@ -539,6 +555,14 @@ function makeQueryModule() {
     addPerson,
     peopleNamedAlice,
   };
+}
+
+function makeEventTableModule() {
+  const person = table({ name: 'person', public: true }, { id: t.u32() });
+  const audit = table({ name: 'audit', event: true }, { id: t.u32() });
+  const spacetime = schema({ person, audit });
+
+  return { spacetime, moduleExports: {} };
 }
 
 function senderForJwtPayload(payload: Record<string, unknown>): string {

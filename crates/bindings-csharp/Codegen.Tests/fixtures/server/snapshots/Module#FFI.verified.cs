@@ -397,30 +397,6 @@ namespace SpacetimeDB
             new("PingLog", new PingLogCols("PingLog"), new PingLogIxCols("PingLog"));
     }
 
-    public readonly struct PrivateTableCols
-    {
-        internal PrivateTableCols(string tableName) { }
-    }
-
-    public readonly struct PrivateTableIxCols
-    {
-        internal PrivateTableIxCols(string tableName) { }
-    }
-
-    public readonly partial struct QueryBuilder
-    {
-        public global::SpacetimeDB.Table<
-            global::PrivateTable,
-            PrivateTableCols,
-            PrivateTableIxCols
-        > PrivateTable() =>
-            new(
-                "PrivateTable",
-                new PrivateTableCols("PrivateTable"),
-                new PrivateTableIxCols("PrivateTable")
-            );
-    }
-
     public readonly struct PublicTableCols
     {
         public readonly global::SpacetimeDB.Col<global::PublicTable, int> Id;
@@ -1160,8 +1136,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 new();
             public global::SpacetimeDB.Internal.ViewHandles.PingLogReadOnly PingLog => new();
             public global::SpacetimeDB.Internal.ViewHandles.PingOutboxReadOnly PingOutbox => new();
-            public global::SpacetimeDB.Internal.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new();
             public global::SpacetimeDB.Internal.ViewHandles.PublicTableReadOnly PublicTable =>
                 new();
             internal global::SpacetimeDB.Internal.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
@@ -1221,8 +1195,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 new();
             public global::SpacetimeDB.Internal.ViewHandles.PingLogReadOnly PingLog => new();
             public global::SpacetimeDB.Internal.ViewHandles.PingOutboxReadOnly PingOutbox => new();
-            public global::SpacetimeDB.Internal.ViewHandles.PrivateTableReadOnly PrivateTable =>
-                new();
             public global::SpacetimeDB.Internal.ViewHandles.PublicTableReadOnly PublicTable =>
                 new();
             internal global::SpacetimeDB.Internal.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
@@ -1936,70 +1908,6 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 PingLogCols,
                 PingLogIxCols
             > PingLog() => new AssemblyDescriptor.Queries(from).PingLog();
-        }
-    }
-
-    public readonly struct PrivateTableCols
-    {
-        internal PrivateTableCols(global::SpacetimeDB.SqlTableName tableName) { }
-    }
-
-    public readonly struct PrivateTableIxCols
-    {
-        internal PrivateTableIxCols(global::SpacetimeDB.SqlTableName tableName) { }
-    }
-
-    public static partial class AssemblyDescriptor
-    {
-        private static global::SpacetimeDB.SqlTableName?[] PrivateTableSqlNames =>
-            field ??= new global::SpacetimeDB.SqlTableName?[
-                global::SpacetimeDB.Internal.Module.InstanceCount
-            ];
-
-        private static global::SpacetimeDB.SqlTableName PrivateTableSqlName(int contextInstance)
-        {
-            var names = PrivateTableSqlNames;
-            if (names[contextInstance] is { } name)
-            {
-                return name;
-            }
-            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
-                contextInstance,
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
-            );
-            var resolvedName = names[instanceId] ??=
-                global::SpacetimeDB.Internal.Module.ResolveSqlName(instanceId, "PrivateTable");
-            names[contextInstance] = resolvedName;
-            return resolvedName;
-        }
-
-        public readonly partial struct Queries
-        {
-            public global::SpacetimeDB.Table<
-                global::PrivateTable,
-                PrivateTableCols,
-                PrivateTableIxCols
-            > PrivateTable()
-            {
-                var tableName = PrivateTableSqlName(__instanceId);
-                return new(
-                    tableName,
-                    new PrivateTableCols(tableName),
-                    new PrivateTableIxCols(tableName)
-                );
-            }
-        }
-    }
-
-    public static partial class QueryTableExtensions
-    {
-        extension(global::SpacetimeDB.QueryBuilder from)
-        {
-            public global::SpacetimeDB.Table<
-                global::PrivateTable,
-                PrivateTableCols,
-                PrivateTableIxCols
-            > PrivateTable() => new AssemblyDescriptor.Queries(from).PrivateTable();
         }
     }
 
@@ -4488,21 +4396,6 @@ namespace SpacetimeDB.Internal.ViewHandles
         public TagIndex Tag => new();
     }
 
-    public sealed class PrivateTableReadOnly
-        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PrivateTable>
-    {
-        internal PrivateTableReadOnly()
-            : base("PrivateTable") { }
-
-        /// <summary>
-        /// Returns the number of rows in this table.
-        ///
-        /// This reads datastore metadata, so it runs in constant time.
-        /// It also takes into account modifications by the current transaction.
-        /// </summary>
-        public ulong Count => DoCount();
-    }
-
     public sealed class PublicTableReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::PublicTable>
     {
@@ -4630,7 +4523,6 @@ namespace SpacetimeDB.Internal
         public global::SpacetimeDB.Internal.ViewHandles.MultiTable2ReadOnly MultiTable2 => new();
         public global::SpacetimeDB.Internal.ViewHandles.PingLogReadOnly PingLog => new();
         public global::SpacetimeDB.Internal.ViewHandles.PingOutboxReadOnly PingOutbox => new();
-        public global::SpacetimeDB.Internal.ViewHandles.PrivateTableReadOnly PrivateTable => new();
         public global::SpacetimeDB.Internal.ViewHandles.PublicTableReadOnly PublicTable => new();
         internal global::SpacetimeDB.Internal.ViewHandles.RegressionMultipleUniqueIndexesHadSameNameReadOnly RegressionMultipleUniqueIndexesHadSameName =>
             new();

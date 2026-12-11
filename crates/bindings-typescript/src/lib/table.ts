@@ -247,6 +247,16 @@ type OptsConstraints<Opts extends TableOpts<any> | OutboxTableOpts<any>> =
     ? Constraints
     : CoerceArray<[]>;
 
+/**
+ * Extracts the event-table flag from TableOpts, defaulting to false if none is provided.
+ */
+type OptsIsEvent<Opts extends TableOpts<any> | OutboxTableOpts<any>> =
+  Opts extends {
+    event: infer IsEvent extends boolean;
+  }
+    ? IsEvent
+    : false;
+
 // Ordinary TableOpts annotations must keep their existing mutable table API.
 // OutboxTableOpts requires the discriminator, even when options are widened.
 type OptsOutbox<Opts> = Opts extends {
@@ -371,7 +381,12 @@ export function table<
         >,
       ]
     : []
-): TableSchema<CoerceRow<Row>, OptsIndices<Opts>, OptsOutbox<Opts>> {
+): TableSchema<
+  CoerceRow<Row>,
+  OptsIndices<Opts>,
+  OptsOutbox<Opts>,
+  OptsIsEvent<Opts>
+> {
   const {
     name,
     public: isPublic = false,
@@ -605,5 +620,6 @@ export function table<
     constraints: constraints as OptsConstraints<Opts>,
     scheduleAtCol,
     schedule,
+    isEvent: isEvent as OptsIsEvent<Opts>,
   };
 }

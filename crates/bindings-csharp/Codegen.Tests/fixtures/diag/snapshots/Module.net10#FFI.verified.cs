@@ -448,77 +448,6 @@ namespace SpacetimeDB
             );
     }
 
-    public readonly struct OutboxEventAndScheduledCols
-    {
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, ulong> MsgId;
-        public readonly global::SpacetimeDB.Col<
-            global::TestOutboxEventAndScheduled,
-            OutboxDiag.Identity
-        > Target;
-        public readonly global::SpacetimeDB.Col<
-            global::TestOutboxEventAndScheduled,
-            SpacetimeDB.ScheduleAt
-        > At;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string> Name;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, int> Count;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string> Label;
-
-        internal OutboxEventAndScheduledCols(string tableName)
-        {
-            MsgId = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, ulong>(
-                tableName,
-                "MsgId"
-            );
-            Target = new global::SpacetimeDB.Col<
-                global::TestOutboxEventAndScheduled,
-                OutboxDiag.Identity
-            >(tableName, "Target");
-            At = new global::SpacetimeDB.Col<
-                global::TestOutboxEventAndScheduled,
-                SpacetimeDB.ScheduleAt
-            >(tableName, "At");
-            Name = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string>(
-                tableName,
-                "Name"
-            );
-            Count = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, int>(
-                tableName,
-                "Count"
-            );
-            Label = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string>(
-                tableName,
-                "Label"
-            );
-        }
-    }
-
-    public readonly struct OutboxEventAndScheduledIxCols
-    {
-        public readonly global::SpacetimeDB.IxCol<global::TestOutboxEventAndScheduled, ulong> MsgId;
-
-        internal OutboxEventAndScheduledIxCols(string tableName)
-        {
-            MsgId = new global::SpacetimeDB.IxCol<global::TestOutboxEventAndScheduled, ulong>(
-                tableName,
-                "MsgId"
-            );
-        }
-    }
-
-    public readonly partial struct QueryBuilder
-    {
-        public global::SpacetimeDB.Table<
-            global::TestOutboxEventAndScheduled,
-            OutboxEventAndScheduledCols,
-            OutboxEventAndScheduledIxCols
-        > OutboxEventAndScheduled() =>
-            new(
-                "OutboxEventAndScheduled",
-                new OutboxEventAndScheduledCols("OutboxEventAndScheduled"),
-                new OutboxEventAndScheduledIxCols("OutboxEventAndScheduled")
-            );
-    }
-
     public readonly struct OutboxNoAutoIncCols
     {
         public readonly global::SpacetimeDB.Col<global::TestOutboxKeyAndTargetIssues, ulong> MsgId;
@@ -1615,6 +1544,14 @@ namespace SpacetimeDB
                     "TestUniqueNotEquatable"
                 )
             );
+        public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.ViewAuditEvent ViewAuditEvent =>
+            new(
+                new global::SpacetimeDB.Internal.TableAccessor(
+                    db,
+                    "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                    "ViewAuditEvent"
+                )
+            );
     }
 
     public sealed record ViewContext : DbContext<Internal.LocalReadOnly>, Internal.IViewContext
@@ -1656,8 +1593,8 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
         public const int ReducerCount = 14;
         public const int ProcedureCount = 0;
         public const int HttpHandlerCount = 0;
-        public const int ViewCount = 12;
-        public const int AnonymousViewCount = 4;
+        public const int ViewCount = 14;
+        public const int AnonymousViewCount = 6;
 
         public static global::SpacetimeDB.Internal.Errno CallLocalReducer(
             int id,
@@ -1979,6 +1916,14 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
                         "TestUniqueNotEquatable"
                     )
                 );
+            public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.ViewAuditEvent ViewAuditEvent =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        __owner,
+                        "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "ViewAuditEvent"
+                    )
+                );
         }
 
         public readonly struct ReadOnlyTables
@@ -1996,14 +1941,6 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
                         __owner,
                         "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
                         "OutboxEqualsParam"
-                    )
-                );
-            public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly OutboxEventAndScheduled =>
-                new(
-                    new global::SpacetimeDB.Internal.TableAccessor(
-                        __owner,
-                        "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                        "OutboxEventAndScheduled"
                     )
                 );
             public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxNoAutoIncReadOnly OutboxNoAutoInc =>
@@ -2359,6 +2296,14 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
                         "TestUniqueNotEquatable"
                     )
                 );
+            public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.ViewAuditEvent ViewAuditEvent =>
+                new(
+                    new global::SpacetimeDB.Internal.TableAccessor(
+                        db,
+                        "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                        "ViewAuditEvent"
+                    )
+                );
         }
     }
 
@@ -2372,14 +2317,6 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
                         db,
                         "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
                         "OutboxEqualsParam"
-                    )
-                );
-            public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly OutboxEventAndScheduled =>
-                new(
-                    new global::SpacetimeDB.Internal.TableAccessor(
-                        db,
-                        "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                        "OutboxEventAndScheduled"
                     )
                 );
             public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxNoAutoIncReadOnly OutboxNoAutoInc =>
@@ -3185,99 +3122,6 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3
                 OutboxEqualsParamCols,
                 OutboxEqualsParamIxCols
             > OutboxEqualsParam() => new AssemblyDescriptor.Queries(from).OutboxEqualsParam();
-        }
-    }
-
-    public readonly struct OutboxEventAndScheduledCols
-    {
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, ulong> MsgId;
-        public readonly global::SpacetimeDB.Col<
-            global::TestOutboxEventAndScheduled,
-            OutboxDiag.Identity
-        > Target;
-        public readonly global::SpacetimeDB.Col<
-            global::TestOutboxEventAndScheduled,
-            SpacetimeDB.ScheduleAt
-        > At;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string> Name;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, int> Count;
-        public readonly global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string> Label;
-
-        internal OutboxEventAndScheduledCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            MsgId = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, ulong>(
-                tableName,
-                "MsgId"
-            );
-            Target = new global::SpacetimeDB.Col<
-                global::TestOutboxEventAndScheduled,
-                OutboxDiag.Identity
-            >(tableName, "Target");
-            At = new global::SpacetimeDB.Col<
-                global::TestOutboxEventAndScheduled,
-                SpacetimeDB.ScheduleAt
-            >(tableName, "At");
-            Name = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string>(
-                tableName,
-                "Name"
-            );
-            Count = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, int>(
-                tableName,
-                "Count"
-            );
-            Label = new global::SpacetimeDB.Col<global::TestOutboxEventAndScheduled, string>(
-                tableName,
-                "Label"
-            );
-        }
-    }
-
-    public readonly struct OutboxEventAndScheduledIxCols
-    {
-        public readonly global::SpacetimeDB.IxCol<global::TestOutboxEventAndScheduled, ulong> MsgId;
-
-        internal OutboxEventAndScheduledIxCols(global::SpacetimeDB.SqlTableName tableName)
-        {
-            MsgId = new global::SpacetimeDB.IxCol<global::TestOutboxEventAndScheduled, ulong>(
-                tableName,
-                "MsgId"
-            );
-        }
-    }
-
-    public static partial class AssemblyDescriptor
-    {
-        public readonly partial struct Queries
-        {
-            public global::SpacetimeDB.Table<
-                global::TestOutboxEventAndScheduled,
-                OutboxEventAndScheduledCols,
-                OutboxEventAndScheduledIxCols
-            > OutboxEventAndScheduled()
-            {
-                var tableName = __owner.ResolveTableName(
-                    "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "OutboxEventAndScheduled"
-                );
-                return new(
-                    tableName,
-                    new OutboxEventAndScheduledCols(tableName),
-                    new OutboxEventAndScheduledIxCols(tableName)
-                );
-            }
-        }
-    }
-
-    public static partial class QueryTableExtensions
-    {
-        extension(global::SpacetimeDB.QueryBuilder from)
-        {
-            public global::SpacetimeDB.Table<
-                global::TestOutboxEventAndScheduled,
-                OutboxEventAndScheduledCols,
-                OutboxEventAndScheduledIxCols
-            > OutboxEventAndScheduled() =>
-                new AssemblyDescriptor.Queries(from).OutboxEventAndScheduled();
         }
     }
 
@@ -4425,11 +4269,6 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             throw new global::System.NotSupportedException(
                 "Outbox table OutboxEventAndScheduled can't be cleared."
             );
-
-        private global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly __ReadOnly =>
-            new(__access);
-        public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly.MsgIdIndex MsgId =>
-            __ReadOnly.MsgId;
     }
 
     public readonly struct OutboxNoAutoInc
@@ -6517,6 +6356,195 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
 
         public PrimaryKeyFieldUniqueIndex PrimaryKeyField => new(__access);
     }
+
+    public readonly struct ViewAuditEvent
+        : global::SpacetimeDB.Internal.ITableView<ViewAuditEvent, global::ViewAuditEvent>
+    {
+        private readonly global::SpacetimeDB.Internal.TableAccessor __access;
+
+        internal ViewAuditEvent(global::SpacetimeDB.Internal.TableAccessor access) =>
+            __access = access;
+
+        public static global::ViewAuditEvent ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::ViewAuditEvent row
+        )
+        {
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(ViewAuditEvent),
+                ProductTypeRef: (uint)
+                    new global::ViewAuditEvent.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "ViewAuditEvent_Id_idx_btree",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        ViewAuditEvent,
+                        global::ViewAuditEvent
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences: [],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: true
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<ViewAuditEvent, global::ViewAuditEvent>.DoCount(
+                __access
+            );
+
+        public IEnumerable<global::ViewAuditEvent> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<ViewAuditEvent, global::ViewAuditEvent>.DoIter(
+                __access
+            );
+
+        public global::ViewAuditEvent Insert(global::ViewAuditEvent row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                ViewAuditEvent,
+                global::ViewAuditEvent
+            >.DoInsert(__access, row);
+
+        public bool Delete(global::ViewAuditEvent row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                ViewAuditEvent,
+                global::ViewAuditEvent
+            >.DoDelete(__access, row);
+
+        public ulong Clear() =>
+            global::SpacetimeDB.Internal.ITableView<ViewAuditEvent, global::ViewAuditEvent>.DoClear(
+                __access
+            );
+
+        public sealed class IdUniqueIndex
+            : global::SpacetimeDB.Internal.UniqueIndex<
+                ViewAuditEvent,
+                global::ViewAuditEvent,
+                ulong,
+                SpacetimeDB.BSATN.U64
+            >
+        {
+            internal IdUniqueIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
+                : base(accessor, "ViewAuditEvent_Id_idx_btree") { }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::ViewAuditEvent? Find(ulong key) => FindSingle(key);
+
+            public global::ViewAuditEvent Update(global::ViewAuditEvent row) => DoUpdate(row);
+        }
+
+        public IdUniqueIndex Id => new(__access);
+    }
+}
+
+sealed class event_table_viewViewDispatcher : global::SpacetimeDB.Internal.IView
+{
+    public SpacetimeDB.Internal.RawViewDefV10 MakeViewDef(
+        SpacetimeDB.BSATN.ITypeRegistrar registrar
+    ) =>
+        new global::SpacetimeDB.Internal.RawViewDefV10(
+            SourceName: "event_table_view",
+            Index: 0,
+            IsPublic: true,
+            IsAnonymous: false,
+            Params: [],
+            ReturnType: new SpacetimeDB.BSATN.ValueOption<Player, Player.BSATN>().GetAlgebraicType(
+                registrar
+            )
+        );
+
+    public static byte[] Invoke(
+        System.IO.BinaryReader reader,
+        global::SpacetimeDB.Internal.IViewContext ctx
+    )
+    {
+        try
+        {
+            var returnValue = Module.EventTableView((SpacetimeDB.ViewContext)ctx);
+            var listSerializer = SpacetimeDB.BSATN.ValueOption<
+                Player,
+                Player.BSATN
+            >.GetListSerializer();
+            var listValue = ModuleRegistration.ToListOrEmpty(returnValue);
+            var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
+            var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
+            using var output = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(output);
+            headerRW.Write(writer, header);
+            listSerializer.Write(writer, listValue);
+            return output.ToArray();
+        }
+        catch (System.Exception e)
+        {
+            global::SpacetimeDB.Log.Error("Error in view 'event_table_view': " + e);
+            throw;
+        }
+    }
+}
+
+sealed class event_table_view_query_builderViewDispatcher : global::SpacetimeDB.Internal.IView
+{
+    public SpacetimeDB.Internal.RawViewDefV10 MakeViewDef(
+        SpacetimeDB.BSATN.ITypeRegistrar registrar
+    ) =>
+        new global::SpacetimeDB.Internal.RawViewDefV10(
+            SourceName: "event_table_view_query_builder",
+            Index: 1,
+            IsPublic: true,
+            IsAnonymous: false,
+            Params: [],
+            ReturnType: global::SpacetimeDB.BSATN.AlgebraicType.MakeQueryBuilderProductType(
+                new ViewAuditEvent.BSATN().GetAlgebraicType(registrar)
+            )
+        );
+
+    public static byte[] Invoke(
+        System.IO.BinaryReader reader,
+        global::SpacetimeDB.Internal.IViewContext ctx
+    )
+    {
+        try
+        {
+            var returnValue = Module.EventTableViewQueryBuilder((SpacetimeDB.ViewContext)ctx);
+            var header = new global::SpacetimeDB.Internal.ViewResultHeader.RawSql(
+                returnValue.ToSql()
+            );
+            var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
+            using var output = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(output);
+            headerRW.Write(writer, header);
+            return output.ToArray();
+        }
+        catch (System.Exception e)
+        {
+            global::SpacetimeDB.Log.Error("Error in view 'event_table_view_query_builder': " + e);
+            throw;
+        }
+    }
 }
 
 sealed class view_def_ienumerable_return_from_filterViewDispatcher
@@ -6527,7 +6555,7 @@ sealed class view_def_ienumerable_return_from_filterViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_ienumerable_return_from_filter",
-            Index: 0,
+            Index: 2,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6578,7 +6606,7 @@ sealed class view_def_ienumerable_return_from_iterViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_ienumerable_return_from_iter",
-            Index: 1,
+            Index: 3,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6622,7 +6650,7 @@ sealed class view_def_no_contextViewDispatcher : global::SpacetimeDB.Internal.IV
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_context",
-            Index: 2,
+            Index: 4,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6664,7 +6692,7 @@ sealed class view_def_no_publicViewDispatcher : global::SpacetimeDB.Internal.IVi
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_public",
-            Index: 3,
+            Index: 5,
             IsPublic: false,
             IsAnonymous: false,
             Params: [],
@@ -6706,7 +6734,7 @@ sealed class view_def_wrong_contextViewDispatcher : global::SpacetimeDB.Internal
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_wrong_context",
-            Index: 4,
+            Index: 6,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6748,7 +6776,7 @@ sealed class view_def_wrong_returnViewDispatcher : global::SpacetimeDB.Internal.
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_wrong_return",
-            Index: 5,
+            Index: 7,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6787,7 +6815,7 @@ sealed class view_no_deleteViewDispatcher : global::SpacetimeDB.Internal.IView
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_no_delete",
-            Index: 6,
+            Index: 8,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6832,7 +6860,7 @@ sealed class view_no_insertViewDispatcher : global::SpacetimeDB.Internal.IView
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_no_insert",
-            Index: 7,
+            Index: 9,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6877,7 +6905,7 @@ sealed class view_primary_key_missing_columnViewDispatcher : global::SpacetimeDB
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_missing_column",
-            Index: 8,
+            Index: 10,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6920,7 +6948,7 @@ sealed class view_primary_key_non_equatable_columnViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_non_equatable_column",
-            Index: 9,
+            Index: 11,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -6969,7 +6997,7 @@ sealed class view_primary_key_uses_non_bsatn_partial_fieldViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_uses_non_bsatn_partial_field",
-            Index: 10,
+            Index: 12,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -7020,7 +7048,7 @@ sealed class view_primary_key_uses_wrong_source_nameViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_primary_key_uses_wrong_source_name",
-            Index: 11,
+            Index: 13,
             IsPublic: true,
             IsAnonymous: false,
             Params: [],
@@ -7063,6 +7091,97 @@ sealed class view_primary_key_uses_wrong_source_nameViewDispatcher
     }
 }
 
+sealed class event_table_view_anonViewDispatcher : global::SpacetimeDB.Internal.IAnonymousView
+{
+    public SpacetimeDB.Internal.RawViewDefV10 MakeAnonymousViewDef(
+        SpacetimeDB.BSATN.ITypeRegistrar registrar
+    ) =>
+        new global::SpacetimeDB.Internal.RawViewDefV10(
+            SourceName: "event_table_view_anon",
+            Index: 0,
+            IsPublic: true,
+            IsAnonymous: true,
+            Params: [],
+            ReturnType: new SpacetimeDB.BSATN.ValueOption<Player, Player.BSATN>().GetAlgebraicType(
+                registrar
+            )
+        );
+
+    public static byte[] Invoke(
+        System.IO.BinaryReader reader,
+        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
+    )
+    {
+        try
+        {
+            var returnValue = Module.EventTableViewAnon((SpacetimeDB.AnonymousViewContext)ctx);
+            var listSerializer = SpacetimeDB.BSATN.ValueOption<
+                Player,
+                Player.BSATN
+            >.GetListSerializer();
+            var listValue = ModuleRegistration.ToListOrEmpty(returnValue);
+            var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
+            var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
+            using var output = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(output);
+            headerRW.Write(writer, header);
+            listSerializer.Write(writer, listValue);
+            return output.ToArray();
+        }
+        catch (System.Exception e)
+        {
+            global::SpacetimeDB.Log.Error("Error in view 'event_table_view_anon': " + e);
+            throw;
+        }
+    }
+}
+
+sealed class event_table_view_anon_query_builderViewDispatcher
+    : global::SpacetimeDB.Internal.IAnonymousView
+{
+    public SpacetimeDB.Internal.RawViewDefV10 MakeAnonymousViewDef(
+        SpacetimeDB.BSATN.ITypeRegistrar registrar
+    ) =>
+        new global::SpacetimeDB.Internal.RawViewDefV10(
+            SourceName: "event_table_view_anon_query_builder",
+            Index: 1,
+            IsPublic: true,
+            IsAnonymous: true,
+            Params: [],
+            ReturnType: global::SpacetimeDB.BSATN.AlgebraicType.MakeQueryBuilderProductType(
+                new ViewAuditEvent.BSATN().GetAlgebraicType(registrar)
+            )
+        );
+
+    public static byte[] Invoke(
+        System.IO.BinaryReader reader,
+        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
+    )
+    {
+        try
+        {
+            var returnValue = Module.EventTableViewAnonQueryBuilder(
+                (SpacetimeDB.AnonymousViewContext)ctx
+            );
+            var header = new global::SpacetimeDB.Internal.ViewResultHeader.RawSql(
+                returnValue.ToSql()
+            );
+            var headerRW = new global::SpacetimeDB.Internal.ViewResultHeader.BSATN();
+            using var output = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(output);
+            headerRW.Write(writer, header);
+            return output.ToArray();
+        }
+        catch (System.Exception e)
+        {
+            global::SpacetimeDB.Log.Error(
+                "Error in view 'event_table_view_anon_query_builder': " + e
+            );
+            throw;
+        }
+    }
+}
+
 sealed class view_def_index_no_mutationViewDispatcher : global::SpacetimeDB.Internal.IAnonymousView
 {
     public SpacetimeDB.Internal.RawViewDefV10 MakeAnonymousViewDef(
@@ -7070,7 +7189,7 @@ sealed class view_def_index_no_mutationViewDispatcher : global::SpacetimeDB.Inte
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_index_no_mutation",
-            Index: 0,
+            Index: 2,
             IsPublic: true,
             IsAnonymous: true,
             Params: [],
@@ -7115,7 +7234,7 @@ sealed class view_def_no_anon_identityViewDispatcher : global::SpacetimeDB.Inter
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_anon_identity",
-            Index: 1,
+            Index: 3,
             IsPublic: true,
             IsAnonymous: true,
             Params: [],
@@ -7160,7 +7279,7 @@ sealed class view_def_no_iterViewDispatcher : global::SpacetimeDB.Internal.IAnon
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_no_iter",
-            Index: 2,
+            Index: 4,
             IsPublic: true,
             IsAnonymous: true,
             Params: [],
@@ -7206,7 +7325,7 @@ sealed class view_def_returns_not_a_spacetime_typeViewDispatcher
     ) =>
         new global::SpacetimeDB.Internal.RawViewDefV10(
             SourceName: "view_def_returns_not_a_spacetime_type",
-            Index: 3,
+            Index: 5,
             IsPublic: true,
             IsAnonymous: true,
             Params: [],
@@ -7264,37 +7383,6 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
         /// It also takes into account modifications by the current transaction.
         /// </summary>
         public ulong Count => DoCount();
-    }
-
-    public sealed class OutboxEventAndScheduledReadOnly
-        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::TestOutboxEventAndScheduled>
-    {
-        internal OutboxEventAndScheduledReadOnly(global::SpacetimeDB.Internal.TableAccessor access)
-            : base(access) { }
-
-        /// <summary>
-        /// Returns the number of rows in this table.
-        ///
-        /// This reads datastore metadata, so it runs in constant time.
-        /// It also takes into account modifications by the current transaction.
-        /// </summary>
-        public ulong Count => DoCount();
-
-        public sealed class MsgIdIndex
-            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
-                global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly,
-                global::TestOutboxEventAndScheduled,
-                ulong,
-                SpacetimeDB.BSATN.U64
-            >
-        {
-            internal MsgIdIndex(global::SpacetimeDB.Internal.TableAccessor accessor)
-                : base(accessor, "OutboxEventAndScheduled_MsgId_idx_btree") { }
-
-            public global::TestOutboxEventAndScheduled? Find(ulong key) => FindSingle(key);
-        }
-
-        public MsgIdIndex MsgId => new(__access);
     }
 
     public sealed class OutboxNoAutoIncReadOnly
@@ -7906,14 +7994,6 @@ namespace SpacetimeDB.Internal
                     db,
                     "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
                     "OutboxEqualsParam"
-                )
-            );
-        public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxEventAndScheduledReadOnly OutboxEventAndScheduled =>
-            new(
-                new global::SpacetimeDB.Internal.TableAccessor(
-                    db,
-                    "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                    "OutboxEventAndScheduled"
                 )
             );
         public global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles.OutboxNoAutoIncReadOnly OutboxNoAutoInc =>
@@ -8550,6 +8630,8 @@ static class ModuleRegistration
         // IMPORTANT: The order in which we register views matters.
         // It must correspond to the order in which we call `GenerateDispatcherClass`.
         // See the comment on `GenerateDispatcherClass` for more explanation.
+        builder.RegisterView<event_table_viewViewDispatcher>();
+        builder.RegisterView<event_table_view_query_builderViewDispatcher>();
         builder.RegisterView<view_def_ienumerable_return_from_filterViewDispatcher>();
         builder.RegisterView<view_def_ienumerable_return_from_iterViewDispatcher>();
         builder.RegisterView<view_def_no_contextViewDispatcher>();
@@ -8562,6 +8644,8 @@ static class ModuleRegistration
         builder.RegisterView<view_primary_key_non_equatable_columnViewDispatcher>();
         builder.RegisterView<view_primary_key_uses_non_bsatn_partial_fieldViewDispatcher>();
         builder.RegisterView<view_primary_key_uses_wrong_source_nameViewDispatcher>();
+        builder.RegisterAnonymousView<event_table_view_anonViewDispatcher>();
+        builder.RegisterAnonymousView<event_table_view_anon_query_builderViewDispatcher>();
         builder.RegisterAnonymousView<view_def_index_no_mutationViewDispatcher>();
         builder.RegisterAnonymousView<view_def_no_anon_identityViewDispatcher>();
         builder.RegisterAnonymousView<view_def_no_iterViewDispatcher>();
@@ -8665,6 +8749,10 @@ static class ModuleRegistration
         builder.RegisterTable<
             global::TestUniqueNotEquatable,
             global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.TestUniqueNotEquatable
+        >();
+        builder.RegisterTable<
+            global::ViewAuditEvent,
+            global::SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles.ViewAuditEvent
         >();
 
         builder.RegisterClientVisibilityFilter(global::Module.MY_FILTER);
@@ -9405,7 +9493,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_ienumerable_return_from_filterViewDispatcher.Invoke(reader, ctx);
+            var bytes = event_table_viewViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9437,7 +9525,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_ienumerable_return_from_iterViewDispatcher.Invoke(reader, ctx);
+            var bytes = event_table_view_query_builderViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9469,7 +9557,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_contextViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_ienumerable_return_from_filterViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9501,7 +9589,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_publicViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_ienumerable_return_from_iterViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9533,7 +9621,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_wrong_contextViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_no_contextViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9565,7 +9653,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_wrong_returnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_no_publicViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9597,7 +9685,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_no_deleteViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_wrong_contextViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9629,7 +9717,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_no_insertViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_wrong_returnViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9661,7 +9749,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_primary_key_missing_columnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_no_deleteViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9693,7 +9781,7 @@ static class ModuleRegistration
             );
             using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_primary_key_non_equatable_columnViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_no_insertViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9705,6 +9793,70 @@ static class ModuleRegistration
     }
 
     private static SpacetimeDB.Internal.Errno __call_view_10(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateViewContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = view_primary_key_missing_columnViewDispatcher.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
+            return (SpacetimeDB.Internal.Errno)2;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking view: {e}");
+            return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_view_11(
+        ulong sender_0,
+        ulong sender_1,
+        ulong sender_2,
+        ulong sender_3,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateViewContext(
+                sender_0,
+                sender_1,
+                sender_2,
+                sender_3,
+                instanceId
+            );
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(args, ref viewArgsBuffer);
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = view_primary_key_non_equatable_columnViewDispatcher.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
+            return (SpacetimeDB.Internal.Errno)2;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking view: {e}");
+            return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_view_12(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -9739,7 +9891,7 @@ static class ModuleRegistration
         }
     }
 
-    private static SpacetimeDB.Internal.Errno __call_view_11(
+    private static SpacetimeDB.Internal.Errno __call_view_13(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -9785,7 +9937,7 @@ static class ModuleRegistration
                 ref anonymousViewArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_index_no_mutationViewDispatcher.Invoke(reader, ctx);
+            var bytes = event_table_view_anonViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9810,7 +9962,7 @@ static class ModuleRegistration
                 ref anonymousViewArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_anon_identityViewDispatcher.Invoke(reader, ctx);
+            var bytes = event_table_view_anon_query_builderViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9835,7 +9987,7 @@ static class ModuleRegistration
                 ref anonymousViewArgsBuffer
             );
             using var reader = new System.IO.BinaryReader(stream);
-            var bytes = view_def_no_iterViewDispatcher.Invoke(reader, ctx);
+            var bytes = view_def_index_no_mutationViewDispatcher.Invoke(reader, ctx);
             SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
             return (SpacetimeDB.Internal.Errno)2;
         }
@@ -9847,6 +9999,56 @@ static class ModuleRegistration
     }
 
     private static SpacetimeDB.Internal.Errno __call_view_anon_3(
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext(instanceId);
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref anonymousViewArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = view_def_no_anon_identityViewDispatcher.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
+            return (SpacetimeDB.Internal.Errno)2;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking anonymous view: {e}");
+            return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_view_anon_4(
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink sink,
+        int instanceId = 0
+    )
+    {
+        try
+        {
+            var ctx = SpacetimeDB.Internal.Module.CreateAnonymousViewContext(instanceId);
+            using var stream = SpacetimeDB.Internal.Module.ConsumeBytes(
+                args,
+                ref anonymousViewArgsBuffer
+            );
+            using var reader = new System.IO.BinaryReader(stream);
+            var bytes = view_def_no_iterViewDispatcher.Invoke(reader, ctx);
+            SpacetimeDB.Internal.Module.WriteBytes(sink, bytes);
+            return (SpacetimeDB.Internal.Errno)2;
+        }
+        catch (System.Exception e)
+        {
+            SpacetimeDB.Log.Error($"Error while invoking anonymous view: {e}");
+            return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
+        }
+    }
+
+    private static SpacetimeDB.Internal.Errno __call_view_anon_5(
         SpacetimeDB.Internal.BytesSource args,
         SpacetimeDB.Internal.BytesSink sink,
         int instanceId = 0
@@ -10370,6 +10572,8 @@ static class ModuleRegistration
             9 => __call_view_9(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             10 => __call_view_10(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             11 => __call_view_11(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
+            12 => __call_view_12(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
+            13 => __call_view_13(sender_0, sender_1, sender_2, sender_3, args, sink, instanceId),
             _ => UnknownViewId(id),
         };
 
@@ -10426,6 +10630,8 @@ static class ModuleRegistration
             1 => __call_view_anon_1(args, sink, instanceId),
             2 => __call_view_anon_2(args, sink, instanceId),
             3 => __call_view_anon_3(args, sink, instanceId),
+            4 => __call_view_anon_4(args, sink, instanceId),
+            5 => __call_view_anon_5(args, sink, instanceId),
             _ => UnknownAnonymousViewId(id),
         };
 

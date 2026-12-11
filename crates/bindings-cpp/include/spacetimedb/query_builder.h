@@ -65,6 +65,17 @@ constexpr const char* GetQuerySourceName(const TSourceTag& tag) {
     return tag.__table_name_internal;
 }
 
+// Whether a query source tag names an event table. View tags have no event flag.
+template<typename TSourceTag>
+constexpr bool IsEventQuerySource() {
+    using Tag = std::remove_cvref_t<TSourceTag>;
+    if constexpr (requires { Tag::__is_event_internal; }) {
+        return Tag::__is_event_internal;
+    } else {
+        return false;
+    }
+}
+
 } // namespace detail
 
 class QueryBuilder {
@@ -86,6 +97,32 @@ public:
             table_name,
             query_builder::HasCols<TRow>::get(table_name),
             query_builder::HasIxCols<TRow>::get(table_name));
+    }
+
+    template<typename TTableTag>
+    [[nodiscard]] constexpr auto operator[](TTableTag tag) const
+        -> decltype(table(tag)) {
+        return table(tag);
+    }
+};
+
+/**
+ * The query builder on view contexts (`ctx.from`).
+ *
+ * Event tables are not accessible from views: their rows exist only within the
+ * transaction that inserted them, so a view over them has no defined result.
+ * `QueryBuilder{}` outside views, e.g. in client visibility filters, still accepts them.
+ */
+class ViewQueryBuilder : public QueryBuilder {
+public:
+    using QueryBuilder::table;
+
+    template<typename TTableTag>
+    [[nodiscard]] constexpr auto table(TTableTag tag) const
+        -> decltype(std::declval<const QueryBuilder&>().table(tag)) {
+        static_assert(!detail::IsEventQuerySource<TTableTag>(),
+            "Event tables are not accessible from views.");
+        return QueryBuilder::table(tag);
     }
 
     template<typename TTableTag>

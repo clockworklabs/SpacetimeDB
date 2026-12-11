@@ -1475,6 +1475,13 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// </summary>
     private IEnumerable<string> GenerateOutboxIndexForwarders(TableAccessor tableAccessor)
     {
+        // An outbox can't be an event table (already an error); event tables have no
+        // read-only view to forward to, so emitting forwarders would only add cascade errors.
+        if (tableAccessor.IsEvent)
+        {
+            yield break;
+        }
+
         var vis = SyntaxFacts.GetText(Visibility);
         var readOnly = $"global::{ViewHandlesNamespace}.{tableAccessor.Identifier}ReadOnly";
         yield return managedAccess ? $"private {readOnly} __ReadOnly => new(__access);"
@@ -1529,8 +1536,12 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 managedAccess ? "__access, row"
                 : sharedContexts ? "row, __state"
                 : "row";
-            var stateCaches = v.IsOutbox
-                ? $"internal global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly? __readOnly;"
+            // No read-only cache for an outbox that is also an event table (an error); see
+            // GenerateOutboxIndexForwarders.
+            var stateCaches =
+                v.IsOutbox && v.IsEvent ? ""
+                : v.IsOutbox
+                    ? $"internal global::{ViewHandlesNamespace}.{accessorIdentifier}ReadOnly? __readOnly;"
                 : string.Join("\n", WritableIndexCaches(v));
             // Outboxes can only insert, like Rust's `OutboxTable`; the host removes delivered rows.
             var operations = v.IsOutbox
@@ -1659,7 +1670,9 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             yield break;
         }
 
-        foreach (var accessor in TableAccessors)
+        // Event tables are not accessible from views: their rows exist only within
+        // the transaction that inserted them, so a view over them has no defined result.
+        foreach (var accessor in TableAccessors.Where(accessor => !accessor.IsEvent))
         {
             var globalName = $"global::{FullName}";
             var accessorIdentifier = accessor.Identifier;
@@ -1708,7 +1721,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         var vis = SyntaxFacts.GetText(Visibility);
         var globalRowName = $"global::{FullName}";
 
-        foreach (var accessor in TableAccessors)
+        // Event tables are not accessible from views, including through the query builder.
+        foreach (var accessor in TableAccessors.Where(accessor => !accessor.IsEvent))
         {
             var accessorIdentifier = accessor.Identifier;
             var tableName = accessor.Name;
