@@ -53,6 +53,20 @@ pub fn task_fingerprints(
         .collect()
 }
 
+/// Adds the model call to each task fingerprint, so a changed call reruns.
+pub fn call_fingerprints(tasks: &HashMap<String, String>, call_id: &str) -> HashMap<String, String> {
+    tasks
+        .iter()
+        .map(|(task, fingerprint)| {
+            let mut hasher = Hasher::new();
+            hasher.update(call_id.as_bytes());
+            hasher.update(&[0]);
+            hasher.update(fingerprint.as_bytes());
+            (task.clone(), hasher.finalize().to_hex().to_string())
+        })
+        .collect()
+}
+
 /// A symlink hashes as its target path, like a checkout without symlinks.
 fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path) -> Result<()> {
     let rel = path
@@ -118,5 +132,14 @@ mod tests {
         let csharp = task_fingerprints(&root, &tasks, Lang::CSharp, "no_context", "").unwrap();
         assert_eq!(rust.len(), tasks.len());
         assert!(rust.iter().all(|(task, fingerprint)| csharp[task] != *fingerprint));
+    }
+
+    #[test]
+    fn call_fingerprints_change_with_the_call() {
+        let tasks = HashMap::from_iter([("t_001".to_string(), "task".to_string())]);
+        let base = call_fingerprints(&tasks, "OpenRouter openai/m \"medium\"");
+        assert_eq!(base, call_fingerprints(&tasks, "OpenRouter openai/m \"medium\""));
+        assert_ne!(base, call_fingerprints(&tasks, "OpenRouter openai/m \"high\""));
+        assert_ne!(base, call_fingerprints(&tasks, "OpenAI m \"medium\""));
     }
 }

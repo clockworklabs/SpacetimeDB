@@ -11,7 +11,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 use xtask_llm_benchmark::api::{ApiClient, StoredFingerprints};
-use xtask_llm_benchmark::bench::fingerprint::task_fingerprints;
+use xtask_llm_benchmark::bench::fingerprint::{call_fingerprints, task_fingerprints};
 use xtask_llm_benchmark::bench::runner::{
     build_goldens_only_for_lang, delete_databases, run_model_batch, select_tasks, validate_goldens_for_lang,
 };
@@ -239,7 +239,6 @@ fn cmd_run(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     Ok(())
 }
 
-/// Core benchmark runner used by both `run` and `ci-quickfix`
 fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     let dry_run = args.dry_run;
     let local_analysis = args.local_analysis;
@@ -292,13 +291,14 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
 
     let bench_root = find_bench_root();
 
-    // Upload task catalog before running benchmarks
     if !args.skip_task_catalog_upload
         && !args.hash_only
+        && !args.goldens_only
         && let Some(ref api) = upload_client
-        && let Err(e) = api.upload_task_catalog(&bench_root)
     {
-        eprintln!("[warn] failed to upload task catalog: {e}");
+        // The website shows results only for tasks in its catalog.
+        api.upload_task_catalog(&bench_root)
+            .context("uploading the task catalog")?;
     }
 
     let isolated_csharp = config.lang == Lang::CSharp && !config.goldens_only;
@@ -334,7 +334,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         return Ok(());
     }
 
-    let llm_provider = if !config.goldens_only && !config.hash_only {
+    let llm_provider = if !config.goldens_only && (!config.hash_only || config.skip_unchanged) {
         Some(make_provider_from_env(reasoning)?)
     } else {
         None
@@ -708,28 +708,39 @@ fn run_mode_benchmarks(
         return Ok((Vec::new(), Ok(())));
     }
 
+    let llm_provider = llm_provider.expect("llm provider required for normal runs");
     let tasks = select_tasks(bench_root, config.selectors.as_deref())?;
     let fingerprints = task_fingerprints(bench_root, &tasks, lang, mode, &context)?;
     let stored = stored_fingerprints(config, lang, mode)?;
     let total = routes.len() * tasks.len();
-    let plans: Vec<RoutePlan> = routes
-        .into_iter()
-        .filter_map(|route| {
-            let stored = stored.get(&route.model_id()).cloned().unwrap_or_default();
-            let tasks = if config.skip_unchanged {
-                changed_tasks(&tasks, &fingerprints, &stored)
-            } else {
-                tasks.clone()
-            };
-            println!(
-                "   ↳ {}: {}/{} tasks to run",
-                route.display_name,
-                tasks.len(),
-                fingerprints.len()
-            );
-            (!tasks.is_empty()).then_some(RoutePlan { route, tasks, stored })
-        })
-        .collect();
+    let mut plans = Vec::new();
+    for route in routes {
+        let stored = stored.get(&route.model_id()).cloned().unwrap_or_default();
+        // An unresolvable route runs everything and fails alone at preflight.
+        let call_id = llm_provider
+            .call_id(&route, mode == "search")
+            .unwrap_or_else(|e| format!("unresolved: {e}"));
+        let fingerprints = call_fingerprints(&fingerprints, &call_id);
+        let run = if config.skip_unchanged {
+            changed_tasks(&tasks, &fingerprints, &stored)
+        } else {
+            tasks.clone()
+        };
+        println!(
+            "   ↳ {}: {}/{} tasks to run",
+            route.display_name,
+            run.len(),
+            tasks.len()
+        );
+        if !run.is_empty() {
+            plans.push(RoutePlan {
+                route,
+                tasks: run,
+                fingerprints,
+                stored,
+            });
+        }
+    }
     if config.hash_only {
         return Ok((Vec::new(), Ok(())));
     }
@@ -737,8 +748,6 @@ fn run_mode_benchmarks(
         write_rerun_counts(config, lang, mode, 0, total)?;
         return Ok((Vec::new(), Ok(())));
     }
-
-    let llm_provider = llm_provider.expect("llm provider required for normal runs");
 
     let (route_runs, status) = if lang == Lang::CSharp {
         // C# batches run sequentially with fresh server state to bound cross-model memory growth.
@@ -755,7 +764,6 @@ fn run_mode_benchmarks(
                     &hash,
                     &context,
                     lang,
-                    &fingerprints,
                     &config,
                     llm_provider.as_ref(),
                     std::slice::from_ref(plan),
@@ -776,7 +784,6 @@ fn run_mode_benchmarks(
                 &hash,
                 &context,
                 lang,
-                &fingerprints,
                 config,
                 llm_provider.as_ref(),
                 &plans,
@@ -877,6 +884,7 @@ fn filter_routes(config: &RunConfig) -> Vec<ModelRoute> {
 struct RoutePlan {
     route: ModelRoute,
     tasks: Vec<TaskPaths>,
+    fingerprints: HashMap<String, String>,
     stored: HashMap<String, Option<String>>,
 }
 
@@ -921,7 +929,6 @@ async fn run_many_routes_for_mode(
     hash: &str,
     context: &str,
     lang: Lang,
-    fingerprints: &HashMap<String, String>,
     config: &RunConfig,
     llm: &dyn LlmProvider,
     plans: &[RoutePlan],
@@ -961,7 +968,7 @@ async fn run_many_routes_for_mode(
                 llm,
                 lang,
                 tasks: &plan.tasks,
-                fingerprints,
+                fingerprints: &plan.fingerprints,
                 stored: &plan.stored,
                 host,
                 api_client,

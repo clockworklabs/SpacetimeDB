@@ -14,6 +14,8 @@ use crate::llm::types::{LlmOutput, ReasoningEffort, Vendor};
 pub trait LlmProvider: Send + Sync {
     async fn preflight_route(&self, route: &ModelRoute, search_enabled: bool) -> Result<()>;
     async fn generate(&self, route: &ModelRoute, prompt: &BuiltPrompt) -> Result<LlmOutput>;
+    /// The endpoint, model and reasoning effort a call for this route uses.
+    fn call_id(&self, route: &ModelRoute, search_enabled: bool) -> Result<String>;
 }
 
 pub struct RouterProvider {
@@ -112,6 +114,12 @@ impl LlmProvider for RouterProvider {
         }
 
         resolved.client.generate(&resolved.model, prompt, self.reasoning).await
+    }
+
+    fn call_id(&self, route: &ModelRoute, search_enabled: bool) -> Result<String> {
+        let resolved = self.resolve_client(route, search_enabled)?;
+        let reasoning = serde_json::to_string(&self.reasoning)?;
+        Ok(format!("{} {} {reasoning}", resolved.endpoint_name, resolved.model))
     }
 }
 

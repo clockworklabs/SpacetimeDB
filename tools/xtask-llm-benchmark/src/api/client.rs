@@ -372,7 +372,7 @@ impl ApiClient {
             params.push(format!("lang={}", urlencoding::encode(l)));
         }
         if let Some(m) = mode {
-            params.push(format!("mode={}", urlencoding::encode(m)));
+            params.push(format!("mode={}", urlencoding::encode(canonical_mode(m))));
         }
         let url = format!("{}/api/llm-benchmark-results?{}", self.base_url, params.join("&"));
 

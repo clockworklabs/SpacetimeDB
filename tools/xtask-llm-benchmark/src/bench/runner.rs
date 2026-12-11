@@ -890,9 +890,12 @@ async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) ->
         tokio::task::spawn_blocking(move || api.fetch_failures(Some(lang), Some(&mode), Some(&model), None)).await??;
     let carried = stored
         .into_iter()
-        .map(serde_json::from_value::<TaskFailure>)
-        .collect::<Result<Vec<_>, _>>()
-        .context("reading the model's older failures")?;
+        .filter_map(|row| {
+            serde_json::from_value::<TaskFailure>(row)
+                .map_err(|error| eprintln!("[warn] skipping an unreadable stored failure: {error}"))
+                .ok()
+        })
+        .collect();
     Ok(merge_failures(outcomes, carried))
 }
 
@@ -1479,6 +1482,9 @@ mod build_cleanup_tests {
             async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
                 Ok(())
             }
+            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+                Ok(String::new())
+            }
             async fn generate(
                 &self,
                 _: &ModelRoute,
@@ -1732,6 +1738,9 @@ mod build_cleanup_tests {
         impl crate::llm::LlmProvider for RefusingProvider {
             async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
                 Ok(())
+            }
+            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+                Ok(String::new())
             }
             async fn generate(
                 &self,
