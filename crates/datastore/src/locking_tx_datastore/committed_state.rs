@@ -214,6 +214,46 @@ impl StateView for CommittedState {
 }
 
 impl CommittedState {
+    /// Copy the committed rows and database state into fresh in-memory storage.
+    #[cfg(any(test, feature = "test"))]
+    pub(super) fn fork_for_test(&self, storage: TieredDatabaseStorage) -> Result<Self> {
+        let Self {
+            next_tx_offset,
+            tables,
+            storage: source_storage,
+            index_id_map,
+            datastore_page_bytes: _,
+            read_sets,
+            view_instances,
+            ephemeral_tables,
+            sequence_advance_simulate_reallocation_rng,
+        } = self;
+        let mut copied_tables = IntMap::with_capacity_and_hasher(tables.len(), Default::default());
+        for (&table_id, table) in tables {
+            let mut copy = table.clone_structure_in(SquashedOffset::COMMITTED_STATE, storage.pages().clone());
+            // Insert below the transaction layer to retain every system row and sequence value.
+            for row in table.scan_rows(source_storage.blobs()) {
+                copy.insert(storage.blobs(), &row?.to_product_value())?;
+            }
+            assert_eq!(copy.row_count, table.row_count);
+            copied_tables.insert(table_id, copy);
+        }
+
+        let mut copy = Self {
+            next_tx_offset: *next_tx_offset,
+            tables: copied_tables,
+            storage,
+            index_id_map: index_id_map.clone(),
+            datastore_page_bytes: 0,
+            read_sets: read_sets.clone(),
+            view_instances: view_instances.clone(),
+            ephemeral_tables: ephemeral_tables.clone(),
+            sequence_advance_simulate_reallocation_rng: sequence_advance_simulate_reallocation_rng.clone(),
+        };
+        copy.rebuild_datastore_page_bytes();
+        Ok(copy)
+    }
+
     pub(super) fn new(storage: TieredDatabaseStorage) -> Self {
         Self {
             next_tx_offset: <_>::default(),
@@ -918,6 +958,23 @@ impl CommittedState {
                     .find(|x| x.index_id == index_id)?
                     .clone();
                 index_schema.alias = old_alias;
+                table.with_mut_schema(|s| s.update_index(index_schema));
+            }
+            // A table was renamed. Change its name back.
+            TableRename(table_id, old_name) => {
+                let table = self.tables.get_mut(&table_id)?;
+                table.with_mut_schema(|s| s.table_name = old_name);
+            }
+            // An index was renamed. Change its name back.
+            IndexRename(table_id, index_id, old_name) => {
+                let table = self.tables.get_mut(&table_id)?;
+                let mut index_schema = table
+                    .get_schema()
+                    .indexes
+                    .iter()
+                    .find(|x| x.index_id == index_id)?
+                    .clone();
+                index_schema.index_name = old_name;
                 table.with_mut_schema(|s| s.update_index(index_schema));
             }
             // A table accessor name alias changed. Change it back.

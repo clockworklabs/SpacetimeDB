@@ -1,3 +1,5 @@
+#[cfg(feature = "execution")]
+use super::view_reads::{ViewReadRecorder, ViewReads};
 use super::{
     committed_state::{CommitTableForInsertion, CommittedState},
     datastore::{Result, TxMetrics},
@@ -87,7 +89,7 @@ use spacetimedb_table::{
     table_index::{IndexCannotSeekRange, IndexKey, IndexSeekRangeResult, PointOrRange, TableIndex},
     tiered::BlobSet,
 };
-use std::{marker::PhantomData, sync::Arc, time::Duration};
+use std::{fmt, marker::PhantomData, sync::Arc, time::Duration};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct ViewCallInfo {
@@ -163,6 +165,7 @@ impl MemoryUsage for ViewInstanceArgs {
 }
 
 #[derive(Debug)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub(super) struct ViewInstanceState {
     pub(super) args: ViewInstanceArgs,
     pub(super) active_subscribers: HashMap<Identity, u64>,
@@ -391,18 +394,56 @@ impl ViewInstanceTxState {
     }
 }
 
+/// The most index keys a view may record on one table before the table is recorded as a full table scan.
+/// This bounds read-set memory and refresh cost for views that fan out.
+#[cfg(feature = "execution")]
+pub const MAX_VIEW_POINTS_PER_TABLE: usize = 1_000;
+
 /// A data structure for tracking the database rows/keys that are read by views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 pub struct ViewReadSets {
     tables: IntMap<TableId, TableReadSet>,
+    /// The dependencies of each call. Used to remove a call's read set without scanning `tables`.
+    by_call: HashMap<ViewCallInfo, HashSet<ReadKey>>,
     replacements: HashSet<ViewCallInfo>,
     view_removals: HashSet<ViewId>,
     removals: HashSet<ViewCallInfo>,
 }
 
+#[cfg(test)]
+pub(super) type ViewDependency = (ViewCallInfo, TableId, Option<(ColList, AlgebraicValue)>);
+
+#[derive(PartialEq, Eq, Hash)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
+enum ReadKey {
+    Table(TableId),
+    Point(TableId, ColList, AlgebraicValue),
+}
+
+impl MemoryUsage for ReadKey {
+    fn heap_usage(&self) -> usize {
+        match self {
+            Self::Table(_) => 0,
+            Self::Point(_, cols, key) => cols.heap_usage() + key.heap_usage(),
+        }
+    }
+}
+
 impl MemoryUsage for ViewReadSets {
     fn heap_usage(&self) -> usize {
-        0 // TODO: Implement memory tracking for read sets
+        let Self {
+            tables,
+            by_call,
+            replacements,
+            view_removals,
+            removals,
+        } = self;
+        tables.heap_usage()
+            + by_call.heap_usage()
+            + replacements.heap_usage()
+            + view_removals.heap_usage()
+            + removals.heap_usage()
     }
 }
 
@@ -425,7 +466,8 @@ impl ViewReadSets {
 
     /// Record that a view performs a full scan of this table
     pub fn insert_full_table_scan(&mut self, table_id: TableId, call: ViewCallInfo) {
-        self.tables.entry(table_id).or_default().insert_table_scan(call);
+        self.tables.entry(table_id).or_default().insert_table_scan(call.clone());
+        self.by_call.entry(call).or_default().insert(ReadKey::Table(table_id));
     }
 
     /// Record that `call` was successfully materialized in this transaction.
@@ -442,6 +484,7 @@ impl ViewReadSets {
             readset.remove_view(view_id);
             !readset.is_empty()
         });
+        self.by_call.retain(|call, _| call.view_id != view_id);
     }
 
     /// On commit, removes keys for `call` from the committed read set.
@@ -456,10 +499,26 @@ impl ViewReadSets {
 
     /// Removes keys for exactly `call` from the read set.
     fn remove_view_call(&mut self, call: &ViewCallInfo) {
-        self.tables.retain(|_, readset| {
-            readset.remove_view_call(call);
-            !readset.is_empty()
-        });
+        let Some(keys) = self.by_call.remove(call) else {
+            return;
+        };
+        for key in keys {
+            let (ReadKey::Table(table_id) | ReadKey::Point(table_id, ..)) = key;
+            let removed = match self.tables.get_mut(&table_id) {
+                Some(readset) => {
+                    let removed = readset.remove_read(call, key);
+                    if readset.is_empty() {
+                        self.tables.remove(&table_id);
+                    }
+                    removed
+                }
+                None => false,
+            };
+            debug_assert!(
+                removed,
+                "`by_call` has a dependency of {call:?} on {table_id:?} missing from `tables`"
+            );
+        }
     }
 
     /// Merge or union read sets together
@@ -479,12 +538,50 @@ impl ViewReadSets {
         for (table_id, rs) in readset.tables {
             self.tables.entry(table_id).or_default().merge(rs);
         }
+
+        for (call, keys) in readset.by_call {
+            self.by_call.entry(call).or_default().extend(keys);
+        }
     }
 
     /// Record that a view reads a specific index key
     pub fn insert_index_scan(&mut self, table_id: TableId, cols: ColList, proj: AlgebraicValue, call: ViewCallInfo) {
         let table_readset = self.tables.entry(table_id).or_default();
-        table_readset.insert_index_scan(cols, proj, call);
+        table_readset.insert_index_scan(cols.clone(), proj.clone(), call.clone());
+        self.by_call
+            .entry(call)
+            .or_default()
+            .insert(ReadKey::Point(table_id, cols, proj));
+    }
+
+    /// Returns the (call, dependency) pairs in `tables` and in `by_call`, which should be the same.
+    /// A dependency is a table plus, for an index read, its columns and key.
+    #[cfg(test)]
+    pub(super) fn dependencies(&self) -> (Vec<ViewDependency>, Vec<ViewDependency>) {
+        let mut in_tables = Vec::new();
+        for (&table_id, t) in &self.tables {
+            in_tables.extend(t.table_scans.iter().map(|call| (call.clone(), table_id, None)));
+            for (cols, keys) in &t.index_reads {
+                for (key, calls) in keys {
+                    in_tables.extend(
+                        calls
+                            .iter()
+                            .map(|call| (call.clone(), table_id, Some((cols.clone(), key.clone())))),
+                    );
+                }
+            }
+        }
+        let in_by_call = self
+            .by_call
+            .iter()
+            .flat_map(|(call, keys)| {
+                keys.iter().map(|key| match key {
+                    ReadKey::Table(table_id) => (call.clone(), *table_id, None),
+                    ReadKey::Point(table_id, cols, key) => (call.clone(), *table_id, Some((cols.clone(), key.clone()))),
+                })
+            })
+            .collect();
+        (in_tables, in_by_call)
     }
 
     /// Returns the views that index seek on the given row pointer
@@ -505,9 +602,20 @@ type IndexColReadSet = HashMap<ColList, IndexKeyReadSet>;
 
 /// A table-level read set for views
 #[derive(Default)]
+#[cfg_attr(any(test, feature = "test"), derive(Clone))]
 struct TableReadSet {
     table_scans: HashSet<ViewCallInfo>,
     index_reads: IndexColReadSet,
+}
+
+impl MemoryUsage for TableReadSet {
+    fn heap_usage(&self) -> usize {
+        let Self {
+            table_scans,
+            index_reads,
+        } = self;
+        table_scans.heap_usage() + index_reads.heap_usage()
+    }
 }
 
 impl TableReadSet {
@@ -560,17 +668,28 @@ impl TableReadSet {
         });
     }
 
-    /// Removes keys for exactly `call` from the read set.
-    fn remove_view_call(&mut self, call: &ViewCallInfo) {
-        self.table_scans.retain(|candidate| candidate != call);
-
-        self.index_reads.retain(|_cols, key_map| {
-            key_map.retain(|_key, views| {
-                views.retain(|candidate| candidate != call);
-                !views.is_empty()
-            });
-            !key_map.is_empty()
-        });
+    /// Removes one dependency of `call` from this table's read set.
+    /// Returns whether `call` had that dependency.
+    fn remove_read(&mut self, call: &ViewCallInfo, key: ReadKey) -> bool {
+        match key {
+            ReadKey::Table(_) => self.table_scans.remove(call),
+            ReadKey::Point(_, cols, key) => {
+                let Some(key_map) = self.index_reads.get_mut(&cols) else {
+                    return false;
+                };
+                let mut removed = false;
+                if let Some(calls) = key_map.get_mut(&key) {
+                    removed = calls.remove(call);
+                    if calls.is_empty() {
+                        key_map.remove(&key);
+                    }
+                }
+                if key_map.is_empty() {
+                    self.index_reads.remove(&cols);
+                }
+                removed
+            }
+        }
     }
 
     /// Merge (union) another table read set into this one
@@ -616,8 +735,15 @@ pub struct MutTxId {
     pub(crate) _not_send: PhantomData<std::rc::Rc<()>>,
 }
 
+impl fmt::Debug for MutTxId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MutTxId").finish_non_exhaustive()
+    }
+}
+
 // The transaction-local blob map is inline to avoid an allocation when empty.
-static_assert_size!(MutTxId, 544);
+// Grew by 32 bytes for `ViewReadSets::by_call`.
+static_assert_size!(MutTxId, 576);
 
 impl MutTxId {
     /// Record that a view performs a table scan in this transaction's read set
@@ -705,6 +831,42 @@ impl MutTxId {
         let cols = idx.indexed_columns().clone();
         let point = idx.key_into_algebraic_value(point);
         self.read_sets.insert_index_scan(table_id, cols, point, view.clone());
+    }
+
+    /// Runs `f` with a [`ViewReadRecorder`] and adds the reads it made to `call`'s read set.
+    #[cfg(feature = "execution")]
+    pub fn with_view_reads<R>(&mut self, call: &ViewCallInfo, f: impl FnOnce(&ViewReadRecorder<'_>) -> R) -> R {
+        self.with_view_reads_capped(call, MAX_VIEW_POINTS_PER_TABLE, f)
+    }
+
+    #[cfg(feature = "execution")]
+    pub(super) fn with_view_reads_capped<R>(
+        &mut self,
+        call: &ViewCallInfo,
+        max_points_per_table: usize,
+        f: impl FnOnce(&ViewReadRecorder<'_>) -> R,
+    ) -> R {
+        let recorder = ViewReadRecorder::new(self, max_points_per_table);
+        let result = f(&recorder);
+
+        let ViewReads { tables, points } = recorder.into_reads();
+        for table_id in tables {
+            self.read_sets.insert_full_table_scan(table_id, call.clone());
+        }
+        for (table_id, points) in points {
+            for (index_id, point) in points {
+                match self.get_table_and_index(index_id) {
+                    Some((_, idx, _)) => {
+                        let cols = idx.index().indexed_columns().clone();
+                        self.read_sets.insert_index_scan(table_id, cols, point, call.clone());
+                    }
+                    // The index was just scanned, so this shouldn't happen, but never drop a read.
+                    None => self.read_sets.insert_full_table_scan(table_id, call.clone()),
+                }
+            }
+        }
+
+        result
     }
 
     /// Returns the views whose read sets overlaps with this transaction's write set
@@ -1480,6 +1642,112 @@ impl MutTxId {
         self.update_st_table_row(table_id, |st| st.table_name = new_name)
     }
 
+    /// Moves the table `table_id` out of the way of a new table with the same names.
+    ///
+    /// Renames the table to `new_name` and each of its indexes with `rename_index`,
+    /// and moves the accessor names of the table and its indexes under `accessor_prefix`.
+    /// Column accessor names are kept, now keyed by `new_name`.
+    /// Accessor rows are keyed by canonical name, so leaving them would let the new table's
+    /// accessors resolve to this table, and dropping this table later would delete the
+    /// new table's accessor rows. Renaming rather than removing them lets callers still find
+    /// this table by its accessor name under `accessor_prefix`.
+    /// All of it is undone if the transaction rolls back.
+    pub fn move_table_aside(&mut self, table_id: TableId, prefix: &NamespacePath) -> Result<()> {
+        assert!(!prefix.is_empty(), "moving a table aside must rename its accessors");
+        let schema = self.schema_for_table(table_id)?;
+        let old_name = schema.table_name.clone();
+        let new_name = old_name.append_namespace(prefix);
+        assert_eq!(self.find_st_table_row(table_id)?.table_name, old_name);
+
+        let new_alias = schema.alias.as_ref().map(|alias| alias.append_namespace(prefix));
+        self.drop_st_table_accessor(&old_name)?;
+        self.insert_st_table_accessor(&new_name, new_alias.as_ref())?;
+
+        let column_accessors = self
+            .iter_by_col_eq(
+                ST_COLUMN_ACCESSOR_ID,
+                StColumnAccessorFields::TableName,
+                &old_name.as_ref().into(),
+            )?
+            .map(|row| StColumnAccessorRow::try_from(row?))
+            .collect::<Result<Vec<_>>>()?;
+        self.drop_st_column_accessor(&old_name)?;
+        for row in column_accessors {
+            assert_eq!(row.table_name, old_name);
+            self.insert_st_column_accessor(&new_name, &row.col_name, Some(&row.accessor_name))?;
+        }
+
+        self.update_st_table_row(table_id, |st| st.table_name = new_name.clone())?;
+
+        let mut index_names = Vec::with_capacity(schema.indexes.len());
+        for index in &schema.indexes {
+            let new_index_name = NamespacedIdentifier::new(&index.index_name)
+                .unwrap()
+                .append_namespace(prefix)
+                .into();
+            let new_index_alias = index.alias.as_ref().map(|alias| {
+                NamespacedIdentifier::new(alias)
+                    .unwrap()
+                    .append_namespace(prefix)
+                    .into()
+            });
+            self.drop_st_index_accessor(&index.index_name)?;
+            self.insert_st_index_accessor(&new_index_name, new_index_alias.as_ref())?;
+            self.update_st_index_row(index.index_id, |st| st.index_name = new_index_name.clone())?;
+            index_names.push((index.index_id, new_index_name, new_index_alias));
+        }
+
+        let ((tx_table, ..), (commit_table, ..)) = self.get_or_create_insert_table_mut(table_id)?;
+        tx_table.with_mut_schema_and_clone(commit_table, |s| {
+            s.table_name = new_name;
+            s.alias = new_alias;
+            assert_eq!(s.indexes.len(), index_names.len());
+            for (index, (index_id, new_index_name, new_index_alias)) in s.indexes.iter_mut().zip(index_names) {
+                assert_eq!(index.index_id, index_id);
+                index.index_name = new_index_name;
+                index.alias = new_index_alias;
+            }
+        });
+
+        // Rollback undoes these in reverse, restoring the aliases before the names.
+        self.push_schema_change(PendingSchemaChange::TableRename(table_id, old_name));
+        for index in &schema.indexes {
+            self.push_schema_change(PendingSchemaChange::IndexRename(
+                table_id,
+                index.index_id,
+                index.index_name.clone(),
+            ));
+        }
+        self.push_schema_change(PendingSchemaChange::TableAlterAccessorName(
+            table_id,
+            schema.alias.clone(),
+        ));
+        for index in &schema.indexes {
+            self.push_schema_change(PendingSchemaChange::IndexAlterSourceName(
+                table_id,
+                index.index_id,
+                index.alias.clone(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn update_st_index_row<R>(&mut self, index_id: IndexId, updater: impl FnOnce(&mut StIndexRow) -> R) -> Result<R> {
+        let st_index_ref = self
+            .iter_by_col_eq(ST_INDEX_ID, StIndexFields::IndexId, &index_id.into())?
+            .next()
+            .transpose()?
+            .ok_or_else(|| TableError::IdNotFound(SystemTable::st_index, index_id.into()))?;
+        let ptr = st_index_ref.pointer();
+        let mut row = StIndexRow::try_from(st_index_ref)?;
+
+        self.delete(ST_INDEX_ID, ptr)?;
+        let ret = updater(&mut row);
+        self.insert_via_serialize_bsatn(ST_INDEX_ID, &row)?;
+
+        Ok(ret)
+    }
+
     fn update_st_table_row<R>(&mut self, table_id: TableId, updater: impl FnOnce(&mut StTableRow) -> R) -> Result<R> {
         // Fetch the row.
         let st_table_ref = self
@@ -2001,6 +2269,37 @@ impl MutTxId {
         }
 
         Ok(table_id)
+    }
+
+    /// Copy the sequence state of `from_table` onto `to_table`, which recreates it
+    /// (for example in a manual migration).
+    ///
+    /// Each sequence of `to_table` takes the `allocated` value of the sequence of
+    /// `from_table` with the same name, so it keeps handing out values the old table hasn't.
+    /// Sequences with no counterpart in `from_table` keep their start value.
+    pub fn copy_sequence_allocations(&mut self, from_table: TableId, to_table: TableId) -> Result<()> {
+        let from_schema = self.schema_for_table(from_table)?;
+        let to_schema = self.schema_for_table(to_table)?;
+        for to_seq in to_schema.sequences.iter() {
+            let Some(from_seq) = from_schema
+                .sequences
+                .iter()
+                .find(|seq| seq.sequence_name == to_seq.sequence_name)
+            else {
+                continue;
+            };
+            let allocated = self
+                .iter_by_col_eq(
+                    ST_SEQUENCE_ID,
+                    StSequenceFields::SequenceId,
+                    &from_seq.sequence_id.into(),
+                )?
+                .last()
+                .ok_or(SequenceError::NotFound(from_seq.sequence_id))??
+                .read_col(StSequenceFields::Allocated)?;
+            self.update_st_sequence_row(to_seq.sequence_id, |st| st.allocated = allocated)?;
+        }
+        Ok(())
     }
 
     /// Create an index.
