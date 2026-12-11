@@ -282,6 +282,18 @@ mod tests {
         writes: AtomicU64,
     }
 
+    impl Remote {
+        fn persist_snapshot(&self, captured: CapturedSnapshot) -> io::Result<Snapshot> {
+            for object in captured.objects {
+                if self.stat(object.key())?.is_none() {
+                    self.write(object.into_object()?)?;
+                }
+            }
+
+            Ok(captured.catalog)
+        }
+    }
+
     impl MemoryUsage for Remote {
         fn heap_usage(&self) -> usize {
             self.objects.heap_usage()

@@ -444,6 +444,14 @@ impl WritableSnapshot {
         }
     }
 
+    pub fn persist_snapshot(&self, snapshot: CapturedSnapshot) -> io::Result<tiered::Snapshot> {
+        for object in snapshot.objects {
+            self.write_snapshot_object(object)?;
+        }
+
+        Ok(snapshot.catalog)
+    }
+
     fn object_keys_and_file_paths(&self) -> impl Iterator<Item = (ObjectKey, PathBuf)> {
         let (v0, v1) = match &self.inner {
             RepoAndManifest::V0 { manifest, repo } => {
@@ -478,23 +486,6 @@ impl WritableSnapshot {
     fn parent(&self) -> &Option<ParentRepo> {
         &self.parent
     }
-}
-
-impl RawObjectProvider for WritableSnapshot {
-    type Reader = <DirTrie as RawObjectProvider>::Reader;
-
-    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        self.inner.raw_object_reader(key).await
-    }
-}
-
-impl SnapshotObjectReader for WritableSnapshot {
-    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
-
-    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        self.inner.object_reader(key)
-    }
-}
 
     fn write_snapshot_object(&self, object: tiered::SnapshotObject) -> io::Result<()> {
         let path = self.inner.file_path(object.key());
@@ -513,6 +504,22 @@ impl SnapshotObjectReader for WritableSnapshot {
         }
 
         object.write(path, tiered::Fsync::Defer)
+    }
+}
+
+impl RawObjectProvider for WritableSnapshot {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
+
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.raw_object_reader(key).await
+    }
+}
+
+impl SnapshotObjectReader for WritableSnapshot {
+    type Reader = <v0::SnapshotRepo as SnapshotObjectReader>::Reader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        self.inner.object_reader(key)
     }
 }
 
@@ -1013,18 +1020,18 @@ impl SnapshotRepository {
         let lockfile = Lockfile::for_file(&snapshot_dir)?;
         snapshot_dir.create()?;
 
+        let manifest = Snapshot::empty(self.database_identity, self.replica_id, offset);
         let snapshot = manifest.into_writable(&snapshot_dir)?;
-        let mut snapshot = manifest.into_writable(&snapshot_dir)?;
         let captured = storage.capture_snapshot(tables)?;
 
         let fut = async move {
+            let offset = snapshot.tx_offset();
             spawn_blocking(move || persist_snapshot_blocking(snapshot, captured, lockfile))
                 .await
                 .unwrap_or_else(|e| match e.try_into_panic() {
                     Ok(panic_payload) => panic::resume_unwind(panic_payload),
                     Err(e) => panic!("unexpected JoinError persisting snapshot {offset}: {e}"),
                 })?;
-            })?;
 
             Ok(offset)
         };
@@ -1442,6 +1449,44 @@ impl SnapshotRepository {
 
         Ok(size)
     }
+}
+
+#[doc(hidden)]
+/// Make the `captured` snapshot durable in `snapshot`'s repository.
+///
+/// This is exported for integration tests.
+pub fn persist_snapshot_blocking(
+    mut snapshot: WritableSnapshot,
+    captured: CapturedSnapshot,
+    lockfile: Lockfile,
+) -> Result<(), SnapshotError> {
+    let catalog = snapshot.persist_snapshot(captured)?;
+    snapshot.set_capture(catalog)?;
+
+    let root = snapshot.root();
+
+    // Recursively fsync all objects and their parent directories.
+    let mut visited = BTreeSet::new();
+    for path in snapshot.file_paths() {
+        FileOrDirPath::File(&path).sync_all()?;
+
+        for dir in path.ancestors().skip(1) {
+            if dir == root || visited.contains(dir) {
+                break;
+            }
+            FileOrDirPath::Dir(dir).sync_all()?;
+            visited.insert(dir.to_path_buf());
+        }
+    }
+    // For v0 repositories, the root needs to be synced.
+    FileOrDirPath::Dir(root).sync_all()?;
+    // Write out the snapshot file (syncs internally).
+    snapshot.commit()?;
+
+    // We can now drop the lockfile.
+    drop(lockfile);
+
+    Ok(())
 }
 
 /// Snapshot storage backend.
