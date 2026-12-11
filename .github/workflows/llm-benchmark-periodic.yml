@@ -358,7 +358,7 @@ jobs:
           ATTACHMENT: analysis.${{ inputs.attachment_format || 'html' }}
           RUN_RESULT: ${{ needs.run-benchmarks.result }}
         run: |
-          # The summary skips the post when nothing reran, which only holds if every job finished.
+          # A failed job's zero count must not skip the post.
           if [ "$RUN_RESULT" != "success" ] && [ -d reports ]; then
             find reports -name 'rerun-*.json' -delete
           fi

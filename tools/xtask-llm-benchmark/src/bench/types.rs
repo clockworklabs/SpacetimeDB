@@ -200,7 +200,6 @@ pub struct BenchRunContext<'a> {
     pub lang: Lang,
     pub tasks: &'a [TaskPaths],
     pub fingerprints: &'a HashMap<String, String>,
-    /// Fingerprint of this model's latest stored result per task id.
     pub stored: &'a HashMap<String, Option<String>>,
     pub host: Option<String>,
     pub api_client: Option<ApiClient>,

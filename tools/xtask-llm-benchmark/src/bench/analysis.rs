@@ -10,7 +10,6 @@ use std::path::Path;
 
 const MAX_CONTEXT_CHARS: usize = 20_000;
 
-/// A failed task with model output, from this run or a stored result.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskFailure {

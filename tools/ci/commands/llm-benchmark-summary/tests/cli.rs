@@ -42,7 +42,6 @@ fn formats_downloaded_reports_and_reports_io_errors() {
         "No analysis reports were produced."
     );
 
-    // A run that skipped every unchanged result has nothing to post.
     let reruns = reports.join("rerun-rust-guidelines.json");
     fs::create_dir_all(&reports).unwrap();
     fs::write(&reruns, r#"{"ran":0,"total":4}"#).unwrap();

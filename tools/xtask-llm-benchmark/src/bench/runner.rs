@@ -784,9 +784,8 @@ fn partition_results(
     Ok((good, retry))
 }
 
-/// A partial batch would change the score denominator, so it may only upload when every
-/// unfinished task keeps an older result. Returns the uploadable outcomes and, for a partial
-/// batch, the error to report once they are uploaded.
+/// A partial batch uploads only if every unfinished task has an older result, so the score
+/// denominator holds. The error is reported after the upload.
 fn finalize_batch(
     outcomes: Vec<RunOutcome>,
     pending: Vec<PendingRetry>,
@@ -881,8 +880,7 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
     Ok(analysis)
 }
 
-/// This batch's failures, then the model's stored failures on tasks it did not run,
-/// so the analysis covers every task the model currently fails.
+/// Every task the model currently fails, not just this batch's.
 async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<TaskFailure>> {
     let Some(api) = cfg.api_client.clone() else {
         return Ok(merge_failures(outcomes, Vec::new()));
@@ -1316,7 +1314,7 @@ pub async fn validate_goldens_for_lang(
     Ok(())
 }
 
-/// Tasks matching any selector (`1`, `t_001`, or a task directory name); all tasks when there are none.
+/// Selectors: `1`, `t_001` or a task directory name.
 pub fn select_tasks(bench_root: &Path, selectors: Option<&[String]>) -> Result<Vec<TaskPaths>> {
     let tasks = discover_tasks(bench_root)?;
     let Some(selectors) = selectors.filter(|s| !s.is_empty()) else {
@@ -1838,7 +1836,6 @@ mod build_cleanup_tests {
             }))
             .unwrap()
         };
-        // The website's shape for a stored result.
         let stored = |task: &str| -> TaskFailure {
             serde_json::from_value(json!({
                 "taskId": task, "passedTests": 0, "totalTests": 1, "llmOutput": "old",

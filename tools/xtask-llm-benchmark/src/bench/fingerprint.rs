@@ -1,6 +1,4 @@
-//! A fingerprint covers everything that decides a task's result for one language and mode:
-//! the prompt the model gets and the code that grades its answer. Equal fingerprints mean
-//! a stored result is still current.
+//! Hash of a task's prompt and grading code. An unchanged hash means the stored result is current.
 
 use anyhow::{Context, Result};
 use blake3::Hasher;
@@ -55,8 +53,7 @@ pub fn task_fingerprints(
         .collect()
 }
 
-/// Hashes each file's path relative to `base` and its contents, in path order.
-/// A symlink hashes as its target, which is also what a checkout without symlinks writes.
+/// A symlink hashes as its target path, like a checkout without symlinks.
 fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path) -> Result<()> {
     let rel = path
         .strip_prefix(base)

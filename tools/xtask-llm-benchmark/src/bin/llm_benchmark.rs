@@ -807,7 +807,7 @@ fn run_mode_benchmarks(
     Ok((all_outcomes, status))
 }
 
-/// Read by `cargo ci other-workflows llm-benchmark-summary` for the Discord post.
+/// Read by the llm-benchmark-summary CI command.
 fn write_rerun_counts(config: &RunConfig, lang: Lang, mode: &str, ran: usize, total: usize) -> Result<()> {
     let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty() && config.skip_unchanged)
     else {
@@ -880,7 +880,6 @@ struct RoutePlan {
     stored: HashMap<String, Option<String>>,
 }
 
-/// Tasks whose latest stored result is missing or has another fingerprint.
 fn changed_tasks(
     tasks: &[TaskPaths],
     fingerprints: &HashMap<String, String>,
@@ -896,7 +895,7 @@ fn changed_tasks(
         .collect()
 }
 
-/// Every uploading run needs these to upload a partial batch; `--skip-unchanged` cannot run without them.
+/// Needed to upload a partial batch, and by `--skip-unchanged`.
 fn stored_fingerprints(config: &RunConfig, lang: Lang, mode: &str) -> Result<StoredFingerprints> {
     let Some(api) = config.api_client.as_ref() else {
         anyhow::ensure!(

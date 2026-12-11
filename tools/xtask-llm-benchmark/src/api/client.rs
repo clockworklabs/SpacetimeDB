@@ -87,8 +87,7 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
     Ok(routes)
 }
 
-/// Model id -> task id -> fingerprint of the latest stored result; `None` for results
-/// uploaded before fingerprints existed.
+/// Model -> task -> latest stored fingerprint; `None` for results from before fingerprints.
 pub type StoredFingerprints = HashMap<String, HashMap<String, Option<String>>>;
 
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
@@ -397,7 +396,7 @@ impl ApiClient {
         }
     }
 
-    /// Fetch each task's latest result, up to `date` when given, where that result failed.
+    /// Tasks whose latest result up to `date` failed.
     pub fn fetch_failures(
         &self,
         lang: Option<&str>,

@@ -211,7 +211,6 @@ fn parse_report(text: &str) -> Report {
     report
 }
 
-/// Results rerun and results planned, from the runner's `rerun-*.json` files.
 /// `None` when the run did not skip unchanged results.
 fn load_reruns(directory: &Path) -> Result<Option<Counts>> {
     let entries = match fs::read_dir(directory) {
