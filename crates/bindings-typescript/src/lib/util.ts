@@ -147,7 +147,10 @@ export function toCamelCase<T extends string>(s: T): CamelCase<T> {
   return (str.charAt(0).toLowerCase() + str.slice(1)) as CamelCase<T>;
 }
 
-/** Type safe conversion from a string like "some_Identifier-name" to "some_identifier_name".
+/**
+ * Converts a string like "someIdentifier-name" to "some_identifier_name".
+ * An underscore goes before every capital, including a leading one, so
+ * "FooBar" becomes "_foo_bar".
  * @param str The string to convert
  * @returns The converted string
  */

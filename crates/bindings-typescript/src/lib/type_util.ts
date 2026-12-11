@@ -119,14 +119,51 @@ export type NestAccessors<T extends Record<string, unknown>> = Readonly<
   }>;
 };
 
-/** Type safe conversion from "some_identifier-name" to "some_identifier_name"
- * - No spaces; allowed separators: "_" and "-"
- * - Normalizes the *first* character to lowercase (e.g. "User_Name" -> "user_name")
+type AsciiUpper =
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'D'
+  | 'E'
+  | 'F'
+  | 'G'
+  | 'H'
+  | 'I'
+  | 'J'
+  | 'K'
+  | 'L'
+  | 'M'
+  | 'N'
+  | 'O'
+  | 'P'
+  | 'Q'
+  | 'R'
+  | 'S'
+  | 'T'
+  | 'U'
+  | 'V'
+  | 'W'
+  | 'X'
+  | 'Y'
+  | 'Z';
+type SnakeSeparator = '-' | ' ' | '\t' | '\n' | '\r';
+type SkipSnakeSeparators<S extends string> =
+  S extends `${SnakeSeparator}${infer Tail}` ? SkipSnakeSeparators<Tail> : S;
+
+/**
+ * The type of `toSnakeCase(s)`, following that function step by step:
+ * - an underscore goes before every ASCII capital, including the first
+ *   character ("FooBar" -> "_foo_bar")
+ * - each run of dashes and whitespace becomes one underscore
+ *   ("some-name" -> "some_name")
+ * - everything is lowercased
  */
 export type SnakeCase<S extends string> = S extends `${infer Head}${infer Tail}`
-  ? Tail extends Uncapitalize<Tail>
-    ? `${Lowercase<Head>}${SnakeCase<Tail>}`
-    : `${Lowercase<Head>}_${SnakeCase<Tail>}`
+  ? Head extends AsciiUpper
+    ? `_${Lowercase<Head>}${SnakeCase<Tail>}`
+    : Head extends SnakeSeparator
+      ? `_${SnakeCase<SkipSnakeSeparators<Tail>>}`
+      : `${Lowercase<Head>}${SnakeCase<Tail>}`
   : Lowercase<S>;
 
 type PascalCaseImpl<S extends string> = S extends `${infer Head}_${infer Tail}`
