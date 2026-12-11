@@ -1,0 +1,16 @@
+version: 1
+mode: observe
+rules:
+  - purpose: "Outside the Vibe directories nothing changes: Claude never approves, and GitHub's own review rules decide."
+    paths: ["**", "!tools/llm-apps/**", "!tools/llm-oneshot/**", "!tools/llm-sequential-upgrade/**"]
+    verdict: { claude: comments, seats: 0 }
+    advisory: ["claude/code_review"]  # without this line, Code Review no longer starts automatically
+  - purpose: "Vibe directories (see AGENTS.md) merge on Claude's review alone. Without a pass, GitHub's own review rules decide."
+    # Keep this list and the "!" items above in step with the .vibe markers that should merge without a person.
+    paths: ["tools/llm-apps/**", "tools/llm-oneshot/**", "tools/llm-sequential-upgrade/**"]
+    verdict: { claude: comments, seats: 0 }  # holds on a fail, and when the review has no result
+    override:
+      - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 0 } }
+  - purpose: "Claude never approves a change to agent instructions or review rules, in a Vibe directory too."
+    paths: ["**/.claude/**", "**/REVIEW.md", "**/AGENTS.md", "**/CLAUDE.md", "**/.gitattributes", "**/.gitmodules"]
+    verdict: { claude: comments, seats: 0 }
