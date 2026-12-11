@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import BinaryReader from '../src/lib/binary_reader';
 import BinaryWriter from '../src/lib/binary_writer';
 import { Timestamp } from '../src/lib/timestamp';
@@ -47,6 +47,28 @@ const client = createClient(moduleSchema, {
   tableAliases: { people_legacy: 'people' },
 });
 
+type IsUnion<T, U = T> = T extends unknown
+  ? [U] extends [T]
+    ? false
+    : true
+  : never;
+
+/**
+ * Checks one expected literal twice: the compiler checks it against the type
+ * of `actual`, and the test checks it against the value. Refuses an `actual`
+ * whose type is `string` or a union, which would accept more than one value.
+ */
+function expectLiteral<T extends string>(
+  actual: T,
+  expected: string extends T
+    ? never
+    : IsUnion<T> extends true
+      ? never
+      : NoInfer<T>
+) {
+  expect(actual).toBe(expected);
+}
+
 describe('module schemas', () => {
   test('retains table and function metadata and produces the typed client API', async () => {
     expect(moduleSchema.add.params.name.algebraicType.tag).toBe('String');
@@ -79,6 +101,11 @@ describe('module schemas', () => {
       'me',
     ]);
     expect(module.tables.people.sourceName).toBe('people');
+    // An alias reads its target, under the target's accessor name.
+    expect(module.tables.people_legacy).toBe(module.tables.people);
+    expectLiteral(module.tables.people_legacy.accessorName, 'people');
+    expectLiteral(module.tables['auth.people'].accessorName, 'auth.people');
+    expectLiteral(module.tables.names.accessorName, 'names');
     expect(module.tables.people.columns.name.columnMetadata.name).toBe(
       'full_name'
     );
@@ -124,25 +151,59 @@ describe('module schemas', () => {
     conn.disconnect();
   });
 
+  test('expectLiteral accepts only a single literal type', () => {
+    const either = Math.random() < 2 ? 'a' : 'b';
+    // @ts-expect-error a union type is not one literal
+    expectLiteral(either, 'a');
+    const wide: string = 'a';
+    // @ts-expect-error `string` is not one literal
+    expectLiteral(wide, 'a');
+  });
+
   test('type-level and runtime names agree under each case policy', () => {
     const none = schema(
       {},
       { CASE_CONVERSION_POLICY: CaseConversionPolicy.None }
     );
+    const noneChild = { default: none, FooBar: none.reducer({}) };
     const noneClient = createClient({
-      default: none,
-      fooBar: none.reducer({}),
+      default: schema(
+        { MyAuth: noneChild },
+        { CASE_CONVERSION_POLICY: CaseConversionPolicy.None }
+      ),
     });
-    expect(noneClient.reducers.fooBar.name).toBe('fooBar');
-    expectTypeOf(noneClient.reducers.fooBar.name).toEqualTypeOf<'fooBar'>();
+    expectLiteral(noneClient.reducers.MyAuth.FooBar.name, 'MyAuth.FooBar');
 
     const snake = schema({});
-    const snakeClient = createClient({
+    const snakeChild = {
       default: snake,
       fooBar: snake.reducer({}),
+      explicit: snake.reducer({ name: 'Kept_As_Written' }, {}),
+      getThing: snake.procedure(t.string()),
+    };
+    const snakeRoot = schema({
+      myAuth: snakeChild,
+      renamed: { name: 'wire_ns', module: snakeChild },
     });
-    expect(snakeClient.reducers.fooBar.name).toBe('foo_bar');
-    expectTypeOf(snakeClient.reducers.fooBar.name).toEqualTypeOf<'foo_bar'>();
+    const snakeClient = createClient({
+      default: snakeRoot,
+      fooBar: snakeRoot.reducer({}),
+    });
+    expectLiteral(snakeClient.reducers.fooBar.name, 'foo_bar');
+    expectLiteral(snakeClient.reducers.myAuth.fooBar.name, 'my_auth.foo_bar');
+    expectLiteral(
+      snakeClient.reducers.myAuth.explicit.name,
+      'my_auth.Kept_As_Written'
+    );
+    expectLiteral(
+      snakeClient.procedures.myAuth.getThing.name,
+      'my_auth.get_thing'
+    );
+    expectLiteral(snakeClient.reducers.renamed.fooBar.name, 'wire_ns.foo_bar');
+    expectLiteral(
+      snakeClient.reducers.renamed.fooBar.accessorName,
+      'renamed.fooBar'
+    );
   });
 
   test('rejects functions exported from a different schema', () => {
@@ -153,9 +214,17 @@ describe('module schemas', () => {
 
   test('rejects function schemas from another copy of the SDK', () => {
     const s = schema({});
-    const foreign = { ...s.reducer({}) };
-    expect(() => {
-      createClient({ default: s, foreign });
-    }).toThrow('another copy');
+    const row = t.array(t.row({ name: t.string() }));
+    // A spread copy has the fields of a function schema but not its class.
+    const foreign = [
+      { ...s.reducer({}) },
+      { ...s.procedure(t.string()) },
+      { ...s.view({ public: true }, row) },
+      { ...s.anonymousView({ public: true }, row) },
+    ];
+    for (const fn of foreign)
+      expect(() => {
+        createClient({ default: s, foreign: fn });
+      }, fn.kind).toThrow('another copy');
   });
 });
