@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 8,
+  "kind": "campaign-manifest",
+  "id": "demo",
+  "version": "2.0.0",
+  "state": "draft",
+  "title": "Model-free demo: level 1 on five stacks",
+  "track": "ecommerce",
+  "mode": {
+    "id": "dependency",
+    "workSelection": "progressive",
+    "retainPriorContracts": true,
+    "unchangedFailureLimit": 7
+  },
+  "repair": {
+    "selection": "feature",
+    "budget": {
+      "total": 0
+    }
+  },
+  "levels": [
+    1
+  ],
+  "featureCatalog": "progression/ecommerce.json",
+  "selection": {
+    "levels": [
+      {
+        "level": 1,
+        "recipe": "ecommerce.progression-catalog"
+      }
+    ]
+  },
+  "stacks": [
+    {
+      "id": "spacetime",
+      "adapterVersion": "1.4.0"
+    },
+    {
+      "id": "convex",
+      "adapterVersion": "1.0.0"
+    },
+    {
+      "id": "supabase",
+      "adapterVersion": "1.0.0"
+    },
+    {
+      "id": "postgres",
+      "adapterVersion": "1.6.0"
+    },
+    {
+      "id": "mongodb",
+      "adapterVersion": "1.5.0"
+    }
+  ],
+  "agents": [
+    {
+      "adapter": "reference-fixture",
+      "adapterVersion": "1.4.0",
+      "model": "reference-fixture"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "product-request",
+      "productionQuality": true,
+      "guidanceProfile": "neutral-dev",
+      "repairPolicy": "scored-only"
+    }
+  ],
+  "repetitions": 1,
+  "parallelism": 5,
+  "ordering": {
+    "method": "balanced-rotation",
+    "seed": "demo-v2"
+  },
+  "budgets": {
+    "attemptTimeoutMinutes": 60,
+    "maxCostUsdPerAttempt": null
+  },
+  "attemptPolicy": {
+    "retries": 0,
+    "retryOn": [],
+    "excludeFromAnalysis": [
+      "contaminated",
+      "harness_failure",
+      "inconclusive",
+      "ungraded",
+      "provider_failure"
+    ]
+  },
+  "runtime": {
+    "releaseManifestSha256": null,
+    "controllerImage": null,
+    "buildImage": null,
+    "platform": "linux/amd64"
+  },
+  "pricing": {
+    "currency": "USD",
+    "unit": "USD-per-million-tokens",
+    "capturedAt": "2026-08-12T00:00:00Z",
+    "source": "reference fixture adapter makes no billable provider calls",
+    "models": {
+      "reference-fixture": {
+        "input": 0,
+        "output": 0,
+        "cacheWrite5m": 0,
+        "cacheWrite1h": 0,
+        "cacheRead": 0
+      }
+    }
+  },
+  "analysis": {
+    "primaryMetric": "checkCompletionRate",
+    "secondaryMetrics": [
+      "totalCostUsd",
+      "totalTokens",
+      "firstBuildScoreRate",
+      "totalDurationMs",
+      "invalidAttemptRate"
+    ],
+    "dispersion": "median-iqr",
+    "invalidAttempts": "report-separately",
+    "missingData": "no-imputation",
+    "comparisonUnit": "stack-agent-condition-recipe"
+  }
+}
