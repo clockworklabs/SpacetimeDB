@@ -42,7 +42,7 @@ use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::table::Table;
 use spacetimedb_table::tiered::{
     self, BlobError, BlobMap, CapturedSnapshot, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
-    SnapshotObjectReader, SnapshotObjectWriter, TieredDatabaseStorage,
+    SnapshotObjectReader, TieredDatabaseStorage,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool};
 use std::collections::BTreeSet;
@@ -292,92 +292,6 @@ impl TableEntry {
     }
 }
 
-/// A non-durable snapshot created via [SnapshotRepository::create_snapshot].
-///
-/// When [SnapshotRepository::create_snapshot] returns, all objects will have
-/// been written to the underlying object repository, but not `fsync`'ed.
-///
-/// Because this means that the snapshot may be incomplete, the [Snapshot] file
-/// will _not_ have been written, and the snapshot remains locked (via a [Lockfile]).
-///
-/// To turn an [UnflushedSnapshot] into a durable snapshot, call
-/// [UnflushedSnapshot::sync_all]. This will:
-///
-/// - sync all objects the snapshot references
-/// - sync the object repository root
-/// - write and sync the snapshot file
-/// - drop the lock file
-///
-/// This ensures that the snapshot file is present only if all objects are
-/// present and durable, and that the snapshot is considered invalid otherwise.
-///
-/// If [UnflushedSnapshot] is dropped without calling `sync_all`, the [Drop]
-/// impl will attempt to call `sync_all` and log any errors.
-///
-/// This two-stage snapshot creation exists in order to not introduce additional
-/// latency while the datastore is locked for snapshotting.
-#[must_use = "snapshots are not durable until `sync_all` is called"]
-pub struct UnflushedSnapshot {
-    snapshot_dir: SnapshotDirPath,
-    snapshot: WritableSnapshot,
-    captured: CapturedSnapshot,
-    lockfile: Lockfile,
-}
-
-impl UnflushedSnapshot {
-    fn new(
-        snapshot_dir: SnapshotDirPath,
-        snapshot: WritableSnapshot,
-        captured: CapturedSnapshot,
-        lockfile: Lockfile,
-    ) -> Self {
-        Self {
-            snapshot_dir,
-            snapshot,
-            captured,
-            lockfile,
-        }
-    }
-
-    /// Return the transaction offset this pending snapshot will finalize at.
-    pub fn tx_offset(&self) -> TxOffset {
-        self.snapshot.tx_offset()
-    }
-
-    /// Write out all objects in the [CapturedSnapshot], fsync them, then
-    /// durably write the snapshot manifest.
-    ///
-    /// Returns the [SnapshotDirPath] on success.
-    pub fn persist(mut self) -> Result<SnapshotDirPath, SnapshotError> {
-        let catalog = self.captured.persist(&self.snapshot)?;
-        self.snapshot.set_capture(catalog)?;
-
-        let root = self.snapshot.root();
-        // Recursively fsync all objects and their parent directories.
-        let mut visited = BTreeSet::new();
-        for path in self.snapshot.file_paths() {
-            FileOrDirPath::File(&path).sync_all()?;
-
-            for dir in path.ancestors().skip(1) {
-                if dir == root || visited.contains(dir) {
-                    break;
-                }
-                FileOrDirPath::Dir(dir).sync_all()?;
-                visited.insert(dir.to_path_buf());
-            }
-        }
-        // For v0 repositories, the root needs to be synced.
-        FileOrDirPath::Dir(root).sync_all()?;
-        // Write out the snapshot file (syncs internally).
-        self.snapshot.commit()?;
-
-        // We can now drop the lockfile.
-        drop(self.lockfile);
-
-        Ok(self.snapshot_dir)
-    }
-}
-
 pub type PersistSnapshot = Pin<Box<dyn Future<Output = Result<TxOffset, SnapshotError>> + Send + 'static>>;
 
 pub trait PendingSnapshot: Send {
@@ -388,31 +302,7 @@ pub trait PendingSnapshot: Send {
 
 // We pass snapshot repos as `dyn` rather than compile-time generics for convenience,
 // as threading generics through a deep callstack would be a hassle.
-pub type BoxedPendingSnapshot = Box<dyn PendingSnapshot>;
-pub type DynSnapshotRepo = dyn SnapshotRepo<Pending = BoxedPendingSnapshot>;
-
-impl PendingSnapshot for BoxedPendingSnapshot {
-    fn persist(self: Box<Self>) -> PersistSnapshot {
-        (*self).persist()
-    }
-}
-
-impl PendingSnapshot for UnflushedSnapshot {
-    fn persist(self: Box<Self>) -> PersistSnapshot {
-        let fut = async move {
-            let tx_offset = self.tx_offset();
-            spawn_blocking(move || UnflushedSnapshot::persist(*self))
-                .await
-                .unwrap_or_else(|e| match e.try_into_panic() {
-                    Ok(panic_payload) => panic::resume_unwind(panic_payload),
-                    Err(e) => panic!("unexpected JoinError persisting snapshot {tx_offset}: {e}"),
-                })?;
-            Ok(tx_offset)
-        };
-
-        Box::pin(fut)
-    }
-}
+pub type DynSnapshotRepo = dyn SnapshotRepo;
 
 pub struct WritableSnapshot {
     parent: Option<ParentRepo>,
@@ -1117,17 +1007,29 @@ impl SnapshotRepository {
         offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: impl Iterator<Item = &'db mut Table>,
-    ) -> Result<UnflushedSnapshot, SnapshotError> {
+    ) -> Result<PersistSnapshot, SnapshotError> {
         self.invalidate_newer_snapshots(offset.saturating_sub(1))?;
         let snapshot_dir = self.snapshot_dir_path(offset);
         let lockfile = Lockfile::for_file(&snapshot_dir)?;
         snapshot_dir.create()?;
 
-        let manifest = Snapshot::empty(self.database_identity, self.replica_id, offset);
         let snapshot = manifest.into_writable(&snapshot_dir)?;
+        let mut snapshot = manifest.into_writable(&snapshot_dir)?;
         let captured = storage.capture_snapshot(tables)?;
 
-        Ok(UnflushedSnapshot::new(snapshot_dir, snapshot, captured, lockfile))
+        let fut = async move {
+            spawn_blocking(move || persist_snapshot_blocking(snapshot, captured, lockfile))
+                .await
+                .unwrap_or_else(|e| match e.try_into_panic() {
+                    Ok(panic_payload) => panic::resume_unwind(panic_payload),
+                    Err(e) => panic!("unexpected JoinError persisting snapshot {offset}: {e}"),
+                })?;
+            })?;
+
+            Ok(offset)
+        };
+
+        Ok(Box::pin(fut))
     }
 
     /// Get the path to the directory which would contain the snapshot of transaction `tx_offset`.
@@ -1544,18 +1446,19 @@ impl SnapshotRepository {
 
 /// Snapshot storage backend.
 pub trait SnapshotRepo: Send + Sync {
-    type Pending: PendingSnapshot;
-
     /// Return the database identity associated with this snapshot backend.
     fn database_identity(&self) -> Identity;
 
     /// Start creating a snapshot at `tx_offset` from the provided tables and blob store.
+    ///
+    /// After this method returns, the database lock can be released. The
+    /// snapshot is not durable yet, awaiting the returned future makes it so.
     fn create_snapshot(
         &self,
         tx_offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
-    ) -> Result<Self::Pending, SnapshotError>;
+    ) -> Result<PersistSnapshot, SnapshotError>;
 
     /// Reconstruct the snapshot at `tx_offset` using the supplied page pool.
     fn read_snapshot(&self, tx_offset: TxOffset, page_pool: &PagePool) -> Result<ReconstructedSnapshot, SnapshotError>;
@@ -1589,8 +1492,6 @@ pub trait SnapshotRepo: Send + Sync {
 }
 
 impl SnapshotRepo for SnapshotRepository {
-    type Pending = BoxedPendingSnapshot;
-
     fn database_identity(&self) -> Identity {
         SnapshotRepository::database_identity(self)
     }
@@ -1600,9 +1501,8 @@ impl SnapshotRepo for SnapshotRepository {
         tx_offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
-    ) -> Result<Self::Pending, SnapshotError> {
-        let pending = SnapshotRepository::create_snapshot(self, tx_offset, storage, tables)?;
-        Ok(Box::new(pending))
+    ) -> Result<PersistSnapshot, SnapshotError> {
+        SnapshotRepository::create_snapshot(self, tx_offset, storage, tables)
     }
 
     fn read_snapshot(&self, tx_offset: TxOffset, page_pool: &PagePool) -> Result<ReconstructedSnapshot, SnapshotError> {
