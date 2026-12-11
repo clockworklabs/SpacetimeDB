@@ -152,21 +152,10 @@ export function toCamelCase<T extends string>(s: T): CamelCase<T> {
  * @returns The converted string
  */
 export function toSnakeCase<T extends string>(str: T): SnakeCase<T> {
-  // Follows the `SnakeCase` type one character at a time, so the two agree:
-  // a separator becomes an underscore, and any other character is lowercased
-  // and followed by an underscore when the next character is a capital.
-  let out = '';
-  for (let i = 0; i < str.length; i++) {
-    const head = str[i];
-    const next = str[i + 1];
-    if (head === '_' || head === '-') out += '_';
-    else if (next !== undefined && next !== next.toLowerCase())
-      out += `${head.toLowerCase()}_`;
-    else out += head.toLowerCase();
-  }
-  // A string built in a loop has type `string`. The tests check this function
-  // against the type.
-  return out as SnakeCase<T>;
+  return str
+    .replace(/([A-Z])/g, '_$1') // insert underscores before capitals
+    .replace(/[-\s]+/g, '_') // replace spaces and dashes with underscores
+    .toLowerCase() as SnakeCase<T>;
 }
 
 export function bsatnBaseSize(typespace: Typespace, ty: AlgebraicType): number {

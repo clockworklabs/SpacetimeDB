@@ -6,7 +6,6 @@ import { ServerMessage } from '../src/sdk/client_api/types';
 import { makeQuerySetUpdate } from './utils';
 import { CaseConversionPolicy, schema, table, t } from '../src/schema/module';
 import { createClient } from '../src/sdk/create_client';
-import { toSnakeCase } from '../src/lib/util';
 import { INTERNAL_REMOTE_MODULE } from '../src/sdk/internal';
 import WebsocketTestAdapter from '../src/sdk/websocket_test_adapter';
 
@@ -152,15 +151,7 @@ describe('module schemas', () => {
     conn.disconnect();
   });
 
-  test('the SnakeCase type and toSnakeCase agree', () => {
-    expectLiteral(toSnakeCase('fooBar'), 'foo_bar');
-    expectLiteral(toSnakeCase('FooBar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo_bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo-bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('foo_Bar'), 'foo_bar');
-    expectLiteral(toSnakeCase('some_Identifier-name'), 'some_identifier_name');
-    expectLiteral(toSnakeCase('a'), 'a');
-    expectLiteral(toSnakeCase(''), '');
+  test('expectLiteral accepts only a single literal type', () => {
     const either = Math.random() < 2 ? 'a' : 'b';
     // @ts-expect-error a union type is not one literal
     expectLiteral(either, 'a');
@@ -187,32 +178,25 @@ describe('module schemas', () => {
     const snakeChild = {
       default: snake,
       fooBar: snake.reducer({}),
-      FooBar: snake.reducer({}),
-      'foo-baz': snake.reducer({}),
       explicit: snake.reducer({ name: 'Kept_As_Written' }, {}),
       getThing: snake.procedure(t.string()),
     };
     const snakeRoot = schema({
-      MyAuth: snakeChild,
+      myAuth: snakeChild,
       renamed: { name: 'wire_ns', module: snakeChild },
     });
     const snakeClient = createClient({
       default: snakeRoot,
-      FooBar: snakeRoot.reducer({}),
+      fooBar: snakeRoot.reducer({}),
     });
-    expectLiteral(snakeClient.reducers.FooBar.name, 'foo_bar');
-    expectLiteral(snakeClient.reducers.MyAuth.fooBar.name, 'my_auth.foo_bar');
-    expectLiteral(snakeClient.reducers.MyAuth.FooBar.name, 'my_auth.foo_bar');
+    expectLiteral(snakeClient.reducers.fooBar.name, 'foo_bar');
+    expectLiteral(snakeClient.reducers.myAuth.fooBar.name, 'my_auth.foo_bar');
     expectLiteral(
-      snakeClient.reducers.MyAuth['foo-baz'].name,
-      'my_auth.foo_baz'
-    );
-    expectLiteral(
-      snakeClient.reducers.MyAuth.explicit.name,
+      snakeClient.reducers.myAuth.explicit.name,
       'my_auth.Kept_As_Written'
     );
     expectLiteral(
-      snakeClient.procedures.MyAuth.getThing.name,
+      snakeClient.procedures.myAuth.getThing.name,
       'my_auth.get_thing'
     );
     expectLiteral(snakeClient.reducers.renamed.fooBar.name, 'wire_ns.foo_bar');

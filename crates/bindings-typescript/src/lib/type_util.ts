@@ -124,11 +124,9 @@ export type NestAccessors<T extends Record<string, unknown>> = Readonly<
  * - Normalizes the *first* character to lowercase (e.g. "User_Name" -> "user_name")
  */
 export type SnakeCase<S extends string> = S extends `${infer Head}${infer Tail}`
-  ? Head extends '_' | '-'
-    ? `_${SnakeCase<Tail>}`
-    : Tail extends Uncapitalize<Tail>
-      ? `${Lowercase<Head>}${SnakeCase<Tail>}`
-      : `${Lowercase<Head>}_${SnakeCase<Tail>}`
+  ? Tail extends Uncapitalize<Tail>
+    ? `${Lowercase<Head>}${SnakeCase<Tail>}`
+    : `${Lowercase<Head>}_${SnakeCase<Tail>}`
   : Lowercase<S>;
 
 type PascalCaseImpl<S extends string> = S extends `${infer Head}_${infer Tail}`
