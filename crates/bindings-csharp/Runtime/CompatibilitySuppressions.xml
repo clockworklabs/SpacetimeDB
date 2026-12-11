@@ -81,6 +81,60 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateAnonymousViewContext</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateAnonymousViewContext(System.Int32)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateHandlerContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,SpacetimeDB.Internal.BytesSource,SpacetimeDB.Timestamp)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateProcedureContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,SpacetimeDB.Timestamp,System.Int32)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateProcedureContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,SpacetimeDB.Timestamp)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateReducerContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,SpacetimeDB.Timestamp,System.Int32)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateReducerContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.UInt64,SpacetimeDB.Timestamp)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateViewContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64,System.Int32)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.Module.CreateViewContext(System.UInt64,System.UInt64,System.UInt64,System.UInt64)</Target>
+    <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:SpacetimeDB.Internal.Module.SetAnonymousViewContextConstructor(System.Func{SpacetimeDB.Internal.IAnonymousViewContext})</Target>
     <Left>lib/net8.0/SpacetimeDB.Runtime.dll</Left>
     <Right>lib/net10.0/SpacetimeDB.Runtime.dll</Right>

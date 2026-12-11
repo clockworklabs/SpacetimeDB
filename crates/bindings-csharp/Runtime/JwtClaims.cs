@@ -2,15 +2,16 @@ namespace SpacetimeDB;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 
 public sealed class JwtClaims
 {
-    private readonly string _payload;
-    private readonly Lazy<JsonDocument> _parsed;
-    private readonly Lazy<List<string>> _audience;
-
+    // TODO: Should this be exposed as a JsonDocument, since that it in the stdlib?
+    public string RawPayload { get; }
     public Identity Identity { get; }
 
     /// <summary>
@@ -21,51 +22,34 @@ public sealed class JwtClaims
     /// </summary>
     internal JwtClaims(string jwt, Identity identity)
     {
-        _payload = jwt ?? throw new ArgumentNullException(nameof(jwt));
-        _parsed = new Lazy<JsonDocument>(() => JsonDocument.Parse(_payload));
-        _audience = new Lazy<List<string>>(ExtractAudience);
+        RawPayload = jwt ?? throw new ArgumentNullException(nameof(jwt));
         Identity = identity;
     }
 
-    private JsonDocument Parsed => _parsed.Value;
+    private JsonDocument? _parsed;
+    private JsonElement RootElement => (_parsed ??= JsonDocument.Parse(RawPayload)).RootElement;
 
-    private JsonElement RootElement => Parsed.RootElement;
+    public string Subject => field ??= GetRequiredStringClaim("sub"u8);
+    public string Issuer => field ??= GetRequiredStringClaim("iss"u8);
 
-    public string Subject
-    {
-        get
-        {
-            if (
-                RootElement.TryGetProperty("sub", out var sub)
-                && sub.ValueKind == JsonValueKind.String
-            )
-            {
-                return sub.GetString()!;
-            }
+    public IReadOnlyList<string> Audience => field ??= ExtractAudience();
 
-            throw new InvalidOperationException("JWT missing or invalid 'sub' claim");
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private string GetRequiredStringClaim(ReadOnlySpan<byte> name) =>
+        RootElement.TryGetProperty(name, out var claim) && claim.ValueKind == JsonValueKind.String
+            ? claim.GetString()!
+            : ThrowMissingClaim(name);
 
-    public string Issuer
-    {
-        get
-        {
-            if (
-                RootElement.TryGetProperty("iss", out var iss)
-                && iss.ValueKind == JsonValueKind.String
-            )
-            {
-                return iss.GetString()!;
-            }
-
-            throw new InvalidOperationException("JWT missing or invalid 'iss' claim");
-        }
-    }
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string ThrowMissingClaim(ReadOnlySpan<byte> name) =>
+        throw new InvalidOperationException(
+            $"JWT missing or invalid '{Encoding.UTF8.GetString(name)}' claim"
+        );
 
     private List<string> ExtractAudience()
     {
-        if (!RootElement.TryGetProperty("aud", out var aud))
+        if (!RootElement.TryGetProperty("aud"u8, out var aud))
         {
             return [];
         }
@@ -82,9 +66,4 @@ public sealed class JwtClaims
             _ => throw new InvalidOperationException("Unexpected type for 'aud' claim in JWT"),
         };
     }
-
-    public IReadOnlyList<string> Audience => _audience.Value;
-
-    // TODO: Should this be exposed as a JsonDocument, since that it in the stdlib?
-    public string RawPayload => _payload;
 }

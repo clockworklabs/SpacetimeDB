@@ -18,6 +18,11 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 ?? throw new global::System.InvalidOperationException(
                     "Required environment value is absent"
                 );
+            public string @class =>
+                env.Get("class")
+                ?? throw new global::System.InvalidOperationException(
+                    "Required environment value is absent"
+                );
         }
     }
 }
