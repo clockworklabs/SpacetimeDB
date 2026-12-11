@@ -164,11 +164,11 @@ impl SnapshotObject {
         }
     }
 
-    pub fn into_object(self) -> Result<Object, ObjectStoreError> {
+    pub fn fault_blocking(self) -> Result<Object, ObjectStoreError> {
         match self {
             Self::Memory(object) => Ok(object),
-            Self::Local(inner) => inner.store.snapshot_object(inner.object.key()),
-            Self::Remote(inner) => inner.store.snapshot_object(inner.key),
+            Self::Local(inner) => inner.store.fault_object_blocking(inner.object.key()),
+            Self::Remote(inner) => inner.store.fault_object_blocking(inner.key),
         }
     }
 
@@ -232,7 +232,7 @@ pub struct RemoteObject {
 
 impl RemoteObject {
     pub fn write(&self, dst: impl AsRef<Path>, fsync: Fsync) -> io::Result<()> {
-        let object = self.store.snapshot_object(self.key).map_err(io::Error::other)?;
+        let object = self.store.fault_object_blocking(self.key).map_err(io::Error::other)?;
         write_atomically(object.as_bytes(), dst.as_ref(), fsync)
     }
 }
@@ -286,7 +286,7 @@ mod tests {
         fn persist_snapshot(&self, captured: CapturedSnapshot) -> io::Result<Snapshot> {
             for object in captured.objects {
                 if self.stat(object.key())?.is_none() {
-                    self.write(object.into_object()?)?;
+                    self.write(object.fault_blocking()?)?;
                 }
             }
 

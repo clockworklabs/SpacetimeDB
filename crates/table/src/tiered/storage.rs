@@ -241,6 +241,14 @@ pub trait HardlinkObject {
     }
 }
 
+/// Async version of [ObjectStore].
+///
+/// Eventually, we'd like to replace the blocking [ObjectStore] entirely with
+/// this trait, but this requires the database engine to allow suspension at
+/// await points.
+///
+/// For now, only [AsyncObjectStore::async_read] is actually used, for faulting
+/// snapshot objects that need to be written to remote storage.
 #[async_trait]
 pub trait AsyncObjectStore: fmt::Debug + Send + Sync + 'static {
     async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError>;
@@ -980,8 +988,11 @@ impl TieredStorage {
             })
     }
 
-    pub(super) fn snapshot_object(&self, key: ObjectKey) -> Result<Object, ObjectStoreError> {
-        // Copy immutable data without promoting it into the local cache.
+    /// Fault the object `key` from either the local or remote tier.
+    ///
+    /// If the object is not present locally, it is read from remote storage
+    /// without promoting it into the local tier.
+    pub(super) fn fault_object_blocking(&self, key: ObjectKey) -> Result<Object, ObjectStoreError> {
         let bytes = match self.local.object_store.read(key)? {
             Some(bytes) => bytes,
             None => self
@@ -996,6 +1007,7 @@ impl TieredStorage {
         Ok(object_from_trusted_bytes(key, bytes))
     }
 
+    /// Async version of [Self::fault_object_blocking].
     pub(super) async fn fault_object(&self, key: ObjectKey) -> Result<Object, ObjectStoreError> {
         let bytes = match self.local.object_store.async_read(key).await? {
             Some(bytes) => bytes,
