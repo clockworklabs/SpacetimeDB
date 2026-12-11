@@ -3066,9 +3066,9 @@ dependencies = [
 
 [[package]]
 name = "git2"
-version = "0.19.0"
+version = "0.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b903b73e45dc0c6c596f2d37eccece7c1c8bb6e4407b001096387c63d0d93724"
+checksum = "7b88256088d75a56f8ecfa070513a775dd9107f6530ef14919dac831af9cfe2b"
 dependencies = [
  "bitflags 2.10.0",
  "libc",
@@ -4276,9 +4276,9 @@ checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
 
 [[package]]
 name = "libgit2-sys"
-version = "0.17.0+1.8.1"
+version = "0.18.8+1.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10472326a8a6477c3c20a64547b0059e4b0d086869eee31e6d7da728a8eb7224"
+checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
 dependencies = [
  "cc",
  "libc",
@@ -8300,7 +8300,7 @@ dependencies = [
  "lazy_static",
  "log",
  "mimalloc",
- "rand 0.9.5",
+ "rand 0.10.4",
  "regex",
  "rusqlite",
  "serde",
@@ -8444,7 +8444,7 @@ dependencies = [
  "pretty_assertions",
  "prometheus",
  "proptest",
- "rand 0.9.5",
+ "rand 0.10.4",
  "scopeguard",
  "serde",
  "serde_json",
@@ -8527,7 +8527,7 @@ dependencies = [
  "pretty_assertions",
  "proptest",
  "proptest-derive",
- "rand 0.9.5",
+ "rand 0.10.4",
  "scopeguard",
  "serde",
  "spacetimedb-commitlog",
@@ -8674,7 +8674,7 @@ dependencies = [
  "pretty_assertions",
  "prometheus",
  "proptest",
- "rand 0.9.5",
+ "rand 0.10.4",
  "rand_core 0.9.3",
  "rand_xoshiro",
  "smallvec",
@@ -8817,7 +8817,7 @@ dependencies = [
  "fs2",
  "hex",
  "log",
- "rand 0.9.5",
+ "rand 0.10.4",
  "tempdir",
  "thiserror 1.0.69",
  "tokio",
@@ -9051,7 +9051,7 @@ dependencies = [
  "lean_string",
  "proptest",
  "proptest-derive",
- "rand 0.9.5",
+ "rand 0.10.4",
  "second-stack",
  "serde",
  "serde_json",
@@ -9181,7 +9181,7 @@ dependencies = [
  "log",
  "pretty_assertions",
  "proptest",
- "rand 0.9.5",
+ "rand 0.10.4",
  "scopeguard",
  "spacetimedb-core",
  "spacetimedb-data-structures",
@@ -9280,7 +9280,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "proptest",
  "proptest-derive",
- "rand 0.9.5",
+ "rand 0.10.4",
  "smallvec",
  "spacetimedb-data-structures",
  "spacetimedb-lib",
@@ -9330,7 +9330,7 @@ dependencies = [
  "futures",
  "lazy_static",
  "log",
- "rand 0.9.5",
+ "rand 0.10.4",
  "scopeguard",
  "serde",
  "serde_json",
@@ -9792,7 +9792,7 @@ dependencies = [
  "env_logger 0.10.2",
  "futures",
  "gloo-timers",
- "rand 0.9.5",
+ "rand 0.10.4",
  "spacetimedb-sdk",
  "test-counter",
  "tokio",
