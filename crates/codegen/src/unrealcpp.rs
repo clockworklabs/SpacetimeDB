@@ -5834,8 +5834,8 @@ fn is_type_name_blueprintable(type_name: &str) -> bool {
     }
 }
 
-// Helper function to add includes for a type name
-fn add_includes_for_type_name(type_name: &str, includes: &mut Vec<String>, module_name: &str) {
+// Adds the include a builtin or primitive type name needs, and returns whether `type_name` is one
+fn add_includes_for_builtin_type_name(type_name: &str, includes: &mut Vec<String>) -> bool {
     match type_name {
         "Identity" | "ConnectionId" | "Timestamp" | "TimeDuration" | "ScheduleAt" | "Uuid" => {
             includes.push("Types/Builtins.h".to_string());
@@ -5850,8 +5850,28 @@ fn add_includes_for_type_name(type_name: &str, includes: &mut Vec<String>, modul
         | "Float" | "Double" => {
             // Basic types, no extra includes needed
         }
+        _ => return false,
+    }
+    true
+}
+
+// Helper function to add includes for a type name
+fn add_includes_for_type_name(type_name: &str, includes: &mut Vec<String>, module_name: &str) {
+    if add_includes_for_builtin_type_name(type_name, includes) {
+        return;
+    }
+    match type_name {
+        _ if type_name.starts_with("VecOptional") => {
+            // `determine_cpp_type_for_result` makes this a TArray of the optional: include the optional
+            add_includes_for_type_name(&type_name[3..], includes, module_name);
+        }
         _ if type_name.starts_with("Vec") => {
-            // Array types - no extra include needed for TArray itself
+            // As in `get_cpp_type_for_array_element`, the element is a builtin or else a module type,
+            // whatever its name starts with (`Vec3`, `ResultEntry`, `Interval`)
+            let elem_type_name = &type_name[3..];
+            if !add_includes_for_builtin_type_name(elem_type_name, includes) {
+                includes.push(format!("ModuleBindings/Types/{elem_type_name}Type.g.h"));
+            }
         }
         _ if type_name.starts_with("Optional") => {
             // Nested optional, need its header
@@ -7238,4 +7258,35 @@ fn generate_module_h_content(_module_name: &str) -> String {
 #include "CoreMinimal.h"
 "#
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::add_includes_for_type_name;
+
+    #[test]
+    fn an_array_includes_the_header_of_its_element() {
+        let includes_of = |type_name: &str| {
+            let mut includes = vec![];
+            add_includes_for_type_name(type_name, &mut includes, "test_module");
+            includes
+        };
+        assert_eq!(includes_of("VecTestC"), ["ModuleBindings/Types/TestCType.g.h"]);
+        assert_eq!(
+            includes_of("VecOptionalTestC"),
+            ["ModuleBindings/Optionals/TestModuleOptionalTestC.g.h"]
+        );
+        assert_eq!(includes_of("VecTimestamp"), ["Types/Builtins.h"]);
+        assert!(includes_of("VecString").is_empty());
+    }
+
+    #[test]
+    fn an_array_element_named_like_a_wrapper_is_a_module_type() {
+        // The element of `VecX` is what `get_cpp_type_for_array_element` makes of `X`: a builtin or a module type
+        for name in ["Vec3", "VecFoo", "VecOptionalOdd", "ResultEntry", "Interval", "UIntBox"] {
+            let mut includes = vec![];
+            add_includes_for_type_name(&format!("Vec{name}"), &mut includes, "test_module");
+            assert_eq!(includes, [format!("ModuleBindings/Types/{name}Type.g.h")], "Vec{name}");
+        }
+    }
 }
