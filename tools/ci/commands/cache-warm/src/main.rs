@@ -252,6 +252,17 @@ fn warm_test_builds(runner: &mut WarmRunner) {
             "fallocate",
         ]))
     });
+    runner.required("Compile loopback core HTTP tests", || {
+        run(cargo([
+            "test",
+            "--no-run",
+            "-p",
+            "spacetimedb-core",
+            "--lib",
+            "--features",
+            "allow_loopback_http_for_tests",
+        ]))
+    });
     runner.required("Compile C# module-definition generator", || {
         run(cargo([
             "build",

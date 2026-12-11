@@ -1031,6 +1031,7 @@ async fn make_replica_ctx(
         module_instance_memory_tracker,
         module_http,
         procedures_running: Default::default(),
+        module_http_client: Default::default(),
     })
 }
 
