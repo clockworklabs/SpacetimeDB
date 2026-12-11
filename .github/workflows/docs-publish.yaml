@@ -32,6 +32,12 @@ jobs:
         working-directory: docs
         run: pnpm install
 
+      # Downloads the files the interactive tutorial's playground loads
+      # (about 160 MB) into static/playground/, so they publish with the site.
+      - name: Prepare playground files
+        working-directory: docs
+        run: pnpm playground-assets
+
       - name: Docusaurus build
         working-directory: docs
         run: pnpm build
