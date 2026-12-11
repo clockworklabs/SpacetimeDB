@@ -39,6 +39,19 @@ pub struct TemplateDefinition {
     pub client_lang: Option<String>,
     #[serde(default)]
     pub client_framework: Option<String>,
+    /// The dependencies of each TypeScript package that pnpm may run build scripts for.
+    #[serde(default)]
+    pub pnpm_allow_builds: Option<PnpmAllowBuilds>,
+}
+
+/// The dependencies pnpm may run build scripts for, in the client's package
+/// (the project root) and in the server module's (`spacetimedb/`).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct PnpmAllowBuilds {
+    #[serde(default)]
+    pub client: Vec<String>,
+    #[serde(default)]
+    pub server: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -467,6 +480,46 @@ pub fn prompt_for_typescript_package_manager() -> anyhow::Result<Option<PackageM
     }
 }
 
+const PNPM_WORKSPACE_FILENAME: &str = "pnpm-workspace.yaml";
+
+/// Writes a `pnpm-workspace.yaml` that lets pnpm run the build scripts of
+/// `allow_builds`, and no others.
+///
+/// pnpm 12 refuses to install a package whose dependencies have build scripts
+/// nobody has approved (`ERR_PNPM_IGNORED_BUILDS`), and reads approvals only
+/// from this file's `allowBuilds`. pnpm 10 just warns, and reads them from
+/// `onlyBuiltDependencies` instead. Both accept the other's key, so both are
+/// written. pnpm 12 warns about an approval that matches no dependency, so
+/// each package gets only its own.
+fn write_pnpm_allow_builds_if_missing(package_dir: &Path, allow_builds: &[String]) -> anyhow::Result<Option<PathBuf>> {
+    let path = package_dir.join(PNPM_WORKSPACE_FILENAME);
+    if path.exists() {
+        return Ok(None);
+    }
+
+    // A JSON string is a valid YAML scalar, and quoting copes with scoped
+    // names like `@parcel/watcher`, which can't start a plain YAML scalar.
+    let names = allow_builds
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut content = String::from("# The dependencies pnpm may run build scripts for.\n");
+    if names.is_empty() {
+        content.push_str("allowBuilds: {}\nonlyBuiltDependencies: []\n");
+    } else {
+        content.push_str("allowBuilds:\n");
+        for name in &names {
+            content.push_str(&format!("  {name}: true\n"));
+        }
+        content.push_str("onlyBuiltDependencies:\n");
+        for name in &names {
+            content.push_str(&format!("  - {name}\n"));
+        }
+    }
+    std::fs::write(&path, content).with_context(|| format!("Failed to write {}", path.display()))?;
+    Ok(Some(path))
+}
+
 pub fn install_typescript_dependencies(
     package_dir: &Path,
     package_manager: Option<PackageManager>,
@@ -478,10 +531,16 @@ pub fn install_typescript_dependencies(
         let mut args_map: HashMap<&str, Vec<&str>> = HashMap::new();
         args_map.insert("npm", vec!["install", "--no-fund", "--no-audit", "--loglevel=error"]);
         args_map.insert("yarn", vec!["install", "--no-fund"]);
-        args_map.insert(
-            "pnpm",
-            vec!["install", "--ignore-workspace", "--config.ignore-scripts=false"],
-        );
+        // `--ignore-workspace` stops a project created inside another pnpm
+        // workspace from installing into it. It also makes pnpm ignore the
+        // package's own `pnpm-workspace.yaml`, and with it the `allowBuilds`
+        // there, so it's only passed to a package without one of its own.
+        let pnpm_args = if package_dir.join(PNPM_WORKSPACE_FILENAME).exists() {
+            vec!["install", "--config.ignore-scripts=false"]
+        } else {
+            vec!["install", "--ignore-workspace", "--config.ignore-scripts=false"]
+        };
+        args_map.insert("pnpm", pnpm_args);
         args_map.insert("bun", vec!["install"]);
 
         let args: &[&str] = args_map
@@ -622,6 +681,30 @@ pub async fn exec_with_options(config: &mut Config, options: &InitOptions) -> an
     } else {
         None
     };
+
+    // Written into every TypeScript package whichever package manager was chosen,
+    // so that a later `pnpm install` works too, e.g. after `--non-interactive`
+    // skipped the install. The server module needs its own file even when it
+    // approves nothing: pnpm looks upwards for one, and pnpm 10, finding the
+    // client's, would install the client instead.
+    if let Some(allow) = template_config
+        .template_def
+        .as_ref()
+        .and_then(|def| def.pnpm_allow_builds.as_ref())
+    {
+        let mut typescript_packages = Vec::new();
+        if template_config.server_lang == Some(ServerLanguage::TypeScript) {
+            typescript_packages.push((template_config.project_path.join("spacetimedb"), &allow.server));
+        }
+        if !is_server_only && template_config.client_lang == Some(ClientLanguage::TypeScript) {
+            typescript_packages.push((template_config.project_path.clone(), &allow.client));
+        }
+        for (package_dir, allow_builds) in typescript_packages.iter().filter(|(dir, _)| dir.is_dir()) {
+            if let Some(path) = write_pnpm_allow_builds_if_missing(package_dir, allow_builds)? {
+                println!("{} Created {}", "✓".green(), path.display());
+            }
+        }
+    }
 
     if template_config.server_lang == Some(ServerLanguage::TypeScript)
         && template_config.client_lang == Some(ClientLanguage::TypeScript)
@@ -2782,6 +2865,54 @@ bytes.workspace = true
             Some("./spacetimedb")
         );
         assert!(parsed.get("native-aot").is_none());
+    }
+
+    #[test]
+    fn test_write_pnpm_allow_builds_quotes_each_name() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let allow = ["esbuild".to_string(), "@parcel/watcher".to_string()];
+
+        let created = write_pnpm_allow_builds_if_missing(temp.path(), &allow)
+            .unwrap()
+            .expect("expected pnpm-workspace.yaml to be created");
+
+        assert_eq!(created, temp.path().join("pnpm-workspace.yaml"));
+        assert_eq!(
+            std::fs::read_to_string(created).unwrap(),
+            "# The dependencies pnpm may run build scripts for.\n\
+             allowBuilds:\n  \"esbuild\": true\n  \"@parcel/watcher\": true\n\
+             onlyBuiltDependencies:\n  - \"esbuild\"\n  - \"@parcel/watcher\"\n"
+        );
+    }
+
+    #[test]
+    fn test_write_pnpm_allow_builds_approves_nothing_for_an_empty_list() {
+        let temp = tempfile::TempDir::new().unwrap();
+
+        let created = write_pnpm_allow_builds_if_missing(temp.path(), &[])
+            .unwrap()
+            .expect("expected pnpm-workspace.yaml to be created");
+
+        assert_eq!(
+            std::fs::read_to_string(created).unwrap(),
+            "# The dependencies pnpm may run build scripts for.\n\
+             allowBuilds: {}\nonlyBuiltDependencies: []\n"
+        );
+    }
+
+    #[test]
+    fn test_write_pnpm_allow_builds_leaves_an_existing_file_alone() {
+        let temp = tempfile::TempDir::new().unwrap();
+        std::fs::write(temp.path().join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
+        assert!(
+            write_pnpm_allow_builds_if_missing(temp.path(), &["esbuild".to_string()])
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("pnpm-workspace.yaml")).unwrap(),
+            "packages: []\n"
+        );
     }
 
     #[test]
