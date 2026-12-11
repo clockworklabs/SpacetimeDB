@@ -477,4 +477,10 @@ internal static class ErrorDescriptor
                 $"Dependency '{ctx.assembly}' declares outbox tables ({ctx.tables}). Outbox tables are only supported in the root assembly.",
             _ => Location.None
         );
+
+    public static readonly ErrorDescriptor<(
+        AttributeData attr,
+        string message
+    )> InvalidDirectIndex =
+        new(group, "Invalid direct index declaration", ctx => $"{ctx.message}", ctx => ctx.attr);
 }
