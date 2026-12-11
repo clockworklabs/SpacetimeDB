@@ -11,6 +11,7 @@ use std::{
     },
 };
 
+use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::{Mutex, MutexGuard, RwLock};
 use spacetimedb_lib::bsatn;
@@ -240,11 +241,33 @@ pub trait HardlinkObject {
     }
 }
 
-pub trait LocalStorage: ObjectStore + MemoryUsage + RemoveObject + HardlinkObject {}
-impl<T> LocalStorage for T where T: ObjectStore + MemoryUsage + RemoveObject + HardlinkObject {}
+#[async_trait]
+pub trait AsyncObjectStore: fmt::Debug + Send + Sync + 'static {
+    async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError>;
+    async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError>;
+    async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError>;
+}
 
-pub trait RemoteStorage: ObjectStore + MemoryUsage {}
-impl<T> RemoteStorage for T where T: ObjectStore + MemoryUsage {}
+#[async_trait]
+impl<T: AsyncObjectStore> AsyncObjectStore for Arc<T> {
+    async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+        (**self).async_stat(key).await
+    }
+
+    async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+        (**self).async_read(key).await
+    }
+
+    async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+        (**self).async_write(object).await
+    }
+}
+
+pub trait LocalStorage: ObjectStore + AsyncObjectStore + MemoryUsage + RemoveObject + HardlinkObject {}
+impl<T> LocalStorage for T where T: ObjectStore + AsyncObjectStore + MemoryUsage + RemoveObject + HardlinkObject {}
+
+pub trait RemoteStorage: ObjectStore + AsyncObjectStore + MemoryUsage {}
+impl<T> RemoteStorage for T where T: ObjectStore + AsyncObjectStore + MemoryUsage {}
 
 #[derive(Debug, Default)]
 pub struct MemoryObjectStore {
@@ -283,6 +306,21 @@ impl MemoryUsage for MemoryObjectStore {
         let objects = self.objects.read();
         // Bytes can be cloned by readers. Attribute each stored payload here once.
         objects.allocation_size() + objects.values().map(ObjectBytes::len).sum::<usize>()
+    }
+}
+
+#[async_trait]
+impl AsyncObjectStore for MemoryObjectStore {
+    async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+        self.stat(key)
+    }
+
+    async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+        self.read(key)
+    }
+
+    async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+        self.write(object)
     }
 }
 
@@ -958,6 +996,22 @@ impl TieredStorage {
         Ok(object_from_trusted_bytes(key, bytes))
     }
 
+    pub(super) async fn fault_object(&self, key: ObjectKey) -> Result<Object, ObjectStoreError> {
+        let bytes = match self.local.object_store.async_read(key).await? {
+            Some(bytes) => bytes,
+            None => self
+                .remote
+                .as_ref()
+                .ok_or_else(|| not_found(key))?
+                .object_store
+                .async_read(key)
+                .await?
+                .ok_or_else(|| not_found(key))?,
+        };
+
+        Ok(object_from_trusted_bytes(key, bytes))
+    }
+
     pub(crate) fn stat_local(&self, object: &DiskObject) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
         self.local.object_store.stat(object.key)
     }
@@ -1130,6 +1184,21 @@ impl TieredStorage {
         impl MemoryUsage for FailingReads {
             fn heap_usage(&self) -> usize {
                 self.inner.heap_usage()
+            }
+        }
+
+        #[async_trait]
+        impl AsyncObjectStore for FailingReads {
+            async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+                self.stat(key)
+            }
+
+            async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+                self.read(key)
+            }
+
+            async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+                self.write(object)
             }
         }
 

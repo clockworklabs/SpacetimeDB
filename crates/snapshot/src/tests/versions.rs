@@ -69,29 +69,21 @@ fn capture(
         Version::V0 => Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, offset)),
         Version::V1 => Snapshot::V1(v1::Snapshot::empty(Identity::ZERO, 7, offset)),
     };
-    let mut writable = manifest.into_writable(&dir)?;
+    let writable = manifest.into_writable(&dir)?;
 
     let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let mut tables = [new_table(TABLE, &storage), new_table(EMPTY_TABLE, &storage)];
     let payload = fixture_payload(bytes);
     tables[0].insert(storage.blobs(), &product![row, payload.clone(), payload])?;
 
-    let mut captured = storage.create_snapshot(&writable, tables.iter_mut())?;
+    let mut captured = storage.capture_snapshot(tables.iter_mut())?;
     // Exercise sparse slots without writing or fetching an object for the hole.
-    captured.tables[0].pages.push(None);
-    writable.set_capture(captured)?;
+    captured.catalog.tables[0].pages.push(None);
 
     let manifest = writable.manifest();
-    let pending = UnflushedSnapshot {
-        inner: Some(UnflushedSnapshotInner {
-            snapshot_dir: dir.clone(),
-            repo: writable,
-            lockfile,
-        }),
-    };
-    assert_eq!(pending.tx_offset(), offset);
     assert!(!dir.snapshot_file(offset).0.exists());
-    assert_eq!(pending.sync_all()?.0, dir.0);
+    persist_snapshot_blocking(writable, captured, lockfile)?;
+    assert!(dir.snapshot_file(offset).0.exists());
 
     Ok(manifest)
 }
@@ -446,7 +438,12 @@ fn v1_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
     // An inherited V0 catalog reference can outlive the row that owned it.
     storage.blobs().insert(EvictionPolicy::Disk, shared.as_bytes())?;
 
-    repo.create_snapshot(OFFSET, &storage, tables.iter_mut())?.sync_all()?;
+    let pending = repo.create_snapshot(OFFSET, storage.clone(), tables.iter_mut())?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .unwrap()
+        .block_on(pending)?;
     let (manifest, _) = Snapshot::read_from_file(&root.snapshot_dir(OFFSET).snapshot_file(OFFSET))?;
     let Snapshot::V1(manifest) = manifest else {
         unreachable!("V1 is the current write version");

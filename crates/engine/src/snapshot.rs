@@ -235,27 +235,23 @@ impl SnapshotWorkerActor {
 
         let database_identity = self.snapshot_repo.database_identity();
 
-        let snapshot_offset = runtime
-            .spawn_blocking(move || -> anyhow::Result<TxOffset> {
-                let maybe_snapshot = {
-                    let _timer = inner_timer.start_timer();
-                    Locking::take_snapshot_internal(&state, snapshot_repo.as_ref())
-                };
-                let (snapshot_offset, unflushed_snapshot) = maybe_snapshot
+        let pending_snapshot = runtime
+            .spawn_blocking(move || {
+                let _timer = inner_timer.start_timer();
+                Locking::take_snapshot_internal(&state, snapshot_repo.as_ref())
                     .with_context(|| format!("error capturing snapshot of database {}", database_identity))?
                     .with_context(|| {
                         format!(
                             "refusing to take snapshot of database {} at TX offset -1",
                             database_identity
                         )
-                    })?;
-
-                let _timer = fsync_timer.start_timer();
-                unflushed_snapshot.sync_all()?;
-
-                Ok(snapshot_offset)
+                    })
             })
             .await?;
+        let snapshot_offset = {
+            let _timer = fsync_timer.start_timer();
+            pending_snapshot.persist().await?
+        };
 
         let elapsed = Duration::from_secs_f64(timer.stop_and_record());
         info!(

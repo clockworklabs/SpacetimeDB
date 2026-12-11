@@ -12,7 +12,7 @@ use crate::{
         page_manager::PageBlobReferences,
         page_set::PageSnapshot,
         storage::{write_atomically, DiskObject},
-        EvictionPolicy, Fsync, Object, ObjectKey, PageHash, TieredDatabaseStorage, TieredStorage,
+        EvictionPolicy, Fsync, Object, ObjectKey, ObjectStoreError, PageHash, TieredDatabaseStorage, TieredStorage,
     },
 };
 
@@ -51,12 +51,18 @@ struct BlobCounts {
     disk_pins: u64,
 }
 
-impl Snapshot {
-    pub(super) fn create<'a>(
-        database_storage: &TieredDatabaseStorage,
-        snapshot_storage: &(impl SnapshotObjectWriter + ?Sized),
-        tables: impl IntoIterator<Item = &'a mut Table>,
+pub struct CapturedSnapshot {
+    pub catalog: Snapshot,
+    pub objects: Vec<SnapshotObject>,
+}
+
+impl CapturedSnapshot {
+    pub(super) fn capture<'a, 'b>(
+        database_storage: &'a TieredDatabaseStorage,
+        tables: impl IntoIterator<Item = &'b mut Table>,
     ) -> Result<Self, SnapshotError> {
+        let mut objects = Vec::new();
+
         let mut blob_counts = BTreeMap::<BlobHash, BlobCounts>::new();
         let mut captured_tables = Vec::new();
         for table in tables {
@@ -85,10 +91,12 @@ impl Snapshot {
                 }
                 let object = match page.object {
                     PageSnapshot::Memory(object) => SnapshotObject::Memory(object),
-                    PageSnapshot::Stored(backing) => SnapshotObject::from_backing(backing, &database_storage.store)?,
+                    PageSnapshot::Stored(backing) => {
+                        SnapshotObject::from_backing(backing, database_storage.store.clone())?
+                    }
                 };
                 let hash = *object.key().as_page_hash().expect("object key must be a page hash");
-                snapshot_storage.write_snapshot_object(object)?;
+                objects.push(object);
                 pages.push(Some(SnapshotPage {
                     hash,
                     metadata: page.metadata,
@@ -110,10 +118,10 @@ impl Snapshot {
                 BlobData::Stored { backing }
                 | BlobData::Resident {
                     backing: Some(backing), ..
-                } => SnapshotObject::from_backing(backing, &database_storage.store)?,
+                } => SnapshotObject::from_backing(backing, database_storage.store.clone())?,
                 BlobData::Resident { bytes, backing: None } => SnapshotObject::Memory(bytes.into()),
             };
-            snapshot_storage.write_snapshot_object(object)?;
+            objects.push(object);
             blobs.push(SnapshotBlob {
                 hash,
                 size_bytes: blob.size_bytes,
@@ -124,19 +132,22 @@ impl Snapshot {
         }
 
         Ok(Self {
-            blobs,
-            tables: captured_tables,
+            catalog: Snapshot {
+                blobs,
+                tables: captured_tables,
+            },
+            objects,
         })
     }
 }
 
-pub enum SnapshotObject<'a> {
+pub enum SnapshotObject {
     Memory(Object),
-    Local(LocalObject<'a>),
-    Remote(RemoteObject<'a>),
+    Local(LocalObject),
+    Remote(RemoteObject),
 }
 
-impl<'a> SnapshotObject<'a> {
+impl SnapshotObject {
     pub fn key(&self) -> ObjectKey {
         match self {
             Self::Memory(inner) => inner.key(),
@@ -153,12 +164,19 @@ impl<'a> SnapshotObject<'a> {
         }
     }
 
-    /// Materialize a verified object only when the destination lacks its key.
-    pub fn into_object(self) -> Result<Object, super::ObjectStoreError> {
+    pub fn into_object(self) -> Result<Object, ObjectStoreError> {
         match self {
             Self::Memory(object) => Ok(object),
             Self::Local(inner) => inner.store.snapshot_object(inner.object.key()),
             Self::Remote(inner) => inner.store.snapshot_object(inner.key),
+        }
+    }
+
+    pub async fn fault(self) -> Result<Object, ObjectStoreError> {
+        match self {
+            Self::Memory(object) => Ok(object),
+            Self::Local(inner) => inner.store.fault_object(inner.object.key()).await,
+            Self::Remote(inner) => inner.store.fault_object(inner.key).await,
         }
     }
 
@@ -173,7 +191,7 @@ impl<'a> SnapshotObject<'a> {
         }
     }
 
-    fn from_backing(mut backing: DiskObject, store: &'a TieredStorage) -> Result<Self, SnapshotError> {
+    fn from_backing(mut backing: DiskObject, store: Arc<TieredStorage>) -> Result<Self, SnapshotError> {
         // If we determined the object to be local, ensure it stays local until written.
         backing.pin();
 
@@ -196,23 +214,23 @@ impl<'a> SnapshotObject<'a> {
     }
 }
 
-pub struct LocalObject<'a> {
+pub struct LocalObject {
     object: DiskObject,
-    store: &'a TieredStorage,
+    store: Arc<TieredStorage>,
 }
 
-impl LocalObject<'_> {
+impl LocalObject {
     pub fn hardlink_or_write(&self, dst: impl AsRef<Path>, fsync: Fsync) -> io::Result<()> {
         self.store.hardlink_or_write(&self.object, dst, fsync)
     }
 }
 
-pub struct RemoteObject<'a> {
+pub struct RemoteObject {
     key: ObjectKey,
-    store: &'a TieredStorage,
+    store: Arc<TieredStorage>,
 }
 
-impl RemoteObject<'_> {
+impl RemoteObject {
     pub fn write(&self, dst: impl AsRef<Path>, fsync: Fsync) -> io::Result<()> {
         let object = self.store.snapshot_object(self.key).map_err(io::Error::other)?;
         write_atomically(object.as_bytes(), dst.as_ref(), fsync)
@@ -236,19 +254,11 @@ impl<T: SnapshotObjectReader + ?Sized> SnapshotObjectReader for Arc<T> {
     }
 }
 
-/// Provides storage for snapshot objects.
-///
-/// [SnapshotObject]s are created by [TieredDatabaseStorage::create_snapshot].
-/// The implementation should apply optimizations such as hardlinking, depending
-/// on the variant of [SnapshotObject] supplied.
-pub trait SnapshotObjectWriter {
-    fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()>;
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+    use async_trait::async_trait;
     use proptest::prelude::*;
     use spacetimedb_lib::Identity;
     use spacetimedb_memory_usage::MemoryUsage;
@@ -260,8 +270,8 @@ mod tests {
         indexes::SquashedOffset,
         tiered::{
             metrics::{Metrics, ObjectType, OperationMetrics},
-            BackingStore, ByteBudget, MemoryObjectStore, ObjectBytes, ObjectMetadata, ObjectStore, ObjectStoreError,
-            TieredStorageConfig,
+            AsyncObjectStore, BackingStore, ByteBudget, MemoryObjectStore, ObjectBytes, ObjectMetadata, ObjectStore,
+            ObjectStoreError, TieredStorageConfig,
         },
     };
 
@@ -294,13 +304,18 @@ mod tests {
         }
     }
 
-    impl SnapshotObjectWriter for Remote {
-        fn write_snapshot_object(&self, object: SnapshotObject<'_>) -> io::Result<()> {
-            if self.stat(object.key())?.is_none() {
-                self.write(object.into_object()?)?;
-            }
+    #[async_trait]
+    impl AsyncObjectStore for Remote {
+        async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+            self.stat(key)
+        }
 
-            Ok(())
+        async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+            self.read(key)
+        }
+
+        async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+            self.write(object)
         }
     }
 
@@ -360,7 +375,10 @@ mod tests {
         assert_eq!(disk.usage().accounted_bytes(), 0);
         let writes = remote.writes.load(Relaxed);
 
-        let snapshot = storage.create_snapshot(remote.as_ref(), tables.iter_mut()).unwrap();
+        let snapshot = {
+            let captured = storage.capture_snapshot(tables.iter_mut()).unwrap();
+            remote.persist_snapshot(captured).unwrap()
+        };
         assert_eq!(faults.load(Relaxed), 0);
         assert_eq!(remote.reads.load(Relaxed), 0);
         assert_eq!(remote.writes.load(Relaxed), writes);
@@ -379,7 +397,10 @@ mod tests {
         let reads = remote.reads.load(Relaxed);
         let writes = remote.writes.load(Relaxed);
         let faults_before_capture = faults.load(Relaxed);
-        let snapshot = storage.create_snapshot(remote.as_ref(), tables.iter_mut()).unwrap();
+        let snapshot = {
+            let captured = storage.capture_snapshot(tables.iter_mut()).unwrap();
+            remote.persist_snapshot(captured).unwrap()
+        };
         assert_eq!(remote.reads.load(Relaxed), reads);
         assert_eq!(remote.writes.load(Relaxed), writes + 1);
         assert_eq!(faults.load(Relaxed), faults_before_capture);
@@ -421,7 +442,10 @@ mod tests {
             .insert(storage.blobs(), &product![AlgebraicValue::sum(2, payload.into())])
             .unwrap();
 
-        let snapshot = storage.create_snapshot(&Remote::default(), [&mut table]).unwrap();
+        let snapshot = {
+            let captured = storage.capture_snapshot([&mut table]).unwrap();
+            Remote::default().persist_snapshot(captured).unwrap()
+        };
         let page = snapshot.tables[0].pages[0].as_ref().unwrap();
         assert_eq!(page.metadata.num_rows, 2);
         assert_eq!(page.blob_refs.as_slice(), &[(hash, 1)]);
@@ -452,7 +476,10 @@ mod tests {
                     table.pages().evict(0).unwrap();
                 }
 
-                let snapshot = storage.create_snapshot(&remote, [&mut table]).unwrap();
+                let snapshot = {
+                    let captured = storage.capture_snapshot([&mut table]).unwrap();
+                    remote.persist_snapshot(captured).unwrap()
+                };
                 let expected = live.keys().filter(|id| *id % 2 == 0).count() as u16;
                 let actual = snapshot.tables[0].pages.iter().flatten()
                     .flat_map(|page| page.blob_refs.as_slice())

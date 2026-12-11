@@ -23,7 +23,7 @@
 
 #![allow(clippy::result_large_err)]
 
-use log::{error, warn};
+use log::warn;
 use spacetimedb_data_structures::map::HashCollectionExt as _;
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::compression::{
@@ -41,15 +41,15 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::table::Table;
 use spacetimedb_table::tiered::{
-    self, BlobError, BlobMap, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash, SnapshotObjectReader,
-    SnapshotObjectWriter, TieredDatabaseStorage,
+    self, BlobError, BlobMap, CapturedSnapshot, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
+    SnapshotObjectReader, SnapshotObjectWriter, TieredDatabaseStorage,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io;
 use std::ops::{Range, RangeBounds};
 use std::path::Path;
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 use std::{
     collections::BTreeMap,
@@ -59,6 +59,7 @@ use std::{
     ops::{Add, AddAssign},
     path::PathBuf,
 };
+use std::{io, panic};
 use tokio::task::spawn_blocking;
 
 mod common;
@@ -317,55 +318,44 @@ impl TableEntry {
 /// latency while the datastore is locked for snapshotting.
 #[must_use = "snapshots are not durable until `sync_all` is called"]
 pub struct UnflushedSnapshot {
-    inner: Option<UnflushedSnapshotInner>,
+    snapshot_dir: SnapshotDirPath,
+    snapshot: WritableSnapshot,
+    captured: CapturedSnapshot,
+    lockfile: Lockfile,
 }
 
 impl UnflushedSnapshot {
-    fn new(snapshot_dir: SnapshotDirPath, snapshot: WritableSnapshot, lockfile: Lockfile) -> Self {
-        let inner = UnflushedSnapshotInner {
+    fn new(
+        snapshot_dir: SnapshotDirPath,
+        snapshot: WritableSnapshot,
+        captured: CapturedSnapshot,
+        lockfile: Lockfile,
+    ) -> Self {
+        Self {
             snapshot_dir,
-            repo: snapshot,
+            snapshot,
+            captured,
             lockfile,
-        };
-
-        Self { inner: Some(inner) }
+        }
     }
 
     /// Return the transaction offset this pending snapshot will finalize at.
     pub fn tx_offset(&self) -> TxOffset {
-        self.inner.as_ref().unwrap().repo.tx_offset()
+        self.snapshot.tx_offset()
     }
 
-    /// Sync all objects in the snapshot and write out the snapshot file.
+    /// Write out all objects in the [CapturedSnapshot], fsync them, then
+    /// durably write the snapshot manifest.
     ///
     /// Returns the [SnapshotDirPath] on success.
-    pub fn sync_all(mut self) -> Result<SnapshotDirPath, SnapshotError> {
-        self.inner.take().unwrap().sync_all()
-    }
-}
+    pub fn persist(mut self) -> Result<SnapshotDirPath, SnapshotError> {
+        let catalog = self.captured.persist(&self.snapshot)?;
+        self.snapshot.set_capture(catalog)?;
 
-impl Drop for UnflushedSnapshot {
-    fn drop(&mut self) {
-        if let Some(inner) = self.inner.take()
-            && let Err(e) = inner.sync_all()
-        {
-            error!("failed to sync unflushed snapshot dropped without syncing: {e}");
-        }
-    }
-}
-
-struct UnflushedSnapshotInner {
-    snapshot_dir: SnapshotDirPath,
-    repo: WritableSnapshot,
-    lockfile: Lockfile,
-}
-
-impl UnflushedSnapshotInner {
-    fn sync_all(self) -> Result<SnapshotDirPath, SnapshotError> {
-        let root = self.repo.root();
+        let root = self.snapshot.root();
         // Recursively fsync all objects and their parent directories.
         let mut visited = BTreeSet::new();
-        for path in self.repo.file_paths() {
+        for path in self.snapshot.file_paths() {
             FileOrDirPath::File(&path).sync_all()?;
 
             for dir in path.ancestors().skip(1) {
@@ -379,7 +369,7 @@ impl UnflushedSnapshotInner {
         // For v0 repositories, the root needs to be synced.
         FileOrDirPath::Dir(root).sync_all()?;
         // Write out the snapshot file (syncs internally).
-        self.repo.commit()?;
+        self.snapshot.commit()?;
 
         // We can now drop the lockfile.
         drop(self.lockfile);
@@ -388,9 +378,12 @@ impl UnflushedSnapshotInner {
     }
 }
 
+pub type PersistSnapshot = Pin<Box<dyn Future<Output = Result<TxOffset, SnapshotError>> + Send + 'static>>;
+
 pub trait PendingSnapshot: Send {
-    /// Sync all snapshot state and return the finalized transaction offset.
-    fn sync_all(self: Box<Self>) -> Result<TxOffset, SnapshotError>;
+    /// Make the snapshot state durable and return the finalized transaction
+    /// offset.
+    fn persist(self: Box<Self>) -> PersistSnapshot;
 }
 
 // We pass snapshot repos as `dyn` rather than compile-time generics for convenience,
@@ -399,16 +392,25 @@ pub type BoxedPendingSnapshot = Box<dyn PendingSnapshot>;
 pub type DynSnapshotRepo = dyn SnapshotRepo<Pending = BoxedPendingSnapshot>;
 
 impl PendingSnapshot for BoxedPendingSnapshot {
-    fn sync_all(self: Box<Self>) -> Result<TxOffset, SnapshotError> {
-        (*self).sync_all()
+    fn persist(self: Box<Self>) -> PersistSnapshot {
+        (*self).persist()
     }
 }
 
 impl PendingSnapshot for UnflushedSnapshot {
-    fn sync_all(self: Box<Self>) -> Result<TxOffset, SnapshotError> {
-        let tx_offset = self.tx_offset();
-        UnflushedSnapshot::sync_all(*self)?;
-        Ok(tx_offset)
+    fn persist(self: Box<Self>) -> PersistSnapshot {
+        let fut = async move {
+            let tx_offset = self.tx_offset();
+            spawn_blocking(move || UnflushedSnapshot::persist(*self))
+                .await
+                .unwrap_or_else(|e| match e.try_into_panic() {
+                    Ok(panic_payload) => panic::resume_unwind(panic_payload),
+                    Err(e) => panic!("unexpected JoinError persisting snapshot {tx_offset}: {e}"),
+                })?;
+            Ok(tx_offset)
+        };
+
+        Box::pin(fut)
     }
 }
 
@@ -604,8 +606,7 @@ impl SnapshotObjectReader for WritableSnapshot {
     }
 }
 
-impl SnapshotObjectWriter for WritableSnapshot {
-    fn write_snapshot_object(&self, object: tiered::SnapshotObject<'_>) -> io::Result<()> {
+    fn write_snapshot_object(&self, object: tiered::SnapshotObject) -> io::Result<()> {
         let path = self.inner.file_path(object.key());
         fs::create_dir_all(path.parent().expect("dir trie file paths have a parent"))?;
 
@@ -1114,7 +1115,7 @@ impl SnapshotRepository {
     pub fn create_snapshot<'db>(
         &self,
         offset: TxOffset,
-        storage: &TieredDatabaseStorage,
+        storage: TieredDatabaseStorage,
         tables: impl Iterator<Item = &'db mut Table>,
     ) -> Result<UnflushedSnapshot, SnapshotError> {
         self.invalidate_newer_snapshots(offset.saturating_sub(1))?;
@@ -1123,11 +1124,10 @@ impl SnapshotRepository {
         snapshot_dir.create()?;
 
         let manifest = Snapshot::empty(self.database_identity, self.replica_id, offset);
-        let mut snapshot = manifest.into_writable(&snapshot_dir)?;
-        let captured = storage.create_snapshot(&snapshot, tables)?;
-        snapshot.set_capture(captured)?;
+        let snapshot = manifest.into_writable(&snapshot_dir)?;
+        let captured = storage.capture_snapshot(tables)?;
 
-        Ok(UnflushedSnapshot::new(snapshot_dir, snapshot, lockfile))
+        Ok(UnflushedSnapshot::new(snapshot_dir, snapshot, captured, lockfile))
     }
 
     /// Get the path to the directory which would contain the snapshot of transaction `tx_offset`.
@@ -1553,7 +1553,7 @@ pub trait SnapshotRepo: Send + Sync {
     fn create_snapshot(
         &self,
         tx_offset: TxOffset,
-        storage: &TieredDatabaseStorage,
+        storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
     ) -> Result<Self::Pending, SnapshotError>;
 
@@ -1598,12 +1598,11 @@ impl SnapshotRepo for SnapshotRepository {
     fn create_snapshot(
         &self,
         tx_offset: TxOffset,
-        storage: &TieredDatabaseStorage,
+        storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
     ) -> Result<Self::Pending, SnapshotError> {
-        Ok(Box::new(SnapshotRepository::create_snapshot(
-            self, tx_offset, storage, tables,
-        )?))
+        let pending = SnapshotRepository::create_snapshot(self, tx_offset, storage, tables)?;
+        Ok(Box::new(pending))
     }
 
     fn read_snapshot(&self, tx_offset: TxOffset, page_pool: &PagePool) -> Result<ReconstructedSnapshot, SnapshotError> {
