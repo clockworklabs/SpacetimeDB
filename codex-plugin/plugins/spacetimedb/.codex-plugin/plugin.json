@@ -29,8 +29,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "SpacetimeDB",
-    "shortDescription": "Skills to build apps, tools to operate your databases",
-    "longDescription": "Packages SpacetimeDB's agent skills so Codex can build and operate SpacetimeDB apps: private-by-default tables, reducers as the write path, the spacetime CLI, and server and client SDK references for Rust, C#, TypeScript, C++, Unity, and Unreal. Includes an MCP server that serves your default host, so the agent can list your databases, read schemas, run SQL, and call reducers with your CLI identity.",
+    "shortDescription": "Build apps, operate databases",
+    "longDescription": "Packages SpacetimeDB's agent skills so Codex can build and operate SpacetimeDB apps: private-by-default tables, reducers as the write path, the spacetime CLI, and server and client SDK references for Rust, C#, TypeScript, C++, Unity, and Unreal. Includes an MCP server for the server your CLI resolves, so the agent can list your databases, read schemas, run SQL, and call reducers with your CLI identity.",
     "developerName": "Clockwork Labs",
     "category": "Developer Tools",
     "capabilities": [
@@ -42,6 +42,9 @@
       "CLI workflows"
     ],
     "websiteURL": "https://spacetimedb.com",
+    "supportURL": "https://github.com/clockworklabs/SpacetimeDB/issues",
+    "privacyPolicyURL": "https://spacetimedb.com/privacy",
+    "termsOfServiceURL": "https://spacetimedb.com/terms-of-service",
     "defaultPrompt": [
       "Set up a new SpacetimeDB module in Rust.",
       "List my SpacetimeDB databases.",
