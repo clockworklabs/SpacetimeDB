@@ -97,7 +97,7 @@ function singleColumnView() {
     },
     {
       id: t.u64().primaryKey().autoInc(),
-      n: t.u32(),
+      n: t.u64(),
     }
   );
 
@@ -107,7 +107,7 @@ function singleColumnView() {
 }
 
 // Simulated cross-bundle Range class: separate constructor identity, branded via Symbol.for
-class CrossBundleRange<T> {
+class CrossBundleRange {
   #from: any;
   #to: any;
   constructor(from?: any, to?: any) {
@@ -194,9 +194,10 @@ describe('cross-bundle Range compatibility (#6299)', () => {
 
     expect(isRange(native)).toBe(true);
     expect(isRange(foreign)).toBe(true);
-    expect(isRange(duckTyped)).toBe(true);
+    expect(isRange(duckTyped)).toBe(false);
     expect(Range.isRange(native)).toBe(true);
     expect(Range.isRange(foreign)).toBe(true);
+    expect(Range.isRange(duckTyped)).toBe(false);
 
     expect(isRange(null)).toBe(false);
     expect(isRange(undefined)).toBe(false);
@@ -208,7 +209,7 @@ describe('cross-bundle Range compatibility (#6299)', () => {
   it('filters single-column btree index with cross-bundle Range', () => {
     const index = singleColumnView();
     const range = new CrossBundleRange(
-      { tag: 'included', value: 2 },
+      { tag: 'included', value: 2n },
       { tag: 'unbounded' }
     );
     expect(() => [...index.filter(range)]).not.toThrow();
@@ -218,7 +219,7 @@ describe('cross-bundle Range compatibility (#6299)', () => {
   it('deletes from single-column btree index with cross-bundle Range', () => {
     const index = singleColumnView();
     const range = new CrossBundleRange(
-      { tag: 'included', value: 2 },
+      { tag: 'included', value: 2n },
       { tag: 'unbounded' }
     );
     expect(() => index.delete(range)).not.toThrow();

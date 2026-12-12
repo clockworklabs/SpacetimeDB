@@ -34,8 +34,7 @@ export class Range<T> {
       val instanceof Range ||
       (typeof val === 'object' &&
         val !== null &&
-        ((val as any)[RANGE_BRAND] === true ||
-          (val as any).constructor?.name === 'Range'))
+        (val as any)[RANGE_BRAND] === true)
     );
   }
 
