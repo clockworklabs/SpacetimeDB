@@ -816,6 +816,13 @@ fn run_mode_benchmarks(
         println!("   ↳ {}: {}/{} passed ({:.1}%)", name, passed, total, pct);
     }
 
+    let mut failures: Vec<String> = route_runs.iter().filter_map(|rr| rr.unfinished.clone()).collect();
+    failures.extend(status.err().map(|error| format!("{error:#}")));
+    let status = if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!(failures.join("\n")))
+    };
     let all_outcomes: Vec<RunOutcome> = route_runs.into_iter().flat_map(|rr| rr.outcomes).collect();
     write_rerun_counts(config, lang, mode, all_outcomes.len(), total)?;
     Ok((all_outcomes, status))
@@ -986,8 +993,8 @@ async fn run_many_routes_for_mode(
 
             let run_result = run_model_batch(&per).await;
             let cleanup_result = delete_databases(golden_databases).await;
-            let outcomes = match (run_result, cleanup_result) {
-                (Ok(outcomes), Ok(())) => outcomes,
+            let (outcomes, unfinished) = match (run_result, cleanup_result) {
+                (Ok(batch), Ok(())) => batch,
                 (Err(error), Ok(())) => return Err(error),
                 (Ok(_), Err(error)) => return Err(error.context("failed to delete golden databases")),
                 (Err(error), Err(cleanup_error)) => {
@@ -999,6 +1006,11 @@ async fn run_many_routes_for_mode(
                 route_name: route.display_name.to_string(),
                 api_model: route.api_model.to_string(),
                 outcomes,
+                unfinished: unfinished.map(|error| {
+                    let error = format!("model {}:{}: {error:#}", route.vendor.slug(), route.api_model);
+                    eprintln!("[runner] model batch failed: {error}");
+                    error
+                }),
             })
         }
         .map(move |result| result.with_context(|| format!("model {}:{}", route.vendor.slug(), route.api_model)))

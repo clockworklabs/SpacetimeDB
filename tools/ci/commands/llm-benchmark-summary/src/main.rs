@@ -220,19 +220,27 @@ fn load_reruns(directory: &Path) -> Result<Option<Counts>> {
     };
     let mut reruns: Option<Counts> = None;
     for entry in entries {
-        let path = entry?.path();
-        if !path
+        let entry = entry?;
+        let path = entry.path();
+        let (ran, total) = if entry.file_type()?.is_dir() {
+            match load_reruns(&path)? {
+                Some(counts) => counts,
+                None => continue,
+            }
+        } else if path
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with("rerun-"))
         {
+            let file: Value = serde_json::from_slice(&fs::read(&path)?)
+                .with_context(|| format!("reading rerun counts {}", path.display()))?;
+            (file["ran"].as_u64().unwrap_or(0), file["total"].as_u64().unwrap_or(0))
+        } else {
             continue;
-        }
-        let file: Value = serde_json::from_slice(&fs::read(&path)?)
-            .with_context(|| format!("reading rerun counts {}", path.display()))?;
+        };
         let sum = reruns.get_or_insert((0, 0));
-        sum.0 += file["ran"].as_u64().unwrap_or(0);
-        sum.1 += file["total"].as_u64().unwrap_or(0);
+        sum.0 += ran;
+        sum.1 += total;
     }
     Ok(reruns)
 }
@@ -783,5 +791,19 @@ mod tests {
             payload(&summarize(&reports), None, "", "")["embeds"][0]["description"],
             "No analysis reports were produced."
         );
+    }
+
+    #[test]
+    fn rerun_counts_add_up_across_folders() {
+        let dir = std::env::temp_dir().join(format!("llm-summary-reruns-{}", std::process::id()));
+        let nested = dir.join("llm-benchmark-reports-rust");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(dir.join("rerun-csharp-guidelines.json"), r#"{"ran":2,"total":10}"#).unwrap();
+        fs::write(nested.join("rerun-rust-guidelines.json"), r#"{"ran":0,"total":10}"#).unwrap();
+        fs::write(nested.join("rust-guidelines-model.md"), "not counts").unwrap();
+        let counts = load_reruns(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(counts.unwrap(), Some((2, 20)));
+        assert_eq!(load_reruns(&dir.join("missing")).unwrap(), None);
     }
 }

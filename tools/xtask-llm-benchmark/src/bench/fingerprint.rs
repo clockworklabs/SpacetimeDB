@@ -26,6 +26,9 @@ pub fn task_fingerprints(
         src.join("templates").join(lang.as_str()),
         src.join("bench").join("templates.rs"),
         src.join("bench").join("publishers.rs"),
+        src.join("bench").join("runner.rs"),
+        src.join("llm").join("clients"),
+        src.join("llm").join("segmentation.rs"),
     ] {
         hash_tree(&mut grading, src, &path)?;
     }
@@ -53,18 +56,17 @@ pub fn task_fingerprints(
         .collect()
 }
 
-/// Adds the model call to each task fingerprint, so a changed call reruns.
+/// Prefixes each task fingerprint with the model call's hash, so a changed call reruns.
 pub fn call_fingerprints(tasks: &HashMap<String, String>, call_id: &str) -> HashMap<String, String> {
+    let call = blake3::hash(call_id.as_bytes()).to_hex();
     tasks
         .iter()
-        .map(|(task, fingerprint)| {
-            let mut hasher = Hasher::new();
-            hasher.update(call_id.as_bytes());
-            hasher.update(&[0]);
-            hasher.update(fingerprint.as_bytes());
-            (task.clone(), hasher.finalize().to_hex().to_string())
-        })
+        .map(|(task, fingerprint)| (task.clone(), format!("{call}-{fingerprint}")))
         .collect()
+}
+
+pub fn same_call(a: &str, b: &str) -> bool {
+    matches!((a.split_once('-'), b.split_once('-')), (Some((x, _)), Some((y, _))) if x == y)
 }
 
 /// A symlink hashes as its target path, like a checkout without symlinks.
@@ -141,5 +143,12 @@ mod tests {
         assert_eq!(base, call_fingerprints(&tasks, "openrouter openai/m \"medium\""));
         assert_ne!(base, call_fingerprints(&tasks, "openrouter openai/m \"high\""));
         assert_ne!(base, call_fingerprints(&tasks, "openai m \"medium\""));
+
+        let other_task = HashMap::from_iter([("t_001".to_string(), "changed".to_string())]);
+        let same = call_fingerprints(&other_task, "openrouter openai/m \"medium\"");
+        let other = call_fingerprints(&tasks, "openrouter openai/m \"high\"");
+        assert!(same_call(&base["t_001"], &same["t_001"]));
+        assert!(!same_call(&base["t_001"], &other["t_001"]));
+        assert!(!same_call("legacy", "legacy"));
     }
 }

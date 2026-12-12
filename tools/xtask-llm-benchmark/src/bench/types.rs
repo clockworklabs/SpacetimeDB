@@ -132,6 +132,8 @@ pub struct RouteRun {
     pub route_name: String,
     pub api_model: String,
     pub outcomes: Vec<RunOutcome>,
+    /// Tasks still failing after retries; the finished outcomes are kept.
+    pub unfinished: Option<String>,
 }
 
 #[derive(Debug, Error)]

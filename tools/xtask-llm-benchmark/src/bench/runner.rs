@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tokio::task;
 
 use crate::bench::analysis::TaskFailure;
+use crate::bench::fingerprint::same_call;
 use crate::bench::publishers::{DotnetPublisher, PublishedDatabase, SpacetimeRustPublisher, TypeScriptPublisher};
 use crate::bench::records::BatchRecord;
 use crate::bench::templates::materialize_project;
@@ -784,12 +785,13 @@ fn partition_results(
     Ok((good, retry))
 }
 
-/// A partial batch uploads only if every unfinished task has an older result, so the score
-/// denominator holds. A dry run always keeps the finished results. The error is reported after
-/// the upload.
+/// A partial batch uploads only if every unfinished task has an older result from the same model
+/// call, so the score denominator holds and one score never mixes two calls. A dry run always
+/// keeps the finished results. The error is reported after the upload.
 fn finalize_batch(
     outcomes: Vec<RunOutcome>,
     pending: Vec<PendingRetry>,
+    fingerprints: &HashMap<String, String>,
     stored: &HashMap<String, Option<String>>,
     dry_run: bool,
 ) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
@@ -802,7 +804,14 @@ fn finalize_batch(
         first.task.root.display(),
         first.error
     );
-    if dry_run || pending.iter().all(|p| stored.contains_key(&task_slug(&p.task.root))) {
+    let has_older = |p: &PendingRetry| {
+        let id = task_slug(&p.task.root);
+        match (stored.get(&id), fingerprints.get(&id)) {
+            (Some(Some(old)), Some(new)) => same_call(old, new),
+            _ => false,
+        }
+    };
+    if dry_run || pending.iter().all(has_older) {
         Ok((
             outcomes,
             Some(error.context("keeping the finished tasks; the rest keep their older results")),
@@ -928,7 +937,8 @@ async fn upload_batch_for_context(
     Ok(())
 }
 
-pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
+/// Returns the kept outcomes, and an error when some tasks never finished.
+pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
     let total_wall = Instant::now();
 
     let tasks = cfg.tasks.to_vec();
@@ -1049,7 +1059,7 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
         retry_tasks = still_failing;
     }
 
-    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.stored, cfg.dry_run)?;
+    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.fingerprints, cfg.stored, cfg.dry_run)?;
     for outcome in &mut outcomes {
         outcome.fingerprint = cfg.fingerprints.get(&outcome.task).cloned();
     }
@@ -1092,10 +1102,7 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome
         fmt_dur(total_wall.elapsed())
     );
 
-    match unfinished {
-        Some(error) => Err(error),
-        None => Ok(outcomes),
-    }
+    Ok((outcomes, unfinished))
 }
 
 /// Build the golden databases and return handles that keep their owning CLI
@@ -1871,8 +1878,9 @@ mod build_cleanup_tests {
         assert_eq!(pending.len(), 1, "provider failures are not scored zeroes");
         assert_eq!(outcomes[0].passed_tests, 0);
         let no_results = HashMap::new();
-        assert!(finalize_batch(outcomes.clone(), Vec::new(), &no_results, false).is_ok());
-        let error = finalize_batch(outcomes.clone(), pending, &no_results, false).unwrap_err();
+        let now = HashMap::from_iter([("t_001".to_string(), "call-task".to_string())]);
+        assert!(finalize_batch(outcomes.clone(), Vec::new(), &now, &no_results, false).is_ok());
+        let error = finalize_batch(outcomes.clone(), pending, &now, &no_results, false).unwrap_err();
         assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
         assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
 
@@ -1882,12 +1890,18 @@ mod build_cleanup_tests {
                 error: anyhow::anyhow!("provider unavailable"),
             }]
         };
-        let older = HashMap::from_iter([("t_001".to_string(), None)]);
-        let (uploaded, unfinished) = finalize_batch(outcomes.clone(), pending(), &older, false).unwrap();
+        let older =
+            |fingerprint: Option<&str>| HashMap::from_iter([("t_001".to_string(), fingerprint.map(String::from))]);
+        let (uploaded, unfinished) =
+            finalize_batch(outcomes.clone(), pending(), &now, &older(Some("call-old")), false).unwrap();
         assert_eq!(uploaded.len(), 2);
         assert!(unfinished.is_some(), "the job must still fail");
+        for other_call in [older(Some("old-call-task")), older(None)] {
+            let error = finalize_batch(outcomes.clone(), pending(), &now, &other_call, false).unwrap_err();
+            assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
+        }
 
-        let (kept, unfinished) = finalize_batch(outcomes, pending(), &no_results, true).unwrap();
+        let (kept, unfinished) = finalize_batch(outcomes, pending(), &now, &no_results, true).unwrap();
         assert_eq!(kept.len(), 2, "a dry run keeps finished results");
         assert!(unfinished.is_some(), "the job must still fail");
     }
