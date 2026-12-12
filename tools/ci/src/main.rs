@@ -1,7 +1,5 @@
 #![allow(clippy::disallowed_macros)]
 
-mod pwn;
-
 use anyhow::{bail, Result};
 use duct::cmd;
 
