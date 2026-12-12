@@ -381,13 +381,35 @@ pub fn test(ctx: &ReducerContext, arg: TestAlias, arg2: TestB, arg3: TestC, arg4
 
 #[spacetimedb::reducer]
 pub fn add_player(ctx: &ReducerContext, name: String) -> Result<(), String> {
-    // This always creates a new one because id is auto-incremented.
-    let inserted = ctx.db.test_e().id().try_insert_or_update(TestE { id: 0, name })?;
+    // No row has id 0, so this inserts a row with a generated id.
+    let inserted = ctx.db.test_e().id().try_upsert(TestE { id: 0, name })?;
 
-    // Since the previous one is always inserted, at this point it's always updated by this function.
-    // This is a no-op, but we can still call it.
-    ctx.db.test_e().id().try_insert_or_update(inserted)?;
+    // That row exists now, so this updates it.
+    let updated = ctx.db.test_e().id().try_upsert(TestE {
+        id: inserted.id,
+        name: format!("{}!", inserted.name),
+    })?;
 
+    log::info!(
+        "Upserted player {} with id {}; {} players",
+        updated.name,
+        updated.id,
+        ctx.db.test_e().count()
+    );
+
+    let identities = ctx.db.pk_multi_identity();
+    let id = updated.id as u32;
+    let inserted = identities.id().try_upsert(PkMultiIdentity { id, other: 0 })?;
+    // An auto-inc placeholder gets a new value on update, as it does on insert.
+    let regenerated = identities.id().try_upsert(PkMultiIdentity { id, other: 0 })?;
+
+    log::info!(
+        "Upserted identity {} with other {} (was {}); {} identities",
+        regenerated.id,
+        regenerated.other,
+        inserted.other,
+        identities.count()
+    );
     Ok(())
 }
 

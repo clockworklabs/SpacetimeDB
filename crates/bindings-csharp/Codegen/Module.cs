@@ -1270,8 +1270,23 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             var standardIndexName = index.StandardIndexName(tableAccessor);
             var primaryKey = ct.Attr.HasFlag(ColumnAttrs.PrimaryKey);
             var instanceTable = sharedContexts && !managedAccess && primaryKey;
+            var tableArgument = instanceTable ? ", __table" : "";
             var updateMethod = primaryKey
-                ? $"public {globalName} Update({globalName} row) => DoUpdate(row{(instanceTable ? ", __table" : "")});"
+                ? $$"""
+                    public {{globalName}} Update({{globalName}} row) => DoUpdate(row{{tableArgument}});
+                    /// <summary>
+                    /// Updates the row whose <c>{{f.Name}}</c> matches that of <paramref name="row"/>,
+                    /// or inserts <paramref name="row"/> if there is no such row.
+                    /// Throws if <paramref name="row"/> would violate a constraint,
+                    /// in which case the table is left unchanged.
+                    /// </summary>
+                    /// <remarks>
+                    /// A placeholder gets a newly generated value even when a row is updated,
+                    /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+                    /// </remarks>
+                    /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+                    public {{globalName}} Upsert({{globalName}} row) => DoUpsert(row.{{f.Identifier}}, row{{tableArgument}});
+                    """
                 : "";
             yield return $$"""
                 {{vis}} sealed class {{identifier}}UniqueIndex : {{uniqueIndexBase}}<{{tableAccessor.Identifier}}, {{globalName}}, {{f.Type.Name}}, {{f.Type.BSATNName}}> {

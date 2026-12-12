@@ -363,6 +363,45 @@ if (auto user = ctx.db[user_id].find(123)) {
 </TabItem>
 </Tabs>
 
+### Upserting Rows
+
+Call `upsert` on the primary key column to update the row with that primary key, or insert the row if there isn't one:
+
+<Tabs groupId="server-language" queryString>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+ctx.db.user.id.upsert({ id: 123, name: 'Bob' });
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+ctx.Db.User.Id.Upsert(new User { Id = 123, Name = "Bob" });
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+ctx.db.user().id().upsert(User { id: 123, name: "Bob".to_string() });
+```
+
+</TabItem>
+<TabItem value="cpp" label="C++">
+
+```cpp
+ctx.db[user_id].upsert(User{123, "Bob"});
+```
+
+</TabItem>
+</Tabs>
+
+`upsert` returns the row as stored, with generated values in place of any auto-increment placeholders. If the row would violate a constraint, `upsert` fails and leaves the table unchanged.
+
+Like `update`, `upsert` is only available on the primary key. An auto-increment placeholder in another column gets a newly generated value even when `upsert` updates a row, so to keep the existing row's generated values, pass them in.
+
 ### Deleting Rows
 
 Delete by unique column value or by indexed column value:

@@ -1422,6 +1422,42 @@ export function makeTableView(
     ];
 
     let index: Index<any, any>;
+
+    const columnNames = column_ids.map(id => rowType.value.elements[id].name!);
+
+    // Updates the row whose primary key matches that of `row`,
+    // or inserts `row` if there is no such row.
+    const upsert = (row: RowType<any>): RowType<any> => {
+      const buf = LEAF_BUF;
+      BINARY_WRITER.reset(buf);
+      for (let i = 0; i < numColumns; i++) {
+        indexSerializers[i](BINARY_WRITER, row[columnNames[i]]);
+      }
+      const iter_id = backend.datastoreIndexScanPointBsatn(
+        index_id,
+        buf.buffer,
+        BINARY_WRITER.offset
+      );
+      // Check for the row first, as a failed update would still advance the
+      // table's sequences.
+      const exists = tableIterateOne(iter_id, () => true, backend) !== null;
+      if (!exists) return tableMethods.insert(row);
+
+      BINARY_WRITER.reset(buf);
+      serializeRow(BINARY_WRITER, row);
+      const generated = backend.datastoreUpdateBsatn(
+        table_id,
+        index_id,
+        buf.buffer,
+        BINARY_WRITER.offset
+      );
+      const ret = { ...row };
+      integrateGeneratedColumns?.(
+        ret,
+        generatedColumnsView(generated, buf.view)
+      );
+      return ret;
+    };
     if (isUnique && serializeSinglePoint) {
       // numColumns == 1, unique index
       const base = {
@@ -1447,6 +1483,7 @@ export function makeTableView(
         },
       };
       if (isPrimaryKey) {
+        (base as any).upsert = upsert;
         (base as any).update = (row: RowType<any>): RowType<any> => {
           const buf = LEAF_BUF;
           BINARY_WRITER.reset(buf);
@@ -1496,6 +1533,7 @@ export function makeTableView(
         },
       };
       if (isPrimaryKey) {
+        (base as any).upsert = upsert;
         (base as any).update = (row: RowType<any>): RowType<any> => {
           const buf = LEAF_BUF;
           BINARY_WRITER.reset(buf);
@@ -1700,6 +1738,7 @@ export function makeTableView(
       // Outbox indexes must also prevent deletes and updates at runtime.
       Reflect.deleteProperty(index, 'delete');
       Reflect.deleteProperty(index, 'update');
+      Reflect.deleteProperty(index, 'upsert');
     }
 
     // IMPORTANT: duplicate accessor handling.

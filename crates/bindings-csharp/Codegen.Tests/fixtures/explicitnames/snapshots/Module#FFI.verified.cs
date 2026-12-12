@@ -669,6 +669,19 @@ namespace SpacetimeDB.Internal.TableHandles
             public bool Contains(int key) => FindSingle(key) is not null;
 
             public global::DemoTable Update(global::DemoTable row) => DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>Id</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::DemoTable Upsert(global::DemoTable row) => DoUpsert(row.Id, row);
         }
 
         public ByIdUniqueIndex ById => new();

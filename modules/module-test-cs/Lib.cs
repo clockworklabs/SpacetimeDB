@@ -410,9 +410,21 @@ static partial class Module
     [Reducer]
     public static void add_player(ReducerContext ctx, string name)
     {
-        // If TryInsert fails it should throw an exception.
-        // FIXME: C# doesn't generate TryInsert methods.
-        // ctx.Db.test_e.TryInsert(new TestE { id = 0, name = name });
+        // No row has id 0, so this inserts a row with a generated id.
+        var inserted = ctx.Db.test_e.id.Upsert(new TestE { id = 0, name = name });
+
+        // That row exists now, so this updates it.
+        var updated = ctx.Db.test_e.id.Upsert(new TestE { id = inserted.id, name = inserted.name + "!" });
+
+        Log.Info($"Upserted player {updated.name} with id {updated.id}; {ctx.Db.test_e.Count} players");
+
+        var identities = ctx.Db.pk_multi_identity;
+        var id = (uint)updated.id;
+        var insertedIdentity = identities.id.Upsert(new PkMultiIdentity { id = id, other = 0 });
+        // An auto-inc placeholder gets a new value on update, as it does on insert.
+        var regenerated = identities.id.Upsert(new PkMultiIdentity { id = id, other = 0 });
+
+        Log.Info($"Upserted identity {regenerated.id} with other {regenerated.other} (was {insertedIdentity.other}); {identities.Count} identities");
     }
 
     [Reducer]

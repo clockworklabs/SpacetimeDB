@@ -3019,6 +3019,19 @@ namespace SpacetimeDB.Internal.TableHandles
             public bool Contains(SpacetimeDB.Identity key) => FindSingle(key) is not null;
 
             public global::BTreeViews Update(global::BTreeViews row) => DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>Id</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::BTreeViews Upsert(global::BTreeViews row) => DoUpsert(row.Id, row);
         }
 
         internal IdUniqueIndex Id => new();
@@ -3334,6 +3347,20 @@ namespace SpacetimeDB.Internal.TableHandles
             public bool Contains(uint key) => FindSingle(key) is not null;
 
             public global::MultiTableRow Update(global::MultiTableRow row) => DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>Foo</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::MultiTableRow Upsert(global::MultiTableRow row) =>
+                DoUpsert(row.Foo, row);
         }
 
         public FooUniqueIndex Foo => new();
@@ -3592,6 +3619,19 @@ namespace SpacetimeDB.Internal.TableHandles
             public bool Contains(ulong key) => FindSingle(key) is not null;
 
             public global::PingRow Update(global::PingRow row) => DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>Id</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::PingRow Upsert(global::PingRow row) => DoUpsert(row.Id, row);
         }
 
         public IdUniqueIndex Id => new();
@@ -3878,6 +3918,19 @@ namespace SpacetimeDB.Internal.TableHandles
             public bool Contains(int key) => FindSingle(key) is not null;
 
             public global::PublicTable Update(global::PublicTable row) => DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>Id</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::PublicTable Upsert(global::PublicTable row) => DoUpsert(row.Id, row);
         }
 
         public IdUniqueIndex Id => new();
@@ -4163,6 +4216,20 @@ namespace SpacetimeDB.Internal.TableHandles
 
             public global::Timers.SendMessageTimer Update(global::Timers.SendMessageTimer row) =>
                 DoUpdate(row);
+
+            /// <summary>
+            /// Updates the row whose <c>ScheduledId</c> matches that of <paramref name="row"/>,
+            /// or inserts <paramref name="row"/> if there is no such row.
+            /// Throws if <paramref name="row"/> would violate a constraint,
+            /// in which case the table is left unchanged.
+            /// </summary>
+            /// <remarks>
+            /// A placeholder gets a newly generated value even when a row is updated,
+            /// so to keep an existing row's generated values, pass them in <paramref name="row"/>.
+            /// </remarks>
+            /// <returns>The row as stored, with any auto-increment placeholders replaced by their generated values.</returns>
+            public global::Timers.SendMessageTimer Upsert(global::Timers.SendMessageTimer row) =>
+                DoUpsert(row.ScheduledId, row);
         }
 
         public ScheduledIdUniqueIndex ScheduledId => new();

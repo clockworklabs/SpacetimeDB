@@ -155,6 +155,7 @@ ctx.db.entity.identity.find(ctx.sender);                   // Find by unique col
 [...ctx.db.post.authorId.filter(authorId)];                // Filter → spread to Array
 [...ctx.db.entity.iter()];                                 // All rows → Array
 ctx.db.scoreRecord.id.update({ ...existing, value: 2 });  // Update (spread + override)
+ctx.db.scoreRecord.id.upsert({ id: recordId, owner: ctx.sender, value: 2 });  // Update by PK, or insert if absent
 ctx.db.scoreRecord.id.delete(recordId);                   // Delete by PK
 ```
 

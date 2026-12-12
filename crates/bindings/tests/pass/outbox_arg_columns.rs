@@ -113,10 +113,8 @@ where
     C: spacetimedb::table::Index + spacetimedb::table::Column<Table = T> + spacetimedb::table::PrimaryKey,
 {
     let row = column.update(row);
-    #[cfg(feature = "unstable")]
-    let row = column.insert_or_update(row);
-    #[cfg(feature = "unstable")]
-    let row = column.try_insert_or_update(row).unwrap();
+    let row = column.upsert(row);
+    let row = column.try_upsert(row).unwrap();
     column.delete(C::get_field(&row));
 }
 
@@ -148,10 +146,8 @@ fn mutate_ordinary(ctx: &spacetimedb::ReducerContext, row: Ordinary) {
     use spacetimedb::Table;
     let table = ctx.db.ordinary();
     let row = table.id().update(row);
-    #[cfg(feature = "unstable")]
-    let row = table.id().insert_or_update(row);
-    #[cfg(feature = "unstable")]
-    let row = table.id().try_insert_or_update(row).unwrap();
+    let row = table.id().upsert(row);
+    let row = table.id().try_upsert(row).unwrap();
     table.delete(row);
     table.id().delete(1);
     table.by_value().delete("value");
