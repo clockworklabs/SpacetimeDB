@@ -26,9 +26,6 @@ pub fn task_fingerprints(
         src.join("templates").join(lang.as_str()),
         src.join("bench").join("templates.rs"),
         src.join("bench").join("publishers.rs"),
-        src.join("bench").join("runner.rs"),
-        src.join("llm").join("clients"),
-        src.join("llm").join("segmentation.rs"),
     ] {
         hash_tree(&mut grading, src, &path)?;
     }
