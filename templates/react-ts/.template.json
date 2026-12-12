@@ -10,5 +10,6 @@
     "typescript",
     "vite",
     "spacetimedb"
-  ]
+  ],
+  "pnpm_allow_builds": { "client": ["esbuild"] }
 }
