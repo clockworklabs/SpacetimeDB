@@ -13,7 +13,7 @@ Install the [SpacetimeDB CLI](https://spacetimedb.com/install) before continuing
 
 Run the `spacetime dev` command to create a new project with a SpacetimeDB module and React client.
 
-This will start the local SpacetimeDB server, publish your module, generate TypeScript bindings, and start the React development server.
+This will publish your module to Maincloud, SpacetimeDB's hosted cloud (asking you to sign in first if you haven't), generate TypeScript bindings, and start the React development server.
 
 ```bash
 spacetime dev --template react-ts
@@ -33,17 +33,18 @@ The template includes a basic React app connected to SpacetimeDB.
 
 Your project contains both server and client code.
 
-Edit `spacetimedb/src/index.ts` to add tables and reducers. Edit `client/src/App.tsx` to build your UI.
+Edit `spacetimedb/src/index.ts` to add tables and reducers. Edit `src/App.tsx` to build your UI.
 
 ```
 my-spacetime-app/
 ├── spacetimedb/          # Your SpacetimeDB module
 │   └── src/
 │       └── index.ts      # Server-side logic
-├── client/               # React frontend
-│   └── src/
-│       ├── App.tsx
-│       └── module_bindings/  # Auto-generated types
+├── src/                  # React frontend
+│   ├── App.tsx
+│   └── module_bindings/  # Auto-generated types
+├── spacetime.json        # Shared SpacetimeDB dev config
+├── spacetime.local.json  # Local database name
 └── package.json
 ```
 
@@ -110,7 +111,20 @@ spacetime logs
 2025-01-13T12:00:00.000000Z  INFO: Hello, World!
 ```
 
+
+
+## Run the tests
+
+The template comes with tests for both halves of the app, and neither needs a running server. The module's tests in `spacetimedb/src/index.test.ts` run its reducers against an in-memory database. The client's tests in `src/App.test.tsx` render the React app with the SpacetimeDB hooks replaced by test data.
+
+Run them all from the project directory with your package manager's `test` script.
+
+```bash
+pnpm test
+```
+
 ## Next steps
 
+- [Unit test your module](https://spacetimedb.com/docs/how-to/unit-testing) as it grows
 - See the [Chat App Tutorial](https://spacetimedb.com/docs/tutorials/chat-app) for a complete example
 - Read the [TypeScript SDK Reference](https://spacetimedb.com/docs/clients/typescript) for detailed API docs
