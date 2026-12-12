@@ -104,11 +104,11 @@ Check only the tasks you touched. A prompt-only change does not need a full refe
 | Guidelines mode misses a pattern that models need | Fix the root `skills/` files, only where a run shows a benefit. `llms.md` is generated from them. |
 | The SDK itself is at fault | Keep the failure and report it to the core team. Do not work around it. |
 | The provider rejects the content | Keep the failure. Do not reword the prompt to avoid it. |
-| The provider or the setup fails | The batch is refused. Fix the cause and rerun the batch. |
+| The provider or the setup fails | The job fails. Fix the cause and rerun. |
 
 ## Changing a published task
 
 - Scores from before the change no longer compare with scores after it. The README should say so when the suite changes.
-- Website uploads only add rows. Old rows stay on Trends until someone deletes them from the admin page.
-- A refused batch uploads nothing, so a rerun has to cover the whole batch. Group changes so that one rerun covers them all.
+- Website uploads only add rows. The site shows only tasks in the current catalog.
+- A batch with unfinished tasks uploads its finished tasks only when every unfinished task has an older result. A model's first run uploads all or nothing.
 - Weakening or deleting a check must be stated in the pull request, as the root `AGENTS.md` requires.

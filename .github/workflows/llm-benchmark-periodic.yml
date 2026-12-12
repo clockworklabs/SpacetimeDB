@@ -49,6 +49,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_unchanged:
+        description: 'Rerun only results whose inputs changed'
+        required: false
+        type: boolean
+        default: false
       attachment_format:
         description: 'File format of the details attached to the Discord post'
         required: false
@@ -206,6 +211,7 @@ jobs:
           INPUT_TASKS: ${{ inputs.tasks || '' }}
           INPUT_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           INPUT_SKIP_TASK_CATALOG_UPLOAD: ${{ inputs.skip_task_catalog_upload || 'false' }}
+          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' || inputs.skip_unchanged }}
         run: |
           LANG="$INPUT_LANGUAGE"
           MODEL_SET="$INPUT_MODEL_SET"
@@ -254,6 +260,9 @@ jobs:
           fi
           if [ "$SKIP_TASK_CATALOG_UPLOAD" = "true" ]; then
             EXTRA_ARGS+=(--skip-task-catalog-upload)
+          fi
+          if [ "$SKIP_UNCHANGED" = "true" ]; then
+            EXTRA_ARGS+=(--skip-unchanged)
           fi
 
           if [ "$MODEL_SET" = "website_active" ]; then
@@ -347,13 +356,18 @@ jobs:
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_LABEL: ${{ github.event_name == 'schedule' && 'Weekly scheduled run' || 'Manual run' }}
           ATTACHMENT: analysis.${{ inputs.attachment_format || 'html' }}
-        run: >
-          cargo ci other-workflows llm-benchmark-summary
-          --reports-dir reports
-          --run-url "$RUN_URL"
-          --run-label "$RUN_LABEL"
-          --output discord-payload.json
-          --attachment "$ATTACHMENT"
+          RUN_RESULT: ${{ needs.run-benchmarks.result }}
+        run: |
+          # A failed job's zero count must not skip the post.
+          if [ "$RUN_RESULT" != "success" ] && [ -d reports ]; then
+            find reports -name 'rerun-*.json' -delete
+          fi
+          cargo ci other-workflows llm-benchmark-summary \
+            --reports-dir reports \
+            --run-url "$RUN_URL" \
+            --run-label "$RUN_LABEL" \
+            --output discord-payload.json \
+            --attachment "$ATTACHMENT"
 
       - name: Post Discord summary
         if: github.event_name == 'schedule' || inputs.post_discord
@@ -364,6 +378,11 @@ jobs:
         run: |
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
             echo "::warning::LLM_BENCHMARK_DISCORD_WEBHOOK_URL is not configured"
+            exit 0
+          fi
+
+          if [ ! -f discord-payload.json ]; then
+            echo "Nothing reran; no summary to post."
             exit 0
           fi
 

@@ -66,7 +66,7 @@ fn stable_rel_for_hash(base: &Path, p: &Path) -> String {
 }
 
 // normalize CRLF -> LF for deterministic bytes across OS/checkouts
-fn normalize_lf(bytes: &[u8]) -> Cow<'_, [u8]> {
+pub(crate) fn normalize_lf(bytes: &[u8]) -> Cow<'_, [u8]> {
     // fast path: if there is no '\r', keep as-is
     if !bytes.contains(&b'\r') {
         return Cow::Borrowed(bytes);

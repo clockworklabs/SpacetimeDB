@@ -7,12 +7,11 @@ This document explains how to configure the environment, run the LLM benchmark t
 ## Table of Contents
 
 1. [Prerequisites](#prerequisites)
-2. [Quick Checks & Fixes](#quick-checks-fixes)
-3. [Environment Variables](#environment-variables)
-4. [Benchmark Suite](#benchmark-suite)
-5. [Context Construction](#context-construction)
-6. [Troubleshooting](#troubleshooting)
-7. [Architecture](#architecture)
+2. [Environment Variables](#environment-variables)
+3. [Benchmark Suite](#benchmark-suite)
+4. [Context Construction](#context-construction)
+5. [Troubleshooting](#troubleshooting)
+6. [Architecture](#architecture)
 ---
 
 ## Prerequisites
@@ -20,20 +19,6 @@ This document explains how to configure the environment, run the LLM benchmark t
 - **Run from repo root** — `cargo llm` and related commands must be run from the workspace root (this repo).
 - **TypeScript benchmarks** — Run `pnpm build` in `crates/bindings-typescript` first. Rust and C# use local crates that are built as part of the workspace.
 - **Windows (nvm4w)** — If `pnpm` is not found when running TypeScript benchmarks, set `NODEJS_DIR` to your Node.js bin directory (e.g. `C:\nvm\v22.23.4`).
-
----
-
-## Quick Checks & Fixes
-
-Use this single command to quickly unblock CI by regenerating hashes and running only GPT-5 for the minimal Rust + C# passes. This is not the full benchmark suite.
-
-**Note: You will need OpenAI API keys to run this locally**. Alternatively, any SpacetimeDB member can comment `/update-llm-benchmark` on a PR to start a CI job to do this.
-
-`cargo llm ci-quickfix`
-What this does:
-1. Runs Rust rustdoc_json pass for GPT-5 only.
-2. Runs C# docs pass for GPT-5 only.
-3. Writes updated results & summary.
 
 ---
 
@@ -224,18 +209,7 @@ cargo llm run \
 # Dry runs
 cargo llm run --hash-only         # build context only (no provider calls)
 cargo llm run --goldens-only      # build/check goldens only
-
-# Be aggressive (skip some safety checks)
-cargo llm run --force
-
-# CI sanity check per language
-cargo llm ci-check --lang rust
-cargo llm ci-check --lang csharp
-
-# Generate PR comment markdown (compares against master baseline)
-cargo llm ci-comment
-# With custom baseline ref
-cargo llm ci-comment --baseline-ref origin/main
+cargo llm run --hash-only --skip-unchanged   # list what the weekly run would rerun
 ```
 
 Outputs:

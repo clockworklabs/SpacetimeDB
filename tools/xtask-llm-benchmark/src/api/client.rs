@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
+use spacetimedb_data_structures::map::{HashCollectionExt as _, HashMap};
 
 use crate::bench::normalize::{canonical_mode, ensure_lang, ensure_mode, ensure_model};
 use crate::bench::types::{Results, RunOutcome};
@@ -86,12 +87,16 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
     Ok(routes)
 }
 
+/// Model -> task -> latest stored fingerprint; `None` for results from before fingerprints.
+pub type StoredFingerprints = HashMap<String, HashMap<String, Option<String>>>;
+
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
 ///
 /// Supports endpoints owned by spacetime-web:
 /// - `POST /api/llm-benchmark-upload` - upload benchmark results
 /// - `POST /api/llm-benchmark-tasks` - upload task catalog
 /// - `GET /api/llm-benchmark-models?active=true` - fetch active benchmark models
+/// - `GET /api/llm-benchmark-hash?lang=&mode=` - fetch stored result fingerprints
 #[derive(Clone)]
 pub struct ApiClient {
     base_url: String,
@@ -201,6 +206,41 @@ impl ApiClient {
         }
 
         Ok(total_uploaded)
+    }
+
+    pub fn fetch_fingerprints(&self, lang: &str, mode: &str) -> Result<StoredFingerprints> {
+        let url = format!("{}/api/llm-benchmark-hash", self.base_url);
+        let resp = self
+            .client()?
+            .get(&url)
+            .query(&[("lang", lang), ("mode", canonical_mode(mode))])
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .send()
+            .context("fetch stored fingerprints failed")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            anyhow::bail!(
+                "fetch stored fingerprints failed: {status} - {}",
+                resp.text().unwrap_or_default()
+            );
+        }
+
+        #[derive(serde::Deserialize)]
+        struct Row {
+            model: String,
+            task: String,
+            fingerprint: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Body {
+            results: Vec<Row>,
+        }
+        let body: Body = resp.json().context("parse stored fingerprints")?;
+        let mut stored = StoredFingerprints::new();
+        for row in body.results {
+            stored.entry(row.model).or_default().insert(row.task, row.fingerprint);
+        }
+        Ok(stored)
     }
 
     /// Fetch active/available benchmark models from the website model registry.
@@ -332,7 +372,7 @@ impl ApiClient {
             params.push(format!("lang={}", urlencoding::encode(l)));
         }
         if let Some(m) = mode {
-            params.push(format!("mode={}", urlencoding::encode(m)));
+            params.push(format!("mode={}", urlencoding::encode(canonical_mode(m))));
         }
         let url = format!("{}/api/llm-benchmark-results?{}", self.base_url, params.join("&"));
 
@@ -356,20 +396,20 @@ impl ApiClient {
         }
     }
 
-    /// Fetch failure results from `GET /api/llm-benchmark-results?failures=true`.
+    /// Tasks whose latest result up to `date` failed.
     pub fn fetch_failures(
         &self,
         lang: Option<&str>,
         mode: Option<&str>,
         model: Option<&str>,
         date: Option<&str>,
-    ) -> Result<(Vec<serde_json::Value>, Option<String>)> {
+    ) -> Result<Vec<serde_json::Value>> {
         let mut params = vec!["failures=true".to_string()];
         if let Some(l) = lang {
             params.push(format!("lang={}", urlencoding::encode(l)));
         }
         if let Some(m) = mode {
-            params.push(format!("mode={}", urlencoding::encode(m)));
+            params.push(format!("mode={}", urlencoding::encode(canonical_mode(m))));
         }
         if let Some(m) = model {
             params.push(format!("model={}", urlencoding::encode(m)));
@@ -388,9 +428,7 @@ impl ApiClient {
 
         if resp.status().is_success() {
             let body: serde_json::Value = resp.json().context("parse failures response")?;
-            let date = body["date"].as_str().map(String::from);
-            let results = body["results"].as_array().cloned().unwrap_or_default();
-            Ok((results, date))
+            Ok(body["results"].as_array().cloned().unwrap_or_default())
         } else {
             let status = resp.status();
             let body = resp.text().unwrap_or_default();
