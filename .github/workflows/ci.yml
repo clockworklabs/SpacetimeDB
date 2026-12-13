@@ -2358,6 +2358,9 @@ jobs:
       - name: Check .claude matches .agents
         run: cargo ci agents-claude-sync
 
+      - name: Check .claude/approvals.yml matches the review tier markers
+        run: cargo ci approvals-sync
+
       - name: Check that no npm lockfiles are committed
         run: cargo ci lockfile-policy
 
