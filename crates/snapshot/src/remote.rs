@@ -13,7 +13,6 @@ use std::{
 use bytes::{Bytes, BytesMut};
 use crossbeam_queue::ArrayQueue;
 use futures::{stream, StreamExt as _, TryStreamExt as _};
-use log::warn;
 use scopeguard::ScopeGuard;
 use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie, lockfile::Lockfile};
 use spacetimedb_lib::bsatn;
@@ -28,7 +27,7 @@ use spacetimedb_table::{
 use tempfile::NamedTempFile;
 use tokio::{
     fs,
-    io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, BufWriter},
+    io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _, BufWriter},
     sync::mpsc,
     task::spawn_blocking,
 };
@@ -42,39 +41,31 @@ use crate::{
 
 pub type Result<T> = std::result::Result<T, SnapshotError>;
 
-/// A source of snapshot objects that can be obtained by `hash`.
-pub trait ObjectProvider: Send {
+/// Read a snapshot object as stored.
+///
+/// Provides the raw bytes, ie. if the object is compressed, the compressed
+/// bytes shall be streamed.
+pub trait RawObjectProvider: Send {
     type Reader: AsyncBufRead + Send + Unpin;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send;
+    fn raw_object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send;
 }
 
-impl ObjectProvider for DirTrie {
-    type Reader = BufReader<fs::File>;
+impl RawObjectProvider for DirTrie {
+    type Reader = tokio::io::BufReader<fs::File>;
 
-    async fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
-        fs::File::open(self.file_path(key.as_bytes())).await.map(BufReader::new)
+    async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        tokio::fs::File::open(self.file_path(key.as_bytes()))
+            .await
+            .map(tokio::io::BufReader::new)
     }
 }
 
-impl<F, Fut, R> ObjectProvider for F
-where
-    F: Fn(ObjectKey) -> Fut + Send + Sync,
-    Fut: Future<Output = io::Result<R>> + Send,
-    R: AsyncBufRead + Send + Unpin,
-{
-    type Reader = R;
-
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
-        (self)(key)
-    }
-}
-
-impl<T: ObjectProvider + Send + Sync> ObjectProvider for Arc<T> {
+impl<T: RawObjectProvider + Send + Sync> RawObjectProvider for Arc<T> {
     type Reader = T::Reader;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
-        (**self).object_reader(key)
+    fn raw_object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+        (**self).raw_object_reader(key)
     }
 }
 
@@ -130,7 +121,7 @@ impl From<StatsInner> for Stats {
 ///
 /// It is, however, safe to retry a failed [`synchronize_snapshot`] run.
 pub async fn synchronize_snapshot(
-    provider: impl ObjectProvider + 'static,
+    provider: impl RawObjectProvider + 'static,
     snapshots_dir: SnapshotsPath,
     snapshot: Snapshot,
 ) -> Result<Stats> {
@@ -143,7 +134,7 @@ pub async fn synchronize_snapshot(
 /// Like [`synchronize_snapshot`], but doesn't modify the local storage.
 /// Usually, a local [`BlobProvider`] like [`DirTrie`] should be provided.
 pub async fn verify_snapshot(
-    provider: impl ObjectProvider + 'static,
+    provider: impl RawObjectProvider + 'static,
     snapshots_dir: SnapshotsPath,
     snapshot: Snapshot,
 ) -> Result<()> {
@@ -151,7 +142,7 @@ pub async fn verify_snapshot(
 }
 
 async fn run_fetcher(
-    provider: impl ObjectProvider + 'static,
+    provider: impl RawObjectProvider + 'static,
     snapshots_dir: SnapshotsPath,
     snapshot: Snapshot,
     dry_run: bool,
@@ -248,7 +239,7 @@ pub struct SnapshotFetcher<P> {
     lock: Lockfile,
 }
 
-impl<P: ObjectProvider> SnapshotFetcher<P> {
+impl<P: RawObjectProvider> SnapshotFetcher<P> {
     fn read_object_error(&self, ty: ObjectType, cause: io::Error) -> SnapshotError {
         SnapshotError::ReadObject {
             ty,
@@ -270,13 +261,8 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         let lock = Lockfile::for_file(&snapshot_dir)?;
         std::fs::create_dir_all(&snapshot_dir)?;
 
-        let snapshot_offset = manifest.tx_offset();
         let object_repo = manifest.clone().into_writable(&snapshot_dir)?;
-        let parent_repo = object_repo
-            .parent()
-            .inspect_err(|e| warn!("failed to open parent of snapshot {snapshot_offset}: {e}"))
-            .ok()
-            .flatten();
+        let parent_repo = object_repo.parent().clone();
 
         Ok(Self {
             manifest,
@@ -379,7 +365,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
 
         atomically((!self.dry_run).then_some(dst_path), |out| async move {
             let mut out = BufWriter::new(out);
-            let mut src = self.provider.object_reader(key).await.map_err(err)?;
+            let mut src = self.provider.raw_object_reader(key).await.map_err(err)?;
             let compressed = src.fill_buf().await.map_err(err)?.starts_with(&ZSTD_MAGIC_BYTES);
 
             // Consume the blob reader,
@@ -442,7 +428,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
 
         atomically((!self.dry_run).then_some(dst_path), |out| async {
             let mut out = BufWriter::new(out);
-            let mut src = self.provider.object_reader(key).await.map_err(err)?;
+            let mut src = self.provider.raw_object_reader(key).await.map_err(err)?;
             let compressed = src.fill_buf().await.map_err(err)?.starts_with(&ZSTD_MAGIC_BYTES);
 
             // To compute the page hash, we need to bsatn deserialize it.
@@ -802,7 +788,7 @@ impl AsyncWrite for AsyncBufWriter<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_page_pool, BufPool, ObjectProvider, SnapshotFetcher};
+    use super::{default_page_pool, BufPool, RawObjectProvider, SnapshotFetcher, ZSTD_MAGIC_BYTES};
     use crate::{
         v0, Snapshot, SnapshotError, SnapshotRepository, TableEntry, CURRENT_MODULE_ABI_VERSION,
         CURRENT_SNAPSHOT_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
@@ -813,10 +799,12 @@ mod tests {
     use spacetimedb_sats::bsatn;
     use spacetimedb_sats::layout::{row_size_for_type, Size};
     use spacetimedb_table::blob_store::BlobHash;
-    use spacetimedb_table::tiered::{EvictionPolicy, PageHash};
+    use spacetimedb_table::tiered::{EvictionPolicy, ObjectKey, PageHash, SnapshotObjectReader};
     use spacetimedb_table::{indexes::PageOffset, page::Page, tiered::BlobSet, var_len::AlignedVarLenOffsets};
-    use std::io::Cursor;
+    use std::io::{self, Cursor, Read as _};
+    use std::sync::Arc;
     use tempfile::tempdir;
+    use tokio::io::AsyncBufReadExt as _;
     use zstd_framed::AsyncZstdWriter;
 
     const ZEROES: &[u8] = &[0; 32];
@@ -832,16 +820,36 @@ mod tests {
     };
 
     /// [`BlobProvider`] that serves only zeroes.
-    fn zeroes_provider() -> impl ObjectProvider {
-        |_hash| async { Ok(Box::new(ZEROES)) }
+    fn zeroes_provider() -> impl RawObjectProvider {
+        struct Zeroes;
+
+        impl RawObjectProvider for Zeroes {
+            type Reader = io::Cursor<&'static [u8]>;
+
+            async fn raw_object_reader(&self, _: ObjectKey) -> io::Result<Self::Reader> {
+                Ok(io::Cursor::new(ZEROES))
+            }
+        }
+
+        Zeroes
     }
 
     /// [`BlobProvider`] that serves only the given `data`.
-    fn const_provider(data: Vec<u8>) -> impl ObjectProvider {
-        move |_hash| {
-            let data = Cursor::new(data.clone());
-            async move { Ok(data) }
+    fn const_provider(data: Vec<u8>) -> impl RawObjectProvider {
+        struct Const {
+            data: Arc<[u8]>,
         }
+
+        impl RawObjectProvider for Const {
+            type Reader = Cursor<Arc<[u8]>>;
+
+            fn raw_object_reader(&self, _: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+                let data = io::Cursor::new(self.data.clone());
+                async move { Ok(data) }
+            }
+        }
+
+        Const { data: data.into() }
     }
 
     #[tokio::test]
@@ -891,6 +899,19 @@ mod tests {
         .unwrap();
 
         sf.fetch_blob(blob_hash).await.unwrap();
+        // A transferred frame stays compressed on disk while blocking restore sees the blob payload.
+        let key = ObjectKey::from(blob_hash);
+        let mut raw = sf.object_repo.raw_object_reader(key).await.unwrap();
+        assert!(raw.fill_buf().await.unwrap().starts_with(&ZSTD_MAGIC_BYTES));
+
+        let mut decoded = Vec::new();
+        sf.object_repo
+            .object_reader(key)
+            .unwrap()
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, blob_data);
+
         assert_matches!(
             sf.fetch_blob(BlobHash {
                 data: *blake3::hash(ZEROES).as_bytes()

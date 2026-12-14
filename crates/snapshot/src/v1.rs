@@ -7,7 +7,7 @@ use std::{
 
 use futures::future;
 use spacetimedb_durability::TxOffset;
-use spacetimedb_fs_utils::dir_trie::DirTrie;
+use spacetimedb_fs_utils::{compression::CompressReader, dir_trie::DirTrie};
 use spacetimedb_lib::{
     bsatn,
     de::{self, Deserializer},
@@ -19,11 +19,11 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
     page_pool::PagePool,
-    tiered::{BlobMap, ObjectKey},
+    tiered::{BlobMap, ObjectKey, SnapshotObjectReader},
 };
 
 use crate::{
-    common, remote::ObjectProvider, v0, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
+    common, remote::RawObjectProvider, v0, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
     TableEntry, TablePages,
 };
 
@@ -107,10 +107,11 @@ impl<'de> Deserialize<'de> for Snapshot {
     }
 }
 
+#[derive(Clone)]
 pub struct SnapshotRepo {
     root: SnapshotDirPath,
-    pages: DirTrie,
-    blobs: DirTrie,
+    pub(super) pages: DirTrie,
+    pub(super) blobs: DirTrie,
 }
 
 impl SnapshotRepo {
@@ -135,7 +136,7 @@ impl SnapshotRepo {
         manifest: &Snapshot,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BlobMap, SnapshotError> {
-        common::reconstruct_blob_store(&manifest.blobs, &self.blobs, metrics)
+        common::reconstruct_blob_store(&manifest.blobs, self, metrics)
     }
 
     pub fn reconstruct_tables(
@@ -144,7 +145,7 @@ impl SnapshotRepo {
         page_pool: &PagePool,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
-        common::reconstruct_tables(&manifest.tables, &self.pages, page_pool, metrics)
+        common::reconstruct_tables(&manifest.tables, self, page_pool, metrics)
     }
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
@@ -161,7 +162,7 @@ impl SnapshotRepo {
     pub(super) async fn untyped_object_reader(
         &self,
         hash: blake3::Hash,
-    ) -> io::Result<<Self as ObjectProvider>::Reader> {
+    ) -> io::Result<<Self as RawObjectProvider>::Reader> {
         let reader = |trie: &DirTrie| {
             let path = trie.file_path(hash.as_bytes());
             async move { tokio::fs::File::open(path).await.map(tokio::io::BufReader::new) }
@@ -203,13 +204,24 @@ impl SnapshotRepo {
     }
 }
 
-impl ObjectProvider for SnapshotRepo {
-    type Reader = <DirTrie as ObjectProvider>::Reader;
+impl RawObjectProvider for SnapshotRepo {
+    type Reader = <DirTrie as RawObjectProvider>::Reader;
 
-    fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
+    fn raw_object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
         match key {
-            ObjectKey::Page(_) => self.pages.object_reader(key),
-            ObjectKey::Blob(_) => self.blobs.object_reader(key),
+            ObjectKey::Page(_) => self.pages.raw_object_reader(key),
+            ObjectKey::Blob(_) => self.blobs.raw_object_reader(key),
+        }
+    }
+}
+
+impl SnapshotObjectReader for SnapshotRepo {
+    type Reader = CompressReader;
+
+    fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
+        match key {
+            ObjectKey::Page(_) => self.pages.open_entry_reader(key.as_bytes()),
+            ObjectKey::Blob(_) => self.blobs.open_entry_reader(key.as_bytes()),
         }
     }
 }

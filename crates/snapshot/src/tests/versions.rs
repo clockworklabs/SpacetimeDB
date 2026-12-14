@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io::Cursor, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use proptest::{collection::vec, prelude::*};
 use spacetimedb_sats::{product, AlgebraicType};
@@ -11,7 +11,7 @@ use spacetimedb_table::{
 use tempfile::tempdir;
 
 use super::*;
-use crate::remote::{synchronize_snapshot, ObjectProvider};
+use crate::remote::{synchronize_snapshot, RawObjectProvider};
 
 const TABLE: TableId = TableId(17);
 const EMPTY_TABLE: TableId = TableId(99);
@@ -359,8 +359,18 @@ async fn remote_selects_layout_from_received_version() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn no_fetch() -> impl ObjectProvider {
-    |_key| async { Err::<Cursor<Vec<u8>>, _>(io::Error::other("existing objects must not be fetched")) }
+fn no_fetch() -> impl RawObjectProvider {
+    struct NoFetch;
+
+    impl RawObjectProvider for NoFetch {
+        type Reader = tokio::io::Empty;
+
+        async fn raw_object_reader(&self, _: ObjectKey) -> io::Result<Self::Reader> {
+            Err(io::Error::other("existing objects must not be fetched"))
+        }
+    }
+
+    NoFetch
 }
 
 #[tokio::test]
@@ -421,6 +431,7 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
         original,
         provider,
     };
+
     for parent_version in VERSIONS {
         for child_version in VERSIONS {
             test.run(parent_version, child_version).await?;
