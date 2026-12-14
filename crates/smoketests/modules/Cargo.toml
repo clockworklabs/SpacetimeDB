@@ -26,6 +26,7 @@ members = [
     "views-recovered",
     "views-subscribe",
     "views-query",
+    "views-event",
     "views-callable",
     "views-args",
     "views-count",
