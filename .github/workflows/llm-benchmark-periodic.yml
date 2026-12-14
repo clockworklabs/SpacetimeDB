@@ -358,16 +358,17 @@ jobs:
           ATTACHMENT: analysis.${{ inputs.attachment_format || 'html' }}
           RUN_RESULT: ${{ needs.run-benchmarks.result }}
         run: |
-          # A failed job's zero count must not skip the post.
-          if [ "$RUN_RESULT" != "success" ] && [ -d reports ]; then
-            find reports -name 'rerun-*.json' -delete
+          failed=()
+          if [ "$RUN_RESULT" != "success" ]; then
+            failed=(--failed)
           fi
           cargo ci other-workflows llm-benchmark-summary \
             --reports-dir reports \
             --run-url "$RUN_URL" \
             --run-label "$RUN_LABEL" \
             --output discord-payload.json \
-            --attachment "$ATTACHMENT"
+            --attachment "$ATTACHMENT" \
+            "${failed[@]}"
 
       - name: Post Discord summary
         if: github.event_name == 'schedule' || inputs.post_discord

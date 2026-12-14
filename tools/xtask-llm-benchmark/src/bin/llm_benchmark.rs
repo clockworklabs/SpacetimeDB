@@ -762,7 +762,8 @@ fn run_mode_benchmarks(
             let route = &plan.route;
             let tag = xtask_llm_benchmark::bench::run_scope_tag(mode, route.vendor.slug(), &route.api_model);
             let scope = format!("csharp-{index}-{tag}");
-            with_isolated_server(&scope, |host| async {
+            let failed = |runs: &Vec<RouteRun>| runs.iter().any(|run| run.error.is_some());
+            with_isolated_server(&scope, failed, |host| async {
                 let mut config = config.clone();
                 config.host = Some(host);
                 let (runs, status) = run_many_routes_for_mode(
@@ -816,7 +817,7 @@ fn run_mode_benchmarks(
         println!("   ↳ {}: {}/{} passed ({:.1}%)", name, passed, total, pct);
     }
 
-    let mut failures: Vec<String> = route_runs.iter().filter_map(|rr| rr.unfinished.clone()).collect();
+    let mut failures: Vec<String> = route_runs.iter().filter_map(|rr| rr.error.clone()).collect();
     failures.extend(status.err().map(|error| format!("{error:#}")));
     let status = if failures.is_empty() {
         Ok(())
@@ -993,20 +994,13 @@ async fn run_many_routes_for_mode(
 
             let run_result = run_model_batch(&per).await;
             let cleanup_result = delete_databases(golden_databases).await;
-            let (outcomes, unfinished) = match (run_result, cleanup_result) {
-                (Ok(batch), Ok(())) => batch,
-                (Err(error), Ok(())) => return Err(error),
-                (Ok(_), Err(error)) => return Err(error.context("failed to delete golden databases")),
-                (Err(error), Err(cleanup_error)) => {
-                    return Err(error.context(format!("also failed to delete golden databases: {cleanup_error:#}")))
-                }
-            };
+            let (outcomes, error) = add_cleanup_error(run_result, cleanup_result)?;
 
             Ok::<_, anyhow::Error>(RouteRun {
                 route_name: route.display_name.to_string(),
                 api_model: route.api_model.to_string(),
                 outcomes,
-                unfinished: unfinished.map(|error| {
+                error: error.map(|error| {
                     let error = format!("model {}:{}: {error:#}", route.vendor.slug(), route.api_model);
                     eprintln!("[runner] model batch failed: {error}");
                     error
@@ -1017,6 +1011,22 @@ async fn run_many_routes_for_mode(
     }))
     .buffer_unordered(rbuf);
     collect_model_runs(runs).await
+}
+
+/// A failed cleanup fails the job but keeps the batch's outcomes, which may already be uploaded.
+fn add_cleanup_error(
+    batch: Result<(Vec<RunOutcome>, Option<anyhow::Error>)>,
+    cleanup: Result<()>,
+) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
+    let Err(cleanup) = cleanup else {
+        return batch;
+    };
+    let also = format!("also failed to delete golden databases: {cleanup:#}");
+    match batch {
+        Ok((outcomes, None)) => Ok((outcomes, Some(cleanup.context("failed to delete golden databases")))),
+        Ok((outcomes, Some(error))) => Ok((outcomes, Some(error.context(also)))),
+        Err(error) => Err(error.context(also)),
+    }
 }
 
 /// A rejected batch must not cancel independent models or make the job look successful.
@@ -1098,7 +1108,7 @@ fn initialize_runtime(skip_runtime: bool) -> Result<RuntimeInit> {
 }
 
 /// Own the runtime and server together so even failed batches drain blocking work before shutdown.
-fn with_isolated_server<T, F>(scope: &str, run: impl FnOnce(String) -> F) -> Result<T>
+fn with_isolated_server<T, F>(scope: &str, failed: impl FnOnce(&T) -> bool, run: impl FnOnce(String) -> F) -> Result<T>
 where
     F: std::future::Future<Output = Result<T>>,
 {
@@ -1129,7 +1139,7 @@ where
             }
         }
     });
-    if result.is_err() {
+    if result.as_ref().map_or(true, failed) {
         report_server_status(guard.as_mut(), Some(scope));
     }
     drop(runtime);
@@ -1251,7 +1261,8 @@ mod tests {
             } else {
                 "isolation-test-success"
             };
-            let result = with_isolated_server(scope, |host| {
+            let never = |_: &()| false;
+            let result = with_isolated_server(scope, never, |host| {
                 hosts.push(host.clone());
                 async move {
                     reqwest::Client::new()
@@ -1300,6 +1311,36 @@ mod tests {
         assert!(output.contains("[package]"));
         append_resource(&mut output, &manifest.join("missing"));
         assert!(output.contains("unavailable:"));
+    }
+
+    #[test]
+    fn cleanup_failure_keeps_the_outcomes_and_every_error() {
+        let outcome: RunOutcome = serde_json::from_value(serde_json::json!({
+            "hash": "test", "task": "t_001", "lang": "rust", "model_name": "test",
+            "golden_published": true, "passed_tests": 1, "total_tests": 1
+        }))
+        .unwrap();
+        let cleanup = || Err(anyhow::anyhow!("delete timed out"));
+
+        let (kept, error) = add_cleanup_error(Ok((vec![outcome.clone()], None)), cleanup()).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert!(format!("{:#}", error.unwrap()).contains("delete timed out"));
+
+        let unfinished = Some(anyhow::anyhow!("1 tasks unfinished"));
+        let (kept, error) = add_cleanup_error(Ok((vec![outcome], unfinished)), cleanup()).unwrap();
+        assert_eq!(kept.len(), 1);
+        let error = format!("{:#}", error.unwrap());
+        assert!(
+            error.contains("delete timed out") && error.contains("1 tasks unfinished"),
+            "{error}"
+        );
+
+        let error = add_cleanup_error(Err(anyhow::anyhow!("refused")), cleanup()).unwrap_err();
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("delete timed out") && error.contains("refused"),
+            "{error}"
+        );
     }
 
     #[test]

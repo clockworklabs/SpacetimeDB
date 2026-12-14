@@ -1073,16 +1073,9 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<(Vec<RunOutcom
         record.complete()?;
     }
 
-    if cfg.dry_run {
-        let _ = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
-    } else if !outcomes.is_empty() {
+    if outcomes.is_empty() {
+        eprintln!("[runner] no results; skipping analysis and upload");
+    } else {
         let analysis = match maybe_generate_analysis(cfg, &outcomes).await {
             Ok(text) => text,
             Err(e) => {
@@ -1090,9 +1083,11 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<(Vec<RunOutcom
                 None
             }
         };
-        upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
-    } else {
-        eprintln!("[runner] no results; skipping upload");
+        if cfg.dry_run {
+            eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
+        } else {
+            upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
+        }
     }
 
     println!(

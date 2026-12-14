@@ -27,6 +27,9 @@ struct Cli {
     /// Details of the problems on our side, as .html, .md or .txt by extension; empty when there are none.
     #[arg(long)]
     attachment: PathBuf,
+    /// The benchmark job failed, so write the post even when nothing reran.
+    #[arg(long)]
+    failed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -317,7 +320,7 @@ fn summarize(reports: &[Report]) -> Summary<'_> {
     Summary { by_mode, categories }
 }
 
-fn payload(summary: &Summary, reruns: Option<Counts>, run_url: &str, run_label: &str) -> Value {
+fn payload(summary: &Summary, note: Option<String>, run_url: &str, run_label: &str) -> Value {
     let total: u64 = summary.by_mode.values().map(|((_, total), _)| total).sum();
     let rates = if total == 0 {
         "No analysis reports were produced.".to_owned()
@@ -341,8 +344,8 @@ fn payload(summary: &Summary, reruns: Option<Counts>, run_url: &str, run_label: 
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let rates = match reruns {
-        Some((ran, planned)) => format!("Reran {ran} of {planned} results; the rates cover only those.\n{rates}"),
+    let rates = match note {
+        Some(note) => format!("{note}\n{rates}"),
         None => rates,
     };
     let mut lines: Vec<_> = summary
@@ -616,13 +619,21 @@ fn main() -> Result<()> {
     let format = format_of(&args.attachment)?;
     let reports = load_reports(&args.reports_dir)?;
     let reruns = load_reruns(&args.reports_dir)?;
-    if reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
+    if !args.failed && reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
         return Ok(());
     }
+    let note = reruns.map(|(ran, planned)| {
+        if args.failed {
+            // A job that stopped early leaves its counts incomplete.
+            "The run failed. The rates cover only results that reran.".to_owned()
+        } else {
+            format!("Reran {ran} of {planned} results; the rates cover only those.")
+        }
+    });
     let summary = summarize(&reports);
     fs::write(
         &args.output,
-        serde_json::to_vec(&payload(&summary, reruns, &args.run_url, &args.run_label))?,
+        serde_json::to_vec(&payload(&summary, note, &args.run_url, &args.run_label))?,
     )
     .with_context(|| format!("writing Discord payload {}", args.output.display()))?;
     fs::write(

@@ -110,5 +110,5 @@ Check only the tasks you touched. A prompt-only change does not need a full refe
 
 - Scores from before the change no longer compare with scores after it. The README should say so when the suite changes.
 - Website uploads only add rows. The site shows only tasks in the current catalog.
-- A batch with unfinished tasks uploads its finished tasks only when every unfinished task has an older result. A model's first run uploads all or nothing.
+- A batch with unfinished tasks uploads its finished tasks only when every unfinished task has an older result from the same model call (endpoint, model and reasoning effort). A model's first run uploads all or nothing.
 - Weakening or deleting a check must be stated in the pull request, as the root `AGENTS.md` requires.

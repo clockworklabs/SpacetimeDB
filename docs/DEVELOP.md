@@ -209,7 +209,10 @@ cargo llm run \
 # Dry runs
 cargo llm run --hash-only         # build context only (no provider calls)
 cargo llm run --goldens-only      # build/check goldens only
-cargo llm run --hash-only --skip-unchanged   # list what the weekly run would rerun
+
+# List what the weekly run would rerun for one language (no model calls). Needs the website URL and key,
+# plus LLM_VENDOR=openrouter and OPENROUTER_API_KEY, because the endpoint is part of the comparison.
+cargo llm run --hash-only --skip-unchanged --model-source remote --lang rust --modes guidelines,no_context
 ```
 
 Outputs:

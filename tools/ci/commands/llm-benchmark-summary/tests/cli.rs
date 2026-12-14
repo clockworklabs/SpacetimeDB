@@ -20,7 +20,7 @@ fn formats_downloaded_reports_and_reports_io_errors() {
     // Nextest archives relocate binaries, so prefer its runtime path over the compile-time one.
     let exe = std::env::var_os("NEXTEST_BIN_EXE_ci-llm-benchmark-summary")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_ci-llm-benchmark-summary").into());
-    let run_with = |attachment: &Path| {
+    let run_with = |attachment: &Path, flags: &[&str]| {
         Command::new(&exe)
             .arg("--reports-dir")
             .arg(&reports)
@@ -29,10 +29,11 @@ fn formats_downloaded_reports_and_reports_io_errors() {
             .arg(&output)
             .arg("--attachment")
             .arg(attachment)
+            .args(flags)
             .output()
             .unwrap()
     };
-    let run = || run_with(&attachment);
+    let run = || run_with(&attachment, &[]);
     let payload = || serde_json::from_slice::<Value>(&fs::read(&output).unwrap()).unwrap();
 
     // A failed benchmark job can leave no report artifact to download.
@@ -48,6 +49,11 @@ fn formats_downloaded_reports_and_reports_io_errors() {
     fs::remove_file(&output).unwrap();
     assert!(run().status.success());
     assert!(!output.exists());
+    assert!(run_with(&attachment, &["--failed"]).status.success());
+    assert_eq!(
+        payload()["embeds"][0]["description"],
+        "The run failed. The rates cover only results that reran.\nNo analysis reports were produced."
+    );
     fs::write(&reruns, r#"{"ran":1,"total":4}"#).unwrap();
     assert!(run().status.success());
     assert_eq!(
@@ -86,10 +92,10 @@ fn formats_downloaded_reports_and_reports_io_errors() {
         ),
     ] {
         let path = root.join(name);
-        assert!(run_with(&path).status.success());
+        assert!(run_with(&path, &[]).status.success());
         assert!(fs::read_to_string(&path).unwrap().starts_with(start));
     }
-    let failure = run_with(&root.join("analysis.pdf"));
+    let failure = run_with(&root.join("analysis.pdf"), &[]);
     assert!(!failure.status.success());
     assert!(String::from_utf8_lossy(&failure.stderr).contains("must end in .html, .md or .txt"));
     fs::remove_file(reports.join("csharp.md")).unwrap();
