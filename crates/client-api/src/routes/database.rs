@@ -1123,6 +1123,15 @@ where
     .map_err(log_and_500)?
 }
 
+/// Whether [sql_direct] may run DML, or only queries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SqlAccess {
+    /// Whatever the caller is authorized for, writes included.
+    ReadWrite,
+    /// Queries only: DML is refused, even for the database owner.
+    ReadOnly,
+}
+
 pub async fn sql_direct<S>(
     worker_ctx: S,
     database: Database,
@@ -1130,6 +1139,7 @@ pub async fn sql_direct<S>(
     caller_identity: Identity,
     caller_auth: ConnectionAuthCtx,
     sql: String,
+    access: SqlAccess,
 ) -> axum::response::Result<Vec<SqlStmtResult<ProductValue>>>
 where
     S: NodeDelegate + ControlStateDelegate + Authorization + 'static,
@@ -1141,6 +1151,10 @@ where
         let sql_auth = worker_ctx
             .authorize_sql(caller_identity, database.database_identity)
             .await?;
+        let sql_auth = match access {
+            SqlAccess::ReadWrite => sql_auth,
+            SqlAccess::ReadOnly => spacetimedb::sql::execute::read_only(sql_auth),
+        };
 
         host.exec_sql(
             sql_auth,
@@ -1166,7 +1180,16 @@ where
 {
     let caller_identity = auth.claims.identity;
     let caller_auth: ConnectionAuthCtx = auth.into();
-    let json = sql_direct(worker_ctx, database, params, caller_identity, caller_auth, body).await?;
+    let json = sql_direct(
+        worker_ctx,
+        database,
+        params,
+        caller_identity,
+        caller_auth,
+        body,
+        SqlAccess::ReadWrite,
+    )
+    .await?;
 
     let total_duration = json.iter().fold(0, |acc, x| acc + x.total_duration_micros);
 

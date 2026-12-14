@@ -15,7 +15,7 @@ use spacetimedb_lib::sats;
 use super::database::{
     client_connected_error_to_response, client_disconnected_error_to_response, count_response_egress,
     find_database_leader, find_database_module, find_database_or_404, map_reducer_error, sql_direct, ResolvedDatabase,
-    SqlQueryParams,
+    SqlAccess, SqlQueryParams,
 };
 use crate::auth::SpacetimeAuth;
 use crate::routes::subscribe::generate_random_connection_id;
@@ -119,14 +119,14 @@ fn initialize_result(host_wide: bool) -> Value {
     let instructions = if host_wide {
         "Tools for the SpacetimeDB databases you can reach on this host. Every data tool takes a \
          `database` argument, either a name or an identity. Use list_databases to see the ones you \
-         own, get_schema to see a database's tables and reducers, sql to query data, and call to \
-         invoke a reducer. Reducers are the usual way to write, and SQL writes require ownership. \
-         Everything runs with your identity, exactly as over the HTTP API."
+         own, get_schema to see a database's tables and reducers, query to read data, and call to \
+         invoke a reducer. Reducers are the usual way to write; execute_sql runs SQL writes and \
+         requires ownership. Everything runs with your identity, exactly as over the HTTP API."
     } else {
-        "Tools for the addressed SpacetimeDB database: ping, get_schema, sql, and call. \
-         Use get_schema to see its tables and reducers, sql to query data, and call to \
-         invoke a reducer. Reducers are the usual way to write, and SQL writes require \
-         ownership. Everything runs with your identity, exactly as over the HTTP API."
+        "Tools for the addressed SpacetimeDB database: ping, get_schema, query, execute_sql, and call. \
+         Use get_schema to see its tables and reducers, query to read data, and call to \
+         invoke a reducer. Reducers are the usual way to write; execute_sql runs SQL writes and \
+         requires ownership. Everything runs with your identity, exactly as over the HTTP API."
     };
     json!({
         "protocolVersion": PROTOCOL_VERSION,
@@ -150,24 +150,30 @@ fn input_schema(properties: Value, required: Vec<&str>) -> Value {
 
 fn tools_list(host_wide: bool) -> Value {
     let mut get_schema_properties = json!({});
-    let mut sql_properties = json!({
-        "sql": { "type": "string", "description": "The SQL statement to execute." },
+    let mut query_properties = json!({
+        "sql": { "type": "string", "description": "The SELECT query to run." },
         "confirmed": { "type": "boolean", "description": "Wait for the read to be durably confirmed." }
+    });
+    let mut execute_sql_properties = json!({
+        "sql": { "type": "string", "description": "The INSERT, UPDATE, DELETE or SET statement to run." }
     });
     let mut call_properties = json!({
         "reducer": { "type": "string", "description": "The name of the reducer to invoke." },
         "args": { "type": "array", "description": "A JSON array of arguments to the reducer, in order. Omit or pass [] for none." }
     });
     let mut get_schema_required = vec![];
-    let mut sql_required = vec!["sql"];
+    let mut query_required = vec!["sql"];
+    let mut execute_sql_required = vec!["sql"];
     let mut call_required = vec!["reducer"];
 
     if host_wide {
         get_schema_properties["database"] = database_property();
-        sql_properties["database"] = database_property();
+        query_properties["database"] = database_property();
+        execute_sql_properties["database"] = database_property();
         call_properties["database"] = database_property();
         get_schema_required.push("database");
-        sql_required.insert(0, "database");
+        query_required.insert(0, "database");
+        execute_sql_required.insert(0, "database");
         call_required.insert(0, "database");
     }
 
@@ -193,11 +199,19 @@ fn tools_list(host_wide: bool) -> Value {
         "annotations": { "title": "Get schema", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
     }));
     tools.push(json!({
-        "name": "sql",
-        "description": "Run a SQL query against the database and return the rows as JSON. \
-                        Write queries require ownership of the database.",
-        "inputSchema": input_schema(sql_properties, sql_required),
-        "annotations": { "title": "Run SQL", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
+        "name": "query",
+        "description": "Run a read-only SQL query against the database and return the rows as JSON. \
+                        Statements that write are refused: use call or execute_sql for those.",
+        "inputSchema": input_schema(query_properties, query_required),
+        "annotations": { "title": "Query with SQL", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
+    }));
+    tools.push(json!({
+        "name": "execute_sql",
+        "description": "Run a SQL statement that changes data (INSERT, UPDATE, DELETE or SET). \
+                        Requires ownership of the database. Prefer call, which keeps writes inside \
+                        the module's logic, and use query for reads.",
+        "inputSchema": input_schema(execute_sql_properties, execute_sql_required),
+        "annotations": { "title": "Execute SQL", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
     }));
     tools.push(json!({
         "name": "call",
@@ -236,13 +250,22 @@ where
         // offered only host-wide
         "list_databases" if scope.is_none() => tool_list_databases(ctx, auth.claims.identity).await,
         "get_schema" => tool_get_schema(ctx, target_database(&scope, arguments)?, addressed).await,
-        "sql" => {
+        "query" | "execute_sql" | "sql" => {
             let target = target_database(&scope, arguments)?;
             let Some(sql) = arguments.and_then(|a| a.get("sql")).and_then(Value::as_str) else {
                 return Err((INVALID_PARAMS, "sql argument must be a string".to_owned()));
             };
             let confirmed = arguments.and_then(|a| a.get("confirmed")).and_then(Value::as_bool);
-            tool_sql(ctx, target, auth, sql.to_owned(), confirmed, addressed).await
+            tool_sql(
+                ctx,
+                target,
+                auth,
+                sql.to_owned(),
+                confirmed,
+                sql_tool_access(name),
+                addressed,
+            )
+            .await
         }
         "call" => {
             let target = target_database(&scope, arguments)?;
@@ -355,12 +378,22 @@ where
     Ok(json)
 }
 
+/// `sql` is the read/write tool from before the split into `query` and `execute_sql`.
+/// It is no longer listed, but still answers, so existing callers keep working.
+fn sql_tool_access(name: &str) -> SqlAccess {
+    match name {
+        "query" => SqlAccess::ReadOnly,
+        _ => SqlAccess::ReadWrite,
+    }
+}
+
 async fn tool_sql<S>(
     ctx: &S,
     target: Target,
     auth: SpacetimeAuth,
     sql: String,
     confirmed: Option<bool>,
+    access: SqlAccess,
     addressed: &mut Option<Identity>,
 ) -> axum::response::Result<String>
 where
@@ -376,6 +409,7 @@ where
         caller_identity,
         caller_auth,
         sql,
+        access,
     )
     .await?;
     let json = serde_json::to_string(&rows).map_err(log_and_500)?;
@@ -464,15 +498,21 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["ping", "get_schema", "sql", "call"]);
+        assert_eq!(names, ["ping", "get_schema", "query", "execute_sql", "call"]);
 
-        let sql_tool = listed["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool["name"] == "sql")
-            .unwrap();
-        assert_eq!(sql_tool["inputSchema"]["required"], json!(["sql"]));
+        let tool = |name: &str| {
+            listed["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()
+        };
+        let query_tool = tool("query");
+        let execute_sql_tool = tool("execute_sql");
+        assert_eq!(query_tool["inputSchema"]["required"], json!(["sql"]));
+        assert_eq!(execute_sql_tool["inputSchema"]["required"], json!(["sql"]));
+        assert!(query_tool["inputSchema"]["properties"]["confirmed"].is_object());
 
         let call_tool = listed["tools"]
             .as_array()
@@ -482,7 +522,10 @@ mod tests {
             .unwrap();
         assert_eq!(call_tool["inputSchema"]["required"], json!(["reducer"]));
 
-        assert_eq!(sql_tool["annotations"]["readOnlyHint"], false);
+        // directory reviewers reject a tool that both reads and writes, so reads get their own tool
+        assert_eq!(query_tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(execute_sql_tool["annotations"]["readOnlyHint"], false);
+        assert_eq!(execute_sql_tool["annotations"]["destructiveHint"], true);
         assert_eq!(call_tool["annotations"]["readOnlyHint"], false);
 
         // every tool carries human readable title so MCP clients can label it
@@ -522,11 +565,14 @@ mod tests {
         let listed = tools_list(true);
         let tools = listed["tools"].as_array().unwrap().clone();
         let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_databases", "ping", "get_schema", "sql", "call"]);
+        assert_eq!(
+            names,
+            ["list_databases", "ping", "get_schema", "query", "execute_sql", "call"]
+        );
 
         let tool = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap().clone();
 
-        for name in ["get_schema", "sql", "call"] {
+        for name in ["get_schema", "query", "execute_sql", "call"] {
             let schema = tool(name)["inputSchema"].clone();
             assert!(
                 schema["properties"]["database"].is_object(),
@@ -538,7 +584,11 @@ mod tests {
                 "{name} does not require database"
             );
         }
-        assert_eq!(tool("sql")["inputSchema"]["required"], json!(["database", "sql"]));
+        assert_eq!(tool("query")["inputSchema"]["required"], json!(["database", "sql"]));
+        assert_eq!(
+            tool("execute_sql")["inputSchema"]["required"],
+            json!(["database", "sql"])
+        );
         assert_eq!(tool("call")["inputSchema"]["required"], json!(["database", "reducer"]));
 
         assert!(tool("ping")["inputSchema"]["properties"]["database"].is_null());
@@ -604,6 +654,25 @@ mod tests {
         assert!(target_database(&None, None).is_err());
         assert!(target_database(&None, Some(&json!({}))).is_err());
         assert!(target_database(&None, Some(&json!({ "database": 42 }))).is_err());
+    }
+
+    #[test]
+    fn query_is_read_only_and_the_legacy_sql_tool_is_unlisted() {
+        assert_eq!(sql_tool_access("query"), SqlAccess::ReadOnly);
+        assert_eq!(sql_tool_access("execute_sql"), SqlAccess::ReadWrite);
+        assert_eq!(sql_tool_access("sql"), SqlAccess::ReadWrite);
+
+        for host_wide in [false, true] {
+            let listed = tools_list(host_wide);
+            assert!(
+                listed["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|tool| tool["name"] != "sql"),
+                "the mixed read/write sql tool must not be listed"
+            );
+        }
     }
 
     #[test]
