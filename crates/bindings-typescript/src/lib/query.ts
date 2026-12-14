@@ -1055,10 +1055,17 @@ export function getQueryTableName(query: any): string {
  * Extract the accessor name from a query builder expression.
  */
 export function getQueryAccessorName(query: any): string {
-  if (query.table) return query.table.accessorName; // FromBuilder
-  if (query.accessorName) return query.accessorName; // TableRefImpl
-  if (query.sourceQuery) return query.sourceQuery.table.accessorName; // SemijoinImpl
-  throw new Error('Cannot extract accessor name from query');
+  return getQueryTableDef(query).accessorName;
+}
+
+/**
+ * The definition of the table whose rows a query returns.
+ */
+export function getQueryTableDef(query: any): UntypedTableDef {
+  if (query.table) return query.table.tableDef; // FromBuilder
+  if (query.tableDef) return query.tableDef; // TableRefImpl
+  if (query.sourceQuery) return query.sourceQuery.table.tableDef; // SemijoinImpl
+  throw new Error('Cannot extract table from query');
 }
 
 /**
