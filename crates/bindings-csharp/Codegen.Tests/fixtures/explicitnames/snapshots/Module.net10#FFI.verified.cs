@@ -702,6 +702,15 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::DemoTable? Find(int key) => FindSingle(key);
 
+            public bool TryFind(int key, out global::DemoTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
+
             public global::DemoTable Update(global::DemoTable row) => DoUpdate(row);
         }
 
@@ -779,6 +788,15 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles
                 : base(accessor, "DemoTable_Id_idx_btree") { }
 
             public global::DemoTable? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::DemoTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
         }
 
         public ByIdIndex ById => new(__access);
