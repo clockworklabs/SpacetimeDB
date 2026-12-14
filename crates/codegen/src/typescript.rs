@@ -438,7 +438,7 @@ impl Lang for TypeScript {
                 view.name.deref(),
                 iter::empty(),
                 iter::empty(),
-                false,
+                view.is_event,
             );
             out.dedent(1);
             writeln!(out, "}}, {}Row),", view_name_pascalcase);
@@ -480,7 +480,7 @@ impl Lang for TypeScript {
                 &source_name,
                 iter::empty(),
                 iter::empty(),
-                false,
+                view.is_event,
             );
             out.dedent(1);
             writeln!(out, "}}, {row_type}Row),");

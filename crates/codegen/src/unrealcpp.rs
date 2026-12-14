@@ -3345,7 +3345,7 @@ fn generate_query_builder_types(
             singleton_indexed_fields,
             source_name: view.name.deref().to_string(),
             source_pascal,
-            can_be_lookup: true,
+            can_be_lookup: !view.is_event,
             takes_args: !view.params.elements.is_empty(),
         });
     }

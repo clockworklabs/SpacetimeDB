@@ -1640,6 +1640,7 @@ pub mod test_a_type;
 pub mod test_b_type;
 pub mod test_d_type;
 pub mod test_e_type;
+pub mod test_event_type;
 pub mod test_foobar_type;
 pub mod namespace_test_c_type;
 pub mod namespace_test_f_type;
@@ -1662,8 +1663,10 @@ pub mod logged_out_player_table;
 pub mod person_table;
 pub mod player_table;
 pub mod test_d_table;
+pub mod test_event_table;
 pub mod test_f_table;
 pub mod my_player_table;
+pub mod test_events_table;
 pub mod get_my_schema_via_http_procedure;
 pub mod read_environment_procedure;
 pub mod return_value_procedure;
@@ -1687,6 +1690,7 @@ pub use test_a_type::TestA;
 pub use test_b_type::TestB;
 pub use test_d_type::TestD;
 pub use test_e_type::TestE;
+pub use test_event_type::TestEvent;
 pub use test_foobar_type::TestFoobar;
 pub use namespace_test_c_type::NamespaceTestC;
 pub use namespace_test_f_type::NamespaceTestF;
@@ -1696,6 +1700,8 @@ pub use my_player_table::*;
 pub use person_table::*;
 pub use player_table::*;
 pub use test_d_table::*;
+pub use test_event_table::*;
+pub use test_events_table::*;
 pub use test_f_table::*;
 pub use add_reducer::add;
 pub use add_player_reducer::add_player;
@@ -1875,6 +1881,8 @@ pub struct DbUpdate {
     person: __sdk::TableUpdate<Person>,
     player: __sdk::TableUpdate<Player>,
     test_d: __sdk::TableUpdate<TestD>,
+    test_event: __sdk::TableUpdate<TestEvent>,
+    test_events: __sdk::TableUpdate<TestEvent>,
     test_f: __sdk::TableUpdate<TestFoobar>,
 }
 
@@ -1892,6 +1900,8 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
     "person" => db_update.person.append(person_table::parse_table_update(table_update)?),
     "player" => db_update.player.append(player_table::parse_table_update(table_update)?),
     "test_d" => db_update.test_d.append(test_d_table::parse_table_update(table_update)?),
+    "test_event" => db_update.test_event.append(test_event_table::parse_table_update(table_update)?),
+    "test_events" => db_update.test_events.append(test_events_table::parse_table_update(table_update)?),
     "test_f" => db_update.test_f.append(test_f_table::parse_table_update(table_update)?),
 
                 unknown => {
@@ -1920,8 +1930,10 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.person = cache.apply_diff_to_table::<Person>("person", &self.person).with_updates_by_pk(|row| &row.id);
         diff.player = cache.apply_diff_to_table::<Player>("player", &self.player).with_updates_by_pk(|row| &row.identity);
         diff.test_d = cache.apply_diff_to_table::<TestD>("test_d", &self.test_d);
+        diff.test_event = self.test_event.into_event_diff();
         diff.test_f = cache.apply_diff_to_table::<TestFoobar>("test_f", &self.test_f);
         diff.my_player = cache.apply_diff_to_table::<Player>("my_player", &self.my_player);
+        diff.test_events = self.test_events.into_event_diff();
 
                     diff
                 }
@@ -1935,6 +1947,8 @@ for table_rows in raw.tables {
                 "person" => db_update.person.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "player" => db_update.player.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "test_d" => db_update.test_d.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "test_event" => db_update.test_event.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "test_events" => db_update.test_events.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "test_f" => db_update.test_f.append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 unknown => { return Err(__sdk::InternalError::unknown_name("table", unknown, "QueryRows").into()); }
 }}        Ok(db_update)
@@ -1949,6 +1963,8 @@ for table_rows in raw.tables {
                 "person" => db_update.person.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "player" => db_update.player.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "test_d" => db_update.test_d.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "test_event" => db_update.test_event.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "test_events" => db_update.test_events.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "test_f" => db_update.test_f.append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 unknown => { return Err(__sdk::InternalError::unknown_name("table", unknown, "QueryRows").into()); }
 }}        Ok(db_update)
@@ -1965,6 +1981,8 @@ pub struct AppliedDiff<'r> {
     person: __sdk::TableAppliedDiff<'r, Person>,
     player: __sdk::TableAppliedDiff<'r, Player>,
     test_d: __sdk::TableAppliedDiff<'r, TestD>,
+    test_event: __sdk::TableAppliedDiff<'r, TestEvent>,
+    test_events: __sdk::TableAppliedDiff<'r, TestEvent>,
     test_f: __sdk::TableAppliedDiff<'r, TestFoobar>,
     __unused: std::marker::PhantomData<&'r ()>,
 }
@@ -1982,6 +2000,8 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<Person>("person", &self.person, event);
         callbacks.invoke_table_row_callbacks::<Player>("player", &self.player, event);
         callbacks.invoke_table_row_callbacks::<TestD>("test_d", &self.test_d, event);
+        callbacks.invoke_table_row_callbacks::<TestEvent>("test_event", &self.test_event, event);
+        callbacks.invoke_table_row_callbacks::<TestEvent>("test_events", &self.test_events, event);
         callbacks.invoke_table_row_callbacks::<TestFoobar>("test_f", &self.test_f, event);
 }
 }
@@ -2664,6 +2684,8 @@ fn register_tables(client_cache: &mut __sdk::ClientCache<Self>) {
         person_table::register_table(client_cache);
         player_table::register_table(client_cache);
         test_d_table::register_table(client_cache);
+        test_event_table::register_table(client_cache);
+        test_events_table::register_table(client_cache);
         test_f_table::register_table(client_cache);
 }
 const ALL_TABLE_NAMES: &'static [&'static str] = &[
@@ -2673,6 +2695,8 @@ const ALL_TABLE_NAMES: &'static [&'static str] = &[
         "person",
         "player",
         "test_d",
+        "test_event",
+        "test_events",
         "test_f",
 ];
 }
@@ -4728,6 +4752,343 @@ impl __sdk::__query_builder::HasIxCols for TestE {
 }
 
 impl __sdk::__query_builder::CanBeLookupTable for TestE {}
+
+'''
+"test_event_table.rs" = '''
+// THIS FILE IS AUTOMATICALLY GENERATED BY SPACETIMEDB. EDITS TO THIS FILE
+// WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
+
+#![allow(unused, clippy::all)]
+use spacetimedb_sdk::__codegen::{
+	self as __sdk,
+	__lib,
+	__sats,
+	__ws,
+};
+use super::test_event_type::TestEvent;
+
+/// Table handle for the table `test_event`.
+///
+/// Obtain a handle from the [`TestEventTableAccess::test_event`] method on [`super::RemoteTables`],
+/// like `ctx.db.test_event()`.
+///
+/// Users are encouraged not to explicitly reference this type,
+/// but to directly chain method calls,
+/// like `ctx.db.test_event().on_insert(...)`.
+pub struct TestEventTableHandle<'ctx> {
+    imp: __sdk::TableHandle<TestEvent>,
+    ctx: std::marker::PhantomData<&'ctx super::RemoteTables>,
+}
+
+/// Lifetime-aware accessor marker for the table `test_event`.
+pub struct TestEventTableAccessor;
+
+impl __sdk::TableAccessor<super::RemoteTables> for TestEventTableAccessor {
+    type Row = TestEvent;
+    type Handle<'db> = TestEventTableHandle<'db>;
+
+    fn get<'db>(db: &'db super::RemoteTables) -> Self::Handle<'db> {
+        db.test_event()
+    }
+}
+
+#[allow(non_camel_case_types)]
+/// Extension trait for access to the table `test_event`.
+///
+/// Implemented for [`super::RemoteTables`].
+pub trait TestEventTableAccess {
+    #[allow(non_snake_case)]
+    /// Obtain a [`TestEventTableHandle`], which mediates access to the table `test_event`.
+    fn test_event(&self) -> TestEventTableHandle<'_>;
+}
+
+impl TestEventTableAccess for super::RemoteTables {
+    fn test_event(&self) -> TestEventTableHandle<'_> {
+        TestEventTableHandle {
+            imp: self.imp.get_table::<TestEvent>("test_event"),
+            ctx: std::marker::PhantomData,
+        }
+    }
+}
+
+pub struct TestEventInsertCallbackId(__sdk::CallbackId);
+
+impl<'ctx> __sdk::TableLike for TestEventTableHandle<'ctx> {
+    type Row = TestEvent;
+    type EventContext = super::EventContext;
+
+    fn count(&self) -> u64 { self.imp.count() }
+    fn iter(&self) -> impl Iterator<Item = TestEvent> + '_ { self.imp.iter() }
+}
+
+impl<'ctx> __sdk::EventTable for TestEventTableHandle<'ctx> {
+    type Row = TestEvent;
+    type EventContext = super::EventContext;
+
+    fn count(&self) -> u64 { self.imp.count() }
+    fn iter(&self) -> impl Iterator<Item = TestEvent> + '_ { self.imp.iter() }
+
+    type InsertCallbackId = TestEventInsertCallbackId;
+
+    fn on_insert(
+        &self,
+        callback: impl FnMut(&Self::EventContext, &Self::Row) + Send + 'static,
+    ) -> TestEventInsertCallbackId {
+        TestEventInsertCallbackId(self.imp.on_insert(Box::new(callback)))
+    }
+
+    fn remove_on_insert(&self, callback: TestEventInsertCallbackId) {
+        self.imp.remove_on_insert(callback.0)
+    }
+}
+
+impl<'ctx> __sdk::WithInsert for TestEventTableHandle<'ctx> {
+    type InsertCallbackId = TestEventInsertCallbackId;
+
+    fn on_insert(
+        &self,
+        callback: impl FnMut(&Self::EventContext, &Self::Row) + Send + 'static,
+    ) -> TestEventInsertCallbackId {
+        TestEventInsertCallbackId(self.imp.on_insert(Box::new(callback)))
+    }
+
+    fn remove_on_insert(&self, callback: TestEventInsertCallbackId) {
+        self.imp.remove_on_insert(callback.0)
+    }
+}
+
+#[doc(hidden)]
+pub(super) fn register_table(client_cache: &mut __sdk::ClientCache<super::RemoteModule>) {
+
+        let _table = client_cache.get_or_make_table::<TestEvent>("test_event");
+}
+
+#[doc(hidden)]
+pub(super) fn parse_table_update(
+    raw_updates: __ws::v2::TableUpdate,
+) -> __sdk::Result<__sdk::TableUpdate<TestEvent>> {
+    __sdk::TableUpdate::parse_table_update(raw_updates).map_err(|e| {
+        __sdk::InternalError::failed_parse(
+            "TableUpdate<TestEvent>",
+            "TableUpdate",
+        ).with_cause(e).into()
+    })
+}
+
+        #[allow(non_camel_case_types)]
+        /// Extension trait for query builder access to the table `TestEvent`.
+        ///
+        /// Implemented for [`__sdk::QueryTableAccessor`].
+        pub trait test_eventQueryTableAccess {
+            #[allow(non_snake_case)]
+            /// Get a query builder for the table `TestEvent`.
+            fn test_event(&self) -> __sdk::__query_builder::Table<TestEvent>;
+        }
+
+        impl test_eventQueryTableAccess for __sdk::QueryTableAccessor {
+            fn test_event(&self) -> __sdk::__query_builder::Table<TestEvent> {
+                __sdk::__query_builder::Table::new("test_event")
+            }
+        }
+
+'''
+"test_event_type.rs" = '''
+// THIS FILE IS AUTOMATICALLY GENERATED BY SPACETIMEDB. EDITS TO THIS FILE
+// WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
+
+#![allow(unused, clippy::all)]
+use spacetimedb_sdk::__codegen::{
+	self as __sdk,
+	__lib,
+	__sats,
+	__ws,
+};
+
+
+#[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
+#[sats(crate = __lib)]
+pub struct TestEvent {
+    pub name: String,
+    pub value: u64,
+}
+
+
+impl __sdk::InModule for TestEvent {
+    type Module = super::RemoteModule;
+}
+
+
+/// Column accessor struct for the table `TestEvent`.
+///
+/// Provides typed access to columns for query building.
+pub struct TestEventCols {
+    pub name: __sdk::__query_builder::Col<TestEvent, String>,
+    pub value: __sdk::__query_builder::Col<TestEvent, u64>,
+}
+
+impl __sdk::__query_builder::HasCols for TestEvent {
+    type Cols = TestEventCols;
+    fn cols(table_name: &'static str) -> Self::Cols {
+        TestEventCols {
+            name: __sdk::__query_builder::Col::new(table_name, "name"),
+            value: __sdk::__query_builder::Col::new(table_name, "value"),
+
+        }
+    }
+}
+
+/// Indexed column accessor struct for the table `TestEvent`.
+///
+/// Provides typed access to indexed columns for query building.
+pub struct TestEventIxCols {
+}
+
+impl __sdk::__query_builder::HasIxCols for TestEvent {
+    type IxCols = TestEventIxCols;
+    fn ix_cols(table_name: &'static str) -> Self::IxCols {
+        TestEventIxCols {
+
+        }
+    }
+}
+
+'''
+"test_events_table.rs" = '''
+// THIS FILE IS AUTOMATICALLY GENERATED BY SPACETIMEDB. EDITS TO THIS FILE
+// WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
+
+#![allow(unused, clippy::all)]
+use spacetimedb_sdk::__codegen::{
+	self as __sdk,
+	__lib,
+	__sats,
+	__ws,
+};
+use super::test_event_type::TestEvent;
+
+/// Table handle for the table `test_events`.
+///
+/// Obtain a handle from the [`TestEventsTableAccess::test_events`] method on [`super::RemoteTables`],
+/// like `ctx.db.test_events()`.
+///
+/// Users are encouraged not to explicitly reference this type,
+/// but to directly chain method calls,
+/// like `ctx.db.test_events().on_insert(...)`.
+pub struct TestEventsTableHandle<'ctx> {
+    imp: __sdk::TableHandle<TestEvent>,
+    ctx: std::marker::PhantomData<&'ctx super::RemoteTables>,
+}
+
+/// Lifetime-aware accessor marker for the table `test_events`.
+pub struct TestEventsTableAccessor;
+
+impl __sdk::TableAccessor<super::RemoteTables> for TestEventsTableAccessor {
+    type Row = TestEvent;
+    type Handle<'db> = TestEventsTableHandle<'db>;
+
+    fn get<'db>(db: &'db super::RemoteTables) -> Self::Handle<'db> {
+        db.test_events()
+    }
+}
+
+#[allow(non_camel_case_types)]
+/// Extension trait for access to the table `test_events`.
+///
+/// Implemented for [`super::RemoteTables`].
+pub trait TestEventsTableAccess {
+    #[allow(non_snake_case)]
+    /// Obtain a [`TestEventsTableHandle`], which mediates access to the table `test_events`.
+    fn test_events(&self) -> TestEventsTableHandle<'_>;
+}
+
+impl TestEventsTableAccess for super::RemoteTables {
+    fn test_events(&self) -> TestEventsTableHandle<'_> {
+        TestEventsTableHandle {
+            imp: self.imp.get_table::<TestEvent>("test_events"),
+            ctx: std::marker::PhantomData,
+        }
+    }
+}
+
+pub struct TestEventsInsertCallbackId(__sdk::CallbackId);
+
+impl<'ctx> __sdk::TableLike for TestEventsTableHandle<'ctx> {
+    type Row = TestEvent;
+    type EventContext = super::EventContext;
+
+    fn count(&self) -> u64 { self.imp.count() }
+    fn iter(&self) -> impl Iterator<Item = TestEvent> + '_ { self.imp.iter() }
+}
+
+impl<'ctx> __sdk::EventTable for TestEventsTableHandle<'ctx> {
+    type Row = TestEvent;
+    type EventContext = super::EventContext;
+
+    fn count(&self) -> u64 { self.imp.count() }
+    fn iter(&self) -> impl Iterator<Item = TestEvent> + '_ { self.imp.iter() }
+
+    type InsertCallbackId = TestEventsInsertCallbackId;
+
+    fn on_insert(
+        &self,
+        callback: impl FnMut(&Self::EventContext, &Self::Row) + Send + 'static,
+    ) -> TestEventsInsertCallbackId {
+        TestEventsInsertCallbackId(self.imp.on_insert(Box::new(callback)))
+    }
+
+    fn remove_on_insert(&self, callback: TestEventsInsertCallbackId) {
+        self.imp.remove_on_insert(callback.0)
+    }
+}
+
+impl<'ctx> __sdk::WithInsert for TestEventsTableHandle<'ctx> {
+    type InsertCallbackId = TestEventsInsertCallbackId;
+
+    fn on_insert(
+        &self,
+        callback: impl FnMut(&Self::EventContext, &Self::Row) + Send + 'static,
+    ) -> TestEventsInsertCallbackId {
+        TestEventsInsertCallbackId(self.imp.on_insert(Box::new(callback)))
+    }
+
+    fn remove_on_insert(&self, callback: TestEventsInsertCallbackId) {
+        self.imp.remove_on_insert(callback.0)
+    }
+}
+
+#[doc(hidden)]
+pub(super) fn register_table(client_cache: &mut __sdk::ClientCache<super::RemoteModule>) {
+
+        let _table = client_cache.get_or_make_table::<TestEvent>("test_events");
+}
+
+#[doc(hidden)]
+pub(super) fn parse_table_update(
+    raw_updates: __ws::v2::TableUpdate,
+) -> __sdk::Result<__sdk::TableUpdate<TestEvent>> {
+    __sdk::TableUpdate::parse_table_update(raw_updates).map_err(|e| {
+        __sdk::InternalError::failed_parse(
+            "TableUpdate<TestEvent>",
+            "TableUpdate",
+        ).with_cause(e).into()
+    })
+}
+
+        #[allow(non_camel_case_types)]
+        /// Extension trait for query builder access to the table `TestEvent`.
+        ///
+        /// Implemented for [`__sdk::QueryTableAccessor`].
+        pub trait test_eventsQueryTableAccess {
+            #[allow(non_snake_case)]
+            /// Get a query builder for the table `TestEvent`.
+            fn test_events(&self) -> __sdk::__query_builder::Table<TestEvent>;
+        }
+
+        impl test_eventsQueryTableAccess for __sdk::QueryTableAccessor {
+            fn test_events(&self) -> __sdk::__query_builder::Table<TestEvent> {
+                __sdk::__query_builder::Table::new("test_events")
+            }
+        }
 
 '''
 "test_f_table.rs" = '''
