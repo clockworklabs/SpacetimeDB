@@ -44,6 +44,30 @@ SPACETIMEDB_TABLE(AutoIncMembership, auto_inc_membership, Public)
 FIELD_PrimaryKey(auto_inc_membership, id)
 FIELD_Index(auto_inc_membership, auto_inc_user_id)
 
+struct AuditEvent {
+    Identity identity;
+};
+SPACETIMEDB_STRUCT(AuditEvent, identity)
+SPACETIMEDB_TABLE(AuditEvent, audit_event, Public, true)
+FIELD_PrimaryKey(audit_event, identity)
+
+SPACETIMEDB_CLIENT_VISIBILITY_FILTER(
+    audit_event_filter,
+    QueryBuilder{}[audit_event].where([](const auto& events) {
+        return events.identity.eq(Identity{});
+    }))
+
+// Query views can read event tables through `ctx.from`.
+SPACETIMEDB_VIEW(Query<AuditEvent>, audit_events, Public, ViewContext ctx) {
+    return ctx.from[audit_event];
+}
+
+SPACETIMEDB_VIEW(Query<AuditEvent>, audit_events_anon, Public, AnonymousViewContext ctx) {
+    return ctx.from[audit_event].where([](const auto& events) {
+        return events.identity.eq(Identity{});
+    });
+}
+
 SPACETIMEDB_CLIENT_VISIBILITY_FILTER(
     online_users_filter,
     TableFor<User>("user").where([](const auto& users) {
