@@ -57,13 +57,35 @@
 
         craneLib = (crane.mkLib pkgs).overrideToolchain rustStable;
 
-        # We don't use craneLib.cleanCargoSource here because we have a lot of non-Rust files in our repo.
-        # I (pgoldman 2025-10-17) am too lazy to properly compose together source cleaners appropriately.
+        # The whole tracked tree. The workspace tests need it, because they read fixtures, snapshots
+        # and module sources from all over the repo at runtime.
         src = lib.cleanSource ./.;
+
+        # Only the files that compiling the workspace reads: Rust and Cargo sources, plus the
+        # non-Rust files that build scripts and `include_str!`s pull in. Building and linting
+        # from this means edits to docs, SDKs or TypeScript don't invalidate those derivations.
+        # If a build fails with "couldn't read" a file, add that file here.
+        rustSrc = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            # Also catches .cargo/config.toml, clippy.toml, .rustfmt.toml and rust-toolchain.toml.
+            (lib.fileset.fileFilter (f: f.hasExt "rs" || f.hasExt "toml" || f.name == "Cargo.lock") ./.)
+            # Embedded by crates/cli/build.rs.
+            ./templates
+            ./skills
+            ./crates/bindings-typescript/package.json
+            # Pulled in with `include_str!`.
+            ./crates/bindings/README.md
+            ./crates/cli/tools/sublime/SpacetimeDBSQL.sublime-syntax
+            ./crates/core/src/host/v8/builtins
+            ./crates/schema/src/reserved_identifiers.txt
+            ./tools/ci/commands/llm-benchmark-summary/src/logo.svg
+          ];
+        };
 
         # Arguments we'll pass to all of our derivations.
         commonArgs = {
-          inherit src;
+          src = rustSrc;
           strictDeps = true;
           # nativeBuildInputs are tools that are required to run during the build.
           # Usually this is stuff like programming language interpreters for build scripts.
@@ -159,11 +181,11 @@
             });
 
             workspace-fmt = craneLib.cargoFmt {
-              inherit src;
+              src = rustSrc;
             };
 
             workspace-test = craneLib.cargoTest (commonArgs // {
-              inherit cargoArtifacts;
+              inherit src cargoArtifacts;
               partitions = 1;
               partitionType = "count";
               # I (pgoldman 2025-10-17) have not figured out a sensible packaging of Unreal or of the .NET WASI SDK.
