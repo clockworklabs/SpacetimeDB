@@ -240,10 +240,9 @@ impl RelationalDB {
     ///
     ///   The [`Identity`] of the database's owner.
     ///
-    ///   An error is returned if the database already exists, but has a
-    ///   different owner.
     ///   If it is a new database, the identity is stored in the database's
-    ///   system tables upon calling [`Self::set_initialized`].
+    ///   system tables as the original publisher upon calling
+    ///   [`Self::set_initialized`]. It is not updated when the owner changes.
     ///
     /// - `history`
     ///
@@ -370,24 +369,16 @@ impl RelationalDB {
         }
         db.migrate_system_tables()?;
 
-        if let Some(meta) = db.metadata()? {
-            if meta.database_identity != database_identity {
-                return Err(anyhow!(
-                    "mismatched database identity: {} != {}",
-                    meta.database_identity,
-                    database_identity
-                )
-                .into());
-            }
-            if meta.owner_identity != owner_identity {
-                return Err(anyhow!(
-                    "mismatched owner identity: {} != {}",
-                    meta.owner_identity,
-                    owner_identity
-                )
-                .into());
-            }
-        };
+        if let Some(meta) = db.metadata()?
+            && meta.database_identity != database_identity
+        {
+            return Err(anyhow!(
+                "mismatched database identity: {} != {}",
+                meta.database_identity,
+                database_identity
+            )
+            .into());
+        }
         let connected_clients = db.connected_clients()?;
 
         Ok((db, connected_clients))
@@ -525,10 +516,7 @@ impl RelationalDB {
         // Probably a bug: the database is already initialized.
         // Ignore if it would be a no-op.
         if let Some(meta) = self.inner.metadata_mut_tx(tx)? {
-            if program.hash == meta.program_hash
-                && self.database_identity == meta.database_identity
-                && self.owner_identity == meta.owner_identity
-            {
+            if program.hash == meta.program_hash && self.database_identity == meta.database_identity {
                 return Ok(());
             }
             return Err(anyhow!("database {} already initialized", self.database_identity).into());
