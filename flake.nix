@@ -108,7 +108,10 @@
 
           # Include our precompiled V8.
           RUSTY_V8_ARCHIVE = librusty_v8;
-          SPACETIMEDB_NIX_BUILD_GIT_COMMIT = gitCommit;
+          # A fixed stand-in, so that the build scripts that read this don't shell out to `git`.
+          # Only the packages get the real commit: putting it here would make every derivation,
+          # the dependency build included, rebuild from scratch on every commit.
+          SPACETIMEDB_NIX_BUILD_GIT_COMMIT = "nix-check";
 
           # Workaround for https://github.com/clockworklabs/SpacetimeDB/issues/3882
           # (fixed for CI in https://github.com/clockworklabs/SpacetimeDB/pull/3921).
@@ -145,6 +148,7 @@
 
         individualCrateArgs = commonArgs // {
           inherit cargoArtifacts version;
+          SPACETIMEDB_NIX_BUILD_GIT_COMMIT = gitCommit;
           # We disable tests since we'll run them all in the checks target
           doCheck = false;
         };
