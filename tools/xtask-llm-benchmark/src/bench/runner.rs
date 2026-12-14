@@ -787,16 +787,15 @@ fn partition_results(
 
 /// A partial batch uploads only if every unfinished task has an older result from the same model
 /// call, so the score denominator holds and one score never mixes two calls. A dry run always
-/// keeps the finished results. The error is reported after the upload.
-fn finalize_batch(
-    outcomes: Vec<RunOutcome>,
-    pending: Vec<PendingRetry>,
+/// keeps the finished results. The returned error is reported after the upload.
+fn check_unfinished_tasks(
+    pending: &[PendingRetry],
     fingerprints: &HashMap<String, String>,
-    stored: &HashMap<String, Option<String>>,
+    stored: &HashMap<String, String>,
     dry_run: bool,
-) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
+) -> Result<Option<anyhow::Error>> {
     let Some(first) = pending.first() else {
-        return Ok((outcomes, None));
+        return Ok(None);
     };
     let error = anyhow!(
         "{} tasks still have provider/setup errors after retries. First failure at {}: {:#}",
@@ -806,16 +805,12 @@ fn finalize_batch(
     );
     let has_older = |p: &PendingRetry| {
         let id = task_slug(&p.task.root);
-        match (stored.get(&id), fingerprints.get(&id)) {
-            (Some(Some(old)), Some(new)) => same_call(old, new),
-            _ => false,
-        }
+        matches!((stored.get(&id), fingerprints.get(&id)), (Some(old), Some(new)) if same_call(old, new))
     };
     if dry_run || pending.iter().all(has_older) {
-        Ok((
-            outcomes,
-            Some(error.context("keeping the finished tasks; the rest keep their older results")),
-        ))
+        Ok(Some(error.context(
+            "keeping the finished tasks; the rest keep their older results",
+        )))
     } else {
         Err(error.context("refusing to upload the entire batch"))
     }
@@ -1059,7 +1054,7 @@ pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<(Vec<RunOutcom
         retry_tasks = still_failing;
     }
 
-    let (mut outcomes, unfinished) = finalize_batch(outcomes, retry_tasks, cfg.fingerprints, cfg.stored, cfg.dry_run)?;
+    let unfinished = check_unfinished_tasks(&retry_tasks, cfg.fingerprints, cfg.stored, cfg.dry_run)?;
     for outcome in &mut outcomes {
         outcome.fingerprint = cfg.fingerprints.get(&outcome.task).cloned();
     }
@@ -1349,12 +1344,7 @@ fn discover_tasks(benchmarks_root: &Path) -> Result<Vec<TaskPaths>> {
     let mut out = Vec::new();
     for cat in read_dirs(benchmarks_root)? {
         for task in read_dirs(&cat)? {
-            out.push(TaskPaths {
-                root: task.clone(),
-                answers_rust: task.join("answers/rust/server"),
-                answers_csharp: task.join("answers/csharp/server"),
-                answers_typescript: task.join("answers/typescript/server"),
-            });
+            out.push(TaskPaths { root: task });
         }
     }
     Ok(out)
@@ -1474,25 +1464,22 @@ fn normalize_task_selector(raw: &str) -> Result<String> {
 mod build_cleanup_tests {
     use super::*;
 
+    struct RefusingProvider;
+    #[async_trait::async_trait]
+    impl crate::llm::LlmProvider for RefusingProvider {
+        async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+            Ok(String::new())
+        }
+        async fn generate(&self, _: &ModelRoute, _: &crate::llm::prompt::BuiltPrompt) -> Result<crate::llm::LlmOutput> {
+            Err(refusal_error())
+        }
+    }
+
     #[tokio::test]
     async fn dry_run_never_uploads() {
-        struct NoProvider;
-        #[async_trait::async_trait]
-        impl crate::llm::LlmProvider for NoProvider {
-            async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
-                unreachable!()
-            }
-            async fn generate(
-                &self,
-                _: &ModelRoute,
-                _: &crate::llm::prompt::BuiltPrompt,
-            ) -> Result<crate::llm::LlmOutput> {
-                unreachable!()
-            }
-            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
-                unreachable!()
-            }
-        }
         let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         site.set_nonblocking(true).unwrap();
         let url = format!("http://{}", site.local_addr().unwrap());
@@ -1504,7 +1491,7 @@ mod build_cleanup_tests {
             hash: "test",
             route: &route,
             context: "",
-            llm: &NoProvider,
+            llm: &RefusingProvider,
             lang: Lang::Rust,
             tasks: &[],
             fingerprints: &fingerprints,
@@ -1788,23 +1775,6 @@ mod build_cleanup_tests {
 
     #[tokio::test]
     async fn content_rejection_fails_every_check_of_the_task() {
-        struct RefusingProvider;
-        #[async_trait::async_trait]
-        impl crate::llm::LlmProvider for RefusingProvider {
-            async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
-                Ok(String::new())
-            }
-            async fn generate(
-                &self,
-                _: &ModelRoute,
-                _: &crate::llm::prompt::BuiltPrompt,
-            ) -> Result<crate::llm::LlmOutput> {
-                Err(refusal_error())
-            }
-        }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks");
         let task = discover_tasks(&root)
             .unwrap()
@@ -1845,9 +1815,6 @@ mod build_cleanup_tests {
     fn unfinished_tasks_need_older_results_and_model_failures_remain_scores() {
         let task = || TaskPaths {
             root: PathBuf::from("basics/t_001"),
-            answers_csharp: PathBuf::new(),
-            answers_rust: PathBuf::new(),
-            answers_typescript: PathBuf::new(),
         };
         // A model's compile failure arrives as a scored outcome.
         let failed = || {
@@ -1874,31 +1841,18 @@ mod build_cleanup_tests {
         assert_eq!(outcomes[0].passed_tests, 0);
         let no_results = HashMap::new();
         let now = HashMap::from_iter([("t_001".to_string(), "call-task".to_string())]);
-        assert!(finalize_batch(outcomes.clone(), Vec::new(), &now, &no_results, false).is_ok());
-        let error = finalize_batch(outcomes.clone(), pending, &now, &no_results, false).unwrap_err();
+        assert!(check_unfinished_tasks(&[], &now, &no_results, false).unwrap().is_none());
+        let error = check_unfinished_tasks(&pending, &now, &no_results, false).unwrap_err();
         assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
         assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
 
-        let pending = || {
-            vec![PendingRetry {
-                task: task(),
-                error: anyhow::anyhow!("provider unavailable"),
-            }]
-        };
-        let older =
-            |fingerprint: Option<&str>| HashMap::from_iter([("t_001".to_string(), fingerprint.map(String::from))]);
-        let (uploaded, unfinished) =
-            finalize_batch(outcomes.clone(), pending(), &now, &older(Some("call-old")), false).unwrap();
-        assert_eq!(uploaded.len(), 2);
+        let older = |fingerprint: &str| HashMap::from_iter([("t_001".to_string(), fingerprint.to_string())]);
+        let unfinished = check_unfinished_tasks(&pending, &now, &older("call-old"), false).unwrap();
         assert!(unfinished.is_some(), "the job must still fail");
-        for other_call in [older(Some("old-call-task")), older(None)] {
-            let error = finalize_batch(outcomes.clone(), pending(), &now, &other_call, false).unwrap_err();
-            assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
-        }
-
-        let (kept, unfinished) = finalize_batch(outcomes, pending(), &now, &no_results, true).unwrap();
-        assert_eq!(kept.len(), 2, "a dry run keeps finished results");
-        assert!(unfinished.is_some(), "the job must still fail");
+        let error = check_unfinished_tasks(&pending, &now, &older("old-call-task"), false).unwrap_err();
+        assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
+        let unfinished = check_unfinished_tasks(&pending, &now, &no_results, true).unwrap();
+        assert!(unfinished.is_some(), "a dry run keeps finished results but still fails");
     }
 
     #[test]

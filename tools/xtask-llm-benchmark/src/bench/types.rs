@@ -123,9 +123,6 @@ impl RunOutcome {
 #[derive(Clone)]
 pub struct TaskPaths {
     pub root: PathBuf,
-    pub answers_csharp: PathBuf,
-    pub answers_rust: PathBuf,
-    pub answers_typescript: PathBuf,
 }
 
 pub struct RouteRun {
@@ -202,7 +199,7 @@ pub struct BenchRunContext<'a> {
     pub lang: Lang,
     pub tasks: &'a [TaskPaths],
     pub fingerprints: &'a HashMap<String, String>,
-    pub stored: &'a HashMap<String, Option<String>>,
+    pub stored: &'a HashMap<String, String>,
     pub host: Option<String>,
     pub api_client: Option<ApiClient>,
     pub dry_run: bool,

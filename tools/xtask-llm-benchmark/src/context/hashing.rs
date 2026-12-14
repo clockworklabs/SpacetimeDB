@@ -55,7 +55,7 @@ fn base_for_mode_hashing(mode: &str) -> Result<PathBuf> {
 }
 
 // produce a consistent, forward-slash relative path for hashing
-fn stable_rel_for_hash(base: &Path, p: &Path) -> String {
+pub(crate) fn stable_rel_for_hash(base: &Path, p: &Path) -> String {
     let rel = p.strip_prefix(base).unwrap_or(p);
     let s = rel.to_string_lossy();
     if cfg!(windows) {

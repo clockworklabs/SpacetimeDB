@@ -751,10 +751,6 @@ fn run_mode_benchmarks(
     if config.hash_only {
         return Ok((Vec::new(), Ok(())));
     }
-    if plans.is_empty() {
-        write_rerun_counts(config, lang, mode, 0, total)?;
-        return Ok((Vec::new(), Ok(())));
-    }
 
     let (route_runs, status) = if lang == Lang::CSharp {
         // C# batches run sequentially with fresh server state to bound cross-model memory growth.
@@ -900,19 +896,19 @@ struct RoutePlan {
     route: ModelRoute,
     tasks: Vec<TaskPaths>,
     fingerprints: HashMap<String, String>,
-    stored: HashMap<String, Option<String>>,
+    stored: HashMap<String, String>,
 }
 
 fn changed_tasks(
     tasks: &[TaskPaths],
     fingerprints: &HashMap<String, String>,
-    stored: &HashMap<String, Option<String>>,
+    stored: &HashMap<String, String>,
 ) -> Vec<TaskPaths> {
     tasks
         .iter()
         .filter(|task| {
             let id = task_slug(&task.root);
-            stored.get(&id).and_then(Option::as_ref) != fingerprints.get(&id)
+            stored.get(&id) != fingerprints.get(&id)
         })
         .cloned()
         .collect()
@@ -1365,23 +1361,19 @@ mod tests {
     fn changed_tasks_skips_only_results_with_the_same_fingerprint() {
         let task = |id: &str| TaskPaths {
             root: PathBuf::from("basics").join(id),
-            answers_csharp: PathBuf::new(),
-            answers_rust: PathBuf::new(),
-            answers_typescript: PathBuf::new(),
         };
-        let tasks = ["t_001", "t_002", "t_003", "t_004"].map(task);
+        let tasks = ["t_001", "t_002", "t_003"].map(task);
         let fingerprints = tasks.iter().map(|t| (task_slug(&t.root), "now".to_string())).collect();
         let stored = HashMap::from_iter([
-            ("t_001".to_string(), Some("now".to_string())),
-            ("t_002".to_string(), Some("before".to_string())),
-            ("t_003".to_string(), None),
+            ("t_001".to_string(), "now".to_string()),
+            ("t_002".to_string(), "before".to_string()),
         ]);
 
         let ids: Vec<String> = changed_tasks(&tasks, &fingerprints, &stored)
             .iter()
             .map(|t| task_slug(&t.root))
             .collect();
-        assert_eq!(ids, ["t_002", "t_003", "t_004"]);
+        assert_eq!(ids, ["t_002", "t_003"]);
     }
 
     fn base_run_args() -> RunArgs {

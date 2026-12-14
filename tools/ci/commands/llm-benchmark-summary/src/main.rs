@@ -214,41 +214,8 @@ fn parse_report(text: &str) -> Report {
     report
 }
 
-/// `None` when the run did not skip unchanged results.
-fn load_reruns(directory: &Path) -> Result<Option<Counts>> {
-    let entries = match fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error).with_context(|| format!("reading reports in {}", directory.display())),
-    };
-    let mut reruns: Option<Counts> = None;
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-        let (ran, total) = if entry.file_type()?.is_dir() {
-            match load_reruns(&path)? {
-                Some(counts) => counts,
-                None => continue,
-            }
-        } else if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("rerun-"))
-        {
-            let file: Value = serde_json::from_slice(&fs::read(&path)?)
-                .with_context(|| format!("reading rerun counts {}", path.display()))?;
-            (file["ran"].as_u64().unwrap_or(0), file["total"].as_u64().unwrap_or(0))
-        } else {
-            continue;
-        };
-        let sum = reruns.get_or_insert((0, 0));
-        sum.0 += ran;
-        sum.1 += total;
-    }
-    Ok(reruns)
-}
-
-fn load_reports(directory: &Path) -> Result<Vec<Report>> {
+/// Adds up the rerun counts; `reruns` stays `None` when the run did not skip unchanged results.
+fn load_reports(directory: &Path, reruns: &mut Option<Counts>) -> Result<Vec<Report>> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -261,10 +228,16 @@ fn load_reports(directory: &Path) -> Result<Vec<Report>> {
         let path = entry.path();
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            reports.extend(load_reports(&path)?);
+            reports.extend(load_reports(&path, reruns)?);
         } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "md") {
             let text = fs::read_to_string(&path).with_context(|| format!("reading report {}", path.display()))?;
             reports.push(parse_report(&text));
+        } else if entry.file_name().to_string_lossy().starts_with("rerun-") {
+            let file: Value = serde_json::from_slice(&fs::read(&path)?)
+                .with_context(|| format!("reading rerun counts {}", path.display()))?;
+            let sum = reruns.get_or_insert((0, 0));
+            sum.0 += file["ran"].as_u64().unwrap_or(0);
+            sum.1 += file["total"].as_u64().unwrap_or(0);
         }
     }
     Ok(reports)
@@ -617,8 +590,8 @@ fn format_of(path: &Path) -> Result<Format> {
 fn main() -> Result<()> {
     let args = Cli::parse();
     let format = format_of(&args.attachment)?;
-    let reports = load_reports(&args.reports_dir)?;
-    let reruns = load_reruns(&args.reports_dir)?;
+    let mut reruns = None;
+    let reports = load_reports(&args.reports_dir, &mut reruns)?;
     if !args.failed && reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
         return Ok(());
     }
@@ -812,9 +785,10 @@ mod tests {
         fs::write(dir.join("rerun-csharp-guidelines.json"), r#"{"ran":2,"total":10}"#).unwrap();
         fs::write(nested.join("rerun-rust-guidelines.json"), r#"{"ran":0,"total":10}"#).unwrap();
         fs::write(nested.join("rust-guidelines-model.md"), "not counts").unwrap();
-        let counts = load_reruns(&dir);
+        let mut counts = None;
+        let reports = load_reports(&dir, &mut counts);
         fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(counts.unwrap(), Some((2, 20)));
-        assert_eq!(load_reruns(&dir.join("missing")).unwrap(), None);
+        assert_eq!(reports.unwrap().len(), 1);
+        assert_eq!(counts, Some((2, 20)));
     }
 }

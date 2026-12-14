@@ -356,19 +356,14 @@ jobs:
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_LABEL: ${{ github.event_name == 'schedule' && 'Weekly scheduled run' || 'Manual run' }}
           ATTACHMENT: analysis.${{ inputs.attachment_format || 'html' }}
-          RUN_RESULT: ${{ needs.run-benchmarks.result }}
         run: |
-          failed=()
-          if [ "$RUN_RESULT" != "success" ]; then
-            failed=(--failed)
-          fi
           cargo ci other-workflows llm-benchmark-summary \
             --reports-dir reports \
             --run-url "$RUN_URL" \
             --run-label "$RUN_LABEL" \
             --output discord-payload.json \
             --attachment "$ATTACHMENT" \
-            "${failed[@]}"
+            ${{ needs.run-benchmarks.result != 'success' && '--failed' || '' }}
 
       - name: Post Discord summary
         if: github.event_name == 'schedule' || inputs.post_discord

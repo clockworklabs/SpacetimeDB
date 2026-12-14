@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::bench::utils::task_slug;
 use crate::bench::TaskPaths;
-use crate::context::hashing::normalize_lf;
+use crate::context::hashing::{normalize_lf, stable_rel_for_hash};
 use crate::eval::Lang;
 use crate::generated::resolve_by_path;
 
@@ -68,11 +68,7 @@ pub fn same_call(a: &str, b: &str) -> bool {
 
 /// A symlink hashes as its target path, like a checkout without symlinks.
 fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path) -> Result<()> {
-    let rel = path
-        .strip_prefix(base)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let rel = stable_rel_for_hash(base, path);
     let meta = fs::symlink_metadata(path).with_context(|| format!("read {}", path.display()))?;
     if meta.is_dir() {
         let mut entries = fs::read_dir(path)?

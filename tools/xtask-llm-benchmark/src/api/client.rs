@@ -87,8 +87,8 @@ pub fn parse_model_routes_response(body: &serde_json::Value) -> Result<Vec<Model
     Ok(routes)
 }
 
-/// Model -> task -> latest stored fingerprint; `None` for results from before fingerprints.
-pub type StoredFingerprints = HashMap<String, HashMap<String, Option<String>>>;
+/// Model -> task -> latest stored fingerprint. Results from before fingerprints are left out.
+pub type StoredFingerprints = HashMap<String, HashMap<String, String>>;
 
 /// HTTP client for the SpacetimeDB LLM benchmark API (spacetime-web Postgres).
 ///
@@ -238,7 +238,9 @@ impl ApiClient {
         let body: Body = resp.json().context("parse stored fingerprints")?;
         let mut stored = StoredFingerprints::new();
         for row in body.results {
-            stored.entry(row.model).or_default().insert(row.task, row.fingerprint);
+            if let Some(fingerprint) = row.fingerprint {
+                stored.entry(row.model).or_default().insert(row.task, fingerprint);
+            }
         }
         Ok(stored)
     }
