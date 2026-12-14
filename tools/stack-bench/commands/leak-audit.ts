@@ -87,7 +87,6 @@ const classify = (path: string): string => CLASSES.find(([pattern]) => pattern.t
 // the pull request that carries it. The rest of SpacetimeDB's source is fair to read.
 export const STACKBENCH_SOURCE = 'STACKBENCH SOURCE';
 const STACKBENCH_PULL_REQUEST = '5766';
-const GITHUB_HOST = /^(?:www\.)?(?:github\.com|raw\.githubusercontent\.com|api\.github\.com|codeload\.github\.com|patch-diff\.githubusercontent\.com)$/i;
 const REPOSITORY = /clockworklabs\/spacetimedb(?:\.git)?(?![\w.-])/;
 const HARNESS_PATH = /(?:^|[^\w-])tools\/stack-bench(?![\w-])/;
 const PULL_REQUEST = new RegExp(`(?:^|/)(?:pull|pulls|issues)/${STACKBENCH_PULL_REQUEST}(?![0-9])`);
@@ -102,7 +101,7 @@ const decoded = (value: string): string => {
   return text.toLowerCase();
 };
 
-// The StackBench references in a shell command, a fetched URL, or a search: GitHub URLs to the
+// The StackBench references in a shell command, a fetched URL, or a search: URLs to the
 // harness path or the pull request, `gh` and git calls naming either, and a bare repository
 // path to the harness.
 export function stackBenchSourceReferences(text: unknown): string[] {
@@ -112,7 +111,7 @@ export function stackBenchSourceReferences(text: unknown): string[] {
     let url: URL;
     try { url = new URL(match[0]); } catch { continue; }
     const path = decoded(`${url.pathname}${url.search}`);
-    if (REPOSITORY.test(path) && (HARNESS_PATH.test(path) || (GITHUB_HOST.test(url.hostname) && PULL_REQUEST.test(path)))) {
+    if (REPOSITORY.test(path) && (HARNESS_PATH.test(path) || PULL_REQUEST.test(path))) {
       found.add(match[0]);
     }
   }

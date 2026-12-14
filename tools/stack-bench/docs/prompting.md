@@ -111,8 +111,8 @@ Every agent has files and a shell. Two tool groups follow the campaign's
 and fetch tools) and `subagents`. Both are off by default, and `subagents` is
 refused for every agent, because the contamination audit cannot see what a
 sub-agent does. During coding, the container can reach public websites except
-GitHub, whatever the setting. During grading, it can reach nothing outside the
-attempt.
+GitHub, whatever the setting, and GitHub's known mirrors are blocked by name.
+During grading, it can reach nothing outside the attempt.
 
 The audit treats a fetch of StackBench's own source as contamination: anything
 under `tools/stack-bench` in `clockworklabs/SpacetimeDB` on any host, GitHub or

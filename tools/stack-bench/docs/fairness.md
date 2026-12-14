@@ -11,7 +11,8 @@ records where the stacks are treated differently, and why.
 - Seeded bugs: for each stack, every L3 check must catch one before the checks
   count as qualified.
 - The same network rules. Coding sessions cannot reach GitHub, where the checks
-  are public. Grading cannot reach anything outside the attempt.
+  are public, and its known mirrors are blocked by name. Grading cannot reach
+  anything outside the attempt.
 
 ## Spacetime gets SDK skills
 

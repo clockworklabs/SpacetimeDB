@@ -73,7 +73,9 @@ test('attempt cache attachment preserves the shared gateway and binds only its e
     assert.deepEqual(active.resources.network?.services, [{ address: '172.20.0.3', port: 4873 }]);
     // Installs reach the cache by name without a lookup.
     assert.deepEqual(commands.find(args => args[0] === 'exec')?.slice(0, 4), ['exec', '--user', '0:0', anchor]);
-    assert.equal(commands.find(args => args[0] === 'exec')?.at(-1), '172.20.0.3');
+    const hosts = commands.find(args => args[0] === 'exec')?.slice(8);
+    assert.equal(hosts?.[0], '172.20.0.3 stack-bench-npm-cache');
+    assert.ok(hosts?.includes('192.0.2.1 cdn.jsdelivr.net'), 'mirror names resolve to a rejected address');
 
     // Each mode replaces the table in one transaction, and the run's authority is released after.
     const inputs: string[] = [];

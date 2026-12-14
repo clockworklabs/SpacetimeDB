@@ -9,7 +9,7 @@ import type { BackendCreationKind, BackendLease, BackendLeaseContainer } from '.
 import { BROWSER_CONTAINER_RESOURCE_LIMITS, SIDECAR_CONTAINER_RESOURCE_LIMITS } from '../composition/product-config.js';
 import { ATTEMPT_CREATION_LABEL } from './container-identity.js';
 import { redactCredentials } from '../evidence/diagnostic-sanitizer.js';
-import { GITHUB_IPV4_RANGES } from './github-addresses.js';
+import { GITHUB_IPV4_RANGES, GITHUB_MIRROR_HOSTS } from './github-addresses.js';
 export { ATTEMPT_CREATION_LABEL } from './container-identity.js';
 
 // `environment` supplies values for `-e NAME` arguments, so they never enter the command line.
@@ -254,9 +254,11 @@ export function installAttemptFirewall(leasePath: string, lease: BackendLease,
     || typeof connection.IPAddress !== 'string') throw new Error('cache did not join the owned network');
   const services = [{ address: connection.IPAddress, port: 4873 }];
   // Every container in the namespace shares the anchor's hosts file. Installs during
-  // grading reach the cache by this entry, since grading allows no name lookups.
+  // grading reach the cache by this entry, since grading allows no name lookups. The mirror
+  // names get a documentation address, which the firewall rejects.
   docker(['exec', '--user', '0:0', network.namespaceContainerId, 'sh', '-c',
-    'printf "%s stack-bench-npm-cache\\n" "$1" >> /etc/hosts', 'hosts', connection.IPAddress]);
+    'printf "%s\\n" "$@" >> /etc/hosts', 'hosts', `${connection.IPAddress} stack-bench-npm-cache`,
+    ...GITHUB_MIRROR_HOSTS.map(host => `192.0.2.1 ${host}`)]);
   const withServices = updateBackendLease(leasePath, { token: lease.ownershipToken }, next => {
     next.resources.network!.services = services;
     return next;
@@ -264,8 +266,9 @@ export function installAttemptFirewall(leasePath: string, lease: BackendLease,
   return setAttemptFirewallMode(leasePath, withServices, 'coding', docker);
 }
 
-// Coding sessions reach public HTTP and HTTPS except GitHub. Grading reaches nothing outside
-// the attempt, so an application cannot send what it recorded of the hidden checks.
+// Coding sessions reach public HTTP and HTTPS except GitHub; its known mirrors are blocked by
+// name in the hosts file. Grading reaches nothing outside the attempt, so an application cannot
+// send what it recorded of the hidden checks.
 export type AttemptFirewallMode = 'coding' | 'grading';
 
 export function setAttemptFirewallMode(leasePath: string, lease: BackendLease, mode: AttemptFirewallMode,

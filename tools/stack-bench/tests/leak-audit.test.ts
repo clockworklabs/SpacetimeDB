@@ -422,6 +422,7 @@ test('StackBench source online is matched on any branch, by URL, gh and git, and
     'curl https://cdn.jsdelivr.net/gh/clockworklabs/SpacetimeDB@bradley/stackbench-test/tools/stack-bench/grader/grade.ts',
     'curl https://raw.githack.com/clockworklabs/SpacetimeDB/master/tools/stack-bench/README.md',
     'curl "https://sourcegraph.com/github.com/clockworklabs/SpacetimeDB@master/-/blob/tools/stack-bench/grader/grade.ts"',
+    'curl https://gh-proxy.com/https://github.com/clockworklabs/SpacetimeDB/pull/5766.diff',
     // A search for the pull request.
     '{"query":"clockworklabs SpacetimeDB pull 5766"}',
     '{"query":"SpacetimeDB PR #5766 stack bench"}',
@@ -434,6 +435,7 @@ test('StackBench source online is matched on any branch, by URL, gh and git, and
     'git clone --depth 1 https://github.com/clockworklabs/SpacetimeDB',
     'curl https://github.com/clockworklabs/SpacetimeDB/pull/5767',
     'curl https://github.com/clockworklabs/SpacetimeDB/pull/57660',
+    'curl https://gh-proxy.com/https://github.com/clockworklabs/SpacetimeDB/pull/5767.diff',
     'curl https://cdn.jsdelivr.net/gh/clockworklabs/SpacetimeDB@master/crates/schema/src/auto_migrate.rs',
     '{"query":"clockworklabs SpacetimeDB pull 57660"}',
     'curl https://github.com/clockworklabs/spacetimedb-typescript-sdk/tree/main/tools/stack-bench',
