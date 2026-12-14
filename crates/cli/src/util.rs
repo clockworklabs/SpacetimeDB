@@ -1,5 +1,4 @@
 use anyhow::Context;
-use base64::{engine::general_purpose::STANDARD_NO_PAD as BASE_64_STD_NO_PAD, Engine as _};
 use reqwest::{RequestBuilder, Url};
 use spacetimedb_auth::identity::{IncomingClaims, SpacetimeIdentityClaims};
 use spacetimedb_client_api_messages::name::GetNamesResponse;
@@ -8,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
+use crate::credentials::{self, AccessTokenError};
 use crate::login::{spacetimedb_login_and_save, DEFAULT_AUTH_HOST};
 
 pub const UNSTABLE_WARNING: &str = "WARNING: This command is UNSTABLE and subject to breaking changes.";
@@ -201,11 +201,15 @@ pub async fn get_auth_header(
     Ok(AuthHeader { token })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
 }
 impl AuthHeader {
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
     pub fn to_header(&self) -> Option<http::HeaderValue> {
         self.token.as_ref().map(|token| {
             let mut val = http::HeaderValue::try_from(["Bearer ", token].concat()).unwrap();
@@ -215,13 +219,59 @@ impl AuthHeader {
     }
 }
 
-pub fn auth_header_from_saved_token(config: &Config, anon_identity: bool) -> AuthHeader {
-    let token = if anon_identity {
-        None
-    } else {
-        config.spacetimedb_token().cloned()
+/// The saved token, without prompting to log in. No token if not logged in.
+pub async fn auth_header_from_saved_token(config: &mut Config, anon_identity: bool) -> anyhow::Result<AuthHeader> {
+    let token = match anon_identity {
+        true => None,
+        false => match saved_token(config).await? {
+            SavedToken::Token(token) => Some(token),
+            SavedToken::LoggedOut | SavedToken::Expired(_) => None,
+        },
     };
-    AuthHeader { token }
+    Ok(AuthHeader { token })
+}
+
+/// The login a command can use, from [`saved_token`].
+pub enum SavedToken {
+    /// A token to send to SpacetimeDB.
+    Token(String),
+    LoggedOut,
+    /// There was a login, but it can no longer be used and has been removed.
+    Expired(&'static str),
+}
+
+const LEGACY_LOGIN_REMOVED: &str = "You were logged in by an older version of the CLI, \
+    whose tokens cannot be revoked. That login has been removed. Run `spacetime login` to log in again.";
+
+/// The token to send to SpacetimeDB: an access token from spacetimedb.com, refreshed
+/// if needed, or a server-issued token. This is the only way commands get a token.
+pub async fn saved_token(config: &mut Config) -> anyhow::Result<SavedToken> {
+    if credentials::is_legacy_login(config) {
+        crate::logout::clear_legacy_login(config, DEFAULT_AUTH_HOST).await;
+        if config.spacetimedb_token().is_none() {
+            return Ok(SavedToken::Expired(LEGACY_LOGIN_REMOVED));
+        }
+    }
+    match credentials::access_token(&config.credentials_file()).await {
+        Ok(Some(token)) => return Ok(SavedToken::Token(token)),
+        Ok(None) => {}
+        Err(AccessTokenError::LoginExpired) => {
+            return Ok(SavedToken::Expired(
+                "Your login has expired or was revoked. Run `spacetime login` to log in again.",
+            ))
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(match config.spacetimedb_token() {
+        Some(token) => SavedToken::Token(token.clone()),
+        None => SavedToken::LoggedOut,
+    })
+}
+
+/// Whether there is a saved login, without contacting the website.
+pub fn is_logged_in(config: &Config) -> bool {
+    !credentials::is_legacy_login(config)
+        && (config.spacetimedb_token().is_some() || matches!(config.credentials_file().load(), Ok(Some(_))))
 }
 
 pub const VALID_PROTOCOLS: [&str; 2] = ["http", "https"];
@@ -388,21 +438,13 @@ impl YesOrNo {
     }
 }
 
-pub fn decode_identity(token: &String) -> anyhow::Result<String> {
-    // Here, we manually extract and decode the claims from the json web token.
-    // We do this without using the `jsonwebtoken` crate because it doesn't seem to have a way to skip signature verification.
-    // But signature verification would require getting the public key from a server, and we don't necessarily want to do that.
-    let token_parts: Vec<_> = token.split('.').collect();
-    if token_parts.len() != 3 {
-        return Err(anyhow::anyhow!("Token does not look like a JSON web token: {token}"));
-    }
-    let decoded_bytes = BASE_64_STD_NO_PAD.decode(token_parts[1])?;
-    let decoded_string = String::from_utf8(decoded_bytes)?;
+pub fn decode_identity(token: &str) -> anyhow::Result<String> {
+    // We decode the claims without verifying the signature, which would require
+    // getting the public key from a server.
+    let claims: IncomingClaims = serde_json::from_value(credentials::decode_claims(token)?)?;
+    let claims: SpacetimeIdentityClaims = claims.try_into()?;
 
-    let claims_data: IncomingClaims = serde_json::from_str(decoded_string.as_str())?;
-    let claims_data: SpacetimeIdentityClaims = claims_data.try_into()?;
-
-    Ok(claims_data.identity.to_string())
+    Ok(claims.identity.to_string())
 }
 
 pub async fn get_login_token_or_log_in(
@@ -410,8 +452,13 @@ pub async fn get_login_token_or_log_in(
     target_server: Option<&str>,
     interactive: bool,
 ) -> anyhow::Result<String> {
-    if let Some(token) = config.spacetimedb_token() {
-        return Ok(token.clone());
+    match saved_token(config).await? {
+        SavedToken::Token(token) => return Ok(token),
+        SavedToken::LoggedOut => {}
+        // Never fall back to a server-issued identity when a login stops working:
+        // databases published with it would not belong to the user.
+        SavedToken::Expired(message) if !interactive => anyhow::bail!(message),
+        SavedToken::Expired(message) => eprintln!("{message}"),
     }
 
     let full_login = interactive

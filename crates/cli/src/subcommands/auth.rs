@@ -82,9 +82,9 @@ fn api_url() -> String {
 
 /// Sends `body` to the SpacetimeAuth management API and prints the response.
 async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
-    let token = config
-        .web_session_token()
-        .ok_or_else(|| anyhow::anyhow!("You are not logged in. Run `spacetime login` first."))?;
+    let token = crate::credentials::access_token(&config.credentials_file())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("You are not logged in with spacetimedb.com. Run `spacetime login` first."))?;
 
     let response = Client::builder()
         .user_agent(concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION")))

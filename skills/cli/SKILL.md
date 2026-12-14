@@ -184,7 +184,7 @@ spacetime server clear
 # Login (opens browser)
 spacetime login
 
-# Login with token
+# Login with a refresh token, e.g. in CI (create one at https://spacetimedb.com/settings/cli-tokens)
 spacetime login --token <token>
 
 # Show login status

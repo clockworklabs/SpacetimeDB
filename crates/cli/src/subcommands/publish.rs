@@ -791,7 +791,7 @@ async fn execute_publish_configs<'a>(
                     anyhow::bail!("You need to be logged in as the owner of {name} to publish to {name}",);
                 }
                 // If we're not in the `anon_identity` case, then we have already forced the user to log in above (using `get_auth_header`), so this should be safe to unwrap.
-                let token = config.spacetimedb_token().unwrap();
+                let token = auth_header.token().unwrap();
                 let identity = decode_identity(token)?;
                 //TODO(jdetter): Have a nice name generator here, instead of using some abstract characters
                 // we should perhaps generate fun names like 'green-fire-dragon' instead

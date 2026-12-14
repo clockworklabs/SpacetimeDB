@@ -243,7 +243,7 @@ async fn print_templates_list() -> anyhow::Result<()> {
 }
 
 pub async fn check_and_prompt_login(config: &mut Config) -> anyhow::Result<bool> {
-    if config.spacetimedb_token().is_some() {
+    if crate::util::is_logged_in(config) {
         println!("{}", "You are logged in to SpacetimeDB.".green());
         return Ok(true);
     }
@@ -547,7 +547,7 @@ pub async fn exec_with_options(config: &mut Config, options: &InitOptions) -> an
         !check_and_prompt_login(config).await?
     } else {
         // In non-interactive mode, default to local deployment if not logged in
-        config.spacetimedb_token().is_none()
+        !crate::util::is_logged_in(config)
     };
 
     let is_server_only = options.server_only;

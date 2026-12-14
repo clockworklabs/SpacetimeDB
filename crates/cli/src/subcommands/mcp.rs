@@ -2,7 +2,9 @@ use crate::api::{build_client, Connection};
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
-use crate::util::{auth_header_from_saved_token, database_identity, ResponseExt, UNSTABLE_WARNING};
+use crate::util::{
+    add_auth_header_opt, auth_header_from_saved_token, database_identity, AuthHeader, ResponseExt, UNSTABLE_WARNING,
+};
 use anyhow::Context;
 use clap::{Arg, ArgMatches};
 use spacetimedb_lib::Identity;
@@ -27,8 +29,9 @@ pub fn cli() -> clap::Command {
         .after_help("Run `spacetime help mcp` for more detailed information.\n")
 }
 
-pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     eprintln!("{UNSTABLE_WARNING}\n");
+    crate::credentials::set_long_running();
 
     let database = args.get_one::<String>("database");
     let anon_identity = args.get_flag("anon_identity");
@@ -44,7 +47,8 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
 
     let conn = Connection {
         host: config.get_host_url(server)?,
-        auth_header: auth_header_from_saved_token(&config, anon_identity),
+        // Fetched for each request instead, since access tokens expire.
+        auth_header: AuthHeader::default(),
         database_identity: match database {
             Some(database) => database_identity(&config, database, server).await?,
             None => Identity::ZERO,
@@ -65,8 +69,13 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         if line.trim().is_empty() {
             continue;
         }
-        let response = client
-            .post(url.as_str())
+        let auth_header = auth_header_from_saved_token(&mut config, anon_identity)
+            .await
+            .unwrap_or_else(|e| {
+                eprintln!("Sending the request without a token: {e:#}");
+                AuthHeader::default()
+            });
+        let response = add_auth_header_opt(client.post(url.as_str()), &auth_header)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(line)
             .send()
