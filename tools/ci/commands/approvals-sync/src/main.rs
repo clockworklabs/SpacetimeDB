@@ -9,6 +9,11 @@ use std::fs;
 
 const POLICY_PATH: &str = ".claude/approvals.yml";
 
+/// The repository's own agent skills. `.claude/skills` mirrors `.agents/skills` (see
+/// `cargo ci agents-claude-sync`). Claude's review can approve a change to them, like a change in a
+/// Vibe directory, although no marker says so.
+const SKILL_DIRS: [&str; 2] = [".agents/skills", ".claude/skills"];
+
 /// Verify that `.claude/approvals.yml` matches the `.deep` and `.vibe` review tier markers.
 ///
 /// The markers are the source of truth for a path's review tier (see `AGENTS.md`). Claude Approvals
@@ -51,7 +56,7 @@ fn write_paths(policy: &mut String, patterns: impl Iterator<Item = String>) {
     }
 }
 
-/// The policy file for these Deep and Vibe directories. Every other path is Core.
+/// The policy file for these Deep and Vibe directories. Every other path but [`SKILL_DIRS`] is Core.
 fn policy(deep: &[String], vibe: &[String]) -> String {
     let mut policy = String::from(
         "\
@@ -61,11 +66,15 @@ fn policy(deep: &[String], vibe: &[String]) -> String {
 version: 1
 mode: observe
 rules:
-  - purpose: \"Core, which is every path with no marker: Claude never approves, and GitHub's own review rules decide.\"
+  - purpose: \"Core, which is every path with no marker but the agent skills: Claude never approves, and GitHub's own review rules decide.\"
 ",
     );
+    let skills = SKILL_DIRS.iter().map(|dir| format!("!{dir}/**"));
     let marked = deep.iter().chain(vibe).map(|dir| format!("!{dir}/**"));
-    write_paths(&mut policy, std::iter::once("**".to_owned()).chain(marked));
+    write_paths(
+        &mut policy,
+        std::iter::once("**".to_owned()).chain(skills).chain(marked),
+    );
     policy.push_str(
         "    verdict: { claude: comments, seats: 0 }
     advisory: [\"claude/code_review\"]  # without this line, Code Review no longer starts automatically
@@ -95,8 +104,18 @@ rules:
         );
     }
     policy.push_str(
-        "  - purpose: \"Claude never approves a change to agent instructions or review rules, in a Vibe directory too.\"
-    paths: [\"**/.claude/**\", \"**/REVIEW.md\", \"**/AGENTS.md\", \"**/CLAUDE.md\", \"**/.gitattributes\", \"**/.gitmodules\"]
+        "  - purpose: \"Agent skills: merge on Claude's review alone. Without a pass, GitHub's own review rules decide.\"\n",
+    );
+    write_paths(&mut policy, SKILL_DIRS.iter().map(|dir| format!("{dir}/**")));
+    policy.push_str(
+        "    verdict: { claude: comments, seats: 0 }  # holds on a fail, and when the review has no result
+    override:
+      - { if: \"claude/code_review = pass\", verdict: { claude: approves, seats: 0 } }
+  - purpose: \"Claude never approves a change under a .claude folder, in a Vibe directory too, except to the skills in the root one.\"
+    paths: [\"**/.claude/**\", \"!.claude/skills/**\"]
+    verdict: { claude: comments, seats: 0 }
+  - purpose: \"Claude never approves a change to agent instructions or review rules, in a Vibe directory or a skill too.\"
+    paths: [\"**/REVIEW.md\", \"**/AGENTS.md\", \"**/CLAUDE.md\", \"**/.gitattributes\", \"**/.gitmodules\"]
     verdict: { claude: comments, seats: 0 }
 ",
     );

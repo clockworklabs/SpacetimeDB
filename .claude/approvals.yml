@@ -4,9 +4,11 @@
 version: 1
 mode: observe
 rules:
-  - purpose: "Core, which is every path with no marker: Claude never approves, and GitHub's own review rules decide."
+  - purpose: "Core, which is every path with no marker but the agent skills: Claude never approves, and GitHub's own review rules decide."
     paths:
       - "**"
+      - "!.agents/skills/**"
+      - "!.claude/skills/**"
       - "!crates/commitlog/**"
       - "!crates/data-structures/**"
       - "!crates/datastore/**"
@@ -62,6 +64,16 @@ rules:
     verdict: { claude: comments, seats: 0 }  # holds on a fail, and when the review has no result
     override:
       - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 0 } }
-  - purpose: "Claude never approves a change to agent instructions or review rules, in a Vibe directory too."
-    paths: ["**/.claude/**", "**/REVIEW.md", "**/AGENTS.md", "**/CLAUDE.md", "**/.gitattributes", "**/.gitmodules"]
+  - purpose: "Agent skills: merge on Claude's review alone. Without a pass, GitHub's own review rules decide."
+    paths:
+      - ".agents/skills/**"
+      - ".claude/skills/**"
+    verdict: { claude: comments, seats: 0 }  # holds on a fail, and when the review has no result
+    override:
+      - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 0 } }
+  - purpose: "Claude never approves a change under a .claude folder, in a Vibe directory too, except to the skills in the root one."
+    paths: ["**/.claude/**", "!.claude/skills/**"]
+    verdict: { claude: comments, seats: 0 }
+  - purpose: "Claude never approves a change to agent instructions or review rules, in a Vibe directory or a skill too."
+    paths: ["**/REVIEW.md", "**/AGENTS.md", "**/CLAUDE.md", "**/.gitattributes", "**/.gitmodules"]
     verdict: { claude: comments, seats: 0 }
