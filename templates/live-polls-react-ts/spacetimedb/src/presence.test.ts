@@ -93,6 +93,17 @@ describe('Room attendance', () => {
 
     guest(ctx => module.joinRoom(ctx, { code }));
     expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 1 }]);
+    host(ctx => module.vote(ctx, { code, pollId, choice: 0 }));
+    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 2 }]);
+
+    // A ballot stays in the poll when its voter leaves.
+    guest(ctx => module.leaveRoom(ctx, { code }));
+    expect(attendance()).toEqual([{ code, online: 1, pollId, voted: 1 }]);
+    host(ctx => module.leaveRoom(ctx, { code }));
+    expect(attendance()).toEqual([{ code, online: 0, pollId, voted: 0 }]);
+    guest(ctx => module.joinRoom(ctx, { code }));
+    host(ctx => module.joinRoom(ctx, { code }));
+    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 2 }]);
     host(ctx => module.setPollOpen(ctx, { code, pollId, open: false }));
     expect(attendance()).toEqual([
       { code, online: 2, pollId: undefined, voted: 0 },

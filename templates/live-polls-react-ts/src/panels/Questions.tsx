@@ -10,22 +10,23 @@ import {
   Undo2,
   VenetianMask,
 } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, memo, useId, useState } from 'react';
 import { useReducer } from 'spacetimedb/react';
 import { QUESTION_LIMIT } from '../../spacetimedb/src/limits';
 import { reducers } from '../module_bindings';
 import type { Question } from '../module_bindings/types';
 import { Orbit } from './Orbit';
+import './questions.css';
 
 type QuestionsProps = {
   onPresent: (id: bigint) => void;
   code: string;
   host: boolean;
-  questions: readonly Question[];
+  questions: { open: readonly Question[]; answered: readonly Question[] };
   upvotes: readonly { questionId: bigint }[];
 };
 
-export function Questions({
+export const Questions = memo(function Questions({
   code,
   host,
   questions,
@@ -47,15 +48,9 @@ export function Questions({
   const [showAnswered, setShowAnswered] = useState(false);
 
   const votedIds = new Set(upvotes.map(vote => vote.questionId));
-  const answeredCount = questions.filter(question => question.answered).length;
-  const visible = questions.filter(
-    question => question.answered === showAnswered
-  );
-  visible.sort((a, b) => {
-    if (sort === 'top' && a.upvotes !== b.upvotes) return b.upvotes - a.upvotes;
-    // The server assigns IDs in the order questions are posted.
-    return Number(b.id - a.id);
-  });
+  const list = showAnswered ? questions.answered : questions.open;
+  const visible =
+    sort === 'top' ? list : [...list].sort((a, b) => Number(b.id - a.id));
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -156,14 +151,14 @@ export function Questions({
             aria-pressed={!showAnswered}
             onClick={() => setShowAnswered(false)}
           >
-            Open <span>{questions.length - answeredCount}</span>
+            Open <span>{questions.open.length}</span>
           </button>
           <button
             type="button"
             aria-pressed={showAnswered}
             onClick={() => setShowAnswered(true)}
           >
-            Answered <span>{answeredCount}</span>
+            Answered <span>{questions.answered.length}</span>
           </button>
         </div>
         <label className="menu-select">
@@ -255,13 +250,13 @@ export function Questions({
           <h3>
             {showAnswered
               ? 'No answered questions'
-              : questions.length
+              : questions.answered.length
                 ? 'No open questions'
                 : 'No questions yet'}
           </h3>
           {!showAnswered && (
             <p>
-              {questions.length
+              {questions.answered.length
                 ? 'Ask another question above.'
                 : 'Be the first to ask a question.'}
             </p>
@@ -275,4 +270,4 @@ export function Questions({
       )}
     </section>
   );
-}
+});

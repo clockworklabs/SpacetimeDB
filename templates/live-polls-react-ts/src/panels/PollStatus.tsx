@@ -1,23 +1,22 @@
 import { useEffect, useState } from 'react';
 import { UsersRound } from 'lucide-react';
-import type { Poll } from '../module_bindings/types';
+import type { Poll, RoomAttendanceSummary } from '../module_bindings/types';
 
-export type Participation = { online: number; voted: number; pollId?: bigint };
-
-export function Countdown({ poll }: { poll: Poll }) {
-  const { endsAt, seconds } = poll;
-  if (!endsAt) return null;
-  const end = Number(endsAt.microsSinceUnixEpoch / 1000n);
-  return <Timer key={end} end={end} seconds={seconds} />;
+function secondsLeft(end: number, duration: number) {
+  return Math.max(
+    0,
+    Math.min(duration, Math.ceil((end - performance.now()) / 1000))
+  );
 }
 
-function Timer({ end, seconds }: { end: number; seconds: number }) {
-  const [now, setNow] = useState(Date.now);
+export function Countdown({ end, seconds }: { end: number; seconds: number }) {
+  const [left, setLeft] = useState(() => secondsLeft(end, seconds));
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const tick = () => setLeft(secondsLeft(end, seconds));
+    tick();
+    const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, []);
-  const left = Math.max(0, Math.min(seconds, Math.ceil((end - now) / 1000)));
+  }, [end, seconds]);
   return (
     <span className="countdown" role="timer" data-urgent={left <= 5}>
       <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -40,7 +39,7 @@ export function PollStatus({
   attendance,
 }: {
   poll: Poll;
-  attendance: Participation;
+  attendance: RoomAttendanceSummary;
 }) {
   const progress =
     poll.open && attendance.pollId === poll.id && attendance.online > 0;

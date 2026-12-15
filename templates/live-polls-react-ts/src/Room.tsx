@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChartColumn,
@@ -11,10 +11,12 @@ import { ShareRoom } from './ShareRoom';
 import { useSpacetimeDB } from 'spacetimedb/react';
 import { Reactions, Presence } from './Audience';
 import { usePollActions } from './panels/usePollActions';
+import { Countdown } from './panels/PollStatus';
 import { Polls } from './panels/Polls';
 import { Questions } from './panels/Questions';
 import { Stage, type StageView } from './Stage';
 import { useRoom } from './useRoom';
+import { useServerClock } from './useServerClock';
 
 export function Room({ code }: { code: string }) {
   const { data, failed } = useRoom(code);
@@ -26,12 +28,13 @@ export function Room({ code }: { code: string }) {
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [presentation, setPresentation] = useState<StageView | null>(null);
   const actions = usePollActions(code);
-  const room = data?.room;
+  const serverOrigin = useServerClock();
+  const room = data?.roomByCode;
 
-  function present(view: StageView) {
+  const present = useCallback((view: StageView) => {
     setPresentation(view);
     stage.current?.showModal();
-  }
+  }, []);
 
   if (failed || !data || !room) {
     const message = failed
@@ -51,15 +54,19 @@ export function Room({ code }: { code: string }) {
   }
 
   const host = identity ? room.host.isEqual(identity) : false;
-  const history = [...data.polls].sort(
-    (a, b) =>
-      Number(
-        b.openedAt.microsSinceUnixEpoch - a.openedAt.microsSinceUnixEpoch
-      ) || Number(b.id - a.id)
-  );
+  const history = data.roomPolls;
   const live = history.find(p => p.open);
-  const poll =
-    history.find(p => p.id === actions.historyId) ?? live ?? history[0];
+  const selected =
+    actions.historyId === undefined
+      ? undefined
+      : history.find(p => p.id === actions.historyId);
+  const poll = selected ?? live ?? history[0];
+  const countdown = poll?.endsAt && serverOrigin !== undefined && (
+    <Countdown
+      end={Number(poll.endsAt.microsSinceUnixEpoch / 1000n) - serverOrigin}
+      seconds={poll.seconds}
+    />
+  );
 
   function switchPanel(next: boolean) {
     setQuestionsOpen(next);
@@ -86,7 +93,7 @@ export function Room({ code }: { code: string }) {
             <span>
               Room <strong>{code}</strong>
             </span>
-            {isActive && <Presence online={data.attendance.online} />}
+            {isActive && <Presence online={data.roomAttendance.online} />}
           </p>
         </div>
         <Reactions code={code} stage={reactionTarget} />
@@ -123,7 +130,7 @@ export function Room({ code }: { code: string }) {
         </button>
         <button aria-pressed={questionsOpen} onClick={() => switchPanel(true)}>
           <MessagesSquare size={18} /> Q&amp;A{' '}
-          <span>{data.questions.filter(q => !q.answered).length}</span>
+          <span>{data.roomQuestions.open.length}</span>
         </button>
       </div>
       <fieldset
@@ -132,20 +139,22 @@ export function Room({ code }: { code: string }) {
         disabled={!isActive}
       >
         <Polls
-          drafts={data.drafts}
-          attendance={data.attendance}
+          drafts={data.myDrafts}
+          attendance={data.roomAttendance}
+          countdown={countdown}
           host={host}
           history={history}
+          live={live}
           poll={poll}
           actions={actions}
-          votes={data.votes}
+          votes={data.myVotes}
         />
         <Questions
           onPresent={present}
           code={code}
           host={host}
-          questions={data.questions}
-          upvotes={data.upvotes}
+          questions={data.roomQuestions}
+          upvotes={data.myUpvotes}
         />
       </fieldset>
       {host && (
@@ -159,13 +168,14 @@ export function Room({ code }: { code: string }) {
             <Stage
               reactionTarget={setReactionTarget}
               actions={actions}
-              next={data.drafts[0]?.id}
+              next={data.myDrafts[0]?.id}
               live={live}
-              attendance={data.attendance}
+              attendance={data.roomAttendance}
+              countdown={countdown}
               initialView={presentation}
               room={room}
               poll={poll}
-              questions={data.questions}
+              openQuestions={data.roomQuestions.open}
               onExit={() => stage.current?.close()}
             />
           )}

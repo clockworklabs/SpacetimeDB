@@ -4,6 +4,7 @@ import { Flame, HandHeart, Heart, Sparkles, UsersRound } from 'lucide-react';
 import { useReducer, useSpacetimeDB } from 'spacetimedb/react';
 import {
   reducers,
+  tables,
   type DbConnection,
   type EventContext,
 } from './module_bindings';
@@ -64,7 +65,7 @@ export function Reactions({
         ready = true;
       })
       .onError(() => setError('Reactions unavailable.'))
-      .subscribe(`SELECT * FROM room_reactions('${code}')`);
+      .subscribe(`SELECT * FROM ${tables.roomReactions.sourceName}('${code}')`);
     return () => {
       table.removeOnInsert(insert);
       table.removeOnDelete(remove);

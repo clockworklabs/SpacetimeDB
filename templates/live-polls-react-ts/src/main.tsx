@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { SpacetimeDBProvider } from 'spacetimedb/react';
 import { DbConnection } from './module_bindings';
 import './index.css';
+import './panels/panels.css';
 import { App } from './App';
 
 const host = import.meta.env.VITE_SPACETIMEDB_HOST ?? 'ws://localhost:3000';

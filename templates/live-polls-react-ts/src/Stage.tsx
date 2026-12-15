@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   ArrowUp,
   ChartColumn,
@@ -13,10 +13,15 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useSpacetimeDB } from 'spacetimedb/react';
-import type { Poll, Question, Room } from './module_bindings/types';
+import type {
+  Poll,
+  Question,
+  Room,
+  RoomAttendanceSummary,
+} from './module_bindings/types';
 import { Presence } from './Audience';
 import { PollControls } from './panels/PollControls';
-import { Countdown, PollStatus, type Participation } from './panels/PollStatus';
+import { PollStatus } from './panels/PollStatus';
 import type { PollActions } from './panels/usePollActions';
 import { Results } from './panels/Results';
 import { Signal } from './Signal';
@@ -32,8 +37,9 @@ type StageProps = {
   actions: PollActions;
   live?: Poll;
   next?: bigint;
-  attendance: Participation;
-  questions: Question[];
+  attendance: RoomAttendanceSummary;
+  countdown: ReactNode;
+  openQuestions: readonly Question[];
   reactionTarget: (node: HTMLDivElement | null) => void;
   onExit: () => void;
 };
@@ -41,23 +47,21 @@ type StageProps = {
 export function Stage({
   room,
   poll,
-  questions,
+  openQuestions,
   initialView,
   actions,
   live,
   next,
   attendance,
+  countdown,
   onExit,
   reactionTarget,
 }: StageProps) {
   const { isActive } = useSpacetimeDB();
   const [view, setView] = useState(initialView);
-  const featured = questions.find(q => q.id === view && !q.answered);
+  const featured = openQuestions.find(q => q.id === view);
   const controls = !live || live.id === poll?.id;
-  const top = questions
-    .filter(q => !q.answered)
-    .sort((a, b) => b.upvotes - a.upvotes || Number(b.id - a.id))
-    .slice(0, 3);
+  const top = openQuestions.slice(0, 3);
 
   const showingPoll = view === 'poll' && poll;
   const invitation = (
@@ -133,7 +137,7 @@ export function Stage({
                 </div>
                 <h2>{poll.prompt}</h2>
               </div>
-              <Countdown poll={poll} />
+              {countdown}
               <Results key={poll.id.toString()} poll={poll} />
               {invitation}
               <PollStatus poll={poll} attendance={attendance} />

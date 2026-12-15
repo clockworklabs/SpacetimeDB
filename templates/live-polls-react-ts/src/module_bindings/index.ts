@@ -50,6 +50,7 @@ import ToggleUpvoteReducer from './toggle_upvote_reducer';
 import VoteReducer from './vote_reducer';
 
 // Import all procedure arg schemas
+import * as ServerTimeProcedure from './server_time_procedure';
 
 // Import all table schema definitions
 import MyDraftsRow from './my_drafts_table';
@@ -150,7 +151,13 @@ const reducersSchema = __reducers(
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
-const proceduresSchema = __procedures();
+const proceduresSchema = __procedures(
+  __procedureSchema(
+    'server_time',
+    ServerTimeProcedure.params,
+    ServerTimeProcedure.returnType
+  )
+);
 
 /** The remote SpacetimeDB module schema, both runtime and type information. */
 const REMOTE_MODULE = {

@@ -1,3 +1,4 @@
+import type { Identity } from 'spacetimedb';
 import { ScheduleAt, SenderError, t } from 'spacetimedb/server';
 import { reaction } from './presenceSchema';
 import spacetime from './schema';
@@ -56,22 +57,29 @@ export const roomAttendance = spacetime.anonymousView(
   ({ db }, { code }) => {
     if (!db.room.code.find(code)) return [];
 
-    const pollId = db.poll.byRoomAndOpen.filter([code, true]).next().value?.id;
-    const identities = new Set<string>();
-    let voted = 0;
+    const poll = db.poll.byRoomAndOpen.filter([code, true]).next().value;
+    const online = new Map<string, Identity>();
     for (const { attendee } of db.attendance.code.filter(code)) {
-      const key = attendee.toHexString();
-      if (identities.has(key)) continue;
-      identities.add(key);
-      if (
-        pollId !== undefined &&
-        !db.pollVote.byRoomVoterAndPoll.filter([code, attendee, pollId]).next()
-          .done
-      ) {
-        voted++;
+      online.set(attendee.toHexString(), attendee);
+    }
+
+    // Count the intersection. After people leave, ballots can outnumber attendees.
+    let voted = 0;
+    if (poll && poll.total <= online.size) {
+      for (const { voter } of db.pollVote.pollId.filter(poll.id)) {
+        if (online.has(voter.toHexString())) voted++;
+      }
+    } else if (poll) {
+      for (const attendee of online.values()) {
+        const ballots = db.pollVote.byRoomVoterAndPoll.filter([
+          code,
+          attendee,
+          poll.id,
+        ]);
+        if (!ballots.next().done) voted++;
       }
     }
-    return [{ code, pollId, online: identities.size, voted }];
+    return [{ code, pollId: poll?.id, online: online.size, voted }];
   }
 );
 

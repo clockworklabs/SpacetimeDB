@@ -35,11 +35,14 @@ The QR code contains the current page URL. A localhost link works only on this c
 - `spacetimedb/src/views.ts` exposes room data and aggregate counts. Only the sender can read their own votes and upvotes through the views. Questions have no author field.
 - `spacetimedb/src/reducers.ts` checks the host identity and updates ballots in one transaction. For hidden polls, it counts votes per option only on reveal. A scheduled reducer closes each timed poll. The vote reducer also checks the deadline.
 - `spacetimedb/src/presence.ts` tracks connections and removes them on disconnect. The server limits each identity to one reaction per 800 ms and each room to 128 active reactions. Reactions expire after five seconds.
-- `src/useRoom.ts` subscribes to seven views for the current room. `src/Audience.tsx` subscribes separately to new reactions. `src/panels/` contains the poll and Q&A controls.
+- `src/useServerClock.ts` samples the `server_time` procedure on connect, reconnect, and tab return. The presenter and audience count down to the same server deadline using a monotonic clock.
+- `src/useRoom.ts` subscribes to seven views for the current room and refreshes only the views that change. `src/Audience.tsx` subscribes separately to new reactions. `src/panels/` contains the poll and Q&A controls.
 - `src/main.tsx` saves the identity token in local storage for this database. Use the same browser profile and room link to return as host. Clearing site data loses that access.
 
 This example allows 200 questions per room. Rooms persist until you remove the data. Codes are invitations, not authentication. For public events, consider sign-in, limits on requests, and a retention policy.
 
 ## Development
 
-After setup, run `npm test` for the server tests and `npm run build` to check both TypeScript projects and build the client. Run `npm run spacetime:generate` after a schema change if `spacetime dev` is not running.
+Run `npm test` for the server tests and `npm run build` to check both TypeScript projects and build the client.
+
+After a schema change, run `npm run spacetime:generate` from the project root, even while `spacetime dev` is running. The default project has no automatic binding generation target. You can skip this command if you configure a TypeScript generate target in `spacetime.json`.

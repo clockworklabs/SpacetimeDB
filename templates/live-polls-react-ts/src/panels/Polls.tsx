@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   ChartColumn,
   ChevronDown,
@@ -10,22 +11,28 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import type { Draft, Poll } from '../module_bindings/types';
+import type {
+  Draft,
+  Poll,
+  RoomAttendanceSummary,
+} from '../module_bindings/types';
 import { Orbit } from './Orbit';
 import { PollComposer } from './PollComposer';
 import { PollControls } from './PollControls';
-import { Countdown, PollStatus, type Participation } from './PollStatus';
+import { PollStatus } from './PollStatus';
 import { Results } from './Results';
 import type { PollActions } from './usePollActions';
-import './live.css';
+import './polls.css';
 
 type PollsProps = {
   host: boolean;
   history: Poll[];
+  live?: Poll;
   poll?: Poll;
   drafts: Draft[];
   actions: PollActions;
-  attendance: Participation;
+  attendance: RoomAttendanceSummary;
+  countdown: ReactNode;
   votes: readonly { pollId: bigint; choice: number }[];
 };
 
@@ -106,13 +113,14 @@ function Queue({
 export function Polls({
   host,
   history,
+  live,
   poll,
   drafts,
   votes,
   attendance,
+  countdown,
   actions,
 }: PollsProps) {
-  const live = history.find(p => p.open);
   const selected = votes.find(entry => entry.pollId === poll?.id)?.choice;
   const first = !poll && !drafts.length;
 
@@ -158,7 +166,7 @@ export function Polls({
                 Results hidden
               </span>
             )}
-            <Countdown poll={poll} />
+            {countdown}
           </div>
           <h3>{poll.prompt}</h3>
           <Results

@@ -6,3 +6,7 @@
 import { type Infer as __Infer } from 'spacetimedb';
 
 // Import all procedure arg schemas
+import * as ServerTimeProcedure from '../server_time_procedure';
+
+export type ServerTimeArgs = __Infer<typeof ServerTimeProcedure.params>;
+export type ServerTimeResult = __Infer<typeof ServerTimeProcedure.returnType>;

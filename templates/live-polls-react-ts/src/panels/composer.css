@@ -1,3 +1,106 @@
+.starters {
+  clear: both;
+  margin-top: 34px;
+}
+.starters p {
+  margin-bottom: 12px;
+}
+.starters button {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 15px;
+  padding: 14px 16px;
+  margin-top: 9px;
+  background: #1b1f25;
+  border: 1px solid #30353d;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  transition:
+    background 0.18s,
+    border-color 0.18s;
+}
+.starters button:hover {
+  border-color: #56605f;
+  background: #21272b;
+}
+.starters strong {
+  display: block;
+  font-size: 0.99rem;
+  color: var(--text);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.tile {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: #4cf49016;
+  color: var(--green);
+  border-radius: 12px;
+}
+.starters button:nth-of-type(2) .tile {
+  background: #b7a2ff20;
+  color: var(--violet);
+}
+.starters button:nth-of-type(3) .tile {
+  background: #ffb6691c;
+  color: #ffc27f;
+}
+.dialog.poll-composer {
+  width: min(520px, 94vw);
+}
+.poll-composer > form,
+.poll-composer-options {
+  display: grid;
+  gap: 10px;
+}
+.prompt-label,
+.poll-composer-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.prompt-label {
+  margin-bottom: 0;
+  min-height: 32px;
+}
+.prompt-label .menu-select {
+  min-height: 32px;
+  color: var(--green);
+  font-size: 0.8rem;
+}
+.poll-composer label:not(.menu-select),
+.poll-composer legend {
+  font-size: 0.88rem;
+  font-weight: 550;
+}
+.poll-composer fieldset {
+  padding: 0;
+  margin: 8px 0;
+  border: none;
+  min-width: 0;
+}
+.poll-composer legend {
+  margin-bottom: 10px;
+  padding: 0;
+}
+.poll-composer-option input {
+  padding: 11px 14px;
+  flex: 1;
+}
+.poll-add-option {
+  margin-top: 10px;
+}
+.poll-composer-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
 .poll-composer-title {
   display: flex;
   align-items: center;
@@ -129,6 +232,15 @@
 
 .button.poll-queue-button svg {
   color: var(--violet);
+}
+@media (max-width: 560px) {
+  .starters {
+    margin-top: 24px;
+  }
+  .starters button {
+    padding: 12px;
+    gap: 10px;
+  }
 }
 
 @media (max-width: 380px) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Trophy } from 'lucide-react';
 import type { Poll } from '../module_bindings/types';
-import './panels.css';
+import './results.css';
 
 type ResultsProps = {
   poll: Pick<Poll, 'options' | 'counts' | 'open' | 'hidden'>;

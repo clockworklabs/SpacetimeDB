@@ -1,97 +1,106 @@
 import { useEffect, useState } from 'react';
 import { useSpacetimeDB } from 'spacetimedb/react';
-import type { DbConnection, EventContext } from './module_bindings';
+import {
+  tables,
+  type DbConnection,
+  type EventContext,
+} from './module_bindings';
 import { CODE_PATTERN } from '../spacetimedb/src/limits';
 
-function snapshot({ db }: DbConnection, code: string) {
+function roomViews(db: DbConnection['db'], code: string) {
+  // The cache can still contain rows from the room we just left.
   const inRoom = (row: { code: string }) => row.code === code;
   return {
-    room: [...db.roomByCode.iter()].find(inRoom),
-    polls: [...db.roomPolls.iter()].filter(inRoom),
-    drafts: [...db.myDrafts.iter()]
-      .filter(inRoom)
-      .sort((a, b) => Number(a.id - b.id)),
-    attendance: [...db.roomAttendance.iter()].find(inRoom) ?? {
-      code,
-      online: 0,
-      voted: 0,
-      pollId: undefined,
+    roomByCode: () => [...db.roomByCode.iter()].find(inRoom),
+    roomPolls: () =>
+      [...db.roomPolls.iter()]
+        .filter(inRoom)
+        .sort(
+          (a, b) =>
+            Number(
+              b.openedAt.microsSinceUnixEpoch - a.openedAt.microsSinceUnixEpoch
+            ) || Number(b.id - a.id)
+        ),
+    myDrafts: () =>
+      [...db.myDrafts.iter()]
+        .filter(inRoom)
+        .sort((a, b) => Number(a.id - b.id)),
+    roomAttendance: () =>
+      [...db.roomAttendance.iter()].find(inRoom) ?? {
+        code,
+        online: 0,
+        voted: 0,
+        pollId: undefined,
+      },
+    roomQuestions: () => {
+      const ranked = [...db.roomQuestions.iter()]
+        .filter(inRoom)
+        .sort((a, b) => b.upvotes - a.upvotes || Number(b.id - a.id));
+      return {
+        open: ranked.filter(q => !q.answered),
+        answered: ranked.filter(q => q.answered),
+      };
     },
-    questions: [...db.roomQuestions.iter()].filter(inRoom),
-    votes: [...db.myVotes.iter()].filter(inRoom),
-    upvotes: [...db.myUpvotes.iter()].filter(inRoom),
+    myVotes: () => [...db.myVotes.iter()].filter(inRoom),
+    myUpvotes: () => [...db.myUpvotes.iter()].filter(inRoom),
   };
 }
+
+type Views = ReturnType<typeof roomViews>;
+type RoomData = { [K in keyof Views]: ReturnType<Views[K]> };
 
 export function useRoom(code: string) {
   const { getConnection, isActive } = useSpacetimeDB();
   const connection = getConnection() as DbConnection | null;
-  const [data, setData] = useState<ReturnType<typeof snapshot>>();
+  const [data, setData] = useState<RoomData>();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!connection || !CODE_PATTERN.test(code)) return;
 
-    // Parameterized views need SQL. Only the validated six-character code goes into it.
-    const views = [
-      'room_by_code',
-      'room_polls',
-      'room_questions',
-      'my_drafts',
-      'room_attendance',
-      'my_votes',
-      'my_upvotes',
-    ];
+    const read = roomViews(connection.db, code);
+    const keys = Object.keys(read) as (keyof Views)[];
     let ready = false;
-    let lastEvent: EventContext['event']['id'] | undefined;
-    const refresh = ({ event }: EventContext) => {
-      // The cache already contains all changes from this transaction.
-      if (!ready || event.id === lastEvent) return;
-      lastEvent = event.id;
-      setData(snapshot(connection, code));
-    };
-    const {
-      roomByCode,
-      roomPolls,
-      roomQuestions,
-      myDrafts,
-      myUpvotes,
-      myVotes,
-      roomAttendance,
-    } = connection.db;
-    const tables = [
-      roomByCode,
-      roomPolls,
-      roomQuestions,
-      myDrafts,
-      myUpvotes,
-      myVotes,
-      roomAttendance,
-    ];
-    for (const table of tables) {
+    const listeners = keys.map(key => {
+      const table = connection.db[key];
+      let lastEvent: EventContext['event']['id'] | undefined;
+      const refresh = ({ event }: EventContext) => {
+        // The cache already has the whole transaction. Read each changed view once.
+        if (!ready || event.id === lastEvent) return;
+        lastEvent = event.id;
+        const value = read[key]();
+        setData(current => current && { ...current, [key]: value });
+      };
       table.onInsert(refresh);
       table.onDelete(refresh);
-    }
+      return () => {
+        table.removeOnInsert(refresh);
+        table.removeOnDelete(refresh);
+      };
+    });
+
+    // Parameterized views need SQL. Only the validated room code goes into it.
     const subscription = connection
       .subscriptionBuilder()
       .onApplied(() => {
         ready = true;
         setFailed(false);
-        setData(snapshot(connection, code));
+        setData(
+          Object.fromEntries(keys.map(key => [key, read[key]()])) as RoomData
+        );
       })
       .onError(() => setFailed(true))
-      .subscribe(views.map(view => `SELECT * FROM ${view}('${code}')`));
+      .subscribe(
+        keys.map(key => `SELECT * FROM ${tables[key].sourceName}('${code}')`)
+      );
 
     return () => {
-      for (const table of tables) {
-        table.removeOnInsert(refresh);
-        table.removeOnDelete(refresh);
-      }
+      for (const remove of listeners) remove();
       if (!subscription.isEnded()) subscription.unsubscribe();
     };
   }, [connection, code]);
 
-  const joinedCode = data?.room?.code;
+  const joinedCode = data?.roomByCode?.code;
   useEffect(() => {
     if (!connection || !joinedCode || !isActive) return;
     let cancelled = false;
