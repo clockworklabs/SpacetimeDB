@@ -115,6 +115,27 @@ fn players_at_level_0(ctx: &AnonymousViewContext) -> Vec<Player> {
         .collect()
 }
 
+#[view(accessor = players_at_level, public)]
+fn players_at_level(ctx: &AnonymousViewContext, level: u64) -> Vec<Player> {
+    ctx.db
+        .player_level()
+        .level()
+        .filter(level)
+        .filter_map(|p| ctx.db.player().entity_id().find(p.entity_id))
+        .collect()
+}
+
+#[view(accessor = players_by_location, public)]
+fn players_by_location(ctx: &AnonymousViewContext, active: bool, min_x: i32) -> Vec<Player> {
+    ctx.db
+        .player_location()
+        .active()
+        .filter(active)
+        .filter(|loc| loc.x >= min_x)
+        .filter_map(|loc| ctx.db.player().entity_id().find(loc.entity_id))
+        .collect()
+}
+
 #[view(accessor = nearby_players, public)]
 pub fn nearby_players(ctx: &ViewContext) -> Vec<PlayerLocation> {
     ctx.db
