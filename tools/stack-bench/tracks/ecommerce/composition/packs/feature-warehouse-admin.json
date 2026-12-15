@@ -37,10 +37,26 @@
         "id": "ecommerce.feature.warehouse-admin.hooks",
         "path": "contracts/warehouse-administration.md",
         "order": 2500,
+        "until": "## Stock data interface",
         "modes": [
           "fresh",
           "upgrade"
         ]
+      },
+      {
+        "id": "ecommerce.feature.warehouse-admin.hooks.stock-data",
+        "path": "contracts/warehouse-administration.md",
+        "order": 2501,
+        "from": "## Stock data interface",
+        "until": "<!-- interface:http -->",
+        "modes": ["fresh", "upgrade"]
+      },
+      {
+        "id": "ecommerce.feature.warehouse-admin.hooks.web-operations",
+        "path": "contracts/warehouse-administration.md",
+        "order": 2502,
+        "from": "<!-- interface:http -->",
+        "modes": ["fresh", "upgrade"]
       }
     ]
   },

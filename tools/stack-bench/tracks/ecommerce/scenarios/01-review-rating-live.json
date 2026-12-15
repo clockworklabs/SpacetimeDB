@@ -46,13 +46,15 @@
           "desc": "the average rating reflects both reviewers and updates live",
           "points": 1,
           "steps": [
+            { "do": "markPage", "actors": ["author"] },
             { "do": "openItem", "actor": "other", "item": "Gaming Mouse" },
             {"do":"click","actor":"other","testid":"review-toggle","unlessVisible":"review-rating","ifAvailable":true},
             { "do": "fill", "actor": "other", "testid": "review-rating", "text": "4" },
             { "do": "fill", "actor": "other", "testid": "review-input", "text": "does the job" },
             { "do": "click", "actor": "other", "testid": "review-submit" },
             { "do": "expectNumber", "actor": "other", "testid": "review-average", "equals": 3, "within": 10000 },
-            { "do": "expectAgreement", "actors": ["author", "other"], "testid": "review-average", "numeric": true, "within": 10000 }
+            { "do": "expectAgreement", "actors": ["author", "other"], "testid": "review-average", "numeric": true, "within": 10000 },
+            { "do": "expectSamePage", "actors": ["author"] }
           ],
           "statedBy": "each item shows its average rating, which updates live as reviews arrive"
         }

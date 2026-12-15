@@ -36,6 +36,7 @@ interface Locator {
   click(options?: unknown): Promise<void>;
   count(): Promise<number>;
   isEnabled(): Promise<boolean>;
+  isVisible(): Promise<boolean>;
   waitFor(options?: unknown): Promise<void>;
 }
 
@@ -709,9 +710,15 @@ async function clickConcurrently(
       await locator.waitFor({ state: 'visible', timeout: input.readyWithin ?? 15000 });
       if (!await locator.isEnabled()) return target.actor;
       // A forced click presses the control's position. Scroll it where nothing, such as a
-      // sticky header, covers it; a control that stays covered keeps the forced click.
-      await locator.click({ trial: true, timeout: input.within ?? concurrency.defaultWithin }).catch(() => {});
-      return null;
+      // sticky header, covers it. On a control that stays covered it would press the cover instead.
+      const covered = () => locator.click({ trial: true, timeout: input.within ?? concurrency.defaultWithin })
+        .then(() => false, error => /intercepts pointer events/i.test(String(error)));
+      if (!await covered()) return null;
+      const overlayClose = actorFor(capabilities, target.actor).loc('overlay-close');
+      if (await overlayClose.isVisible()) await overlayClose.click({ timeout: concurrency.defaultWithin });
+      if (!await covered()) return null;
+      readyTimedOut = true;
+      return target.actor;
     } catch (error) {
       if (errorShape(error).name !== 'TimeoutError') throw error;
       readyTimedOut = true;

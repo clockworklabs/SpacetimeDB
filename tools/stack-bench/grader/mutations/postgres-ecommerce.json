@@ -3992,6 +3992,66 @@
           "replace": "    // Stock alerts are delivered by the restock paths.\n\n"
         }
       ]
+    },
+    {
+      "id": "stock-changes-reload-the-page",
+      "scenario": "tracks/ecommerce/scenarios/01-external-live-sync.json",
+      "targets": [
+        "ecommerce.spec.external-data-sync.external-stock.901a"
+      ],
+      "desc": "Show changed stock by reloading the whole page instead of updating it.",
+      "file": "client/src/App.tsx",
+      "edits": [
+        {
+          "find": "socket.on(\"items:update\", (payload: { items: Item[] }) => setItems(payload.items));",
+          "replace": "socket.on(\"items:update\", (payload: { items: Item[] }) => setItems(shown => { if (shown.length && JSON.stringify(shown) !== JSON.stringify(payload.items)) window.location.reload(); return payload.items; }));"
+        }
+      ]
+    },
+    {
+      "id": "reload-shortens-the-username",
+      "scenario": "tracks/ecommerce/scenarios/01-account-reload.json",
+      "targets": [
+        "ecommerce.spec.state-durability.session-reload.1e"
+      ],
+      "desc": "Show a different username after a page reload.",
+      "file": "server/src/index.ts",
+      "edits": [
+        {
+          "find": "res.json({ account: req.account ?? null });",
+          "replace": "res.json({ account: req.account ? { ...req.account, username: req.account.username.slice(0, 3) } : null });"
+        }
+      ]
+    },
+    {
+      "id": "due-restock-goes-to-the-wrong-warehouse",
+      "scenario": "tracks/ecommerce/scenarios/03-scheduled-restock-apply.json",
+      "targets": [
+        "ecommerce.l3.scheduled-restocks.scheduled-restocks.305a"
+      ],
+      "desc": "Add a due restock to a different warehouse than the one chosen.",
+      "file": "server/src/progression.ts",
+      "edits": [
+        {
+          "find": "[restock.item_id, restock.warehouse_id, restock.quantity]);\n      await client.query(`UPDATE scheduled_restock SET applied = true",
+          "replace": "[restock.item_id, (await client.query(`SELECT id FROM warehouse WHERE id <> $1 ORDER BY id LIMIT 1`, [restock.warehouse_id])).rows[0].id, restock.quantity]);\n      await client.query(`UPDATE scheduled_restock SET applied = true"
+        }
+      ]
+    },
+    {
+      "id": "restock-runs-twenty-seconds-early",
+      "scenario": "tracks/ecommerce/scenarios/03-server-time.json",
+      "targets": [
+        "ecommerce.l3.server-time.server-time.312a"
+      ],
+      "desc": "Apply a scheduled restock twenty seconds before it is due.",
+      "file": "server/src/progression.ts",
+      "edits": [
+        {
+          "find": "`SELECT * FROM scheduled_restock WHERE due_at <= now() AND cancelled = false AND applied = false FOR UPDATE`,",
+          "replace": "`SELECT * FROM scheduled_restock WHERE due_at <= now() + interval '20 seconds' AND cancelled = false AND applied = false FOR UPDATE`,"
+        }
+      ]
     }
   ]
 }

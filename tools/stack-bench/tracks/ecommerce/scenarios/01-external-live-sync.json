@@ -29,6 +29,7 @@
           "points": 1,
           "note": "This proposed score remains draft until the focused pristine and mutation controls are qualified.",
           "steps": [
+            { "do": "markPage", "actors": ["viewer"] },
             {
               "do": "dbSetStock",
               "item": "Desk Lamp",
@@ -43,7 +44,8 @@
               "in": { "testid": "item-card", "contains": "Desk Lamp" },
               "equals": 50,
               "within": 10000
-            }
+            },
+            { "do": "expectSamePage", "actors": ["viewer"] }
           ],
           "statedBy": "The storefront reflects current database values after changes made outside the application server."
         }

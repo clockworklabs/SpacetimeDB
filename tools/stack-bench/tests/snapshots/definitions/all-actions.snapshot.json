@@ -357,6 +357,18 @@
               "since": "started"
             },
             {
+              "actors": [
+                "a"
+              ],
+              "do": "markPage"
+            },
+            {
+              "actors": [
+                "a"
+              ],
+              "do": "expectSamePage"
+            },
+            {
               "actor": "a",
               "do": "reload",
               "settleMs": 1

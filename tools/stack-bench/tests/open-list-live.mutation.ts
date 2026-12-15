@@ -17,22 +17,24 @@ test('the 902a check deterministically checks an already-open live list', () => 
   assert(criterion, 'feature 902 must include criterion 902a');
   assert.equal(criterion.points, 1);
   assert.deepEqual(criterion.steps.map(step => step.do),
-    ['openItem', 'expect', 'click', 'fill', 'click', 'expectElementCount', 'expectElementCount']);
+    ['openItem', 'expect', 'markPage', 'click', 'fill', 'click', 'expectElementCount', 'expectElementCount', 'expectSamePage']);
   assert.deepEqual(criterion.steps.slice(0, 2).map(step => step.actor), ['reader', 'reader'],
     'the reader view must be visibly open before the write begins');
-  assert.deepEqual(criterion.steps[2], {
+  assert.deepEqual(criterion.steps[3], {
     do: 'click', actor: 'reviewer', testid: 'review-toggle',
     unlessVisible: 'review-rating', ifAvailable: true,
   }, 'only the writer may open its review form; the reader must remain open');
   assert.equal(criterion.steps.some(action => action.do === 'race' || action.do === 'wait'), false);
-  assert.deepEqual(criterion.steps.at(-2), {
+  assert.deepEqual(criterion.steps.at(-3), {
     do: 'expectElementCount', actor: 'reviewer', testid: 'review-item',
     contains: 'live-review-kbd', equals: 1, within: 10000,
   }, 'the writer must prove the review committed before grading the reader');
-  assert.deepEqual(criterion.steps.at(-1), {
+  assert.deepEqual(criterion.steps.at(-2), {
     do: 'expectElementCount', actor: 'reader', testid: 'review-item',
     contains: 'live-review-kbd', equals: 1, within: 10000,
   });
+  assert.deepEqual(criterion.steps.at(-1), { do: 'expectSamePage', actors: ['reader'] },
+    'the review must arrive without the reader page reloading');
 });
 
 function readJson(path: string): unknown {

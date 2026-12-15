@@ -7,9 +7,9 @@
   "recipe": {
     "path": "../recipes/progression-catalog.json",
     "id": "ecommerce.progression-catalog",
-    "meaningSha256": "2575449dc6734de3228c08c269e994ccf1f944808cfaa7449381399fa9ef36c6",
-    "executionSha256": "09232c5ce0f156f235e2631d773b94913de09a7c10bbb32d244d734d025cd498",
-    "contentSha256": "65741120e6d3b09bf62bde94dca4358fe56788c8fb7ba69487c58ab76ead7c95"
+    "meaningSha256": "84e8350295d8f6e203a5b448b9afbf5cfa0d3e8f731e40cf170ca10014ceb40c",
+    "executionSha256": "0b75979da635274bf9d167cbc1851f5a24fba47bd9a5bd985ae3d775322d1f87",
+    "contentSha256": "deb2ba6895cf8c08a75d60da09838b4fc386fe66e0daccd38e2055a20b563d89"
   },
   "fixture": {
     "id": "ecommerce.operations",
@@ -45,7 +45,7 @@
     {
       "backend": "postgres",
       "path": "grader/mutations/postgres-ecommerce.json",
-      "sha256": "193b325ff917f2ca362b460e2376d8de23a2e79b9b083243c48010fe6495ac01",
+      "sha256": "c21ea5cdd4dbedf49a2f03aef6af196b70abec30587cdc99b8ab5f5f8e4d2347",
       "referenceId": "ecommerce-reference-postgres"
     },
     {

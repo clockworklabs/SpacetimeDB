@@ -126,12 +126,12 @@
         {
           "do": "signUp",
           "actor": "reviewer",
-          "name": "raceR"
+          "name": "race-reviewer"
         },
         {
           "do": "signUp",
           "actor": "reader",
-          "name": "raceL"
+          "name": "race-reader"
         },
         {
           "do": "click",

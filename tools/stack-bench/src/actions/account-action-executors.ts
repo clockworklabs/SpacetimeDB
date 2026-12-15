@@ -1,14 +1,16 @@
+import type { Page } from 'playwright';
 import { actionImplementation, ActionApplicationFailure } from './action-contract.js';
 import { harnessBrowserFailure } from '../evidence/harness-errors.js';
 import {
   actorFor,
   browserFor,
+  fail,
   inconclusive,
 } from './actor-action-runtime.js';
 import type { Actor, ActorActionArguments, BrowserActorCapabilities, BrowserCapability, Locator } from './actor-action-runtime.js';
 import { browserApplicationBoundary } from './browser-action-executors.js';
 import { runApplicationNavigation } from './browser-navigation.js';
-import { captureAuthSubmit, hasAuthWriteTarget, stopAuthWriteInventory, withAuthRequestPatch, withAuthSubmitCapture,
+import { captureAuthSubmit, hasAuthWriteTarget, observeSigninRequests, stopAuthWriteInventory, withAuthRequestPatch, withAuthSubmitCapture,
   type AuthRequestPatch } from './auth-request-patch.js';
 import { beginSpacetimeAuthObservation, confirmSpacetimeSignup } from '../stacks/backends/spacetime-browser-session.js';
 
@@ -63,6 +65,15 @@ async function finishRegistration(args: AccountArguments, beforeFallback?: () =>
   }
 }
 
+// A form may lowercase a name or refuse other characters, so only a plain name must survive.
+function failChangedUsername(action: string, user: string): never {
+  if (!/^[a-z0-9-]+$/.test(user)) {
+    inconclusive('invalid-input', { detail: `${action} input changed the requested username; use a compatible scenario account name` });
+  }
+  fail('interface-invalid', { action, attribute: 'username',
+    detail: `the ${action} form changed a username made of lowercase letters, digits, and hyphens` });
+}
+
 async function signUp({ input, capabilities, signal }: AccountArguments): Promise<Record<string, unknown>> {
   const actor = actorFor(capabilities, input.actor);
   const browser = browserFor(capabilities);
@@ -105,9 +116,7 @@ async function signUp({ input, capabilities, signal }: AccountArguments): Promis
     }
   }
   await username.fill(user);
-  if (await username.inputValue() !== user) {
-    inconclusive('invalid-input', { detail: 'signup input changed the requested username; use a compatible scenario account name' });
-  }
+  if (await username.inputValue() !== user) failChangedUsername('sign up', user);
   await actor.page.locator(browser.testId('signup-password')).first().fill(password);
   return captureAuthSubmit(actor.page, async () => {
     const observation = beginSpacetimeAuthObservation(actor.page, 'signup', user);
@@ -174,6 +183,7 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
   const toggle = actor.loc('signin-toggle');
   const signupUsername = actor.page.locator(browser.testId('signup-username')).first();
   let observation: ReturnType<typeof beginSpacetimeAuthObservation> = null;
+  let requests: ReturnType<typeof observeSigninRequests> = null;
   try {
     // An app may drop the toggle's ID while its dialog is open on sign-up.
     const entry = username.or(toggle).or(signupUsername);
@@ -199,21 +209,25 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
       if (await restoredSession()) return { user, signedIn: false };
     }
     await username.fill(user);
-    if (!input.expectFailure && await username.inputValue() !== user) {
-      inconclusive('invalid-input', { detail: 'signin input changed the requested username; use a compatible scenario account name' });
-    }
+    if (!input.expectFailure && await username.inputValue() !== user) failChangedUsername('sign in', user);
     await actor.page.locator(browser.testId('signin-password')).first().fill(password);
     observation = beginSpacetimeAuthObservation(actor.page, 'signin', user);
+    requests = observeSigninRequests(actor.page as Page, user);
     await actor.page.locator(browser.testId('signin-submit')).first().click();
     if (input.expectFailure) {
-      if (observation) {
+      if (!observation) await browser.sleep(input.settleMs ?? 2000, signal);
+      if (observation || requests) {
         try { await actor.loc('auth-error').waitFor({ state: 'visible', timeout: Math.min(browser.defaultWithin * 2, 6000) }); }
         catch (error) {
           if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
         }
-      } else await browser.sleep(input.settleMs ?? 2000, signal);
+      }
       observation?.stop();
-      await observation?.finish(false, await actor.loc('auth-error').isVisible() && !(await currentUser.isVisible()));
+      if (observation || requests) {
+        const refused = await actor.loc('auth-error').isVisible() && !(await currentUser.isVisible());
+        if (refused) requests?.finish('refused');
+        await observation?.finish(false, refused);
+      }
       return { user, authenticationPath: 'local-form', expectedFailure: true };
     }
     if (input.awaitSignedIn === false) {
@@ -230,6 +244,7 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
     }
     observation?.stop();
     const correctUser = (await currentUser.innerText()).includes(user);
+    if (correctUser) requests?.finish('accepted');
     await observation?.finish(true, correctUser);
     if (correctUser) confirmSpacetimeSignup(actor.page, user);
     return input.deferAuthFailureToExpect
@@ -243,6 +258,8 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
       return { user, signedIn: false };
     }
     throw error;
+  } finally {
+    requests?.stop();
   }
 }
 

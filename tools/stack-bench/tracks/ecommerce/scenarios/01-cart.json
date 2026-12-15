@@ -63,7 +63,12 @@
             {"do": "click", "actor": "live2", "testid": "current-user", "ifAvailable": true, "unlessVisible": ["cart-toggle", "cart-total"]},
             { "do": "click", "actor": "live2", "testid": "cart-toggle", "unlessVisible": "cart-total" },
             { "do": "click", "actor": "live1", "testid": "add-to-cart", "in": { "testid": "item-card", "contains": "Induction Cooktop" } },
-            { "do": "expect", "actor": "live2", "testid": "cart-item", "contains": "Induction Cooktop", "within": 10000 }
+            { "do": "expect", "actor": "live2", "testid": "cart-item", "contains": "Induction Cooktop", "within": 10000 },
+            { "do": "markPage", "actors": ["live2"] },
+            { "do": "click", "actor": "live1", "testid": "overlay-close", "ifAvailable": true, "within": 1000 },
+            { "do": "click", "actor": "live1", "testid": "add-to-cart", "in": {"testid": "item-card", "contains": "Laptop Stand"} },
+            { "do": "expect", "actor": "live2", "testid": "cart-item", "contains": "Laptop Stand", "within": 10000 },
+            { "do": "expectSamePage", "actors": ["live2"] }
           ],
           "statedBy": "the same account signed in twice sees one cart, and a change made in one place appears in the other without a reload"
         },

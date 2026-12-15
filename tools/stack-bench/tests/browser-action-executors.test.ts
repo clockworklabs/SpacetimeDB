@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium, errors } from 'playwright';
 
@@ -193,6 +194,50 @@ test('script canary detects execution after DOM removal and rejects missing obse
       delete (globalThis as unknown as { __stackBenchScriptCanary?: unknown }).__stackBenchScriptCanary;
     });
     assert.equal((await run({ do: 'expectNoScriptExecution', actor: 'a' }, provided)).status, 'inconclusive');
+  } finally { await browser.close(); }
+});
+
+test('a live update must arrive on the page that was already open', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const server = createServer((request, response) => response.setHeader('content-type', 'text/html').end(
+    `<output id="stock">50</output>${request.url === '/reloading' ? '<script>setTimeout(() => location.reload(), 150)</script>' : ''}`));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const page = await browser.newPage();
+    const provided = services({ page, loc: (id: string) => page.locator(`#${id}`) });
+    const mark = { do: 'markPage', actors: ['a'] }, same = { do: 'expectSamePage', actors: ['a'] };
+    await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
+    assert.equal((await run(same, provided)).status, 'inconclusive');
+    assert.equal((await run(mark, provided)).status, 'passed');
+    await page.evaluate("history.pushState({}, '', '/item/2'); document.querySelector('#stock').textContent = '49'");
+    assert.equal((await run(same, provided)).status, 'passed');
+    await Promise.all([page.waitForEvent('load'), page.evaluate('setTimeout(() => location.reload(), 0)')]);
+    const reloaded = await run(same, provided);
+    assert.equal(reloaded.status, 'failed');
+    assert.equal(reloaded.finding?.kind, 'page-reloaded');
+    // A page that reloads during a read must not turn into a grader error.
+    await page.goto(new URL('/reloading', page.url()).href);
+    for (let read = 0; read < 400; read++) {
+      assert.equal((await run({ do: 'expectNumber', actor: 'a', testid: 'stock', equals: 50 }, provided)).status, 'passed');
+      assert.equal((await run(same, provided)).status, 'failed');
+    }
+  } finally { server.close(); await browser.close(); }
+});
+
+test('a click is repeated only for a confirmation, not for a button that invites the action again', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const [testid, first, next, clicks] of [['add-to-cart', 'Add', 'Add another', 1], ['buy-now', 'Buy', 'Confirm purchase', 2],
+      ['cancel-order', 'Cancel order', 'Cancel it', 2], ['stock-alert', 'Notify me', 'Stop alert', 1]] as const) {
+      const page = await browser.newPage();
+      await page.setContent(`<article data-testid="entry"><button data-testid="${testid}" onclick="press(this)">${first}</button></article>
+        <script>let clicks = 0; function press(button) { clicks++;
+          button.outerHTML = '<button data-testid="${testid}" onclick="clicks++">${next}</button>'; }</script>`);
+      const provided = services({ page, loc: (id: string) => page.getByTestId(id).first() });
+      assert.equal((await run({ do: 'click', actor: 'a', testid, in: { testid: 'entry' } }, provided)).status, 'passed');
+      assert.equal(await page.evaluate('clicks'), clicks, testid);
+      await page.close();
+    }
   } finally { await browser.close(); }
 });
 

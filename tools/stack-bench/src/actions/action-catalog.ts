@@ -67,6 +67,8 @@ const ACTION_CATEGORY = {
   recordNumber: 'browser-observation',
   recordTime: 'timing',
   expectElapsed: 'timing',
+  markPage: 'browser-observation',
+  expectSamePage: 'browser-observation',
   reload: 'browser-interaction',
   replayAs: 'transport',
   repeatFormWrite: 'transport',

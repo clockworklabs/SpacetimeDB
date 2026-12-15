@@ -150,6 +150,7 @@ test('dependent feature actions validate graph ancestors without restating their
     'ecommerce.application-interface',
     'ecommerce.feature.purchasing.hooks',
     'ecommerce.orders.data',
+    'ecommerce.feature.warehouse-admin.hooks.stock-data',
   ]);
 
   const malformed = structuredClone(value);

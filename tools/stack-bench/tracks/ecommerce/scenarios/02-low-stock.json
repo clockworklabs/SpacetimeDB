@@ -42,6 +42,7 @@
           "statedBy": "items enter and leave this list as stock moves, sells, is restocked, cancelled or returned",
           "steps": [
             { "do": "expect", "actor": "admin", "testid": "low-stock-item", "contains": "Air Purifier", "within": 8000 },
+            { "do": "markPage", "actors": ["admin"] },
             { "do": "signIn", "actor": "restocker", "name": "admin", "password": "stackbench-admin-2026", "exact": true },
             {"do": "click", "actor": "restocker", "testid": "current-user", "ifAvailable": true, "unlessVisible": ["admin-link", "admin-panel"]},
             { "do": "click", "actor": "restocker", "testid": "admin-link", "unlessVisible": "admin-panel" },
@@ -49,7 +50,8 @@
             { "do": "click", "actor": "restocker", "testid": "restock-submit", "in": { "testid": "admin-location-row", "contains": "Air Purifier" } },
             { "do": "waitUntilAbsent", "actor": "admin", "testid": "low-stock-item", "contains": "Air Purifier", "within": 10000 },
             { "do": "click", "actor": "customer", "testid": "buy-now", "in": { "testid": "item-card", "contains": "Air Purifier" } },
-            { "do": "expect", "actor": "admin", "testid": "low-stock-item", "contains": "Air Purifier", "within": 10000 }
+            { "do": "expect", "actor": "admin", "testid": "low-stock-item", "contains": "Air Purifier", "within": 10000 },
+            { "do": "expectSamePage", "actors": ["admin"] }
           ]
         }
       ]

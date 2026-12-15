@@ -68,6 +68,7 @@ export const FAILED_FINDINGS: Renderers<FailedFindingFields> = {
   'control-available': f => `${control(f.control)} stayed available to ${f.actor}`,
   'control-not-ready': f => `${control(f.control)} never became usable for ${names(f.actors)}`,
   'control-blocked': f => `${scopedControl(f)} is covered by another element`,
+  'page-reloaded': f => `the page ${names(f.actors)} had open was reloaded instead of updating`,
   'control-empty': f => `${control(f.control)} is empty`,
   'control-unreadable': f => `${control(f.control)} is missing or unreadable for ${names(f.actors)}`,
   'value-mismatch': f => f.observed !== undefined && f.expected !== undefined
@@ -202,6 +203,7 @@ export const findingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('control-available'), fields: z.strictObject({ control: z.string(), actor: z.string() }) }),
   z.strictObject({ kind: z.literal('control-not-ready'), fields: z.strictObject({ control: z.string(), actors: z.array(z.string()) }) }),
   z.strictObject({ kind: z.literal('control-blocked'), fields: z.strictObject({ control: z.string().optional(), scope: z.string().optional(), detail: z.string().optional() }) }),
+  z.strictObject({ kind: z.literal('page-reloaded'), fields: z.strictObject({ actors: z.array(z.string()) }) }),
   z.strictObject({ kind: z.literal('control-empty'), fields: controlSchema }),
   z.strictObject({ kind: z.literal('control-unreadable'), fields: z.strictObject({ control: z.string(), actors: z.array(z.string()) }) }),
   z.strictObject({ kind: z.literal('value-mismatch'), fields: controlSchema.extend({ observed: observedTextSchema, expected: observedTextSchema }) }),

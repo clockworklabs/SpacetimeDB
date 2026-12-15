@@ -40,6 +40,14 @@
         "modes": ["fresh", "upgrade"]
       },
       {
+        "id": "ecommerce.feature.warehouse-admin.hooks.stock-data",
+        "path": "contracts/warehouse-administration.md",
+        "order": 2501,
+        "from": "## Stock data interface",
+        "until": "<!-- interface:http -->",
+        "modes": ["fresh", "upgrade"]
+      },
+      {
         "id": "ecommerce.feature.purchasing.hooks",
         "path": "contracts/purchasing.md",
         "order": 2200,

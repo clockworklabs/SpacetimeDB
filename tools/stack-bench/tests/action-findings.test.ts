@@ -21,6 +21,7 @@ const SAMPLES: { [K in FindingKind]: Finding } = {
   'control-not-ready': finding('control-not-ready', { control: 'buy-now', actors: ['a', 'b'] }),
   'control-blocked': finding('control-blocked', { control: 'buy-now', detail: DETAIL }),
   'control-empty': finding('control-empty', { control: 'order-total' }),
+  'page-reloaded': finding('page-reloaded', { actors: ['visitor'] }),
   'control-unreadable': finding('control-unreadable', { control: 'stock', actors: ['a'] }),
   'value-mismatch': finding('value-mismatch', { control: 'support-status' }),
   'text-unexpected': finding('text-unexpected', { control: 'support-ticket' }),

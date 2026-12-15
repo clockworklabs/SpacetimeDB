@@ -42,7 +42,7 @@ interface Locator {
   getAttribute(name: string): Promise<string | null>;
   getByRole(role: string, options: unknown): Locator;
   innerText(): Promise<string>;
-  isDisabled(): Promise<boolean>;
+  isDisabled(options?: { timeout: number }): Promise<boolean>;
   isVisible(): Promise<boolean>;
   locator(selector: string, options?: unknown): Locator;
   or(locator: Locator): Locator;
@@ -184,8 +184,17 @@ function inputScope(browser: BrowserCapability, value: LocatorScope | undefined)
   return { testid: value.testid, contains: browser.expand(value.contains) };
 }
 
+// A page that navigates during a read destroys it. Read again on the new page.
+async function rereadAfterNavigation<Result>(read: () => Promise<Result>): Promise<Result> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await read(); } catch (error) {
+      if (attempt === 10 || !/Execution context was destroyed/.test(String(errorField(error, 'message')))) throw error;
+    }
+  }
+}
+
 async function readValue(loc: Locator, timeout?: number, displayedStatus = false): Promise<string> {
-  return loc.evaluate((element, displayedStatus) => {
+  return rereadAfterNavigation(() => loc.evaluate((element, displayedStatus) => {
     if (displayedStatus && element.tagName === 'SELECT') {
       return Array.from(element.options ?? []).filter(option => option.selected).map(option => option.label).join(' ');
     }
@@ -196,7 +205,7 @@ async function readValue(loc: Locator, timeout?: number, displayedStatus = false
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)) return element.value || '';
     const text = element.innerText || '';
     return displayedStatus ? text : text.trim();
-  }, displayedStatus, { timeout });
+  }, displayedStatus, { timeout }));
 }
 
 export function parseRenderedNumber(text: string | null | undefined): number | null {
@@ -259,9 +268,9 @@ async function click({ input, capabilities, signal }:
         } catch (error) {
           // An unreadable destination does not establish whether a toggle is open.
           // Preserve that failure instead of clicking blindly and changing app state.
-          // A render can replace the destination between visibility and scrolling.
+          // A render or a navigation can replace the destination between visibility and scrolling.
           // Retry that read only; never repeat the navigation click.
-          if (!/Element is not attached to the DOM/i.test(String(error))
+          if (!/Element is not attached to the DOM|Execution context was destroyed/i.test(String(error))
             || Date.now() >= deadline || signal.aborted) throw error;
           await browser.sleep(Math.min(100, deadline - Date.now()), signal);
         }
@@ -275,7 +284,8 @@ async function click({ input, capabilities, signal }:
   const scope = inputScope(browser, input.in);
   const target = actor.loc(input.testid, { contains: browser.expand(input.contains), scope });
   if (input.ifAvailable) {
-    while (!await target.isVisible() || await target.isDisabled()) {
+    // A control can disappear between the two reads; an optional one is then not available.
+    while (!await target.isVisible() || await target.isDisabled({ timeout: 250 }).catch(() => true)) {
       if (await destinationVisible()) {
         return { clicked: false, testid: input.testid, visible: visibleDestination };
       }
@@ -335,6 +345,9 @@ async function click({ input, capabilities, signal }:
 // "Cancel order" can become an inline "Yes, cancel order" under the same name. A user confirms
 // it, so a click that replaces its control with one differently labelled control is followed once.
 // The same element staying in place, or reappearing with the same label, is not a confirmation.
+// Neither is a button that invites the action again, such as "Add another": only a one-way
+// action is followed under any label.
+const ONE_WAY = /cancel|return|refund/;
 async function confirmReplacement(actor: BrowserActor, browser: BrowserCapability, testid: string,
   scope: ReturnType<typeof inputScope>, clickedText: string, signal: AbortSignal): Promise<void> {
   const clickedRemains = () => actor.page.locator('body').evaluate(() =>
@@ -345,7 +358,8 @@ async function confirmReplacement(actor: BrowserActor, browser: BrowserCapabilit
     if (await clickedRemains()) return;
     const next = actor.loc(testid, { scope });
     if (!await next.isVisible() || await next.isDisabled()) continue;
-    if ((await next.innerText()).trim() === clickedText.trim()) return;
+    const label = (await next.innerText()).trim();
+    if (label === clickedText.trim() || !ONE_WAY.test(testid) && !/\b(confirm|yes|sure)\b/i.test(label)) return;
     await next.click({ timeout: browser.defaultWithin });
     return;
   }
@@ -467,6 +481,29 @@ async function expectElapsed({ input, capabilities }: BrowserArguments<{ since: 
     detail: `Observation began ${Math.round(elapsedMs)}ms after its timing origin; limit ${input.atMost}ms`,
   });
   return { elapsedMs, atMost: input.atMost };
+}
+
+// Each document has its own time origin; changing the URL without loading a page keeps it.
+const pageOrigin = (actor: BrowserActor): Promise<number> => rereadAfterNavigation(() =>
+  (actor.page as PlaywrightPage).locator('html')
+    .evaluate(() => (globalThis as unknown as { performance: { timeOrigin: number } }).performance.timeOrigin));
+
+async function markPage({ input, capabilities }: BrowserArguments<{ actors: string[] }>) {
+  for (const name of input.actors) {
+    observation(capabilities).recorded.set(`page:${name}`, await pageOrigin(actorFor(capabilities, name)));
+  }
+  return { marked: input.actors };
+}
+
+async function expectSamePage({ input, capabilities }: BrowserArguments<{ actors: string[] }>) {
+  const reloaded: string[] = [];
+  for (const name of input.actors) {
+    const before = observation(capabilities).recorded.get(`page:${name}`);
+    if (before === undefined) inconclusive('assertion-without-action', { action: 'markPage' });
+    if (await pageOrigin(actorFor(capabilities, name)) !== before) reloaded.push(name);
+  }
+  if (reloaded.length) fail('page-reloaded', { actors: reloaded });
+  return { samePage: input.actors };
 }
 
 // A user opens a collapsed <details> section to read it; its summary has no contracted name.
@@ -668,7 +705,8 @@ async function expectSequence({ input, capabilities, signal }: BrowserArguments<
   let seen: string[] = [];
   for (;;) {
     const root = alternate && primary && !await primary.isVisible() ? alternate : primary ?? actor.page;
-    seen = (await root.locator(browser.testId(input.testid)).filter({ visible: true }).allInnerTexts())
+    seen = (await rereadAfterNavigation(() =>
+      root.locator(browser.testId(input.testid)).filter({ visible: true }).allInnerTexts()))
       .map(value => value.replace(/\s+/g, ' ').trim());
     if (seen.length === input.equals.length
       && seen.every((value, index) => value === browser.expand(input.equals[index]))) {
@@ -814,7 +852,7 @@ async function readWarehouseInventoryRows(actor: BrowserActor, browser: BrowserC
   const selectors = Object.fromEntries(['admin-item-row', 'admin-warehouse-item', 'admin-location-row',
     'admin-stock', 'admin-location-qty', 'warehouse-total'].map(id => [id, browser.testId(id)]));
   const rows = ['admin-item-row', 'admin-warehouse-item', 'admin-location-row'];
-  const observed = await (actor.page as PlaywrightPage).locator(browser.testId('admin-panel'))
+  const observed = await rereadAfterNavigation(() => (actor.page as PlaywrightPage).locator(browser.testId('admin-panel'))
       .filter({ visible: true }).locator(rows.map(id => selectors[id]).join(',')).filter({ visible: true })
       .evaluateAll((elements, selectors) => {
         interface Node {
@@ -858,7 +896,7 @@ async function readWarehouseInventoryRows(actor: BrowserActor, browser: BrowserC
         return observations.map(entry => ({ control: entry.control, text: entry.text, values: entry.values,
           descendantLabels: observations.filter(child => child !== entry && child.control === entry.control
             && entry.row.contains(child.row)).map(child => child.text).filter(Boolean) }));
-      }, selectors);
+      }, selectors));
   // A repeated marker can wrap the same complete view. Compare the declared
   // identities, not decoration or DOM shape. Keep every numeric projection.
   return observed.filter(row => {
@@ -1126,5 +1164,7 @@ export const BROWSER_ACTION_IMPLEMENTATIONS = Object.freeze({
   wait: contractBrowserAction(wait),
   recordTime: contractBrowserAction(recordTime),
   expectElapsed: contractBrowserAction(expectElapsed),
+  markPage: contractBrowserAction(markPage),
+  expectSamePage: contractBrowserAction(expectSamePage),
   waitUntilAbsent: contractBrowserAction(waitUntilAbsent),
 });

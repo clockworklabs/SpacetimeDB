@@ -78,7 +78,7 @@ interface ConcurrentCallInput {
   readonly alongside?: readonly Omit<ConcurrentCallInput, 'alongside' | 'settleMs'>[];
 }
 
-interface ConcurrentOutcomeInput { readonly accepted?: number }
+interface ConcurrentOutcomeInput { readonly accepted?: number; readonly acceptedAtLeast?: number }
 
 interface NamedActionCapabilities extends ActorCapabilities {
   readonly 'named-actions': NamedActionsCapability;
@@ -410,8 +410,9 @@ async function expectCallOutcomes({ input, capabilities }: NamedArguments<Concur
     }
   }
   const accepted = result.outcomes.filter(outcome => outcome.ok).length;
-  if (input.accepted !== undefined && accepted !== input.accepted) {
-    fail('concurrent-calls-mismatch', { action: result.action, expected: input.accepted, accepted,
+  const expected = input.accepted ?? Math.max(accepted, input.acceptedAtLeast ?? 0);
+  if (accepted !== expected) {
+    fail('concurrent-calls-mismatch', { action: result.action, expected, accepted,
       fired: result.fired,
       detail: `${result.outcomes.map(outcome => `${outcome.name}:${outcome.status}`).join(' ')} within ${result.ms}ms` });
   }

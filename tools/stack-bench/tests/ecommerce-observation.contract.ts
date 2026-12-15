@@ -182,7 +182,7 @@ test('stock alerts use ready fresh account views after accepted restocks', () =>
   assert.equal(steps[restock + 1]!.do, 'expectActionOutcome');
   assert.equal(steps[restock + 1]!.outcome, 'accepted');
   assert.equal(steps[restock + 2]!.do, 'wait');
-  assert.equal(steps[restock + 2]!.ms, 10000);
+  assert.equal(steps[restock + 2]!.ms, 75000);
 });
 
 test('cart validation sends only a negative quantity and restores actor identity after reloads', () => {

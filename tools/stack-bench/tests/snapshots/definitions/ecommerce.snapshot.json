@@ -3225,12 +3225,12 @@
               {
                 "actor": "reviewer",
                 "do": "signUp",
-                "name": "raceR"
+                "name": "race-reviewer"
               },
               {
                 "actor": "reader",
                 "do": "signUp",
-                "name": "raceL"
+                "name": "race-reader"
               },
               {
                 "actor": "reviewer",

@@ -251,9 +251,13 @@ export async function browserCredentials(actor: Actor, targetUrl: string, allowA
   });
   // A live bearer hook supersedes captured credentials after logout or account changes.
   if (tokens && !Array.isArray(tokens)) {
+    const own = headers.authorization ? undefined
+      : Object.keys(headers).find(key => AUTH_HEADER.test(key) && key !== 'x-user');
     for (const key of Object.keys(headers)) if (AUTH_HEADER.test(key)) delete headers[key];
     if ('currentToken' in tokens) {
-      headers.Authorization = `Bearer ${tokens.currentToken}`;
+      // The app's own requests show which header carries its token.
+      if (own) headers[own] = tokens.currentToken!;
+      else headers.Authorization = `Bearer ${tokens.currentToken}`;
       return headers;
     }
   } else if (hasCapturedAuth) return headers;

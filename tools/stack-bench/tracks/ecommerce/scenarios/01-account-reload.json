@@ -17,7 +17,7 @@
           "points": 1,
           "steps": [
             {"do":"reload","actor":"shopper","settleMs":4000},
-            {"do":"expect","actor":"shopper","testid":"current-user","contains":"ann","within":6000}
+            {"do":"expect","actor":"shopper","testid":"current-user","contains":"{user:ann}","within":6000}
           ],
           "statedBy": "a signed-in session persists across a page reload"
         }

@@ -15,7 +15,7 @@
       "setup": [
         {"do":"signIn","actor":"admin","name":"admin","password":"stackbench-admin-2026","exact":true},
         {"do":"click","actor":"admin","testid":"bundles-link","unlessVisible":"bundle-name-input"},
-        {"do":"signUp","actor":"buyer","name":"Historical bundle"},
+        {"do":"signUp","actor":"buyer","name":"bundle-buyer"},
         {"do":"signIn","actor":"staff","name":"staff","password":"stackbench-staff-2026","exact":true},
         {"do":"dbSetStock","item":"Keyboard","warehouse":"East","quantity":6,"settleMs":0},
         {"do":"dbSetStock","item":"Keyboard","warehouse":"West","quantity":0,"settleMs":0},
@@ -70,7 +70,7 @@
           "steps": [
             {"do":"restartBackend","settleMs":1500},
             {"do":"reload","actor":"buyer","settleMs":1000},
-            {"do":"ensureSignedIn","actor":"buyer","name":"Historical bundle","readyTestid":"current-user"},
+            {"do":"ensureSignedIn","actor":"buyer","name":"bundle-buyer","readyTestid":"current-user"},
             {"do":"click","actor":"buyer","testid":"overlay-close","ifAvailable":true,"unlessVisible":"order-item","within":1000},
             {"do":"click","actor":"buyer","testid":"orders-toggle"},
             {"do":"callAction","actor":"buyer","action":"returnBundle","namedAction":{"id":"returnBundle","path":"/api/bundle-orders/:orderId/return","reducer":"return_bundle","args":[0],"params":[{"name":"orderId","in":"path","placeholder":":orderId","wireType":"u64"}]},"input":{"testid":"order-item","contains":"Historical bundle","attribute":"data-bundle-return-input"},"settleMs":1000},
@@ -96,7 +96,7 @@
       "setup": [
         {"do":"signIn","actor":"admin","name":"admin","password":"stackbench-admin-2026","exact":true},
         {"do":"click","actor":"admin","testid":"bundles-link","unlessVisible":"bundle-name-input"},
-        {"do":"signUp","actor":"buyer","name":"Private bundle"},
+        {"do":"signUp","actor":"buyer","name":"private-bundle-buyer"},
         {"do":"signIn","actor":"staff","name":"staff","password":"stackbench-staff-2026","exact":true},
         {"do":"dbSetStock","item":"Keyboard","warehouse":"East","quantity":6,"settleMs":0},
         {"do":"dbSetStock","item":"Keyboard","warehouse":"West","quantity":0,"settleMs":0},

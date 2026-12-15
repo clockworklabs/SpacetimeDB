@@ -57,8 +57,9 @@ detection; see [Qualification](#qualification).
   runtime without reseeding, observe from a fresh client, and record which
   process restarted. A runtime-control failure is not an app defect.
 - **Live updates**: set the observer's initial state, change data through
-  another actor, then observe without a reload. The writer's own optimistic
-  update is not evidence.
+  another actor, then observe without a reload. Put `markPage` before the change
+  and `expectSamePage` at the end, so a page that reloads itself fails. The
+  writer's own optimistic update is not evidence.
 - **Autonomous execution**: closing clients is not enough if the next request
   runs the overdue work. Use an observation that cannot trigger it.
 - **Absence**: establish readiness first. `waitUntilAbsent` tests eventual

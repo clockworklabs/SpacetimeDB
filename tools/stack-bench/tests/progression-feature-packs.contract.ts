@@ -100,6 +100,8 @@ function selectedCriteria(pack: CompiledPackDefinition): CompiledCriterion[] {
   });
 }
 
+const STOCK_DATA = 'ecommerce.feature.warehouse-admin.hooks.stock-data';
+
 test('every feature pack states one whole product request and one interface it can add to an app', () => {
   const requirementPaths = new Set<string>();
   const contractPaths = new Set<string>();
@@ -107,8 +109,15 @@ test('every feature pack states one whole product request and one interface it c
     const at = pack.id;
     assert.equal(pack.moduleType, 'feature', at);
     assert.equal(pack.task.requirements.length, 1, `${at} must state one product request`);
-    const ownedContracts = pack.task.contracts.filter(fragment => fragment.id !== 'ecommerce.orders.data');
-    assert.equal(ownedContracts.length, 1, `${at} must state one application interface`);
+    // The stock table is one section of the warehouse interface. Features whose checks read it state it too.
+    const ownedContracts = pack.task.contracts.filter(fragment => fragment.id !== 'ecommerce.orders.data'
+      && (fragment.id !== STOCK_DATA || pack.id === 'ecommerce.feature.warehouse-admin'));
+    assert.equal(new Set(ownedContracts.map(fragment => fragment.path)).size, 1,
+      `${at} must state one application interface`);
+    // An interface split into sections must still be stated whole and in order.
+    ownedContracts.forEach((fragment, index) => assert.equal(fragment.from, ownedContracts[index - 1]?.until,
+      `${at} must state every section of ${fragment.path}`));
+    assert.equal(ownedContracts.at(-1)!.until, undefined, `${at} must state ${ownedContracts[0]!.path} to its end`);
     const [requirement] = pack.task.requirements;
     const [contract] = ownedContracts;
     assert(requirement && contract);
@@ -119,10 +128,8 @@ test('every feature pack states one whole product request and one interface it c
       assert.deepEqual(fragment.modes, requirement.modes, `${at} interface modes must match its request`);
       if (fragment.id === 'ecommerce.orders.data') assert.equal(fragment.path, 'contracts/order-data.md');
     }
-    for (const fragment of [requirement, ...pack.task.contracts]) {
-      assert.equal(fragment.from, undefined, `${at} must not slice ${fragment.path}`);
-      assert.equal(fragment.until, undefined, `${at} must not slice ${fragment.path}`);
-    }
+    assert.equal(requirement.from, undefined, `${at} must not slice ${requirement.path}`);
+    assert.equal(requirement.until, undefined, `${at} must not slice ${requirement.path}`);
     assert.equal(requirementPaths.has(requirement.path), false,
       `${requirement.path} is shared by two feature packs`);
     assert.equal(contractPaths.has(contract.path), false,

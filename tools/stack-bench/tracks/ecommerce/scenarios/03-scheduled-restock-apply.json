@@ -26,6 +26,7 @@
           "statedBy": "A due restock updates stock, leaves the pending list, and enters the stock ledger.",
           "steps": [
             { "do": "recordNumber", "actor": "admin", "testid": "stock-ledger-entry", "count": true, "as": "ledger-before" },
+            { "do": "dbRecordStock", "item": "Keyboard", "warehouse": "West", "as": "west-before" },
             { "do": "fill", "actor": "admin", "testid": "schedule-restock-item", "text": "Keyboard" },
             { "do": "fill", "actor": "admin", "testid": "schedule-restock-warehouse", "text": "West" },
             { "do": "fill", "actor": "admin", "testid": "schedule-restock-qty", "text": "7" },
@@ -40,6 +41,7 @@
             { "do": "click", "actor": "admin", "testid": "restocks-link", "ifAvailable": true, "unlessVisible": "schedule-restock-submit"},
             { "do": "click", "actor": "watcher", "testid": "catalog-link", "ifAvailable": true, "unlessVisible": "item-list" },
             { "do": "expectNumber", "actor": "watcher", "testid": "item-stock", "in": { "testid": "item-card", "contains": "Keyboard" }, "relativeTo": "before", "plus": 7, "within": 15000 },
+            { "do": "dbExpectStock", "item": "Keyboard", "warehouse": "West", "relativeTo": "west-before", "plus": 7 },
             { "do": "expect", "actor": "admin", "testid": "pending-restock-item", "absent": true },
             { "do": "expectElementCount", "actor": "admin", "testid": "stock-ledger-entry", "relativeTo": "ledger-before", "plus": 1 }
           ]

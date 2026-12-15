@@ -167,6 +167,26 @@ test('live session hooks override captured credentials after signout and account
   }
 });
 
+test('a store that sends its token in its own header is called with that header', async () => {
+  const actor = { name: 'buyer', writes: [{ url: 'http://app.test/buy', headers: { 'x-session': 'old-session' } }],
+    context: { cookies: async () => [] }, page: { evaluate: async (callback: () => unknown) =>
+      runInNewContext(`(${callback.toString()})()`, { window: { getSessionToken: () => 'current-session' } }) } };
+  let sent: Record<string, string> = {};
+  const provided = services(new Map([['buyer', actor]]), { fetchImpl: async (_url, options) => {
+    sent = options.headers as Record<string, string>;
+    return namedResponse(200, true);
+  } });
+  await run({ do: 'callAction', actor: 'buyer', action: 'buy', settleMs: 0,
+    namedAction: { id: 'buy', path: '/buy', reducer: 'buy_now', args: [] } }, provided);
+  assert.equal(sent['x-session'], 'current-session');
+  assert.equal(sent.Authorization, undefined);
+  // A store that also sends Authorization signs in with that, and uses its own header for something else.
+  Object.assign(actor.writes[0]!.headers, { authorization: 'Bearer old' });
+  await run({ do: 'callAction', actor: 'buyer', action: 'buy', settleMs: 0,
+    namedAction: { id: 'buy', path: '/buy', reducer: 'buy_now', args: [] } }, provided);
+  assert.equal(sent.Authorization, 'Bearer current-session');
+});
+
 test('session tampering reaches the server, preserves context, requires a valid matching control and restores access', async () => {
   const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.ABCD1234';
   const credentials: Record<string, string>[] = [{ Authorization: `Bearer ${jwt}` }, { Cookie: 'sid=0123456789abcdef' }];
@@ -916,18 +936,22 @@ test('account setup preserves scoped credentials and classifies browser failures
   assert.equal(passed.status, 'passed');
   assert.equal(record(passed.observation).user, 'Alicescope');
   assert(calls.some(call => call[2] === 'pw-Alicescope'));
-  actualUser = 'Alice'; calls.length = 0;
-  const truncated = await run({ do: 'signUp', actor: 'a', name: 'Alice' },
+  actualUser = 'alice'; calls.length = 0;
+  // A form may lowercase a name, so only a lowercase name shows that the store changed it.
+  const lowercased = await run({ do: 'signUp', actor: 'a', name: 'Alice' },
     services(new Map<string, unknown>([['a', actor]])));
-  assert.equal(truncated.status, 'inconclusive');
-  assert.match(JSON.stringify(truncated.finding), /input changed the requested username/);
+  assert.equal(lowercased.status, 'inconclusive');
+  const truncated = await run({ do: 'signUp', actor: 'a', name: 'alice' },
+    services(new Map<string, unknown>([['a', actor]])));
+  assert.equal(truncated.status, 'failed');
+  assert.match(JSON.stringify(truncated.finding), /changed a username/);
   assert(!calls.some(call => call[1] === 'click'));
   // A refusal-tolerant signup must still deliver the exact account name, or it measures nothing.
-  const refusalTolerant = await run({ do: 'signUp', actor: 'a', name: 'Alice', expectFailure: true },
+  const refusalTolerant = await run({ do: 'signUp', actor: 'a', name: 'alice', expectFailure: true },
     services(new Map<string, unknown>([['a', actor]])));
-  assert.equal(refusalTolerant.status, 'inconclusive');
-  assert.equal(refusalTolerant.finding?.kind, 'invalid-input');
-  assert.match(JSON.stringify(refusalTolerant.finding), /input changed the requested username/);
+  assert.equal(refusalTolerant.status, 'failed');
+  assert.equal(refusalTolerant.finding?.kind, 'interface-invalid');
+  assert.match(JSON.stringify(refusalTolerant.finding), /changed a username/);
   assert(!calls.some(call => call[1] === 'click'));
 
   const timeout = Object.assign(new Error('locator.fill: timed out'), { name: 'TimeoutError' });

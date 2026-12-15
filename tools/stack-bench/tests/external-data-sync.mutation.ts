@@ -41,7 +41,7 @@ test('external synchronization scenarios are focused and state-independent', () 
 
   assert.deepEqual(liveFeature.criteria.map(criterion => criterion.id), ['901a']);
   assert.deepEqual(liveCriterion.steps.map(step => step.do),
-    ['dbSetStock', 'expectNumber']);
+    ['markPage', 'dbSetStock', 'expectNumber', 'expectSamePage']);
   assert.equal(liveCriterion.points, 1,
     'the scenario and recipe score must agree');
   assert.deepEqual(reloadCriterion.steps.map(step => step.do),

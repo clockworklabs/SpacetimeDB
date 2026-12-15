@@ -9,8 +9,8 @@
       "name": "An open list stays current",
       "actors": ["reader", "reviewer"],
       "setup": [
-        { "do": "signUp", "actor": "reviewer", "name": "raceR" },
-        { "do": "signUp", "actor": "reader", "name": "raceL" },
+        { "do": "signUp", "actor": "reviewer", "name": "race-reviewer" },
+        { "do": "signUp", "actor": "reader", "name": "race-reader" },
         { "do": "click", "actor": "reviewer", "testid": "catalog-link", "ifAvailable": true, "unlessVisible": "item-list" },
         {"do":"callAction","actor":"reviewer","action":"buy","namedAction":{"id":"buy","path":"/api/items/:id/buy","reducer":"buy_now","args":[0],"params":[{"name":"itemId","in":"path","placeholder":":id","wireType":"u64"}]},"input":{"testid":"item-card","contains":"Keyboard","attribute":"data-buy-input"}},
         {"do":"expectActionOutcome","actor":"reviewer","outcome":"accepted"},
@@ -34,13 +34,15 @@
           "points": 1,
           "statedBy": "A view opened while a review is submitted converges to the current review list.",
           "steps": [
-            {"do": "openItem", "actor": "reader", "item": "Keyboard"},
+            {"do": "openItem", "actor": "reader", "item": "Keyboard", "settleMs": 2000},
             { "do": "expect", "actor": "reader", "testid": "item-detail", "within": 10000 },
+            { "do": "markPage", "actors": ["reader"] },
             {"do":"click","actor":"reviewer","testid":"review-toggle","unlessVisible":"review-rating","ifAvailable":true},
             { "do": "fill", "actor": "reviewer", "testid": "review-input", "text": "live-review-kbd" },
             { "do": "click", "actor": "reviewer", "testid": "review-submit" },
             { "do": "expectElementCount", "actor": "reviewer", "testid": "review-item", "contains": "live-review-kbd", "equals": 1, "within": 10000 },
-            { "do": "expectElementCount", "actor": "reader", "testid": "review-item", "contains": "live-review-kbd", "equals": 1, "within": 10000 }
+            { "do": "expectElementCount", "actor": "reader", "testid": "review-item", "contains": "live-review-kbd", "equals": 1, "within": 10000 },
+            { "do": "expectSamePage", "actors": ["reader"] }
           ]
         }
       ]

@@ -119,5 +119,21 @@ test('simultaneous clicks reach a control that a sticky header covers', async ()
       { do: 'clickConcurrently', actors: ['a', 'b'], testid: 'add', settleMs: 0 }, { capabilities });
     assert.equal(result.status, 'passed', JSON.stringify(result.summary));
     assert.equal(await page.evaluate(() => (window as unknown as { adds: number }).adds), 2);
+    // A cover that stays would take the press, so the second buyer would never have clicked.
+    const pages = [page, await browser.newPage()];
+    for (const each of pages) await each.setContent(`<button id="add">Add</button>
+      <div id="cover" style="position:fixed;inset:0"><button id="overlay-close">Close</button></div>
+      <script>window.adds = 0; document.querySelector('#add').onclick = () => window.adds++;</script>`);
+    const shoppers = { ...capabilities, actors: { get: (name: string) => {
+      const each = pages[name === 'a' ? 0 : 1]!;
+      return { page: each, loc: (id: string) => each.locator(`#${id}`) };
+    } } };
+    const input = { do: 'clickConcurrently', actors: ['a', 'b'], testid: 'add', settleMs: 0, within: 500 };
+    const blocked = await executeAction(ACTION_REGISTRY, 'clickConcurrently', input, { capabilities: shoppers });
+    assert.equal(blocked.status, 'failed');
+    assert.equal(blocked.finding?.kind, 'control-not-ready');
+    for (const each of pages) await each.evaluate(() => { document.querySelector<HTMLElement>('#overlay-close')!.onclick = () => document.querySelector('#cover')!.remove(); });
+    assert.equal((await executeAction(ACTION_REGISTRY, 'clickConcurrently', input, { capabilities: shoppers })).status, 'passed');
+    for (const each of pages) assert.equal(await each.evaluate(() => (window as unknown as { adds: number }).adds), 1);
   } finally { await browser.close(); }
 });
