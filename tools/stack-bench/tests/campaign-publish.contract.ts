@@ -286,6 +286,7 @@ test('retained dependency evidence exports through the CLI and sends only valida
   assert.equal(payload.attempts.length, 1);
   assert.notEqual(payload.attempts[0]!.attemptId, invalid.claim.attempt.id);
   assert.equal(payload.gradingStatus, 'pending');
+  assert.equal(payload.attempts[0]!.setup, plan.attempts[0]!.condition.guidance.id);
   assert.deepEqual(
     [payload.attempts[0]!.featuresPassed, payload.attempts[0]!.featuresTotal],
     [0, plan.featureCatalog.definition.nodes.length]

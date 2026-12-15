@@ -14,8 +14,9 @@ records where the stacks are treated differently, and why.
   are public, and its known mirrors are blocked by name. Grading cannot reach
   anything outside the attempt.
 
-## Spacetime gets SDK skills
+## Spacetime can get SDK skills
 
+Leaderboard runs give no stack skills or extra pages. In runs that turn them on,
 Spacetime agents also receive Spacetime's public agent skills for the TypeScript
 server, TypeScript client, and CLI. They are installed in the agent's own skills
 folder, and the prompt names the folder and the skills. Other stacks receive
@@ -26,11 +27,10 @@ their setup only.
 - **What they are:** the skills a Spacetime user installs from the SpacetimeDB
   repository. Corrections found while building StackBench were checked against
   the CLI and SDK source and proposed as a change to those skills.
-- **Comparing without them:** the `neutral-no-sdk` profile runs Spacetime with
-  no skills, and `neutral-dev-no-sdk` with only the `spacetime dev` page (see
-  [Prompting](prompting.md#stack-setup)).
+- **Turning them on:** see the profiles in [Prompting](prompting.md#stack-setup).
+- **In results:** every uploaded run records its profile.
 
-Spacetime agents also receive one short page StackBench wrote,
+The `neutral-dev` profiles also add one short page StackBench wrote,
 `backends/workflows/spacetime-dev.md`, on using `spacetime dev`, as part of the
 prompt. The prompt check that refuses internal words such as "test", "grader" and
 "benchmark" covers that page. It skips only the public skills, which are product documents and discuss

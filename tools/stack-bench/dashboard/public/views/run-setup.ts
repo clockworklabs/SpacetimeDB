@@ -8,7 +8,7 @@ const guidanceLabel = (id: string) => ({ neutral: 'Standard skills',
   'neutral-dev-no-sdk': 'Dev workflow without SDK skills' } as Record<string, string>)[id] ?? id;
 
 // The preset that holds the leaderboard's settings. The simple views run with them or the try-it settings.
-export const LEADERBOARD_WORKLOAD = 'stackbench-1-2';
+export const LEADERBOARD_WORKLOAD = 'leaderboard';
 
 export type SetupMode = 'try' | 'leaderboard' | 'custom';
 
@@ -33,7 +33,7 @@ export function initialRun(catalog: RunSetupCatalog, id?: string): RunSetupReque
   return { key: runName(w.track, new Date()) + '-' + crypto.randomUUID().slice(0, 8),
     workload: w.id, workloadSha256: w.sha256, level: Math.max(...w.levels), stacks: [...w.stacks],
     agents: readyModel(w).map(index => ({ index, effort: w.agents[index]!.effort ?? 'medium' })),
-    conditions: [(w.conditions.find(c => c.guidance === 'neutral-dev')
+    conditions: [(w.conditions.find(c => c.guidance === 'neutral-no-sdk')
       ?? w.conditions.find(c => c.guidance === 'neutral') ?? w.conditions[0])!.id], ...w.defaults,
     maxCostUsd: w.defaults.maxCostUsd ?? 0, productionQuality: true, credentials: {} };
 }

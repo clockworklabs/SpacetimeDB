@@ -42,7 +42,8 @@ database images, installs the prepared plans, and keeps existing credentials.
 `setup` refreshes the three draft plans and never replaces `plans/paid-l1.json`
 or a preset. After upgrading from a version with sequential plans, delete
 `plans/paid-l1.json` and `run-presets/ecommerce-sequential.json` from the
-volume's `results` folder and run `setup` again.
+volume's `results` folder and run `setup` again. Delete `run-presets/stackbench-1-2.json`
+the same way: `run-presets/leaderboard.json` replaces it.
 `operator.env` is ignored by Git.
 
 `controller` below means this Compose prefix:

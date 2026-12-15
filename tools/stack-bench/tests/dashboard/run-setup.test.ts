@@ -32,7 +32,7 @@ test('setup reviews exact dimensions, rejects changes, and dispatches one durabl
   ];
   const initial = initialRun(choices)!;
   assert.equal(initial.productionQuality, true);
-  assert.deepEqual(initial.conditions, ['neutral-dev']);
+  assert.deepEqual(initial.conditions, ['neutral-no-sdk']);
   const single = { ...choices.workloads[0]!, id: 'single-build', workSelection: 'all-at-once' as const };
   const reordered = { ...choices, workloads: [single, ...choices.workloads] };
   assert.equal(initialRun(reordered)!.workload, choices.workloads[0]!.id);
@@ -137,7 +137,7 @@ test('the simple view runs a study with the leaderboard settings', t => {
   assert.deepEqual([initialRun(noAccounts)!.agents, tryRun(noAccounts, null)!.agents], [[], []], 'no model is chosen without an account');
   const catalog = runSetupCatalog(results, { CLAUDE_CODE_OAUTH_TOKEN: 'test' });
   const first = initialRun(catalog)!;
-  assert.equal(first.workload, 'stackbench-1-2');
+  assert.equal(first.workload, 'leaderboard');
   const simple = runSetupPage(catalog, first, null, '', true, 'leaderboard');
   assert.match(simple, /aria-pressed="true" data-setup-mode="leaderboard"/);
   assert.match(simple, /value="\d" checked>Claude Fable 5\.2/);
@@ -151,7 +151,7 @@ test('the simple view runs a study with the leaderboard settings', t => {
     agents: saved.agents.map((a: { model: string; effort: string }) => [a.model, a.effort]) }, {
     levels: [1, 2, 3], work: 'progressive', stacks: 5, repetitions: 3,
     budgets: { attemptTimeoutMinutes: 240, maxCostUsdPerAttempt: 100 }, repairs: 0,
-    conditions: [['neutral-dev', true]], agents: [['claude-fable-5-2', 'medium']] });
+    conditions: [['neutral-no-sdk', true]], agents: [['claude-fable-5-2', 'medium']] });
   const custom = { ...first, level: 1, maxCostUsd: 5, repetitions: 1, stacks: ['convex'],
     agents: [{ index: 2, effort: 'high' as const }] };
   const kept = leaderboardRun(catalog, { ...custom, credentials: { adapters: { codex: 'openai-work' } } })!;
@@ -161,7 +161,7 @@ test('the simple view runs a study with the leaderboard settings', t => {
     'the simple view sends the chosen account');
   const tried = tryRun(catalog, null)!;
   assert.deepEqual([tried.workload, tried.level, tried.stacks.length, tried.repetitions, tried.parallelism, tried.maxCostUsd, tried.timeoutMinutes],
-    ['stackbench-1-2', 1, 1, 1, 1, 20, 120], 'a first study starts small');
+    ['leaderboard', 1, 1, 1, 1, 20, 120], 'a first study starts small');
   const tryPage = runSetupPage(catalog, tried, null, '', true);
   assert.match(tryPage, /aria-pressed="true" data-setup-mode="try"/);
   assert.match(tryPage, /name="maxCostUsd" value="20"/);

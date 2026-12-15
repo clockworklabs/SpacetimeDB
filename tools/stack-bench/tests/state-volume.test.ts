@@ -94,7 +94,7 @@ test('setup installs the starter plans and never rebinds a plan or preset bound 
         assert.deepEqual(preset.stacks.map((stack: { id: string }) => stack.id), stacks);
       }
     }
-    const leaderboardPath = join(root, 'results/run-presets/stackbench-1-2.json');
+    const leaderboardPath = join(root, 'results/run-presets/leaderboard.json');
     bound.set(leaderboardPath, readFileSync(leaderboardPath, 'utf8'));
     const leaderboard = JSON.parse(bound.get(leaderboardPath)!);
     assert.equal(leaderboard.runtime.controllerImage, controller);

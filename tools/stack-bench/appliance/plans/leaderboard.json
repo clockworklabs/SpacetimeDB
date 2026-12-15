@@ -1,10 +1,10 @@
 {
   "schemaVersion": 8,
   "kind": "campaign-manifest",
-  "id": "stackbench-1-2",
-  "version": "3.0.0",
+  "id": "leaderboard",
+  "version": "1.0.0",
   "state": "draft",
-  "title": "StackBench 1.2",
+  "title": "StackBench leaderboard",
   "track": "ecommerce",
   "mode": {
     "id": "dependency",
@@ -126,9 +126,9 @@
   ],
   "conditions": [
     {
-      "id": "neutral-dev",
+      "id": "neutral-no-sdk",
       "productionQuality": true,
-      "guidanceProfile": "neutral-dev",
+      "guidanceProfile": "neutral-no-sdk",
       "repairPolicy": "scored-only"
     }
   ],
@@ -136,7 +136,7 @@
   "parallelism": 3,
   "ordering": {
     "method": "balanced-rotation",
-    "seed": "stackbench-1-2"
+    "seed": "leaderboard"
   },
   "budgets": {
     "attemptTimeoutMinutes": 240,
