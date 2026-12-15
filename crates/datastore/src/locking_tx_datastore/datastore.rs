@@ -305,7 +305,7 @@ impl Locking {
     #[cfg(feature = "durability")]
     pub async fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>> {
         if let Some(pending) = Self::take_snapshot_internal(&self.committed_state, repo)? {
-            return Ok(pending.await.map(Some)?);
+            return Ok(pending.await.map(|manifest| Some(manifest.tx_offset()))?);
         }
 
         Ok(None)

@@ -249,7 +249,8 @@ impl SnapshotWorkerActor {
             .await?;
         let snapshot_offset = {
             let _timer = self.metrics.snapshot_timing_persist.start_timer();
-            pending_snapshot.await?
+            let manifest = pending_snapshot.await?;
+            manifest.tx_offset()
         };
 
         let elapsed = Duration::from_secs_f64(timer.stop_and_record());

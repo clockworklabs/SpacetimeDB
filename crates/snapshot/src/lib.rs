@@ -50,6 +50,7 @@ use std::fs::{self, File};
 use std::ops::{Range, RangeBounds};
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::{
     collections::BTreeMap,
@@ -296,7 +297,7 @@ impl TableEntry {
     }
 }
 
-pub type PersistSnapshot = Pin<Box<dyn Future<Output = Result<TxOffset, SnapshotError>> + Send + 'static>>;
+pub type PersistSnapshot = Pin<Box<dyn Future<Output = Result<Arc<Snapshot>, SnapshotError>> + Send + 'static>>;
 
 // We pass snapshot repos as `dyn` rather than compile-time generics for convenience,
 // as threading generics through a deep callstack would be a hassle.
@@ -452,7 +453,7 @@ impl WritableSnapshot {
     }
 
     pub fn persist_snapshot(&self, snapshot: CapturedSnapshot) -> io::Result<tiered::Snapshot> {
-        for object in snapshot.objects {
+        for object in snapshot.objects.iter() {
             self.write_snapshot_object(object)?;
         }
 
@@ -463,11 +464,17 @@ impl WritableSnapshot {
         self.objects().map(|key| (key, self.file_path(key)))
     }
 
-    fn commit(self) -> Result<(), SnapshotError> {
+    fn commit(self) -> Result<Snapshot, SnapshotError> {
         match self.inner {
-            RepoAndManifest::V0 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
-            RepoAndManifest::V1 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
-            RepoAndManifest::V2 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
+            RepoAndManifest::V0 { manifest, repo } => manifest
+                .write_snapshot_file(&repo, false)
+                .map(|()| Snapshot::from(manifest)),
+            RepoAndManifest::V1 { manifest, repo } => manifest
+                .write_snapshot_file(&repo, false)
+                .map(|()| Snapshot::from(manifest)),
+            RepoAndManifest::V2 { manifest, repo } => manifest
+                .write_snapshot_file(&repo, false)
+                .map(|()| Snapshot::from(manifest)),
         }
     }
 
@@ -487,7 +494,7 @@ impl WritableSnapshot {
         &self.parent
     }
 
-    fn write_snapshot_object(&self, object: tiered::SnapshotObject) -> io::Result<()> {
+    fn write_snapshot_object(&self, object: &tiered::SnapshotObject) -> io::Result<()> {
         let key = object.key();
         let path = self.inner.file_path(key);
         if path.is_file() {
@@ -876,6 +883,24 @@ impl Serialize for Snapshot {
     }
 }
 
+impl From<v0::Snapshot> for Snapshot {
+    fn from(v0: v0::Snapshot) -> Self {
+        Self::V0(v0)
+    }
+}
+
+impl From<v1::Snapshot> for Snapshot {
+    fn from(v1: v1::Snapshot) -> Self {
+        Self::V1(v1)
+    }
+}
+
+impl From<v2::Snapshot> for Snapshot {
+    fn from(v2: v2::Snapshot) -> Self {
+        Self::V2(v2)
+    }
+}
+
 /// Collect the size of the snapshot and the number of objects in it.
 #[derive(Clone, Default)]
 pub struct SnapshotSize {
@@ -1031,19 +1056,18 @@ impl SnapshotRepository {
     /// where `tables` is the committed state of all the tables in the database,
     /// and `blobs` is the committed state's blob store.
     ///
-    /// The returned [UnflushedSnapshot] is **not** durable -- call
-    /// [UnflushedSnapshot::sync_all] to finalize it (see the struct docs for
-    /// more details).
+    /// The returned [PendingSnapshot] is **not** durable -- await the future to
+    /// finalize it.
     ///
-    /// Also note that the snapshot remains locked for as long as [UnflushedSnapshot]
-    /// is alive. It will not appear in [Self::all_snapshots] nor can it be
-    /// modified by methods in [SnapshotRepository].
+    /// Also note that the snapshot remains locked for as long as
+    /// [PendingSnapshot] is alive. It will not appear in [Self::all_snapshots]
+    /// nor can it be modified by methods in [SnapshotRepository].
     pub fn create_snapshot<'db>(
         &self,
         offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: impl Iterator<Item = &'db mut Table>,
-    ) -> Result<PersistSnapshot, SnapshotError> {
+    ) -> Result<PendingSnapshot, SnapshotError> {
         self.invalidate_newer_snapshots(offset.saturating_sub(1))?;
         let snapshot_dir = self.snapshot_dir_path(offset);
         let lockfile = Lockfile::for_file(&snapshot_dir)?;
@@ -1053,19 +1077,11 @@ impl SnapshotRepository {
         let snapshot = manifest.into_writable(&snapshot_dir)?;
         let captured = storage.capture_snapshot(tables)?;
 
-        let fut = async move {
-            let offset = snapshot.tx_offset();
-            spawn_blocking(move || persist_snapshot_blocking(snapshot, captured, lockfile))
-                .await
-                .unwrap_or_else(|e| match e.try_into_panic() {
-                    Ok(panic_payload) => panic::resume_unwind(panic_payload),
-                    Err(e) => panic!("unexpected JoinError persisting snapshot {offset}: {e}"),
-                })?;
-
-            Ok(offset)
-        };
-
-        Ok(Box::pin(fut))
+        Ok(PendingSnapshot {
+            snapshot,
+            captured,
+            lockfile,
+        })
     }
 
     /// Get the path to the directory which would contain the snapshot of transaction `tx_offset`.
@@ -1480,6 +1496,67 @@ impl SnapshotRepository {
     }
 }
 
+pub struct PendingSnapshot {
+    snapshot: WritableSnapshot,
+    captured: CapturedSnapshot,
+    lockfile: Lockfile,
+}
+
+impl PendingSnapshot {
+    pub fn persist(mut self) -> Result<Arc<Snapshot>, SnapshotError> {
+        let catalog = self.snapshot.persist_snapshot(self.captured)?;
+        self.snapshot.set_capture(catalog)?;
+
+        let root = self.snapshot.root();
+
+        // Recursively fsync all objects and their parent directories.
+        let mut visited = BTreeSet::new();
+        for path in self.snapshot.file_paths() {
+            FileOrDirPath::File(&path).sync_all()?;
+
+            for dir in path.ancestors().skip(1) {
+                if dir == root || visited.contains(dir) {
+                    break;
+                }
+                FileOrDirPath::Dir(dir).sync_all()?;
+                visited.insert(dir.to_path_buf());
+            }
+        }
+        // For v0 repositories, the root needs to be synced.
+        FileOrDirPath::Dir(root).sync_all()?;
+        // Write out the snapshot file (syncs internally).
+        let manifest = self.snapshot.commit()?;
+
+        // We can now drop the lockfile.
+        drop(self.lockfile);
+
+        Ok(manifest.into())
+    }
+
+    pub fn captured(&self) -> &CapturedSnapshot {
+        &self.captured
+    }
+}
+
+impl IntoFuture for PendingSnapshot {
+    type Output = Result<Arc<Snapshot>, SnapshotError>;
+    type IntoFuture = PersistSnapshot;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let fut = async move {
+            let offset = self.snapshot.tx_offset();
+            spawn_blocking(move || self.persist())
+                .await
+                .unwrap_or_else(|e| match e.try_into_panic() {
+                    Ok(panic_payload) => panic::resume_unwind(panic_payload),
+                    Err(e) => panic!("unexpected JoinError persisting snapshot {offset}: {e}"),
+                })
+        };
+
+        Box::pin(fut)
+    }
+}
+
 #[doc(hidden)]
 /// Make the `captured` snapshot durable in `snapshot`'s repository.
 ///
@@ -1576,7 +1653,7 @@ impl SnapshotRepo for SnapshotRepository {
         storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
     ) -> Result<PersistSnapshot, SnapshotError> {
-        SnapshotRepository::create_snapshot(self, tx_offset, storage, tables)
+        SnapshotRepository::create_snapshot(self, tx_offset, storage, tables).map(IntoFuture::into_future)
     }
 
     fn read_snapshot(&self, tx_offset: TxOffset, page_pool: &PagePool) -> Result<ReconstructedSnapshot, SnapshotError> {
