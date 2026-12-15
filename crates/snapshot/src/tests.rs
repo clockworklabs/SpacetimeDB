@@ -49,7 +49,7 @@ fn snapshot_evicts_other_tables_to_load_pages() -> anyhow::Result<()> {
         .enable_io()
         .build()
         .unwrap()
-        .block_on(pending)?;
+        .block_on(async move { pending.await })?;
 
     let (manifest, _) = Snapshot::read_from_file(&repo.snapshot_dir_path(0).snapshot_file(0))?;
     assert_eq!(manifest.version(), CURRENT_SNAPSHOT_VERSION);

@@ -19,7 +19,7 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
     page_pool::PagePool,
-    tiered::{BlobMap, ObjectKey, SnapshotObjectReader},
+    tiered::{BlobMap, ObjectKey, PageHash, SnapshotObjectReader},
 };
 
 use crate::{common, remote::RawObjectProvider, v0, ObjectType, SnapshotError, SnapshotReadKindMetrics, TablePages};
@@ -52,10 +52,24 @@ impl Snapshot {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
     }
 
-    pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
-        let path = repo.snapshot_file(self.tx_offset);
-        // Serialize and hash the in-memory `Snapshot` object.
-        let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
+    pub fn objects(&self) -> impl Iterator<Item = ObjectKey> {
+        self.blobs
+            .iter()
+            .map(|entry| ObjectKey::from(entry.hash))
+            .chain(self.page_hashes().map(ObjectKey::from))
+    }
+
+    fn page_hashes(&self) -> impl Iterator<Item = PageHash> + '_ {
+        self.tables.iter().flat_map(|table| table.present_pages())
+    }
+
+    pub fn total_objects(&self) -> usize {
+        self.blobs.len() + self.page_hashes().count()
+    }
+
+    pub fn write_snapshot_file(&self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
+        let path = repo.root.snapshot_file(self.tx_offset);
+        let snapshot_bsatn = bsatn::to_vec(self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
             cause,
         })?;

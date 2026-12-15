@@ -53,7 +53,7 @@ struct BlobCounts {
 
 pub struct CapturedSnapshot {
     pub catalog: Snapshot,
-    pub objects: Vec<SnapshotObject>,
+    pub objects: Arc<[SnapshotObject]>,
 }
 
 impl CapturedSnapshot {
@@ -136,7 +136,7 @@ impl CapturedSnapshot {
                 blobs,
                 tables: captured_tables,
             },
-            objects,
+            objects: objects.into(),
         })
     }
 }
@@ -164,17 +164,17 @@ impl SnapshotObject {
         }
     }
 
-    pub fn fault_blocking(self) -> Result<Object, ObjectStoreError> {
+    pub fn fault_blocking(&self) -> Result<Object, ObjectStoreError> {
         match self {
-            Self::Memory(object) => Ok(object),
+            Self::Memory(object) => Ok(object.clone()),
             Self::Local(inner) => inner.store.fault_object_blocking(inner.object.key()),
             Self::Remote(inner) => inner.store.fault_object_blocking(inner.key),
         }
     }
 
-    pub async fn fault(self) -> Result<Object, ObjectStoreError> {
+    pub async fn fault(&self) -> Result<Object, ObjectStoreError> {
         match self {
-            Self::Memory(object) => Ok(object),
+            Self::Memory(object) => Ok(object.clone()),
             Self::Local(inner) => inner.store.fault_object(inner.object.key()).await,
             Self::Remote(inner) => inner.store.fault_object(inner.key).await,
         }
@@ -284,7 +284,7 @@ mod tests {
 
     impl Remote {
         fn persist_snapshot(&self, captured: CapturedSnapshot) -> io::Result<Snapshot> {
-            for object in captured.objects {
+            for object in captured.objects.iter() {
                 if self.stat(object.key())?.is_none() {
                     self.write(object.fault_blocking()?)?;
                 }

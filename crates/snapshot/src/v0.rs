@@ -108,10 +108,10 @@ impl Snapshot {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
     }
 
-    pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
+    pub fn write_snapshot_file(&self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
         let path = repo.root.snapshot_file(self.tx_offset);
         // Serialize and hash the in-memory `Snapshot` object.
-        let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
+        let snapshot_bsatn = bsatn::to_vec(self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
             cause,
         })?;
