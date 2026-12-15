@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createArtifact, readArtifact, writeArtifact, writeRunJson } from '../src/evidence/artifacts.js';
 import { preserveLevelCheckpoint } from '../src/runtime/source-checkpoint.js';
 import { hashAppSource } from '../src/runtime/source-snapshot.js';
-import { inspectGradeSource } from '../commands/bench.js';
+import { inspectGradeSource, regradeBuildImage } from '../commands/bench.js';
 
 interface CheckpointPayload extends Record<string, unknown> {
   source: { sha256: string; directory: string };
@@ -144,6 +144,13 @@ test('dependency diagnostics bind the rejected first-build source and its own ch
     writeFileSync(join(sourcePath, 'app.js'), 'changed candidate');
     assert.throws(() => inspectGradeSource(output, { level: 2, checkKeys: [check] }), /source|match/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a regrade changes the build image only when asked to', () => {
+  assert.equal(regradeBuildImage('old', undefined), 'old');
+  assert.equal(regradeBuildImage('old', 'old'), 'old');
+  assert.throws(() => regradeBuildImage('old', 'new'), /build image differs/);
+  assert.equal(regradeBuildImage('old', 'new', true), 'new');
 });
 
 test('a level checkpoint preserves only source and binds it to the parent run', () => {

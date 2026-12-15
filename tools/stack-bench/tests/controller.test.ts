@@ -81,7 +81,7 @@ test('read-only and model-free controller commands do not require agent credenti
     ['run', ['--grade-from', '/saved/execution', '--out', '/results/regrade']],
     ['run', ['--grade-from', '/saved/execution', '--out', '/results/regrade', '--check', 'saved-check']],
     ['run', ['--grade-from', '/saved/execution', '--grade-level', '2',
-      '--out', '/results/regrade', '--check', 'saved-check']],
+      '--out', '/results/regrade', '--check', 'saved-check', '--allow-build-image-change']],
     ['preflight', [...scope, '--agent-adapter', 'reference-fixture']],
     ['preflight', [...scope, '--agent-adapter=reference-fixture']],
   ];
@@ -110,6 +110,8 @@ test('read-only and model-free controller commands do not require agent credenti
   }
   assert.throws(() => parseBenchArguments(['node', 'bench', '--backend', 'mongodb',
     '--grade-level', '2']), /grade-level/);
+  assert.throws(() => parseBenchArguments(['node', 'bench', '--backend', 'mongodb',
+    '--allow-build-image-change']), /requires --grade-from/);
   for (const level of ['0', '-1', '1.5', '9007199254740992']) {
     assert.throws(() => controllerCommandRequiresAgentAuth('run',
       ['--grade-from', '/saved/execution', '--out', '/results/regrade', '--grade-level', level,

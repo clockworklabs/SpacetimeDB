@@ -81,6 +81,7 @@ export interface BenchArguments {
   repairFrom?: string;
   gradeFrom?: string;
   gradeLevel?: number;
+  allowBuildImageChange?: boolean;
   repairLevel?: number;
   recipe?: string;
   campaignFile?: string;
@@ -119,7 +120,8 @@ function parseCli(argv: readonly string[]): BenchCliOptions {
   const options = Object.fromEntries([
     ...strings.map(name => [name, { type: 'string' as const }]),
     ...multiple.map(name => [name, { type: 'string' as const, multiple: true }]),
-    ...['no-media', 'retain-backend', 'reference-mutation-only', 'no-production-quality'].map(name =>
+    ...['no-media', 'retain-backend', 'reference-mutation-only', 'no-production-quality',
+      'allow-build-image-change'].map(name =>
       [name, { type: 'boolean' as const }]),
   ]);
   const { values } = parseArgs({ args: [...argv.slice(2)], options, strict: true,
@@ -166,13 +168,17 @@ export function parseBenchArguments(argv: readonly string[]): BenchArguments {
     || !Number.isSafeInteger(args.gradeLevel) || args.gradeLevel < 1)) {
     throw new Error('--grade-level requires --grade-from and a positive integer depth');
   }
+  if (args.allowBuildImageChange && !args.gradeFrom) {
+    throw new Error('--allow-build-image-change requires --grade-from');
+  }
   for (const flag of ['--grade-from', '--grade-level']) {
     if (argv.slice(2).filter(value => value.split('=', 1)[0] === flag).length > 1) {
       throw new Error(`${flag} must be supplied only once`);
     }
   }
   if (args.gradeFrom) {
-    const allowed = new Set(['--grade-from', '--grade-level', '--out', '--no-media', '--check']);
+    const allowed = new Set(['--grade-from', '--grade-level', '--out', '--no-media', '--check',
+      '--allow-build-image-change']);
     const forbidden = argv.slice(2).find(value => value.startsWith('--')
       && !allowed.has(value.split('=', 1)[0]!));
     if (forbidden) throw new Error(`--grade-from cannot be combined with ${forbidden}`);

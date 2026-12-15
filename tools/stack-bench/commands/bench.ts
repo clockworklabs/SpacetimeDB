@@ -924,6 +924,13 @@ export function inspectGradeSource(directory: string,
     runSha256: sha256(readFileSync(runPath)), aliases };
 }
 
+export function regradeBuildImage(original: string, configured: string | undefined, allowChange = false): string {
+  if (configured && configured !== original && !allowChange) {
+    throw new Error('regrade build image differs from the original run; --allow-build-image-change accepts the current one');
+  }
+  return configured || original;
+}
+
 export function pendingRunSnapshot(run: BenchmarkRunRecord, pending: RunLevelRecord | null,
   costComplete: boolean): BenchmarkRunRecord {
   const snapshot = { ...run, levels: [...run.levels] };
@@ -988,10 +995,8 @@ async function main() {
       || (existsSync(output) && readdirSync(output).length)) {
       throw new Error('--grade-from requires an empty output directory outside the original execution');
     }
-    if (process.env.STACK_BENCH_IMAGE && process.env.STACK_BENCH_IMAGE !== parent.payload.runtime.buildImage) {
-      throw new Error('regrade build image differs from the original run');
-    }
-    process.env.STACK_BENCH_IMAGE = parent.payload.runtime.buildImage;
+    process.env.STACK_BENCH_IMAGE = regradeBuildImage(parent.payload.runtime.buildImage,
+      process.env.STACK_BENCH_IMAGE, args.allowBuildImageChange);
     const serverUriVariable = STACK_ADAPTER_REGISTRY.get(parent.payload.backend).orchestrator.serverUriVariable;
     if (regrade.serverUri && serverUriVariable) process.env[serverUriVariable] = regrade.serverUri;
   }
@@ -1512,7 +1517,7 @@ async function main() {
           parent: { id: regrade.parent.id, runSha256: regrade.runSha256,
             completedAt: regrade.parent.timestamps.completedAt,
             engine: regrade.parent.identities.engine, source: regrade.source,
-            serverUri: regrade.serverUri,
+            serverUri: regrade.serverUri, buildImage: regrade.parent.payload.runtime.buildImage,
             selectionSha256: regrade.declared.selection.sha256,
             recipe: regrade.declared.recipe, task: regrade.declared.task,
             mode: regrade.parent.payload.mode, outcome: regrade.parent.payload.outcome,

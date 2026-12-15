@@ -194,7 +194,7 @@ function help(): void {
     + '\n'
     + 'One attempt outside a campaign\n'
     + '  run --backend <stack> --track <track> --levels <n> --out <dir> [...]  build and grade one attempt\n'
-    + '  run --grade-from <run-dir> --grade-level <depth> --check <id> --out <fresh-dir>  replay saved dependency source without model calls\n'
+    + '  run --grade-from <run-dir> --grade-level <depth> --check <id> --out <fresh-dir> [--allow-build-image-change]  replay saved dependency source without model calls\n'
     + '  repair status <run-dir> --level <n>  can a failed level continue?\n'
     + '  repair grant <run-dir> --level <n> --repairs <n>  add one repair budget\n'
     + '\n'

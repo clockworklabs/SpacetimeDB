@@ -231,7 +231,9 @@ controller run --grade-from campaigns/<campaign>/attempts/<attempt>/execution-1 
 ```
 
 Add `--check <stable-check-id>` for each check to regrade, and `--grade-level
-<N>` for a dependency candidate. The regrade is separate evidence; it does not
+<N>` for a dependency candidate. If the attempt's build image is gone, add
+`--allow-build-image-change` to use the current one; `regrade.json` records both.
+The regrade is separate evidence; it does not
 replace the original run or count as a new build.
 
 ## Jobs
