@@ -11,7 +11,7 @@ A path's review tier comes from the nearest `.deep` or `.vibe` marker in its dir
 - A PR's tier is the highest tier among the files it touches, so keep Deep changes in their own PR, and keep Vibe-only work in its own PR where you can.
 - Deleting or weakening a test takes the tier of the code it covers, and the PR description must say so.
 - A crate must not depend on a crate in a lower tier (dev-dependencies are exempt). Some Deep crates already depend on Core crates; do not add more.
-- Do not add, remove, move or edit a marker unless asked.
+- Do not add, remove, move or edit a marker unless asked. After changing one, run `cargo ci approvals-sync --write`, which regenerates `.claude/approvals.yml` from the markers.
 
 These markers are provisional, and CI does not check any of this yet.
 
