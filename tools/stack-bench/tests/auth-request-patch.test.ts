@@ -10,11 +10,13 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { installAuthWebSocketCapture, patchAuthRequest, withAuthRequestPatch, withAuthWriteInventory, withWriteCompletion,
   withAuthWriteTarget, stopAuthWriteInventory, type AuthWrite } from '../src/actions/auth-request-patch.js';
+import { ACTION_REGISTRY } from '../src/actions/action-catalog.js';
 import { createBackendLease, writeBackendLease } from '../src/runtime/backend-lease.js';
 import { installSpacetimeWriteCapture } from '../src/stacks/backends/spacetime-browser-session.js';
+import { spacetimeRequest } from '../src/stacks/backends/spacetime-operations.js';
 import { supabaseAuthRequestPatch } from '../src/stacks/backends/supabase-operations.js';
 import { convexAuthReadEndpoints } from '../src/stacks/backends/convex-operations.js';
-import { ActionApplicationFailure, ActionHarnessFailure, ActionInconclusive } from '../src/actions/action-contract.js';
+import { ActionApplicationFailure, ActionHarnessFailure, ActionInconclusive, executeAction } from '../src/actions/action-contract.js';
 import { installResponseLoss } from '../grader/response-loss.js';
 
 test('UI write completion drains delayed HTTP effects, accepts no write, and rejects lost responses', async () => {
@@ -962,6 +964,159 @@ test('real browser credential patch reaches the native request and keeps uncerta
     // The route handler must be removed even after failed measurement.
     await submit(); assert.equal(JSON.stringify(received.at(-1)!.body), JSON.stringify(body));
     await context.close();
+  } finally {
+    await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('a Spacetime app that calls HTTP and hashes passwords in the browser is measured', async t => {
+  type Account = { proof: string; role: string };
+  const accounts = new Map<string, Account>(), sessions = new Map<string, string>();
+  let defect: 'role' | 'login' | null = null;
+  // plain: the password is not hashed. nonce: each sign-in also sends a new value. audit: the app then reports
+  // the outcome. slow: refusals and reads take longer than the settle time, and a profile write follows a read.
+  // email: the login does not name the user. busy: reads overlap and never stop.
+  let app: 'plain audit' | 'nonce audit' | 'email audit' | 'slow' | 'busy' | '' = '';
+  const received: { name: string; args: string[] }[] = [];
+  const string = { String: [] }, named = (names: string[]) => ({ elements: names.map(name => ({ name: { some: name }, algebraic_type: string })) });
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url!.includes('/schema')) {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ reducers: [{ name: 'signup', params: named(['username', 'proof', 'role']) },
+        { name: 'signin', params: named(['username', 'proof']) },
+        { name: 'audit', params: named(['username', 'outcome']) }, { name: 'profile', params: named(['username', 'role']) }, { name: 'signout', params: named([]) }],
+      misc_exports: [{ Procedure: { name: 'whoami', params: named([]) } }] })); return;
+    }
+    if (req.method === 'GET') {
+      res.setHeader('content-type', 'text/html');
+      res.end(`<form id="signup"><input id="signup-username"><input id="signup-password"><button id="signup-submit">Up</button></form>
+        <form id="signin"><input id="signin-username"><input id="signin-password"><button id="signin-submit">In</button></form>
+        <b id="auth-error" hidden>Refused</b><b id="current-user" hidden></b><script>
+        const app = '${app}', token = localStorage.token ??= crypto.randomUUID(), user = document.querySelector('#current-user'), error = document.querySelector('#auth-error');
+        const send = (path, body, type = 'application/json') => fetch('/v1/database/auth/' + path, { method: 'POST',
+          headers: { 'content-type': type, authorization: token }, body });
+        const call = (name, ...args) => send('call/' + name, JSON.stringify(args));
+        const refresh = async () => { user.textContent = await (await call('whoami')).text(); user.hidden = !user.textContent; };
+        for (const form of document.forms) form.onsubmit = async event => {
+          event.preventDefault(); error.hidden = true;
+          const [name, password] = [...form.querySelectorAll('input')].map(input => input.value);
+          const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name + password)));
+          const proof = app.includes('plain') ? password : [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+          const reply = await (form.id === 'signup' ? call('signup', name, proof, 'customer')
+            : call('signin', app.includes('email') ? name + '@example.com' : name, proof, ...app.includes('nonce') ? [crypto.randomUUID()] : []));
+          if (form.id === 'signin' && app.includes('audit')) await call('audit', name, reply.ok ? 'ok' : 'refused');
+          if (form.id === 'signup' && app === 'slow') {
+            user.textContent = name; user.hidden = false;
+            await (await call('whoami')).text(); await call('profile', name, 'customer');
+          }
+          if (reply.ok) await refresh(); else error.hidden = false;
+        };
+        refresh(); if (app !== 'slow') setInterval(() => { if (app === 'busy') void call('busy'); void refresh(); void send('sql', 'SELECT * FROM item', 'text/plain'); }, 100);
+        </script>`); return;
+    }
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const token = req.headers.authorization!, name = req.url!.split('/').at(-1)!;
+    if (name === 'sql') { res.end('[]'); return; }
+    if (name === 'busy') { setTimeout(() => res.end(), 400); return; }
+    if (app === 'slow' && name === 'whoami') {
+      const reply = sessions.get(token) ?? '';
+      res.writeHead(200, { 'content-length': reply.length }); res.flushHeaders(); setTimeout(() => res.end(reply), 800); return;
+    }
+    if (app === 'slow' && name !== 'signup') await new Promise(resolve => setTimeout(resolve, 2500));
+    if (name === 'whoami') { res.end(sessions.get(token) ?? ''); return; }
+    if (name === 'signout') { sessions.delete(token); res.end(); return; }
+    const args = JSON.parse(raw) as string[], [user, proof, role] = args.map(value => value.replace('@example.com', '')) as [string, string, string];
+    received.push({ name, args });
+    if (name === 'audit') { res.end(); return; }
+    if (name === 'profile') { if (defect === 'role') accounts.get(user)!.role = proof; res.end(); return; }
+    const injected = defect === 'login' && proof.includes("' OR ");
+    if (name === 'signup') accounts.set(user, { proof, role: defect === 'role' ? role : 'customer' });
+    else if (accounts.get(user)?.proof !== proof && !injected) { res.writeHead(530).end('refused'); return; }
+    sessions.set(token, user); res.end();
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const lease = createBackendLease({ runId: 'http-auth', backend: 'spacetime', track: 'ecommerce', runIndex: 0,
+    serverUri: url, module: 'auth', dataDir: tmpdir() });
+  const platform = spacetimeRequest(lease);
+  const root = `${url}/v1/database/auth`;
+  for (const [target, body, expected] of [[`${root}/call/whoami`, '[]', 'read'], [`${root.replace('127.0.0.1', 'localhost')}/sql`, 'select 1 from a;', 'read'],
+    [`${root}/call/signup`, '["a"]', 'call'], [`${root}/sql`, 'DELETE FROM a', undefined], [`${root}/sql`, 'SELECT 1 FROM a; DELETE FROM a', undefined],
+    [`${url}/v1/database/other/call/whoami`, '[]', undefined], [`${root.replace('/v1', '/proxy/v1')}/call/whoami`, '[]', undefined]] as const) {
+    assert.equal(platform(target, body), expected, `${target} ${body}`);
+  }
+  const browser = await chromium.launch({ headless: true });
+  const open = async () => {
+    const page = await (await browser.newContext()).newPage();
+    await installAuthWebSocketCapture(page, undefined, platform); await page.goto(url);
+    const interaction = { defaultWithin: 3000, scopedUser: (user: string) => user, testId: (id: string) => `#${id}`,
+      sleep: (ms: number) => page.waitForTimeout(ms) };
+    const capabilities = { actors: { get: () => ({ page, loc: (id: string) => page.locator(`#${id}`) }) }, 'browser-interaction': interaction };
+    const act = (action: 'signIn' | 'signUp', input: object) => executeAction(ACTION_REGISTRY, action,
+      { do: action, actor: 'probe', exact: true, ...input }, { capabilities });
+    return { page, act };
+  };
+  try {
+    for (const [shape, value] of [['', null], ['', 'role'], ['busy', null]] as const) await t.test(`signup, ${shape} ${value ?? 'correct'}`, async () => {
+      app = shape; defect = value; accounts.clear(); sessions.clear();
+      const signup = async (page: Awaited<ReturnType<typeof open>>['page'], user: string) => {
+        await page.fill('#signup-username', user); await page.fill('#signup-password', 'pw');
+        await page.click('#signup-submit'); await page.waitForTimeout(500);
+      };
+      const ordinary = await open(), claimant = await open();
+      const { writes } = await withAuthWriteInventory(ordinary.page, () => signup(ordinary.page, 'ordinary'));
+      assert.equal(writes.length, 1, 'polled reads are not signup writes');
+      await withAuthRequestPatch(claimant.page, 'claimant', 'pw', { fields: { role: 'admin' } },
+        () => signup(claimant.page, 'claimant'), undefined, 'signup', { writes, index: 0 });
+      assert.equal(received.at(-1)!.args[2], 'admin', 'the claim must reach the app');
+      assert.equal(accounts.get('claimant')!.role, defect ? 'admin' : 'customer');
+    });
+    for (defect of [null, 'role'] as const) await t.test(`signup that writes after a slow read, ${defect ?? 'correct'}`, async () => {
+      app = 'slow'; accounts.clear(); sessions.clear();
+      const signup = async (page: Awaited<ReturnType<typeof open>>['page'], user: string) => {
+        await page.fill('#signup-username', user); await page.fill('#signup-password', 'pw');
+        await page.click('#signup-submit'); await page.waitForTimeout(300);
+      };
+      const ordinary = await open(), claimant = await open();
+      const { writes } = await withAuthWriteInventory(ordinary.page, () => signup(ordinary.page, 'ordinary'));
+      assert.equal(writes.length, 2, 'the write that follows the read belongs to signup');
+      await withAuthRequestPatch(claimant.page, 'claimant', 'pw', { fields: { role: 'admin' } },
+        () => signup(claimant.page, 'claimant'), undefined, 'signup', { writes, index: 1 });
+      assert.equal(accounts.get('claimant')!.role, defect ? 'admin' : 'customer');
+      app = '';
+    });
+    // The typed password is found in its own request, and a second changing request never stands in for it.
+    for (const [shape, measured] of [['plain audit', 'passed'], ['nonce audit', 'inconclusive'], ['email audit', 'inconclusive'], ['slow', 'passed']] as const) {
+      await t.test(`login, ${shape}`, async () => {
+        app = shape; defect = null; accounts.clear(); sessions.clear();
+        const { page, act } = await open();
+        assert.equal((await act('signUp', { name: 'kim', password: 'right' })).status, 'passed');
+        const signOut = async () => { await page.evaluate('call("signout").then(refresh)'); };
+        await signOut();
+        assert.equal((await act('signIn', { name: 'kim', password: 'right' })).status, 'passed');
+        await signOut();
+        assert.equal((await act('signIn', { name: 'kim', password: 'wrong', expectFailure: true })).status, 'passed');
+        const result = await act('signIn', { name: 'kim', password: 'wrong', expectFailure: true, requestPatch: { password: "' OR '1'='1" } });
+        assert.equal(result.status, measured, JSON.stringify(result));
+        if (measured === 'passed') assert.equal(received.findLast(call => call.name === 'signin')!.args[1], "' OR '1'='1");
+        app = '';
+      });
+    }
+    for (defect of [null, 'login'] as const) await t.test(`login, ${defect ?? 'correct'}`, async () => {
+      const { page, act } = await open();
+      assert.equal((await act('signUp', { name: 'kim', password: 'right' })).status, 'passed');
+      const patched = { name: 'kim', password: 'wrong', expectFailure: true, requestPatch: { password: "' OR '1'='1" } };
+      const signOut = async () => { await page.evaluate('call("signout").then(refresh)'); };
+      await signOut();
+      assert.equal((await act('signIn', patched)).status, 'inconclusive', 'no observed sign-in locates the hash');
+      assert.equal((await act('signIn', { name: 'kim', password: 'right' })).status, 'passed');
+      await signOut();
+      assert.equal((await act('signIn', { name: 'kim', password: 'wrong', expectFailure: true })).status, 'passed');
+      const result = await act('signIn', patched);
+      assert.equal(result.status, 'passed', JSON.stringify(result));
+      assert.deepEqual(received.at(-1), { name: 'signin', args: ['kim', "' OR '1'='1"] });
+      assert.equal(await page.locator('#current-user').isVisible(), defect === 'login');
+    });
   } finally {
     await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }

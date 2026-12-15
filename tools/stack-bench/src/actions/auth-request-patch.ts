@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { Page, Request, Route } from 'playwright';
 import { inconclusive } from './actor-action-runtime.js';
 import { ActionApplicationFailure } from './action-contract.js';
@@ -112,6 +114,10 @@ export type PlatformAuthPatch = (url: string, body: unknown, patch: AuthRequestP
 // A platform's own socket frames that cannot carry an application write, supplied by its stack adapter.
 export type PassiveSocketFrame = (url: string, payload: string | Buffer) => boolean;
 
+// How a platform's own HTTP endpoint treats a POST, supplied by its stack adapter: a `read` carries
+// no claim, a `call` runs an application function. Undefined for every other request.
+export type PlatformRequest = (url: string, body: string | null) => 'read' | 'call' | undefined;
+
 type PatchReceipt = { shape: string; status?: number; success?: boolean; bodySha256: string;
   transport?: 'convex-websocket' | 'spacetime-websocket' | 'socketio';
   absentParameters?: string[] };
@@ -122,13 +128,56 @@ type SocketPatch = {
   receipt(value: PatchReceipt, request: object): void;
   fail(request?: object): void;
 };
-const socketPatches = new WeakMap<object, { active?: SocketPatch }>();
+const socketPatches = new WeakMap<object, { active?: SocketPatch; platformRequest?: PlatformRequest }>();
+
+interface SigninRequests { readonly user: string; readonly requests: readonly { url: string; body: string | null }[] }
+const observedSignins = new WeakMap<object, { accepted?: SigninRequests; refused?: SigninRequests }>();
+
+// Record the requests one ordinary sign-in sends. The caller reports its visible result.
+export function observeSigninRequests(page: Page, user: string) {
+  const platformRequest = socketPatches.get(page)?.platformRequest;
+  if (!platformRequest) return null;
+  const requests: { url: string; body: string | null }[] = [];
+  const record = (request: Request) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && platformRequest(request.url(), request.postData()) !== 'read') {
+      requests.push({ url: request.url(), body: request.postData() });
+    }
+  };
+  page.on('request', record);
+  const stop = () => { page.off('request', record); };
+  return { stop, finish(result: 'accepted' | 'refused') {
+    stop();
+    observedSignins.set(page, { ...observedSignins.get(page), [result]: { user, requests } });
+  } };
+}
+
+function differences(left: unknown, right: unknown): [unknown, unknown][] {
+  if (isDeepStrictEqual(left, right)) return [];
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return [[left, right]];
+  const [a, b] = [left as Record<string, unknown>, right as Record<string, unknown>];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(key => differences(a[key], b[key]));
+}
+
+// A form may hash the password in the browser. When one platform call is all that a refused sign-in
+// sent differently from an accepted one, and one string in it changed, that string is the hash.
+// This call must repeat the refused one exactly, so a value that changes per attempt never matches.
+function derivedPassword(page: object, observed: ReturnType<typeof observedSignins.get>, username: string, url: string, raw: string | null) {
+  const { accepted, refused } = observed ?? {};
+  if (socketPatches.get(page)?.platformRequest?.(url, raw) !== 'call'
+    || accepted?.user !== username || refused?.user !== username) return undefined;
+  const changed = refused.requests.filter(request => !accepted.requests.some(same => isDeepStrictEqual(same, request)));
+  const before = accepted.requests.filter(request => request.url === url);
+  if (changed.length !== 1 || before.length !== 1 || !isDeepStrictEqual(changed[0], { url, body: raw })) return undefined;
+  const values = differences(JSON.parse(before[0]!.body ?? 'null'), JSON.parse(raw ?? 'null'));
+  return values.length === 1 && values[0]!.every(value => typeof value === 'string') ? values[0]![1] as string : undefined;
+}
 
 // Install before navigation: Playwright cannot route an already-open socket.
 // Page routing keeps native capture installed when the context fault gate is added.
 // Both use one delivery path; a lost reply cannot become a captured receipt.
-export async function installAuthWebSocketCapture(page: Page, passive?: PassiveSocketFrame): Promise<void> {
-  const state: { active?: SocketPatch } = {};
+export async function installAuthWebSocketCapture(page: Page, passive?: PassiveSocketFrame,
+  platformRequest?: PlatformRequest): Promise<void> {
+  const state: { active?: SocketPatch; platformRequest?: PlatformRequest } = { platformRequest };
   socketPatches.set(page, state);
   await installSocketIoAuthCapture(page);
   page.on('websocket', socket => socket.on('framesent', frame => {
@@ -426,6 +475,7 @@ async function captureAuthWrites<T>(page: Page, submit: () => Promise<T>,
   }, (receipt, changed) => { if (changed) recordPatch(receipt); }, fail, completionOnly);
   const sockets = socketPatches.get(page);
   if (sockets?.active) { native?.dispose(); throw new Error('Authentication request capture is already active'); }
+  const reads = new Set<Promise<unknown>>();
   const socketRequests = new Map<object, { finish(): void; timer: ReturnType<typeof setTimeout>; changed: boolean }>();
   const finishSocket = (request: object) => {
     const pending = socketRequests.get(request);
@@ -489,6 +539,13 @@ async function captureAuthWrites<T>(page: Page, submit: () => Promise<T>,
     // An app proxy with the same path can still perform its own writes.
     if (request.method() === 'POST' && readEndpoints.includes(request.url())) return route.fallback();
     const raw = request.postData();
+    if (!completionOnly && request.method() === 'POST' && sockets?.platformRequest?.(request.url(), raw) === 'read') {
+      // Chromium leaves finished() pending for a body the page never reads.
+      const read = request.response().then(response => response && Promise.race([response.finished(), delay(1_000)]))
+        .catch(() => {}).finally(() => { reads.delete(read); });
+      reads.add(read);
+      return route.fallback();
+    }
     let body: unknown = null;
     const contentType = request.headers()['content-type']?.split(';')[0]?.trim();
     try {
@@ -552,7 +609,7 @@ async function captureAuthWrites<T>(page: Page, submit: () => Promise<T>,
         })]);
       } finally { clearTimeout(targetTimer); }
     }
-    const drain = async () => {
+    const drainWrites = async () => {
       let drainTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const receipts = async () => {
@@ -567,6 +624,20 @@ async function captureAuthWrites<T>(page: Page, submit: () => Promise<T>,
           drainTimer = setTimeout(() => { fail(); resolve(); }, 10_000);
         })]);
       } finally { clearTimeout(drainTimer); }
+    };
+    const drain = async () => {
+      await drainWrites();
+      if (completionOnly || !sockets?.platformRequest) return;
+      // A reply can lead to another write. Wait for the reads and a moment longer, until nothing
+      // new is sent; an app that never stops polling must not hold the probe open.
+      const until = Date.now() + 5_000;
+      let settled: number;
+      do {
+        settled = pending.length;
+        await Promise.race([Promise.all(reads), delay(until - Date.now())]);
+        await delay(250);
+        await drainWrites();
+      } while (!failed && Date.now() < until && (reads.size || pending.length !== settled));
     };
     await drain();
     if (!failed && !submissionFailure && requestPatch && probe?.complete) {
@@ -601,6 +672,7 @@ export async function withAuthRequestPatch<T>(page: Pick<Page, 'route' | 'unrout
   complete?: (receipt: PatchReceipt) => Promise<void>) {
   if (target) return withAuthWriteProbe(page as Page, submit, { target, patch, username, password, platformPatch, complete });
   let matches = 0, error = false;
+  const observed = observedSignins.get(page);
   const pending: Promise<void>[] = [];
   let receipt: PatchReceipt | undefined;
   let finishSocket: (() => void) | undefined, socketTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -640,7 +712,8 @@ export async function withAuthRequestPatch<T>(page: Pick<Page, 'route' | 'unrout
     try {
       requestedChange(patch);
       const platform = platformPatch?.(request.url(), body, patch);
-      changed = platform === undefined ? patchAuthRequest(body, username, password, patch, parameters) : platform;
+      changed = platform === undefined ? patchAuthRequest(body, username,
+        derivedPassword(page, observed, username, request.url(), request.postData()) ?? password, patch, parameters) : platform;
     } catch { error = true; return route.abort(); }
     if (!changed) return route.fallback();
     const contentType = request.headers()['content-type']?.split(';')[0]?.trim();
@@ -680,6 +753,7 @@ export async function withAuthRequestPatch<T>(page: Pick<Page, 'route' | 'unrout
     return { ...result, requestPatch: receipt };
   } finally {
     clearTimeout(socketTimeout);
+    observedSignins.delete(page);
     if (sockets) sockets.active = undefined;
     spacetime?.dispose();
     await page.unroute('**/*', handler);

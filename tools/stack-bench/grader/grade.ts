@@ -56,7 +56,7 @@ import type { LeasedSpacetimeTarget } from '../src/runtime/spacetime-target.js';
 import { STACK_BENCH_ROOT as ROOT } from '../src/package-root.js';
 import { captureResponses, ReceivedTransport, requestDiagnostic, urlDiagnostic } from './transport-frames.js';
 import { installResponseLoss } from './response-loss.js';
-import { installAuthWebSocketCapture, type PassiveSocketFrame } from '../src/actions/auth-request-patch.js';
+import { installAuthWebSocketCapture, type PlatformRequest, type PassiveSocketFrame } from '../src/actions/auth-request-patch.js';
 import type { PlatformAuthPatch } from '../src/actions/auth-request-patch.js';
 import type { DeliveryMark } from '../src/actions/private-delivery.js';
 import { applicationWrites } from '../src/actions/named-action-runtime.js';
@@ -139,6 +139,7 @@ type GradeRunContext = {
   authRequestPatch?: PlatformAuthPatch | null;
   authReadEndpoints?: readonly string[];
   passiveSocketFrame?: PassiveSocketFrame;
+  platformRequest?: PlatformRequest;
   applicationWriteEndpoints?: readonly string[];
   actionCancellation?: { reason: string | null };
   timeLimit?: { limitMs: number; deadlineAtMs: number };
@@ -337,7 +338,8 @@ export class Actor {
     readonly replaySpacetime = false, readonly spacetimeBackend = false,
     // A stack's platform endpoints that receive the application's writes, whatever they are named.
     readonly writeEndpoints: readonly string[] = [], readonly freshResponses = false,
-    networkInterruption?: NetworkInterruption, readonly passiveSocketFrame?: PassiveSocketFrame) {
+    networkInterruption?: NetworkInterruption, readonly passiveSocketFrame?: PassiveSocketFrame,
+    readonly platformRequest?: PlatformRequest) {
     this.name = name;
     this.context = context;
     this.consoleErrors = [];
@@ -349,7 +351,7 @@ export class Actor {
   }
   async attach(page: Page): Promise<void> {
     this.page = page;
-    if (this.patchAuthentication) await installAuthWebSocketCapture(page, this.passiveSocketFrame);
+    if (this.patchAuthentication) await installAuthWebSocketCapture(page, this.passiveSocketFrame, this.platformRequest);
     if (this.replaySpacetime || this.patchAuthentication && this.spacetimeBackend) await installSpacetimeWriteCapture(page);
     // Capture writes so checks can replay them with changed fields or actors.
     this.lastWrite = null;
@@ -658,7 +660,8 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
         if (interruption) await interruption.attach(context, fresh);
         fresh.setDefaultTimeout(defaultWithin);
         const observer = new Actor(`${actor.name}-fresh`, fresh, context, actor.patchAuthentication, actor.replaySpacetime,
-          actor.spacetimeBackend, actor.writeEndpoints, ctx.privacyActors?.has(name), interruption, actor.passiveSocketFrame);
+          actor.spacetimeBackend, actor.writeEndpoints, ctx.privacyActors?.has(name), interruption, actor.passiveSocketFrame,
+          actor.platformRequest);
         await observer.ready;
         // storageState omits sessionStorage. Seed the first document only;
         // later reloads must retain the application's own storage changes.
@@ -1067,7 +1070,7 @@ export async function gradeFeature(browser: Browser, feature: CompiledFeature, a
         networkInterruption.attach(context, page));
       page.setDefaultTimeout(SETUP_WITHIN);
       const actor = new Actor(name, page, context, patchAuthentication, replayActors.has(name), args.backend === 'spacetime',
-        ctx.applicationWriteEndpoints, privacyActors.has(name), networkInterruption, ctx.passiveSocketFrame);
+        ctx.applicationWriteEndpoints, privacyActors.has(name), networkInterruption, ctx.passiveSocketFrame, ctx.platformRequest);
       await actor.ready;
       actor.annotate = Boolean(args.media);
       actors.set(name, actor);
@@ -1307,6 +1310,8 @@ async function main(): Promise<void> {
     authReadEndpoints: args.backend && STACK_ADAPTER_REGISTRY.get(args.backend).grading.authReadEndpoints
       ? STACK_ADAPTER_REGISTRY.get(args.backend).grading.authReadEndpoints!(leaseFromEnv(process.env, { backend: args.backend, active: true }).lease) : [],
     passiveSocketFrame: args.backend ? STACK_ADAPTER_REGISTRY.get(args.backend).grading.passiveSocketFrame
+      ?.(leaseFromEnv(process.env, { backend: args.backend, active: true }).lease) : undefined,
+    platformRequest: args.backend ? STACK_ADAPTER_REGISTRY.get(args.backend).grading.platformRequest
       ?.(leaseFromEnv(process.env, { backend: args.backend, active: true }).lease) : undefined,
     applicationWriteEndpoints: args.backend ? applicationWrites(args.backend) : [],
     nullControl: args.nullControl,

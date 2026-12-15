@@ -12,7 +12,7 @@ import { deploySpacetimeReference, SPACETIME_REFERENCE_LAYOUT } from '../stack-r
 import { spacetimeOrchestratorConfig } from '../stack-orchestrator-operations.js';
 import { stopSpacetimeHost } from '../stack-teardown-operations.js';
 import { stackLeaseOperations } from '../stack-lease-capabilities.js';
-import { prepareSpacetimeDatabase, proveSpacetimeUse,
+import { prepareSpacetimeDatabase, proveSpacetimeUse, spacetimeRequest,
   resetSpacetime, setSpacetimeStock, getSpacetimeStock, getSpacetimeCheckoutState } from './spacetime-operations.js';
 import { SPACETIME_ADAPTER_VERSION } from './spacetime-identity.js';
 import { getSavedSpacetimeCheckoutState } from './spacetime-saved-checkout.js';
@@ -60,7 +60,7 @@ export const spacetimeAdapter = defineStackAdapter('spacetime', {
   database: { prepare: prepareSpacetimeDatabase, proveUse: ({ lease, marker, exec }: { lease: BackendLease; marker: unknown;
     exec?: TextCommandExecutor }) => proveSpacetimeUse({ lease: requireLeasedSpacetime(lease), marker, exec }) },
   grading: { context: createSpacetimeGradingContext,
-    transport: 'reducer', capabilities: SPACETIME_GRADING_CAPABILITIES },
+    transport: 'reducer', capabilities: SPACETIME_GRADING_CAPABILITIES, platformRequest: spacetimeRequest },
   namedAction: { request: spacetimeNamedActionRequest, fetch: spacetimeNamedActionFetch },
   teardown: { host: stopSpacetimeHost },
   runPolicy: { resetEnabled: true, retainHostSupported: true,

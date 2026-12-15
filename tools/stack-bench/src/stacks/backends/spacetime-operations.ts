@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { describesMissingStockInterface, stockInterfaceError, stockQuantity } from '../stock-interface.js';
 import { checkoutId, checkoutMinor, checkoutStateSchema, verifyCheckoutSchema } from '../checkout-state.js';
 import { orderDataColumns, orderDataError, readOrderDataSnapshot, type OrderDataStorage } from '../order-data.js';
-import { assertLeasedContainer } from '../backend-reset-guard.js';
+import { assertLeasedContainer, requireLeasedSpacetime } from '../backend-reset-guard.js';
 
 import { leasedSpacetimeTarget } from '../../runtime/spacetime-target.js';
 import { CODING_CONTAINER_SPACETIME_CLI, codingContainerAgentCommand, codingContainerAgentExecOptions }
   from '../../runtime/coding-container-policy.js';
+import type { BackendLease } from '../../runtime/backend-lease.js';
 import type { TextCommandExecutor } from '../../runtime/command-executor.js';
 
 const RESET_TIMEOUT_MS = 120_000;
@@ -98,6 +99,22 @@ export function proveSpacetimeUse({ lease, marker, exec = execFileSync }:
     reason: matches
       ? 'the application marker exists in the leased SpacetimeDB module'
       : 'the application marker is absent from the leased SpacetimeDB module' };
+}
+
+// Over HTTP, a function called without arguments and a single SELECT carry no claim, and an
+// app may poll them. The SQL endpoint also accepts writes, so the statement decides.
+export function spacetimeRequest(lease: BackendLease): (url: string, body: string | null) => 'read' | 'call' | undefined {
+  const { serverUri, module } = requireLeasedSpacetime(lease).resources;
+  const root = new URL(`/v1/database/${module}/`, serverUri);
+  return (url, body) => {
+    const target = new URL(url);
+    if (target.hostname === 'localhost') target.hostname = root.hostname;
+    if (target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) return undefined;
+    const path = target.pathname.slice(root.pathname.length);
+    if (path === 'sql') return /^\s*select\s[^;]*;?\s*$/i.test(body ?? '') ? 'read' : undefined;
+    if (!/^call\/[^/]+$/.test(path)) return undefined;
+    return /^\s*\[\s*\]\s*$/.test(body ?? '') ? 'read' : 'call';
+  };
 }
 
 // Startup publishes the module. Deleting it here leaves the build and the empty
