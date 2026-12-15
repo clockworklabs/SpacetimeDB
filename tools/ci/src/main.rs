@@ -65,6 +65,10 @@ const COMMANDS: &[Command] = &[
         package: "ci-lockfile-policy",
     },
     Command {
+        path: &["agents-claude-sync"],
+        package: "ci-agents-claude-sync",
+    },
+    Command {
         path: &["check-style"],
         package: "ci-check-style",
     },

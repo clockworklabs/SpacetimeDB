@@ -5202,6 +5202,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::Player? Find(SpacetimeDB.Identity key) => FindSingle(key);
+
+            public bool TryFind(SpacetimeDB.Identity key, out global::Player row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(SpacetimeDB.Identity key) => FindSingle(key) is not null;
         }
 
         public IdentityUniqueIndex Identity => new(__access);
@@ -5401,6 +5410,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestAutoIncNotInteger? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::TestAutoIncNotInteger row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public IdentityFieldUniqueIndex IdentityField => new(__access);
@@ -6161,6 +6179,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestScheduleIssues? Find(int key) => FindSingle(key);
 
+            public bool TryFind(int key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
+
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
         }
@@ -6276,6 +6303,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestScheduleIssues? Find(string key) => FindSingle(key);
 
+            public bool TryFind(string key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
+
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
         }
@@ -6390,6 +6426,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestScheduleIssues? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
 
             public global::TestScheduleIssues Update(global::TestScheduleIssues row) =>
                 DoUpdate(row);
@@ -6510,6 +6555,18 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::TestUniqueNotEquatable? Find(TestEnumWithExplicitValues key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                TestEnumWithExplicitValues key,
+                out global::TestUniqueNotEquatable row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(TestEnumWithExplicitValues key) => FindSingle(key) is not null;
 
             public global::TestUniqueNotEquatable Update(global::TestUniqueNotEquatable row) =>
                 DoUpdate(row);
@@ -7292,6 +7349,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxEventAndScheduled_MsgId_idx_btree") { }
 
             public global::TestOutboxEventAndScheduled? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxEventAndScheduled row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7323,6 +7389,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxNoAutoInc_MsgId_idx_btree") { }
 
             public global::TestOutboxKeyAndTargetIssues? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxKeyAndTargetIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7354,6 +7429,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxNotAReducer_MsgId_idx_btree") { }
 
             public global::TestOutboxBadReceiver? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxBadReceiver row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7385,6 +7469,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxNoTarget_MsgId_idx_btree") { }
 
             public global::TestOutboxKeyAndTargetIssues? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxKeyAndTargetIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7416,6 +7509,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxParamIssues_MsgId_idx_btree") { }
 
             public global::TestOutboxParamIssues? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxParamIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7477,6 +7579,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "OutboxWrongTargetType_MsgId_idx_btree") { }
 
             public global::TestOutboxKeyAndTargetIssues? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::TestOutboxKeyAndTargetIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new(__access);
@@ -7508,6 +7619,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "Player_Identity_idx_btree") { }
 
             public global::Player? Find(SpacetimeDB.Identity key) => FindSingle(key);
+
+            public bool TryFind(SpacetimeDB.Identity key, out global::Player row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(SpacetimeDB.Identity key) => FindSingle(key) is not null;
         }
 
         public IdentityIndex Identity => new(__access);
@@ -7554,6 +7674,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "TestAutoIncNotInteger_IdentityField_idx_btree") { }
 
             public global::TestAutoIncNotInteger? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::TestAutoIncNotInteger row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public IdentityFieldIndex IdentityField => new(__access);
@@ -7791,6 +7920,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "TestScheduleWithoutScheduleAt_IdCorrectType_idx_btree") { }
 
             public global::TestScheduleIssues? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
         }
 
         public IdCorrectTypeIndex IdCorrectType => new(__access);
@@ -7824,6 +7962,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "TestScheduleWithWrongPrimaryKeyType_IdWrongType_idx_btree") { }
 
             public global::TestScheduleIssues? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public IdWrongTypeIndex IdWrongType => new(__access);
@@ -7857,6 +8004,15 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
                 : base(accessor, "TestScheduleWithWrongScheduleAtType_IdCorrectType_idx_btree") { }
 
             public global::TestScheduleIssues? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::TestScheduleIssues row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
         }
 
         public IdCorrectTypeIndex IdCorrectType => new(__access);
@@ -7889,6 +8045,18 @@ namespace SpacetimeDB.Generated.diag_4F830E2879BB50E3.ViewHandles
 
             public global::TestUniqueNotEquatable? Find(TestEnumWithExplicitValues key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                TestEnumWithExplicitValues key,
+                out global::TestUniqueNotEquatable row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(TestEnumWithExplicitValues key) => FindSingle(key) is not null;
         }
 
         public PrimaryKeyFieldIndex PrimaryKeyField => new(__access);

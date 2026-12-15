@@ -1550,6 +1550,13 @@ log = "0.4"
         PublishBuilder::new(self)
     }
 
+    /// Builds the Rust module from the current module code, and returns the path of its WASM.
+    ///
+    /// Each build of this project overwrites the same file, so read it before the next build.
+    pub fn build_rust_module(&self) -> Result<PathBuf> {
+        self.prepare_rust_module_internal()
+    }
+
     /// Builds the Rust module using the target directory shared by smoketests.
     ///
     /// The caller publishes the resulting WASM with `--bin-path` to avoid a second build. Rust modules
