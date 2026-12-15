@@ -10,7 +10,9 @@ fallocate = ["spacetimedb-commitlog/fallocate"]
 
 [dependencies]
 anyhow.workspace = true
-spacetimedb-datastore.workspace = true
+# `portable` seeds the sequence-skip RNG with a constant instead of OS randomness,
+# which a simulated run cannot replay.
+spacetimedb-datastore = { workspace = true, features = ["portable"] }
 spacetimedb-commitlog.workspace = true
 spacetimedb-durability.workspace = true
 spacetimedb-engine.workspace = true
