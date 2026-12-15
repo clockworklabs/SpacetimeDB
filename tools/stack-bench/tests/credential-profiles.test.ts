@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { resolveContainerAuth } from '../container/container-auth.js';
+import { discoverModels } from '../src/agents/model-discovery.js';
 import { readPinnedExecutionCredential, resolveExecutionCredentials, executionCredentialsSchema, validateExecutionCredentialTargets }
   from '../src/agents/credential-profiles.js';
 
@@ -170,4 +171,23 @@ test('a Google profile is a Gemini API key or an agy sign-in pinned by its accou
     writeFileSync(loginFile, login('ya29.two'));
     assert.equal(resolveContainerAuth({ provider: 'google', env: account.env }).credential, 'ya29.two');
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('model discovery never sends a key to a company that did not issue it', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'model-discovery-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const secretFile = join(root, 'secret'), registry = join(root, 'profiles.json');
+  writeFileSync(secretFile, 'SYNTHETIC_KEY');
+  writeFileSync(registry, JSON.stringify({
+    deepseek: { provider: 'anthropic', mode: 'api-key', secretFile, version: 'v1', upstream: 'deepseek' },
+    claude: { provider: 'anthropic', mode: 'api-key', secretFile, version: 'v1' },
+    grok: { provider: 'xai', mode: 'api-key', secretFile, version: 'v1' } }));
+  const sent: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => { sent.push(url); return Response.json({ data: [{ id: 'model' }] }); });
+  const env = { STACK_BENCH_CREDENTIAL_PROFILES_FILE: registry, OPENAI_API_KEY: 'SYNTHETIC_OPENAI' };
+  await assert.rejects(discoverModels('claude-code', 'deepseek', env), /deepseek models cannot be listed/);
+  await assert.rejects(discoverModels('grok-build', 'grok', env), /xai models cannot be listed/);
+  assert.deepEqual(sent, []);
+  assert.deepEqual((await discoverModels('claude-code', 'claude', env)).models, [{ id: 'model' }]);
+  assert.deepEqual(sent, ['https://api.anthropic.com/v1/models?limit=1000']);
 });

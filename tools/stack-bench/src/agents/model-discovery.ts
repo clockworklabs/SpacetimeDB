@@ -49,6 +49,10 @@ export async function discoverModels(adapter: string, profileId?: string,
   const selectedId = profileId ?? profiles[0]?.id;
   const resolved = resolveExecutionCredentials(adapter, '', selectedId
     ? { adapters: { [adapter]: selectedId } } : {}, env);
+  // A key goes only to the company that issued it.
+  if (resolved.assignment?.upstream || !['anthropic', 'openai', 'openrouter'].includes(provider)) {
+    throw new Error(`${resolved.assignment?.upstream ?? provider} models cannot be listed here. Type the model ID`);
+  }
   const source = resolved.env;
   const mode = resolved.assignment?.mode ?? (provider === 'openrouter' ? 'api-key'
     : ['openai-api-key', 'anthropic-api-key'].includes(env.STACK_BENCH_AGENT_AUTH ?? '') ? 'api-key' : 'subscription-token');
