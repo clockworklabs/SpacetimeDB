@@ -113,9 +113,9 @@ export const Live = () => {
   const others = [...people.values()].filter(p => p.id !== meId);
 
   useEffect(() => {
-    if (!board) return;
-    return openPointers(s.conn, board.id, () => s.me()?.id, s.live);
-  }, [s, board]);
+    if (!board || meId === undefined) return;
+    return openPointers(s.conn, board.id, meId, s.live);
+  }, [s, board, meId]);
 
   useEffect(() => {
     for (const id of s.live.peers.keys())

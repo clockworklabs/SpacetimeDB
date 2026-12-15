@@ -6,6 +6,12 @@ import { presenceOf } from './access';
 import { touchBoard } from './boards';
 import { forget, syncFlags } from './history';
 
+export const clearPreview = (ctx: Ctx, presenceId: bigint) => {
+  if (!ctx.db.ink.presenceId.delete(presenceId)) return;
+  const tab = ctx.db.presencePrivate.presenceId.find(presenceId)!;
+  ctx.db.presencePrivate.presenceId.update({ ...tab, inkPoints: 0 });
+};
+
 /** Keeps the tab's undo history for a rejoin. */
 const dropPresence = (ctx: Ctx, presenceId: bigint) => {
   const row = ctx.db.presence.id.find(presenceId);
@@ -36,6 +42,7 @@ export const disconnectPresence = (ctx: Ctx, presenceId: bigint) => {
   if (row)
     ctx.db.presencePrivate.presenceId.update({
       ...row,
+      inkPoints: 0,
       lastActive: ctx.timestamp,
     });
 };
@@ -91,6 +98,7 @@ export const joinBoard = (
   if (resumed) {
     ctx.db.presencePrivate.presenceId.update({
       ...resumed,
+      inkPoints: 0,
       lastActive: ctx.timestamp,
     });
     syncFlags(ctx, presence.id);
@@ -102,6 +110,7 @@ export const joinBoard = (
       lastActive: ctx.timestamp,
       lastChatAt: Timestamp.UNIX_EPOCH,
       lastReactionAt: Timestamp.UNIX_EPOCH,
+      inkPoints: 0,
     });
   }
   ctx.db.player.identity.update({ ...player, lastSeen: ctx.timestamp });

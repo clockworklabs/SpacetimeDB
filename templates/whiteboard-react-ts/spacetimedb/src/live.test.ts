@@ -27,6 +27,7 @@ import {
   onBoard,
   OTHER_CODE,
   selectedBy,
+  stroke,
   tab,
   type Test,
   usage,
@@ -82,13 +83,23 @@ describe('ink', () => {
       thickness: 3,
       points: Array(n).fill({ x: 0, y: 0, pressure: 0 }),
     });
-    alice.call(m.addInk, pen(INK_POINTS_PER_TAB));
+    alice.call(m.addInk, pen(1));
+    alice.call(m.addInk, pen(INK_POINTS_PER_TAB - 1));
     expect(() => alice.call(m.addInk, pen(1))).toThrow('too long');
     expect(() => alice.call(m.addInk, { ...pen(1), thickness: 4 })).toThrow(
       'Unknown pen'
     );
     alice.call(m.clearInk, {});
     expect(test.db.ink.count()).toBe(0n);
+    alice.call(m.addInk, pen(INK_POINTS_PER_TAB));
+    alice.call(m.addStroke, stroke());
+    expect(test.db.ink.count()).toBe(0n);
+    alice.call(m.addInk, pen(1));
+    const previousPresenceId = alice.me()!.id;
+    disconnect(test, alice);
+    alice.call(m.joinBoard, { code: CODE, previousPresenceId });
+    alice.call(m.addInk, pen(INK_POINTS_PER_TAB));
+    expect(test.db.ink.count()).toBe(1n);
   });
 });
 

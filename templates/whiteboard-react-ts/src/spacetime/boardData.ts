@@ -86,7 +86,7 @@ const specs = ({ db }: DbConnection): { [F in Field]: Spec<Rows[F]> } => ({
   links: spec(db.boardLinks, 'board_links', r => r.id),
   people: spec(db.boardPresence, 'board_presence', r => r.id),
   selection: spec(db.boardSelection, 'board_selection', r => r.itemId),
-  ink: spec(db.boardInk, 'board_ink', r => r.id),
+  ink: spec(db.boardInk, 'board_ink', r => r.id, always),
   bubbles: spec(db.boardBubbles, 'board_bubbles', r => r.presenceId),
   spotlights: spec(db.boardSpotlight, 'board_spotlight', r => r.boardId),
   timers: spec(db.boardTimer, 'board_timer', r => r.boardId),

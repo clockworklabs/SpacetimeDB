@@ -88,8 +88,9 @@ spacetime sql "SELECT * FROM board_items('K7QXM2PA')"
 
 ## Understand live traffic
 
-- Cursors, drag previews, laser trails, reactions and followed views go through `pointer`, an event table. Event rows reach subscribers and are never stored. A tab sends its view only while someone follows it.
-- Ink in progress, chat bubbles and the spotlight are short-lived tables, so late joiners see them.
+- Cursors, drag previews, laser trails, reactions and followed views go through `pointer`, an event table. Event rows reach subscribers and are never stored. A tab subscribes to other tabs’ pointer events and sends its view only while someone follows it.
+- When you are alone, cursor and pen previews stay local. Releasing the pen still saves the stroke. On a shared board, the server tracks the number of preview points per tab so each new chunk needs no scan of earlier points.
+- Ink in progress, chat bubbles and the spotlight use short-lived tables so late joiners can see them.
 - Each tab has its own presence. A disconnect takes the tab off the board. On reconnect the tab joins again and gets back its presence and undo history.
 - `sweep_timer` frees items held by idle tabs, forgets tabs that never came back, and forgets names not seen for a while. It deletes boards nobody has used for a while, and empty boards sooner.
 

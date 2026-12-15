@@ -2,6 +2,7 @@ import { SenderError, t } from 'spacetimedb/server';
 import { actOnBoard, checkCount, selectedBy } from '../board/access';
 import { edit } from '../board/history';
 import { storeImage } from '../board/images';
+import { clearPreview } from '../board/presence';
 import { heldByOther, select } from '../board/selection';
 import { copyItems, pointsOf, type NewItem } from '../board/store';
 import { handlerOf } from '../items';
@@ -87,7 +88,7 @@ export const addStroke = spacetimedb.reducer(
   { ...box, color: t.u8(), thickness: t.u8(), points: PointsData },
   (ctx, { thickness, points, ...rest }) => {
     const me = actOnBoard(ctx);
-    ctx.db.ink.presenceId.delete(me.id);
+    clearPreview(ctx, me.id);
     edit(ctx, me, board =>
       board.add({
         ...rest,

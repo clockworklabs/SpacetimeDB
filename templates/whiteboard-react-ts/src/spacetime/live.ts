@@ -151,16 +151,18 @@ export type Live = ReturnType<typeof createLive>;
 export const openPointers = (
   conn: DbConnection,
   boardId: bigint,
-  me: () => bigint | undefined,
+  meId: bigint,
   live: Live
 ) => {
   const onInsert = (_: unknown, row: Pointer) => {
-    if (row.boardId === boardId && row.presenceId !== me()) live.receive(row);
+    if (row.boardId === boardId) live.receive(row);
   };
   conn.db.pointer.onInsert(onInsert);
   const handle = conn
     .subscriptionBuilder()
-    .subscribe(`SELECT * FROM pointer WHERE board_id = ${boardId}`);
+    .subscribe(
+      `SELECT * FROM pointer WHERE board_id = ${boardId} AND presence_id != ${meId}`
+    );
   return () => {
     conn.db.pointer.removeOnInsert(onInsert);
     if (!handle.isEnded()) handle.unsubscribe();

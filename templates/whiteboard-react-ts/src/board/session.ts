@@ -31,6 +31,7 @@ export const createSession = (conn: DbConnection, code: string) => {
   /** This tab's last pointer position on the board. */
   const cursor = { x: 0, y: 0, known: false };
   const pointer = createPointerSender((x, y, action) => {
+    if (!online.get() || data.get().people.size < 2) return;
     void call('movePointer', { x, y, action }, { quiet: true });
   });
 

@@ -44,6 +44,8 @@ export const penTool: Tool = {
       s.draft.set({ ink: { points: [...points], color, thickness } });
     const sendInk = () => {
       timer = undefined;
+      // Keep unsent points so a peer who joins mid-stroke can catch up.
+      if (!s.online.get() || s.data.get().people.size < 2) return;
       const fresh = points.slice(sent, INK_POINTS_PER_TAB);
       if (!fresh.length) return;
       sent += fresh.length;
@@ -81,13 +83,13 @@ export const penTool: Tool = {
         const added =
           stroke &&
           (await s.call('addStroke', { ...stroke, color, thickness }));
-        if (!added) void s.call('clearInk', {}, { quiet: true });
+        if (!added && sent) void s.call('clearInk', {}, { quiet: true });
         if (s.draft.get() === shown) s.draft.set({});
       },
       cancel() {
         clearTimeout(timer);
         s.draft.set({});
-        void s.call('clearInk', {}, { quiet: true });
+        if (sent) void s.call('clearInk', {}, { quiet: true });
       },
     };
   },

@@ -255,6 +255,7 @@ export const presencePrivate = table(
     lastActive: t.timestamp().index('btree'),
     lastChatAt: t.timestamp(),
     lastReactionAt: t.timestamp(),
+    inkPoints: t.u32().default(0),
   }
 );
 

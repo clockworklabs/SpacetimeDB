@@ -1,5 +1,6 @@
 import { SenderError, t } from 'spacetimedb/server';
 import { olderThan, requireOnBoard } from '../board/access';
+import { clearPreview } from '../board/presence';
 import { withinCoordLimit } from '../board/store';
 import { knownColor, knownThickness } from '../items/checks';
 import { INK_POINTS_PER_TAB, REACTION_INTERVAL, REACTIONS } from '../limits';
@@ -91,10 +92,12 @@ export const addInk = spacetimedb.reducer(
     if (!points.length) throw new SenderError('No ink');
     if (points.some(p => !withinCoordLimit(p.x) || !withinCoordLimit(p.y)))
       throw new SenderError('Ink is off the board');
-    let total = points.length;
-    for (const row of ctx.db.ink.presenceId.filter(me.id))
-      total += row.points.length;
-    if (total > INK_POINTS_PER_TAB) throw new SenderError('Stroke is too long');
+    // Count points without reading every prior chunk of this stroke.
+    const tab = ctx.db.presencePrivate.presenceId.find(me.id)!;
+    const inkPoints = tab.inkPoints + points.length;
+    if (inkPoints > INK_POINTS_PER_TAB)
+      throw new SenderError('Stroke is too long');
+    ctx.db.presencePrivate.presenceId.update({ ...tab, inkPoints });
     ctx.db.ink.insert({
       id: 0n,
       boardId: me.boardId,
@@ -107,5 +110,5 @@ export const addInk = spacetimedb.reducer(
 );
 
 export const clearInk = spacetimedb.reducer(ctx => {
-  ctx.db.ink.presenceId.delete(requireOnBoard(ctx).id);
+  clearPreview(ctx, requireOnBoard(ctx).id);
 });

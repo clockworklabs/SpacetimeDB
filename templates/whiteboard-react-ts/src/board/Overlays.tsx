@@ -40,8 +40,8 @@ export const Ink = () => {
     for (const { presenceId, points, color, thickness } of sorted) {
       if (presenceId === meId) continue;
       const stroke = byTab.get(presenceId);
-      if (stroke) stroke.points = [...stroke.points, ...points];
-      else byTab.set(presenceId, { points, color, thickness });
+      if (stroke) stroke.points.push(...points);
+      else byTab.set(presenceId, { points: [...points], color, thickness });
     }
     return [...byTab];
   }, [rows, meId]);
