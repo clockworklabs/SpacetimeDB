@@ -34,6 +34,17 @@ public readonly record struct I256 : IEquatable<I256>, IComparable, IComparable<
 
     internal U128 Upper => _upper;
 
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public bool Equals(I256 other) => _lower.Equals(other._lower) && _upper.Equals(other._upper);
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override int GetHashCode() =>
+        Util.FoldHash(Util.CombineHash(_lower.Hash64(), _upper.Hash64()));
+
     /// <inheritdoc cref="IComparable.CompareTo(object)" />
     public int CompareTo(object? value)
     {
