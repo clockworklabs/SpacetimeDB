@@ -39,13 +39,13 @@ export const penTool: Tool = {
       y: clamp(Math.round(p.y), span.y1 - reach, span.y0 + reach),
     });
     let sent = 0;
+    let shared = s.data.get().people.size > 1;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const show = () =>
       s.draft.set({ ink: { points: [...points], color, thickness } });
     const sendInk = () => {
       timer = undefined;
-      // Keep unsent points so a peer who joins mid-stroke can catch up.
-      if (!s.online.get() || s.data.get().people.size < 2) return;
+      if (!shared || !s.online.get()) return;
       const fresh = points.slice(sent, INK_POINTS_PER_TAB);
       if (!fresh.length) return;
       sent += fresh.length;
@@ -54,6 +54,16 @@ export const penTool: Tool = {
         { color, thickness, points: fresh },
         { quiet: true }
       );
+    };
+    // A guest can join while the pen is still down but no longer moving.
+    const stopWatching = s.data.subscribe(() => {
+      const wasShared = shared;
+      shared = s.data.get().people.size > 1;
+      if (!wasShared && shared && timer === undefined) sendInk();
+    });
+    const stopPreview = () => {
+      stopWatching();
+      clearTimeout(timer);
     };
     show();
     return {
@@ -72,11 +82,11 @@ export const penTool: Tool = {
           points.push({ ...p, pressure: pressureOf(c) });
         }
         show();
-        timer ??= setTimeout(sendInk, INK_MS);
+        if (shared) timer ??= setTimeout(sendInk, INK_MS);
         s.pointer.move(at.x, at.y, { tag: 'Move' });
       },
       async up() {
-        clearTimeout(timer);
+        stopPreview();
         const shown = s.draft.get();
         const stroke = strokeFrom(points, thickness);
         // A refused stroke rolls back, leaving its ink for others to see.
@@ -87,7 +97,7 @@ export const penTool: Tool = {
         if (s.draft.get() === shown) s.draft.set({});
       },
       cancel() {
-        clearTimeout(timer);
+        stopPreview();
         s.draft.set({});
         if (sent) void s.call('clearInk', {}, { quiet: true });
       },
