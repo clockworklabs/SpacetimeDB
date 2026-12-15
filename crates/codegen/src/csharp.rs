@@ -1,6 +1,9 @@
 // Note: the generated code depends on APIs and interfaces from crates/bindings-csharp/BSATN.Runtime.
 use super::util::fmt_fn;
 
+mod migration;
+pub use migration::{generate_migration_files, is_csharp_namespace, MigrationFile};
+
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 use std::ops::Deref;

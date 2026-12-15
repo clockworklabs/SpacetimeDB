@@ -1064,6 +1064,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
         public const int HttpHandlerCount = 0;
         public const int ViewCount = 2;
         public const int AnonymousViewCount = 1;
+        public const int MigrationCount = 0;
 
         public static global::SpacetimeDB.Internal.Errno CallLocalReducer(
             int id,
@@ -1173,6 +1174,12 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             global::SpacetimeDB.Internal.BytesSink sink,
             int instanceId = 0
         ) => global::ModuleRegistration.CallLocalAnonymousView(id, args, sink, instanceId);
+
+        public static global::SpacetimeDB.Internal.Errno CallLocalMigration(
+            int id,
+            global::SpacetimeDB.Internal.BytesSource args,
+            global::SpacetimeDB.Internal.BytesSink error
+        ) => global::ModuleRegistration.CallLocalMigration(id, args, error);
 
         /// <summary>Registers only this assembly's declarations.</summary>
         public static void Register(global::SpacetimeDB.Internal.ModuleBuilder builder) =>
@@ -2772,7 +2779,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(AdmitGenerated),
+                SourceName: "AdmitGenerated",
                 ProductTypeRef: (uint)
                     new global::AdmitGeneratedRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -2784,20 +2791,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        AdmitGenerated,
-                        global::AdmitGeneratedRow
-                    >.MakeUniqueConstraint(0),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        AdmitGenerated,
-                        global::AdmitGeneratedRow
-                    >.MakeSequence(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -2910,7 +2905,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(AdmitOutbox),
+                SourceName: "AdmitOutbox",
                 ProductTypeRef: (uint)
                     new global::AdmitOutboxRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -2927,20 +2922,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([2, 5])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        AdmitOutbox,
-                        global::AdmitOutboxRow
-                    >.MakeUniqueConstraint(0),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        AdmitOutbox,
-                        global::AdmitOutboxRow
-                    >.MakeSequence(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -3048,7 +3031,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(BTreeMultiColumn),
+                SourceName: "BTreeMultiColumn",
                 ProductTypeRef: (uint)
                     new global::BTreeMultiColumn.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -3280,7 +3263,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(BTreeViews),
+                SourceName: "BTreeViews",
                 ProductTypeRef: (uint)
                     new global::BTreeViews.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -3302,13 +3285,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([3])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        BTreeViews,
-                        global::BTreeViews
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
@@ -3715,7 +3692,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(MultiTable1),
+                SourceName: "MultiTable1",
                 ProductTypeRef: (uint)
                     new global::MultiTableRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [1],
@@ -3732,20 +3709,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        MultiTable1,
-                        global::MultiTableRow
-                    >.MakeUniqueConstraint(1),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        MultiTable1,
-                        global::MultiTableRow
-                    >.MakeSequence(1),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(1)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Public,
                 DefaultValues: [],
@@ -3931,7 +3896,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(MultiTable2),
+                SourceName: "MultiTable2",
                 ProductTypeRef: (uint)
                     new global::MultiTableRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -3943,20 +3908,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([2])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        MultiTable2,
-                        global::MultiTableRow
-                    >.MakeUniqueConstraint(2),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        MultiTable2,
-                        global::MultiTableRow
-                    >.MakeSequence(1),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(2)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(1)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -4094,7 +4047,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(PingLog),
+                SourceName: "PingLog",
                 ProductTypeRef: (uint)new global::PingRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
                 Indexes:
@@ -4112,21 +4065,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 ],
                 Constraints:
                 [
-                    global::SpacetimeDB.Internal.ITableView<
-                        PingLog,
-                        global::PingRow
-                    >.MakeUniqueConstraint(0),
-                    global::SpacetimeDB.Internal.ITableView<
-                        PingLog,
-                        global::PingRow
-                    >.MakeUniqueConstraint(2),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(2),
                 ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<PingLog, global::PingRow>.MakeSequence(
-                        0
-                    ),
-                ],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -4294,7 +4236,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(PingOutbox),
+                SourceName: "PingOutbox",
                 ProductTypeRef: (uint)new global::PingRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
                 Indexes:
@@ -4312,22 +4254,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 ],
                 Constraints:
                 [
-                    global::SpacetimeDB.Internal.ITableView<
-                        PingOutbox,
-                        global::PingRow
-                    >.MakeUniqueConstraint(0),
-                    global::SpacetimeDB.Internal.ITableView<
-                        PingOutbox,
-                        global::PingRow
-                    >.MakeUniqueConstraint(2),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(2),
                 ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        PingOutbox,
-                        global::PingRow
-                    >.MakeSequence(0),
-                ],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -4427,7 +4357,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(PrivateTable),
+                SourceName: "PrivateTable",
                 ProductTypeRef: (uint)
                     new global::PrivateTable.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [],
@@ -4534,7 +4464,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(PublicTable),
+                SourceName: "PublicTable",
                 ProductTypeRef: (uint)
                     new global::PublicTable.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -4546,20 +4476,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        PublicTable,
-                        global::PublicTable
-                    >.MakeUniqueConstraint(0),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        PublicTable,
-                        global::PublicTable
-                    >.MakeSequence(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Public,
                 DefaultValues: [],
@@ -4704,7 +4622,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(RegressionMultipleUniqueIndexesHadSameName),
+                SourceName: "RegressionMultipleUniqueIndexesHadSameName",
                 ProductTypeRef: (uint)
                     new global::RegressionMultipleUniqueIndexesHadSameName.BSATN()
                         .GetAlgebraicType(registrar)
@@ -4725,14 +4643,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                 ],
                 Constraints:
                 [
-                    global::SpacetimeDB.Internal.ITableView<
-                        RegressionMultipleUniqueIndexesHadSameName,
-                        global::RegressionMultipleUniqueIndexesHadSameName
-                    >.MakeUniqueConstraint(0),
-                    global::SpacetimeDB.Internal.ITableView<
-                        RegressionMultipleUniqueIndexesHadSameName,
-                        global::RegressionMultipleUniqueIndexesHadSameName
-                    >.MakeUniqueConstraint(1),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0),
+                    global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(1),
                 ],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
@@ -4914,7 +4826,7 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(SendMessageTimer),
+                SourceName: "SendMessageTimer",
                 ProductTypeRef: (uint)
                     new global::Timers.SendMessageTimer.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -4926,20 +4838,8 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        SendMessageTimer,
-                        global::Timers.SendMessageTimer
-                    >.MakeUniqueConstraint(0),
-                ],
-                Sequences:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        SendMessageTimer,
-                        global::Timers.SendMessageTimer
-                    >.MakeSequence(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
+                Sequences: [global::SpacetimeDB.Internal.TableDefs.MakeSequence(0)],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
                 DefaultValues: [],
@@ -7768,6 +7668,63 @@ static class ModuleRegistration
         SpacetimeDB.Log.Error($"Unknown anonymous view id: {id}");
         return SpacetimeDB.Internal.Errno.HOST_CALL_FAILURE;
     }
+
+    // The host calls this during a publish that has a manual migration, with the
+    // migration's position in the registered `Migrations` section. A throw aborts the publish.
+#if SPACETIMEDB_WASM_AOT
+    [UnmanagedCallersOnly(EntryPoint = "__call_migration__")]
+#endif
+    public static SpacetimeDB.Internal.Errno __call_migration__(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    )
+    {
+#if NET10_0_OR_GREATER
+        if (id < 0)
+        {
+            throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+        }
+        var localId = id;
+        if (
+            (uint)localId
+            < (uint)
+                global::SpacetimeDB
+                    .Generated
+                    .server_D513E4815F57969C
+                    .AssemblyDescriptor
+                    .MigrationCount
+        )
+            return global::SpacetimeDB.Generated.server_D513E4815F57969C.AssemblyDescriptor.CallLocalMigration(
+                localId,
+                args,
+                error
+            );
+        localId -= global::SpacetimeDB
+            .Generated
+            .server_D513E4815F57969C
+            .AssemblyDescriptor
+            .MigrationCount;
+        throw new System.ArgumentOutOfRangeException(nameof(id), id, "Unknown migration id");
+#else
+        return CallLocalMigration(id, args, error);
+#endif
+    }
+
+    // `args` is ignored, as in Rust: a migration takes no arguments.
+    internal static SpacetimeDB.Internal.Errno CallLocalMigration(
+        int id,
+        SpacetimeDB.Internal.BytesSource args,
+        SpacetimeDB.Internal.BytesSink error
+    ) =>
+        id switch
+        {
+            _ => throw new System.ArgumentOutOfRangeException(
+                nameof(id),
+                id,
+                "Unknown migration id"
+            ),
+        };
 }
 
 #pragma warning restore STDB_UNSTABLE

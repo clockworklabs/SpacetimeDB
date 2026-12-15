@@ -70,7 +70,10 @@ The following changes cannot be performed with automatic migration and will caus
 
 ## Working with Forbidden Changes
 
-If you need to make changes that aren't supported by automatic migration, see [Incremental Migrations](./00300-incremental-migrations.md) for a production-ready pattern that allows complex schema changes without downtime or data loss.
+If you need to make changes that aren't supported by automatic migration, you have two options:
+
+- [Manual Migrations](./00250-manual-migrations.md) copy the data of the affected tables into the new schema when you publish. Use `spacetime migrate generate` to write the migration.
+- [Incremental Migrations](./00300-incremental-migrations.md) are a pattern that allows complex schema changes without downtime or data loss, by moving rows to a new table as they're used.
 
 For development and testing, you can use `spacetime publish --delete-data` to completely reset your database, but this should **not** be used in production as it permanently deletes all data.
 
@@ -112,8 +115,6 @@ During automatic migrations, active client connections are maintained and subscr
 
 The SpacetimeDB team is working on enhanced migration capabilities, including:
 
-- Support for more complex schema transformations
-- Data migration scripts for table modifications
 - Better tooling for previewing migration impacts
 - Automatic client compatibility checking
 

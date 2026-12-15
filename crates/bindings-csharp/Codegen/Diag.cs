@@ -477,4 +477,99 @@ internal static class ErrorDescriptor
                 $"Dependency '{ctx.assembly}' declares outbox tables ({ctx.tables}). Outbox tables are only supported in the root assembly.",
             _ => Location.None
         );
+
+    public static readonly ErrorDescriptor<(AttributeData attr, string hash)> InvalidMigrationHash =
+        new(
+            group,
+            "Invalid migration hash",
+            ctx =>
+                $"Migration hash \"{ctx.hash}\" must be 0x followed by the 64 hex digits of the old schema's hash.",
+            ctx => ctx.attr
+        );
+
+    public static readonly ErrorDescriptor<INamedTypeSymbol> MigrationNotStaticPartial =
+        new(
+            group,
+            "Migrations must be static partial classes",
+            migration => $"Migration {migration.Name} must be a static partial class.",
+            migration => migration
+        );
+
+    public static readonly ErrorDescriptor<(
+        INamedTypeSymbol migration,
+        INamedTypeSymbol? dropped
+    )> MigrationDroppedNotStaticPartial =
+        new(
+            group,
+            "Migrations must declare an internal or public static partial Dropped class",
+            ctx =>
+                $"Migration {ctx.migration.Name} must declare the tables it reads in a nested internal or public static partial class Dropped.",
+            ctx => (ISymbol?)ctx.dropped ?? ctx.migration
+        );
+
+    public static readonly ErrorDescriptor<(
+        INamedTypeSymbol migration,
+        IMethodSymbol? migrate
+    )> MigrateSignature =
+        new(
+            group,
+            "Migrations must declare one static void Migrate(MigrationContext ctx) method",
+            ctx =>
+                $"Migration {ctx.migration.Name} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.",
+            ctx => (ISymbol?)ctx.migrate ?? ctx.migration
+        );
+
+    public static readonly ErrorDescriptor<(ISymbol symbol, string kind)> DeclaredInDropped =
+        new(
+            group,
+            "A migration's Dropped class only declares tables and types",
+            ctx =>
+                $"{ctx.kind} {ctx.symbol.Name} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.",
+            ctx => ctx.symbol
+        );
+
+    public static readonly ErrorDescriptor<(
+        AttributeData attr,
+        string table
+    )> DroppedTableScheduled =
+        new(
+            group,
+            "Dropped tables can't be scheduled",
+            ctx =>
+                $"Dropped table {ctx.table} can't be scheduled. A migration only reads the old schema's tables.",
+            ctx => ctx.attr
+        );
+
+    public static readonly ErrorDescriptor<IFieldSymbol> DroppedColumnDefault =
+        new(
+            group,
+            "Dropped table columns can't have default values",
+            field =>
+                $"Field {field.Name} of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.",
+            field => field
+        );
+
+    public static readonly ErrorDescriptor<(
+        IFieldSymbol field,
+        ITypeSymbol type
+    )> DroppedColumnTypeOutsideDropped =
+        new(
+            group,
+            "Dropped table columns can only use types declared inside Dropped",
+            ctx =>
+                $"Field {ctx.field.Name} of a dropped table uses {ctx.type.Name}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {ctx.type.Name} inside Dropped.",
+            ctx => ctx.field
+        );
+
+    public static readonly ErrorDescriptor<(
+        INamedTypeSymbol table,
+        INamedTypeSymbol migration
+    )> TableInMigrationOutsideDropped =
+        new(
+            group,
+            "Tables in a migration must be declared inside its Dropped class",
+            ctx =>
+                $"Table {ctx.table.Name} is declared in migration {ctx.migration.Name} but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.",
+            ctx => ctx.table
+        );
 }
