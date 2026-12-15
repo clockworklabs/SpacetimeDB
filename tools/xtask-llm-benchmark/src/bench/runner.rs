@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::task;
 
+use crate::bench::analysis::TaskFailure;
+use crate::bench::fingerprint::same_call;
 use crate::bench::publishers::{DotnetPublisher, PublishedDatabase, SpacetimeRustPublisher, TypeScriptPublisher};
 use crate::bench::records::BatchRecord;
 use crate::bench::templates::materialize_project;
@@ -85,18 +87,6 @@ fn record_task_result(
         }
         other => Ok((task, other)),
     }
-}
-
-/// Build the golden databases and return handles that keep their owning CLI
-/// sessions alive until scoring has finished.
-pub async fn ensure_goldens_built_once(
-    host: Option<String>,
-    bench_root: &Path,
-    lang: Lang,
-    selectors: Option<&[String]>,
-    golden_scope: &str,
-) -> Result<Vec<PublishedDatabase>> {
-    build_goldens_only_for_lang(host, bench_root, lang, selectors, golden_scope).await
 }
 
 fn with_build_cleanup<T>(project: &Path, lang: Lang, publish: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -315,7 +305,7 @@ async fn ensure_environment_healthy(cfg: &BenchRunContext<'_>) -> Result<()> {
         cfg.host.clone(),
         cfg.bench_root,
         cfg.lang,
-        Some(&["t_000".to_string()]),
+        &select_tasks(cfg.bench_root, Some(&["t_000".to_string()]))?,
         &format!("{route_tag}-control"),
     )
     .await
@@ -416,7 +406,7 @@ impl TaskRunner {
             cfg.host.clone(),
             &self.bench_root,
             cfg.lang,
-            Some(&[task_slug(&task.root)]),
+            std::slice::from_ref(task),
             &scope,
         )
         .await
@@ -686,6 +676,7 @@ impl TaskRunner {
         );
 
         Ok(RunOutcome {
+            fingerprint: None,
             hash: cfg.hash.to_string(),
             task: task_id.clone(),
             lang: cfg.lang_name.to_string(),
@@ -794,15 +785,35 @@ fn partition_results(
     Ok((good, retry))
 }
 
-fn finalize_batch(outcomes: Vec<RunOutcome>, pending: Vec<PendingRetry>) -> Result<Vec<RunOutcome>> {
-    // A partial batch would change the score denominator. Reject it, not just the failed tasks.
-    if let Some(first) = pending.first() {
-        bail!(
-            "{} tasks still have provider/setup errors after retries; refusing to upload the entire batch. First failure at {}: {:#}",
-            pending.len(), first.task.root.display(), first.error
-        );
+/// A partial batch uploads only if every unfinished task has an older result from the same model
+/// call, so the score denominator holds and one score never mixes two calls. A dry run always
+/// keeps the finished results. The returned error is reported after the upload.
+fn check_unfinished_tasks(
+    pending: &[PendingRetry],
+    fingerprints: &HashMap<String, String>,
+    stored: &HashMap<String, String>,
+    dry_run: bool,
+) -> Result<Option<anyhow::Error>> {
+    let Some(first) = pending.first() else {
+        return Ok(None);
+    };
+    let error = anyhow!(
+        "{} tasks still have provider/setup errors after retries. First failure at {}: {:#}",
+        pending.len(),
+        first.task.root.display(),
+        first.error
+    );
+    let has_older = |p: &PendingRetry| {
+        let id = task_slug(&p.task.root);
+        matches!((stored.get(&id), fingerprints.get(&id)), (Some(old), Some(new)) if same_call(old, new))
+    };
+    if dry_run || pending.iter().all(has_older) {
+        Ok(Some(error.context(
+            "keeping the finished tasks; the rest keep their older results",
+        )))
+    } else {
+        Err(error.context("refusing to upload the entire batch"))
     }
-    Ok(outcomes)
 }
 
 fn dry_run_analysis_path(run_id: &str, lang_name: &str, mode: &str, route: &ModelRoute) -> PathBuf {
@@ -839,8 +850,9 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
         return Ok(None);
     }
 
+    let failures = current_failures(cfg, outcomes).await?;
     let analysis = crate::bench::analysis::run_analysis(
-        outcomes,
+        &failures,
         cfg.lang.as_str(),
         cfg.mode,
         &cfg.route.display_name,
@@ -874,11 +886,40 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
     Ok(analysis)
 }
 
+/// Every task the model currently fails, not just this batch's.
+async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<TaskFailure>> {
+    let Some(api) = cfg.api_client.clone() else {
+        return Ok(merge_failures(outcomes, Vec::new()));
+    };
+    let (lang, mode, model) = (cfg.lang.as_str(), cfg.mode.to_string(), cfg.route.model_id());
+    let stored =
+        tokio::task::spawn_blocking(move || api.fetch_failures(Some(lang), Some(&mode), Some(&model), None)).await??;
+    let carried = stored
+        .into_iter()
+        .filter_map(|row| {
+            serde_json::from_value::<TaskFailure>(row)
+                .map_err(|error| eprintln!("[warn] skipping an unreadable stored failure: {error}"))
+                .ok()
+        })
+        .collect();
+    Ok(merge_failures(outcomes, carried))
+}
+
+fn merge_failures(outcomes: &[RunOutcome], mut carried: Vec<TaskFailure>) -> Vec<TaskFailure> {
+    let ran: HashSet<&str> = outcomes.iter().map(|outcome| outcome.task.as_str()).collect();
+    carried.retain(|failure| !ran.contains(failure.task.as_str()));
+    carried.sort_by(|a, b| a.task.cmp(&b.task));
+    let mut failures: Vec<TaskFailure> = outcomes.iter().filter_map(TaskFailure::from_outcome).collect();
+    failures.extend(carried);
+    failures
+}
+
 async fn upload_batch_for_context(
     cfg: &BenchRunContext<'_>,
     outcomes: &[RunOutcome],
     analysis: Option<&str>,
 ) -> Result<()> {
+    anyhow::ensure!(!cfg.dry_run, "a dry run must not upload");
     if let Some(api) = cfg.api_client.clone() {
         let mode = cfg.mode.to_string();
         let outcomes = outcomes.to_vec();
@@ -891,11 +932,11 @@ async fn upload_batch_for_context(
     Ok(())
 }
 
-pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
+/// Returns the kept outcomes, and an error when some tasks never finished.
+pub async fn run_model_batch(cfg: &BenchRunContext<'_>) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
     let total_wall = Instant::now();
 
-    // 1) run per-task LLM builds + scoring
-    let tasks = discover_tasks(cfg.bench_root)?;
+    let tasks = cfg.tasks.to_vec();
     let mut record = BatchRecord::new(cfg, &tasks)?;
     let runner = TaskRunner::new(
         PathBuf::from(cfg.bench_root),
@@ -1013,25 +1054,23 @@ pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Resu
         retry_tasks = still_failing;
     }
 
-    let outcomes = finalize_batch(outcomes, retry_tasks)?;
+    let unfinished = check_unfinished_tasks(&retry_tasks, cfg.fingerprints, cfg.stored, cfg.dry_run)?;
+    for outcome in &mut outcomes {
+        outcome.fingerprint = cfg.fingerprints.get(&outcome.task).cloned();
+    }
 
     println!("[runner] completed batch: {} results", outcomes.len());
 
     // A broken server or build environment turns later publish failures into misleading zeroes.
     // Refuse to analyze or upload any batch that cannot pass a final environment check.
     ensure_environment_healthy(cfg).await?;
-    record.complete()?;
+    if unfinished.is_none() {
+        record.complete()?;
+    }
 
-    if cfg.dry_run {
-        let _ = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
-    } else if !outcomes.is_empty() {
+    if outcomes.is_empty() {
+        eprintln!("[runner] no results; skipping analysis and upload");
+    } else {
         let analysis = match maybe_generate_analysis(cfg, &outcomes).await {
             Ok(text) => text,
             Err(e) => {
@@ -1039,9 +1078,11 @@ pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Resu
                 None
             }
         };
-        upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
-    } else {
-        eprintln!("[runner] no results; skipping upload");
+        if cfg.dry_run {
+            eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
+        } else {
+            upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
+        }
     }
 
     println!(
@@ -1051,239 +1092,18 @@ pub async fn run_all_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Resu
         fmt_dur(total_wall.elapsed())
     );
 
-    Ok(outcomes)
+    Ok((outcomes, unfinished))
 }
 
-// run only selected tasks by selectors like 1/01/001 or t_001
-pub async fn run_selected_for_model_async_for_lang(cfg: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
-    let total_wall = Instant::now();
-
-    let wanted: HashSet<String> = cfg
-        .selectors
-        .iter()
-        .flat_map(|s| s.iter())
-        .map(|s| normalize_task_selector(s.as_str()))
-        .collect::<Result<_>>()?;
-
-    let tasks = discover_tasks(cfg.bench_root)?;
-    let selected: Vec<TaskPaths> = tasks
-        .into_iter()
-        .filter(|t| {
-            let name = t
-                .root
-                .file_name()
-                .and_then(|x: &std::ffi::OsStr| x.to_str())
-                .unwrap_or("");
-            wanted.iter().any(|w| name.starts_with(w))
-        })
-        .collect();
-
-    if selected.is_empty() {
-        bail!("no tasks matched {:?}", wanted);
-    }
-
-    let mut record = BatchRecord::new(cfg, &selected)?;
-    let runner = TaskRunner::new(
-        PathBuf::from(cfg.bench_root),
-        SpacetimeRustPublisher,
-        DotnetPublisher,
-        TypeScriptPublisher,
-    );
-    let lang_name = cfg.lang.as_str();
-    let buf = match cfg.lang {
-        Lang::CSharp => bench_csharp_concurrency(),
-        Lang::Rust => bench_rust_concurrency(),
-        _ => bench_concurrency(),
-    };
-
-    let results: Vec<(TaskPaths, Result<RunOutcome, RunOneError>)> = collect_recorded_attempts(
-        selected.into_iter().map(|task| {
-            let runner = &runner;
-            let route = cfg.route;
-            let lang = cfg.lang;
-            let lang_name = lang_name.to_string();
-            let context = cfg.context;
-            let hash = cfg.hash;
-            let llm = cfg.llm;
-
-            async move {
-                let started = Utc::now();
-                let run_cfg = RunContext {
-                    lang_name: &lang_name,
-                    lang,
-                    mode: cfg.mode,
-                    route,
-                    context,
-                    hash,
-                    llm,
-                    host: cfg.host.clone(),
-                };
-
-                let result = runner.run_one(&task, &run_cfg).await;
-                (task, result, started)
-            }
-        }),
-        buf,
-        |(task, result, started)| record_task_result(&mut record, task, result, started),
-    )
-    .await?;
-
-    let (mut outcomes, retry_tasks) = partition_results(results)?;
-
-    // Retry provider-error tasks until all pass or none make progress
-    let pending = {
-        const MAX_RETRY_ROUNDS: usize = 3;
-        let mut pending = retry_tasks;
-        for round in 1..=MAX_RETRY_ROUNDS {
-            if pending.is_empty() {
-                break;
-            }
-            eprintln!(
-                "[runner] retry round {}/{}: {} tasks with provider errors",
-                round,
-                MAX_RETRY_ROUNDS,
-                pending.len()
-            );
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-
-            let retry_results: Vec<(TaskPaths, Result<RunOutcome, RunOneError>)> = collect_recorded_attempts(
-                pending.drain(..).map(|pending_retry| {
-                    let runner = &runner;
-                    let route = cfg.route;
-                    let lang = cfg.lang;
-                    let lang_name = lang_name.to_string();
-                    let context = cfg.context;
-                    let hash = cfg.hash;
-                    let llm = cfg.llm;
-                    let host = cfg.host.clone();
-                    let task = pending_retry.task;
-
-                    async move {
-                        let started = Utc::now();
-                        let run_cfg = RunContext {
-                            lang_name: &lang_name,
-                            lang,
-                            mode: cfg.mode,
-                            route,
-                            context,
-                            hash,
-                            llm,
-                            host,
-                        };
-                        let result = runner.run_one(&task, &run_cfg).await;
-                        (task, result, started)
-                    }
-                }),
-                buf,
-                |(task, result, started)| record_task_result(&mut record, task, result, started),
-            )
-            .await?;
-
-            let (new_outcomes, still_failing) = partition_results(retry_results)?;
-
-            if new_outcomes.is_empty() && !still_failing.is_empty() {
-                eprintln!(
-                    "[runner] no tasks recovered in retry round {} — provider may be down, keeping {} failures",
-                    round,
-                    still_failing.len()
-                );
-                pending = still_failing;
-                break;
-            }
-
-            outcomes.extend(new_outcomes);
-            pending = still_failing;
-        }
-        pending
-    };
-    let outcomes = finalize_batch(outcomes, pending)?;
-
-    ensure_environment_healthy(cfg).await?;
-    record.complete()?;
-
-    if cfg.dry_run {
-        let _ = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        eprintln!("[dry-run] skipping upload ({} outcomes)", outcomes.len());
-    } else if !outcomes.is_empty() {
-        let analysis = match maybe_generate_analysis(cfg, &outcomes).await {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("[runner] analysis failed (non-fatal): {e}");
-                None
-            }
-        };
-        upload_batch_for_context(cfg, &outcomes, analysis.as_deref()).await?;
-    }
-
-    println!(
-        "\u{2713} [{}] {}: total {}",
-        lang_name,
-        cfg.route.display_name,
-        fmt_dur(total_wall.elapsed()),
-    );
-    Ok(outcomes)
-}
-
-pub async fn run_selected_or_all_for_model_async_for_lang(ctx: &BenchRunContext<'_>) -> Result<Vec<RunOutcome>> {
-    if let Some(sels) = ctx.selectors
-        && !sels.is_empty()
-    {
-        let sel_cfg = BenchRunContext {
-            bench_root: ctx.bench_root,
-            mode: ctx.mode,
-            hash: ctx.hash,
-            route: ctx.route,
-            context: ctx.context,
-            llm: ctx.llm,
-            lang: ctx.lang,
-            selectors: Option::from(sels),
-            host: ctx.host.clone(),
-            api_client: ctx.api_client.clone(),
-            dry_run: ctx.dry_run,
-            local_analysis: ctx.local_analysis,
-            dry_run_id: ctx.dry_run_id.clone(),
-        };
-        return run_selected_for_model_async_for_lang(&sel_cfg).await;
-    }
-
-    run_all_for_model_async_for_lang(ctx).await
-}
-
+/// Build the golden databases and return handles that keep their owning CLI
+/// sessions alive until scoring has finished.
 pub async fn build_goldens_only_for_lang(
     host: Option<String>,
     bench_root: &Path,
     lang: Lang,
-    selectors: Option<&[String]>,
+    tasks: &[TaskPaths],
     golden_scope: &str,
 ) -> Result<Vec<PublishedDatabase>> {
-    let tasks = if let Some(sels) = selectors {
-        let wanted: HashSet<String> = sels.iter().map(|s| normalize_task_selector(s)).collect::<Result<_>>()?;
-        let all = discover_tasks(bench_root)?;
-        let filtered: Vec<TaskPaths> = all
-            .into_iter()
-            .filter(|t| {
-                let name = t
-                    .root
-                    .file_name()
-                    .and_then(|x: &std::ffi::OsStr| x.to_str())
-                    .unwrap_or("");
-                wanted.iter().any(|w| name.starts_with(w))
-            })
-            .collect();
-        if filtered.is_empty() {
-            bail!("no tasks matched {:?}", wanted);
-        }
-        filtered
-    } else {
-        discover_tasks(bench_root)?
-    };
-
     let runner = TaskRunner::new(
         PathBuf::from(bench_root),
         SpacetimeRustPublisher,
@@ -1297,15 +1117,15 @@ pub async fn build_goldens_only_for_lang(
         _ => bench_concurrency(),
     };
 
-    let databases = stream::iter(tasks.into_iter().map(|task| {
+    let databases = stream::iter(tasks.iter().map(|task| {
         let runner = &runner;
         let host_clone = host.clone();
         async move {
             let category = category_slug(&task.root);
             let task_id = task_slug(&task.root);
             let golden_db = golden_db_name(&category, &task_id, golden_scope);
-            let golden_src_text = load_golden_source(&task, lang)?;
-            let migration_setup = load_migration_setup_source(&task, lang)?;
+            let golden_src_text = load_golden_source(task, lang)?;
+            let migration_setup = load_migration_setup_source(task, lang)?;
             println!("→ [{}] build golden {} {}", lang_name, category, task_id);
             if let Some(setup_source) = migration_setup {
                 let setup_database = runner
@@ -1374,27 +1194,11 @@ pub async fn validate_goldens_for_lang(
     selectors: Option<&[String]>,
 ) -> Result<()> {
     let route_tag = "golden-validation";
+    let tasks = select_tasks(bench_root, selectors)?;
     let shared_goldens = if lang == Lang::CSharp {
         Vec::new()
     } else {
-        build_goldens_only_for_lang(host.clone(), bench_root, lang, selectors, route_tag).await?
-    };
-
-    let tasks = if let Some(sels) = selectors {
-        let wanted: HashSet<String> = sels.iter().map(|s| normalize_task_selector(s)).collect::<Result<_>>()?;
-        let filtered: Vec<TaskPaths> = discover_tasks(bench_root)?
-            .into_iter()
-            .filter(|task| {
-                let name = task.root.file_name().and_then(|name| name.to_str()).unwrap_or("");
-                wanted.iter().any(|wanted| name.starts_with(wanted))
-            })
-            .collect();
-        if filtered.is_empty() {
-            bail!("no tasks matched {:?}", wanted);
-        }
-        filtered
-    } else {
-        discover_tasks(bench_root)?
+        build_goldens_only_for_lang(host.clone(), bench_root, lang, &tasks, route_tag).await?
     };
 
     let runner = TaskRunner::new(
@@ -1411,14 +1215,7 @@ pub async fn validate_goldens_for_lang(
     // preserve the scorer ordering declared by its spec.
     for task in tasks {
         let golden_databases = if lang == Lang::CSharp {
-            build_goldens_only_for_lang(
-                host.clone(),
-                bench_root,
-                lang,
-                Some(&[task_slug(&task.root)]),
-                route_tag,
-            )
-            .await?
+            build_goldens_only_for_lang(host.clone(), bench_root, lang, std::slice::from_ref(&task), route_tag).await?
         } else {
             Vec::new()
         };
@@ -1520,16 +1317,34 @@ pub async fn validate_goldens_for_lang(
     Ok(())
 }
 
+/// Selectors: `1`, `t_001` or a task directory name.
+pub fn select_tasks(bench_root: &Path, selectors: Option<&[String]>) -> Result<Vec<TaskPaths>> {
+    let tasks = discover_tasks(bench_root)?;
+    let Some(selectors) = selectors.filter(|s| !s.is_empty()) else {
+        return Ok(tasks);
+    };
+    let wanted: HashSet<String> = selectors
+        .iter()
+        .map(|s| normalize_task_selector(s))
+        .collect::<Result<_>>()?;
+    let selected: Vec<TaskPaths> = tasks
+        .into_iter()
+        .filter(|task| {
+            let name = task.root.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            wanted.iter().any(|wanted| name.starts_with(wanted))
+        })
+        .collect();
+    if selected.is_empty() {
+        bail!("no tasks matched {:?}", wanted);
+    }
+    Ok(selected)
+}
+
 fn discover_tasks(benchmarks_root: &Path) -> Result<Vec<TaskPaths>> {
     let mut out = Vec::new();
     for cat in read_dirs(benchmarks_root)? {
         for task in read_dirs(&cat)? {
-            out.push(TaskPaths {
-                root: task.clone(),
-                answers_rust: task.join("answers/rust/server"),
-                answers_csharp: task.join("answers/csharp/server"),
-                answers_typescript: task.join("answers/typescript/server"),
-            });
+            out.push(TaskPaths { root: task });
         }
     }
     Ok(out)
@@ -1548,6 +1363,7 @@ fn build_rejected_outcome(
         notes: json!({"phase": "generation", "error": format!("{error:#}")}),
     };
     RunOutcome {
+        fingerprint: None,
         hash: cfg.hash.to_string(),
         task: task_slug(&task.root),
         lang: cfg.lang_name.to_string(),
@@ -1648,6 +1464,53 @@ fn normalize_task_selector(raw: &str) -> Result<String> {
 mod build_cleanup_tests {
     use super::*;
 
+    struct RefusingProvider;
+    #[async_trait::async_trait]
+    impl crate::llm::LlmProvider for RefusingProvider {
+        async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+            Ok(String::new())
+        }
+        async fn generate(&self, _: &ModelRoute, _: &crate::llm::prompt::BuiltPrompt) -> Result<crate::llm::LlmOutput> {
+            Err(refusal_error())
+        }
+    }
+
+    #[tokio::test]
+    async fn dry_run_never_uploads() {
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        site.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", site.local_addr().unwrap());
+        let route = ModelRoute::new("Test", crate::llm::types::Vendor::OpenAi, "test", None);
+        let (fingerprints, stored) = (HashMap::new(), HashMap::new());
+        let cfg = BenchRunContext {
+            bench_root: Path::new("."),
+            mode: "guidelines",
+            hash: "test",
+            route: &route,
+            context: "",
+            llm: &RefusingProvider,
+            lang: Lang::Rust,
+            tasks: &[],
+            fingerprints: &fingerprints,
+            stored: &stored,
+            host: None,
+            api_client: Some(crate::api::ApiClient::new(&url, "key").unwrap()),
+            dry_run: true,
+            local_analysis: false,
+            dry_run_id: None,
+        };
+        let outcome: RunOutcome = serde_json::from_value(json!({
+            "hash": "test", "task": "t_001", "lang": "rust", "model_name": "test",
+            "golden_published": true, "passed_tests": 1, "total_tests": 1
+        }))
+        .unwrap();
+        assert!(upload_batch_for_context(&cfg, &[outcome], None).await.is_err());
+        assert!(site.accept().is_err(), "a dry run reached the site");
+    }
+
     #[test]
     #[ignore = "requires local server binaries and packed C# SDK; no model calls or uploads"]
     fn csharp_references_are_scoped_to_successful_and_failed_tasks() {
@@ -1660,6 +1523,9 @@ mod build_cleanup_tests {
         impl crate::llm::LlmProvider for LocalProvider {
             async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
                 Ok(())
+            }
+            fn call_id(&self, _: &ModelRoute, _: bool) -> Result<String> {
+                Ok(String::new())
             }
             async fn generate(
                 &self,
@@ -1909,20 +1775,6 @@ mod build_cleanup_tests {
 
     #[tokio::test]
     async fn content_rejection_fails_every_check_of_the_task() {
-        struct RefusingProvider;
-        #[async_trait::async_trait]
-        impl crate::llm::LlmProvider for RefusingProvider {
-            async fn preflight_route(&self, _: &ModelRoute, _: bool) -> Result<()> {
-                Ok(())
-            }
-            async fn generate(
-                &self,
-                _: &ModelRoute,
-                _: &crate::llm::prompt::BuiltPrompt,
-            ) -> Result<crate::llm::LlmOutput> {
-                Err(refusal_error())
-            }
-        }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks");
         let task = discover_tasks(&root)
             .unwrap()
@@ -1960,12 +1812,9 @@ mod build_cleanup_tests {
     }
 
     #[test]
-    fn provider_failures_reject_the_whole_batch_but_model_failures_remain_scores() {
+    fn unfinished_tasks_need_older_results_and_model_failures_remain_scores() {
         let task = || TaskPaths {
             root: PathBuf::from("basics/t_001"),
-            answers_csharp: PathBuf::new(),
-            answers_rust: PathBuf::new(),
-            answers_typescript: PathBuf::new(),
         };
         // A model's compile failure arrives as a scored outcome.
         let failed = || {
@@ -1990,18 +1839,48 @@ mod build_cleanup_tests {
         assert_eq!(outcomes.len(), 2);
         assert_eq!(pending.len(), 1, "provider failures are not scored zeroes");
         assert_eq!(outcomes[0].passed_tests, 0);
-        assert!(finalize_batch(outcomes.clone(), Vec::new()).is_ok());
-        let error = finalize_batch(outcomes, pending).unwrap_err().to_string();
-        assert!(error.contains("refusing to upload"), "{error}");
-        assert!(error.contains("402 Payment Required"), "{error}");
-        assert!(finalize_batch(
-            Vec::new(),
-            vec![PendingRetry {
-                task: task(),
-                error: anyhow::anyhow!("provider unavailable"),
-            }]
-        )
-        .is_err());
+        let no_results = HashMap::new();
+        let now = HashMap::from_iter([("t_001".to_string(), "call-task".to_string())]);
+        assert!(check_unfinished_tasks(&[], &now, &no_results, false).unwrap().is_none());
+        let error = check_unfinished_tasks(&pending, &now, &no_results, false).unwrap_err();
+        assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
+        assert!(format!("{error:#}").contains("402 Payment Required"), "{error:#}");
+
+        let older = |fingerprint: &str| HashMap::from_iter([("t_001".to_string(), fingerprint.to_string())]);
+        let unfinished = check_unfinished_tasks(&pending, &now, &older("call-old"), false).unwrap();
+        assert!(unfinished.is_some(), "the job must still fail");
+        let error = check_unfinished_tasks(&pending, &now, &older("old-call-task"), false).unwrap_err();
+        assert!(format!("{error:#}").contains("refusing to upload"), "{error:#}");
+        let unfinished = check_unfinished_tasks(&pending, &now, &no_results, true).unwrap();
+        assert!(unfinished.is_some(), "a dry run keeps finished results but still fails");
+    }
+
+    #[test]
+    fn analysis_covers_new_failures_then_older_failures_on_tasks_not_rerun() {
+        let outcome = |task: &str, passed: u32| -> RunOutcome {
+            serde_json::from_value(json!({
+                "hash": "", "task": task, "lang": "rust", "golden_published": true, "model_name": "m",
+                "total_tests": 1, "passed_tests": passed, "llm_output": "new", "category": null,
+                "route_api_model": null, "scorer_details": null,
+            }))
+            .unwrap()
+        };
+        let stored = |task: &str| -> TaskFailure {
+            serde_json::from_value(json!({
+                "taskId": task, "passedTests": 0, "totalTests": 1, "llmOutput": "old",
+                "scorerDetails": {"schema": {"pass": false, "partial": 0.0, "notes": {"error": "x"}}},
+            }))
+            .unwrap()
+        };
+        let merged = merge_failures(
+            &[outcome("t_009", 0), outcome("t_002", 1)],
+            vec![stored("t_005"), stored("t_002"), stored("t_003")],
+        );
+        let tasks: Vec<_> = merged
+            .iter()
+            .map(|f| (f.task.as_str(), f.llm_output.as_str()))
+            .collect();
+        assert_eq!(tasks, [("t_009", "new"), ("t_003", "old"), ("t_005", "old")]);
     }
 
     #[tokio::test]

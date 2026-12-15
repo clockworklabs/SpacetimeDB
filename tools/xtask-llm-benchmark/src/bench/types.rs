@@ -53,6 +53,8 @@ pub struct PublishParams<'a> {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RunOutcome {
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
     pub task: String,
     pub lang: String,
     pub golden_published: bool,
@@ -118,17 +120,17 @@ impl RunOutcome {
     }
 }
 
+#[derive(Clone)]
 pub struct TaskPaths {
     pub root: PathBuf,
-    pub answers_csharp: PathBuf,
-    pub answers_rust: PathBuf,
-    pub answers_typescript: PathBuf,
 }
 
 pub struct RouteRun {
     pub route_name: String,
     pub api_model: String,
     pub outcomes: Vec<RunOutcome>,
+    /// Unfinished tasks or a failed cleanup; fails the job but keeps the outcomes.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -195,7 +197,9 @@ pub struct BenchRunContext<'a> {
     pub context: &'a str,
     pub llm: &'a dyn LlmProvider,
     pub lang: Lang,
-    pub selectors: Option<&'a [String]>,
+    pub tasks: &'a [TaskPaths],
+    pub fingerprints: &'a HashMap<String, String>,
+    pub stored: &'a HashMap<String, String>,
     pub host: Option<String>,
     pub api_client: Option<ApiClient>,
     pub dry_run: bool,
@@ -211,7 +215,7 @@ pub struct RunConfig {
     pub lang: Lang,
     pub providers_filter: Option<HashSet<Vendor>>,
     pub selectors: Option<Vec<String>>,
-    pub force: bool,
+    pub skip_unchanged: bool,
     pub categories: Option<HashSet<String>>,
     pub model_filter: Option<HashMap<Vendor, HashSet<String>>>,
     pub host: Option<String>,

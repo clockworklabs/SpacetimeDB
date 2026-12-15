@@ -4,9 +4,11 @@ The normal suite contains 96 tasks. The 12 `advanced` tasks are included by defa
 in all three languages and in both context modes. They are also included in the
 normal website task catalog. `--categories advanced` is only a development filter.
 
-Provider errors or missing response content reject the whole model/language/mode
-batch after retries. No partial scores from that batch are uploaded. Other models
-still run, but the language job exits with failure if any batch fails. Response
+Provider errors or missing response content can leave tasks unfinished after
+retries. The batch then uploads its finished tasks only if every unfinished task has
+an older result from the same model call (endpoint, model and reasoning effort).
+Otherwise it uploads nothing. Other models still run, but the language job exits
+with failure if any batch fails. Response
 errors include the generation ID and finish reason when supplied by the provider.
 Generated code that fails compilation or grading remains a normal benchmark score.
 A provider rejecting the content also scores: the task fails all of its checks, with
@@ -17,7 +19,9 @@ database and deletes it after scoring or a provider failure. This bounds live C#
 references by task concurrency, rather than loading all 96 before model generation.
 `--goldens-only` also validates and deletes each C# reference/candidate pair before
 starting the next task. Rust and TypeScript keep their batched reference builds.
-Cleanup errors block the batch, but completed scoring remains in the local record.
+Cleanup errors during a task block the batch, but completed scoring remains in the
+local record. Deleting the Rust and TypeScript references happens after the upload,
+so an error there fails the job but keeps the results.
 Compiler errors in SDK-generated files score as normal failures. Saved batch
 records keep the evidence so suspected SDK defects can go to the core team.
 Schema parity treats table and view names that differ only by case or underscores
@@ -45,7 +49,7 @@ Provider and infrastructure errors have no code score. Summaries keep task count
 separate from scorer-check counts and always include coverage. For example, 99
 passing tasks and one provider error means **99/99 scored tasks passed, with 99/100
 tasks scored and one provider error**. It does not mean a complete 100% benchmark.
-Zero scored tasks means no score, not 0%. An incomplete batch stays off the website.
+Zero scored tasks means no score, not 0%.
 A content rejection is a failed task, so 99 passing tasks and one rejection means
 **99/100 tasks passed, with `refused_tasks` at 1**. A blank reply at the output limit
 is retried first, then counts the same way.
@@ -63,7 +67,7 @@ their results before the batch returns failure. If the process stops during a
 write, only the last JSONL line can be incomplete; earlier lines
 remain usable. Only a final `complete` event after the server health check marks
 the batch complete for scoring. It does not confirm a website upload. A record
-write failure blocks upload. This does not resume or upload partial runs.
+write failure blocks upload. A run cannot resume from these records.
 
 ## New behavioral tasks
 

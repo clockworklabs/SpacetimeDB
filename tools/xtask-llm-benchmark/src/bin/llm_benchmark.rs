@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
-use xtask_llm_benchmark::api::ApiClient;
-use xtask_llm_benchmark::bench::bench_route_concurrency;
+use xtask_llm_benchmark::api::{ApiClient, StoredFingerprints};
+use xtask_llm_benchmark::bench::fingerprint::{call_fingerprints, task_fingerprints};
 use xtask_llm_benchmark::bench::runner::{
-    delete_databases, ensure_goldens_built_once, run_selected_or_all_for_model_async_for_lang,
-    validate_goldens_for_lang,
+    build_goldens_only_for_lang, delete_databases, run_model_batch, select_tasks, validate_goldens_for_lang,
 };
 use xtask_llm_benchmark::bench::types::{BenchRunContext, RouteRun, RunConfig, RunOutcome};
+use xtask_llm_benchmark::bench::TaskPaths;
+use xtask_llm_benchmark::bench::{bench_route_concurrency, task_slug};
 use xtask_llm_benchmark::context::constants::ALL_MODES;
 use xtask_llm_benchmark::context::{build_context, compute_processed_context_hash};
 use xtask_llm_benchmark::eval::Lang;
@@ -111,9 +112,10 @@ struct RunArgs {
     #[arg(long, conflicts_with = "hash_only")]
     goldens_only: bool,
 
-    /// Re-run even if hashes match
-    #[arg(long)]
-    force: bool,
+    /// Run only tasks whose latest uploaded result has another fingerprint or none.
+    /// With --hash-only, print what would run.
+    #[arg(long, conflicts_with = "goldens_only")]
+    skip_unchanged: bool,
 
     /// Comma separated or space separated list of benchmark categories (e.g. basic,schema)
     #[arg(long, num_args = 1.., value_delimiter = ',')]
@@ -172,7 +174,7 @@ struct AnalyzeArgs {
     model: Option<String>,
 
     /// Run date (YYYY-MM-DD). If omitted, lists available dates.
-    #[arg(long)]
+    #[arg(long, requires = "model")]
     date: Option<String>,
 
     /// Print analysis to stdout instead of uploading
@@ -237,7 +239,6 @@ fn cmd_run(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     Ok(())
 }
 
-/// Core benchmark runner used by both `run` and `ci-quickfix`
 fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     let dry_run = args.dry_run;
     let local_analysis = args.local_analysis;
@@ -251,13 +252,19 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
     });
     let should_fetch_remote_routes = should_fetch_remote_routes(&args);
 
-    let needs_api_client = should_fetch_remote_routes || !dry_run;
+    let needs_api_client = should_fetch_remote_routes || !dry_run || args.skip_unchanged;
     let api_client = if needs_api_client {
         ApiClient::from_env().context("failed to initialize API client")?
     } else {
         None
     };
     let upload_client = if dry_run { None } else { api_client.clone() };
+    // A dry run reads stored results to skip unchanged ones, and never uploads.
+    let site_client = if args.skip_unchanged {
+        api_client.clone()
+    } else {
+        upload_client.clone()
+    };
 
     if upload_client.is_none() && !dry_run {
         eprintln!("[warn] LLM_BENCHMARK_UPLOAD_URL not set; results will not be uploaded");
@@ -270,11 +277,11 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         lang: args.lang,
         providers_filter: args.providers.map(|v| v.into_iter().map(|vv| vv.0).collect()),
         selectors: args.tasks.as_ref().map(|v| v.to_vec()),
-        force: args.force,
+        skip_unchanged: args.skip_unchanged,
         categories: categories_to_set(args.categories),
         model_filter: model_filter_from_groups(args.models),
         host: None,
-        api_client: upload_client.clone(),
+        api_client: site_client,
         dry_run,
         local_analysis,
         dry_run_id: dry_run_id.clone(),
@@ -290,12 +297,14 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
 
     let bench_root = find_bench_root();
 
-    // Upload task catalog before running benchmarks
     if !args.skip_task_catalog_upload
+        && !args.hash_only
+        && !args.goldens_only
         && let Some(ref api) = upload_client
-        && let Err(e) = api.upload_task_catalog(&bench_root)
     {
-        eprintln!("[warn] failed to upload task catalog: {e}");
+        // The website shows results only for tasks in its catalog.
+        api.upload_task_catalog(&bench_root)
+            .context("uploading the task catalog")?;
     }
 
     let isolated_csharp = config.lang == Lang::CSharp && !config.goldens_only;
@@ -331,7 +340,7 @@ fn run_benchmarks(args: RunArgs, reasoning: ReasoningEffort) -> Result<()> {
         return Ok(());
     }
 
-    let llm_provider = if !config.goldens_only && !config.hash_only {
+    let llm_provider = if !config.goldens_only && (!config.hash_only || config.skip_unchanged) {
         Some(make_provider_from_env(reasoning)?)
     } else {
         None
@@ -498,17 +507,15 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
         return Ok(());
     }
 
-    let date = args.date.as_deref().unwrap();
+    let run_date = args.date.as_deref().unwrap();
 
     // Fetch failures from the API
-    let (failures, run_date) = api.fetch_failures(
+    let failures = api.fetch_failures(
         args.lang.as_deref(),
         args.mode.as_deref(),
         args.model.as_deref(),
-        Some(date),
+        Some(run_date),
     )?;
-
-    let run_date = run_date.unwrap_or_else(|| date.to_string());
 
     if failures.is_empty() {
         println!("No failures found for date {}.", run_date);
@@ -571,7 +578,7 @@ fn cmd_analyze(args: AnalyzeArgs, reasoning: ReasoningEffort) -> Result<()> {
                 println!("Analysis written to: {}", path.display());
             }
         } else {
-            api.upload_analysis(lang, mode, model, &analysis, &run_date)?;
+            api.upload_analysis(lang, mode, model, &analysis, run_date)?;
         }
     }
 
@@ -674,7 +681,7 @@ fn should_fetch_remote_routes(args: &RunArgs) -> bool {
     args.model_source == ModelSource::Remote
         && args.models.is_none()
         && args.route_overrides.is_none()
-        && !args.hash_only
+        && (!args.hash_only || args.skip_unchanged)
         && !args.goldens_only
 }
 
@@ -695,7 +702,7 @@ fn run_mode_benchmarks(
 
     println!("{:<12} [{:<10}] hash: {}", mode, lang_str, short_hash(&hash));
 
-    if config.hash_only {
+    if config.hash_only && !config.skip_unchanged {
         return Ok((Vec::new(), Ok(())));
     }
 
@@ -708,13 +715,51 @@ fn run_mode_benchmarks(
     }
 
     let llm_provider = llm_provider.expect("llm provider required for normal runs");
+    let tasks = select_tasks(bench_root, config.selectors.as_deref())?;
+    let fingerprints = task_fingerprints(bench_root, &tasks, lang, mode, &context)?;
+    let stored = stored_fingerprints(config, lang, mode)?;
+    let total = routes.len() * tasks.len();
+    let mut plans = Vec::new();
+    for route in routes {
+        let stored = stored.get(&route.model_id()).cloned().unwrap_or_default();
+        // An unresolvable route runs everything and fails alone at preflight.
+        let call_id = llm_provider.call_id(&route, mode == "search").unwrap_or_else(|e| {
+            eprintln!("[warn] {}: {e:#}; all its tasks count as changed", route.display_name);
+            format!("unresolved: {e}")
+        });
+        let fingerprints = call_fingerprints(&fingerprints, &call_id);
+        let run = if config.skip_unchanged {
+            changed_tasks(&tasks, &fingerprints, &stored)
+        } else {
+            tasks.clone()
+        };
+        println!(
+            "   ↳ {}: {}/{} tasks to run",
+            route.display_name,
+            run.len(),
+            tasks.len()
+        );
+        if !run.is_empty() {
+            plans.push(RoutePlan {
+                route,
+                tasks: run,
+                fingerprints,
+                stored,
+            });
+        }
+    }
+    if config.hash_only {
+        return Ok((Vec::new(), Ok(())));
+    }
 
     let (route_runs, status) = if lang == Lang::CSharp {
         // C# batches run sequentially with fresh server state to bound cross-model memory growth.
-        let runs = routes.iter().enumerate().map(|(index, route)| {
+        let runs = plans.iter().enumerate().map(|(index, plan)| {
+            let route = &plan.route;
             let tag = xtask_llm_benchmark::bench::run_scope_tag(mode, route.vendor.slug(), &route.api_model);
             let scope = format!("csharp-{index}-{tag}");
-            with_isolated_server(&scope, |host| async {
+            let failed = |runs: &Vec<RouteRun>| runs.iter().any(|run| run.error.is_some());
+            with_isolated_server(&scope, failed, |host| async {
                 let mut config = config.clone();
                 config.host = Some(host);
                 let (runs, status) = run_many_routes_for_mode(
@@ -725,7 +770,7 @@ fn run_mode_benchmarks(
                     lang,
                     &config,
                     llm_provider.as_ref(),
-                    std::slice::from_ref(route),
+                    std::slice::from_ref(plan),
                 )
                 .await;
                 status?;
@@ -745,7 +790,7 @@ fn run_mode_benchmarks(
                 lang,
                 config,
                 llm_provider.as_ref(),
-                &routes,
+                &plans,
             ))
     };
 
@@ -768,8 +813,30 @@ fn run_mode_benchmarks(
         println!("   ↳ {}: {}/{} passed ({:.1}%)", name, passed, total, pct);
     }
 
+    let mut failures: Vec<String> = route_runs.iter().filter_map(|rr| rr.error.clone()).collect();
+    failures.extend(status.err().map(|error| format!("{error:#}")));
+    let status = if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!(failures.join("\n")))
+    };
     let all_outcomes: Vec<RunOutcome> = route_runs.into_iter().flat_map(|rr| rr.outcomes).collect();
+    write_rerun_counts(config, lang, mode, all_outcomes.len(), total)?;
     Ok((all_outcomes, status))
+}
+
+/// Read by the llm-benchmark-summary CI command.
+fn write_rerun_counts(config: &RunConfig, lang: Lang, mode: &str, ran: usize, total: usize) -> Result<()> {
+    let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty() && config.skip_unchanged)
+    else {
+        return Ok(());
+    };
+    fs::create_dir_all(&dir)?;
+    fs::write(
+        Path::new(&dir).join(format!("rerun-{}-{mode}.json", lang.as_str())),
+        serde_json::json!({"ran": ran, "total": total}).to_string(),
+    )?;
+    Ok(())
 }
 
 /// Routes to run: when `model_filter` is set (from --models), only routes whose vendor and
@@ -825,6 +892,47 @@ fn filter_routes(config: &RunConfig) -> Vec<ModelRoute> {
     routes
 }
 
+struct RoutePlan {
+    route: ModelRoute,
+    tasks: Vec<TaskPaths>,
+    fingerprints: HashMap<String, String>,
+    stored: HashMap<String, String>,
+}
+
+fn changed_tasks(
+    tasks: &[TaskPaths],
+    fingerprints: &HashMap<String, String>,
+    stored: &HashMap<String, String>,
+) -> Vec<TaskPaths> {
+    tasks
+        .iter()
+        .filter(|task| {
+            let id = task_slug(&task.root);
+            stored.get(&id) != fingerprints.get(&id)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Needed to upload a partial batch, and by `--skip-unchanged`.
+fn stored_fingerprints(config: &RunConfig, lang: Lang, mode: &str) -> Result<StoredFingerprints> {
+    let Some(api) = config.api_client.as_ref() else {
+        anyhow::ensure!(
+            !config.skip_unchanged,
+            "--skip-unchanged needs LLM_BENCHMARK_UPLOAD_URL"
+        );
+        return Ok(StoredFingerprints::new());
+    };
+    match api.fetch_fingerprints(lang.as_str(), mode) {
+        Ok(stored) => Ok(stored),
+        Err(error) if !config.skip_unchanged => {
+            eprintln!("[warn] {error:#}; a batch with unfinished tasks will not upload");
+            Ok(StoredFingerprints::new())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_many_routes_for_mode(
     bench_root: &Path,
@@ -834,17 +942,17 @@ async fn run_many_routes_for_mode(
     lang: Lang,
     config: &RunConfig,
     llm: &dyn LlmProvider,
-    routes: &[ModelRoute],
+    plans: &[RoutePlan],
 ) -> (Vec<RouteRun>, Result<()>) {
     let rbuf = bench_route_concurrency();
-    let selectors = config.selectors.as_deref();
     let host = config.host.clone();
     let api_client = config.api_client.clone();
     let dry_run = config.dry_run;
     let local_analysis = config.local_analysis;
     let dry_run_id = config.dry_run_id.clone();
 
-    let runs = futures::stream::iter(routes.iter().map(|route| {
+    let runs = futures::stream::iter(plans.iter().map(|plan| {
+        let route = &plan.route;
         let host = host.clone();
         let api_client = api_client.clone();
         let dry_run_id = dry_run_id.clone();
@@ -859,7 +967,7 @@ async fn run_many_routes_for_mode(
             let golden_databases = if lang == Lang::CSharp {
                 Vec::new() // C# references are owned and deleted by each active task.
             } else {
-                ensure_goldens_built_once(host.clone(), bench_root, lang, selectors, &golden_scope).await?
+                build_goldens_only_for_lang(host.clone(), bench_root, lang, &plan.tasks, &golden_scope).await?
             };
 
             let per = BenchRunContext {
@@ -870,7 +978,9 @@ async fn run_many_routes_for_mode(
                 context,
                 llm,
                 lang,
-                selectors,
+                tasks: &plan.tasks,
+                fingerprints: &plan.fingerprints,
+                stored: &plan.stored,
                 host,
                 api_client,
                 dry_run,
@@ -878,27 +988,41 @@ async fn run_many_routes_for_mode(
                 dry_run_id,
             };
 
-            let run_result = run_selected_or_all_for_model_async_for_lang(&per).await;
+            let run_result = run_model_batch(&per).await;
             let cleanup_result = delete_databases(golden_databases).await;
-            let outcomes = match (run_result, cleanup_result) {
-                (Ok(outcomes), Ok(())) => outcomes,
-                (Err(error), Ok(())) => return Err(error),
-                (Ok(_), Err(error)) => return Err(error.context("failed to delete golden databases")),
-                (Err(error), Err(cleanup_error)) => {
-                    return Err(error.context(format!("also failed to delete golden databases: {cleanup_error:#}")))
-                }
-            };
+            let (outcomes, error) = add_cleanup_error(run_result, cleanup_result)?;
 
             Ok::<_, anyhow::Error>(RouteRun {
                 route_name: route.display_name.to_string(),
                 api_model: route.api_model.to_string(),
                 outcomes,
+                error: error.map(|error| {
+                    let error = format!("model {}:{}: {error:#}", route.vendor.slug(), route.api_model);
+                    eprintln!("[runner] model batch failed: {error}");
+                    error
+                }),
             })
         }
         .map(move |result| result.with_context(|| format!("model {}:{}", route.vendor.slug(), route.api_model)))
     }))
     .buffer_unordered(rbuf);
     collect_model_runs(runs).await
+}
+
+/// A failed cleanup fails the job but keeps the batch's outcomes, which may already be uploaded.
+fn add_cleanup_error(
+    batch: Result<(Vec<RunOutcome>, Option<anyhow::Error>)>,
+    cleanup: Result<()>,
+) -> Result<(Vec<RunOutcome>, Option<anyhow::Error>)> {
+    let Err(cleanup) = cleanup else {
+        return batch;
+    };
+    let also = format!("also failed to delete golden databases: {cleanup:#}");
+    match batch {
+        Ok((outcomes, None)) => Ok((outcomes, Some(cleanup.context("failed to delete golden databases")))),
+        Ok((outcomes, Some(error))) => Ok((outcomes, Some(error.context(also)))),
+        Err(error) => Err(error.context(also)),
+    }
 }
 
 /// A rejected batch must not cancel independent models or make the job look successful.
@@ -980,7 +1104,7 @@ fn initialize_runtime(skip_runtime: bool) -> Result<RuntimeInit> {
 }
 
 /// Own the runtime and server together so even failed batches drain blocking work before shutdown.
-fn with_isolated_server<T, F>(scope: &str, run: impl FnOnce(String) -> F) -> Result<T>
+fn with_isolated_server<T, F>(scope: &str, failed: impl FnOnce(&T) -> bool, run: impl FnOnce(String) -> F) -> Result<T>
 where
     F: std::future::Future<Output = Result<T>>,
 {
@@ -1011,7 +1135,7 @@ where
             }
         }
     });
-    if result.is_err() {
+    if result.as_ref().map_or(true, failed) {
         report_server_status(guard.as_mut(), Some(scope));
     }
     drop(runtime);
@@ -1133,7 +1257,8 @@ mod tests {
             } else {
                 "isolation-test-success"
             };
-            let result = with_isolated_server(scope, |host| {
+            let never = |_: &()| false;
+            let result = with_isolated_server(scope, never, |host| {
                 hosts.push(host.clone());
                 async move {
                     reqwest::Client::new()
@@ -1185,6 +1310,36 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_failure_keeps_the_outcomes_and_every_error() {
+        let outcome: RunOutcome = serde_json::from_value(serde_json::json!({
+            "hash": "test", "task": "t_001", "lang": "rust", "model_name": "test",
+            "golden_published": true, "passed_tests": 1, "total_tests": 1
+        }))
+        .unwrap();
+        let cleanup = || Err(anyhow::anyhow!("delete timed out"));
+
+        let (kept, error) = add_cleanup_error(Ok((vec![outcome.clone()], None)), cleanup()).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert!(format!("{:#}", error.unwrap()).contains("delete timed out"));
+
+        let unfinished = Some(anyhow::anyhow!("1 tasks unfinished"));
+        let (kept, error) = add_cleanup_error(Ok((vec![outcome], unfinished)), cleanup()).unwrap();
+        assert_eq!(kept.len(), 1);
+        let error = format!("{:#}", error.unwrap());
+        assert!(
+            error.contains("delete timed out") && error.contains("1 tasks unfinished"),
+            "{error}"
+        );
+
+        let error = add_cleanup_error(Err(anyhow::anyhow!("refused")), cleanup()).unwrap_err();
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("delete timed out") && error.contains("refused"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn failed_sequential_model_keeps_later_results_and_failure_status() {
         let mut attempted = Vec::new();
         let runs = ["failed", "healthy", "last"].into_iter().map(|model| {
@@ -1202,13 +1357,32 @@ mod tests {
         assert!(status.is_ok());
     }
 
+    #[test]
+    fn changed_tasks_skips_only_results_with_the_same_fingerprint() {
+        let task = |id: &str| TaskPaths {
+            root: PathBuf::from("basics").join(id),
+        };
+        let tasks = ["t_001", "t_002", "t_003"].map(task);
+        let fingerprints = tasks.iter().map(|t| (task_slug(&t.root), "now".to_string())).collect();
+        let stored = HashMap::from_iter([
+            ("t_001".to_string(), "now".to_string()),
+            ("t_002".to_string(), "before".to_string()),
+        ]);
+
+        let ids: Vec<String> = changed_tasks(&tasks, &fingerprints, &stored)
+            .iter()
+            .map(|t| task_slug(&t.root))
+            .collect();
+        assert_eq!(ids, ["t_002", "t_003"]);
+    }
+
     fn base_run_args() -> RunArgs {
         RunArgs {
             modes: None,
             lang: Lang::Rust,
             hash_only: false,
             goldens_only: false,
-            force: false,
+            skip_unchanged: false,
             categories: None,
             tasks: None,
             providers: None,
@@ -1229,7 +1403,7 @@ mod tests {
             lang: Lang::Rust,
             providers_filter: None,
             selectors: None,
-            force: false,
+            skip_unchanged: false,
             categories: None,
             model_filter: None,
             host: None,
@@ -1239,6 +1413,11 @@ mod tests {
             dry_run_id: None,
             route_overrides,
         }
+    }
+
+    #[test]
+    fn dry_run_can_skip_unchanged() {
+        assert!(Cli::try_parse_from(["llm", "run", "--dry-run", "--skip-unchanged"]).is_ok());
     }
 
     #[test]
