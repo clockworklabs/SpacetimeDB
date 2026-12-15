@@ -212,7 +212,7 @@ jobs:
       - name: Dispatch private merge workflow
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_INTERNAL_TESTS_TOKEN }}
+          github-token: ${{ secrets.INTERNAL_TESTS_TOKEN }}
           script: |
             await github.rest.actions.createWorkflowDispatch({
               owner: 'clockworklabs',

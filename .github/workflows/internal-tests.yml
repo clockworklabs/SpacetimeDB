@@ -1,4 +1,4 @@
-# `GITHUB_INTERNAL_TESTS_TOKEN` needs Actions read/write, Contents read, and Pull
+# `INTERNAL_TESTS_TOKEN` needs Actions read/write, Contents read, and Pull
 # requests read access to clockworklabs/SpacetimeDBPrivate.
 name: Internal Tests
 
@@ -48,7 +48,7 @@ jobs:
         if: steps.docs.outputs.docs-only != 'true'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/internal-tests-cargo-target
-          GH_TOKEN: ${{ secrets.GITHUB_INTERNAL_TESTS_TOKEN }}
+          GH_TOKEN: ${{ secrets.INTERNAL_TESTS_TOKEN }}
           PUBLIC_PR_NUMBER: ${{ github.event.pull_request.number }}
           PUBLIC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
@@ -64,7 +64,7 @@ jobs:
       - name: Wait for Internal Tests to complete
         if: steps.docs.outputs.docs-only != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_INTERNAL_TESTS_TOKEN }}
+          GH_TOKEN: ${{ secrets.INTERNAL_TESTS_TOKEN }}
           RUN_ID: ${{ steps.dispatch.outputs.run_id }}
         run: |
           set -euo pipefail
@@ -76,7 +76,7 @@ jobs:
         if: ${{ cancelled() && steps.dispatch.outputs.run_id && steps.dispatch.outputs.did_start == 'true' }}
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_INTERNAL_TESTS_TOKEN }}
+          github-token: ${{ secrets.INTERNAL_TESTS_TOKEN }}
           script: |
             const targetOwner = process.env.TARGET_OWNER;
             const targetRepo = process.env.TARGET_REPO;
