@@ -397,10 +397,7 @@ test('hosted application start fails as soon as the launch exits without a liste
     if (args[0] === 'exec' && args[2] === 'tail') return `${log.join('\n')}\n`;
     const script = String(args.at(-1) ?? '');
     if (args[0] === 'exec' && args.includes('-d')) launches.push(script);
-    if (/\/proc\/\$pid/.test(script) || /-sTCP:LISTEN\)"\s*\]/.test(script)) {
-      throw Object.assign(new Error('exit 1'), { status: 1 });
-    }
-    return '';
+    return /^if .*(?:\/proc\/\$pid|-sTCP:LISTEN)/.test(script) ? 'gone\n' : '';
   };
   try {
     for (const [adapterId, restarts] of [['postgres', 1], ['spacetime', 2]] as const) {

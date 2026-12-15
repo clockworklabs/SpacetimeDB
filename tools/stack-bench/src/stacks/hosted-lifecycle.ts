@@ -225,16 +225,16 @@ export async function controlHostedAppServer({ adapterId: stack, lease, app, por
       + 'attempt=$((attempt + 1)); sleep 0.05; done; '
       + `[ -s ${processRecord} ] || { echo "application process record was not created" >&2; exit 4; }`],
   { encoding: 'utf8', stdio: 'pipe', timeout: DOCKER_TIMEOUT_MS });
-  const commandSucceeds = (args: string[]): boolean => {
+  // Only an answer from inside the container says the application exited. A Docker error does not.
+  const confirmedGone = (options: readonly string[], test: string): boolean => {
     try {
-      exec('docker', args, { encoding: 'utf8', stdio: 'pipe', timeout: DOCKER_TIMEOUT_MS });
-      return true;
+      return exec('docker', ['exec', ...options, container.id, 'sh', '-c', `if ${test}; then echo running; else echo gone; fi`],
+        { encoding: 'utf8', stdio: 'pipe', timeout: DOCKER_TIMEOUT_MS }).trim() === 'gone';
     } catch { return false; }
   };
-  const launchedProcessAlive = () => commandSucceeds(['exec', container.id, 'sh', '-c',
-    `read pid rest < ${processRecord} && [ -d "/proc/$pid" ]`]);
-  const portHasListener = () => commandSucceeds(['exec', ...codingContainerAgentExecOptions(),
-    container.id, 'sh', '-c', `[ -n "$(lsof -ti tcp:${Number(port)} -sTCP:LISTEN)" ]`]);
+  const launchedProcessGone = () => confirmedGone([], `read pid rest < ${processRecord} && [ -d "/proc/$pid" ]`);
+  const portHasNoListener = () => confirmedGone(codingContainerAgentExecOptions(),
+    `[ -n "$(lsof -ti tcp:${Number(port)} -sTCP:LISTEN)" ]`);
   // The launch log is the only account of why an application did not start.
   // The error carries it whole; the message keeps the last lines.
   const startFailure = (what: string, cause: unknown): Error => {
@@ -252,7 +252,7 @@ export async function controlHostedAppServer({ adapterId: stack, lease, app, por
   try {
     await waitFor(async () => {
       if (await answers(url, { requireSuccess: true })) return true;
-      if (!launchedProcessAlive() && !portHasListener()) {
+      if (launchedProcessGone() && portHasNoListener()) {
         exited = true;
         throw new Error(`${stack} application process exited`);
       }
