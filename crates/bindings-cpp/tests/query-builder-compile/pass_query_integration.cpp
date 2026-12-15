@@ -51,12 +51,6 @@ SPACETIMEDB_STRUCT(AuditEvent, identity)
 SPACETIMEDB_TABLE(AuditEvent, audit_event, Public, true)
 FIELD_PrimaryKey(audit_event, identity)
 
-SPACETIMEDB_CLIENT_VISIBILITY_FILTER(
-    audit_event_filter,
-    QueryBuilder{}[audit_event].where([](const auto& events) {
-        return events.identity.eq(Identity{});
-    }))
-
 // Query views can read event tables through `ctx.from`.
 SPACETIMEDB_VIEW(Query<AuditEvent>, audit_events, Public, ViewContext ctx) {
     return ctx.from[audit_event];

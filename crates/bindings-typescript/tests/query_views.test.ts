@@ -66,6 +66,20 @@ describe('t.query views', () => {
     );
   });
 
+  it('rejects a t.query view without a table row type', () => {
+    const { person, audit } = makeTables();
+    const spacetime = schema({ person, audit });
+    expect(() => {
+      const bad = spacetime.anonymousView(
+        { public: true },
+        // @ts-expect-error `t.query(...)` takes a table's row type.
+        t.query(t.u32()),
+        ctx => ctx.from.person
+      );
+      spacetime[moduleHooks]({ bad });
+    }).toThrow("must pass a table's row type to `t.query(...)`");
+  });
+
   // The host takes event status and the primary key from the declared row type,
   // so a same-shaped table can't stand in for it.
   it('rejects a query over a table with a different row type', () => {

@@ -272,6 +272,21 @@ function describeView<
   // Register return types if they are product types
   let returnType = ctx.registerTypesRecursively(ret).algebraicType;
 
+  // A `t.query(...)` view must query a table with its declared row type: the host
+  // takes event status and the primary key from that type, not from the query.
+  let queryRowRef: number | undefined;
+  if (query) {
+    // Typed as a product, but a table's row type is registered as a `Ref`.
+    const registered = returnType as AlgebraicType;
+    const row = registered.tag === 'Array' ? registered.value : undefined;
+    if (row?.tag !== 'Ref') {
+      throw new TypeError(
+        `View '${exportName}' must pass a table's row type to \`t.query(...)\``
+      );
+    }
+    queryRowRef = row.value;
+  }
+
   const { value: paramType } = ctx.resolveType(
     ctx.registerTypesRecursively(paramsBuilder)
   );
@@ -282,7 +297,8 @@ function describeView<
     isPublic: opts.public,
     isAnonymous: anon,
     params: paramType,
-    returnType: query ? queryReturnType(returnType) : returnType,
+    returnType:
+      queryRowRef === undefined ? returnType : queryReturnType(queryRowRef),
   });
 
   // Runtime counterpart to `ValidateViewPrimaryKey`: the type-level check gives
@@ -318,12 +334,6 @@ function describeView<
     });
   }
 
-  // A `t.query(...)` view must query a table with its declared row type: the host
-  // takes event status and the primary key from that type, not from the query.
-  const queryRowRef = query
-    ? (returnType as AlgebraicTypeVariants.Array).value
-    : undefined;
-
   // An option-returning view is presented to the host as an array of zero or one
   // rows, so its function needs wrapping and its return type rewriting.
   const wrapOption = returnType.tag == 'Sum';
@@ -339,11 +349,9 @@ function describeView<
 
 // The host recognizes a query view by its return type `{ __query__: T }`,
 // where `T` is the row type. This is what the Rust, C# and C++ bindings emit.
-// A `QueryReturnBuilder` is an `ArrayBuilder`, so `returnType` is always an array.
-function queryReturnType(returnType: AlgebraicType): AlgebraicType {
-  const row = (returnType as AlgebraicTypeVariants.Array).value;
+function queryReturnType(rowRef: number): AlgebraicType {
   return AlgebraicType.Product({
-    elements: [{ name: '__query__', algebraicType: row }],
+    elements: [{ name: '__query__', algebraicType: AlgebraicType.Ref(rowRef) }],
   });
 }
 
@@ -373,10 +381,7 @@ function buildViewInfo<F extends (viewCtx: any, params: any) => any>(
             );
           }
           const table = getQueryTableDef(ret);
-          if (
-            queryRowRef?.tag !== 'Ref' ||
-            table.tableDef.productTypeRef !== queryRowRef.value
-          ) {
+          if (table.tableDef.productTypeRef !== queryRowRef) {
             throw new TypeError(
               `A view returning \`t.query(...)\` must query a table with that row type, not '${table.accessorName}'`
             );
