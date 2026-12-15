@@ -1,6 +1,6 @@
 use spacetimedb_codegen::{
     generate, generate_migration, generate_receiver_bindings, CodegenOptions, Csharp, ImportExtension,
-    ReceiverLanguage, Rust, TypeScript,
+    ReceiverLanguage, Rust, TypeScript, GENERATED_MIGRATION_MARKER,
 };
 use spacetimedb_data_structures::map::HashMap;
 use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10Builder;
@@ -314,14 +314,16 @@ fn test_typescript_table_handles_are_camel_case() {
 fn test_codegen_rust_migration() {
     let old = compiled_module();
     let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
-    let file = generate_migration(old, &new, &Rust).unwrap();
-    assert_eq!(
-        file.filename,
-        format!("migration_{}.rs", &hash_value(old).to_hex()[..16])
-    );
-    // The hash changes whenever `module-test` does, which shouldn't churn the snapshot.
-    let code = file.code.replace(&*hash_value(old).to_hex(), "HASH");
-    insta::assert_snapshot!(code);
+    let files = generate_migration(old, &new, &Rust).unwrap();
+    let mod_name = format!("migration_{}", &hash_value(old).to_hex()[..16]);
+    assert_eq!(files.dropped.filename, format!("{mod_name}.rs"));
+    // The function is a submodule of the tables' module, where Rust looks for `mod migrate;`.
+    assert_eq!(files.migrate.filename, format!("{mod_name}/migrate.rs"));
+    assert!(files.dropped.code.starts_with(GENERATED_MIGRATION_MARKER));
+    // The hash changes whenever `module-test` does, which shouldn't churn the snapshots.
+    let unhash = |code: &str| code.replace(&*hash_value(old).to_hex(), "HASH");
+    insta::assert_snapshot!(unhash(&files.dropped.code));
+    insta::assert_snapshot!("codegen_rust_migration_migrate", unhash(&files.migrate.code));
 }
 
 /// `spacetime migrate generate` rebuilds the database's schema from the JSON of the server's
@@ -358,7 +360,7 @@ fn test_codegen_rust_migration_distinguishes_removed_tables() {
     }
     let old = def(&[("apples", AlgebraicType::U8), ("pears", AlgebraicType::U8)]);
     let new = def(&[("apples", AlgebraicType::String)]);
-    let code = generate_migration(&old, &new, &Rust).unwrap().code;
+    let code = generate_migration(&old, &new, &Rust).unwrap().migrate.code;
     assert!(
         code.contains("//     for row in ctx.dropped.apples().iter() {"),
         "{code}"
@@ -415,9 +417,12 @@ fn migration_reports_lost_sequences() {
 fn test_codegen_rust_migration_only_declares_dropped_tables() {
     let old = compiled_module();
     let new = old.clone();
-    let file = generate_migration(old, &new, &Rust).unwrap();
-    assert!(file.code.contains("mod dropped {}"), "{}", file.code);
-    assert!(file.code.contains("fn migrate(_ctx: &MigrationContext<Dropped>)"));
+    let files = generate_migration(old, &new, &Rust).unwrap();
+    assert!(files.dropped.code.contains("mod dropped {}"), "{}", files.dropped.code);
+    assert!(files
+        .migrate
+        .code
+        .contains("fn migrate(_ctx: &MigrationContext<Dropped>)"));
 }
 
 /// A submodule reducer's wire name must be qualified exactly once, with the canonical

@@ -436,7 +436,9 @@ Manage manual migrations of a database's schema
 
 Generate a manual migration from a database's current schema to the module's schema.
 
-Builds the module, compares its schema to the one the database is running, and writes a Rust file declaring the tables the new schema removes or changes incompatibly, along with a `migrate` function to fill in. Add the file to your module and publish it to migrate the database's data to the new schema.
+Builds the module, compares its schema to the one the database is running, and writes a Rust file declaring the tables the new schema removes or changes incompatibly, along with a `migrate` function to fill in, in a `migrate.rs` submodule. Add the file to your module and publish it to migrate the database's data to the new schema.
+
+Run the command again after changing the module's schema further: it replaces the declared tables, and leaves an existing `migrate.rs` as it is.
 
 **Usage:** `spacetime migrate generate [OPTIONS] [database]`
 
@@ -452,7 +454,7 @@ Builds the module, compares its schema to the one the database is running, and w
 * `--build-options <BUILD_OPTIONS>` — Options to pass to the build command, for example --build-options='--lint-dir='
 
   Default value: ``
-* `-o`, `--out <OUT>` — Where to write the migration, instead of asking. Defaults to `src/migration_<hash>.rs` in the module
+* `-o`, `--out <OUT>` — Where to write the migration's tables, instead of asking. Defaults to `src/migration/migration_<hash>.rs` in the module. The `migrate` function goes in `migrate.rs`, in the directory of the same name
 * `--anonymous` — Perform this action with an anonymous identity
 * `-y`, `--yes` — Run non-interactively wherever possible. This will answer "yes" to almost all prompts, but will sometimes answer "no" to preserve non-interactivity (e.g. when prompting whether to log in with spacetimedb.com).
 * `--no-config` — Ignore spacetime.json configuration
