@@ -39,3 +39,21 @@ fn mine_by_id(ctx: &ViewContext, id: u32) -> Vec<Item> {
         .filter(|item| item.owner == ctx.sender())
         .collect()
 }
+
+#[spacetimedb::table(accessor = player, public)]
+pub struct Player {
+    #[primary_key]
+    id: u32,
+}
+
+/// A query view with an argument: it inherits `player`'s key.
+#[spacetimedb::view(accessor = player_query, public)]
+fn player_query(ctx: &AnonymousViewContext, id: u32) -> impl Query<Player> {
+    ctx.from.player().r#where(|player| player.id.eq(id))
+}
+
+/// `player_query`, returning rows: it gets no key.
+#[spacetimedb::view(accessor = player_rows, public)]
+fn player_rows(ctx: &AnonymousViewContext, id: u32) -> Vec<Player> {
+    ctx.db.player().id().find(id).into_iter().collect()
+}
