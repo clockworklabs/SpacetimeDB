@@ -47,12 +47,7 @@ jobs:
       native-fingerprint: ${{ steps.fingerprint.outputs.native-fingerprint }}
       full-fingerprint: ${{ steps.fingerprint.outputs.full-fingerprint }}
       native-cached: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
-      # Skipping still packs, so it needs the native libraries too.
-      skip: >-
-        ${{
-          steps.pass-cache.outputs.cache-hit == 'true' && steps.native-cache.outputs.cache-hit == 'true'
-          && !inputs.need-packages
-        }}
+      skip: ${{ steps.reuse.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,12 +90,21 @@ jobs:
           lookup-only: true
           enableCrossOsArchive: true
 
-      - name: Report reuse
+      - name: Decide reuse
+        id: reuse
         env:
-          SKIP: ${{ steps.pass-cache.outputs.cache-hit == 'true' && steps.native-cache.outputs.cache-hit == 'true' && !inputs.need-packages }}
+          PASSED: ${{ steps.pass-cache.outputs.cache-hit == 'true' }}
           NATIVE: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
+          NEED_PACKAGES: ${{ inputs.need-packages }}
         run: |
-          if [[ "$SKIP" == true ]]; then
+          # Skipping still packs, so it needs the native libraries too.
+          skip=false
+          if [[ "$PASSED" == true && "$NATIVE" == true && "$NEED_PACKAGES" != true ]]; then
+            skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+          if [[ "$skip" == true ]]; then
             echo "::notice::Master already passed with these inputs; packing master's native libraries without testing."
           elif [[ "$NATIVE" == true ]]; then
             echo "::notice::Native inputs are unchanged; testing master's native libraries instead of building them."
@@ -207,7 +211,8 @@ jobs:
           pattern: spacetimedb-testing-native-*
           merge-multiple: true
           path: native
-      # If the entry was evicted since `prepare` found it, rerunning the workflow builds instead.
+      # If the entry was evicted since `prepare` found it, "Re-run all jobs" builds instead.
+      # "Re-run failed jobs" keeps prepare's outputs, so it fails the same way.
       - if: ${{ needs.prepare.outputs.skip == 'true' }}
         uses: actions/cache/restore@v4
         with:
@@ -215,6 +220,11 @@ jobs:
           key: csharp-testing-native-${{ needs.prepare.outputs.native-fingerprint }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      # The cache holds every platform. Pack only the ones this run covers, as a normal run would.
+      - if: ${{ needs.prepare.outputs.skip == 'true' && !inputs.all-platforms }}
+        env:
+          RID: ${{ fromJSON(needs.prepare.outputs.platforms).include[0].rid }}
+        run: find native -mindepth 1 -maxdepth 1 ! -name "$RID" -exec rm -rf {} +
 
       - name: Pack and check complete package set
         run: >-
