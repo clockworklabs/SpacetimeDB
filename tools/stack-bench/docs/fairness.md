@@ -14,27 +14,17 @@ records where the stacks are treated differently, and why.
   are public, and its known mirrors are blocked by name. Grading cannot reach
   anything outside the attempt.
 
-## Spacetime can get SDK skills
+## SDK skills are optional
 
-Leaderboard runs give no stack skills or extra pages. In runs that turn them on,
-Spacetime agents also receive Spacetime's public agent skills for the TypeScript
-server, TypeScript client, and CLI. They are installed in the agent's own skills
-folder, and the prompt names the folder and the skills. Other stacks receive
-their setup only.
+Leaderboard runs give no stack SDK skills or extra pages. Two options, used in
+other plans such as the demo, add Spacetime material:
 
-- **Why:** Spacetime's current SDK is newer than the models' training data.
-  Without the skills, agents write code for an older API.
-- **What they are:** the skills a Spacetime user installs from the SpacetimeDB
-  repository. Corrections found while building StackBench were checked against
-  the CLI and SDK source and proposed as a change to those skills.
-- **Turning them on:** see the profiles in [Prompting](prompting.md#stack-setup).
-- **In results:** every uploaded run records its profile.
+- **SDK skills:** Spacetime's public agent skills for the TypeScript server,
+  TypeScript client, and CLI.
+- **Dev workflow:** one short page StackBench wrote on using `spacetime dev`.
 
-The `neutral-dev` profiles also add one short page StackBench wrote,
-`backends/workflows/spacetime-dev.md`, on using `spacetime dev`, as part of the
-prompt. The prompt check that refuses internal words such as "test", "grader" and
-"benchmark" covers that page. It skips only the public skills, which are product documents and discuss
-testing.
+[Prompting](prompting.md#stack-setup) lists the profiles that turn them on. Every
+uploaded run records its profile.
 
 ## Which Spacetime runs
 

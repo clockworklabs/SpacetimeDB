@@ -9,7 +9,7 @@ decisions around them.
 
 A study measures how much model usage each stack needs to build the same store,
 and how much of the selected behavior passes. It compares stack packages as an
-agent receives them, including the selected SDK skills. It is not a
+agent receives them, including any SDK skills the study turns on. It is not a
 database-only experiment, and no result can say how much of a difference came
 from the database, the API, the documentation, or the model's familiarity.
 
