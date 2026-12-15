@@ -137,3 +137,61 @@ test('simultaneous clicks reach a control that a sticky header covers', async ()
     for (const each of pages) assert.equal(await each.evaluate(() => (window as unknown as { adds: number }).adds), 1);
   } finally { await browser.close(); }
 });
+
+// No instruction asks a sign-up dialog for a close control. One that a refused sign-up
+// leaves over the page must not stop the next sign-in.
+test('sign-in clears a sign-up dialog that covers the page and cannot be closed', async () => {
+  const { createServer } = await import('node:http');
+  let stuck = false;
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<button id="signin-toggle">Sign in</button><button id="signup-toggle">Sign up</button><main></main><script>
+      const main = document.querySelector('main');
+      const signup = () => { main.innerHTML = '<div style="position:fixed;inset:0;background:#0008"><input id="signup-username"></div>'; };
+      document.querySelector('#signup-toggle').onclick = signup;
+      document.querySelector('#signin-toggle').onclick = () => {
+        main.innerHTML = '<form><input id="signin-username"><input id="signin-password"><button id="signin-submit">Go</button></form>';
+        main.querySelector('form').onsubmit = event => { event.preventDefault();
+          main.innerHTML = '<strong id="current-user">' + document.querySelector('#signin-username').value + '</strong>'; };
+      };
+      if (${stuck}) signup();
+    </script>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const applicationUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (stuck of [false, true]) {
+      const page = await browser.newPage();
+      await page.goto(applicationUrl);
+      if (!stuck) await page.click('#signup-toggle');
+      const actor = { page, loc: (id: string) => page.locator(`#${id}`) };
+      const capabilities = { actors: { get: () => actor }, 'browser-interaction': {
+        defaultWithin: 1000, scopedUser: (user: string) => user, testId: (id: string) => `#${id}`,
+        sleep: (ms: number) => page.waitForTimeout(ms), applicationUrl,
+      } };
+      const result = await executeAction(ACTION_REGISTRY, 'signIn',
+        { do: 'signIn', actor: 'probe', name: 'customer', exact: true, password: 'secret' }, { capabilities });
+      assert.equal(result.status, stuck ? 'failed' : 'passed', JSON.stringify(result.summary));
+      if (!stuck) assert.equal(await page.locator('#current-user').innerText(), 'customer');
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('an error line kept on the page while empty is not an error', async () => {
+  const { Actor } = await import('../grader/grade.js');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext(), page = await context.newPage(), actor = new Actor('a', page, context);
+    await actor.ready;
+    await page.setContent('<p id="auth-error" style="min-height:1em"></p>');
+    assert.equal(await page.locator('#auth-error').isVisible(), true);
+    assert.equal(await actor.loc('auth-error').isVisible(), false);
+    await page.locator('#auth-error').evaluate(element => { element.textContent = 'Wrong password'; });
+    assert.equal(await actor.loc('auth-error').isVisible(), true);
+  } finally { await browser.close(); }
+});

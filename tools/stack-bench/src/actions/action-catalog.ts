@@ -176,7 +176,9 @@ export function actionPlugin(id: string): ActionPlugin {
       compileActionInput(input, { source: `action:${id}`, expectedAction: id }),
     capabilities,
     // The setup fallback performs the four catalog fills and one submit.
-    timeoutMs: actionId === 'repeatFormWrite' || actionId === 'probeSignupClaims' ? 300_000 : policy.timeoutMs,
+    // Sign-up must outlast its own waits and the sign-in it falls back to.
+    timeoutMs: actionId === 'repeatFormWrite' || actionId === 'probeSignupClaims' || actionId === 'signUp'
+      ? 300_000 : policy.timeoutMs,
     // Recovery may be inside an existing 120-second synchronous Docker call.
     ...(actionId === 'crashCheckout' ? { cancellationDrainMs: 150_000 } : {}),
     sensitivity: [...(sensitivity ?? []), ...policy.sensitivity],

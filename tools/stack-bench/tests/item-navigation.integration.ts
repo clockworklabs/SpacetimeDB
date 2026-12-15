@@ -60,6 +60,8 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
     { mode: 'unknown-item', expected: 'failed' },
     { mode: 'substring-item', expected: 'failed' },
     { mode: 'unknown-warehouse', expected: 'failed' },
+    { mode: 'adjacent-count', expected: 'passed' },
+    { mode: 'adjacent-count-wrong-name', expected: 'failed' },
     { mode: 'nested-number-only', expected: 'passed' },
     { mode: 'item-wrapper-empty', expected: 'passed' },
     { mode: 'item-wrapper-copies', expected: 'passed' },
@@ -116,6 +118,8 @@ test('warehouse inventory accepts consistent views and rejects missing or confli
     if (mode === 'unknown-item') html = html.replace('<h1>', '<article data-role="admin-item-row">Unknown item<span data-role="admin-stock">100</span></article><h1>');
     if (mode === 'substring-item') html = html.replaceAll('Air Purifier', 'Air PurifierPlus');
     if (mode === 'unknown-warehouse') html = html.replace('<h1>', '<section data-role="admin-warehouse-item">North</section><h1>');
+    if (mode.startsWith('adjacent-count')) html = html.replace('<h2>East</h2>',
+      `<span>East${mode === 'adjacent-count-wrong-name' ? 'side' : ''}</span><span>697 total units</span>`);
     if (mode === 'nested-number-only') html = html.replace('<span data-role="admin-stock">100</span>',
       '<article data-role="admin-item-row">Air Purifier<span data-role="admin-stock">100</span></article>');
     if (mode.startsWith('item-wrapper-')) html = html.replace(
@@ -295,7 +299,7 @@ test('catalog ranking distinguishes exact name hooks from surrounding decoration
   const liveFeature = { ...live, actors: ['buyer', 'visitor'], setup: [],
     criteria: live.criteria.filter(criterion => criterion.id === '2c').map(criterion => ({
       ...criterion, steps: criterion.steps.filter(step => step.do !== 'expectAgreement')
-        .map(step => ({ ...step, within: 500 })),
+        .map(step => step.testid ? { ...step, within: 500 } : step),
     })) };
   let mode = 'plain';
   let purchased = false;
@@ -382,6 +386,35 @@ test('restock race accepts an open catalog and still requires catalog contents',
         { do: 'expect', actor: step.actor, testid: 'item-list', contains: 'Products', within: 150 }, { capabilities }) : clicked;
       evidence.push({ layout, step, clicked, observed });
       assert.equal(observed.status, layout === 'missing' ? 'failed' : 'passed', JSON.stringify(evidence.at(-1)));
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('restock race follows one warehouse when a reload reorders the rows', async () => {
+  const definition = compileScenarioDefinition(JSON.parse(readFileSync(join(STACK_BENCH_ROOT,
+    'tracks/ecommerce/scenarios/01-restock-race.json'), 'utf8')));
+  const feature = definition.features[0]!;
+  const steps = [...feature.setup, ...feature.criteria.flatMap(criterion => criterion.steps)];
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const actor = { page, loc: (id: string, options: { scope?: { testid: string; contains?: string | RegExp } } = {}) =>
+      page.locator(stableElementSelector(options.scope!.testid), { hasText: options.scope!.contains }).first()
+        .locator(stableElementSelector(id)) };
+    const service = { defaultWithin: 500, expand: (text: string) => text, testId: stableElementSelector, recorded: new Map(),
+      sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) };
+    const capabilities = { actors: { get: () => actor }, 'browser-interaction': service, 'browser-observation': service };
+    const rows = (...counts: [string, number][]) => page.setContent(counts.map(([warehouse, count]) =>
+      `<div id="admin-location-row">Bluetooth&nbsp;Speaker<span>${warehouse}</span><b id="admin-location-qty">${count}</b></div>`).join(''));
+    const step = (name: string) => steps.find(each => each.do === name && each.testid === 'admin-location-qty')!;
+    for (const restocked of [55, 50]) {
+      await rows(['East', 50], ['West', 49]);
+      assert.equal((await executeAction(ACTION_REGISTRY, 'recordNumber', step('recordNumber'), { capabilities })).status, 'passed');
+      await rows(['West', 49], ['East', restocked]);
+      const result = await executeAction(ACTION_REGISTRY, 'expectNumber', { ...step('expectNumber'), within: 500 }, { capabilities });
+      assert.equal(result.status, restocked === 55 ? 'passed' : 'failed', JSON.stringify(result));
     }
   } finally {
     await browser.close();

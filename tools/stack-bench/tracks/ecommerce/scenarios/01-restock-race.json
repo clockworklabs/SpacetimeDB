@@ -143,7 +143,7 @@
           "testid": "admin-location-qty",
           "in": {
             "testid": "admin-location-row",
-            "contains": "Bluetooth Speaker"
+            "containsAll": ["Bluetooth Speaker", "East"]
           },
           "as": "warehouse-before"
         },
@@ -168,7 +168,7 @@
           "testid": "restock-input",
           "in": {
             "testid": "admin-location-row",
-            "contains": "Bluetooth Speaker"
+            "containsAll": ["Bluetooth Speaker", "East"]
           },
           "text": "5"
         },
@@ -178,7 +178,7 @@
           "testid": "restock-submit",
           "in": {
             "testid": "admin-location-row",
-            "contains": "Bluetooth Speaker"
+            "containsAll": ["Bluetooth Speaker", "East"]
           }
         },
         {
@@ -214,7 +214,7 @@
           "testid": "admin-location-qty",
           "in": {
             "testid": "admin-location-row",
-            "contains": "Bluetooth Speaker"
+            "containsAll": ["Bluetooth Speaker", "East"]
           },
           "relativeTo": "warehouse-before",
           "plus": 5,
@@ -296,7 +296,7 @@
               "testid": "restock-input",
               "in": {
                 "testid": "admin-location-row",
-                "contains": "Bluetooth Speaker"
+                "containsAll": ["Bluetooth Speaker", "East"]
               },
               "text": "5"
             },
@@ -336,7 +336,7 @@
                     "testid": "restock-submit",
                     "in": {
                       "testid": "admin-location-row",
-                      "contains": "Bluetooth Speaker"
+                      "containsAll": ["Bluetooth Speaker", "East"]
                     }
                   }
                 ]

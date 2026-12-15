@@ -32,13 +32,16 @@ type AccountArguments = ActorActionArguments<AccountInput, BrowserActorCapabilit
 // The account interface shows sign-in and sign-up on the page the application's address
 // opens for a signed-out visitor. Other pages need not offer them, so open that page when
 // the current one shows no entry.
-async function reachAccountEntry(actor: Actor, browser: BrowserCapability, entry: Locator, signal: AbortSignal) {
+async function reachAccountEntry(actor: Actor, browser: BrowserCapability, entry: Locator, signal: AbortSignal,
+  reopen = false) {
   const visible = entry.filter({ visible: true }).first();
-  try {
-    await visible.waitFor({ state: 'visible', timeout: browser.defaultWithin });
-    return;
-  } catch (error) {
-    if (!(error instanceof Error) || error.name !== 'TimeoutError' || !browser.applicationUrl || !actor.page.goto) throw error;
+  if (!reopen) {
+    try {
+      await visible.waitFor({ state: 'visible', timeout: browser.defaultWithin });
+      return;
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'TimeoutError' || !browser.applicationUrl || !actor.page.goto) throw error;
+    }
   }
   await actor.prepareNavigation?.(browser.defaultWithin, signal);
   await runApplicationNavigation(() => actor.page.goto!(browser.applicationUrl!, { waitUntil: 'domcontentloaded', timeout: 20000 }), actor.page);
@@ -198,7 +201,15 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
         await signupUsername.waitFor({ state: 'hidden', timeout: browser.defaultWithin }).catch(() => {});
         signupOpen = await signupUsername.isVisible();
       }
-      await toggle.click({ timeout: browser.defaultWithin });
+      try {
+        await toggle.click({ timeout: signupOpen ? Math.min(browser.defaultWithin, 5000) : browser.defaultWithin });
+      } catch (error) {
+        // Nothing asks this dialog for a close control, so open the page again to clear it.
+        if (!signupOpen || !(error instanceof Error) || error.name !== 'TimeoutError' || !browser.applicationUrl || !actor.page.goto) throw error;
+        signupOpen = false;
+        await reachAccountEntry(actor, browser, username.or(toggle), signal, true);
+        if (!(await username.isVisible())) await toggle.click({ timeout: browser.defaultWithin });
+      }
       // A toggle can close a panel left open on sign-up; opening it again reaches sign-in.
       if (signupOpen && !(await username.waitFor({ state: 'visible', timeout: 1000 }).then(() => true, () => false))
         && !(await signupUsername.isVisible()) && await toggle.isVisible()) {

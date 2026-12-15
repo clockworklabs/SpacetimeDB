@@ -312,7 +312,9 @@ export function beginSpacetimeAuthObservation(page: object, kind: AuthKind, user
     finish: async (accepted: boolean, uiVerified = true) => {
       if (completed) return false;
       if (capture.authObservation === observation) capture.authObservation = undefined;
-      const item = observation.calls.length === 1 ? observation.calls[0] : undefined;
+      // A call without arguments, such as loading the profile after sign-in, cannot carry credentials.
+      const credentialCalls = observation.calls.filter(call => call.call.args.length > 0);
+      const item = credentialCalls.length === 1 ? credentialCalls[0] : undefined;
       if (!uiVerified || !item || observation.failed) return discard();
       const timeout = setTimeout(finishWait, 10_000);
       try { if (!item.result) await done; } finally { clearTimeout(timeout); }

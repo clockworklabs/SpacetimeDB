@@ -575,7 +575,7 @@ test('managed support live status observes a distinct change without reopening t
         },
       }]));
       const service = { defaultWithin: 200, scopedUser: (name: string) => name,
-        expand: (value: string) => value, testId: stableElementSelector,
+        recorded: new Map(), expand: (value: string) => value, testId: stableElementSelector,
         sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, Math.min(ms, 20))) };
       const capabilities = { actors: { get: (name: string) => actors.get(name) },
         'browser-interaction': service, 'browser-observation': service };
@@ -1107,6 +1107,36 @@ test('signup and signin reach hidden, direct and shared-dialog forms but reject 
       assert.equal(await page.evaluate(() => Reflect.get(window, 'signInClicks')),
         layout === 'shared-dialog' || layout === 'hidden' ? 1 : 0);
     }
+  } finally { await browser.close(); }
+});
+
+test('a signup that never answers and locks both forms is an application failure, not a grader deadline', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    // Setup waits are 20 seconds; run them and the action deadline at the same reduced scale.
+    const defaultWithin = 300, scale = defaultWithin / 20_000;
+    page.setDefaultTimeout(defaultWithin);
+    await page.setContent(`
+      <form id="signup"><input id="signup-username"><input id="signup-password"><button id="signup-submit">Sign up</button></form>
+      <form id="signin" hidden><input id="signin-username"><input id="signin-password"><button id="signin-submit">Sign in</button></form>
+      <button id="signin-toggle">Sign in</button>
+      <script>
+        document.querySelector('#signup').onsubmit = event => {
+          event.preventDefault();
+          for (const form of ['signup', 'signin']) document.querySelector('#' + form + '-submit').disabled = true;
+        };
+        document.querySelector('#signin-toggle').onclick = () => {
+          document.querySelector('#signup').hidden = true; document.querySelector('#signin').hidden = false;
+        };
+      </script>`);
+    const actor = { page, loc: (id: string) => page.locator(stableElementSelector(id)) };
+    const result = await executeAction(ACTION_REGISTRY, 'signUp', { do: 'signUp', actor: 'shopper', name: 'alice' }, {
+      capabilities: { actors: { get: () => actor }, 'browser-interaction': { defaultWithin,
+        scopedUser: (name: string) => name, testId: stableElementSelector } },
+    }, { setTimer: (callback, timeoutMs) => setTimeout(callback, timeoutMs * scale) });
+    assert.equal(result.status, 'failed', result.summary ?? undefined);
+    assert.match(result.summary!, /signin-submit/);
   } finally { await browser.close(); }
 });
 

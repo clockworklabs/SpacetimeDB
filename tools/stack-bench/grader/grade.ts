@@ -542,8 +542,10 @@ export class Actor {
       : this.page;
     const selector = editable ? `:is(${tid(testid)}):is(input, textarea, select, [contenteditable]:not([contenteditable="false"]))`
       : tid(testid);
-    return (contains
-      ? root.locator(selector, { hasText: contains })
+    // An error line kept on the page while empty reports nothing.
+    const text = contains || (testid.endsWith('-error') ? /\S/ : undefined);
+    return (text
+      ? root.locator(selector, { hasText: text })
       : root.locator(selector)).filter({ visible: true }).first();
   }
 }

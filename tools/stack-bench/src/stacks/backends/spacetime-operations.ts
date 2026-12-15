@@ -103,14 +103,13 @@ export function proveSpacetimeUse({ lease, marker, exec = execFileSync }:
 
 // Over HTTP, a function called without arguments and a single SELECT carry no claim, and an
 // app may poll them. The SQL endpoint also accepts writes, so the statement decides.
+// An app may relay these calls through its own server, so the path identifies them.
 export function spacetimeRequest(lease: BackendLease): (url: string, body: string | null) => 'read' | 'call' | undefined {
-  const { serverUri, module } = requireLeasedSpacetime(lease).resources;
-  const root = new URL(`/v1/database/${module}/`, serverUri);
+  const root = `/v1/database/${requireLeasedSpacetime(lease).resources.module}/`;
   return (url, body) => {
-    const target = new URL(url);
-    if (target.hostname === 'localhost') target.hostname = root.hostname;
-    if (target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) return undefined;
-    const path = target.pathname.slice(root.pathname.length);
+    const { pathname } = new URL(url);
+    if (!pathname.startsWith(root)) return undefined;
+    const path = pathname.slice(root.length);
     if (path === 'sql') return /^\s*select\s[^;]*;?\s*$/i.test(body ?? '') ? 'read' : undefined;
     if (!/^call\/[^/]+$/.test(path)) return undefined;
     return /^\s*\[\s*\]\s*$/.test(body ?? '') ? 'read' : 'call';

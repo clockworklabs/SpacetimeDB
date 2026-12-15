@@ -8,8 +8,8 @@
     "path": "../recipes/progression-catalog.json",
     "id": "ecommerce.progression-catalog",
     "meaningSha256": "84e8350295d8f6e203a5b448b9afbf5cfa0d3e8f731e40cf170ca10014ceb40c",
-    "executionSha256": "0b75979da635274bf9d167cbc1851f5a24fba47bd9a5bd985ae3d775322d1f87",
-    "contentSha256": "deb2ba6895cf8c08a75d60da09838b4fc386fe66e0daccd38e2055a20b563d89"
+    "executionSha256": "472b4da12b1a219bdb210abd8953c362bb8e2eeb48d9a096e2a7079c886eb208",
+    "contentSha256": "d626da01af6d57d57c70e0fdd9234a2326bdc1855e087ffd92eafc687848ab9f"
   },
   "fixture": {
     "id": "ecommerce.operations",

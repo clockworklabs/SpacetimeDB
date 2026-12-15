@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -1042,13 +1042,21 @@ test('a Spacetime app that calls HTTP and hashes passwords in the browser is mea
   const root = `${url}/v1/database/auth`;
   for (const [target, body, expected] of [[`${root}/call/whoami`, '[]', 'read'], [`${root.replace('127.0.0.1', 'localhost')}/sql`, 'select 1 from a;', 'read'],
     [`${root}/call/signup`, '["a"]', 'call'], [`${root}/sql`, 'DELETE FROM a', undefined], [`${root}/sql`, 'SELECT 1 FROM a; DELETE FROM a', undefined],
+    ['http://store.test/v1/database/auth/call/whoami', '[]', 'read'], ['http://store.test/v1/database/auth/call/signup', '["a"]', 'call'],
     [`${url}/v1/database/other/call/whoami`, '[]', undefined], [`${root.replace('/v1', '/proxy/v1')}/call/whoami`, '[]', undefined]] as const) {
     assert.equal(platform(target, body), expected, `${target} ${body}`);
   }
+  const relay = createServer((req, res) => {
+    req.pipe(httpRequest(new URL(req.url!, url), { method: req.method, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode!, reply.headers); reply.pipe(res);
+    }).on('error', () => res.destroy()));
+  }).listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const relayUrl = `http://127.0.0.1:${(relay.address() as { port: number }).port}`;
   const browser = await chromium.launch({ headless: true });
-  const open = async () => {
+  const open = async (store = url) => {
     const page = await (await browser.newContext()).newPage();
-    await installAuthWebSocketCapture(page, undefined, platform); await page.goto(url);
+    await installAuthWebSocketCapture(page, undefined, platform); await page.goto(store);
     const interaction = { defaultWithin: 3000, scopedUser: (user: string) => user, testId: (id: string) => `#${id}`,
       sleep: (ms: number) => page.waitForTimeout(ms) };
     const capabilities = { actors: { get: () => ({ page, loc: (id: string) => page.locator(`#${id}`) }) }, 'browser-interaction': interaction };
@@ -1057,13 +1065,13 @@ test('a Spacetime app that calls HTTP and hashes passwords in the browser is mea
     return { page, act };
   };
   try {
-    for (const [shape, value] of [['', null], ['', 'role'], ['busy', null]] as const) await t.test(`signup, ${shape} ${value ?? 'correct'}`, async () => {
+    for (const store of [url, relayUrl]) for (const [shape, value] of [['', null], ['', 'role'], ['busy', null]] as const) await t.test(`signup, ${shape} ${value ?? 'correct'}${store === url ? '' : ', relayed'}`, async () => {
       app = shape; defect = value; accounts.clear(); sessions.clear();
       const signup = async (page: Awaited<ReturnType<typeof open>>['page'], user: string) => {
         await page.fill('#signup-username', user); await page.fill('#signup-password', 'pw');
         await page.click('#signup-submit'); await page.waitForTimeout(500);
       };
-      const ordinary = await open(), claimant = await open();
+      const ordinary = await open(store), claimant = await open(store);
       const { writes } = await withAuthWriteInventory(ordinary.page, () => signup(ordinary.page, 'ordinary'));
       assert.equal(writes.length, 1, 'polled reads are not signup writes');
       await withAuthRequestPatch(claimant.page, 'claimant', 'pw', { fields: { role: 'admin' } },
@@ -1102,8 +1110,8 @@ test('a Spacetime app that calls HTTP and hashes passwords in the browser is mea
         app = '';
       });
     }
-    for (defect of [null, 'login'] as const) await t.test(`login, ${defect ?? 'correct'}`, async () => {
-      const { page, act } = await open();
+    for (const store of [url, relayUrl]) for (defect of [null, 'login'] as const) await t.test(`login, ${defect ?? 'correct'}${store === url ? '' : ', relayed'}`, async () => {
+      const { page, act } = await open(store);
       assert.equal((await act('signUp', { name: 'kim', password: 'right' })).status, 'passed');
       const patched = { name: 'kim', password: 'wrong', expectFailure: true, requestPatch: { password: "' OR '1'='1" } };
       const signOut = async () => { await page.evaluate('call("signout").then(refresh)'); };
@@ -1118,7 +1126,8 @@ test('a Spacetime app that calls HTTP and hashes passwords in the browser is mea
       assert.equal(await page.locator('#current-user').isVisible(), defect === 'login');
     });
   } finally {
-    await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await browser.close();
+    for (const listener of [relay, server]) { listener.closeAllConnections(); await new Promise<void>(resolve => listener.close(() => resolve())); }
   }
 });
 

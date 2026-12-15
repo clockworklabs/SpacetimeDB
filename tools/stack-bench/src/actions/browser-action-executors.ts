@@ -177,7 +177,8 @@ function inputScope(browser: BrowserCapability, value: LocatorScope | undefined)
       || !value.containsAll.every(item => typeof item === 'string' && item.length > 0)) {
       throw new TypeError('locator containsAll must be a non-empty string array');
     }
-    const terms = value.containsAll.map(item => escapePattern(browser.expand(item) ?? ''));
+    // A pattern is matched against raw text, where a name can wrap or hold a non-breaking space.
+    const terms = value.containsAll.map(item => escapePattern(browser.expand(item) ?? '').replace(/ /g, '\\s+'));
     return { testid: value.testid,
       contains: new RegExp(`^${terms.map(term => `(?=[\\s\\S]*${term})`).join('')}[\\s\\S]*$`, 'i') };
   }
@@ -530,9 +531,7 @@ async function expect({ input, capabilities, signal }: BrowserArguments<ExpectIn
   const browser = observation(capabilities);
   const within = input.within ?? browser.defaultWithin;
   const contains = browser.expand(input.contains);
-  const scope = input.in
-    ? { testid: input.in.testid, contains: browser.expand(input.in.contains) }
-    : undefined;
+  const scope = inputScope(browser, input.in);
   const loc = actor.loc(input.testid, { contains, scope });
 
   if (input.absent) {
@@ -770,11 +769,9 @@ async function recordNumber({ input, capabilities, signal }: BrowserArguments<Re
     browser.recorded.set(input.as, value);
     return { key: input.as, value };
   }
-  const scope = input.in
-    ? { testid: input.in.testid, contains: browser.expand(input.in.contains) }
-    : undefined;
+  const scope = inputScope(browser, input.in);
   if (input.testid === 'warehouse-total' && scope?.testid === 'admin-warehouse-item') {
-    const observed = await readWarehouseTotal(actor, browser, scope.contains,
+    const observed = await readWarehouseTotal(actor, browser, browser.expand(input.in?.contains),
       input.within ?? browser.defaultWithin, signal);
     browser.recorded.set(input.as, observed.value);
     return { key: input.as, ...observed };
@@ -800,9 +797,8 @@ async function expectNumber({ input, capabilities, signal }:
   const within = input.within ?? browser.defaultWithin;
   const deadline = Date.now() + within;
   const contains = browser.expand(input.contains);
-  const scope = input.in
-    ? { testid: input.in.testid, contains: browser.expand(input.in.contains) }
-    : undefined;
+  const scope = inputScope(browser, input.in);
+  const scopeText = findingText(input.in?.containsAll?.map(browser.expand).join(' · ') ?? browser.expand(input.in?.contains) ?? '');
   const target = expectedNumber(browser, input);
   const expected = {
     ...(input.atLeast === undefined ? {} : { atLeast: input.atLeast }),
@@ -810,7 +806,7 @@ async function expectNumber({ input, capabilities, signal }:
     ...(target === undefined ? {} : { [input.comparison ?? 'equals']: target }),
   };
   if (input.testid === 'warehouse-total' && scope?.testid === 'admin-warehouse-item') {
-    return readWarehouseTotal(actor, browser, scope.contains, within, signal, expected);
+    return readWarehouseTotal(actor, browser, browser.expand(input.in?.contains), within, signal, expected);
   }
   const loc = actor.loc(input.testid, { contains, scope });
   await loc.waitFor({ state: 'visible', timeout: within }).catch(error => {
@@ -818,7 +814,7 @@ async function expectNumber({ input, capabilities, signal }:
     fail('control-missing', { control: input.testid,
       ...(scope ? { scope: scope.testid } : {}),
       ...(contains ? { matchingText: findingText(contains) } : {}),
-      ...(scope?.contains ? { scopeText: findingText(String(scope.contains)) } : {}),
+      ...(scope?.contains ? { scopeText } : {}),
       ...(contains || scope?.contains ? { filtered: true } : {}) });
   });
 
@@ -841,7 +837,7 @@ async function expectNumber({ input, capabilities, signal }:
   }
   fail('number-mismatch', { control: input.testid, observed: last, expected,
     ...(scope?.contains && !/password|secret|token/i.test(scope.testid)
-      ? { scopeText: findingText(String(scope.contains)) } : {}) });
+      ? { scopeText } : {}) });
 }
 
 const matchesInventoryName = (text: string, name: string): boolean => new RegExp(
@@ -874,7 +870,9 @@ async function readWarehouseInventoryRows(actor: BrowserActor, browser: BrowserC
           if (node.nodeType !== 1 || node !== root && node.matches(excludedRows)) return '';
           const style = node.ownerDocument.defaultView.getComputedStyle(node);
           if (style.display === 'none' || style.visibility !== 'visible') return '';
-          const text = Array.from(node.childNodes, child => ownText(child, root, excludedRows)).join('');
+          // A name and the count beside it can be adjacent elements with no space between them.
+          const text = Array.from(node.childNodes, child => ownText(child, root, excludedRows))
+            .reduce((text, part) => text + (/\p{L}$/u.test(text) && /^\p{N}/u.test(part) ? ' ' : '') + part, '');
           return node.tagName === 'BR' || !style.display.startsWith('inline') && style.display !== 'contents'
             ? ` ${text} ` : text;
         };
@@ -1018,9 +1016,7 @@ async function expectAgreement({ input, capabilities, signal }:
     BrowserArguments<AgreementInput>) {
   const browser = observation(capabilities);
   const contains = browser.expand(input.contains);
-  const scope = input.in
-    ? { testid: input.in.testid, contains: browser.expand(input.in.contains) }
-    : undefined;
+  const scope = inputScope(browser, input.in);
   const deadline = Date.now() + (input.within ?? 10000);
   let seen: Record<string, string> = {};
   for (;;) {
@@ -1050,9 +1046,7 @@ async function expectActorsWith({ input, capabilities }:
     BrowserArguments<ActorsWithInput>) {
   const browser = observation(capabilities);
   const contains = browser.expand(input.contains);
-  const scope = input.in
-    ? { testid: input.in.testid, contains: browser.expand(input.in.contains) }
-    : undefined;
+  const scope = inputScope(browser, input.in);
   const counts = await Promise.all(input.actors.map(async (name): Promise<[string, number]> => {
     const actor = actorFor(capabilities, name);
     const loc = actor.loc(input.testid, { contains, scope });

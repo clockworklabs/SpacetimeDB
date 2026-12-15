@@ -174,7 +174,7 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
   const encode = (type: { serialize(writer: unknown, value: unknown): void }, value: unknown) => {
     const writer = new codec.BinaryWriter(256); type.serialize(writer, value); return Buffer.from(writer.getBuffer());
   };
-  let mode = '', connections = 0, procedure = false;
+  let mode = '', connections = 0, procedure = false, loadsProfile = false;
   const received: unknown[][] = [], observations: unknown[] = [];
   const scalarCase = () => mode === 'scalar-fields';
   const integerCase = () => ['u64-fields', 'type-changing-fields'].includes(mode);
@@ -263,6 +263,13 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
       if (data[0] === 255) { received.push(['malformed']); return; }
       const message = codec.ClientMessage.deserialize(new codec.BinaryReader(data));
       if (message.tag !== 'CallReducer' && message.tag !== 'CallProcedure') return;
+      if (!message.value.args.length) {
+        send({ tag: 'ProcedureResult', value: { requestId: message.value.requestId,
+          timestamp: { __timestamp_micros_since_unix_epoch__: 1n },
+          totalHostExecutionDuration: { __time_duration_micros__: 1n },
+          status: { tag: 'Returned', value: new Uint8Array() } } });
+        return;
+      }
       const reader = new codec.BinaryReader(message.value.args);
       received.push(types().map(type => codec.AlgebraicType.makeDeserializer(type)(reader)));
       if (mode === 'lost-receipt' || mode === 'opaque-closed-witness' && message.value.requestId === 31) {
@@ -290,10 +297,11 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
   try {
     for (mode of ['accepted', 'localhost', 'refused', 'renamed', 'scalar-fields', 'u64-fields', 'optional-some', 'optional-none', 'enum-fields', 'type-changing-fields', 'nonmatching-credentials', 'missing-claim', 'opaque-hash-login', 'opaque-delayed-login', 'opaque-ok-denial', 'opaque-completed-reload', 'opaque-token-competing-call', 'opaque-token-lookalike', 'opaque-token-query', 'opaque-token-body', 'opaque-token-wrong-target', 'opaque-hash-signup', 'opaque-delayed-signup', 'deferred-reject-login', 'deferred-reject-signup', 'opaque-salted-signup', 'opaque-http-signup-profile', 'opaque-ambiguous-witness', 'opaque-unrelated-witness', 'opaque-closed-witness', 'opaque-abandoned-witness', 'reload-after-receipt', 'http-reload', 'lost-receipt', 'reconnected-second', 'second-after-receipt',
       'second-then-submit-error', 'malformed-outbound', 'malformed-inbound', 'wrong-module', 'foreign-target', 'unsupported-protocol', 'unsupported-schema', 'app-proxy',
-      'reducer-call-to-procedure', 'procedure:accepted', 'procedure:refused', 'procedure:opaque-hash-login', 'procedure:opaque-hash-signup']) {
+      'reducer-call-to-procedure', 'procedure:accepted', 'procedure:refused', 'procedure:opaque-hash-login', 'procedure:opaque-hash-signup', 'profile:opaque-hash-login', 'profile:opaque-hash-signup']) {
       procedure = mode.startsWith('procedure:');
-      mode = mode.replace(/^procedure:/, '');
-      await t.test(`${mode}${procedure ? ' (procedure)' : ''}`, async () => {
+      loadsProfile = mode.startsWith('profile:');
+      mode = mode.replace(/^(procedure|profile):/, '');
+      await t.test(`${mode}${procedure ? ' (procedure)' : loadsProfile ? ' (then loads the profile)' : ''}`, async () => {
         received.length = 0; connections = 0;
         const lease = createBackendLease({ runId: 'native-auth', backend: 'spacetime', track: 'ecommerce', runIndex: 0,
           serverUri: mode === 'foreign-target' ? `http://127.0.0.1:${port + 1}` : url,
@@ -443,6 +451,12 @@ test('SpacetimeDB auth receipts remain valid only for one complete credential ca
                 const reply = new Promise(resolve => state.socket.addEventListener('message', resolve, { once: true }));
                 state.socket.send(new Uint8Array(call)); await reply;
               }, [...bytes]);
+              if (loadsProfile && accepted) await page.evaluate(async call => {
+                const state = window as unknown as { socket: WebSocket };
+                const reply = new Promise(resolve => state.socket.addEventListener('message', resolve, { once: true }));
+                state.socket.send(new Uint8Array(call)); await reply;
+              }, [...encode(codec.ClientMessage, { tag: 'CallProcedure', value: {
+                procedure: 'my_profile', requestId: 40 + received.length, flags: 0, args: new Uint8Array() } })]);
               observation?.stop();
               assert.equal(await observation?.finish(accepted), true, `ordinary form and native result must agree: ${evidenceJson(received)}`);
               if (kind === 'signin' && accepted) confirmSpacetimeSignup(page, 'ordinary');
