@@ -130,6 +130,7 @@ export interface BrowserCapability {
   readonly authRequestPatch?: PlatformAuthPatch | null;
   readonly authReadEndpoints?: readonly string[];
   readonly applicationUrl?: string;
+  readonly backendRestartedAt?: number;
   readonly defaultWithin: number;
   scopedUser(value: string): string;
   sleep(milliseconds: number, signal: AbortSignal): Promise<void>;

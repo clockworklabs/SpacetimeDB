@@ -256,6 +256,17 @@ test('session tampering reaches the server, preserves context, requires a valid 
   }
 });
 
+test('a Convex mutation may return a business refusal as a value that says it failed', () => {
+  for (const [value, refused] of [[{ ok: false, error: 'Out of stock' }, true], [{ success: false }, true],
+    [{ ok: true, orderId: 'a' }, false], [null, false], ['a', false], [{ orderId: 'a' }, false], [false, false]] as const) {
+    const classified = classifyResponseContract({ responseContract: 'convex-mutation' },
+      { status: 200, text: JSON.stringify({ status: 'success', value }) });
+    assert.equal(classified.ok, !refused, JSON.stringify(value));
+    assert.equal(classified.applicationRejected, false, 'permission checks must not accept it as a refusal');
+    assert.equal(classified.refusalKind, refused ? 'business' : null);
+  }
+});
+
 test('a Spacetime reducer refusal keeps its message; a crash is not a refusal', () => {
   const request = { applicationRejectionStatuses: [530] };
   for (const [text, refused] of [['Only staff can restock', true], ['', true],
@@ -1966,7 +1977,7 @@ test('role revocation uses declared transitions despite earlier captured role wr
 
 test('native envelopes govern single, concurrent and replay outcomes, including body loss', async () => {
   for (const session of ['bearer', 'argument'])
-  for (const reply of ['accepted', 'refused', 'schema-refused', 'unhandled', 'malformed', 'body-loss', 'native400']) {
+  for (const reply of ['accepted', 'refused', 'business', 'schema-refused', 'unhandled', 'malformed', 'body-loss', 'native400']) {
     const nativeActor = (name: string, token: string) => {
       const actor = { name, received: [], writes: [], context: { cookies: async () => [] },
         page: { evaluate: async () => [token] } };
@@ -1981,6 +1992,7 @@ test('native envelopes govern single, concurrent and replay outcomes, including 
     const prior = record(provided.capabilities['named-actions']);
     const status = reply === 'native400' ? 400 : 200;
     const text = reply === 'accepted' ? '{"status":"success","value":null}'
+      : reply === 'business' ? '{"status":"success","value":{"ok":false,"error":"Out of stock"}}'
       : reply === 'refused' ? '{"status":"error","errorMessage":"refused","errorData":null}'
       : reply === 'schema-refused' ? JSON.stringify({ status: 'error', errorMessage: '[Request ID: c3c0e4b69f8972e5] Server Error\nArgumentValidationError: extra field' })
       : reply === 'unhandled' ? '{"status":"error","errorMessage":"missing function"}' : '{}';
@@ -2003,7 +2015,7 @@ test('native envelopes govern single, concurrent and replay outcomes, including 
       namedAction: { id: 'checkout', path: '/api/checkout', reducer: 'checkout', args: [] }, settleMs: 0 }, native);
     assert.equal(call.status, 'passed', JSON.stringify({ reply, call }));
     const outcome = await run({ do: 'expectActionOutcome', actor: 'buyer', outcome: 'completed' }, native);
-    assert.equal(outcome.status, ['accepted', 'refused', 'schema-refused'].includes(reply) ? 'passed'
+    assert.equal(outcome.status, ['accepted', 'refused', 'business', 'schema-refused'].includes(reply) ? 'passed'
       : reply === 'body-loss' ? 'inconclusive' : 'failed', reply);
     const concurrentCall = await run({ do: 'callConcurrently', action: 'checkout', actors: ['buyer'], requests: 2, settleMs: 0 }, native);
     assert.equal(concurrentCall.status, 'passed', JSON.stringify({ reply, concurrentCall }));
@@ -2013,6 +2025,11 @@ test('native envelopes govern single, concurrent and replay outcomes, including 
       namedAction: { id: 'checkout', path: '/api/checkout', reducer: 'checkout', args: [] }, settleMs: 0 }, native);
     const replay = await run({ do: 'expectReplayCompleted', actor: 'buyer' }, native);
     assert.equal(replay.status, outcome.status, reply);
+    if (reply === 'business') {
+      assert.equal((await run({ do: 'expectCallOutcomes', accepted: 2 }, native)).status, 'failed');
+      for (const check of [{ do: 'expectActionOutcome', actor: 'buyer', outcome: 'refused' }, { do: 'expectReplayRejected', actor: 'buyer' }])
+        assert.equal((await run(check, native)).status, 'failed', `${check.do}: its writes may have committed`);
+    }
     if (reply === 'schema-refused') {
       for (const check of [{ do: 'expectActionOutcome', actor: 'buyer', outcome: 'refused' }, { do: 'expectReplayRejected', actor: 'buyer' }]) {
         const unproven = await run(check, native);

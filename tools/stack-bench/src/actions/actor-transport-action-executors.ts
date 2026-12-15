@@ -623,7 +623,7 @@ async function expectReplayCompleted({ input, capabilities }: TransportArguments
       status: replay.status ?? null, required: 'accepted', operation: null });
   }
   if (!replay.accepted && !(!replay.responseContract?.startsWith('convex-') && [400, 409, 422].includes(replay.status ?? 0))
-    && replay.applicationRejected !== true && replay.refusalKind !== 'validation') {
+    && replay.applicationRejected !== true && replay.refusalKind !== 'validation' && replay.refusalKind !== 'business') {
     fail('call-error', { action: replay.namedAction ?? 'replay', actor: actor.name,
       status: replay.status ?? null, required: 'validation-refused', operation: null });
   }

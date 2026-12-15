@@ -167,6 +167,7 @@ type GradeRunContext = {
   // True while a scenario step has stopped the application server and no
   // later step or restore has started it again.
   applicationStopped?: boolean;
+  backendRestartedAt?: number;
 };
 type ActionFailure = Error & { actionEvidence?: ActionEvidence; actionActor?: string | null };
 const APPLICATION_RESTORE_SETTLE_MS = 8000;
@@ -623,6 +624,7 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
     sequenceScopeFallback: ctx.contractIds?.includes('ecommerce.progression.faceted-search-hooks')
       ? { testid: 'item-name', from: 'item-list', to: 'search-results' } : undefined,
     applicationUrl: ctx.url,
+    backendRestartedAt: ctx.backendRestartedAt,
     authRequestPatch: ctx.authRequestPatch ?? null,
     authReadEndpoints: ctx.authReadEndpoints ?? [],
     defaultWithin,
@@ -758,6 +760,7 @@ function browserActionCapabilities(actors: Map<string, Actor>, ctx: GradeRunCont
         return controlBackendRuntime(...args);
       },
       sleep: abortableSleep,
+      onOperated: mode => { if (mode !== 'stop') ctx.backendRestartedAt = Date.now(); },
     }),
     'browser-interaction': runtimeValues,
     'browser-observation': runtimeValues,

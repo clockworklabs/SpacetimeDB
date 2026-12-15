@@ -195,3 +195,35 @@ test('an error line kept on the page while empty is not an error', async () => {
     assert.equal(await actor.loc('auth-error').isVisible(), true);
   } finally { await browser.close(); }
 });
+
+// A page opened right after a backend restart may still be connecting and ask for another try.
+test('sign-in is pressed once more only when the store asks after a backend restart', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const { restarted, failures, status, presses, slowMs = 0 } of [
+      { restarted: true, failures: 0, status: 'failed', presses: 1, slowMs: 3000 },
+      { restarted: true, failures: 1, status: 'passed', presses: 2 },
+      { restarted: true, failures: 9, status: 'failed', presses: 2 },
+      { restarted: false, failures: 1, status: 'failed', presses: 1 },
+    ]) {
+      const page = await browser.newPage();
+      await page.setContent(`<main><form><input id="signin-username"><input id="signin-password">
+        <p id="auth-error"></p><button id="signin-submit">Go</button></form></main><script>
+        window.presses = 0;
+        document.querySelector('form').onsubmit = event => { event.preventDefault();
+          if (++window.presses <= ${failures}) document.querySelector('#auth-error').textContent = 'Unable to connect. Please try again.';
+          else setTimeout(() => { document.querySelector('main').innerHTML = '<strong id="current-user">' + document.querySelector('#signin-username').value + '</strong>'; }, ${slowMs}); };
+      </script>`);
+      const actor = { page, loc: (id: string) => page.locator(`#${id}`).filter(id === 'auth-error' ? { hasText: /\S/ } : {}) };
+      const capabilities = { actors: { get: () => actor }, 'browser-interaction': {
+        defaultWithin: 1000, scopedUser: (user: string) => user, testId: (id: string) => `#${id}`,
+        sleep: (ms: number) => page.waitForTimeout(ms), ...(restarted ? { backendRestartedAt: Date.now() } : {}),
+      } };
+      const result = await executeAction(ACTION_REGISTRY, 'signIn',
+        { do: 'signIn', actor: 'probe', name: 'customer', exact: true, password: 'secret' }, { capabilities });
+      assert.equal(result.status, status, JSON.stringify(result.summary));
+      assert.equal(await page.evaluate(() => (window as unknown as { presses: number }).presses), presses);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

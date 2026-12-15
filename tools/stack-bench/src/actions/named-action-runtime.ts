@@ -21,7 +21,7 @@ declare const window: { getSessionToken?: () => unknown };
 export type { NamedAction } from '../composition/tracks.js';
 
 export type ResponseContract = 'http' | 'spacetime-reducer' | 'convex-mutation' | 'convex-query' | 'convex-action';
-export type RefusalKind = 'access' | 'validation' | 'application' | 'not-found' | null;
+export type RefusalKind = 'access' | 'validation' | 'application' | 'business' | 'not-found' | null;
 export interface NamedActionResponse {
   readonly ok: boolean;
   readonly applicationRejected: boolean;
@@ -103,8 +103,13 @@ export function classifyResponseContract(request: Omit<NamedActionRequest, 'body
   const responseContract = request.responseContract ?? (request.applicationRejectionStatuses ? 'spacetime-reducer' : 'http');
   if (responseContract.startsWith('convex-')) {
     const result = classifyConvexFunctionResponse(response.status, response.text);
-    return { ok: result.kind === 'accepted', applicationRejected: result.kind === 'application-error',
-      refusalKind: [401, 403].includes(response.status) ? 'access'
+    // The interface names ConvexError for access and input errors only, so a mutation may
+    // return a business refusal, such as out of stock, as a value that says it failed. Its
+    // writes still commit, so permission and input checks must not take it as a refusal.
+    const value = result.kind === 'accepted' ? result.value as { ok?: unknown; success?: unknown } | null : null;
+    const business = value?.ok === false || value?.success === false;
+    return { ok: result.kind === 'accepted' && !business, applicationRejected: result.kind === 'application-error',
+      refusalKind: [401, 403].includes(response.status) ? 'access' : business ? 'business'
         : result.kind === 'application-error' ? 'application' : result.kind === 'validation-error' ? 'validation' : null,
       responseContract, complete: response.status !== 0 };
   }

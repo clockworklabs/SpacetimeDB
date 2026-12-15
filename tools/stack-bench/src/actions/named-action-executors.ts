@@ -288,7 +288,8 @@ async function expectActionOutcome({ input, capabilities }: NamedTransportArgume
       || routeProofs(capabilities).has(call.action);
     const deliberateRefusal = call.refusalKind === 'access' || (http && [400, 401, 403, 409, 422].includes(call.status))
       || (http && call.status === 404 && routeProven)
-      || call.applicationRejected === true || call.refusalKind === 'validation';
+      || call.applicationRejected === true || call.refusalKind === 'validation'
+      || (input.outcome === 'completed' && call.refusalKind === 'business');
     if (call.accepted && input.outcome !== 'completed') {
       fail('call-accepted', { action: call.action, actor: actor.name, status, required: 'refused' });
     }
@@ -404,7 +405,7 @@ async function expectCallOutcomes({ input, capabilities }: NamedArguments<Concur
   }
   for (const outcome of result.outcomes) {
     if (!outcome.ok && !(!outcome.responseContract?.startsWith('convex-') && [400, 409, 422].includes(outcome.status))
-      && outcome.applicationRejected !== true && outcome.refusalKind !== 'validation') {
+      && outcome.applicationRejected !== true && outcome.refusalKind !== 'validation' && outcome.refusalKind !== 'business') {
       fail('call-error', { action: result.action, actor: outcome.name,
         status: outcome.status || null, required: 'validation-refused', operation: null });
     }

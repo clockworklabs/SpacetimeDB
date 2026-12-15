@@ -28,6 +28,7 @@ interface AccountInput {
 }
 
 type AccountArguments = ActorActionArguments<AccountInput, BrowserActorCapabilities>;
+const RESTART_RECONNECT_MS = 60_000;
 
 // The account interface shows sign-in and sign-up on the page the application's address
 // opens for a signed-out visitor. Other pages need not offer them, so open that page when
@@ -245,8 +246,25 @@ async function signIn({ input, capabilities, signal }: AccountArguments, acceptR
       observation?.discard();
       return { user, authenticationPath: 'local-form', submitted: true };
     }
+    // A page opened right after a backend restart may still be connecting and ask the customer
+    // to try again. Press once more; a store that still cannot sign in fails below.
+    let deadline = Date.now() + browser.defaultWithin * 2;
+    if (!input.deferAuthFailureToExpect && Date.now() - (browser.backendRestartedAt ?? 0) < RESTART_RECONNECT_MS) {
+      const refusal = actor.loc('auth-error');
+      await currentUser.or(refusal).filter({ visible: true }).first()
+        .waitFor({ state: 'visible', timeout: browser.defaultWithin * 2 }).catch(() => {});
+      if (await refusal.isVisible() && !(await currentUser.isVisible())) {
+        await browser.sleep(3000, signal);
+        if (await username.isVisible() && !(await currentUser.isVisible())) {
+          await username.fill(user);
+          await actor.page.locator(browser.testId('signin-password')).first().fill(password);
+          await actor.page.locator(browser.testId('signin-submit')).first().click();
+        }
+        deadline = Date.now() + browser.defaultWithin * 2;
+      }
+    }
     try {
-      await currentUser.waitFor({ state: 'visible', timeout: browser.defaultWithin * 2 });
+      await currentUser.waitFor({ state: 'visible', timeout: Math.max(1, deadline - Date.now()) });
     } catch (error) {
       if (!input.deferAuthFailureToExpect || signal?.aborted || !(error instanceof Error) || error.name !== 'TimeoutError'
         || 'classification' in error || harnessBrowserFailure(error)) throw error;
