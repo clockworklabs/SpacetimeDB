@@ -58,7 +58,7 @@ execution = ["dep:spacetimedb-execution"]
 portable = []
 default = ["durability", "execution", "unindexed_iter_by_col_range_warn"]
 # Enable test helpers and utils
-test = ["spacetimedb-commitlog/test", "spacetimedb-schema/test"]
+test = ["spacetimedb-commitlog/test", "spacetimedb-schema/test", "spacetimedb-table/test"]
 
 [dev-dependencies]
 spacetimedb-fs-utils = { path = "../fs-utils" }
@@ -66,6 +66,7 @@ spacetimedb-lib = { path = "../lib", features = ["proptest"] }
 spacetimedb-sats = { path = "../sats", features = ["proptest"] }
 spacetimedb-commitlog = { path = "../commitlog", features = ["test"] }
 spacetimedb-schema = { path = "../schema", features = ["test"] }
+spacetimedb-table = { path = "../table", features = ["test"] }
 
 # Also as dev-dependencies for use in _this_ crate's tests.
 proptest.workspace = true
