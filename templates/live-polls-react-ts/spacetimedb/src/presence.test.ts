@@ -62,6 +62,45 @@ describe('Room attendance', () => {
     expect(attendance(otherCode)).toMatchObject([{ online: 0 }]);
   });
 
+  it('restores a room created before live totals moved out of poll history', () => {
+    const { test, host, guest, secondTab, view } = setup();
+    guest(ctx => module.joinRoom(ctx, { code }));
+    secondTab(ctx => module.joinRoom(ctx, { code }));
+    host(ctx =>
+      module.createPoll(ctx, {
+        code,
+        prompt: 'When?',
+        options: ['Today', 'Tomorrow'],
+        seconds: 0,
+        hidden: false,
+      })
+    );
+    const poll = test.db.poll.code.filter(code).next().value!;
+    const pollId = poll.id;
+    guest(ctx => module.vote(ctx, { code, pollId, choice: 1 }));
+
+    // Earlier databases kept the live tally on the poll itself.
+    host(({ db }) => {
+      db.roomActivity.code.delete(code);
+      db.poll.id.update({ ...poll, counts: [0, 1], total: 1 });
+    });
+    host(ctx => module.joinRoom(ctx, { code }));
+    expect(test.runQuery(module.roomAttendance(view, { code }))).toEqual([
+      { code, online: 2, pollId, voted: 1, counts: [0, 1], total: 1 },
+    ]);
+    host(ctx => module.setPollOpen(ctx, { code, pollId, open: false }));
+    expect(test.db.poll.id.find(pollId)).toMatchObject({
+      counts: [0, 1],
+      total: 1,
+    });
+    host(({ db }) => db.roomActivity.code.delete(code));
+    host(ctx => module.setPollOpen(ctx, { code, pollId, open: true }));
+    guest(ctx => module.vote(ctx, { code, pollId, choice: 0 }));
+    expect(test.runQuery(module.roomAttendance(view, { code }))).toEqual([
+      { code, online: 2, pollId, voted: 1, counts: [1, 0], total: 1 },
+    ]);
+  });
+
   it('counts only online people who voted in the open poll', () => {
     const { test, host, guest, secondTab, view } = setup();
     host(ctx => module.joinRoom(ctx, { code }));

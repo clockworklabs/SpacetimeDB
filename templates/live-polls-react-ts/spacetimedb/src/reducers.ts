@@ -16,7 +16,7 @@ import {
   QUESTION_LIMIT,
   TITLE_LIMIT,
 } from './limits';
-import { isOnline } from './presence';
+import { activityFor, activitySnapshot, isOnline } from './presence';
 import spacetime, { pollCloseTimer } from './schema';
 
 type Context = ReducerCtx<InferSchema<typeof spacetime>>;
@@ -144,6 +144,7 @@ function schedulePollClose(
 function openNewPoll(ctx: Context, input: PollInput) {
   const { code, prompt, options, hidden, seconds } = input;
   const endsAt = pollDeadline(ctx, seconds);
+  const activity = activityFor(ctx.db, code);
   const poll = ctx.db.poll.insert({
     id: 0n,
     code,
@@ -157,7 +158,6 @@ function openNewPoll(ctx: Context, input: PollInput) {
     seconds,
     endsAt,
   });
-  const activity = ctx.db.roomActivity.code.find(code)!;
   ctx.db.roomActivity.code.update({
     ...activity,
     pollId: poll.id,
@@ -208,9 +208,7 @@ export const removeDraft = spacetime.reducer(
 );
 
 function closePoll(ctx: Context, poll: ReturnType<typeof findPoll>) {
-  const { code, online, counts, total } = ctx.db.roomActivity.code.find(
-    poll.code
-  )!;
+  const { code, online, counts, total } = activityFor(ctx.db, poll.code);
   ctx.db.poll.id.update({
     ...poll,
     open: false,
@@ -231,23 +229,10 @@ export const setPollOpen = spacetime.reducer(
     if (open) {
       requireClosedPolls(ctx, code);
       const endsAt = pollDeadline(ctx, poll.seconds);
-      const activity = ctx.db.roomActivity.code.find(code)!;
-      // Rebuild participation only when reopening a poll with existing ballots.
-      const online = new Set<string>();
-      for (const { attendee } of ctx.db.attendance.code.filter(code)) {
-        online.add(attendee.toHexString());
-      }
-      let voted = 0;
-      for (const { voter } of ctx.db.pollVote.pollId.filter(pollId)) {
-        if (online.has(voter.toHexString())) voted++;
-      }
-      ctx.db.roomActivity.code.update({
-        ...activity,
-        pollId,
-        voted,
-        counts: poll.counts,
-        total: poll.total,
-      });
+      const activity = activitySnapshot(ctx.db, code, poll);
+      if (ctx.db.roomActivity.code.find(code))
+        ctx.db.roomActivity.code.update(activity);
+      else ctx.db.roomActivity.insert(activity);
       ctx.db.poll.id.update({
         ...poll,
         open,
@@ -320,6 +305,7 @@ export const vote = spacetime.reducer(
     const previous = ctx.db.pollVote.byRoomVoterAndPoll
       .filter([code, ctx.sender, pollId])
       .next().value;
+    const activity = activityFor(ctx.db, code);
     if (previous?.choice === choice) return;
 
     if (previous) {
@@ -334,7 +320,6 @@ export const vote = spacetime.reducer(
       });
     }
     if (poll.hidden && previous) return;
-    const activity = ctx.db.roomActivity.code.find(code)!;
     const counts = [...activity.counts];
     if (!poll.hidden) {
       if (previous) counts[previous.choice]--;

@@ -7,7 +7,7 @@ import {
   type ReducerCtx,
 } from 'spacetimedb/server';
 import { attendance, reaction, roomActivity } from './presenceSchema';
-import spacetime from './schema';
+import spacetime, { type poll } from './schema';
 
 const roomCode = { code: t.string() };
 const reactionKinds = new Set(['heart', 'fire', 'clap', 'wow']);
@@ -21,16 +21,54 @@ export function isOnline(db: Context['db'], code: string, attendee: Identity) {
   return !db.attendance.byRoomAttendee.filter([code, attendee]).next().done;
 }
 
+type Activity = Infer<typeof roomActivity.rowType>;
+
+// Reopening a poll and upgrading an older room both need one participation count.
+export function activitySnapshot(
+  db: Context['db'],
+  code: string,
+  current?: Infer<typeof poll.rowType>
+): Activity {
+  const online = new Set<string>();
+  for (const { attendee } of db.attendance.code.filter(code)) {
+    online.add(attendee.toHexString());
+  }
+  let voted = 0;
+  if (current?.total && online.size) {
+    for (const { voter } of db.pollVote.pollId.filter(current.id)) {
+      if (online.has(voter.toHexString())) voted++;
+    }
+  }
+  return {
+    code,
+    online: online.size,
+    pollId: current?.id,
+    voted,
+    counts: current?.counts ?? [],
+    total: current?.total ?? 0,
+  };
+}
+
+// Migrate a room on first use, before changing its connections or ballots.
+export function activityFor(db: Context['db'], code: string) {
+  const activity = db.roomActivity.code.find(code);
+  if (activity) return activity;
+
+  const current = db.poll.byRoomAndOpen.filter([code, true]).next().value;
+  const row = db.roomActivity.insert(activitySnapshot(db, code, current));
+  if (current) db.poll.id.update({ ...current, counts: [], total: 0 });
+  return row;
+}
+
 // Called before adding a tab or after removing it. Only the first or last tab counts.
 function changeAttendance(
   db: Context['db'],
-  code: string,
+  activity: Activity,
   attendee: Identity,
   delta: 1 | -1
 ) {
+  const { code, pollId } = activity;
   if (isOnline(db, code, attendee)) return;
-  const activity = db.roomActivity.code.find(code)!;
-  const { pollId } = activity;
   const voted =
     pollId !== undefined &&
     !db.pollVote.byRoomVoterAndPoll.filter([code, attendee, pollId]).next()
@@ -43,8 +81,9 @@ function changeAttendance(
 }
 
 function removeTab(db: Context['db'], tab: Infer<typeof attendance.rowType>) {
+  const activity = activityFor(db, tab.code);
   db.attendance.connectionId.delete(tab.connectionId);
-  changeAttendance(db, tab.code, tab.attendee, -1);
+  changeAttendance(db, activity, tab.attendee, -1);
 }
 
 export const joinRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
@@ -53,9 +92,12 @@ export const joinRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
   if (!db.room.code.find(code)) throw new SenderError('Room not found.');
 
   const current = db.attendance.connectionId.find(connectionId);
-  if (current?.code === code && current.attendee.isEqual(sender)) return;
+  if (current?.code === code && current.attendee.isEqual(sender)) {
+    activityFor(db, code);
+    return;
+  }
   if (current) removeTab(db, current);
-  changeAttendance(db, code, sender, 1);
+  changeAttendance(db, activityFor(db, code), sender, 1);
   db.attendance.insert({ connectionId, code, attendee: sender });
 });
 
