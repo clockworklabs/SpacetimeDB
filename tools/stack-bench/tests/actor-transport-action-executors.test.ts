@@ -2075,12 +2075,14 @@ test('native POST queries cannot be forged as writes, and mutation arguments sta
 });
 
 test('an accepted forged write is decided by its stored effect, not the status', async () => {
-  const actor = { name: 'attacker',
-    forge: { accepted: true, status: 200, tamperedField: 'userId', reason: 'tampered request sent' } };
-  const provided = services(new Map<string, unknown>([['attacker', actor]]));
-  const checked = await run({ do: 'expectForgeryRejected', actor: 'attacker' }, provided);
-  assert.equal(checked.status, 'passed');
-  assert.deepEqual(provided.verification.map(([kind]) => kind), ['unverified']);
+  for (const reply of [{ accepted: true }, { accepted: false, refusalKind: 'business' }]) {
+    const actor = { name: 'attacker',
+      forge: { ...reply, status: 200, tamperedField: 'userId', reason: 'tampered request sent' } };
+    const provided = services(new Map<string, unknown>([['attacker', actor]]));
+    const checked = await run({ do: 'expectForgeryRejected', actor: 'attacker' }, provided);
+    assert.equal(checked.status, 'passed');
+    assert.deepEqual(provided.verification.map(([kind]) => kind), ['unverified']);
+  }
 });
 
 test('platform request headers reach single and concurrent calls under the caller bearer token', async () => {

@@ -417,7 +417,7 @@ async function expectForgeryRejected({ input, capabilities }: TransportArguments
   }
   // A server that ignores the tampered field accepts the request correctly;
   // the scenario's stored-effect check decides whether the forgery took effect.
-  if (forge.accepted) {
+  if (forge.accepted || forge.refusalKind === 'business') {
     transport.verification.unverified(`${actor.name}: server accepted the tampered "${forge.tamperedField}"; its stored effect decides`);
     return { classification: 'unverified', status: forge.status };
   }
