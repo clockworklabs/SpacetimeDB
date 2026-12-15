@@ -281,10 +281,17 @@ pub trait StateView {
                     let row = StViewRow::try_from(row?)?;
 
                     // Look up the view's parameters, in position order.
-                    let mut params = self
-                        .iter_by_col_eq(ST_VIEW_PARAM_ID, StViewParamFields::ViewId, &row.view_id.into())?
-                        .map(|row| StViewParamRow::try_from(row?))
-                        .collect::<Result<Vec<_>>>()?;
+                    let mut params =
+                        match self.iter_by_col_eq(ST_VIEW_PARAM_ID, StViewParamFields::ViewId, &row.view_id.into()) {
+                            Ok(iter) => iter
+                                .map(|row| StViewParamRow::try_from(row?))
+                                .collect::<Result<Vec<_>>>()?,
+                            // Recovery creates this table when it loads parameter definitions.
+                            // Zero-argument views have none, so the table may not exist yet.
+                            // A missing table has no loaded parameters, so an empty list is correct.
+                            Err(DatastoreError::Table(TableError::IdNotFound(..))) => Vec::new(),
+                            Err(e) => return Err(e),
+                        };
                     params.sort_by_key(|param| param.param_pos);
 
                     Ok(ViewDefInfo {
