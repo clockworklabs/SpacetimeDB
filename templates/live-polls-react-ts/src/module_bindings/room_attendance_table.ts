@@ -15,4 +15,6 @@ export default __t.row({
   online: __t.u32(),
   pollId: __t.option(__t.u64()).name('poll_id'),
   voted: __t.u32(),
+  counts: __t.array(__t.u32()),
+  total: __t.u32(),
 });

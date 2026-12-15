@@ -1,5 +1,5 @@
 import { schema, t, table } from 'spacetimedb/server';
-import { attendance, reaction } from './presenceSchema';
+import { attendance, reaction, roomActivity } from './presenceSchema';
 
 export const room = table(
   { name: 'room' },
@@ -26,6 +26,7 @@ export const poll = table(
     code: t.string().index('btree'),
     prompt: t.string(),
     options: t.array(t.string()),
+    // Final results only. Live totals belong to roomActivity.
     counts: t.array(t.u32()),
     open: t.bool(),
     hidden: t.bool(),
@@ -116,5 +117,6 @@ export default schema({
   pollVote,
   questionUpvote,
   attendance,
+  roomActivity,
   reaction,
 });

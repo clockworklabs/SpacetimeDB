@@ -17,7 +17,7 @@ import type {
   Poll,
   Question,
   Room,
-  RoomAttendanceSummary,
+  RoomActivity,
 } from './module_bindings/types';
 import { Presence } from './Audience';
 import { PollControls } from './panels/PollControls';
@@ -37,7 +37,7 @@ type StageProps = {
   actions: PollActions;
   live?: Poll;
   next?: bigint;
-  attendance: RoomAttendanceSummary;
+  attendance: RoomActivity;
   countdown: ReactNode;
   openQuestions: readonly Question[];
   reactionTarget: (node: HTMLDivElement | null) => void;

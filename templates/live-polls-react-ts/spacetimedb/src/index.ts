@@ -4,7 +4,15 @@ import spacetime from './schema';
 export default spacetime;
 export * from './reducers';
 export * from './views';
-export * from './presence';
+export {
+  joinRoom,
+  leaveRoom,
+  onDisconnect,
+  roomAttendance,
+  react,
+  expireReaction,
+  roomReactions,
+} from './presence';
 
 export const serverTime = spacetime.procedure(
   {},

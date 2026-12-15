@@ -107,18 +107,20 @@ export const Room = __t.object('Room', {
 });
 export type Room = __Infer<typeof Room>;
 
-export const RoomAttendance = __t.object('RoomAttendance', {
-  code: __t.string(),
-});
-export type RoomAttendance = __Infer<typeof RoomAttendance>;
-
-export const RoomAttendanceSummary = __t.object('RoomAttendanceSummary', {
+export const RoomActivity = __t.object('RoomActivity', {
   code: __t.string(),
   online: __t.u32(),
   pollId: __t.option(__t.u64()),
   voted: __t.u32(),
+  counts: __t.array(__t.u32()),
+  total: __t.u32(),
 });
-export type RoomAttendanceSummary = __Infer<typeof RoomAttendanceSummary>;
+export type RoomActivity = __Infer<typeof RoomActivity>;
+
+export const RoomAttendance = __t.object('RoomAttendance', {
+  code: __t.string(),
+});
+export type RoomAttendance = __Infer<typeof RoomAttendance>;
 
 export const RoomByCode = __t.object('RoomByCode', {
   code: __t.string(),

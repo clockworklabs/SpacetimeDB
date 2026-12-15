@@ -16,6 +16,7 @@ import {
   QUESTION_LIMIT,
   TITLE_LIMIT,
 } from './limits';
+import { isOnline } from './presence';
 import spacetime, { pollCloseTimer } from './schema';
 
 type Context = ReducerCtx<InferSchema<typeof spacetime>>;
@@ -79,6 +80,8 @@ function checkedText(value: string, limit: number, label: string) {
   return text;
 }
 
+const idle = { pollId: undefined, voted: 0, counts: [], total: 0 };
+
 export const createRoom = spacetime.reducer(
   { code: t.string(), title: t.string() },
   (ctx, { code, title }) => {
@@ -90,6 +93,7 @@ export const createRoom = spacetime.reducer(
       title: checkedText(title, TITLE_LIMIT, 'Room title'),
       host: ctx.sender,
     });
+    ctx.db.roomActivity.insert({ code, online: 0, ...idle });
   }
 );
 
@@ -145,13 +149,19 @@ function openNewPoll(ctx: Context, input: PollInput) {
     code,
     prompt,
     options,
-    counts: hidden ? [] : options.map(() => 0),
+    counts: [],
     open: true,
     hidden,
     total: 0,
     openedAt: ctx.timestamp,
     seconds,
     endsAt,
+  });
+  const activity = ctx.db.roomActivity.code.find(code)!;
+  ctx.db.roomActivity.code.update({
+    ...activity,
+    pollId: poll.id,
+    counts: hidden ? [] : options.map(() => 0),
   });
   schedulePollClose(ctx, poll.id, endsAt);
 }
@@ -197,6 +207,21 @@ export const removeDraft = spacetime.reducer(
   }
 );
 
+function closePoll(ctx: Context, poll: ReturnType<typeof findPoll>) {
+  const { code, online, counts, total } = ctx.db.roomActivity.code.find(
+    poll.code
+  )!;
+  ctx.db.poll.id.update({
+    ...poll,
+    open: false,
+    endsAt: undefined,
+    counts,
+    total,
+  });
+  ctx.db.roomActivity.code.update({ code, online, ...idle });
+  ctx.db.pollCloseTimer.pollId.delete(poll.id);
+}
+
 export const setPollOpen = spacetime.reducer(
   { code: t.string(), pollId: t.u64(), open: t.bool() },
   (ctx, { code, pollId, open }) => {
@@ -206,11 +231,34 @@ export const setPollOpen = spacetime.reducer(
     if (open) {
       requireClosedPolls(ctx, code);
       const endsAt = pollDeadline(ctx, poll.seconds);
-      ctx.db.poll.id.update({ ...poll, open, openedAt: ctx.timestamp, endsAt });
+      const activity = ctx.db.roomActivity.code.find(code)!;
+      // Rebuild participation only when reopening a poll with existing ballots.
+      const online = new Set<string>();
+      for (const { attendee } of ctx.db.attendance.code.filter(code)) {
+        online.add(attendee.toHexString());
+      }
+      let voted = 0;
+      for (const { voter } of ctx.db.pollVote.pollId.filter(pollId)) {
+        if (online.has(voter.toHexString())) voted++;
+      }
+      ctx.db.roomActivity.code.update({
+        ...activity,
+        pollId,
+        voted,
+        counts: poll.counts,
+        total: poll.total,
+      });
+      ctx.db.poll.id.update({
+        ...poll,
+        open,
+        openedAt: ctx.timestamp,
+        endsAt,
+        counts: [],
+        total: 0,
+      });
       schedulePollClose(ctx, pollId, endsAt);
     } else {
-      ctx.db.poll.id.update({ ...poll, open, endsAt: undefined });
-      ctx.db.pollCloseTimer.pollId.delete(pollId);
+      closePoll(ctx, poll);
     }
   }
 );
@@ -230,8 +278,7 @@ export const closePollOnTimer = spacetime.reducer(
       poll.endsAt &&
       poll.endsAt.microsSinceUnixEpoch <= ctx.timestamp.microsSinceUnixEpoch
     ) {
-      ctx.db.pollCloseTimer.scheduledId.delete(timer.scheduledId);
-      ctx.db.poll.id.update({ ...poll, open: false, endsAt: undefined });
+      closePoll(ctx, poll);
     }
   }
 );
@@ -287,13 +334,20 @@ export const vote = spacetime.reducer(
       });
     }
     if (poll.hidden && previous) return;
-    const counts = [...poll.counts];
+    const activity = ctx.db.roomActivity.code.find(code)!;
+    const counts = [...activity.counts];
     if (!poll.hidden) {
       if (previous) counts[previous.choice]--;
       counts[choice]++;
     }
-    const total = previous ? poll.total : poll.total + 1;
-    ctx.db.poll.id.update({ ...poll, counts, total });
+    ctx.db.roomActivity.code.update({
+      ...activity,
+      counts,
+      total: activity.total + (previous ? 0 : 1),
+      voted:
+        activity.voted +
+        (!previous && isOnline(ctx.db, code, ctx.sender) ? 1 : 0),
+    });
   }
 );
 

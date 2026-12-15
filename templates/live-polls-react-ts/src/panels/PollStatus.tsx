@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { UsersRound } from 'lucide-react';
-import type { Poll, RoomAttendanceSummary } from '../module_bindings/types';
+import type { Poll, RoomActivity } from '../module_bindings/types';
 
 function secondsLeft(end: number, duration: number) {
   return Math.max(
@@ -39,7 +39,7 @@ export function PollStatus({
   attendance,
 }: {
   poll: Poll;
-  attendance: RoomAttendanceSummary;
+  attendance: RoomActivity;
 }) {
   const progress =
     poll.open && attendance.pollId === poll.id && attendance.online > 0;

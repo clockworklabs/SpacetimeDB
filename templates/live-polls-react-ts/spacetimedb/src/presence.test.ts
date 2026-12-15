@@ -30,16 +30,16 @@ function setup() {
 
 describe('Room attendance', () => {
   it('counts people across tabs and removes only the connection that leaves', () => {
-    const { host, guest, secondTab, view } = setup();
+    const { test, host, guest, secondTab, view } = setup();
     const attendance = (room = code) =>
-      module.roomAttendance(view, { code: room });
+      test.runQuery(module.roomAttendance(view, { code: room }));
 
     host(ctx => module.joinRoom(ctx, { code }));
     guest(ctx => module.joinRoom(ctx, { code }));
     guest(ctx => module.joinRoom(ctx, { code }));
     secondTab(ctx => module.joinRoom(ctx, { code }));
     expect(attendance()).toEqual([
-      { code, online: 2, pollId: undefined, voted: 0 },
+      { code, online: 2, pollId: undefined, voted: 0, counts: [], total: 0 },
     ]);
 
     guest(ctx => module.joinRoom(ctx, { code: otherCode }));
@@ -79,34 +79,58 @@ describe('Room attendance', () => {
 
     const pollId = test.db.poll.byRoomAndOpen.filter([code, true]).next().value!
       .id;
-    const attendance = () => module.roomAttendance(view, { code });
+    const attendance = () =>
+      test.runQuery(module.roomAttendance(view, { code }));
 
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 0 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 0, counts: [0, 0], total: 0 },
+    ]);
     guest(ctx => module.vote(ctx, { code, pollId, choice: 0 }));
     secondTab(ctx => module.vote(ctx, { code, pollId, choice: 1 }));
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 1 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 1, counts: [0, 1], total: 1 },
+    ]);
 
     guest(ctx => module.leaveRoom(ctx, { code }));
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 1 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 1, counts: [0, 1], total: 1 },
+    ]);
     secondTab(ctx => module.onDisconnect(ctx, {}));
-    expect(attendance()).toEqual([{ code, online: 1, pollId, voted: 0 }]);
+    expect(attendance()).toEqual([
+      { code, online: 1, pollId, voted: 0, counts: [0, 1], total: 1 },
+    ]);
 
     guest(ctx => module.joinRoom(ctx, { code }));
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 1 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 1, counts: [0, 1], total: 1 },
+    ]);
     host(ctx => module.vote(ctx, { code, pollId, choice: 0 }));
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 2 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 2, counts: [1, 1], total: 2 },
+    ]);
 
     // A ballot stays in the poll when its voter leaves.
     guest(ctx => module.leaveRoom(ctx, { code }));
-    expect(attendance()).toEqual([{ code, online: 1, pollId, voted: 1 }]);
+    expect(attendance()).toEqual([
+      { code, online: 1, pollId, voted: 1, counts: [1, 1], total: 2 },
+    ]);
     host(ctx => module.leaveRoom(ctx, { code }));
-    expect(attendance()).toEqual([{ code, online: 0, pollId, voted: 0 }]);
+    expect(attendance()).toEqual([
+      { code, online: 0, pollId, voted: 0, counts: [1, 1], total: 2 },
+    ]);
     guest(ctx => module.joinRoom(ctx, { code }));
     host(ctx => module.joinRoom(ctx, { code }));
-    expect(attendance()).toEqual([{ code, online: 2, pollId, voted: 2 }]);
+    expect(attendance()).toEqual([
+      { code, online: 2, pollId, voted: 2, counts: [1, 1], total: 2 },
+    ]);
     host(ctx => module.setPollOpen(ctx, { code, pollId, open: false }));
     expect(attendance()).toEqual([
-      { code, online: 2, pollId: undefined, voted: 0 },
+      { code, online: 2, pollId: undefined, voted: 0, counts: [], total: 0 },
+    ]);
+    guest(ctx => module.joinRoom(ctx, { code: otherCode }));
+    host(ctx => module.setPollOpen(ctx, { code, pollId, open: true }));
+    expect(attendance()).toEqual([
+      { code, online: 1, pollId, voted: 1, counts: [1, 1], total: 2 },
     ]);
   });
 });

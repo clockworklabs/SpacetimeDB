@@ -198,13 +198,15 @@ describe('Live Polls & Q&A module', () => {
     host.call(ctx => module.createRoom(ctx, { code, title: 'Planning' }));
     host.call(ctx => module.createPoll(ctx, pollDraft));
     const pollId = test.db.poll.code.filter(code).next().value!.id;
+    const pollBeforeVoting = test.db.poll.id.find(pollId);
     const ballot = { code, pollId, choice: 0 };
     host.call(ctx => module.vote(ctx, ballot));
     guest.call(ctx => module.vote(ctx, ballot));
     reconnected.call(ctx => module.vote(ctx, ballot));
-    expect(test.db.poll.id.find(pollId)?.counts).toEqual([2, 0]);
+    expect(test.db.roomActivity.code.find(code)?.counts).toEqual([2, 0]);
+    expect(test.db.poll.id.find(pollId)).toEqual(pollBeforeVoting);
     reconnected.call(ctx => module.vote(ctx, { ...ballot, choice: 1 }));
-    expect(test.db.poll.id.find(pollId)?.counts).toEqual([1, 1]);
+    expect(test.db.roomActivity.code.find(code)?.counts).toEqual([1, 1]);
     expect(test.runQuery(module.myVotes(guest.view, { code }))).toMatchObject([
       { pollId, choice: 1, voter: guest.view.sender },
     ]);
@@ -225,7 +227,7 @@ describe('Live Polls & Q&A module', () => {
       'This poll is closed.'
     );
     host.call(ctx => module.setPollOpen(ctx, { code, pollId, open: true }));
-    expect(test.db.poll.id.find(pollId)?.counts).toEqual([1, 1]);
+    expect(test.db.roomActivity.code.find(code)?.counts).toEqual([1, 1]);
   });
 
   it('keeps drafts private and lets the host launch them in any order', () => {
@@ -357,11 +359,16 @@ describe('Live Polls & Q&A module', () => {
     const pollId = test.db.poll.code.filter(code).next().value!.id;
     const target = { code, pollId };
     const results = () => test.runQuery(module.roomPolls(anonymous, { code }));
+    const activity = () =>
+      test.runQuery(module.roomAttendance(anonymous, { code }));
 
     host.call(ctx => module.vote(ctx, { ...target, choice: 0 }));
     guest.call(ctx => module.vote(ctx, { ...target, choice: 0 }));
     reconnected.call(ctx => module.vote(ctx, { ...target, choice: 1 }));
-    expect(results()).toMatchObject([{ hidden: true, counts: [], total: 2 }]);
+    expect(results()).toMatchObject([{ hidden: true, counts: [], total: 0 }]);
+    expect(activity()).toMatchObject([
+      { pollId, counts: [], total: 2, voted: 0 },
+    ]);
     expect(test.runQuery(module.myVotes(guest.view, { code }))).toMatchObject([
       { pollId, choice: 1 },
     ]);
@@ -385,8 +392,9 @@ describe('Live Polls & Q&A module', () => {
     host.call(ctx => module.setPollOpen(ctx, { ...target, open: true }));
     guest.call(ctx => module.vote(ctx, { ...target, choice: 0 }));
     expect(results()).toMatchObject([
-      { open: true, hidden: false, counts: [2, 0], total: 2 },
+      { open: true, hidden: false, counts: [], total: 0 },
     ]);
+    expect(activity()).toMatchObject([{ pollId, counts: [2, 0], total: 2 }]);
   });
 
   it('keeps one ballot and one upvote per identity across connections', () => {
@@ -404,7 +412,7 @@ describe('Live Polls & Q&A module', () => {
 
     secondTab.call(ctx => module.vote(ctx, { code, pollId, choice: 1 }));
     secondTab.call(ctx => module.toggleUpvote(ctx, { code, questionId }));
-    expect(test.db.poll.id.find(pollId)?.counts).toEqual([0, 1]);
+    expect(test.db.roomActivity.code.find(code)?.counts).toEqual([0, 1]);
     expect(test.runQuery(module.myVotes(guest.view, { code }))).toMatchObject([
       { pollId, choice: 1 },
     ]);

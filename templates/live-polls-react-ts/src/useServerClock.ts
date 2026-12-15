@@ -3,13 +3,13 @@ import { useProcedure, useSpacetimeDB } from 'spacetimedb/react';
 import { procedures } from './module_bindings';
 
 // Server epoch time in milliseconds at performance.now() === 0.
-export function useServerClock() {
+export function useServerClock(timed: boolean) {
   const { isActive } = useSpacetimeDB();
   const serverTime = useProcedure(procedures.serverTime);
   const [origin, setOrigin] = useState<number>();
 
   useEffect(() => {
-    if (!isActive) return;
+    if (!timed || !isActive) return;
     let cancelled = false;
     let retry: number | undefined;
     let pending = false;
@@ -39,7 +39,7 @@ export function useServerClock() {
       document.removeEventListener('visibilitychange', sync);
       window.clearTimeout(retry);
     };
-  }, [isActive, serverTime]);
+  }, [isActive, serverTime, timed]);
 
   return origin;
 }

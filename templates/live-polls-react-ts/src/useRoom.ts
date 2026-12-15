@@ -30,6 +30,8 @@ function roomViews(db: DbConnection['db'], code: string) {
         code,
         online: 0,
         voted: 0,
+        counts: [],
+        total: 0,
         pollId: undefined,
       },
     roomQuestions: () => {

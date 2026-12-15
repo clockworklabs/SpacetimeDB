@@ -11,11 +11,7 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import type {
-  Draft,
-  Poll,
-  RoomAttendanceSummary,
-} from '../module_bindings/types';
+import type { Draft, Poll, RoomActivity } from '../module_bindings/types';
 import { Orbit } from './Orbit';
 import { PollComposer } from './PollComposer';
 import { PollControls } from './PollControls';
@@ -31,7 +27,7 @@ type PollsProps = {
   poll?: Poll;
   drafts: Draft[];
   actions: PollActions;
-  attendance: RoomAttendanceSummary;
+  attendance: RoomActivity;
   countdown: ReactNode;
   votes: readonly { pollId: bigint; choice: number }[];
 };

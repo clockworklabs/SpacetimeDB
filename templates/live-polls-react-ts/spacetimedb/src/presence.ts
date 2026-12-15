@@ -1,6 +1,12 @@
-import type { Identity } from 'spacetimedb';
-import { ScheduleAt, SenderError, t } from 'spacetimedb/server';
-import { reaction } from './presenceSchema';
+import type { Identity, Infer } from 'spacetimedb';
+import {
+  ScheduleAt,
+  SenderError,
+  t,
+  type InferSchema,
+  type ReducerCtx,
+} from 'spacetimedb/server';
+import { attendance, reaction, roomActivity } from './presenceSchema';
 import spacetime from './schema';
 
 const roomCode = { code: t.string() };
@@ -9,78 +15,71 @@ const reactionCooldownMicros = 800_000n;
 const reactionLifetimeMicros = 5_000_000n;
 const maxRoomReactions = 128;
 
+type Context = ReducerCtx<InferSchema<typeof spacetime>>;
+
+export function isOnline(db: Context['db'], code: string, attendee: Identity) {
+  return !db.attendance.byRoomAttendee.filter([code, attendee]).next().done;
+}
+
+// Called before adding a tab or after removing it. Only the first or last tab counts.
+function changeAttendance(
+  db: Context['db'],
+  code: string,
+  attendee: Identity,
+  delta: 1 | -1
+) {
+  if (isOnline(db, code, attendee)) return;
+  const activity = db.roomActivity.code.find(code)!;
+  const { pollId } = activity;
+  const voted =
+    pollId !== undefined &&
+    !db.pollVote.byRoomVoterAndPoll.filter([code, attendee, pollId]).next()
+      .done;
+  db.roomActivity.code.update({
+    ...activity,
+    online: activity.online + delta,
+    voted: activity.voted + (voted ? delta : 0),
+  });
+}
+
+function removeTab(db: Context['db'], tab: Infer<typeof attendance.rowType>) {
+  db.attendance.connectionId.delete(tab.connectionId);
+  changeAttendance(db, tab.code, tab.attendee, -1);
+}
+
 export const joinRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
   const { connectionId, db, sender } = ctx;
   if (!connectionId) throw new SenderError('Connect to join a room.');
   if (!db.room.code.find(code)) throw new SenderError('Room not found.');
 
   const current = db.attendance.connectionId.find(connectionId);
-  const next = { connectionId, code, attendee: sender };
-  if (!current) {
-    db.attendance.insert(next);
-  } else if (current.code !== code || !current.attendee.isEqual(sender)) {
-    db.attendance.connectionId.update(next);
-  }
+  if (current?.code === code && current.attendee.isEqual(sender)) return;
+  if (current) removeTab(db, current);
+  changeAttendance(db, code, sender, 1);
+  db.attendance.insert({ connectionId, code, attendee: sender });
 });
 
-export const leaveRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
-  const { connectionId, db, sender } = ctx;
+function leave({ connectionId, db, sender }: Context, code?: string) {
   if (!connectionId) return;
-
-  const current = db.attendance.connectionId.find(connectionId);
-  if (current?.code === code && current.attendee.isEqual(sender)) {
-    db.attendance.connectionId.delete(connectionId);
+  const tab = db.attendance.connectionId.find(connectionId);
+  if (
+    tab?.attendee.isEqual(sender) &&
+    (code === undefined || tab.code === code)
+  ) {
+    removeTab(db, tab);
   }
-});
+}
 
-export const onDisconnect = spacetime.clientDisconnected(ctx => {
-  const { connectionId, db, sender } = ctx;
-  if (!connectionId) return;
-
-  const current = db.attendance.connectionId.find(connectionId);
-  if (current?.attendee.isEqual(sender)) {
-    db.attendance.connectionId.delete(connectionId);
-  }
-});
+export const leaveRoom = spacetime.reducer(roomCode, (ctx, { code }) =>
+  leave(ctx, code)
+);
+export const onDisconnect = spacetime.clientDisconnected(ctx => leave(ctx));
 
 export const roomAttendance = spacetime.anonymousView(
   { name: 'room_attendance', public: true },
   roomCode,
-  t.array(
-    t.row('RoomAttendanceSummary', {
-      code: t.string(),
-      online: t.u32(),
-      pollId: t.u64().optional(),
-      voted: t.u32(),
-    })
-  ),
-  ({ db }, { code }) => {
-    if (!db.room.code.find(code)) return [];
-
-    const poll = db.poll.byRoomAndOpen.filter([code, true]).next().value;
-    const online = new Map<string, Identity>();
-    for (const { attendee } of db.attendance.code.filter(code)) {
-      online.set(attendee.toHexString(), attendee);
-    }
-
-    // Count the intersection. After people leave, ballots can outnumber attendees.
-    let voted = 0;
-    if (poll && poll.total <= online.size) {
-      for (const { voter } of db.pollVote.pollId.filter(poll.id)) {
-        if (online.has(voter.toHexString())) voted++;
-      }
-    } else if (poll) {
-      for (const attendee of online.values()) {
-        const ballots = db.pollVote.byRoomVoterAndPoll.filter([
-          code,
-          attendee,
-          poll.id,
-        ]);
-        if (!ballots.next().done) voted++;
-      }
-    }
-    return [{ code, pollId: poll?.id, online: online.size, voted }];
-  }
+  t.array(roomActivity.rowType),
+  (ctx, { code }) => ctx.from.roomActivity.where(row => row.code.eq(code))
 );
 
 export const react = spacetime.reducer(

@@ -28,7 +28,8 @@ export function Room({ code }: { code: string }) {
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [presentation, setPresentation] = useState<StageView | null>(null);
   const actions = usePollActions(code);
-  const serverOrigin = useServerClock();
+  const live = data?.roomPolls.find(p => p.open);
+  const serverOrigin = useServerClock(!!live?.endsAt);
   const room = data?.roomByCode;
 
   const present = useCallback((view: StageView) => {
@@ -55,12 +56,16 @@ export function Room({ code }: { code: string }) {
 
   const host = identity ? room.host.isEqual(identity) : false;
   const history = data.roomPolls;
-  const live = history.find(p => p.open);
   const selected =
     actions.historyId === undefined
       ? undefined
       : history.find(p => p.id === actions.historyId);
-  const poll = selected ?? live ?? history[0];
+  const current = selected ?? live ?? history[0];
+  const { pollId, counts, total } = data.roomAttendance;
+  const poll =
+    current?.open && current.id === pollId
+      ? { ...current, counts, total }
+      : current;
   const countdown = poll?.endsAt && serverOrigin !== undefined && (
     <Countdown
       end={Number(poll.endsAt.microsSinceUnixEpoch / 1000n) - serverOrigin}

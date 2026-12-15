@@ -33,9 +33,9 @@ The QR code contains the current page URL. A localhost link works only on this c
 
 - `spacetimedb/src/schema.ts` defines private tables. The room code selects a room. Anyone with the code can participate.
 - `spacetimedb/src/views.ts` exposes room data and aggregate counts. Only the sender can read their own votes and upvotes through the views. Questions have no author field.
-- `spacetimedb/src/reducers.ts` checks the host identity and updates ballots in one transaction. For hidden polls, it counts votes per option only on reveal. A scheduled reducer closes each timed poll. The vote reducer also checks the deadline.
-- `spacetimedb/src/presence.ts` tracks connections and removes them on disconnect. The server limits each identity to one reaction per 800 ms and each room to 128 active reactions. Reactions expire after five seconds.
-- `src/useServerClock.ts` samples the `server_time` procedure on connect, reconnect, and tab return. The presenter and audience count down to the same server deadline using a monotonic clock.
+- `spacetimedb/src/reducers.ts` checks the host identity and updates ballots in one transaction. For hidden polls, it counts votes per option only on reveal. While a poll is open, only a small room activity row carries live totals. Closing the poll saves its results to history. A scheduled reducer closes each timed poll. The vote reducer also checks the deadline.
+- `spacetimedb/src/presence.ts` counts an identity on its first connection and removes it on its last disconnect. A vote checks one indexed identity instead of scanning the audience. The server limits each identity to one reaction per 800 ms and each room to 128 active reactions. Reactions expire after five seconds.
+- `src/useServerClock.ts` samples the `server_time` procedure when a timed poll starts, on reconnect, and on tab return during a timed poll. The presenter and audience count down to the same server deadline using a monotonic clock.
 - `src/useRoom.ts` subscribes to seven views for the current room and refreshes only the views that change. `src/Audience.tsx` subscribes separately to new reactions. `src/panels/` contains the poll and Q&A controls.
 - `src/main.tsx` saves the identity token in local storage for this database. Use the same browser profile and room link to return as host. Clearing site data loses that access.
 
