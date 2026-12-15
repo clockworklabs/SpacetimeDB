@@ -16,6 +16,7 @@ macro_rules! for_each_smoketest_template {
             test_template_chat_react_ts => "chat-react-ts",
             test_template_deno_ts => "deno-ts",
             test_template_hangman_react_ts => "hangman-react-ts",
+            test_template_live_polls_react_ts => "live-polls-react-ts",
             test_template_llm_chat_ts => "llm-chat-ts",
             test_template_money_exchange_react_ts => "money-exchange-react-ts",
             test_template_nextjs_ts => "nextjs-ts",

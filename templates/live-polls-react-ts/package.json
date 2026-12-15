@@ -1,0 +1,50 @@
+{
+  "name": "@clockworklabs/live-polls-react-ts",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "prettier": {
+    "singleQuote": true,
+    "arrowParens": "avoid",
+    "trailingComma": "es5",
+    "endOfLine": "auto"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && tsc --noEmit -p spacetimedb/tsconfig.json && vite build",
+    "format": "prettier src spacetimedb/src vite.config.ts spacetimedb/vitest.config.ts eslint.config.js --write",
+    "lint": "eslint . && prettier src spacetimedb/src vite.config.ts spacetimedb/vitest.config.ts eslint.config.js --check",
+    "preview": "vite preview",
+    "test": "npm --prefix spacetimedb test",
+    "generate": "cargo run -p gen-bindings -- --out-dir src/module_bindings --module-path spacetimedb && prettier --write src/module_bindings",
+    "spacetime:generate": "spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb",
+    "spacetime:publish:local": "spacetime publish --module-path spacetimedb --server local",
+    "spacetime:publish": "spacetime publish --module-path spacetimedb --server maincloud"
+  },
+  "dependencies": {
+    "spacetimedb": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "@fontsource-variable/inter": "5.2.8",
+    "@fontsource-variable/source-code-pro": "5.2.7",
+    "lucide-react": "0.503.0",
+    "qrcode.react": "^4.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^5.0.2",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "prettier": "^3.3.3",
+    "typescript": "~5.6.2",
+    "typescript-eslint": "^8.18.2",
+    "vite": "^7.3.8"
+  },
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  }
+}
