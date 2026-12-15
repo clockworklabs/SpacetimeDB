@@ -96,8 +96,9 @@ everything else the packages and their tests read. After a master push passes on
 every platform, the workflow caches the tested native libraries under the first
 hash and a pass marker under the second. Later runs then:
 
-- skip the pipeline when the pass marker exists, unless they need the packages
-  themselves, as release does;
+- skip the native tests and acceptance when the pass marker exists, except in
+  release. They still pack the cached libraries, because later CI jobs use the
+  packages;
 - test the cached native libraries instead of building them when only the
   second set changed; and
 - build as usual otherwise.
@@ -106,6 +107,16 @@ Release always packs and runs acceptance with its own version, so a reused
 library is still tested on each platform before it ships. If you add an input
 that the fingerprint doesn't cover, add it to `NATIVE_BUILD_INPUTS` or
 `PACKAGE_INPUTS` in `tools/ci/commands/csharp-testing-packages/src/main.rs`.
+Put build settings in that tool, not in the workflow, which only the second set
+covers.
+
+Some inputs can't be fingerprinted: runner image updates (such as MSVC or
+`lld-link` on Windows) and newer test dependencies from nuget.org. They take
+effect the next time a fingerprinted input changes.
+
+A release that reuses native libraries ships what master saved to the Actions
+cache, not a fresh build. Any code that runs on master can write that cache, so
+reuse trusts master's CI the same way release already trusted its Rust build cache.
 
 Release packages use the release tag without its leading `v`. Ordinary prerelease
 suffixes are preserved; `-hotfix<N>` is stripped to retain the existing NuGet

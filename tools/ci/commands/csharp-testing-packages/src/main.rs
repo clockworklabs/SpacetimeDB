@@ -111,16 +111,14 @@ const PLATFORMS: &[Platform] = &[
 
 const FFI_PACKAGE: &str = "spacetimedb-test-datastore-ffi";
 
-/// Bump to invalidate every cached result, for example after changing what the fingerprints cover.
-const FINGERPRINT_VERSION: &str = "v1";
-
 /// Inputs to the native library besides its crates' own directories.
 const NATIVE_BUILD_INPUTS: &[&str] = &[
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
     ".cargo/config.toml",
-    // Platforms, runner images and the checks a cached library has passed.
+    // Platforms, runner images, build settings and the checks a cached library has passed.
+    // Any edit to this tool, including to these lists, changes both fingerprints.
     "tools/ci/commands/csharp-testing-packages",
 ];
 
@@ -306,7 +304,7 @@ fn crate_closure(metadata: &Metadata, root: &str) -> Result<BTreeSet<String>> {
 /// Hashes each path's git object id at `rev`. A missing path is an error, so a moved input can't
 /// silently drop out of the fingerprint.
 fn hash_paths(rev: &str, paths: &BTreeSet<String>) -> Result<String> {
-    let mut listing = format!("{FINGERPRINT_VERSION}\n");
+    let mut listing = String::new();
     for path in paths {
         let id = cmd!("git", "rev-parse", "--verify", format!("{rev}:{path}"))
             .stderr_null()
@@ -380,6 +378,8 @@ fn native(platform: &Platform, out: &Path, prebuilt: bool) -> Result<()> {
             "-p",
             FFI_PACKAGE
         )
+        // Build settings belong here, not in the workflow: this tool is in the native fingerprint.
+        .env("CARGO_INCREMENTAL", "0")
         .run()?;
 
         let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);

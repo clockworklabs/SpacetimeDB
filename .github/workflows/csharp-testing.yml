@@ -13,8 +13,8 @@ on:
       all-platforms:
         type: boolean
         default: true
-      # Release needs the packages themselves, so it never skips the pipeline. It still reuses
-      # native libraries that master already built and tested.
+      # Release never skips testing. It still reuses native libraries that master already built
+      # and tested.
       need-packages:
         type: boolean
         default: false
@@ -31,8 +31,10 @@ permissions:
 # passed (see `record`), so a pull request can never supply what master or release reads:
 # - csharp-testing-native-<native fingerprint>: the tested native libraries. When only C# code,
 #   the template or nothing at all changed, the native jobs test these instead of building.
-# - csharp-testing-pass-<full fingerprint>: a marker that this exact pipeline passed. CI skips
-#   everything after `prepare` when it exists.
+# - csharp-testing-pass-<full fingerprint>: a marker that this exact pipeline passed. When it
+#   exists, CI skips the native and acceptance jobs. It still packs the cached libraries, because
+#   later jobs in ci.yml use the packages.
+# Build settings belong in the tool, not in this file: only the tool is in the native fingerprint.
 # `cargo ci other-workflows csharp-testing-packages fingerprint` lists what each fingerprint covers.
 
 jobs:
@@ -45,7 +47,12 @@ jobs:
       native-fingerprint: ${{ steps.fingerprint.outputs.native-fingerprint }}
       full-fingerprint: ${{ steps.fingerprint.outputs.full-fingerprint }}
       native-cached: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
-      skip: ${{ steps.pass-cache.outputs.cache-hit == 'true' && !inputs.need-packages }}
+      # Skipping still packs, so it needs the native libraries too.
+      skip: >-
+        ${{
+          steps.pass-cache.outputs.cache-hit == 'true' && steps.native-cache.outputs.cache-hit == 'true'
+          && !inputs.need-packages
+        }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,12 +97,11 @@ jobs:
 
       - name: Report reuse
         env:
-          PASSED: ${{ steps.pass-cache.outputs.cache-hit == 'true' }}
+          SKIP: ${{ steps.pass-cache.outputs.cache-hit == 'true' && steps.native-cache.outputs.cache-hit == 'true' && !inputs.need-packages }}
           NATIVE: ${{ steps.native-cache.outputs.cache-hit == 'true' }}
-          NEED_PACKAGES: ${{ inputs.need-packages }}
         run: |
-          if [[ "$PASSED" == true && "$NEED_PACKAGES" != true ]]; then
-            echo "::notice::Master already passed with these inputs; skipping C# testing packages."
+          if [[ "$SKIP" == true ]]; then
+            echo "::notice::Master already passed with these inputs; packing master's native libraries without testing."
           elif [[ "$NATIVE" == true ]]; then
             echo "::notice::Native inputs are unchanged; testing master's native libraries instead of building them."
           else
@@ -113,7 +119,6 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.platforms) }}
     env:
       RUST_BACKTRACE: full
-      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,6 +141,17 @@ jobs:
         env:
           RID: ${{ matrix.rid }}
         run: find native -mindepth 1 -maxdepth 1 ! -name "$RID" -exec rm -rf {} +
+      - name: Report reuse
+        if: ${{ needs.prepare.outputs.native-cached == 'true' }}
+        shell: bash
+        env:
+          HIT: ${{ steps.native.outputs.cache-hit == 'true' }}
+        run: |
+          if [[ "$HIT" == true ]]; then
+            echo "::notice::Testing master's native library instead of building it."
+          else
+            echo "::warning::Could not restore master's native libraries; building instead."
+          fi
 
       # The bridge's build cache takes minutes to restore on Windows, so skip it when not building.
       - if: ${{ steps.native.outputs.cache-hit != 'true' }}
@@ -170,6 +186,8 @@ jobs:
 
   csharp_testing_pack:
     needs: [prepare, csharp_testing_native]
+    # Also runs when `skip` skipped the native jobs.
+    if: ${{ !failure() && !cancelled() }}
     name: Assemble C# testing packages
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -183,11 +201,20 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - uses: actions/download-artifact@v4
+      - if: ${{ needs.prepare.outputs.skip != 'true' }}
+        uses: actions/download-artifact@v4
         with:
           pattern: spacetimedb-testing-native-*
           merge-multiple: true
           path: native
+      # If the entry was evicted since `prepare` found it, rerunning the workflow builds instead.
+      - if: ${{ needs.prepare.outputs.skip == 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: native
+          key: csharp-testing-native-${{ needs.prepare.outputs.native-fingerprint }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Pack and check complete package set
         run: >-
@@ -203,6 +230,7 @@ jobs:
 
   csharp_testing_packages:
     needs: [prepare, csharp_testing_pack]
+    if: ${{ needs.prepare.outputs.skip != 'true' }}
     name: C# testing package acceptance (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
