@@ -1663,18 +1663,9 @@ impl MutTxId {
         self.drop_st_table_accessor(&old_name)?;
         self.insert_st_table_accessor(&new_name, new_alias.as_ref())?;
 
-        let column_accessors = self
-            .iter_by_col_eq(
-                ST_COLUMN_ACCESSOR_ID,
-                StColumnAccessorFields::TableName,
-                &old_name.as_ref().into(),
-            )?
-            .map(|row| StColumnAccessorRow::try_from(row?))
-            .collect::<Result<Vec<_>>>()?;
         self.drop_st_column_accessor(&old_name)?;
-        for row in column_accessors {
-            assert_eq!(row.table_name, old_name);
-            self.insert_st_column_accessor(&new_name, &row.col_name, Some(&row.accessor_name))?;
+        for column in schema.columns() {
+            self.insert_st_column_accessor(&new_name, &column.col_name, column.alias.as_ref())?;
         }
 
         self.update_st_table_row(table_id, |st| st.table_name = new_name.clone())?;
