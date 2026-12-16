@@ -1,13 +1,12 @@
 .poll-result {
-  --tint: color-mix(in srgb, var(--choice) 15%, transparent);
   width: 100%;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   display: grid;
   align-items: center;
-  grid-template-columns: auto 1fr auto auto;
-  gap: 14px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px 14px;
   padding: 18px;
   min-height: 73px;
   border-radius: 12px;
@@ -25,7 +24,12 @@ button.poll-result:hover,
   border-color: var(--choice);
   background: color-mix(in srgb, var(--choice) 5%, #191e22);
 }
+.poll-results .poll-result:has(.winner) {
+  background: color-mix(in srgb, var(--choice) 11%, #11151a);
+  border-color: color-mix(in srgb, var(--choice) 75%, transparent);
+}
 .poll-result-key {
+  grid-row: 1/-1;
   display: grid;
   place-items: center;
   width: 32px;
@@ -39,7 +43,15 @@ button.poll-result:hover,
   background: var(--choice);
   color: #111516;
 }
+.poll-result:has(.poll-result-track) {
+  grid-template-rows: auto auto;
+  align-content: center;
+}
 .poll-result-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0.55em;
   line-height: 1.4;
   overflow-wrap: anywhere;
   letter-spacing: -0.015em;
@@ -52,6 +64,7 @@ button.poll-result:hover,
   text-align: end;
 }
 .poll-result-count {
+  white-space: nowrap;
   grid-column: 3;
   grid-row: 1;
   color: #bac2ce;
@@ -59,21 +72,28 @@ button.poll-result:hover,
   font-weight: 450;
 }
 .poll-result-track {
-  position: absolute;
-  z-index: -1;
-  inset: 0 auto 0 0;
-  background: linear-gradient(
-    100deg,
-    var(--tint),
-    color-mix(in srgb, var(--choice) 23%, transparent)
-  );
-  box-shadow: inset 0 -3px var(--choice);
+  grid-column: 2/-1;
+  height: 6px;
+  border-radius: 10px;
+  background: #ffffff16;
+}
+.poll-result-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--choice);
   transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .winner {
-  margin-left: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.26em 0.65em;
+  border-radius: 20px;
   color: var(--choice);
-  font-size: 0.82em;
+  background: color-mix(in srgb, var(--choice) 10%, transparent);
+  font-size: 0.78em;
+  white-space: nowrap;
 }
 .result-board {
   position: relative;
@@ -106,7 +126,7 @@ button.poll-result:hover,
 .celebration i:nth-child(5n) {
   background: #7ccaff;
 }
-[data-revealing='true'] .poll-result-track {
+[data-revealing='true'] .poll-result-track > span {
   transform-origin: left;
   animation: fill-result 0.86s cubic-bezier(0.15, 0.72, 0.19, 1) both;
 }
@@ -140,11 +160,6 @@ button.poll-result:hover,
   }
 }
 @media (max-width: 560px) {
-  .winner {
-    display: flex;
-    margin: 4px 0 0;
-  }
-
   .poll-result {
     grid-template-columns: auto 1fr auto;
     gap: 3px 12px;
@@ -152,18 +167,55 @@ button.poll-result:hover,
     min-height: 66px;
     padding: 12px;
   }
-  .poll-result-key,
-  .poll-result-label {
-    grid-row: 1/3;
+  /* Keep bars on the same scale when vote counts have different widths. */
+  @supports (grid-template-columns: subgrid) {
+    .poll-results:has(.poll-result-count) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+
+      li,
+      .poll-result {
+        display: grid;
+        grid-column: 1/-1;
+        grid-template-columns: subgrid;
+      }
+    }
+  }
+  .poll-result-track {
+    grid-column: 2;
+    grid-row: 2;
   }
   .poll-result-count {
     grid-row: 2;
     text-align: right;
-    font-size: 0.75rem;
+    min-width: 3.6rem;
+    font-size: 0.82rem;
+    line-height: 1.2;
   }
   .poll-result-percent {
     grid-column: 3;
     grid-row: 1;
+    font-size: 1.15em;
+    line-height: 1.15;
+  }
+}
+@media (max-width: 560px) and (max-height: 740px) {
+  .room .poll-results {
+    gap: 7px;
+  }
+  .room .poll-result {
+    min-height: 51px;
+    padding: 5px 10px;
+    gap: 2px 9px;
+    border-radius: 10px;
+  }
+  .room .poll-result-key {
+    width: 28px;
+    height: 28px;
+    font-size: 0.88rem;
+  }
+  .room .poll-result-label {
+    line-height: 1.25;
+    letter-spacing: -0.025em;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -53,7 +53,8 @@ export function Results({ poll, selected, disabled, onVote }: ResultsProps) {
           const count = poll.counts[choice] ?? 0;
           const share = total === 0 ? 0 : (100 * count) / total;
           const chosen = selected === choice;
-          const winner = !poll.open && count > 0 && count === highest;
+          const winner =
+            !poll.hidden && !poll.open && count > 0 && count === highest;
           const result = (
             <>
               <span className="poll-result-key" aria-hidden="true">
@@ -77,11 +78,9 @@ export function Results({ poll, selected, disabled, onVote }: ResultsProps) {
                   <strong className="poll-result-percent">
                     {Math.round(share)}%
                   </strong>
-                  <span
-                    className="poll-result-track"
-                    aria-hidden="true"
-                    style={{ width: `${share}%` }}
-                  />
+                  <span className="poll-result-track" aria-hidden="true">
+                    <span style={{ width: `${share}%` }} />
+                  </span>
                   <span className="poll-result-count">
                     {count} {count === 1 ? 'vote' : 'votes'}
                   </span>

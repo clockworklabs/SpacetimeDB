@@ -2,7 +2,13 @@ import { useRef, useState } from 'react';
 import { Check, Copy, QrCode, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
-export function ShareRoom({ code }: { code: string }) {
+export function ShareRoom({
+  code,
+  primary,
+}: {
+  code: string;
+  primary: boolean;
+}) {
   const share = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -21,7 +27,9 @@ export function ShareRoom({ code }: { code: string }) {
   return (
     <>
       <button
-        className="button primary share-trigger"
+        className={
+          primary ? 'button primary share-trigger' : 'button share-trigger'
+        }
         aria-label="Share room"
         onClick={() => share.current?.showModal()}
       >

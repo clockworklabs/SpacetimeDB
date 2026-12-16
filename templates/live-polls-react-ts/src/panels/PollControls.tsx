@@ -14,7 +14,7 @@ export function PollControls({ poll, actions, next, onLaunch }: Props) {
     <>
       {poll && (
         <button
-          className="button"
+          className={poll.open ? 'button primary' : 'button'}
           disabled={actions.pending}
           onClick={() => void actions.toggle(poll)}
         >

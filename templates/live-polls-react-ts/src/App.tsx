@@ -74,13 +74,11 @@ export function App() {
           Pulse
         </a>
         <Guide />
-        <span className={isActive ? 'status online' : 'status'} role="status">
-          {isActive
-            ? 'Connected'
-            : connectionError
-              ? 'Reconnecting…'
-              : 'Connecting…'}
-        </span>
+        {!isActive && (
+          <span className="status" role="status">
+            {connectionError ? 'Reconnecting…' : 'Connecting…'}
+          </span>
+        )}
       </header>
       {CODE_PATTERN.test(code) ? (
         <Room key={code} code={code} />

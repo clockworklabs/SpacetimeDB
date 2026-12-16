@@ -53,7 +53,7 @@
   margin-top: 15px;
 }
 .questions-filter {
-  gap: 20px;
+  gap: 12px;
 }
 .questions-filter button {
   border-bottom: 2px solid transparent;
@@ -124,11 +124,6 @@
 .moderation button:hover svg {
   color: var(--violet);
 }
-@media (max-width: 1050px) {
-  .questions-filter {
-    gap: 12px;
-  }
-}
 @media (max-width: 850px) {
   .anonymous {
     position: static;
@@ -164,5 +159,64 @@
   }
   .questions-toolbar {
     gap: 4px;
+  }
+}
+
+@media (min-width: 851px) {
+  .panels .questions {
+    --pad: clamp(16px, 1.5vw, 24px);
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    max-height: max(480px, calc(100dvh - 166px));
+    background: #101419;
+    box-shadow: none;
+  }
+  .questions .panel-header {
+    flex: none;
+    height: 56px;
+  }
+  .questions .anonymous {
+    top: 28px;
+  }
+  .question-compose {
+    margin-top: 16px;
+    padding: 12px;
+  }
+  .questions-toolbar {
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .questions-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    margin-inline: -6px;
+    padding-inline: 6px;
+  }
+  .question-card {
+    gap: 12px;
+    padding-block: 16px;
+  }
+  .moderation {
+    gap: 0 12px;
+    margin-top: 4px;
+  }
+}
+@media (min-width: 851px) and (max-height: 780px) {
+  .question-card {
+    padding-block: 11px;
+  }
+  .question-compose {
+    margin-top: 12px;
+    padding: 10px;
+  }
+  .question-compose-actions,
+  .questions-toolbar {
+    margin-top: 5px;
+  }
+  .moderation {
+    margin-top: 0;
   }
 }

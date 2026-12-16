@@ -227,25 +227,9 @@ body:has(dialog[open]) {
   font-size: 1.65rem;
 }
 .status {
-  border-left: 1px solid var(--line);
-  padding: 3px 0 3px 24px;
-  margin-left: 24px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 500 0.8rem var(--mono);
+  margin-left: 16px;
   color: var(--muted);
-}
-.status::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #fbdc8e;
-}
-.status.online::before {
-  background: var(--green);
-  box-shadow: 0 0 12px #4cf49075;
+  font-size: 0.875rem;
 }
 .eyebrow {
   font: 600 0.75rem var(--mono);
@@ -417,6 +401,26 @@ footer a:hover strong {
   height: 22px;
   font-size: 0.77rem;
 }
+.demo .poll-result:has(.poll-result-track) {
+  grid-template-rows: auto;
+}
+.demo .poll-result-track {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  grid-area: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+}
+.demo .poll-result-track > span {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--choice) 15%, transparent),
+    color-mix(in srgb, var(--choice) 23%, transparent)
+  );
+  box-shadow: inset 0 -3px var(--choice);
+}
 .demo .poll-result-count {
   display: none;
 }
@@ -477,14 +481,8 @@ footer a:hover strong {
     gap: 6px;
   }
   .status {
-    border: 0;
-    margin-left: 12px;
-    padding: 0;
-    font-size: 0.7rem;
-  }
-  .status.online {
-    font-size: 0;
-    gap: 0;
+    margin-left: 8px;
+    font-size: 0.75rem;
   }
   .preview {
     min-height: 395px;

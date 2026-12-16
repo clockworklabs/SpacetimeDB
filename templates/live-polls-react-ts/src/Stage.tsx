@@ -1,8 +1,7 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   ArrowUp,
   ChartColumn,
-  EyeOff,
   MessagesSquare,
   QrCode,
   Quote,
@@ -21,7 +20,7 @@ import type {
 } from './module_bindings/types';
 import { Presence } from './Audience';
 import { PollControls } from './panels/PollControls';
-import { PollStatus } from './panels/PollStatus';
+import { PollPhase, PollStatus } from './panels/PollStatus';
 import type { PollActions } from './panels/usePollActions';
 import { Results } from './panels/Results';
 import { Signal } from './Signal';
@@ -59,6 +58,25 @@ export function Stage({
 }: StageProps) {
   const { isActive } = useSpacetimeDB();
   const [view, setView] = useState(initialView);
+  const [idle, setIdle] = useState(false);
+
+  useEffect(() => {
+    let timer: number;
+    function showControls() {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 3500);
+    }
+    showControls();
+    window.addEventListener('pointermove', showControls);
+    window.addEventListener('keydown', showControls);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', showControls);
+      window.removeEventListener('keydown', showControls);
+    };
+  }, [view, poll?.id, poll?.open, poll?.hidden]);
+
   const featured = openQuestions.find(q => q.id === view);
   const controls = !live || live.id === poll?.id;
   const top = openQuestions.slice(0, 3);
@@ -81,7 +99,11 @@ export function Stage({
   );
 
   return (
-    <div className="stage-inner" data-join={view === 'join'}>
+    <div
+      className="stage-inner"
+      data-join={view === 'join'}
+      data-idle={idle && !actions.error}
+    >
       <header>
         <img width="38" height="38" src="/pulse.svg" alt="Pulse" />
         <strong>{view === 'join' ? 'Pulse' : room.title}</strong>
@@ -105,7 +127,7 @@ export function Stage({
       )}
       <div className="stage-screen">
         <section
-          key={String(view)}
+          key={showingPoll ? `poll-${poll.id}` : String(view)}
           className={showingPoll ? 'stage-poll' : undefined}
         >
           {view === 'join' ? (
@@ -119,19 +141,11 @@ export function Stage({
           ) : showingPoll ? (
             <>
               <div className="stage-title">
-                <div className="eyebrow">
-                  {poll.open && isActive && <Radio size={19} />}
-                  {poll.open
-                    ? isActive
-                      ? 'Live poll'
-                      : 'Poll'
-                    : poll.hidden
-                      ? 'Voting closed'
-                      : 'Final results'}
-                  {poll.hidden && (
+                <div className="poll-meta" role="status">
+                  <PollPhase poll={poll} />
+                  {!poll.open && poll.hidden && (
                     <span className="sealed">
-                      <EyeOff size={18} />
-                      Results hidden
+                      Waiting for the host to reveal results
                     </span>
                   )}
                 </div>

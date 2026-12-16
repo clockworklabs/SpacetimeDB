@@ -8,7 +8,6 @@
 .panel-header,
 .poll-status,
 .anonymous,
-.poll-history,
 .poll-host-actions,
 .poll-composer-actions,
 .poll-composer-option,
@@ -141,8 +140,7 @@
   color: var(--accent);
   width: 136px;
 }
-.question-character-count span[role='status'],
-.winner {
+.question-character-count span[role='status'] {
   display: inline-flex;
   align-items: center;
   gap: 5px;

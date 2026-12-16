@@ -15,7 +15,7 @@ import type { Draft, Poll, RoomActivity } from '../module_bindings/types';
 import { Orbit } from './Orbit';
 import { PollComposer } from './PollComposer';
 import { PollControls } from './PollControls';
-import { PollStatus } from './PollStatus';
+import { PollPhase, PollStatus } from './PollStatus';
 import { Results } from './Results';
 import type { PollActions } from './usePollActions';
 import './polls.css';
@@ -31,6 +31,41 @@ type PollsProps = {
   countdown: ReactNode;
   votes: readonly { pollId: bigint; choice: number }[];
 };
+
+function SessionHistory({
+  history,
+  poll,
+  attendance,
+  onSelect,
+}: Pick<PollsProps, 'history' | 'attendance'> & {
+  poll: Poll;
+  onSelect: (id: bigint) => void;
+}) {
+  return (
+    <nav className="session-history" aria-label="Session polls">
+      <h3>Session</h3>
+      {history.map(entry => {
+        const votes =
+          entry.open && entry.id === attendance.pollId
+            ? attendance.total
+            : entry.total;
+        const state = entry.open ? 'Live' : entry.hidden ? 'Closed' : 'Results';
+        return (
+          <button
+            key={String(entry.id)}
+            aria-current={poll.id === entry.id}
+            onClick={() => onSelect(entry.id)}
+          >
+            {entry.prompt}
+            <small>
+              {state} · {votes} {votes === 1 ? 'vote' : 'votes'}
+            </small>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 function Queue({
   drafts,
@@ -120,6 +155,10 @@ export function Polls({
   const selected = votes.find(entry => entry.pollId === poll?.id)?.choice;
   const first = !poll && !drafts.length;
 
+  function selectPoll(id: bigint) {
+    actions.select(id === (live ?? history[0]).id ? undefined : id);
+  }
+
   return (
     <section className="panel polls" aria-label="Polls">
       <header className="panel-header">
@@ -129,40 +168,28 @@ export function Polls({
 
       {poll && (
         <div className="poll-body">
-          {history.length > 1 && (
-            <label className="poll-history">
-              <History size={16} />
-              <span>Poll history</span>
-              <select
-                value={String(poll.id)}
-                onChange={event => {
-                  const id = BigInt(event.target.value);
-                  actions.select(
-                    id === (live ?? history[0]).id ? undefined : id
-                  );
-                }}
-              >
-                {history.map(entry => (
-                  <option value={String(entry.id)} key={String(entry.id)}>
-                    {entry.prompt}
-                    {entry.open ? ' (live)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div className="poll-meta">
-            <span className="poll-status" data-open={poll.open}>
-              {poll.open && <Radio size={16} />}
-              {poll.open ? 'Live' : 'Closed'}
-            </span>
-            {poll.hidden && (
-              <span className="sealed">
-                <EyeOff size={16} />
-                Results hidden
-              </span>
-            )}
+            <PollPhase poll={poll} />
             {countdown}
+            {history.length > 1 && (
+              <label className="menu-select poll-history">
+                <History size={16} />
+                <span>Poll history</span>
+                <ChevronDown size={15} />
+                <select
+                  aria-label="Poll history"
+                  value={String(poll.id)}
+                  onChange={event => selectPoll(BigInt(event.target.value))}
+                >
+                  {history.map(entry => (
+                    <option value={String(entry.id)} key={String(entry.id)}>
+                      {entry.prompt}
+                      {entry.open ? ' (live)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <h3>{poll.prompt}</h3>
           <Results
@@ -187,8 +214,8 @@ export function Polls({
           {!poll.open && poll.hidden && (
             <p className="vote-hint" role="status">
               {host
-                ? 'Voting has ended. Reveal the results when you’re ready.'
-                : 'Voting has ended. Waiting for the host to reveal the results.'}
+                ? 'Reveal the results when you’re ready.'
+                : 'Waiting for the host to reveal results.'}
             </p>
           )}
           {live && !poll.open && (
@@ -203,38 +230,48 @@ export function Polls({
       )}
 
       {host ? (
-        <>
-          <div className={first ? 'poll-intro' : 'poll-host-actions'}>
-            {!poll && drafts.length > 0 && (
-              <span className="queue-ready">
-                <EyeOff size={16} /> Private queue
-              </span>
-            )}
-            {first && (
-              <>
-                <Orbit icon={ChartColumn} />
-                <h3>Start your first poll</h3>
-                <p>Go live now or queue questions for later.</p>
-              </>
-            )}
-            {!live || poll?.open ? (
+        <div className={first ? 'poll-intro' : 'poll-host-actions'}>
+          {!poll && drafts.length > 0 && (
+            <span className="queue-ready">
+              <EyeOff size={16} /> Private queue
+            </span>
+          )}
+          {first && (
+            <>
+              <Orbit icon={ChartColumn} />
+              <h3>Start your first poll</h3>
+              <p>Go live now or queue questions for later.</p>
+            </>
+          )}
+          {!live || poll?.open ? (
+            <div className="poll-buttons">
               <PollControls
                 poll={poll}
                 actions={actions}
                 next={drafts[0]?.id}
               />
-            ) : null}
+            </div>
+          ) : null}
+          <div className="poll-session">
             <PollComposer
               disabled={actions.pending}
               showStarters={first}
               hasLivePoll={!!live}
               onCreate={actions.compose}
             />
+            {poll && (history.length > 1 || drafts.length > 0) && (
+              <SessionHistory
+                history={history}
+                poll={poll}
+                attendance={attendance}
+                onSelect={selectPoll}
+              />
+            )}
+            {drafts.length > 0 && (
+              <Queue drafts={drafts} actions={actions} live={!!live} />
+            )}
           </div>
-          {drafts.length > 0 && (
-            <Queue drafts={drafts} actions={actions} live={!!live} />
-          )}
-        </>
+        </div>
       ) : (
         !poll && (
           <div className="empty">

@@ -1,6 +1,37 @@
 import { useEffect, useState } from 'react';
-import { UsersRound } from 'lucide-react';
+import {
+  ChartColumn,
+  CircleCheck,
+  Clock,
+  Radio,
+  UsersRound,
+} from 'lucide-react';
+import { useSpacetimeDB } from 'spacetimedb/react';
 import type { Poll, RoomActivity } from '../module_bindings/types';
+
+export function PollPhase({ poll }: { poll: Poll }) {
+  const { isActive } = useSpacetimeDB();
+  if (!isActive && poll.open) return <span className="poll-status">Poll</span>;
+  if (poll.open) {
+    return (
+      <>
+        <span className="poll-status live">
+          <Radio /> Live poll
+        </span>
+        {poll.hidden && <span className="sealed">Results after voting</span>}
+      </>
+    );
+  }
+  return poll.hidden ? (
+    <span className="poll-status waiting">
+      <Clock /> Voting closed
+    </span>
+  ) : (
+    <span className="poll-status">
+      <ChartColumn /> Final results
+    </span>
+  );
+}
 
 function secondsLeft(end: number, duration: number) {
   return Math.max(
@@ -63,6 +94,9 @@ export function PollStatus({
             aria-label="Online attendees who voted"
           />
           {attendance.voted} of {attendance.online} voted
+          {attendance.voted === attendance.online && (
+            <CircleCheck size={18} aria-hidden="true" />
+          )}
         </span>
       )}
     </div>

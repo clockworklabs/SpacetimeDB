@@ -122,7 +122,7 @@ export function Room({ code }: { code: string }) {
               <span>Present</span>
             </button>
           )}
-          <ShareRoom code={code} />
+          <ShareRoom code={code} primary={!host || !poll} />
         </div>
       </div>
       <div className="room-tabs" role="group" aria-label="Room view">
