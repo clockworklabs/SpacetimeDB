@@ -1175,7 +1175,6 @@ impl MutTxId {
         self.drop_st_view_param(view_id)?;
         self.drop_st_view_column(view_id)?;
         self.drop_st_view_sub(view_id)?;
-        self.drop_st_view_event(view_id)?;
         let calls = self
             .effective_view_instances_for_view(view_id)
             .map(|(call, _)| call.clone())
@@ -1618,14 +1617,17 @@ impl MutTxId {
             )?;
         }
 
-        // Remove the table's row from `st_event_table`, if it is an event table.
-        // An event view's row is in `st_view_event`, which `drop_view` removes.
-        if schema.is_event && schema.view_info.is_none() {
-            self.delete_col_eq(
-                ST_EVENT_TABLE_ID,
-                StEventTableFields::TableId.col_id(),
-                &table_id.into(),
-            )?;
+        // Undo the event flag `create_table` recorded, so no caller can orphan it.
+        if schema.is_event {
+            if let Some(view_info) = &schema.view_info {
+                self.drop_st_view_event(view_info.view_id)?;
+            } else {
+                self.delete_col_eq(
+                    ST_EVENT_TABLE_ID,
+                    StEventTableFields::TableId.col_id(),
+                    &table_id.into(),
+                )?;
+            }
         }
 
         if schema.outbox.is_some() {

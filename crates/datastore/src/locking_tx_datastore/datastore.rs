@@ -2168,6 +2168,11 @@ pub(crate) mod tests {
         assert!(is_marked(&tx, lib_hits_view));
         assert!(!is_marked(&tx, counters_view));
         assert!(!in_st_event_table(&tx, counters_table));
+
+        // Dropping the backing table without `drop_view` also unmarks the view.
+        tx.drop_table(lib_hits_table)?;
+        assert!(!is_marked(&tx, lib_hits_view));
+        assert!(!in_st_event_table(&tx, lib_hits_table));
         commit(&datastore, tx)?;
         Ok(())
     }
