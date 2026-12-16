@@ -34,10 +34,10 @@ export async function fetchPeople(): Promise<PersonData[]> {
             conn.disconnect();
             resolve(people);
           })
-          .onError((_ctx, error) => {
+          .onError(ctx => {
             clearTimeout(timeoutId);
             conn.disconnect();
-            reject(error);
+            reject(ctx.event ?? new Error('Subscription error'));
           })
           .subscribe(tables.person);
       })

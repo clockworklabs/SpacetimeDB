@@ -122,7 +122,7 @@ export const createPlayer1 = spacetimedb.reducer(
   }
 );
 
-export const personAtLevel2 = spacetimedb.anonymousView(
+export const personAtLevel2 = spacetimedb.view(
   { name: 'Level2Person', public: true },
   t.array(PersonAtLevel2Row)
 );

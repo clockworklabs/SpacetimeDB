@@ -122,6 +122,11 @@ namespace SpacetimeDB
             }
 
             public Row? Find(Column value) => cache.TryGetValue(value, out var row) ? row : null;
+
+            public bool TryFind(Column value, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Row row) =>
+                cache.TryGetValue(value, out row);
+
+            public bool Contains(Column value) => cache.ContainsKey(value);
         }
 
         public abstract class BTreeIndexBase<Column> : IndexBase<Column>

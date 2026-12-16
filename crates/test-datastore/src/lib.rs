@@ -32,7 +32,7 @@ use thiserror::Error;
 #[derive(Debug)]
 pub struct TestDatastore {
     db: Arc<RelationalDB>,
-    module_def: ModuleDef,
+    module_def: Arc<ModuleDef>,
 }
 
 /// A single pending mutable transaction for procedure unit tests.
@@ -56,7 +56,18 @@ impl TestDatastore {
             Ok::<(), TestDatastoreError>(())
         })?;
 
-        Ok(Self { db, module_def })
+        Ok(Self {
+            db,
+            module_def: Arc::new(module_def),
+        })
+    }
+
+    /// Copy the committed data into a new in-memory datastore.
+    pub fn fork(&self) -> Result<Self, TestDatastoreError> {
+        Ok(Self {
+            db: Arc::new(tests_utils::TestDB::fork_in_memory(&self.db)?),
+            module_def: self.module_def.clone(),
+        })
     }
 
     /// The underlying in-memory relational database.
@@ -678,6 +689,53 @@ mod tests {
     }
 
     #[test]
+    fn fork_copies_rows_indexes_and_sequence_cursor() {
+        let source = TestDatastore::from_module_def(counter_module_def()).unwrap();
+        let table = source.table_id("counter").unwrap();
+        let generated_id = |db: &TestDatastore, name: &str| {
+            let row = bsatn::to_vec(&(0_u64, name)).unwrap();
+            let generated = db.insert_bsatn(table, &row).unwrap();
+            bsatn::from_slice::<(u64,)>(&generated).unwrap().0
+        };
+        let first_id = generated_id(&source, "first");
+        let deleted_id = generated_id(&source, "deleted");
+        let deleted = bsatn::to_vec(&(deleted_id, "deleted")).unwrap();
+        let transaction = source.begin_mut_tx();
+        assert_eq!(transaction.delete_row_bsatn(table, &deleted).unwrap(), 1);
+        transaction.commit().unwrap();
+
+        let fork = source.fork().unwrap();
+        assert_eq!(fork.table_id("counter").unwrap(), table);
+        assert_eq!(
+            fork.table_rows_bsatn(table).unwrap(),
+            [bsatn::to_vec(&(first_id, "first")).unwrap()]
+        );
+        let duplicate = bsatn::to_vec(&(first_id, "duplicate key")).unwrap();
+        let error = fork.insert_bsatn(table, &duplicate).unwrap_err();
+        assert_eq!(
+            error.insert_errno_code(),
+            Some(spacetimedb_primitives::errno::UNIQUE_ALREADY_EXISTS.get())
+        );
+
+        let fork_id = generated_id(&fork, "fork only");
+        assert!(fork_id > deleted_id);
+        assert_eq!(source.table_row_count(table).unwrap(), 1);
+        assert_eq!(generated_id(&source, "source only"), fork_id);
+        let fork_row = bsatn::to_vec(&(fork_id, "fork only")).unwrap();
+        assert!(fork.table_rows_bsatn(table).unwrap().contains(&fork_row));
+        assert!(!source.table_rows_bsatn(table).unwrap().contains(&fork_row));
+    }
+
+    #[test]
+    fn fork_returns_error_while_a_mutable_transaction_is_pending() {
+        let source = TestDatastore::from_module_def(raw_module_def()).unwrap();
+        let transaction = source.begin_mut_tx();
+        assert!(source.fork().is_err());
+        transaction.rollback().unwrap();
+        assert!(source.fork().is_ok());
+    }
+
+    #[test]
     fn resolves_tables_and_indexes() {
         let datastore = TestDatastore::from_module_def(raw_module_def()).unwrap();
 
@@ -787,8 +845,7 @@ mod tests {
         assert!(matches!(err, TestDatastoreError::Query(_)));
     }
 
-    #[test]
-    fn auto_inc_sequences_are_materialized() {
+    fn counter_module_def() -> RawModuleDef {
         let mut builder = RawModuleDefV9Builder::new();
         builder
             .build_table_with_new_type(
@@ -799,7 +856,12 @@ mod tests {
             .with_auto_inc_primary_key(0)
             .with_index_no_accessor_name(btree(0));
 
-        let datastore = TestDatastore::from_module_def(RawModuleDef::V9(builder.finish())).unwrap();
+        RawModuleDef::V9(builder.finish())
+    }
+
+    #[test]
+    fn auto_inc_sequences_are_materialized() {
+        let datastore = TestDatastore::from_module_def(counter_module_def()).unwrap();
         let table_id = datastore.table_id("counter").unwrap();
 
         datastore

@@ -24,7 +24,14 @@ import { Person3Info } from './module';
 export { Person3Info };
 export type Person3Info = __Infer<typeof Person3Info>;
 
-export const Player1 = __t.object('Player1', {
+export const PersonAtLevel2 = __t.object('PersonAtLevel2', {});
+export type PersonAtLevel2 = __Infer<typeof PersonAtLevel2>;
+
+import { Player2Status } from './module';
+export { Player2Status };
+export type Player2Status = __Infer<typeof Player2Status>;
+
+export const PlayerRow = __t.object('PlayerRow', {
   player1Id: __t.u32(),
   playerName: __t.string(),
   currentLevel2: __t.u32(),
@@ -32,8 +39,4 @@ export const Player1 = __t.object('Player1', {
     return Player2Status;
   },
 });
-export type Player1 = __Infer<typeof Player1>;
-
-import { Player2Status } from './module';
-export { Player2Status };
-export type Player2Status = __Infer<typeof Player2Status>;
+export type PlayerRow = __Infer<typeof PlayerRow>;

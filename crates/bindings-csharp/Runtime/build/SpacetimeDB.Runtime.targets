@@ -117,6 +117,14 @@
     <CustomLinkerArg Include="-DSPACETIMEDB_WASM_AOT" />
   </ItemGroup>
 
+  <!-- Drop DWARF from non-Debug builds. It only adds file and line to backtraces in the
+       server log, and is about half of the module. NativeAOT-LLVM's NativeDebugSymbols=false
+       property would drop it too, but would also remove function names.
+       To keep DWARF, use a Debug build (spacetime build -d, or dotnet publish -c Debug). -->
+  <ItemGroup Condition="'$(_UseNativeAotLlvm)' == 'true' And '$(Configuration)' != 'Debug'">
+    <LinkerArg Include="-Wl,--strip-debug" />
+  </ItemGroup>
+
   <!-- Only use NativeFileReference for JIT path (non-AOT). AOT uses NativeLibrary instead. -->
   <ItemGroup Condition="'$(_SpacetimeWasm)' == 'true' And '$(_UseNativeAotLlvm)' != 'true'">
     <NativeFileReference Include="$(MSBuildThisFileDirectory)..\bindings.c" />
