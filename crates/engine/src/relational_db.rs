@@ -8,6 +8,7 @@ use crate::resource::{DatabaseMemoryType, MemoryObservation, MemoryObserver};
 use crate::util::asyncify;
 use crate::MetricsRecorderQueue;
 use anyhow::{anyhow, Context};
+use core::fmt;
 use enum_map::EnumMap;
 use spacetimedb_commitlog::payload::txdata::{Mutations, Ops};
 use spacetimedb_commitlog::repo::OnNewSegmentFn;
@@ -103,6 +104,47 @@ pub const ONLY_MODULE_VERSION: &str = "0.0.1";
 /// calling [`crate::host::ModuleHost::call_identity_connected_disconnected`]
 /// for each entry in [`ConnectedClients`].
 pub type ConnectedClients = HashSet<(Identity, ConnectionId)>;
+
+/// The database owner supplied by the host at startup.
+#[derive(Clone, Copy)]
+pub struct OwnerIdentity {
+    pub identity: Identity,
+    must_match_publisher: bool,
+}
+
+impl OwnerIdentity {
+    /// Create a new owner identity from the given `identity`.
+    ///
+    /// By default, the identity must be the same as the original publisher of
+    /// the database. This is checked at startup.
+    pub fn new(identity: Identity) -> Self {
+        Self {
+            identity,
+            must_match_publisher: true,
+        }
+    }
+
+    /// Configure whether this owner identity must match the persistent original
+    /// publisher of the database.
+    pub fn with_publisher_check(self, must_match: bool) -> Self {
+        Self {
+            must_match_publisher: must_match,
+            ..self
+        }
+    }
+}
+
+impl From<Identity> for OwnerIdentity {
+    fn from(identity: Identity) -> Self {
+        Self::new(identity)
+    }
+}
+
+impl fmt::Display for OwnerIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.identity.fmt(f)
+    }
+}
 
 pub struct RelationalDB {
     database_identity: Identity,
@@ -256,12 +298,14 @@ impl RelationalDB {
     ///
     /// - `owner_identity`
     ///
-    ///   The [`Identity`] of the database's owner.
+    ///   The [`OwnerIdentity`] of the database's owner.
     ///
-    ///   An error is returned if the database already exists, but has a
-    ///   different owner.
     ///   If it is a new database, the identity is stored in the database's
-    ///   system tables upon calling [`Self::set_initialized`].
+    ///   system tables as the original publisher upon calling
+    ///   [`Self::set_initialized`]. It is not updated when the owner changes.
+    ///
+    ///   Note that [`OwnerIdentity`] enforces that the owner equals the
+    ///   publisher, unless configured not to.
     ///
     /// - `history`
     ///
@@ -301,7 +345,7 @@ impl RelationalDB {
     #[allow(clippy::too_many_arguments)]
     pub fn open(
         database_identity: Identity,
-        owner_identity: Identity,
+        owner_identity: OwnerIdentity,
         history: impl durability::History<TxData = Txdata>,
         persistence: Persistence,
         metrics_recorder_queue: Option<MetricsRecorderQueue>,
@@ -325,7 +369,7 @@ impl RelationalDB {
 
     fn open_recovering(
         database_identity: Identity,
-        owner_identity: Identity,
+        owner_identity: OwnerIdentity,
         history: impl durability::History<TxData = Txdata>,
         persistence: Persistence,
         metrics_recorder_queue: Option<MetricsRecorderQueue>,
@@ -378,7 +422,7 @@ impl RelationalDB {
 
         let db = Self::new(
             database_identity,
-            owner_identity,
+            owner_identity.identity,
             inner,
             persistent,
             metrics_recorder_queue,
@@ -397,15 +441,15 @@ impl RelationalDB {
                 )
                 .into());
             }
-            if meta.owner_identity != owner_identity {
+            if owner_identity.must_match_publisher && meta.owner_identity != owner_identity.identity {
                 return Err(anyhow!(
                     "mismatched owner identity: {} != {}",
                     meta.owner_identity,
-                    owner_identity
+                    owner_identity.identity
                 )
                 .into());
             }
-        };
+        }
         let connected_clients = db.connected_clients()?;
 
         Ok((db, connected_clients))
@@ -547,10 +591,7 @@ impl RelationalDB {
         // Probably a bug: the database is already initialized.
         // Ignore if it would be a no-op.
         if let Some(meta) = self.inner.metadata_mut_tx(tx)? {
-            if program.hash == meta.program_hash
-                && self.database_identity == meta.database_identity
-                && self.owner_identity == meta.owner_identity
-            {
+            if program.hash == meta.program_hash && self.database_identity == meta.database_identity {
                 return Ok(());
             }
             return Err(anyhow!("database {} already initialized", self.database_identity).into());
@@ -2386,7 +2427,7 @@ pub mod tests_utils {
             rt: TokioHandle,
             replica_id: u64,
             db_identity: Identity,
-            owner_identity: Identity,
+            owner_identity: OwnerIdentity,
             want_snapshot_repo: bool,
         ) -> Result<(RelationalDB, Arc<durability::Local<ProductValue>>), DBError> {
             let snapshots = want_snapshot_repo
@@ -2571,7 +2612,7 @@ pub mod tests_utils {
         ) -> Result<RelationalDB, DBError> {
             let (db, connected_clients) = RelationalDB::open(
                 Self::DATABASE_IDENTITY,
-                Self::OWNER,
+                Self::OWNER.into(),
                 history,
                 persistence,
                 metrics_recorder_queue,
@@ -2885,7 +2926,7 @@ mod tests {
             stdb.runtime().unwrap().clone(),
             0,
             stdb.database_identity(),
-            stdb.owner_identity(),
+            stdb.owner_identity().into(),
             false,
         ) {
             Ok(_) => {
@@ -4632,7 +4673,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
         let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
@@ -4698,7 +4739,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
         let schemas = db.with_read_only(Workload::ForTests, |tx| db.get_all_tables(tx))?;
@@ -4728,7 +4769,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
 

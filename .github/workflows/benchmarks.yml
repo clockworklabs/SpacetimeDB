@@ -86,13 +86,7 @@ jobs:
           fetch-depth: ${{ env.PR_NUMBER && 1 || 2 }}
 
       - name: Install Rust toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          components: clippy
-          toolchain: stable
-          target: wasm32-unknown-unknown
-          override: true
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
 
       - name: Install .NET toolchain
         uses: actions/setup-dotnet@v3
@@ -282,13 +276,7 @@ jobs:
           echo "COMMENT_UPDATE_URL=/repos/{owner}/{repo}/$comment_update/$comment_id" >>$GITHUB_ENV
 
       - name: Install stable toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          components: clippy
-          toolchain: stable
-          target: wasm32-unknown-unknown
-          override: true
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
 
       - name: Build
         working-directory: crates/bench/
