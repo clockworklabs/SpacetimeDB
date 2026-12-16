@@ -168,8 +168,8 @@ jobs:
       - name: Upload to AWS S3
         uses: shallwefootball/s3-upload-action@0d261a6f15b3b2e209dfebdecace4b100c04f95b # master
         with:
-          aws_key_id: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_KEY_ID }}
-          aws_secret_access_key: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_SECRET_ACCESS_KEY}}
-          aws_bucket: ${{ vars.RELEASE_CLIENT_BINARIES_AWS_BUCKET }}
+          aws_key_id: ${{ secrets.AWS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY}}
+          aws_bucket: ${{ vars.AWS_BUCKET }}
           source_dir: build
           destination_dir: ${{ steps.extract_branch.outputs.branch }}

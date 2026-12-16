@@ -453,8 +453,8 @@ jobs:
       - name: Verify mirror tag prefix exists
         env:
           RELEASE_TAG: ${{ github.event.inputs.release_tag }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: us-east-1
         run: |
           set -uo pipefail
@@ -474,8 +474,8 @@ jobs:
 
       - name: Upload latest-version to S3 mirror
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_CLIENT_BINARIES_AWS_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: us-east-1
         run: aws s3 cp latest-version s3://spacetimedb-client-binaries/latest-version --acl public-read
 
