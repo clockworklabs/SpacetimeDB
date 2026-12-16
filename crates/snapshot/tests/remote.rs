@@ -29,7 +29,7 @@ use spacetimedb_schema::{
 };
 use spacetimedb_snapshot::{
     remote::{synchronize_snapshot, verify_snapshot},
-    Snapshot, SnapshotError, SnapshotRepository, WritableSnapshot,
+    Snapshot, SnapshotError, SnapshotOrigin, SnapshotRepository, WritableSnapshot,
 };
 use spacetimedb_table::{page_pool::PagePool, tiered::TieredStorageConfig};
 use tempfile::{tempdir, TempDir};
@@ -232,10 +232,15 @@ async fn create_snapshot(repo: Arc<SnapshotRepository>) -> anyhow::Result<TxOffs
     // NOTE: `_db` needs to stay alive until the snapshot is taken,
     // because the snapshot worker holds only a weak reference.
     let (mut watch, _db) = spawn_blocking(|| {
+        let origin = SnapshotOrigin {
+            replica: repo.replica(),
+            epoch: 0,
+        };
+        let snapshots = SnapshotWorker::new(repo, snapshot::Compression::Disabled, rt.clone());
         let persistence = Persistence::persistent(
             Arc::new(NoDurability::default()),
             Arc::new(|| Ok(<_>::default())),
-            Some(SnapshotWorker::new(repo, snapshot::Compression::Disabled, rt.clone())),
+            Some((snapshots, origin)),
             TieredStorageConfig::new_for_test(),
             rt,
         );

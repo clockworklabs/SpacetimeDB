@@ -1595,17 +1595,25 @@ pub fn persist_snapshot_blocking(
     Ok(())
 }
 
+/// The replica and commitlog epoch that produced the database state being captured.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SnapshotOrigin {
+    pub replica: u64,
+    pub epoch: u64,
+}
+
 /// Snapshot storage backend.
 pub trait SnapshotRepo: Send + Sync {
     /// Return the database identity associated with this snapshot backend.
     fn database_identity(&self) -> Identity;
 
-    /// Start creating a snapshot at `tx_offset` from the provided tables and blob store.
+    /// Start creating a snapshot at `tx_offset` with the origin of the captured database state.
     ///
     /// After this method returns, the database lock can be released. The
     /// snapshot is not durable yet, awaiting the returned future makes it so.
     fn create_snapshot(
         &self,
+        origin: SnapshotOrigin,
         tx_offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
@@ -1649,6 +1657,7 @@ impl SnapshotRepo for SnapshotRepository {
 
     fn create_snapshot(
         &self,
+        _origin: SnapshotOrigin,
         tx_offset: TxOffset,
         storage: TieredDatabaseStorage,
         tables: &mut dyn Iterator<Item = &mut Table>,
