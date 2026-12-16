@@ -82,7 +82,7 @@ export function serveFile(
       headers: { etag: finalHeaders.etag },
     });
   }
-  return new SyncResponse(new Uint8Array(file.bytes), {
+  return new SyncResponse(file.bytes, {
     status: 200,
     headers: finalHeaders,
   });
