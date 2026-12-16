@@ -1,13 +1,13 @@
 //! `spacetime migrate`: tools for manual migrations.
 
 use crate::api::ClientApi;
-use crate::common_args;
 use crate::config::Config;
 use crate::spacetime_config::find_and_load_with_env;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
 use crate::subcommands::publish::default_publish_module_path;
 use crate::subcommands::{build, generate};
 use crate::util::{database_identity, get_auth_header, YesOrNo};
+use crate::{common_args, HostType};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
@@ -135,19 +135,17 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         .context("the database's schema is invalid")?;
 
     // ...and the schema of the module that will replace it.
-    let wasm_path = match args.get_one::<PathBuf>("wasm_file") {
+    let (path, host_type) = match args.get_one::<PathBuf>("wasm_file") {
         Some(path) => {
             println!("Skipping build. Instead we are inspecting {}", path.display());
-            path.clone()
+            (path.clone(), HostType::Wasm)
         }
         None => {
             let build_options = args.get_one::<String>("build_options").unwrap();
-            build::exec_with_argstring(&module_path, build_options, false, None)
-                .await?
-                .0
+            build::exec_with_argstring(&module_path, build_options, false, None).await?
         }
     };
-    let new = generate::extract_descriptions(&wasm_path).context("could not extract the module's schema")?;
+    let new = generate::extract_descriptions(&path, host_type).context("could not extract the module's schema")?;
 
     let dropped = DroppedSchema::new(&old, &new).with_context(|| {
         format!(
