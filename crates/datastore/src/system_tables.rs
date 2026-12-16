@@ -1669,7 +1669,8 @@ impl From<TimestampViaI64> for AlgebraicValue {
 /// SpacetimeDB module associated with the database:
 ///
 /// * `database_identity` is the [`Identity`] of the database.
-/// * `owner_identity` is the [`Identity`] of the owner of the database.
+/// * `owner_identity` is the [`Identity`] of the original publisher of the database,
+///   which is not necessarily its current owner.
 /// * `program_kind` is the [`ModuleKind`] (currently always [`ModuleKind::WASM`]).
 /// * `program_hash` is the [`Hash`] of the raw bytes of the (compiled) module.
 /// * `program_bytes` are the raw bytes of the (compiled) module.
