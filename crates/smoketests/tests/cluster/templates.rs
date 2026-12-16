@@ -12,7 +12,7 @@
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 use serde_json::Value;
-use spacetimedb_smoketests::{pnpm, random_string, workspace_root, Smoketest};
+use spacetimedb_smoketests::{build_typescript_sdk, pnpm, random_string, workspace_root, Smoketest};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -590,28 +590,56 @@ fn pin_csharp_client_sdk_package_version(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Builds the TypeScript SDK (`crates/bindings-typescript`).
-///
-/// Should be called once before testing any TypeScript templates.
-fn build_typescript_sdk() -> Result<()> {
-    let sdk_path = workspace_root().join("crates/bindings-typescript");
-    eprintln!("[TEMPLATES] Building TypeScript SDK at {:?}", sdk_path);
-    run_pnpm(&["--filter", "spacetimedb", "install"], &sdk_path)?;
-    run_pnpm(&["build"], &sdk_path)?;
-    Ok(())
-}
-
 /// Points the `spacetimedb` entry in `package.json` at the local TypeScript
 /// SDK and removes the template's lockfile so pnpm re-resolves dependencies.
 fn setup_typescript_sdk_in_package_json(package_json_path: &Path) -> Result<()> {
     let sdk_path = workspace_root().join("crates/bindings-typescript");
     update_package_json_dependency(package_json_path, "spacetimedb", &sdk_path)?;
+    inject_package_json_dependency(package_json_path, "spacetimedb")?;
 
     // Remove the template's lockfile; the dependency changed.
     let lockfile = package_json_path.parent().unwrap().join("pnpm-lock.yaml");
     if lockfile.exists() {
         fs::remove_file(&lockfile).context("Failed to remove pnpm-lock.yaml")?;
     }
+    Ok(())
+}
+
+/// Marks a local-path dependency as injected (`dependenciesMeta.<name>.injected`).
+///
+/// By default pnpm symlinks a local directory dependency, so the SDK resolves
+/// its own imports, including the type declarations of its optional framework
+/// peers (vue, react, svelte, ...), from the monorepo's `node_modules` rather
+/// than the project's. The project then sees two copies of, for example, Vue's
+/// types, and Vue brands `Ref` with a `unique symbol`, so a `Ref` from one copy
+/// isn't recognised by the other. Injecting copies the SDK into the project and
+/// resolves its peers there, as installing the published package would.
+fn inject_package_json_dependency(package_json_path: &Path, package_name: &str) -> Result<()> {
+    let content =
+        fs::read_to_string(package_json_path).with_context(|| format!("Failed to read {:?}", package_json_path))?;
+    let mut data: Value =
+        serde_json::from_str(&content).with_context(|| format!("Failed to parse {:?}", package_json_path))?;
+
+    let has_dependency = data
+        .get("dependencies")
+        .is_some_and(|deps| deps.get(package_name).is_some());
+    if !has_dependency {
+        return Ok(());
+    }
+    let Some(package) = data.as_object_mut() else {
+        bail!("{:?} is not a JSON object", package_json_path);
+    };
+    let meta = package
+        .entry("dependenciesMeta")
+        .or_insert_with(|| Value::Object(Default::default()));
+    let Some(meta) = meta.as_object_mut() else {
+        bail!("dependenciesMeta in {:?} is not a JSON object", package_json_path);
+    };
+    meta.insert(package_name.to_string(), serde_json::json!({ "injected": true }));
+
+    let new_content =
+        serde_json::to_string_pretty(&data).with_context(|| format!("Failed to serialize {:?}", package_json_path))?;
+    fs::write(package_json_path, new_content).with_context(|| format!("Failed to write {:?}", package_json_path))?;
     Ok(())
 }
 
@@ -815,7 +843,7 @@ fn test_rust_template(test: &Smoketest, template: &Template, project_path: &Path
     Ok(())
 }
 
-/// Publishes a TypeScript server module and verifies the TypeScript client type-checks.
+/// Publishes a TypeScript server module and verifies the TypeScript client builds.
 fn test_typescript_template(test: &Smoketest, template: &Template, project_path: &Path) -> Result<()> {
     // Server
     let server_path = project_path.join("spacetimedb");
@@ -840,16 +868,113 @@ fn test_typescript_template(test: &Smoketest, template: &Template, project_path:
     })?;
     let _ = test.spacetime(&["delete", "--server", &test.server_url, "--yes", &domain]);
 
-    // Client type-check (only if there's a client package.json in the project root)
+    // Client build and type-check (only if there's a client package.json in
+    // the project root)
     let client_package_json = project_path.join("package.json");
     if client_package_json.exists() {
         setup_typescript_sdk_in_package_json(&client_package_json)?;
         run_pnpm(&["install"], project_path)?;
 
-        // TODO: some templates don't pass tsc yet, re-enable once they're fixed.
-        // run_pnpm(&["exec", "tsc", "--noEmit"], project_path)?;
+        let scripts = package_json_script_names(&client_package_json)?;
+        let has_script = |name: &str| scripts.iter().any(|script| script == name);
+        if !has_script("build") && !has_script("check") {
+            bail!(
+                "Template {} has a client but neither a `build` nor a `check` script, so nothing compiles it",
+                template.id
+            );
+        }
+
+        if has_script("build") {
+            if let Some(reason) = typescript_client_build_known_failure(&template.id) {
+                eprintln!(
+                    "[TEMPLATES] Skipping client build for {}: known failure: {reason}",
+                    template.id
+                );
+            } else {
+                // The template's own `build` script. Some type-check as they
+                // build (tsc -b, vue-tsc, ng build, next build); others only bundle.
+                run_pnpm(&["run", "build"], project_path)
+                    .with_context(|| format!("Client build failed for template {}", template.id))?;
+            }
+        }
+
+        // A `check` script type-checks a client whose build doesn't: esbuild,
+        // Vite and Bun strip types without checking them, and Deno runs
+        // TypeScript directly.
+        if has_script("check") {
+            run_pnpm(&["run", "check"], project_path)
+                .with_context(|| format!("Client type-check failed for template {}", template.id))?;
+        }
     }
     Ok(())
+}
+
+/// Returns the names of the scripts in a `package.json`.
+fn package_json_script_names(package_json_path: &Path) -> Result<Vec<String>> {
+    let content =
+        fs::read_to_string(package_json_path).with_context(|| format!("Failed to read {:?}", package_json_path))?;
+    let data: Value =
+        serde_json::from_str(&content).with_context(|| format!("Failed to parse {:?}", package_json_path))?;
+    Ok(data["scripts"]
+        .as_object()
+        .map(|scripts| scripts.keys().cloned().collect())
+        .unwrap_or_default())
+}
+
+/// TypeScript templates whose client `build` script currently fails, and why.
+/// Remove an entry as soon as its template is fixed, so the build is checked again.
+const TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES: &[(&str, &str)] = &[(
+    "bun-ts",
+    "pnpm doesn't run the `bun` package's postinstall, so `bun build` can't start",
+)];
+
+fn typescript_client_build_known_failure(template_id: &str) -> Option<&'static str> {
+    TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES
+        .iter()
+        .find(|(id, _)| *id == template_id)
+        .map(|(_, reason)| *reason)
+}
+
+#[test]
+fn test_typescript_client_build_known_failures_name_real_templates() {
+    let typescript_templates: Vec<String> = get_templates()
+        .into_iter()
+        .filter(|template| template.server_lang.as_deref() == Some("typescript"))
+        .map(|template| template.id)
+        .collect();
+    for (id, _) in TYPESCRIPT_CLIENT_BUILD_KNOWN_FAILURES {
+        assert!(
+            typescript_templates.iter().any(|template| template == id),
+            "known-failure entry {id} is not a TypeScript template; remove it"
+        );
+    }
+}
+
+/// Every TypeScript template with a client must have a `build` or `check` script
+/// for the smoketest to run. Checked here too, so a new template without either
+/// fails without needing a server.
+#[test]
+fn test_typescript_clients_have_build_or_check_script() {
+    let missing: Vec<String> = get_templates()
+        .into_iter()
+        .filter(|template| template.server_lang.as_deref() == Some("typescript"))
+        .filter(|template| {
+            let package_json = workspace_root()
+                .join("templates")
+                .join(&template.id)
+                .join("package.json");
+            if !package_json.exists() {
+                return false; // No client.
+            }
+            let scripts = package_json_script_names(&package_json).unwrap();
+            !scripts.iter().any(|script| script == "build" || script == "check")
+        })
+        .map(|template| template.id)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "TypeScript templates whose client has neither a `build` nor a `check` script: {missing:?}"
+    );
 }
 
 /// Publishes a C# server module and verifies the C# client builds.
