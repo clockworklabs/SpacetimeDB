@@ -2722,7 +2722,7 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "files-client"
-version = "2.18.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "env_logger 0.10.2",
@@ -8844,7 +8844,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-file-store"
-version = "2.18.0"
+version = "2.19.0"
 dependencies = [
  "async-trait",
  "blake3",
