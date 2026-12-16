@@ -15,7 +15,7 @@ use spacetimedb_datastore::locking_tx_datastore::{committed_state::CommittedStat
 use spacetimedb_durability::TxOffset;
 use spacetimedb_lib::Identity;
 use spacetimedb_runtime::sync::watch;
-use spacetimedb_snapshot::{CompressionStats, DynSnapshotRepo};
+use spacetimedb_snapshot::{CompressionStats, DynSnapshotRepo, SnapshotOrigin};
 
 use crate::metrics::ENGINE_METRICS;
 use spacetimedb_runtime::Handle;
@@ -107,9 +107,9 @@ impl SnapshotWorker {
     /// or replace the current [SnapshotDatabaseState] with a new one.
     ///
     /// This is called during construction of a [super::relational_db::RelationalDB].
-    pub(crate) fn set_state(&self, state: SnapshotDatabaseState) {
+    pub(crate) fn set_state(&self, state: SnapshotDatabaseState, origin: SnapshotOrigin) {
         self.request_snapshot
-            .unbounded_send(Request::ReplaceState(state))
+            .unbounded_send(Request::ReplaceState { state, origin })
             .expect("snapshot worker panicked");
     }
 
@@ -167,9 +167,17 @@ impl SnapshotMetrics {
 
 type WeakDatabaseState = Weak<RwLock<CommittedState>>;
 
+struct InstalledState {
+    state: WeakDatabaseState,
+    origin: SnapshotOrigin,
+}
+
 enum Request {
     TakeSnapshot,
-    ReplaceState(SnapshotDatabaseState),
+    ReplaceState {
+        state: SnapshotDatabaseState,
+        origin: SnapshotOrigin,
+    },
 }
 
 struct SnapshotWorkerActor {
@@ -198,7 +206,7 @@ impl SnapshotWorkerActor {
     /// processed.
     async fn run(mut self) {
         let database_identity = self.snapshot_repo.database_identity();
-        let mut database_state: Option<WeakDatabaseState> = None;
+        let mut database_state = None;
         while let Some(req) = self.snapshot_requests.next().await {
             match req {
                 Request::TakeSnapshot => {
@@ -212,20 +220,24 @@ impl SnapshotWorkerActor {
                         self.snapshot_created.send_replace(Some(snapshot_offset));
                     }
                 }
-                Request::ReplaceState(new_state) => {
-                    database_state = Some(Arc::downgrade(&new_state));
+                Request::ReplaceState { state, origin } => {
+                    database_state = Some(InstalledState {
+                        state: Arc::downgrade(&state),
+                        origin,
+                    });
                 }
             }
         }
     }
 
-    async fn maybe_take_snapshot(&self, state: Option<&WeakDatabaseState>) -> anyhow::Result<TxOffset> {
-        let state = state.context("database state not set, call `SnapshotWorker::set_state`")?;
+    async fn maybe_take_snapshot(&self, state: Option<&InstalledState>) -> anyhow::Result<TxOffset> {
+        let InstalledState { state, origin } =
+            state.context("database state not set, call `SnapshotWorker::set_state`")?;
         let state = Weak::upgrade(state).context("database state is already dropped")?;
-        self.take_snapshot(state).await
+        self.take_snapshot(state, *origin).await
     }
 
-    async fn take_snapshot(&self, state: SnapshotDatabaseState) -> anyhow::Result<TxOffset> {
+    async fn take_snapshot(&self, state: SnapshotDatabaseState, origin: SnapshotOrigin) -> anyhow::Result<TxOffset> {
         let timer = self.metrics.snapshot_timing_total.start_timer();
         let inner_timer = self.metrics.snapshot_timing_inner.clone();
 
@@ -237,7 +249,7 @@ impl SnapshotWorkerActor {
         let pending_snapshot = runtime
             .spawn_blocking(move || {
                 let _timer = inner_timer.start_timer();
-                Locking::take_snapshot_internal(&state, snapshot_repo.as_ref())
+                Locking::take_snapshot_internal(&state, snapshot_repo.as_ref(), origin)
                     .with_context(|| format!("error capturing snapshot of database {}", database_identity))?
                     .with_context(|| {
                         format!(

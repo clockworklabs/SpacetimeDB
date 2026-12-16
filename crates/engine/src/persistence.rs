@@ -7,6 +7,7 @@ use std::{
 use async_trait::async_trait;
 use spacetimedb_commitlog::SizeOnDisk;
 use spacetimedb_paths::server::{ReplicaDir, ServerDataDir};
+use spacetimedb_snapshot::SnapshotOrigin;
 use spacetimedb_table::{page_pool::PagePool, tiered::TieredStorageConfig};
 
 use crate::util::asyncify;
@@ -94,7 +95,7 @@ pub struct Database {
 pub struct Persistent {
     pub durability: Arc<Durability>,
     pub disk_size: DiskSizeFn,
-    pub snapshots: Option<SnapshotWorker>,
+    pub snapshots: Option<(SnapshotWorker, SnapshotOrigin)>,
     pub runtime: Handle,
 }
 
@@ -113,12 +114,17 @@ impl Persistent {
                 disk_size,
                 snapshots,
                 runtime,
-            }) => (Some(durability), Some(disk_size), snapshots, Some(runtime)),
+            }) => (
+                Some(durability),
+                Some(disk_size),
+                snapshots.map(|(worker, _)| worker),
+                Some(runtime),
+            ),
             None => (None, None, None, None),
         }
     }
 
-    pub fn snapshots(this: &Option<Self>) -> Option<&SnapshotWorker> {
+    pub fn snapshots(this: &Option<Self>) -> Option<&(SnapshotWorker, SnapshotOrigin)> {
         let this = this.as_ref()?;
         this.snapshots.as_ref()
     }
@@ -135,7 +141,7 @@ impl Persistence {
     pub fn persistent(
         durability: Arc<Durability>,
         disk_size: DiskSizeFn,
-        snapshots: Option<SnapshotWorker>,
+        snapshots: Option<(SnapshotWorker, SnapshotOrigin)>,
         table_storage: TieredStorageConfig,
         runtime: Handle,
     ) -> Self {
@@ -265,10 +271,15 @@ impl PersistenceProvider for LocalPersistenceProvider {
             runtime.clone(),
         ));
 
+        let origin = SnapshotOrigin {
+            replica: replica_id,
+            epoch: durability.epoch(),
+        };
+
         Ok(Persistence::persistent(
             durability,
             disk_size,
-            Some(snapshot_worker),
+            Some((snapshot_worker, origin)),
             table_storage,
             runtime,
         ))

@@ -83,11 +83,17 @@ fn capture(
     // Exercise sparse slots without writing or fetching an object for the hole.
     captured.catalog.tables[0].pages.push(None);
 
+    // Keep the committed in-memory manifest for comparison with the on-disk read.
     assert!(!dir.snapshot_file(offset).0.exists());
-    persist_snapshot_blocking(writable, captured, lockfile)?;
-    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(offset))?;
+    let manifest = PendingSnapshot {
+        snapshot: writable,
+        captured,
+        lockfile,
+    }
+    .persist()?;
+    assert!(dir.snapshot_file(offset).0.exists());
 
-    Ok(manifest)
+    Ok(Arc::unwrap_or_clone(manifest))
 }
 
 fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) -> anyhow::Result<()> {
