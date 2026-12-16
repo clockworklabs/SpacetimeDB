@@ -28,6 +28,7 @@ export type {
   TransactionCtx,
   ProcedureExport,
 } from './procedures.ts';
+export { MAX_PROCEDURE_RANDOM_BYTES } from './backend.ts';
 export { toCamelCase } from '../lib/util.ts';
 export type { Uuid } from '../lib/uuid.ts';
 export type { Random } from './rng.ts';

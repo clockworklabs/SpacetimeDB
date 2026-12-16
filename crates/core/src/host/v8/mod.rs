@@ -2339,4 +2339,202 @@ Uncaught Error: foobar
         .map_err(|e| e.to_string());
         assert_eq!(raw_mod, Ok(RawModuleDef::V9(<_>::default())));
     }
+
+    #[test]
+    fn procedure_random_bytes_v8_entry_point() -> anyhow::Result<()> {
+        use crate::host::instance_env::test::{instance_env, relational_db};
+        use spacetimedb_datastore::locking_tx_datastore::ViewCallInfo;
+        use spacetimedb_lib::Timestamp;
+        use spacetimedb_primitives::{errno, ViewId};
+        use spacetimedb_schema::identifier::Identifier;
+
+        let db = relational_db()?;
+        let (env, _rt) = instance_env(db)?;
+
+        let reducer_name = NamespacedIdentifier::from(Identifier::new("test_reducer".into())?);
+        let view_name = NamespacedIdentifier::from(Identifier::new("test_view".into())?);
+        let procedure_name = NamespacedIdentifier::from(Identifier::new("test_procedure".into())?);
+
+        let code = r#"
+            import { procedure_random_bytes } from "spacetime:sys@2.3";
+            export function get_error_constructor(code) {
+                return class HostErr extends Error {
+                    constructor(msg) {
+                        super(msg);
+                        this.__code_error__ = code;
+                    }
+                };
+            }
+            export function read_bytes(len) {
+                return procedure_random_bytes(len);
+            }
+            export function read_code_error(len) {
+                try {
+                    procedure_random_bytes(len);
+                    return 0;
+                } catch (err) {
+                    return err && typeof err.__code_error__ === "number" ? err.__code_error__ : -1;
+                }
+            }
+            export function read_error_name(len) {
+                try {
+                    procedure_random_bytes(len);
+                    return "ok";
+                } catch (err) {
+                    return err && err.name ? err.name : String(err);
+                }
+            }
+        "#;
+
+        with_scope(|scope| {
+            scope.set_slot(JsInstanceEnv::new(env));
+
+            catch_exception(scope, |scope| {
+                builtins::evaluate_builtins(scope)?;
+                let exports = eval_user_module(scope, code)?;
+                let get_err_key = v8::String::new(scope, "get_error_constructor").unwrap().into();
+                let get_err_fn = exports.get(scope, get_err_key).unwrap();
+                scope
+                    .get_current_context()
+                    .set_embedder_data(GET_ERROR_CONSTRUCTOR_SLOT, get_err_fn);
+                let recv = v8::undefined(scope).into();
+
+                let read_bytes_key = v8::String::new(scope, "read_bytes").unwrap().into();
+                let read_bytes: Local<v8::Function> = exports.get(scope, read_bytes_key).unwrap().try_into().unwrap();
+                let read_code_key = v8::String::new(scope, "read_code_error").unwrap().into();
+                let read_code: Local<v8::Function> = exports.get(scope, read_code_key).unwrap().try_into().unwrap();
+                let read_name_key = v8::String::new(scope, "read_error_name").unwrap().into();
+                let read_name: Local<v8::Function> = exports.get(scope, read_name_key).unwrap().try_into().unwrap();
+
+                let call_code = |scope: &mut PinTryCatch<'_, '_, '_, '_>, arg: Local<v8::Value>| -> i64 {
+                    let res = call_recv_fun(scope, read_code, recv, &[arg]).unwrap();
+                    res.integer_value(scope).unwrap()
+                };
+                let call_name = |scope: &mut PinTryCatch<'_, '_, '_, '_>, arg: Local<v8::Value>| -> String {
+                    let res = call_recv_fun(scope, read_name, recv, &[arg]).unwrap();
+                    res.to_rust_string_lossy(scope)
+                };
+
+                // Outside any active function call: HOST_CALL_FAILURE.
+                let arg32 = v8::Number::new(scope, 32.0).into();
+                assert_eq!(call_code(scope, arg32), errno::HOST_CALL_FAILURE.get() as i64);
+
+                // Inside a reducer: HOST_CALL_FAILURE.
+                env_on_isolate_unwrap(scope).start_funcall(reducer_name, Timestamp::UNIX_EPOCH, FuncCallType::Reducer);
+                let arg32 = v8::Number::new(scope, 32.0).into();
+                assert_eq!(call_code(scope, arg32), errno::HOST_CALL_FAILURE.get() as i64);
+                env_on_isolate_unwrap(scope).finish_funcall();
+
+                // Inside a view: HOST_CALL_FAILURE.
+                env_on_isolate_unwrap(scope).start_funcall(
+                    view_name,
+                    Timestamp::UNIX_EPOCH,
+                    FuncCallType::View(ViewCallInfo::anonymous(ViewId(1))),
+                );
+                let arg32 = v8::Number::new(scope, 32.0).into();
+                assert_eq!(call_code(scope, arg32), errno::HOST_CALL_FAILURE.get() as i64);
+                env_on_isolate_unwrap(scope).finish_funcall();
+
+                // Inside a procedure: valid lengths succeed, invalid arguments throw cleanly.
+                env_on_isolate_unwrap(scope).start_funcall(
+                    procedure_name.clone(),
+                    Timestamp::UNIX_EPOCH,
+                    FuncCallType::Procedure,
+                );
+
+                // 0 and -0 return empty Uint8Array.
+                for zero in [0.0, -0.0] {
+                    let arg = v8::Number::new(scope, zero).into();
+                    let res = call_recv_fun(scope, read_bytes, recv, &[arg]).unwrap();
+                    let arr: Local<v8::Uint8Array> = res.try_into().unwrap();
+                    assert_eq!(arr.byte_length(), 0);
+                }
+
+                // 32-byte calls return distinct non-zero buffers; 65536-byte max succeeds.
+                let arg32 = v8::Number::new(scope, 32.0).into();
+                let res1: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg32])
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                let mut first = [0u8; 32];
+                assert_eq!(res1.copy_contents(&mut first), 32);
+                assert!(first.iter().any(|&b| b != 0));
+
+                let res2: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg32])
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                let mut second = [0u8; 32];
+                assert_eq!(res2.copy_contents(&mut second), 32);
+                assert_ne!(first, second);
+
+                let arg_max = v8::Number::new(scope, 65536.0).into();
+                let res_max: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg_max])
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                assert_eq!(res_max.byte_length(), 65536);
+
+                // Non-number throws TypeError.
+                let str_arg = v8::String::new(scope, "32").unwrap().into();
+                assert_eq!(call_name(scope, str_arg), "TypeError");
+
+                // NaN, ±Infinity, negative, fractional, oversized, and >u32::MAX throw RangeError.
+                for bad in [
+                    f64::NAN,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    -1.0,
+                    1.5,
+                    65537.0,
+                    4294967296.0,
+                ] {
+                    let arg = v8::Number::new(scope, bad).into();
+                    assert_eq!(call_name(scope, arg), "RangeError", "expected RangeError for {bad}");
+                }
+
+                // Exhaust the remaining 1 MiB cumulative per-invocation budget through V8.
+                // Prior calls consumed 32 + 32 + 65536 = 65600 bytes.
+                let mut remaining =
+                    crate::host::instance_env::MAX_PROCEDURE_RANDOM_BYTES_PER_INVOCATION - (32 + 32 + 65536);
+                while remaining > 0 {
+                    let chunk = remaining.min(crate::host::instance_env::MAX_PROCEDURE_RANDOM_BYTES);
+                    let arg = v8::Number::new(scope, chunk as f64).into();
+                    let res: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg])
+                        .unwrap()
+                        .try_into()
+                        .unwrap();
+                    assert_eq!(res.byte_length(), chunk);
+                    remaining -= chunk;
+                }
+                // Even a 1-byte call now fails with NO_SPACE, while 0 bytes remains permitted.
+                let arg1 = v8::Number::new(scope, 1.0).into();
+                assert_eq!(call_code(scope, arg1), errno::NO_SPACE.get() as i64);
+                let arg0 = v8::Number::new(scope, 0.0).into();
+                let res0: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg0])
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                assert_eq!(res0.byte_length(), 0);
+
+                env_on_isolate_unwrap(scope).finish_funcall();
+
+                // Starting a fresh procedure invocation resets the V8 cumulative budget.
+                env_on_isolate_unwrap(scope).start_funcall(
+                    procedure_name.clone(),
+                    Timestamp::UNIX_EPOCH,
+                    FuncCallType::Procedure,
+                );
+                let arg16 = v8::Number::new(scope, 16.0).into();
+                let res_reset: Local<v8::Uint8Array> = call_recv_fun(scope, read_bytes, recv, &[arg16])
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                assert_eq!(res_reset.byte_length(), 16);
+                env_on_isolate_unwrap(scope).finish_funcall();
+                Ok(())
+            })
+            .map_err(|e| anyhow::anyhow!("{e:?}"))
+        })
+    }
 }

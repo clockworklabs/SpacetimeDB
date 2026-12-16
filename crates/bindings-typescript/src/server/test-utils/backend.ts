@@ -1,5 +1,8 @@
 import type { u128, u16, u256, u32 } from 'spacetime:sys@2.0';
-import type { DatastoreBackend } from '../backend.ts';
+import {
+  assertValidRandomBytesLength,
+  type DatastoreBackend,
+} from '../backend.ts';
 import type {
   TestRuntimeContext,
   TestRuntimeTarget,
@@ -227,5 +230,14 @@ export class TestDatastoreBackend implements DatastoreBackend {
     throw new Error(
       'test procedure HTTP requests are handled by TestHttpClient'
     );
+  }
+
+  procedureRandomBytes(length: u32): Uint8Array {
+    const valid = assertValidRandomBytesLength(length);
+    const out = new Uint8Array(valid);
+    if (valid > 0) {
+      globalThis.crypto.getRandomValues(out);
+    }
+    return out;
   }
 }

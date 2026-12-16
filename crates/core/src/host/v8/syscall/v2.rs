@@ -173,6 +173,42 @@ pub(super) fn sys_v2_2<'scope>(scope: &mut PinScope<'scope, '_>) -> Local<'scope
     create_synthetic_module!(scope, "spacetime:sys@2.2", (with_sys_result, AbiCall::EnvGet, env_get),)
 }
 
+pub(super) fn sys_v2_3<'scope>(scope: &mut PinScope<'scope, '_>) -> Local<'scope, Module> {
+    create_synthetic_module!(
+        scope,
+        "spacetime:sys@2.3",
+        (with_sys_result, AbiCall::ProcedureRandomBytes, procedure_random_bytes),
+    )
+}
+
+fn procedure_random_bytes<'s>(
+    scope: &mut PinScope<'s, '_>,
+    args: FunctionCallbackArguments<'s>,
+) -> SysCallResult<Local<'s, v8::Value>> {
+    get_env(scope)?.instance_env.ensure_in_procedure()?;
+    let len_val = args.get(0);
+    if !len_val.is_number() {
+        return Err(TypeError("length must be a non-negative integer").throw(scope).into());
+    }
+    let len_f64 = len_val.number_value(scope).unwrap_or(f64::NAN);
+    if !len_f64.is_finite() || len_f64.fract() != 0.0 || len_f64 < 0.0 || len_f64 > (u32::MAX as f64) {
+        return Err(RangeError("length must be a non-negative integer").throw(scope).into());
+    }
+    let len = len_f64 as usize;
+    if len > crate::host::instance_env::MAX_PROCEDURE_RANDOM_BYTES {
+        return Err(RangeError(format!(
+            "requested {len} random bytes, exceeding the {}-byte limit",
+            crate::host::instance_env::MAX_PROCEDURE_RANDOM_BYTES
+        ))
+        .throw(scope)
+        .into());
+    }
+    get_env(scope)?.instance_env.check_procedure_random_bytes_request(len)?;
+    let mut buf = vec![0u8; len];
+    get_env(scope)?.instance_env.procedure_random_bytes(&mut buf)?;
+    Ok(make_uint8array(scope, buf).into())
+}
+
 fn env_get<'s>(
     scope: &mut PinScope<'s, '_>,
     args: FunctionCallbackArguments<'s>,

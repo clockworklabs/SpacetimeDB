@@ -76,7 +76,11 @@ import { getErrorConstructor, SenderError } from './errors.ts';
 import { Range, type Bound } from './range.ts';
 import { makeRandom, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
-import { hostBackend, type DatastoreBackend } from './backend.ts';
+import {
+  assertValidRandomBytesLength,
+  hostBackend,
+  type DatastoreBackend,
+} from './backend.ts';
 import { HttpRequest, HttpResponse } from '../lib/autogen/types.ts';
 
 const { freeze } = Object;
@@ -879,7 +883,7 @@ class ModuleHooksImpl implements ModuleHooks {
 const BINARY_WRITER = new BinaryWriter(0);
 const BINARY_READER = new BinaryReader(new Uint8Array());
 
-class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
+export class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
   implements HandlerContext<S>
 {
   readonly env = environment as EnvironmentFor<S>;
@@ -891,6 +895,7 @@ class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
   #dbView: () => DbView<any>;
   #dispatches: SubmoduleDispatchInfo[];
   #asViews: object | undefined;
+  #backend: DatastoreBackend;
 
   readonly http = httpClient;
 
@@ -899,11 +904,13 @@ class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
     readonly timestamp: Timestamp,
     senderJwt: Uint8Array,
     dbView: () => DbView<any>,
-    dispatches: SubmoduleDispatchInfo[] = []
+    dispatches: SubmoduleDispatchInfo[] = [],
+    backend: DatastoreBackend = hostBackend
   ) {
     this.#senderJwt = senderJwt;
     this.#dbView = dbView;
     this.#dispatches = dispatches;
+    this.#backend = backend;
   }
 
   /** The `AuthCtx` of `me.sender`, which the transactions that `me` opens share. */
@@ -947,6 +954,12 @@ class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
       }
       return tx;
     }, body);
+  }
+
+  randomBytes(length: number): Uint8Array {
+    return this.#backend.procedureRandomBytes(
+      assertValidRandomBytesLength(length)
+    );
   }
 
   newUuidV4(): Uuid {
@@ -1084,6 +1097,9 @@ function buildHandlerAliasCtx(
         return tx;
       }, body);
     },
+    randomBytes(length: number) {
+      return parent.randomBytes(length);
+    },
     newUuidV4() {
       return parent.newUuidV4();
     },
@@ -1117,6 +1133,7 @@ type ProcCtxRef = {
   get http(): HttpClient;
   get random(): Random;
   sleep(duration: { __time_duration_micros__: bigint }): void;
+  randomBytes(length: number): Uint8Array;
   newUuidV4(): Uuid;
   newUuidV7(): Uuid;
 };
@@ -1174,6 +1191,9 @@ function buildProcedureAliasCtx(
         assignTxAliasViews(tx, dispatch.subDispatches, namePrefix);
         return tx;
       }, body);
+    },
+    randomBytes(length: number) {
+      return parent.randomBytes(length);
     },
     newUuidV4() {
       return parent.newUuidV4();

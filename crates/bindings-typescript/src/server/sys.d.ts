@@ -130,3 +130,8 @@ declare module 'spacetime:sys@2.2' {
   /** Null means missing; an empty string is a present value. */
   export function env_get(key: string): string | null;
 }
+
+declare module 'spacetime:sys@2.3' {
+  /** Fill a new `Uint8Array` of `length` cryptographically secure OS random bytes (up to 65,536). */
+  export function procedure_random_bytes(length: number): Uint8Array;
+}

@@ -95,3 +95,11 @@ export const procedure_abort_mut_tx = (): void => {};
 export const env_get = (_key: string): string | null => {
   throw new Error('mock environment read is not configured');
 };
+
+export const procedure_random_bytes = (length: number): Uint8Array => {
+  const out = new Uint8Array(length);
+  if (length > 0) {
+    globalThis.crypto.getRandomValues(out);
+  }
+  return out;
+};
