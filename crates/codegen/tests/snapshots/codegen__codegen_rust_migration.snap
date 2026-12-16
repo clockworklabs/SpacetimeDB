@@ -8,7 +8,7 @@ expression: unhash(&files.dropped.code)
 // A migration from the database schema with hash
 // HASH.
 //
-// Include it in your module with `mod migration_bdab3160c8e12b10;`,
+// Include it in your module with `mod migration_7aa9f9e29030cf65;`,
 // then fill in `migrate` in the `migrate` submodule, which is yours to edit.
 //
 // When this module is published to a database with that schema,
@@ -26,6 +26,31 @@ mod migrate;
     hash = 0xHASH,
 )]
 mod dropped {
+    #[spacetimedb::table(accessor = avatar, public)]
+    pub struct Avatar {
+        #[primary_key]
+        pub owner: spacetimedb::Identity,
+        pub file: spacetimedb::FileRef,
+    }
+
+    #[spacetimedb::table(accessor = file_owner)]
+    pub struct FileOwner {
+        #[primary_key]
+        pub file: spacetimedb::FileId,
+        pub owner: spacetimedb::Identity,
+    }
+
+    #[spacetimedb::table(accessor = gift, public)]
+    pub struct Gift {
+        #[primary_key]
+        #[auto_inc]
+        pub id: u64,
+        pub giver: spacetimedb::Identity,
+        #[index(btree)]
+        pub recipient: spacetimedb::Identity,
+        pub image: spacetimedb::FileId,
+    }
+
     #[spacetimedb::table(accessor = has_special_stuff)]
     pub struct HasSpecialStuff {
         pub identity: spacetimedb::Identity,
