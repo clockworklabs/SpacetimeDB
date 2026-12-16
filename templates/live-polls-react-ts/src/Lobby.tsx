@@ -1,7 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, ChartColumn, Hash, Plus, X } from 'lucide-react';
 import { useReducer } from 'spacetimedb/react';
-import { CODE_PATTERN, TITLE_LIMIT } from '../spacetimedb/src/limits';
+import {
+  CODE_PATTERN,
+  ROOM_RETENTION_DAYS,
+  TITLE_LIMIT,
+} from '../spacetimedb/src/limits';
 import { Results } from './panels/Results';
 import { reducers } from './module_bindings';
 
@@ -163,6 +167,10 @@ export function Lobby({
               placeholder="e.g. Design meetup"
             />
           </label>
+          <small>
+            Rooms and their data are deleted after {ROOM_RETENTION_DAYS} days
+            with no participants.
+          </small>
           {error && (
             <p role="alert" className="error">
               {error}

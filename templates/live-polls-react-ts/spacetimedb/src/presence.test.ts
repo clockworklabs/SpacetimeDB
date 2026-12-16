@@ -4,6 +4,7 @@ import {
   TestAuth,
 } from 'spacetimedb/server/test-utils';
 import { describe, expect, it } from 'vitest';
+import { ROOM_RETENTION_MICROS } from './limits';
 import spacetime, * as module from './index';
 
 const code = 'M8H2Z9';
@@ -27,6 +28,96 @@ function setup() {
   host(ctx => module.createRoom(ctx, { code: otherCode, title: 'Feedback' }));
   return { test, host, guest, secondTab, view };
 }
+
+describe('Room retention', () => {
+  it('cancels expiry on join and starts a fresh timer when the last tab leaves', () => {
+    const { test, host, guest, secondTab } = setup();
+    const timer = () => test.db.roomExpiry.code.find(code);
+    const first = timer()!;
+    const expire = (row: typeof first) =>
+      test.withReducerTx(TestAuth.internal(), ctx =>
+        module.expireRoom(ctx, { timer: row })
+      );
+    expect(first.scheduledAt).toEqual({
+      tag: 'Time',
+      value: new Timestamp(ROOM_RETENTION_MICROS),
+    });
+    expect(() =>
+      guest(ctx => module.expireRoom(ctx, { timer: first }))
+    ).toThrow('scheduler');
+    expire(first);
+    expect(test.db.room.code.find(code)).not.toBeNull();
+
+    guest(ctx => module.joinRoom(ctx, { code }));
+    secondTab(ctx => module.joinRoom(ctx, { code }));
+    guest(ctx => module.onDisconnect(ctx, {}));
+    expect(timer()).toBeNull();
+    test.clock.set(new Timestamp(ROOM_RETENTION_MICROS));
+    expire(first);
+    expect(test.db.room.code.find(code)).not.toBeNull();
+    secondTab(ctx => module.joinRoom(ctx, { code: otherCode }));
+    const next = timer()!;
+    expect(next.scheduledId).not.toBe(first.scheduledId);
+    expect(next.scheduledAt).toEqual({
+      tag: 'Time',
+      value: new Timestamp(2n * ROOM_RETENTION_MICROS),
+    });
+    test.clock.set(new Timestamp(2n * ROOM_RETENTION_MICROS));
+    expire(first);
+    expect(test.db.room.code.find(code)).not.toBeNull();
+    host(ctx => module.joinRoom(ctx, { code }));
+    expire(next);
+    expect(test.db.room.code.find(code)).not.toBeNull();
+  });
+
+  it('removes only the expired room and its dependent rows', () => {
+    const { test, host, guest } = setup();
+    for (const room of [code, otherCode]) {
+      const poll = {
+        code: room,
+        prompt: 'When?',
+        options: ['Today', 'Tomorrow'],
+        hidden: false,
+        seconds: 10,
+      };
+      host(ctx => module.joinRoom(ctx, { code: room }));
+      host(ctx => module.createPoll(ctx, poll));
+      host(ctx => module.queuePoll(ctx, poll));
+      const pollId = test.db.poll.code.filter(room).next().value!.id;
+      guest(ctx => module.vote(ctx, { code: room, pollId, choice: 1 }));
+      guest(ctx => module.askQuestion(ctx, { code: room, text: 'Where?' }));
+      const questionId = test.db.question.code.filter(room).next().value!.id;
+      guest(ctx => module.toggleUpvote(ctx, { code: room, questionId }));
+    }
+    host(ctx => module.react(ctx, { code: otherCode, kind: 'heart' }));
+    host(ctx => module.joinRoom(ctx, { code }));
+    guest(ctx => module.joinRoom(ctx, { code }));
+    guest(ctx => module.react(ctx, { code, kind: 'heart' }));
+    guest(ctx => module.leaveRoom(ctx, { code }));
+    host(ctx => module.onDisconnect(ctx, {}));
+    const { db } = test;
+    const timer = db.roomExpiry.code.find(code)!;
+    test.clock.set(new Timestamp(ROOM_RETENTION_MICROS));
+    test.withReducerTx(TestAuth.internal(), ctx =>
+      module.expireRoom(ctx, { timer })
+    );
+    for (const table of [
+      db.room,
+      db.roomActivity,
+      db.poll,
+      db.pollVote,
+      db.draft,
+      db.question,
+      db.questionUpvote,
+      db.reaction,
+    ]) {
+      expect([...table.iter()].map(row => row.code)).toEqual([otherCode]);
+    }
+    expect([...db.pollCloseTimer.iter()].map(row => row.pollId)).toEqual([
+      db.poll.code.filter(otherCode).next().value!.id,
+    ]);
+  });
+});
 
 describe('Room attendance', () => {
   it('counts people across tabs and removes only the connection that leaves', () => {

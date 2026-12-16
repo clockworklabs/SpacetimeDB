@@ -127,6 +127,13 @@ export const RoomByCode = __t.object('RoomByCode', {
 });
 export type RoomByCode = __Infer<typeof RoomByCode>;
 
+export const RoomExpiry = __t.object('RoomExpiry', {
+  scheduledId: __t.u64(),
+  scheduledAt: __t.scheduleAt(),
+  code: __t.string(),
+});
+export type RoomExpiry = __Infer<typeof RoomExpiry>;
+
 export const RoomPolls = __t.object('RoomPolls', {
   code: __t.string(),
 });

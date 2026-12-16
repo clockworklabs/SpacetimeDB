@@ -39,7 +39,7 @@ The QR code contains the current page URL. A localhost link works only on this c
 - `src/useRoom.ts` subscribes to seven views for the current room and refreshes only the views that change. `src/Audience.tsx` subscribes separately to new reactions. `src/panels/` contains the poll and Q&A controls.
 - `src/main.tsx` saves the identity token in local storage for this database. Use the same browser profile and room link to return as host. Clearing site data loses that access.
 
-This example allows 200 questions per room. Rooms persist until you remove the data. Codes are invitations, not authentication. For public events, consider sign-in, limits on requests, and a retention policy.
+This example allows 200 questions per room. An empty room expires after 30 days, including its polls, ballots, drafts and questions. Joining cancels the timer. The last person to leave starts a new one. Existing rooms from earlier versions get a timer the next time they empty. Codes are invitations, not authentication. For public events, consider sign-in, limits on requests, and a retention period that fits the event.
 
 ## Development
 

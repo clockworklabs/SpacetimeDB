@@ -3,6 +3,7 @@ import spacetime from './schema';
 
 export default spacetime;
 export * from './reducers';
+export { expireRoom } from './retention';
 export * from './views';
 export {
   joinRoom,

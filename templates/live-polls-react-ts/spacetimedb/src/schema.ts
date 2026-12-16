@@ -10,6 +10,15 @@ export const room = table(
   }
 );
 
+export const roomExpiry = table(
+  { name: 'room_expiry' },
+  {
+    scheduledId: t.u64().primaryKey().autoInc(),
+    scheduledAt: t.scheduleAt(),
+    code: t.string().unique(),
+  }
+);
+
 export const poll = table(
   {
     name: 'poll',
@@ -87,7 +96,7 @@ export const pollVote = table(
   },
   {
     id: t.u64().primaryKey().autoInc(),
-    code: t.string(),
+    code: t.string().index('btree'),
     voter: t.identity(),
     pollId: t.u64().index('btree'),
     choice: t.u32(),
@@ -112,7 +121,7 @@ export const questionUpvote = table(
   },
   {
     id: t.u64().primaryKey().autoInc(),
-    code: t.string(),
+    code: t.string().index('btree'),
     voter: t.identity(),
     questionId: t.u64(),
   }
@@ -120,6 +129,7 @@ export const questionUpvote = table(
 
 export default schema({
   room,
+  roomExpiry,
   poll,
   draft,
   pollCloseTimer,

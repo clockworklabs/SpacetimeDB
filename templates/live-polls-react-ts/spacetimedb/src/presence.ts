@@ -7,6 +7,7 @@ import {
   type ReducerCtx,
 } from 'spacetimedb/server';
 import { attendance, reaction, roomActivity } from './presenceSchema';
+import { scheduleExpiry } from './retention';
 import spacetime, { type poll } from './schema';
 
 const roomCode = { code: t.string() };
@@ -80,10 +81,13 @@ function changeAttendance(
   });
 }
 
-function removeTab(db: Context['db'], tab: Infer<typeof attendance.rowType>) {
+function removeTab(ctx: Context, tab: Infer<typeof attendance.rowType>) {
+  const { db } = ctx;
   const activity = activityFor(db, tab.code);
   db.attendance.connectionId.delete(tab.connectionId);
   changeAttendance(db, activity, tab.attendee, -1);
+  if (db.attendance.code.filter(tab.code).next().done)
+    scheduleExpiry(ctx, tab.code);
 }
 
 export const joinRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
@@ -96,19 +100,22 @@ export const joinRoom = spacetime.reducer(roomCode, (ctx, { code }) => {
     activityFor(db, code);
     return;
   }
-  if (current) removeTab(db, current);
-  changeAttendance(db, activityFor(db, code), sender, 1);
+  if (current) removeTab(ctx, current);
+  const activity = activityFor(db, code);
+  if (activity.online === 0) db.roomExpiry.code.delete(code);
+  changeAttendance(db, activity, sender, 1);
   db.attendance.insert({ connectionId, code, attendee: sender });
 });
 
-function leave({ connectionId, db, sender }: Context, code?: string) {
+function leave(ctx: Context, code?: string) {
+  const { connectionId, db, sender } = ctx;
   if (!connectionId) return;
   const tab = db.attendance.connectionId.find(connectionId);
   if (
     tab?.attendee.isEqual(sender) &&
     (code === undefined || tab.code === code)
   ) {
-    removeTab(db, tab);
+    removeTab(ctx, tab);
   }
 }
 

@@ -17,6 +17,7 @@ import {
   TITLE_LIMIT,
 } from './limits';
 import { activityFor, activitySnapshot, isOnline } from './presence';
+import { scheduleExpiry } from './retention';
 import spacetime, { pollCloseTimer } from './schema';
 
 type Context = ReducerCtx<InferSchema<typeof spacetime>>;
@@ -94,6 +95,7 @@ export const createRoom = spacetime.reducer(
       host: ctx.sender,
     });
     ctx.db.roomActivity.insert({ code, online: 0, ...idle });
+    scheduleExpiry(ctx, code);
   }
 );
 

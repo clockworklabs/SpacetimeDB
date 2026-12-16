@@ -165,6 +165,10 @@ body:has(dialog[open]) {
   display: grid;
   gap: 24px;
 }
+.create-form small {
+  color: var(--muted);
+  line-height: 1.5;
+}
 .create-form label {
   display: grid;
   gap: 10px;
