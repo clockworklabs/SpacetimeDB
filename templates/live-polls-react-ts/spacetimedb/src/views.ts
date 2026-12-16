@@ -10,7 +10,6 @@ import spacetime, {
 
 const roomCode = { code: t.string() };
 
-// Room views stay in the query engine so writes in one room stay scoped to that room.
 export const roomByCode = spacetime.anonymousView(
   { name: 'room_by_code', public: true },
   roomCode,
@@ -42,14 +41,13 @@ export const roomQuestions = spacetime.anonymousView(
   (ctx, { code }) => ctx.from.question.where(row => row.code.eq(code))
 );
 
+// Exact index lookups let a vote refresh only that voter's view in this room.
 export const myVotes = spacetime.view(
   { name: 'my_votes', public: true },
   roomCode,
   t.array(pollVote.rowType),
   (ctx, { code }) =>
-    ctx.from.pollVote.where(row =>
-      row.code.eq(code).and(row.voter.eq(ctx.sender))
-    )
+    Array.from(ctx.db.pollVote.byRoomAndVoter.filter([code, ctx.sender]))
 );
 
 export const myUpvotes = spacetime.view(
@@ -57,7 +55,5 @@ export const myUpvotes = spacetime.view(
   roomCode,
   t.array(questionUpvote.rowType),
   (ctx, { code }) =>
-    ctx.from.questionUpvote.where(row =>
-      row.code.eq(code).and(row.voter.eq(ctx.sender))
-    )
+    Array.from(ctx.db.questionUpvote.byRoomAndVoter.filter([code, ctx.sender]))
 );

@@ -74,6 +74,11 @@ export const pollVote = table(
     name: 'poll_vote',
     indexes: [
       {
+        accessor: 'byRoomAndVoter',
+        algorithm: 'btree',
+        columns: ['code', 'voter'],
+      },
+      {
         accessor: 'byRoomVoterAndPoll',
         algorithm: 'btree',
         columns: ['code', 'voter', 'pollId'],
@@ -93,6 +98,11 @@ export const questionUpvote = table(
   {
     name: 'question_upvote',
     indexes: [
+      {
+        accessor: 'byRoomAndVoter',
+        algorithm: 'btree',
+        columns: ['code', 'voter'],
+      },
       {
         accessor: 'byRoomVoterAndQuestion',
         algorithm: 'btree',
