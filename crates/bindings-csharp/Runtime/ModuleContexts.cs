@@ -221,9 +221,9 @@ public sealed partial class ProcedureContext
         }
         var selected = (ProcedureContext)MemberwiseClone();
 #if !SPACETIMEDB_WASM_RUNTIME
-        selected.Db = new Local { InstanceId = instanceId };
+        selected._db = new Local { InstanceId = instanceId };
 #else
-        selected.Db = Local.ForInstance(instanceId);
+        selected._db = Local.ForInstance(instanceId);
 #endif
         selected.SelectionSource = SelectionSource ?? this;
         return selected;
@@ -234,7 +234,7 @@ public sealed partial class ProcedureContext
             ModuleInstanceId
         );
 
-    internal int ModuleInstanceId => Db.InstanceId;
+    internal int ModuleInstanceId => _db.InstanceId;
 
     internal ProcedureContext(
         Identity identity,
@@ -243,9 +243,9 @@ public sealed partial class ProcedureContext
         Timestamp time,
         int instanceId = 0
     )
-        : base(identity, connectionId, random, time) => Db = Local.ForInstance(instanceId);
+        : base(identity, connectionId, random, time) => _db = Local.ForInstance(instanceId);
 
-    protected internal override global::SpacetimeDB.LocalBase CreateLocal() => Db;
+    protected internal override global::SpacetimeDB.LocalBase CreateLocal() => _db;
 
     protected override global::SpacetimeDB.ProcedureTxContextBase CreateTxContext(
         Internal.TxContext inner
@@ -268,10 +268,12 @@ public sealed partial class ProcedureContext
         Action? afterCommit
     )
         : base(backend, clock, sender, connectionId, random, auth, http, afterCommit) =>
-        Db = new Local();
+        _db = new Local();
 #endif
 
-    public Local Db { get; private set; }
+    // Table access goes through the transaction context: `ctx.WithTx(tx => tx.Db...)`.
+    // Procedures run outside a transaction, so this handle is only used to build one.
+    private Local _db;
 
     public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body)
     {

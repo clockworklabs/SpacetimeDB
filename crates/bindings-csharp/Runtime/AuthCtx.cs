@@ -8,8 +8,10 @@ public sealed class AuthCtx
     private static byte[] jwtBuffer = new byte[0x10_000];
 #endif
 
-    // Computed on first use, since comparing the sender with the database's Identity needs a host call.
-    private readonly Lazy<bool> _isInternal;
+    private readonly Identity _sender;
+
+    // Computed on first use, since the database's Identity is unavailable in managed module tests.
+    private bool? _isInternal;
     private readonly Lazy<JwtClaims?> _jwtLazy;
 
 #if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
@@ -20,17 +22,15 @@ public sealed class AuthCtx
 
     private AuthCtx(bool isInternal, Func<JwtClaims?> jwtFactory)
     {
-        _isInternal = new Lazy<bool>(() => isInternal);
+        _isInternal = isInternal;
         _jwtLazy = new Lazy<JwtClaims?>(jwtFactory);
     }
 #endif
 
     private AuthCtx(Identity sender, Func<JwtClaims?> jwtFactory)
     {
-        _isInternal = new Lazy<bool>(
-            () => sender == Internal.IReducerContext.GetDatabaseIdentity()
-        );
-        _jwtLazy = new Lazy<JwtClaims?>(() => jwtFactory?.Invoke());
+        _sender = sender;
+        _jwtLazy = new Lazy<JwtClaims?>(jwtFactory);
     }
 
     /// <summary>
@@ -102,7 +102,8 @@ public sealed class AuthCtx
     /// True if the sender of this invocation is this database, as for scheduled reducers.
     /// False in init, whose sender is the owner.
     /// </summary>
-    public bool IsInternal => _isInternal.Value;
+    public bool IsInternal =>
+        _isInternal ??= _sender == Internal.IReducerContext.GetDatabaseIdentity();
 
     /// <summary>
     /// Check if there is a JWT present.
