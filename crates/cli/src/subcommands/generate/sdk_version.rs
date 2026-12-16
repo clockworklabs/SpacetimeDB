@@ -22,7 +22,7 @@ fn requirement(language: Language) -> Option<SdkRequirement> {
     match language {
         Language::TypeScript => Some(SdkRequirement {
             name: "TypeScript spacetimedb",
-            minimum: Version::new(2, 16, 0),
+            minimum: Version::new(2, 20, 0),
             detect: typescript_sdk,
         }),
         _ => None,
@@ -192,8 +192,8 @@ mod tests {
         let installed = root.path().join("node_modules/spacetimedb/package.json");
         for (version, warns) in [
             ("2.13.9", true),
-            ("2.16.0-rc.1", true),
-            ("2.16.0", false),
+            ("2.20.0-rc.1", true),
+            ("2.20.0", false),
             ("3.0.0", false),
         ] {
             write(&installed, serde_json::json!({"name":"spacetimedb", "version":version}));
@@ -211,7 +211,7 @@ mod tests {
             assert_eq!(message.is_some(), warns, "{version}");
             if let Some(message) = message {
                 assert!(message.contains(version));
-                assert!(message.contains("2.16.0 or later"));
+                assert!(message.contains("2.20.0 or later"));
                 assert!(message.contains("Upgrade"));
             }
         }
@@ -232,7 +232,7 @@ mod tests {
             serde_json::json!({"dependencies":{"spacetimedb":"^2.15.0"}}),
         );
         let lock = root.path().join("package-lock.json");
-        for (version, warns) in [("2.15.0", true), ("2.16.0", false)] {
+        for (version, warns) in [("2.15.0", true), ("2.20.0", false)] {
             write(
                 &lock,
                 serde_json::json!({"packages":{"node_modules/spacetimedb":{"version":version}}}),
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn handles_exact_manifest_versions_and_leaves_other_languages_alone() {
         let root = tempfile::tempdir().unwrap();
-        for (version, warns) in [("2.15.0", true), ("2.16.0", false), ("^2.16.0", true)] {
+        for (version, warns) in [("2.15.0", true), ("2.20.0", false), ("^2.20.0", true)] {
             write(
                 &root.path().join("package.json"),
                 serde_json::json!({"devDependencies":{"spacetimedb":version}}),

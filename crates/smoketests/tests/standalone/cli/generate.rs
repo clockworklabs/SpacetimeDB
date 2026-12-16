@@ -66,10 +66,10 @@ fn cli_generate_requires_sdk_upgrade_before_changing_bindings() {
 
     std::fs::write(
         project.path().join("package.json"),
-        r#"{"dependencies":{"spacetimedb":"^2.16.0"}}"#,
+        r#"{"dependencies":{"spacetimedb":"^2.20.0"}}"#,
     )
     .unwrap();
-    std::fs::write(&installed_sdk, r#"{"name":"spacetimedb","version":"2.16.0"}"#).unwrap();
+    std::fs::write(&installed_sdk, r#"{"name":"spacetimedb","version":"2.20.0"}"#).unwrap();
     let generated = generate();
     assert!(
         generated.status.success(),
