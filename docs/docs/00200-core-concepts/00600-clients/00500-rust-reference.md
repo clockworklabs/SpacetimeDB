@@ -88,6 +88,7 @@ Construct a `DbConnection` by calling `DbConnection::builder()` and chaining con
 | [`on_connect_error` callback](#callback-on_connect_error)     | Register a callback to run if the connection is rejected or the host is unreachable. |
 | [`on_disconnect` callback](#callback-on_disconnect)           | Register a callback to run when the connection ends.                                 |
 | [`with_token` method](#method-with_token)                     | Supply a token to authenticate with the remote database.                             |
+| [Automatic reconnection](#automatic-reconnection)           | Configure retry backoff, reconnect callbacks, and token refresh.                      |
 | [`build` method](#method-build)                               | Finalize configuration and connect.                                                  |
 
 #### Method `with_uri`
@@ -339,6 +340,8 @@ trait DbContext {
 ```
 
 Gracefully close the `DbConnection`. Returns an `Err` if the connection is already disconnected.
+
+The close request is queued, so keep advancing the connection (for example, with `run_threaded`, `run_async`, or `frame_tick`) until shutdown is processed. Once an established connection ends, its `on_disconnect` callback runs even if another mutation was queued after the close request. Do not queue new reducer or procedure calls after requesting shutdown; they cannot be sent after the connection closes.
 
 ### Subscribe to queries
 
@@ -674,7 +677,17 @@ trait DbContext {
 }
 ```
 
-`true` if the connection has not yet disconnected. Note that a connection `is_active` when it is constructed, before its [`on_connect` callback](#callback-on_connect) is invoked.
+`true` while the transport is available and the connection is not reconnecting. It can be `true` before the initial [`on_connect` callback](#callback-on_connect) runs. A `false` value does not necessarily mean the connection has permanently ended: check [`is_reconnecting`](#method-is_reconnecting) and keep advancing the connection during recovery.
+
+#### Method `is_reconnecting`
+
+```rust
+trait DbContext {
+    fn is_reconnecting(&self) -> bool;
+}
+```
+
+`true` while waiting for or establishing an [automatic reconnect](#automatic-reconnection). During this interval, `is_active()` is false and cached rows remain readable but may be stale. Keep calling `frame_tick()` or leave the connection's runner active; gating message advancement on `is_active()` prevents recovery. Regenerate older Rust bindings to expose this method.
 
 ## Type `EventContext`
 

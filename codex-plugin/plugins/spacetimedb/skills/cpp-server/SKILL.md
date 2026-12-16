@@ -119,6 +119,65 @@ ctx.db[entity_id].delete_by_key(entityId);
 
 Note: Bracket notation `ctx.db[accessor]` is used for all table access. The accessor name comes from `SPACETIMEDB_TABLE` and `FIELD_*` macros.
 
+## Inter-Database Communication
+
+Generate receiver bindings for the receiving module's source using a named
+`dependencies` entry in the sending database's `spacetime.json`, then run
+`spacetime generate`. For a dependency named `game_world`, include
+`<game_world/bindings.h>` from `<sending module-path>/remote_bindings` (add that
+directory to your include path, as `basic-cpp` does). Without a dependency name,
+direct `spacetime generate --bindings module --lang cpp` uses namespace
+`remote_module`, not `game_world`.
+
+Given a receiver with an ordinary `admit_player(std::string name)` reducer, the
+following complete sender uses its generated outbox row:
+
+```cpp
+#include <spacetimedb.h>
+#include <game_world/bindings.h>
+using namespace SpacetimeDB;
+namespace gw = game_world;
+
+SPACETIMEDB_OUTBOX_FOR(gw::reducers::admit_player, admit_player_outbox)
+using AdmitPlayerOutbox = gw::reducers::admit_player::outbox_row;
+
+SPACETIMEDB_REDUCER(send_to_world, ReducerContext ctx,
+                    gw::Identity world, std::string name) {
+    ctx.db[admit_player_outbox].insert(AdmitPlayerOutbox{0, world, name});
+    return Ok();
+}
+
+SPACETIMEDB_REDUCER_ON_RESULT(admit_player_outbox, on_admit_player_result,
+                              ReducerContext ctx, AdmitPlayerOutbox row,
+                              OutboxResult result) {
+    if (result.is_err()) {
+        LOG_WARN(row.name + " was not admitted: " + result.unwrap_err());
+    }
+    return Ok();
+}
+```
+
+- `SPACETIMEDB_OUTBOX_FOR(receiver, accessor)` declares a private table with
+  generated `msg_id`, `target`, and receiver-parameter fields. An optional third
+  argument overrides the table's canonical name. It is unavailable for reducers
+  with parameters named `msg_id`, `target`, or a C++ keyword; use a manual outbox.
+- For custom fields, use `SPACETIMEDB_OUTBOX_TABLE(Row, accessor, Public|Private,
+  receiver)`, `FIELD_PrimaryKeyAutoInc(accessor, messageIdField)` on a `uint64_t`,
+  and `FIELD_Target(accessor, targetField)` on the receiver's `Identity` type.
+  Fields match receiver parameter names; `FIELD_Param(accessor, field, parameter)`
+  maps a different field name. Extra fields are retained for result handling,
+  not sent as arguments.
+- `gw::Identity` is dependency-specific. Convert a plain identity explicitly
+  with `gw::Identity{identity}`; another dependency's identity is not accepted.
+- A result reducer takes `ReducerContext`, the exact outbox row type, and
+  `OutboxResult`, all by value, and returns `Ok()` or `Err(...)`.
+
+See the concepts skill for delivery, transaction and insert-only rules, and the
+[IDC guide](https://spacetimedb.com/docs/databases/inter-database-communication)
+for the matching receiver and a manual-outbox example. Regenerate bindings when
+the receiver changes. Test delivery and result callbacks against a running
+server; compiling the sender alone does not exercise them.
+
 ## Lifecycle Hooks
 
 ```cpp

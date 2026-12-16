@@ -25,6 +25,10 @@ The following changes are always allowed and will not break existing clients:
 - **Adding new reducers.**
 - **Removing `Unique` constraints.**
 
+:::note Older bindings and newer SDKs
+TypeScript and C# SDKs containing the [row-boundary decoding fix](https://github.com/clockworklabs/SpacetimeDB/pull/6091) can read rows with appended columns using bindings generated from the older schema: they skip the trailing fields they do not know. Older SDK versions may fail to decode those rows; keeping old bindings is not the same as keeping an old SDK. Regenerate bindings to access the new fields. Removing, reordering, or changing the types of existing columns is not covered by this compatibility.
+:::
+
 ## Changing a table's cache policy
 
 To change which storage tiers an existing table can use, update its [cache policy](../../00300-tables/00700-storage-and-cache-policies.md) in your module and republish. For a database named `my-database` on Maincloud, use:
@@ -70,7 +74,9 @@ The following changes cannot be performed with automatic migration and will caus
 
 ## Working with Forbidden Changes
 
-If you need to make changes that aren't supported by automatic migration, see [Incremental Migrations](./00300-incremental-migrations.md) for a production-ready pattern that allows complex schema changes without downtime or data loss.
+These restrictions apply to **automatic** migration. For a staged rollout that keeps old clients working, use [Incremental Migrations](./00300-incremental-migrations.md). Rust development builds also support the manual migration API described below.
+
+`--break-clients` only approves a plan that can already be executed; it does not make an unsupported schema transformation possible.
 
 For development and testing, you can use `spacetime publish --delete-data` to completely reset your database, but this should **not** be used in production as it permanently deletes all data.
 
@@ -108,13 +114,20 @@ During automatic migrations, active client connections are maintained and subscr
 - New module versions may remove or change reducers, causing runtime errors for clients calling those reducers
 - Clients won't automatically know about schema changes - you may need to regenerate and update client bindings
 
-## Future Improvements
+## Manual migrations in Rust development builds
 
-The SpacetimeDB team is working on enhanced migration capabilities, including:
+:::caution Availability and tooling
+The Rust migration API and host execution landed in [#6025](https://github.com/clockworklabs/SpacetimeDB/pull/6025) and [#6322](https://github.com/clockworklabs/SpacetimeDB/pull/6322), after the 2.18.0 release. Use SDK and server builds containing both changes; do not assume a released SDK or Maincloud deployment includes them. TypeScript modules cannot execute manual migrations, and migration code generation is not yet implemented. This is an advanced source-build workflow, not a `spacetime migrate` command.
+:::
 
-- Support for more complex schema transformations
-- Data migration scripts for table modifications
-- Better tooling for previewing migration impacts
-- Automatic client compatibility checking
+A Rust module can declare a migration for one exact previous module schema. When that schema hash matches, the host combines compatible automatic steps with the manual transformation. Without a match, only the ordinary automatic migration rules apply; an incompatible update still fails.
 
-Check the [SpacetimeDB documentation](https://spacetimedb.com/docs) and [GitHub repository](https://github.com/clockworklabs/SpacetimeDB) for the latest migration features and capabilities.
+- Apply `#[spacetimedb::migration(function = migrate, hash = ...)]` to an **inline module**, conventionally named `dropped`. Its contents are struct definitions. Declare the old versions of the tables that the plan moves under `dropped` (manually changed or removed tables). Keep the old column order, types, canonical names, and index definitions. For scheduled or outbox tables, omit the `scheduled(...)` and `outbox(...)` options in these old declarations.
+- The `hash` argument is the old validated **module schema** hash: a `0x` literal with 64 hexadecimal digits, not the WASM file hash or the publish confirmation token. The current repository tests extract the old artifact's schema with `spacetimedb::host::extract_schema` and hash that `ModuleDef` with `spacetimedb_lib::hash_value`. There is not yet a CLI generator for this setup; do not invent a hash or derive it from `sha256sum` of the artifact.
+- Define `migrate` outside the inline module. With `mod dropped`, the generated context type is `spacetimedb::MigrationContext<Dropped>`. Import `spacetimedb::Table` for table operations, and make old struct fields accessible to the migration function. Read old rows through `ctx.dropped.<accessor>()`; write transformed rows to the new schema through `ctx.db.<accessor>()`. The function can return `Result<(), String>` to reject the update.
+
+The host moves manually changed or removed tables under `dropped`, creates replacement tables where needed, and invokes the migration in the update transaction. **Old rows are not copied automatically.** On success the old tables are dropped, so explicitly copy every row you intend to retain. A returned error or panic rejects the update and rolls back its schema and data changes. A recreated outbox must retain every pending call with its original message ID; otherwise the update fails.
+
+Review the publish plan and coordinate client updates: incompatible changes disconnect clients and still require approval of the client-breaking plan. `--break-clients` is not a data reset; do not add `--delete-data` to bypass a failed migration on a database whose rows you need. Test against a disposable database first, including a deliberately rejected migration and a server restart. For a complete old/new schema, hash-extraction helper, migration function, and rollback checks, see the repository's [manual migration examples and smoketests](https://github.com/clockworklabs/SpacetimeDB/blob/master/crates/smoketests/tests/standalone/manual_migration.rs).
+
+Manual migration is an atomic publish-time transformation, not the lazy, multi-transaction [incremental migration pattern](./00300-incremental-migrations.md). Use that pattern when you need to spread the work over time or keep old and new clients operating together.

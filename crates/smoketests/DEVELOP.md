@@ -18,6 +18,12 @@ cargo smoketest test_sql_format
 cargo smoketest "cli::"  # Run all CLI tests
 ```
 
+### CLI Command Timeouts
+
+The harness's blocking CLI command and module-build helpers use a 300-second timeout per invocation by default. Background subscription streams are not covered by this timeout. A timeout fails the test and reports the command and captured output; output may be unavailable if a descendant process keeps a pipe open.
+
+Set `SMOKETEST_CLI_TIMEOUT_SECS` to a nonnegative integer number of seconds to override the per-command limit, for example `SMOKETEST_CLI_TIMEOUT_SECS=600 cargo smoketest` for slow cold builds. An unset or invalid value uses the default. This is a smoketest-harness setting, not a CLI flag or server request timeout.
+
 ### Remote Servers
 
 Run against a standalone-compatible remote server with:

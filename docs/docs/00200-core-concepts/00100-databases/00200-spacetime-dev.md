@@ -15,6 +15,17 @@ This guide covers how to create a new SpacetimeDB database module project.
 
 First, [install the SpacetimeDB CLI](https://spacetimedb.com/install).
 
+## Regenerate Bindings Manually
+
+`spacetime dev` regenerates bindings during development. To regenerate them
+separately, run `spacetime generate` from the project root using your
+`spacetime.json` configuration, or run `npm run spacetime:generate` if your
+TypeScript template provides that script in `package.json`.
+
+Do not assume `npm run generate` exists in a scaffolded TypeScript project.
+`spacetime init` removes template-maintenance scripts that invoke `gen-bindings`:
+that Cargo tool exists only inside the SpacetimeDB repository, not in your app.
+
 ## Interactive Development with `spacetime dev`
 
 The fastest way to get started developing a database module is with `spacetime dev`. This interactive command guides you through creating a new SpacetimeDB project with hot-reloading - whenever you save changes to your module code, SpacetimeDB automatically rebuilds and republishes your module.
