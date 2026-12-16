@@ -18,6 +18,15 @@ use spacetimedb::MigrationContext;
 pub(super) fn migrate(ctx: &MigrationContext<Dropped>) -> Result<(), String> {
     // TODO: Copy the rows of each dropped table into the new tables.
     // Until then, refuse to delete any rows.
+    if ctx.dropped.avatar().count() != 0 {
+        return Err("the new schema removes the `avatar` table; delete this check to discard its rows".into());
+    }
+    if ctx.dropped.file_owner().count() != 0 {
+        return Err("the new schema removes the `file_owner` table; delete this check to discard its rows".into());
+    }
+    if ctx.dropped.gift().count() != 0 {
+        return Err("the new schema removes the `gift` table; delete this check to discard its rows".into());
+    }
     if ctx.dropped.has_special_stuff().count() != 0 {
         return Err("the new schema removes the `has_special_stuff` table; delete this check to discard its rows".into());
     }
