@@ -67,49 +67,80 @@ fn changed_files(base_ref: &str) -> Result<Vec<PathBuf>> {
     Ok(output.lines().map(Path::new).map(Path::to_path_buf).collect())
 }
 
+/// Reads each reviewer's current opinion on a pull request.
+///
+/// `latestOpinionatedReviews` ignores comment-only reviews and dismissed ones. The REST `reviews`
+/// list and GraphQL's `latestReviews` don't, so with those a comment after an approval hides it.
+const REVIEW_STATUS_QUERY: &str = "
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      author { login }
+      latestOpinionatedReviews(first: 100) {
+        nodes {
+          author { login }
+          state
+        }
+      }
+    }
+  }
+}";
+
 struct ReviewStatus {
     pr_author: String,
-    latest_by_author: HashMap<String, String>,
+    /// Each reviewer's current `APPROVED` or `CHANGES_REQUESTED` state.
+    current_by_author: HashMap<String, String>,
 }
 
 impl ReviewStatus {
     fn fetch(pr_number: u64) -> Result<Self> {
-        let pr_json = cmd!("gh", "api", &format!("repos/{REPO}/pulls/{pr_number}"))
-            .read()
-            .with_context(|| format!("failed to read PR #{pr_number}"))?;
-        let pr: Value = serde_json::from_str(&pr_json)?;
-        let pr_author = pr
-            .pointer("/user/login")
-            .and_then(Value::as_str)
-            .ok_or_else(|| anyhow!("GitHub PR response had no author login"))?
-            .to_string();
-
-        let reviews_json = cmd!(
+        let (owner, name) = REPO.split_once('/').expect("REPO should be owner/name");
+        let response = cmd!(
             "gh",
             "api",
-            &format!("repos/{REPO}/pulls/{pr_number}/reviews?per_page=100")
+            "graphql",
+            "-f",
+            &format!("query={REVIEW_STATUS_QUERY}"),
+            "-f",
+            &format!("owner={owner}"),
+            "-f",
+            &format!("name={name}"),
+            "-F",
+            &format!("number={pr_number}")
         )
         .read()
         .with_context(|| format!("failed to read reviews for PR #{pr_number}"))?;
-        let reviews: Value = serde_json::from_str(&reviews_json)?;
-        let reviews = reviews
-            .as_array()
-            .ok_or_else(|| anyhow!("GitHub reviews response was not an array"))?;
+        Self::from_response(&serde_json::from_str(&response)?)
+    }
 
-        let mut latest_by_author = HashMap::new();
+    fn from_response(response: &Value) -> Result<Self> {
+        let pr = response
+            .pointer("/data/repository/pullRequest")
+            .ok_or_else(|| anyhow!("GitHub response had no pull request"))?;
+        let pr_author = pr
+            .pointer("/author/login")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("GitHub PR response had no author login"))?
+            .to_string();
+        let reviews = pr
+            .pointer("/latestOpinionatedReviews/nodes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| anyhow!("GitHub PR response had no reviews array"))?;
+
+        let mut current_by_author = HashMap::new();
         for review in reviews {
-            let Some(login) = review.pointer("/user/login").and_then(Value::as_str) else {
+            let Some(login) = review.pointer("/author/login").and_then(Value::as_str) else {
                 continue;
             };
             let Some(state) = review.get("state").and_then(Value::as_str) else {
                 continue;
             };
-            latest_by_author.insert(login.to_string(), state.to_string());
+            current_by_author.insert(login.to_string(), state.to_string());
         }
 
         Ok(Self {
             pr_author,
-            latest_by_author,
+            current_by_author,
         })
     }
 
@@ -119,7 +150,7 @@ impl ReviewStatus {
         }
 
         if self
-            .latest_by_author
+            .current_by_author
             .get(reviewer)
             .is_some_and(|state| state == "APPROVED")
         {
@@ -138,7 +169,7 @@ mod review_tests {
     fn required_approver_can_author_the_pr() {
         let review = ReviewStatus {
             pr_author: "cloutiertyler".into(),
-            latest_by_author: HashMap::new(),
+            current_by_author: HashMap::new(),
         };
         assert!(review.require("cloutiertyler").is_ok());
     }
@@ -147,14 +178,33 @@ mod review_tests {
     fn other_authors_still_need_the_required_approver() {
         let mut review = ReviewStatus {
             pr_author: "another-author".into(),
-            latest_by_author: HashMap::new(),
+            current_by_author: HashMap::new(),
         };
         assert!(review.require("cloutiertyler").is_err());
 
         review
-            .latest_by_author
+            .current_by_author
             .insert("cloutiertyler".into(), "APPROVED".into());
         assert!(review.require("cloutiertyler").is_ok());
+    }
+
+    #[test]
+    fn reads_current_reviews_from_github_response() {
+        let response = serde_json::json!({
+            "data": { "repository": { "pullRequest": {
+                "author": { "login": "another-author" },
+                "latestOpinionatedReviews": { "nodes": [
+                    { "author": { "login": "cloutiertyler" }, "state": "APPROVED" },
+                    { "author": { "login": "jdetter" }, "state": "CHANGES_REQUESTED" },
+                    { "author": null, "state": "APPROVED" },
+                ] },
+            } } }
+        });
+
+        let review = ReviewStatus::from_response(&response).unwrap();
+        assert!(review.require("cloutiertyler").is_ok());
+        assert!(review.require("jdetter").is_err());
+        assert!(review.require("bfops").is_err());
     }
 }
 
