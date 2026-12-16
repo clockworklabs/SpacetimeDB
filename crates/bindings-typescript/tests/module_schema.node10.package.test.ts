@@ -28,7 +28,16 @@ beforeAll(() => {
   const packed = JSON.parse(
     execFileSync(
       'npm',
-      ['pack', '--json', '--ignore-scripts', '--pack-destination', workDir],
+      // `--dry-run=false` because the release dry-run sets npm_config_dry_run,
+      // which would make `npm pack` report a tarball without writing it.
+      [
+        'pack',
+        '--dry-run=false',
+        '--json',
+        '--ignore-scripts',
+        '--pack-destination',
+        workDir,
+      ],
       {
         cwd: packageRoot,
         encoding: 'utf8',
