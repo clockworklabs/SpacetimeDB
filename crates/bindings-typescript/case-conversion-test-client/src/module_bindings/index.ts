@@ -17,11 +17,7 @@ import {
 } from 'spacetimedb';
 const client = createClient(moduleSchema, {
   cliVersion: '2.19.0',
-  tableAliases: {
-    Person2: 'person2',
-    PersonAtLevel2: 'personAtLevel2',
-    Player1: 'player1',
-  },
+  tableAliases: { person_at_level_2: 'personAtLevel2' },
 });
 /** The typed database connection to manage connections to the remote SpacetimeDB instance. This class has type information specific to the generated module. */
 export const DbConnection = client.DbConnection;
