@@ -141,6 +141,30 @@ test('source copies reject symbolic links before changing permissions', { skip: 
   }
 });
 
+test('source copies leave out links that the app ignores', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stack-bench-source-ignored-link-'));
+  const app = join(root, 'app');
+  const snapshot = join(root, 'snapshot');
+  const release = join(app, '.runtime', 'release');
+  try {
+    put(join(app, '.gitignore'), '.runtime/\n');
+    put(join(app, 'src', 'app.ts'), 'export const app = true;\n');
+    put(join(release, 'index.html'), 'built\n');
+    symlinkSync(release, join(app, '.runtime', 'previous'), 'junction');
+
+    snapshotAppSource(app, snapshot);
+    assert.equal(existsSync(join(snapshot, '.runtime', 'previous')), false);
+    assert.equal(hashAppSource(snapshot).sha256, hashAppSource(app).sha256);
+    restoreAppSource(snapshot, app);
+    assert.equal(readFileSync(join(release, 'index.html'), 'utf8'), 'built\n');
+
+    symlinkSync(release, join(app, 'src', 'linked'), 'junction');
+    assert.throws(() => snapshotAppSource(app, snapshot), /unsupported filesystem entry src.linked/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('source snapshots ignore nested node_modules symlinks', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(join(tmpdir(), 'stack-bench-source-dependency-link-'));
   const app = join(root, 'app');

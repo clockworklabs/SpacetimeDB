@@ -74,7 +74,7 @@ function ensureWritable(path: string): void {
   } else accessSync(path, constants.W_OK | (stat.isDirectory() ? constants.X_OK : 0));
 }
 
-function copySourceTree(from: string, to: string, rel = '', writable = false): void {
+function copySourceTree(from: string, to: string, rel = '', writable = false, root = from): void {
   if (!existsSync(from)) return;
   mkdirSync(to, { recursive: true });
   if (writable) ensureWritable(to);
@@ -84,12 +84,14 @@ function copySourceTree(from: string, to: string, rel = '', writable = false): v
     const source = join(from, entry.name);
     const target = join(to, entry.name);
     if (!entry.isDirectory() && (preservedRuntimeFile(childRel) || transientRuntimeFile(source, childRel))) continue;
-    if (entry.isDirectory()) copySourceTree(source, target, childRel, writable);
+    if (entry.isDirectory()) copySourceTree(source, target, childRel, writable, root);
     else if (entry.isFile()) {
       cpSync(source, target, { force: true, dereference: false });
       // Docker's workspace handoff assigns the unprivileged agent afterwards.
       if (writable) ensureWritable(target);
-    } else throw new Error(`application source contains unsupported filesystem entry ${childRel}`);
+    } else if (!appIgnoredFiles(root, [childRel.replaceAll('\\', '/')]).size) {
+      throw new Error(`application source contains unsupported filesystem entry ${childRel}`);
+    }
   }
 }
 
