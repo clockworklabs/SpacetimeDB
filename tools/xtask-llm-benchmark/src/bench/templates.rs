@@ -302,7 +302,7 @@ fn inject_typescript(root: &Path, llm_code: &str) -> anyhow::Result<()> {
 
 /// Remove leading/trailing Markdown fences like ```rust ... ``` or ~~~
 /// Keeps the inner text intact. Always returns an owned String.
-fn strip_code_fences(input: &str) -> String {
+pub(crate) fn strip_code_fences(input: &str) -> String {
     let t = input.trim();
     if !(t.starts_with("```") || t.starts_with("~~~")) {
         return t.to_owned();

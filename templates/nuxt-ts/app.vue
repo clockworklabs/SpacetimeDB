@@ -1,6 +1,7 @@
 <template>
   <ClientOnly>
-    <SpacetimeDBProvider :connection-builder="connectionBuilder">
+    <!-- ClientOnly: connectionBuilder is only undefined on the server. -->
+    <SpacetimeDBProvider :connection-builder="connectionBuilder!">
       <AppContent />
     </SpacetimeDBProvider>
     <template #fallback>

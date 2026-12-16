@@ -8,6 +8,19 @@ use std::path::{Path, PathBuf};
 
 const REPO: &str = "clockworklabs/SpacetimeDB";
 
+// Unlike the REST reviews list and `latestReviews`, `latestOpinionatedReviews` ignores comment-only
+// reviews, so a comment doesn't hide an earlier approval.
+const REVIEWS_QUERY: &str = "
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      latestOpinionatedReviews(first: 100) {
+        nodes { state author { login } }
+      }
+    }
+  }
+}";
+
 #[derive(Parser)]
 #[command(about = "Checks that sensitive CODEOWNERS-controlled files have the required approvals.")]
 struct Cli {
@@ -87,18 +100,28 @@ impl ReviewStatus {
         let reviews_json = cmd!(
             "gh",
             "api",
-            &format!("repos/{REPO}/pulls/{pr_number}/reviews?per_page=100")
+            "graphql",
+            "-F",
+            "owner={owner}",
+            "-F",
+            "repo={repo}",
+            "-F",
+            &format!("number={pr_number}"),
+            "-f",
+            &format!("query={REVIEWS_QUERY}")
         )
+        .env("GH_REPO", REPO)
         .read()
         .with_context(|| format!("failed to read reviews for PR #{pr_number}"))?;
         let reviews: Value = serde_json::from_str(&reviews_json)?;
         let reviews = reviews
-            .as_array()
+            .pointer("/data/repository/pullRequest/latestOpinionatedReviews/nodes")
+            .and_then(Value::as_array)
             .ok_or_else(|| anyhow!("GitHub reviews response was not an array"))?;
 
         let mut latest_by_author = HashMap::new();
         for review in reviews {
-            let Some(login) = review.pointer("/user/login").and_then(Value::as_str) else {
+            let Some(login) = review.pointer("/author/login").and_then(Value::as_str) else {
                 continue;
             };
             let Some(state) = review.get("state").and_then(Value::as_str) else {

@@ -84,6 +84,11 @@ use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 /// Maximum duration of a transaction durability confirmation wait.
 pub const TRANSACTION_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How long an early IDC delivery waits for earlier messages in its stream.
+/// Senders pipeline deliveries, which can arrive out of order. This must stay
+/// well below the sender's request timeout.
+const IDC_HOLD_TIMEOUT: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Default, Clone, From)]
 pub struct DatabaseUpdate {
     pub tables: SmallVec<[DatabaseTableUpdate; 1]>,
@@ -233,6 +238,8 @@ pub struct ModuleInfo {
     /// Signature hashes computed on first IDC use, keyed by fully qualified reducer name.
     /// A new module gets a fresh cache on update or restart.
     reducer_signature_hashes: FxHashMap<ReducerName, OnceLock<Hash>>,
+    /// Wakes early IDC deliveries after any inbound IDC outcome is recorded.
+    idc_outcome_recorded: tokio::sync::Notify,
     /// The identity of the module.
     pub owner_identity: Identity,
     /// The identity of the database.
@@ -367,6 +374,7 @@ impl ModuleInfo {
         Arc::new(ModuleInfo {
             module_def: Arc::new(module_def),
             reducer_signature_hashes,
+            idc_outcome_recorded: tokio::sync::Notify::new(),
             owner_identity,
             database_identity,
             module_hash,
@@ -1633,8 +1641,31 @@ pub enum UpdateDatabaseResult {
         durable_offset: Option<DurableOffset>,
     },
     AutoMigrateError(Box<ErrorStream<AutoMigrateError>>),
-    ErrorExecutingMigration(anyhow::Error),
+    ErrorExecutingMigration(MigrationExecutionError),
 }
+
+#[derive(Debug)]
+pub enum MigrationExecutionError {
+    User(UserMigrationExecutionError),
+    Other(anyhow::Error),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the migration returned an error: {0}")]
+pub struct UserMigrationExecutionError(pub Box<str>);
+
+impl From<Box<str>> for UserMigrationExecutionError {
+    fn from(msg: Box<str>) -> Self {
+        Self(msg)
+    }
+}
+
+impl From<anyhow::Error> for MigrationExecutionError {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Other(e)
+    }
+}
+
 impl UpdateDatabaseResult {
     /// Check if a database update was successful.
     pub fn was_successful(&self) -> bool {
@@ -1677,7 +1708,7 @@ impl From<UpdateEnvironmentResult> for UpdateDatabaseResult {
                 tx_offset,
                 durable_offset,
             },
-            UpdateEnvironmentResult::ErrorExecutingMigration(e) => Self::ErrorExecutingMigration(e),
+            UpdateEnvironmentResult::ErrorExecutingMigration(e) => Self::ErrorExecutingMigration(e.into()),
         }
     }
 }
@@ -2270,14 +2301,15 @@ impl ModuleHost {
 
     pub async fn disconnect_client(&self, client_id: ClientActorId) {
         log::trace!("disconnecting client {client_id}");
-        if let Err(e) = call_instance!(
+        if let Err(e @ NoSuchModule) = call_instance!(
             self,
             "disconnect_client",
             client_id,
             |client_id, inst| inst.disconnect_client(client_id),
             |client_id, inst| inst.disconnect_client(client_id).await,
         ) {
-            log::error!("Error from client_disconnected transaction: {e}");
+            // Skipping client disconnect callback: module host is already closed.
+            log::warn!("Error from client_disconnected transaction: {e}");
         }
     }
 
@@ -2962,11 +2994,55 @@ impl ModuleHost {
     ///
     /// # Caller Requirements
     ///
-    /// The caller handles authentication and the connection lifecycle. Send messages
-    /// in sequence order. Overlapping retries are safe, but out-of-order deliveries
-    /// are rejected rather than buffered for pipelining. Before replying, the caller
-    /// must wait for the returned transaction offset to become durable, including for replays.
+    /// The caller handles authentication and the connection lifecycle. Overlapping
+    /// retries are safe. A delivery that arrives before earlier messages in its stream
+    /// waits up to [`IDC_HOLD_TIMEOUT`] for them, then returns
+    /// [`IdcDeliveryFailure::OutOfOrder`]. Before replying, the caller must wait for
+    /// the returned transaction offset to become durable, including for replays.
     pub async fn call_idc_reducer(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        reducer_name: &str,
+        args: FunctionArgs,
+        stream_id: u64,
+        seq: u64,
+        ack_prefix: u64,
+        expected_signature_hash: Hash,
+    ) -> Result<IdcReducerCallOutcome, IdcDeliveryFailure> {
+        let deadline = tokio::time::Instant::now() + IDC_HOLD_TIMEOUT;
+        loop {
+            // Register before trying so an outcome recorded in between still wakes us.
+            let recorded = self.info.idc_outcome_recorded.notified();
+            tokio::pin!(recorded);
+            recorded.as_mut().enable();
+            let result = self
+                .try_call_idc_reducer(
+                    caller_identity,
+                    caller_connection_id,
+                    reducer_name,
+                    args.clone(),
+                    stream_id,
+                    seq,
+                    ack_prefix,
+                    expected_signature_hash,
+                )
+                .await;
+            match result {
+                // Try again after the next recorded outcome, which may be the one this delivery needs.
+                Err(IdcDeliveryFailure::OutOfOrder { .. })
+                    if tokio::time::timeout_at(deadline, recorded).await.is_ok() => {}
+                Ok(IdcReducerCallOutcome::Recorded(_)) => {
+                    self.info.idc_outcome_recorded.notify_waiters();
+                    return result;
+                }
+                _ => return result,
+            }
+        }
+    }
+
+    /// Process the delivery once. See [`Self::call_idc_reducer`].
+    async fn try_call_idc_reducer(
         &self,
         caller_identity: Identity,
         caller_connection_id: ConnectionId,

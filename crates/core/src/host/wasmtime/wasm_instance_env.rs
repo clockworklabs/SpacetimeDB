@@ -9,7 +9,7 @@ use crate::error::NodesError;
 use crate::host::instance_env::{ChunkPool, InstanceEnv};
 use crate::host::wasm_common::instrumentation::{span, CallTimes};
 use crate::host::wasm_common::module_host_actor::{
-    deserialize_view_rows, run_query_for_view, ExecutionTimings, ViewResult, ViewReturnData,
+    deserialize_view_rows, run_query_for_view, ExecutionTimings, InstanceOp, ViewResult, ViewReturnData,
 };
 use crate::host::wasm_common::{err_to_errno_and_log, RowIterIdx, RowIters, TimingSpan, TimingSpanIdx, TimingSpanSet};
 use crate::host::AbiCall;
@@ -206,7 +206,7 @@ impl Drop for WasmMemoryBytesMetric {
 }
 
 type WasmResult<T> = Result<T, WasmError>;
-type RtResult<T> = anyhow::Result<T>;
+type RtResult<T> = wasmtime::Result<T>;
 
 /// Wraps an `InstanceEnv` with the magic necessary to push
 /// and pull bytes from webassembly memory.
@@ -233,7 +233,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    fn alloc_bytes_source_id(&mut self) -> RtResult<BytesSourceId> {
+    fn alloc_bytes_source_id(&mut self) -> anyhow::Result<BytesSourceId> {
         let id = self.next_bytes_source_id;
         self.next_bytes_source_id = id
             .checked_add(1)
@@ -253,7 +253,7 @@ impl WasmInstanceEnv {
     /// Binds `bytes` to the environment and assigns it an ID.
     ///
     /// If `bytes` is empty, `BytesSourceId::INVALID` is returned.
-    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         // Pass an invalid source when the bytes were empty.
         // This allows the module to avoid allocating and make a system call in those cases.
         if bytes.is_empty() {
@@ -264,7 +264,7 @@ impl WasmInstanceEnv {
     }
 
     /// Allocate a valid source even for an empty value when zero means absence.
-    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         if bytes.len() > u32::MAX as usize {
             // There's no inherent reason we need to error here,
             // other than that it makes it impossible to report the length in `bytes_source_remaining_length`
@@ -283,7 +283,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         self.create_bytes_source(bytes)
     }
 
@@ -349,21 +349,16 @@ impl WasmInstanceEnv {
     ///
     /// Returns the handle used by reducers and procedures to read from `args`
     /// as well as the handle used to write the reducer error message or procedure return value.
-    pub fn start_funcall(
-        &mut self,
-        name: NamespacedIdentifier,
-        args: bytes::Bytes,
-        ts: Timestamp,
-        func_type: FuncCallType,
-    ) -> (BytesSourceId, u32) {
+    pub fn start_funcall<O: InstanceOp>(&mut self, op: &O) -> (BytesSourceId, u32) {
         // Create the output sink.
         // Reducers which fail will write their error message here.
         // Procedures will write their result here.
         let result_sink = self.create_bytes_sink();
 
-        let args = self.create_bytes_source(args).unwrap();
+        let args = self.create_bytes_source(op.args()).unwrap();
 
-        self.instance_env.start_funcall(name, ts, func_type);
+        self.instance_env
+            .start_funcall(op.name().clone(), op.timestamp(), op.call_type());
 
         (args, result_sink)
     }
@@ -452,9 +447,11 @@ impl WasmInstanceEnv {
 
     fn convert_wasm_result<T: From<u16>>(func: AbiCall, err: WasmError) -> RtResult<T> {
         match err {
-            WasmError::Db(err) => err_to_errno_and_log(func, err).map(|(code, _)| code),
+            WasmError::Db(err) => err_to_errno_and_log(func, err)
+                .map(|(code, _)| code)
+                .map_err(wasmtime::Error::from_anyhow),
             WasmError::BufferTooSmall => Ok(errno::BUFFER_TOO_SMALL.get().into()),
-            WasmError::Wasm(err) => Err(err),
+            WasmError::Wasm(err) => Err(wasmtime::Error::from_anyhow(err)),
         }
     }
 
@@ -1804,7 +1801,7 @@ impl WasmInstanceEnv {
                         caller.data_mut().instance_env.take_procedure_tx_offset();
                     }
                     // Return a host error (trap), never a retryable ABI errno.
-                    confirmed.map(|()| 0)
+                    confirmed.map(|()| 0).map_err(wasmtime::Error::from_anyhow)
                 }
                 None => result,
             };
