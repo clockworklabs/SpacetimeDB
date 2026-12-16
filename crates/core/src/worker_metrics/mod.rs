@@ -377,6 +377,11 @@ metrics_group!(
         #[labels(node_id: str)]
         pub bsatn_rlb_pool_dropped: IntGaugeVec,
 
+        #[name = bsatn_rlb_pool_oversized_dropped]
+        #[help = "Total number of buffers dropped by the `BsatnRowListBuilderPool` for being above its 64 KiB buffer cap"]
+        #[labels(node_id: str)]
+        pub bsatn_rlb_pool_oversized_dropped: IntGaugeVec,
+
         #[name = bsatn_rlb_pool_new_allocated]
         #[help = "Total number of fresh buffers allocated by the `BsatnRowListBuilderPool`"]
         #[labels(node_id: str)]
@@ -811,7 +816,7 @@ pub fn spawn_page_pool_stats(node_id: String, page_pool: PagePool) {
                 dropped_pages.set(page_pool.dropped_count() as i64);
                 new_pages.set(page_pool.new_allocated_count() as i64);
                 reused_pages.set(page_pool.reused_count() as i64);
-                returned_pages.set(page_pool.reused_count() as i64);
+                returned_pages.set(page_pool.returned_count() as i64);
 
                 sleep(Duration::from_secs(10)).await;
             }
@@ -825,6 +830,9 @@ pub fn spawn_bsatn_rlb_pool_stats(node_id: String, pool: BsatnRowListBuilderPool
         spawn(async move {
             let resident_bytes = WORKER_METRICS.bsatn_rlb_pool_resident_bytes.with_label_values(&node_id);
             let dropped_pages = WORKER_METRICS.bsatn_rlb_pool_dropped.with_label_values(&node_id);
+            let oversized_dropped = WORKER_METRICS
+                .bsatn_rlb_pool_oversized_dropped
+                .with_label_values(&node_id);
             let new_pages = WORKER_METRICS.bsatn_rlb_pool_new_allocated.with_label_values(&node_id);
             let reused_pages = WORKER_METRICS.bsatn_rlb_pool_reused.with_label_values(&node_id);
             let returned_pages = WORKER_METRICS.bsatn_rlb_pool_returned.with_label_values(&node_id);
@@ -832,9 +840,10 @@ pub fn spawn_bsatn_rlb_pool_stats(node_id: String, pool: BsatnRowListBuilderPool
             loop {
                 resident_bytes.set(pool.heap_usage() as i64);
                 dropped_pages.set(pool.dropped_count() as i64);
+                oversized_dropped.set(pool.oversized_dropped_count() as i64);
                 new_pages.set(pool.new_allocated_count() as i64);
                 reused_pages.set(pool.reused_count() as i64);
-                returned_pages.set(pool.reused_count() as i64);
+                returned_pages.set(pool.returned_count() as i64);
 
                 sleep(Duration::from_secs(10)).await;
             }

@@ -970,6 +970,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ci-approvals-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ci-common",
+ "clap 4.5.50",
+ "duct",
+]
+
+[[package]]
 name = "ci-cache-warm"
 version = "0.1.0"
 dependencies = [
@@ -1196,6 +1206,7 @@ dependencies = [
  "duct",
  "spacetimedb-guard",
  "tempfile",
+ "which 8.0.0",
 ]
 
 [[package]]
