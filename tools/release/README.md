@@ -227,7 +227,11 @@ For the crates.io release workflow:
 
 **Secrets**:
 - `CARGO_REGISTRY_TOKEN`: Your crates.io API token (create one at https://crates.io/settings/tokens)
-  - Permissions: The token must be able to publish crates and add crate owners. You must be an owner of all crates that you are publishing otherwise you will get an error when you go to publish.
+  - Permissions: The token must have these scopes, listed explicitly:
+    - `change-owners`
+    - `publish-new`
+    - `publish-update`
+  - You must be an owner of all crates that you are publishing otherwise you will get an error when you go to publish.
 
 For the C# SDK release workflow (NuGet + Unity):
 
