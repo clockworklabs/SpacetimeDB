@@ -122,6 +122,23 @@ export const createPlayer1 = spacetimedb.reducer(
   }
 );
 
+export const ban2 = spacetimedb.reducer(
+  { name: 'ban2' },
+  {
+    player1Id: t.u32(),
+    banUntil6: t.u32(),
+  }
+);
+
+export const sum2 = spacetimedb.procedure(
+  { name: 'sum2' },
+  {
+    a: t.u32(),
+    b: t.u32(),
+  },
+  t.u32()
+);
+
 export const personAtLevel2 = spacetimedb.anonymousView(
   { name: 'Level2Person', public: true },
   t.array(PersonAtLevel2Row)

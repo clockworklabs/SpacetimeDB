@@ -6,3 +6,7 @@
 import { type Infer as __Infer } from 'spacetimedb';
 
 // Import all procedure arg schemas
+import * as Sum2Procedure from '../sum_2_procedure';
+
+export type Sum2Args = __Infer<typeof Sum2Procedure.params>;
+export type Sum2Result = __Infer<typeof Sum2Procedure.returnType>;

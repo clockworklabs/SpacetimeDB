@@ -7,12 +7,15 @@
  * - Nested struct fields (`personInfo.ageValue1`) work
  * - Enum variants (`Player2Status`) work
  * - Reducers with explicit names (`banPlayer1`) work
+ * - Reducers and procedures whose explicit names snake-casing would change (`ban2`, `sum2`) work
  * - Query builder filters and joins work with case-converted names
  *
  * Driven by the Rust test harness via subcommands:
  *   node dist/index.js insert-player
  *   node dist/index.js insert-person
  *   node dist/index.js ban-player
+ *   node dist/index.js explicit-reducer-name
+ *   node dist/index.js explicit-procedure-name
  *   node dist/index.js query-builder-filter
  *   node dist/index.js query-builder-join
  */
@@ -194,6 +197,62 @@ async function execBanPlayer(): Promise<void> {
 }
 
 /**
+ * Test: Ban a player via the `ban2` reducer.
+ * Its server name is exactly `ban2`, but snake-casing the accessor gives `ban_2`.
+ * The generated bindings must carry the explicit name, or the server reports no such reducer.
+ */
+async function execExplicitReducerName(): Promise<void> {
+  await connectThen(db => {
+    db.db.player1.onUpdate((_ctx, _old, updated) => {
+      try {
+        assertEqual('BannedUntil', updated.status3Field.tag, 'status tag');
+        assertEqual(9999, (updated.status3Field as any).value, 'ban value');
+        db.disconnect();
+        (db as any).__resolve();
+      } catch (error) {
+        db.disconnect();
+        (db as any).__reject(error);
+      }
+    });
+
+    db.db.player1.onInsert((_ctx, player) => {
+      db.reducers
+        .ban2({ player1Id: player.player1Id, banUntil6: 9999 })
+        .catch((db as any).__reject);
+    });
+
+    db.subscriptionBuilder()
+      .onError(_ctx => {
+        (db as any).__reject(new Error('Subscription errored'));
+      })
+      .onApplied(_ctx => {
+        db.reducers.createPlayer1({
+          player1Name: 'ToBan',
+          start2Level: 1,
+        });
+      })
+      .subscribe(tables.player1);
+  });
+}
+
+/**
+ * Test: Call the `sum2` procedure.
+ * The same check as `execExplicitReducerName`, for a procedure.
+ */
+async function execExplicitProcedureName(): Promise<void> {
+  await connectThen(db => {
+    db.procedures
+      .sum2({ a: 2, b: 3 })
+      .then(sum => {
+        assertEqual(5, sum, 'sum2 result');
+        db.disconnect();
+        (db as any).__resolve();
+      })
+      .catch((db as any).__reject);
+  });
+}
+
+/**
  * Test: Query builder with a filter on a digit-boundary column.
  * Subscribes to player1 rows WHERE currentLevel2 == 5.
  */
@@ -302,6 +361,12 @@ async function main(): Promise<void> {
         break;
       case 'ban-player':
         await execBanPlayer();
+        break;
+      case 'explicit-reducer-name':
+        await execExplicitReducerName();
+        break;
+      case 'explicit-procedure-name':
+        await execExplicitProcedureName();
         break;
       case 'query-builder-filter':
         await execQueryBuilderFilter();
