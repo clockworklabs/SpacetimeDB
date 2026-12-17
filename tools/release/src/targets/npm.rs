@@ -53,15 +53,15 @@ impl NpmRelease {
         }
 
         let mut cmd = Command::new("pnpm");
+        // The publish step here runs from a detached head without a clean git worktree,
+        // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
+        cmd.env("npm_config_git_checks", "false");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
             cmd.args(["publish", "--dry-run", "--force"]);
         } else {
-            cmd.args(["publish", "--no-git-checks"]);
+            cmd.args(["publish"]);
         }
-        // The publish step here runs from a detached head without a clean git worktree,
-        // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
-        cmd.env("npm_config_git_checks", "false");
         cmd.current_dir(sdk_dir);
         util::print_command(&cmd);
         let status = cmd
