@@ -27,6 +27,7 @@ macro_rules! for_each_smoketest_template {
             test_template_svelte_ts => "svelte-ts",
             test_template_tanstack_ts => "tanstack-ts",
             test_template_vue_ts => "vue-ts",
+            test_template_whiteboard_react_ts => "whiteboard-react-ts",
         }
     };
 }

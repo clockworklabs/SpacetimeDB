@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react';
+import { useSession } from '../board/session.ts';
+import { TIMER_MINUTES } from '../config.ts';
+import { useStore } from '../util/store.ts';
+import { Icon, ICONS } from './Icon.tsx';
+import { TipButton } from './Tooltip.tsx';
+import { TrayMenu } from './Tray.tsx';
+
+const TICK_MS = 250;
+
+const clock = (ms: number) => {
+  const seconds = Math.ceil(Math.max(0, ms) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+export const TimerMenu = () => {
+  const s = useSession();
+  return (
+    <TrayMenu
+      label="Timer"
+      options={TIMER_MINUTES.map(minutes => ({
+        label: `${minutes} min`,
+        pick: () => void s.call('startTimer', { seconds: minutes * 60 }),
+      }))}
+    />
+  );
+};
+
+/** The server says when the timer is done; the clock only counts. */
+export const TimerPill = () => {
+  const s = useSession();
+  const timer = useStore(s.data, d => d.timers.values().next().value);
+  const online = useStore(s.online);
+  const [now, setNow] = useState(Date.now);
+  const running = !!timer && !timer.done;
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(tick);
+  }, [running]);
+  if (!timer) return null;
+  const left = timer.done ? 0 : timer.endsAt.toDate().getTime() - now;
+  return (
+    <div
+      className="panel pill"
+      role="timer"
+      data-done={timer.done || undefined}
+    >
+      <Icon d={ICONS.timer} size={18} />
+      <span className="pill-value">{clock(left)}</span>
+      <TipButton
+        className="text-button"
+        tip="Add a minute"
+        disabled={!online}
+        onClick={() => void s.call('extendTimer', {})}
+      >
+        +1
+      </TipButton>
+      <TipButton
+        tip="Stop timer"
+        disabled={!online}
+        onClick={() => void s.call('stopTimer', {})}
+      >
+        <Icon d={ICONS.stop} size={18} />
+      </TipButton>
+    </div>
+  );
+};
