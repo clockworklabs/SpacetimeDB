@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
-use crate::credentials::{self, AccessTokenError};
+use crate::credentials::{self, AccessTokenError, CredentialsFile};
 use crate::login::{spacetimedb_login_and_save, DEFAULT_AUTH_HOST};
 
 pub const UNSTABLE_WARNING: &str = "WARNING: This command is UNSTABLE and subject to breaking changes.";
@@ -175,6 +175,23 @@ pub fn add_auth_header_opt(mut builder: RequestBuilder, auth_header: &AuthHeader
     builder
 }
 
+/// Sends `builder` with `auth_header`. If SpacetimeDB answers 401 to an access token
+/// from spacetimedb.com, refreshes it and retries once.
+pub async fn send_with_auth(builder: RequestBuilder, auth_header: &AuthHeader) -> anyhow::Result<reqwest::Response> {
+    let retry = builder.try_clone();
+    let response = add_auth_header_opt(builder, auth_header).send().await?;
+    if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+        return Ok(response);
+    }
+    let Some(retry) = retry else {
+        return Ok(response);
+    };
+    match auth_header.replacement().await? {
+        Some(token) => Ok(retry.bearer_auth(token).send().await?),
+        None => Ok(response),
+    }
+}
+
 /// Gets the `auth_header` for a request to the server depending on how you want
 /// to identify yourself.  If you specify `anon_identity = true` then no
 /// `auth_header` is returned. If you specify an identity this function will try
@@ -198,14 +215,42 @@ pub async fn get_auth_header(
     } else {
         Some(get_login_token_or_log_in(config, target_server, interactive).await?)
     };
-    Ok(AuthHeader { token })
+    Ok(AuthHeader::new(config, token))
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
+    /// Where to refresh `token` if SpacetimeDB rejects it.
+    credentials: Option<CredentialsFile>,
 }
 impl AuthHeader {
+    pub fn new(config: &Config, token: Option<String>) -> Self {
+        let credentials = token.is_some().then(|| config.credentials_file());
+        Self { token, credentials }
+    }
+
+    pub fn with_token(&self, token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: self.credentials.clone(),
+        }
+    }
+
+    /// A token to retry with after SpacetimeDB rejected this one with 401, if it
+    /// is an access token from spacetimedb.com.
+    pub async fn replacement(&self) -> anyhow::Result<Option<String>> {
+        let (Some(token), Some(file)) = (&self.token, &self.credentials) else {
+            return Ok(None);
+        };
+        match credentials::replace_rejected_access_token(file, token).await {
+            Ok(token) => Ok(token),
+            Err(AccessTokenError::LoginExpired) => Err(AccessTokenError::LoginExpired.into()),
+            // Report the 401 rather than an unrelated refresh failure.
+            Err(_) => Ok(None),
+        }
+    }
+
     pub fn token(&self) -> Option<&str> {
         self.token.as_deref()
     }
@@ -228,7 +273,7 @@ pub async fn auth_header_from_saved_token(config: &mut Config, anon_identity: bo
             SavedToken::LoggedOut | SavedToken::Expired(_) => None,
         },
     };
-    Ok(AuthHeader { token })
+    Ok(AuthHeader::new(config, token))
 }
 
 /// The login a command can use, from [`saved_token`].
@@ -510,4 +555,170 @@ pub fn resolve_sibling_binary(bin_name: &str) -> anyhow::Result<PathBuf> {
         .join(bin_name)
         .with_extension(std::env::consts::EXE_EXTENSION);
     Ok(bin_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const REFRESH_TOKEN: &str = "stdb_rt_0123456789abcdefghijABCDEFGHIJ0123456789abc2rH3eg";
+
+    fn access_token(n: u32) -> String {
+        let exp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3600;
+        let claims = serde_json::json!({ "sub": "user", "sid": "rt", "exp": exp, "n": n });
+        format!("e30.{}.signature", URL_SAFE_NO_PAD.encode(claims.to_string()))
+    }
+
+    /// Serves `POST /api/auth/cli/token` with `access_token(2)`, and answers other
+    /// paths with 200 if the bearer token is `accepted`, else 401. Records the
+    /// path and bearer token of each request.
+    async fn stub_server(accepted: Option<String>) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0; 16384];
+                let mut len = 0;
+                let text = loop {
+                    len += stream.read(&mut buf[len..]).await.unwrap();
+                    let text = String::from_utf8_lossy(&buf[..len]).into_owned();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let body_len = text
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(str::to_owned)
+                            })
+                            .map_or(0, |n| n.trim().parse().unwrap());
+                        if len >= end + 4 + body_len {
+                            break text;
+                        }
+                    }
+                };
+                let path = text.split(' ').nth(1).unwrap().to_owned();
+                let bearer = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("authorization: Bearer "))
+                    .unwrap_or_default()
+                    .to_owned();
+                let (status, body) = if path == "/api/auth/cli/token" {
+                    let body =
+                        serde_json::json!({ "access_token": access_token(2), "expires_at": "2099-01-01T00:00:00Z" });
+                    ("200 OK", body.to_string())
+                } else if accepted.as_deref() == Some(bearer.as_str()) {
+                    ("200 OK", "ok".to_owned())
+                } else {
+                    ("401 Unauthorized", "Authorization failed".to_owned())
+                };
+                recorded.lock().unwrap().push((path, bearer));
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{address}/"), requests)
+    }
+
+    fn credentials_file(dir: &tempfile::TempDir, auth_host: &str) -> CredentialsFile {
+        let file = CredentialsFile::new(dir.path().join("credentials.toml"));
+        file.save(&credentials::Credentials {
+            auth_host: auth_host.to_owned(),
+            refresh_token: REFRESH_TOKEN.to_owned(),
+            access_token: Some(access_token(1)),
+        })
+        .unwrap();
+        file
+    }
+
+    fn paths(requests: &Mutex<Vec<(String, String)>>) -> Vec<String> {
+        requests.lock().unwrap().iter().map(|(p, _)| p.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn rejected_access_token_is_refreshed_and_retried() {
+        let (host, requests) = stub_server(Some(access_token(2))).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        let auth = AuthHeader {
+            token: Some(access_token(1)),
+            credentials: Some(file.clone()),
+        };
+
+        let request = reqwest::Client::new()
+            .post(format!("{host}v1/database/db/call/r"))
+            .body("[]");
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            paths(&requests),
+            [
+                "/v1/database/db/call/r",
+                "/api/auth/cli/token",
+                "/v1/database/db/call/r"
+            ]
+        );
+        assert_eq!(requests.lock().unwrap()[2].1, access_token(2));
+        assert_eq!(file.load().unwrap().unwrap().access_token, Some(access_token(2)));
+
+        // A request still holding the old token reuses the refreshed one.
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            paths(&requests).iter().filter(|p| *p == "/api/auth/cli/token").count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn second_unauthorized_is_returned() {
+        let (host, requests) = stub_server(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        let auth = AuthHeader {
+            token: Some(access_token(1)),
+            credentials: Some(file.clone()),
+        };
+
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            paths(&requests),
+            ["/v1/database/db/logs", "/api/auth/cli/token", "/v1/database/db/logs"]
+        );
+        assert!(file.load().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn server_issued_token_is_not_retried() {
+        let (host, requests) = stub_server(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        let auth = AuthHeader {
+            token: Some("server-issued".to_owned()),
+            credentials: Some(file),
+        };
+
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(paths(&requests), ["/v1/database/db/logs"]);
+    }
 }

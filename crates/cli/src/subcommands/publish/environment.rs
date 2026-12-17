@@ -91,7 +91,7 @@ pub(super) async fn publish_only(
     input: Option<&Value>,
     options: &super::EnvironmentOptions,
 ) -> anyhow::Result<()> {
-    use crate::util::{add_auth_header_opt, get_auth_header, YesOrNo};
+    use crate::util::{get_auth_header, send_with_auth, YesOrNo};
     use spacetimedb_client_api_messages::publish::EnvironmentMetadata;
 
     let host = config.get_host_url(server)?;
@@ -118,7 +118,7 @@ pub(super) async fn publish_only(
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let response = add_auth_header_opt(client.get(&url), &auth).send().await?;
+    let response = send_with_auth(client.get(&url), &auth).await?;
     let metadata: EnvironmentMetadata = response
         .json_or_error()
         .await
@@ -132,16 +132,15 @@ pub(super) async fn publish_only(
     } else {
         client.patch(url)
     };
-    let mut request = add_auth_header_opt(request, &auth)
+    let mut headers = http::HeaderMap::new();
+    if let EnvironmentRemove::Keys(_) = options.remove {
+        headers.typed_insert(SpacetimeEnvironmentRemove(options.remove.clone()));
+    }
+    let request = request
         .query(&[("expected_module_hash", &metadata.module_hash)])
         .json(&resolved.values)
-        .build()?;
-    if let EnvironmentRemove::Keys(_) = options.remove {
-        request
-            .headers_mut()
-            .typed_insert(SpacetimeEnvironmentRemove(options.remove.clone()));
-    }
-    let res = client.execute(request).await?;
+        .headers(headers);
+    let res = send_with_auth(request, &auth).await?;
     let response: Result<(), EnvironmentPublishError> = res.json_or_error().await?;
     match response {
         Ok(()) => {

@@ -1,7 +1,7 @@
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
-use crate::util::{add_auth_header_opt, get_auth_header, ResponseExt};
+use crate::util::{get_auth_header, send_with_auth, ResponseExt};
 use clap::ArgMatches;
 use clap::{Arg, Command};
 
@@ -56,9 +56,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         ))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(serde_json::to_string(&[&domain])?);
-    let builder = add_auth_header_opt(builder, &auth_header);
-
-    let response = builder.send().await?;
+    let response = send_with_auth(builder, &auth_header).await?;
     let status = &response.status();
     let result: SetDomainsResult = response.json_or_error().await?;
 

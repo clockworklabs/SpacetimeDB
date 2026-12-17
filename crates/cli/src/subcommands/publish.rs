@@ -23,8 +23,8 @@ use crate::spacetime_config::{
     find_and_load_with_env, find_and_load_with_env_from, CommandConfig, CommandSchema, CommandSchemaBuilder,
     FlatTarget, Key, LoadedConfig, SpacetimeConfig,
 };
-use crate::util::{add_auth_header_opt, get_auth_header, strip_verbatim_prefix, AuthHeader, ResponseExt};
 use crate::util::{decode_identity, YesOrNo};
+use crate::util::{get_auth_header, send_with_auth, strip_verbatim_prefix, AuthHeader, ResponseExt};
 use crate::{build, common_args};
 
 /// Individual prompts that `--yes` can suppress. `All` is a shorthand for every category below.
@@ -749,20 +749,15 @@ async fn execute_publish_configs<'a>(
 
         println!("Publishing module...");
 
-        builder = add_auth_header_opt(builder, &auth_header);
-
         // Set the host type.
         builder = builder.query(&[("host_type", host_type)]);
 
-        let mut request = builder.body(program_bytes).build()?;
-        request
-            .headers_mut()
-            .typed_insert(SpacetimeEnvironment(environment.values));
-        request
-            .headers_mut()
-            .typed_insert(SpacetimeEnvironmentRemove(environment_options.remove.clone()));
+        let mut headers = http::HeaderMap::new();
+        headers.typed_insert(SpacetimeEnvironment(environment.values));
+        headers.typed_insert(SpacetimeEnvironmentRemove(environment_options.remove.clone()));
+        let builder = builder.body(program_bytes).headers(headers);
 
-        let res = client.execute(request).await?;
+        let res = send_with_auth(builder, &auth_header).await?;
         let response: PublishResult = res.json_or_error().await?;
         match response {
             PublishResult::Success {
@@ -969,10 +964,8 @@ async fn call_pre_publish(
         .query(&[("pretty_print_style", style)])
         .query(&[("host_type", host_type)]);
 
-    builder = add_auth_header_opt(builder, auth_header);
-
     println!("Checking for breaking changes...");
-    let res = builder.body(program_bytes.to_vec()).send().await?;
+    let res = send_with_auth(builder.body(program_bytes.to_vec()), auth_header).await?;
 
     if res.status() == StatusCode::NOT_FOUND {
         // This is a new database, so there are no breaking changes

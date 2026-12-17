@@ -72,7 +72,7 @@ pub(crate) async fn exec(con: Connection, format: Format) -> Result<(), anyhow::
                 sql => {
                     rl.add_history_entry(sql).ok();
 
-                    if let Err(err) = run_sql(api.sql(), sql, true, format).await {
+                    if let Err(err) = run_sql(&api, api.sql(), sql, true, format).await {
                         eprintln!("{}", err.to_string().red())
                     }
                 }

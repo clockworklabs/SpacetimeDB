@@ -3,7 +3,7 @@ use std::io;
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
-use crate::util::{add_auth_header_opt, database_identity, get_auth_header, AuthHeader, YesOrNo};
+use crate::util::{database_identity, get_auth_header, send_with_auth, AuthHeader, YesOrNo};
 use clap::{Arg, ArgMatches};
 use http::StatusCode;
 use itertools::Itertools as _;
@@ -97,13 +97,12 @@ async fn send_request(
     request_path: &str,
     auth: &AuthHeader,
     confirmation_token: Option<Hash>,
-) -> Result<Response, reqwest::Error> {
+) -> anyhow::Result<Response> {
     let mut builder = client.delete(request_path);
-    builder = add_auth_header_opt(builder, auth);
     if let Some(token) = confirmation_token {
         builder = builder.query(&[("token", token)]);
     }
-    builder.send().await
+    send_with_auth(builder, auth).await
 }
 
 async fn print_database_tree_info(tree: &DatabaseTree) -> io::Result<()> {

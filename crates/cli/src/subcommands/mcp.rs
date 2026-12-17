@@ -3,7 +3,7 @@ use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
 use crate::util::{
-    add_auth_header_opt, auth_header_from_saved_token, database_identity, AuthHeader, ResponseExt, UNSTABLE_WARNING,
+    auth_header_from_saved_token, database_identity, send_with_auth, AuthHeader, ResponseExt, UNSTABLE_WARNING,
 };
 use anyhow::Context;
 use clap::{Arg, ArgMatches};
@@ -75,10 +75,11 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
                 eprintln!("Sending the request without a token: {e:#}");
                 AuthHeader::default()
             });
-        let response = add_auth_header_opt(client.post(url.as_str()), &auth_header)
+        let request = client
+            .post(url.as_str())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(line)
-            .send()
+            .body(line);
+        let response = send_with_auth(request, &auth_header)
             .await
             .with_context(|| format!("could not reach the SpacetimeDB host at {}", conn.host))?;
         // a notification answered with empty 202 body

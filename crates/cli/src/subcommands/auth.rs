@@ -1,4 +1,5 @@
 use crate::login::DEFAULT_AUTH_HOST;
+use crate::util::{send_with_auth, AuthHeader};
 use crate::Config;
 use clap::{Arg, ArgMatches, Command, ValueEnum};
 use is_terminal::IsTerminal;
@@ -86,14 +87,12 @@ async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
         .await?
         .ok_or_else(|| anyhow::anyhow!("You are not logged in with spacetimedb.com. Run `spacetime login` first."))?;
 
-    let response = Client::builder()
+    let request = Client::builder()
         .user_agent(concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION")))
         .build()?
         .post(api_url())
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await?;
+        .json(&body);
+    let response = send_with_auth(request, &AuthHeader::new(config, Some(token))).await?;
 
     let status = response.status();
     let text = response.text().await?;

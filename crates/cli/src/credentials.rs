@@ -334,18 +334,42 @@ pub async fn access_token(file: &CredentialsFile) -> Result<Option<String>, Acce
     if let Some(token) = current.filter(|t| is_fresh(t, long_running)) {
         return Ok(Some(token.to_owned()));
     }
+    match refresh(file, &credentials).await {
+        // A long-running command keeps using the current token until it expires.
+        Err(AccessTokenError::Refresh(_)) if long_running && current.is_some_and(is_usable) => {
+            Ok(current.map(str::to_owned))
+        }
+        result => result.map(Some),
+    }
+}
 
+/// An access token to replace `rejected`, which SpacetimeDB answered with 401.
+/// `None` if `rejected` is not from the credentials, e.g. a server-issued token.
+pub async fn replace_rejected_access_token(
+    file: &CredentialsFile,
+    rejected: &str,
+) -> Result<Option<String>, AccessTokenError> {
+    let Some(credentials) = file.load()? else {
+        return Ok(None);
+    };
+    match credentials.access_token.as_deref() {
+        Some(token) if token == rejected => refresh(file, &credentials).await.map(Some),
+        // Another command refreshed it since.
+        Some(token) if decode_claims(rejected).is_ok_and(|c| c["sid"].is_string()) => Ok(Some(token.to_owned())),
+        _ => Ok(None),
+    }
+}
+
+async fn refresh(file: &CredentialsFile, credentials: &Credentials) -> Result<String, AccessTokenError> {
     match request_access_token(&credentials.auth_host, &credentials.refresh_token).await {
         Ok(token) => {
             file.store_access_token(&credentials.refresh_token, &token)?;
-            Ok(Some(token))
+            Ok(token)
         }
         Err(RefreshError::InvalidToken) => {
             file.delete_if_unchanged(&credentials.refresh_token)?;
             Err(AccessTokenError::LoginExpired)
         }
-        // A long-running command keeps using the current token until it expires.
-        Err(_) if long_running && current.is_some_and(is_usable) => Ok(current.map(str::to_owned)),
         Err(e) => Err(AccessTokenError::Refresh(e)),
     }
 }

@@ -1,7 +1,7 @@
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
-use crate::util::{add_auth_header_opt, database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, send_with_auth};
 use clap::{Arg, ArgMatches};
 
 pub fn cli() -> clap::Command {
@@ -44,10 +44,8 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     let auth_header = get_auth_header(&mut config, false, server, true).await?;
     let client = reqwest::Client::new();
 
-    let mut builder = client.post(format!("{host_url}/v1/database/{identity}/lock"));
-    builder = add_auth_header_opt(builder, &auth_header);
-
-    let response = builder.send().await?;
+    let builder = client.post(format!("{host_url}/v1/database/{identity}/lock"));
+    let response = send_with_auth(builder, &auth_header).await?;
     response.error_for_status()?;
 
     println!(

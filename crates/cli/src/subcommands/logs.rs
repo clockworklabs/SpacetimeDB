@@ -5,7 +5,7 @@ use crate::common_args;
 use crate::common_args::Format;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
-use crate::util::{add_auth_header_opt, database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, send_with_auth};
 use clap::{Arg, ArgAction, ArgMatches};
 use futures::{AsyncBufReadExt, TryStreamExt};
 use is_terminal::IsTerminal;
@@ -191,8 +191,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     let host_url = config.get_host_url(server)?;
 
     let builder = reqwest::Client::new().get(format!("{host_url}/v1/database/{database_identity}/logs"));
-    let builder = add_auth_header_opt(builder, &auth_header);
-    let mut res = builder.query(&query_params).send().await?;
+    let mut res = send_with_auth(builder.query(&query_params), &auth_header).await?;
     let status = res.status();
 
     if status.is_client_error() || status.is_server_error() {

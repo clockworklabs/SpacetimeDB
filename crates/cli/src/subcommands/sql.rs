@@ -146,6 +146,7 @@ fn print_stmt_result(
 }
 
 pub(crate) async fn run_sql(
+    api: &ClientApi,
     builder: RequestBuilder,
     sql: &str,
     with_stats: bool,
@@ -153,9 +154,8 @@ pub(crate) async fn run_sql(
 ) -> Result<(), anyhow::Error> {
     let now = Instant::now();
 
-    let json = builder
-        .body(sql.to_owned())
-        .send()
+    let json = api
+        .send(builder.body(sql.to_owned()))
         .await?
         .ensure_content_type("application/json")
         .await?
@@ -251,12 +251,13 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         let confirmed = args.get_one::<bool>("confirmed").copied();
 
         let con = parse_req(config, args, &resolved.database, resolved.server.as_deref()).await?;
-        let mut api = ClientApi::new(con).sql();
+        let api = ClientApi::new(con);
+        let mut request = api.sql();
         if let Some(confirmed) = confirmed {
-            api = api.query(&[("confirmed", if confirmed { "true" } else { "false" })]);
+            request = request.query(&[("confirmed", if confirmed { "true" } else { "false" })]);
         }
 
-        run_sql(api, &query, false, format).await?;
+        run_sql(&api, request, &query, false, format).await?;
     }
     Ok(())
 }
