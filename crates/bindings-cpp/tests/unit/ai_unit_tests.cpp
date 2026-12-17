@@ -17,18 +17,18 @@ TEST_CASE(ai_request_carries_every_field) {
     ChatRequest request{
         .model = "a/b",
         .messages = {ChatMessage::tool_result("c1", "{}")},
-        .temperature = 0.5,
+        .temperature = 0.2,
         .max_completion_tokens = 10,
         .stop = {{"x"}},
         .seed = 7,
         .tools = {{Tool{.name = "f", .parameters = json(R"({"type":"object"})")}}},
-        .tool_choice = ToolChoice::Named("f"),
+        .tool_choice = ToolChoice::Name("f"),
         .response_format = json(R"({"type":"json_object"})"),
         .extra = json(R"({"top_p":0.5,"seed":8})"),
     };
     ASSERT_EQ(std::string(
                   R"({"model":"a/b","messages":[{"role":"tool","content":"{}","tool_call_id":"c1"}],)"
-                  R"("temperature":0.5,"max_completion_tokens":10,"stop":["x"],"seed":8,)"
+                  R"("temperature":0.2,"max_completion_tokens":10,"stop":["x"],"seed":8,)"
                   R"("tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}],)"
                   R"("tool_choice":{"type":"function","function":{"name":"f"}},)"
                   R"("response_format":{"type":"json_object"},"top_p":0.5})"),
@@ -72,4 +72,8 @@ TEST_CASE(ai_errors_keep_their_code) {
     ASSERT_EQ(std::string("over the cap"), refused.message);
     ASSERT_EQ(std::string("upstream_error"), error(502, "<html>").code);
     ASSERT_TRUE(ai::detail::parse_chat_reply(Json()).is_err());
+
+    auto negative = ai::detail::parse_chat_reply(
+        json(R"({"choices":[{"message":{}}],"usage":{"prompt_tokens":-1,"completion_tokens":1e300}})")).unwrap();
+    ASSERT_TRUE(negative.usage.prompt_tokens == 0 && negative.usage.completion_tokens == 0);
 }

@@ -39,7 +39,8 @@ public:
         return json;
     }
 
-    /// Returns nullopt if the text isn't valid JSON or is nested more than 32 levels deep.
+    /// Returns nullopt if the text isn't valid JSON, is nested more than 32 levels deep, or has a number too
+    /// large for a double.
     static std::optional<Json> parse(std::string_view text) {
         Parser parser{text};
         auto value = parser.value();
@@ -48,7 +49,6 @@ public:
         return value;
     }
 
-    bool is_null() const { return type_ == Type::Null; }
     bool is_object() const { return type_ == Type::Object; }
     bool is_array() const { return type_ == Type::Array; }
     std::optional<std::string> as_string() const {
@@ -125,8 +125,12 @@ private:
                     out += "null";
                     break;
                 }
+                // The shortest text that reads back as the same number.
                 char digits[32];
-                std::snprintf(digits, sizeof digits, "%.17g", number_);
+                for (int precision = 15; precision <= 17; ++precision) {
+                    std::snprintf(digits, sizeof digits, "%.*g", precision, number_);
+                    if (std::strtod(digits, nullptr) == number_) break;
+                }
                 out += digits;
                 break;
             }
@@ -224,7 +228,7 @@ private:
             if (digits.empty()) return std::nullopt;
             char* parsed_end = nullptr;
             double parsed = std::strtod(digits.c_str(), &parsed_end);
-            if (parsed_end != digits.c_str() + digits.size()) return std::nullopt;
+            if (parsed_end != digits.c_str() + digits.size() || !std::isfinite(parsed)) return std::nullopt;
             pos += digits.size();
             return Json(parsed);
         }

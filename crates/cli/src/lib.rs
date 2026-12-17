@@ -75,7 +75,7 @@ pub async fn exec_subcommand(
         "server" => server::exec(config, paths, args).await,
         "subscribe" => subscribe::exec(config, args).await,
         "start" => return start::exec(config, paths, args).await,
-        "login" => login::exec(config, paths, args).await,
+        "login" => login::exec(config, args).await,
         "logout" => logout::exec(config, args).await,
         "lock" => lock::exec(config, args).await,
         "unlock" => unlock::exec(config, args).await,

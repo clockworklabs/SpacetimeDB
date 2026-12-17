@@ -1055,7 +1055,11 @@ fn ai_calls_go_through_the_test_http_responder() {
     let reply = chat(200, r#"{"choices":[{"message":{"content":"hi"}}]}"#).unwrap();
     assert_eq!(reply.text.as_deref(), Some("hi"));
     assert_eq!(chat(200, "{}").unwrap_err().code, "upstream_error");
-    let refused = chat(402, r#"{"error":{"code":"insufficient_quota","message":"over the cap"}}"#).unwrap_err();
+    let refused = chat(
+        402,
+        r#"{"error":{"code":"insufficient_quota","message":"over the cap"}}"#,
+    )
+    .unwrap_err();
     assert_eq!(refused.to_string(), "insufficient_quota: over the cap");
     assert_eq!(chat(502, "<html>").unwrap_err().code, "upstream_error");
 }

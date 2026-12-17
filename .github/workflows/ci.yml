@@ -1003,7 +1003,7 @@ jobs:
             --exclude spacetimedb-sdk \
             --exclude spacetimedb \
             --archive-file "${RUST_TEST_ARCHIVE}"
-          cargo nextest archive --timings -p spacetimedb --features unstable \
+          cargo nextest archive --timings -p spacetimedb --features unstable,test-utils \
             --archive-file "${RUST_BINDINGS_TEST_ARCHIVE}"
           cargo nextest archive --timings -p spacetimedb-durability --features fallocate \
             --archive-file "${RUST_DURABILITY_TEST_ARCHIVE}"

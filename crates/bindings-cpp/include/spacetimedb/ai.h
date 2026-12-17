@@ -86,7 +86,7 @@ struct ToolChoice {
     static ToolChoice Auto() { return {"auto"}; }
     static ToolChoice None() { return {"none"}; }
     static ToolChoice Required() { return {"required"}; }
-    static ToolChoice Named(std::string name) { return {std::move(name), true}; }
+    static ToolChoice Name(std::string name) { return {std::move(name), true}; }
 };
 
 struct ChatRequest {
@@ -192,7 +192,12 @@ inline Json embed_body(const EmbedRequest& request) {
 
 inline double usage(const Json& body, const char* name) { return body["usage"][name].as_number().value_or(0); }
 
-inline AiResult<ChatReply> parse_chat_reply(const Json& body) {
+inline uint64_t token_count(const Json& body, const char* name) {
+    double count = usage(body, name);
+    return count > 0 && count < 1e18 ? static_cast<uint64_t>(count) : 0;
+}
+
+inline AiResult<ChatReply> parse_chat_reply(Json body) {
     const auto& choices = body["choices"].items();
     if (choices.empty() || !choices[0]["message"].is_object()) {
         return AiResult<ChatReply>::err(upstream_error("The provider returned no message."));
@@ -201,25 +206,22 @@ inline AiResult<ChatReply> parse_chat_reply(const Json& body) {
     ChatReply reply{
         .text = message["content"].as_string(),
         .finish_reason = choices[0]["finish_reason"].as_string().value_or(""),
-        .usage = {static_cast<uint64_t>(usage(body, "prompt_tokens")),
-                  static_cast<uint64_t>(usage(body, "completion_tokens")), usage(body, "energy_tev")},
-        .body = body,
+        .usage = {token_count(body, "prompt_tokens"), token_count(body, "completion_tokens"),
+                  usage(body, "energy_tev")},
     };
     for (const auto& call : message["tool_calls"].items()) {
         reply.tool_calls.push_back({call["id"].as_string().value_or(""),
                                     call["function"]["name"].as_string().value_or(""),
                                     call["function"]["arguments"].as_string().value_or("")});
     }
+    reply.body = std::move(body);
     return AiResult<ChatReply>::ok(std::move(reply));
 }
 
-inline AiResult<EmbedReply> parse_embed_reply(const Json& body) {
+inline AiResult<EmbedReply> parse_embed_reply(Json body) {
     auto error = AiResult<EmbedReply>::err(upstream_error("The provider returned no embeddings."));
     if (!body["data"].is_array()) return error;
-    EmbedReply reply{
-        .usage = {static_cast<uint64_t>(usage(body, "prompt_tokens")), usage(body, "energy_tev")},
-        .body = body,
-    };
+    EmbedReply reply{.usage = {token_count(body, "prompt_tokens"), usage(body, "energy_tev")}};
     for (const auto& item : body["data"].items()) {
         if (!item["embedding"].is_array()) return error;
         std::vector<float> embedding;
@@ -230,6 +232,7 @@ inline AiResult<EmbedReply> parse_embed_reply(const Json& body) {
         }
         reply.embeddings.push_back(std::move(embedding));
     }
+    reply.body = std::move(body);
     return AiResult<EmbedReply>::ok(std::move(reply));
 }
 
@@ -248,12 +251,12 @@ class Ai {
 public:
     AiResult<ChatReply> chat(const ChatRequest& request) {
         auto reply = post("chat/completions", detail::chat_body(request));
-        return reply.is_ok() ? detail::parse_chat_reply(reply.unwrap())
+        return reply.is_ok() ? detail::parse_chat_reply(std::move(reply.unwrap()))
                              : AiResult<ChatReply>::err(reply.unwrap_err());
     }
     AiResult<EmbedReply> embed(const EmbedRequest& request) {
         auto reply = post("embeddings", detail::embed_body(request));
-        return reply.is_ok() ? detail::parse_embed_reply(reply.unwrap())
+        return reply.is_ok() ? detail::parse_embed_reply(std::move(reply.unwrap()))
                              : AiResult<EmbedReply>::err(reply.unwrap_err());
     }
 

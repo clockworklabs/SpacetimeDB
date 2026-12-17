@@ -8,6 +8,7 @@ using TestingModule;
 public class AiTests
 {
     private JsonNode? sent;
+    private string? sentUri;
 
     private Result<T, AiError> Call<T>(
         string reply,
@@ -21,6 +22,7 @@ public class AiTests
                 (_, request) =>
                 {
                     sent = JsonNode.Parse(request.Body.Bytes);
+                    sentUri = request.Uri;
                     var body = HttpBody.FromString(reply);
                     return new HttpResponse(status, HttpVersion.Http11, [], body);
                 }
@@ -32,11 +34,8 @@ public class AiTests
     private void AssertSent(string expected) =>
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), sent), sent?.ToJsonString());
 
-    private static readonly ChatRequest Hi = new()
-    {
-        Model = "a/b",
-        Messages = [ChatMessage.User("hi")],
-    };
+    private static readonly ChatRequest Hi =
+        new() { Model = "a/b", Messages = [ChatMessage.User("hi")] };
 
     [Fact]
     public void ChatSendsOnlyTheFieldsGiven()
@@ -50,6 +49,7 @@ public class AiTests
             )
             .UnwrapOrThrow();
         AssertSent("""{"model":"a/b","messages":[{"role":"user","content":"hi"}]}""");
+        Assert.Equal("https://ai.spacetime.internal/v1/chat/completions", sentUri);
         Assert.Equal("hello", reply.Text);
         Assert.Equal("stop", reply.FinishReason);
         Assert.Equal(new ChatUsage(3, 4, 0.25), reply.Usage);
@@ -66,7 +66,14 @@ public class AiTests
             MaxCompletionTokens = 10,
             Stop = ["x"],
             Seed = 7,
-            Tools = [new() { Name = "f", Parameters = new() { ["type"] = "object" } }],
+            Tools =
+            [
+                new()
+                {
+                    Name = "f",
+                    Parameters = new() { ["type"] = "object" },
+                },
+            ],
             ToolChoice = ToolChoice.Name("f"),
             ResponseFormat = new JsonObject { ["type"] = "json_object" },
             Extra = new() { ["top_p"] = 0.5, ["seed"] = 8 },
@@ -108,25 +115,57 @@ public class AiTests
             )
             .UnwrapOrThrow();
         AssertSent("""{"model":"e/m","input":["a"]}""");
+        Assert.Equal("https://ai.spacetime.internal/v1/embeddings", sentUri);
         Assert.Equal([0.5f, 1f], Assert.Single(reply.Embeddings));
         Assert.Equal(new EmbedUsage(2, 0.01), reply.Usage);
     }
 
     [Theory]
-    [InlineData(402, """{"error":{"code":"insufficient_quota"}}""", "insufficient_quota")]
-    [InlineData(502, "<html>", "upstream_error")]
-    [InlineData(200, "{}", "upstream_error")]
-    [InlineData(200, """{"data":[{"embedding":[0.5,null]}]}""", "upstream_error")]
-    public void BadRepliesAreErrors(ushort status, string reply, string code)
+    [InlineData(
+        402,
+        """{"error":{"code":"insufficient_quota","message":"over"}}""",
+        "insufficient_quota",
+        "over"
+    )]
+    [InlineData(
+        429,
+        """{"error":{"code":429,"message":{}}}""",
+        "upstream_error",
+        "The AI call failed."
+    )]
+    [InlineData(502, "<html>", "upstream_error", "The AI call failed.")]
+    [InlineData(200, "{}", "upstream_error", null)]
+    [InlineData(200, """{"choices":[{"message":"x"}],"data":{}}""", "upstream_error", null)]
+    [InlineData(200, """{"data":[{"embedding":[0.5,null]}]}""", "upstream_error", null)]
+    public void BadRepliesAreErrors(ushort status, string reply, string code, string? message)
     {
         var request = new EmbedRequest { Model = "e/m", Input = ["a"] };
-        Assert.Equal(
-            code,
-            Call(reply, ai => ai.Embed(request), status).Match(_ => "", error => error.Code)
-        );
-        Assert.Equal(
-            code,
-            Call(reply, ai => ai.Chat(Hi), status).Match(_ => "", error => error.Code)
-        );
+        foreach (
+            var error in new[]
+            {
+                Call(reply, ai => ai.Embed(request), status)
+                    .Match<AiError?>(_ => null, error => error),
+                Call(reply, ai => ai.Chat(Hi), status).Match<AiError?>(_ => null, error => error),
+            }
+        )
+        {
+            Assert.Equal(code, error?.Code);
+            if (message is not null)
+            {
+                Assert.Equal(message, error?.Message);
+            }
+        }
+    }
+
+    [Fact]
+    public void MalformedToolCallsBecomeEmptyStrings()
+    {
+        var reply = Call(
+                """{"choices":[{"message":{"tool_calls":[null,{"id":1,"function":7}]}}],"usage":{"prompt_tokens":-1}}""",
+                ai => ai.Chat(Hi)
+            )
+            .UnwrapOrThrow();
+        Assert.Equal([new ToolCall("", "", ""), new ToolCall("", "", "")], reply.ToolCalls);
+        Assert.Equal(0ul, reply.Usage.PromptTokens);
     }
 }

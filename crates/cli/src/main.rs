@@ -41,7 +41,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         .get_one::<CliTomlPath>("config_path")
         .cloned()
         .unwrap_or_else(|| paths.cli_config_dir.cli_toml());
-    let config = Config::load(cli_toml)?;
+    let mut config = Config::load(cli_toml)?;
+    config.server_key_dir = Some(paths.cli_config_dir.clone());
 
     exec_subcommand(config, &paths, root_dir, cmd, subcommand_args)
         .await

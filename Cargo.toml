@@ -398,6 +398,7 @@ zstd-framed = { version = "0.1.1", features = ["tokio"] }
 # Vendor the openssl we rely on, rather than depend on a
 # potentially very old system version.
 openssl = { version = "0.10.78", features = ["vendored"] }
+p256 = { version = "0.13.2", features = ["pem"] }
 
 [workspace.dependencies.wasmtime]
 version = "48.0.7"

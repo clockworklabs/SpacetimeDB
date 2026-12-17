@@ -148,23 +148,17 @@ public sealed class Ai
 
     internal Ai(HttpClient http) => this.http = http;
 
-    public Result<ChatReply, AiError> Chat(ChatRequest request)
-    {
-        try
-        {
-            return ParseChatReply(Post("chat/completions", ChatBody(request)));
-        }
-        catch (AiError error)
-        {
-            return error;
-        }
-    }
+    public Result<ChatReply, AiError> Chat(ChatRequest request) =>
+        Call(() => ParseChatReply(Post("chat/completions", ChatBody(request))));
 
-    public Result<EmbedReply, AiError> Embed(EmbedRequest request)
+    public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
+        Call(() => ParseEmbedReply(Post("embeddings", EmbedBody(request))));
+
+    private static Result<T, AiError> Call<T>(Func<T> call)
     {
         try
         {
-            return ParseEmbedReply(Post("embeddings", EmbedBody(request)));
+            return call();
         }
         catch (AiError error)
         {
@@ -308,16 +302,20 @@ public sealed class Ai
             Text = StringOf(message["content"]),
             ToolCalls =
             [
-                .. calls.Select(call => new ToolCall(
-                    StringOf(call?["id"]) ?? "",
-                    StringOf(call?["function"]?["name"]) ?? "",
-                    StringOf(call?["function"]?["arguments"]) ?? ""
-                )),
+                .. calls.Select(call =>
+                {
+                    var function = (call as JsonObject)?["function"] as JsonObject;
+                    return new ToolCall(
+                        StringOf((call as JsonObject)?["id"]) ?? "",
+                        StringOf(function?["name"]) ?? "",
+                        StringOf(function?["arguments"]) ?? ""
+                    );
+                }),
             ],
             FinishReason = StringOf(choice["finish_reason"]) ?? "",
             Usage = new(
-                (ulong)Usage(body, "prompt_tokens"),
-                (ulong)Usage(body, "completion_tokens"),
+                Tokens(body, "prompt_tokens"),
+                Tokens(body, "completion_tokens"),
                 Usage(body, "energy_tev")
             ),
             Body = body,
@@ -327,10 +325,7 @@ public sealed class Ai
     private static EmbedReply ParseEmbedReply(JsonNode? body)
     {
         var embeddings = ArrayOf(body, "data")?.Select(item => ArrayOf(item, "embedding")).ToList();
-        if (
-            embeddings is null
-            || !embeddings.All(vector => vector?.All(IsNumber) ?? false)
-        )
+        if (embeddings is null || !embeddings.All(vector => vector?.All(IsNumber) ?? false))
         {
             throw UpstreamError("The provider returned no embeddings.");
         }
@@ -340,7 +335,7 @@ public sealed class Ai
             [
                 .. embeddings.Select(vector => vector!.Select(x => x!.GetValue<float>()).ToArray()),
             ],
-            Usage = new((ulong)Usage(body, "prompt_tokens"), Usage(body, "energy_tev")),
+            Usage = new(Tokens(body, "prompt_tokens"), Usage(body, "energy_tev")),
             Body = body,
         };
     }
@@ -352,6 +347,9 @@ public sealed class Ai
 
     private static string? StringOf(JsonNode? node) =>
         node?.GetValueKind() is JsonValueKind.String ? node.GetValue<string>() : null;
+
+    private static ulong Tokens(JsonNode? body, string name) =>
+        Usage(body, name) is var count and > 0 and < 1e18 ? (ulong)count : 0;
 
     private static double Usage(JsonNode? body, string name) =>
         body?["usage"] is JsonObject usage && IsNumber(usage[name])

@@ -39,6 +39,7 @@ import {
   makeRequest,
 } from './http_handlers.ts';
 import { httpClient, type HttpClient } from './http_internal.ts';
+import type { Ai } from './ai.ts';
 import {
   deserializeHeaders,
   deserializeMethod,
@@ -1115,6 +1116,7 @@ type ProcCtxRef = {
   get databaseIdentity(): Identity;
   get identity(): Identity;
   get http(): HttpClient;
+  get ai(): Ai;
   get random(): Random;
   sleep(duration: { __time_duration_micros__: bigint }): void;
   newUuidV4(): Uuid;
@@ -1152,6 +1154,9 @@ function buildProcedureAliasCtx(
     },
     get http() {
       return parent.http;
+    },
+    get ai() {
+      return parent.ai;
     },
     get random() {
       return parent.random;

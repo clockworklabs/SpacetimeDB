@@ -8307,7 +8307,8 @@ version = "2.19.0"
 dependencies = [
  "anyhow",
  "jsonwebtoken",
- "openssl",
+ "p256",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "serde_with",

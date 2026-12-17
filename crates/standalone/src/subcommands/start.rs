@@ -185,10 +185,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
         .context("cannot omit --jwt-{pub,priv}-key-path when those options are not specified in config.toml")?;
 
     let mut module_http = config.common.module_http;
-    module_http.ai_gateway = Some(AiGateway::new(
-        &config.common.ai_gateway,
-        &certs.get_or_create_keys()?,
-    )?);
+    module_http.ai_gateway = Some(AiGateway::new(&config.common.ai_gateway, &certs.get_or_create_keys()?)?);
 
     let data_dir = Arc::new(data_dir.clone());
     let ctx = StandaloneEnv::init(

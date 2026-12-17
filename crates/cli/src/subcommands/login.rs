@@ -10,7 +10,6 @@ use serde::Deserialize;
 use spacetimedb_auth::identity::EncodingKey;
 use spacetimedb_auth::server_keys::EcKeyPair;
 use spacetimedb_auth::token_signing::TokenSigner as _;
-use spacetimedb_paths::SpacetimePaths;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use webbrowser;
 
@@ -61,7 +60,7 @@ fn get_subcommands() -> Vec<Command> {
         .about("Show the current login info")]
 }
 
-pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches) -> Result<(), anyhow::Error> {
+pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     if let Some((cmd, subcommand_args)) = args.subcommand() {
         return exec_subcommand(config, cmd, subcommand_args).await;
     }
@@ -88,18 +87,17 @@ pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches)
         let host = Url::parse(&config.get_host_url(Some(server))?)?;
         spacetimedb_login_and_save(&mut config, &host, true, open_browser).await?;
     } else {
-        let token = spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
-        if let Err(err) = register_server_key(&config, paths, &host, &token).await {
-            eprintln!("Warning: `ctx.ai` won't work on local servers: {err:#}");
-        }
+        spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
     }
 
     Ok(())
 }
 
-/// Lets servers started from this config directory bill `ctx.ai` calls to the signed-in account.
-async fn register_server_key(config: &Config, paths: &SpacetimePaths, host: &Url, token: &str) -> anyhow::Result<()> {
-    let dir = &paths.cli_config_dir;
+/// Lets servers started from this machine bill `ctx.ai` calls to the signed-in account.
+async fn register_server_key(config: &Config, host: &Url, token: &str) -> anyhow::Result<()> {
+    let Some(dir) = &config.server_key_dir else {
+        return Ok(());
+    };
     let keys = EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key())?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     // Proves this machine holds the key.
@@ -114,8 +112,8 @@ async fn register_server_key(config: &Config, paths: &SpacetimePaths, host: &Url
         .post(host.join("ai/v1/keys")?)
         // Not the login token, which the CLI also sends to other servers.
         .bearer_auth(config.web_session_token().context("not signed in to the website")?)
-        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(keys.public_key_bytes)?, "proof": proof }))
-        .timeout(Duration::from_secs(30))
+        .json(&serde_json::json!({ "public_key_pem": keys.public_key_pem()?, "proof": proof }))
+        .timeout(Duration::from_secs(10))
         .send()
         .await?;
     let status = response.status();
@@ -170,7 +168,11 @@ pub async fn spacetimedb_login_and_save(
         token
     } else {
         let session_token = web_login_or_cached(config, host, open_browser).await?;
-        spacetimedb_login(host, &session_token).await?
+        let token = spacetimedb_login(host, &session_token).await?;
+        if let Err(err) = register_server_key(config, host, &token).await {
+            eprintln!("Warning: `ctx.ai` won't work on local servers: {err:#}");
+        }
+        token
     };
     config.set_spacetimedb_token(token.clone());
     config.save();

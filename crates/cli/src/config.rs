@@ -4,7 +4,7 @@ use anyhow::Context;
 use jsonwebtoken::DecodingKey;
 use spacetimedb_data_structures::map::HashMap;
 use spacetimedb_fs_utils::atomic_write;
-use spacetimedb_paths::cli::CliTomlPath;
+use spacetimedb_paths::cli::{CliTomlPath, ConfigDir};
 use std::io;
 use std::path::Path;
 use toml_edit::ArrayOfTables;
@@ -132,6 +132,8 @@ pub struct RawConfig {
 pub struct Config {
     home: RawConfig,
     home_path: CliTomlPath,
+    /// Where `spacetime start` keeps the key it signs with. Logging in registers it for `ctx.ai`.
+    pub server_key_dir: Option<ConfigDir>,
     /// The TOML document that was parsed to create `home`.
     ///
     /// We need to keep it to preserve comments and formatting when saving the config.
@@ -627,12 +629,18 @@ impl Config {
         let home = Self::parse_config(home_path.as_ref())
             .with_context(|| format!("config file {} is invalid", home_path.display()))?;
         Ok(match home {
-            Some((doc, home)) => Self { home, home_path, doc },
+            Some((doc, home)) => Self {
+                home,
+                home_path,
+                doc,
+                server_key_dir: None,
+            },
             None => {
                 let config = Self {
                     home: RawConfig::new_with_localhost(),
                     home_path,
                     doc: Default::default(),
+                    server_key_dir: None,
                 };
                 config.save();
                 config
@@ -647,6 +655,7 @@ impl Config {
             home: RawConfig::new_with_localhost(),
             home_path,
             doc: Default::default(),
+            server_key_dir: None,
         }
     }
 

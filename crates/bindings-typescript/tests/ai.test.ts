@@ -75,7 +75,7 @@ test('tool calls go back into the conversation', () => {
 });
 
 test('embed reads the vectors', () => {
-  const { ai, sent } = aiWithReply({
+  const { ai, fetch, sent } = aiWithReply({
     data: [{ embedding: [0.5, 1] }],
     usage: { prompt_tokens: 2, energy_tev: 0.01 },
   });
@@ -85,21 +85,49 @@ test('embed reads the vectors', () => {
     usage: { prompt_tokens: 2, energy_tev: 0.01 },
   });
   expect(sent()).toEqual(request);
+  expect(fetch.mock.lastCall![0]).toBe(
+    'https://ai.spacetime.internal/v1/embeddings'
+  );
 });
 
+const failed = 'The AI call failed.';
 test.each([
-  [402, { error: { code: 'insufficient_quota', message: 'over the cap' } }],
-  [502, '<html>'],
-  [200, {}],
-  [200, { data: [{ embedding: [0.5, null] }] }],
-])('status %i with reply %j is an AiError', (status, reply) => {
+  [
+    402,
+    { error: { code: 'insufficient_quota', message: 'over' } },
+    'insufficient_quota',
+    'over',
+  ],
+  [429, { error: { code: 429, message: {} } }, 'upstream_error', failed],
+  [502, '<html>', 'upstream_error', failed],
+  [200, {}, 'upstream_error', undefined],
+  [200, { choices: [{ message: 'x' }], data: {} }, 'upstream_error', undefined],
+  [200, { data: [{ embedding: [0.5, null] }] }, 'upstream_error', undefined],
+])('status %i with reply %j is an AiError', (status, reply, code, message) => {
   const { ai } = aiWithReply(reply, status);
-  const code = status === 402 ? 'insufficient_quota' : 'upstream_error';
   for (const call of [
     () => ai.chat({ model: 'm', messages: [user] }),
     () => ai.embed({ model: 'm', input: ['a'] }),
   ]) {
-    expect(call).toThrow(AiError);
-    expect(call).toThrow(expect.objectContaining({ code }));
+    let error: unknown;
+    try {
+      call();
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject(message ? { code, message } : { code });
   }
+});
+
+test('malformed tool calls become empty strings', () => {
+  const { ai } = aiWithReply({
+    choices: [{ message: { tool_calls: [null, { id: 1, function: 7 }] } }],
+    usage: { prompt_tokens: '3' },
+  });
+  expect(ai.chat({ model: 'm', messages: [user] }).usage.prompt_tokens).toBe(0);
+  expect(ai.chat({ model: 'm', messages: [user] }).tool_calls).toEqual([
+    { id: '', name: '', arguments: '' },
+    { id: '', name: '', arguments: '' },
+  ]);
 });

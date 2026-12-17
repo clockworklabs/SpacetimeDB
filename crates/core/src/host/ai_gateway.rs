@@ -25,7 +25,7 @@ const ROUTES: [(&str, &str); 4] = [
     ("GET", "/v1/embeddings/models"),
 ];
 
-/// Login tokens are signed with the same key. The issuer keeps the two kinds apart.
+/// Login tokens are signed with the same key. An AI token has no subject, so it is never accepted as a login.
 const ISSUER: &str = "spacetimedb-ai-v1";
 
 const TOKEN_LIFETIME_SECS: u64 = 60;
@@ -66,8 +66,12 @@ impl AiGateway {
         let base_url = config.base_url.trim_end_matches('/').to_owned();
         let url = reqwest::Url::parse(&base_url).with_context(|| format!("[ai-gateway] base-url {base_url:?}"))?;
         anyhow::ensure!(
-            matches!(url.scheme(), "http" | "https"),
-            "[ai-gateway] base-url {base_url:?} must start with http:// or https://"
+            matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none(),
+            "[ai-gateway] base-url {base_url:?} must be an http:// or https:// URL with no login, query or fragment"
         );
         Ok(Arc::new(Self {
             base_url,
@@ -154,6 +158,7 @@ pub async fn send(
         || uri.authority().is_none_or(|authority| authority != RESERVED_HOST)
         || uri.query().is_some()
         || !ROUTES.contains(&(method.as_str(), path))
+        || (method == http::Method::GET && !body.is_empty())
     {
         return error_response(404, "invalid_request", "Unsupported AI gateway method or URL.");
     }
@@ -237,7 +242,16 @@ mod tests {
     }
 
     async fn post(gateway: &Arc<AiGateway>, url: &str, body: &str) -> (u16, String) {
-        let (request, ()) = http::Request::post(url).body(()).unwrap().into_parts();
+        call(gateway, http::Method::POST, url, body).await
+    }
+
+    async fn call(gateway: &Arc<AiGateway>, method: http::Method, url: &str, body: &str) -> (u16, String) {
+        let (request, ()) = http::Request::builder()
+            .method(method)
+            .uri(url)
+            .body(())
+            .unwrap()
+            .into_parts();
         let body = Bytes::from(body.to_owned());
         let (response, body) = send(Some(gateway.clone()), database(), request, body, Duration::from_secs(5)).await;
         (response.code, String::from_utf8(body.into()).unwrap())
@@ -284,6 +298,8 @@ mod tests {
         ] {
             assert_eq!(post(&gateway, url, "").await.0, 404, "{url}");
         }
+        let models = "https://ai.spacetime.internal/v1/models";
+        assert_eq!(call(&gateway, http::Method::GET, models, "{}").await.0, 404);
         assert!(requests.try_recv().is_err());
 
         let reply = post(&gateway, "https://AI.spacetime.internal/v1/chat/completions", "{}").await;
@@ -291,9 +307,16 @@ mod tests {
         let (uri, token, body) = requests.try_recv()?;
         assert_eq!((uri.as_str(), body.as_str()), ("/ai/v1/chat/completions", "{}"));
 
+        call(&gateway, http::Method::GET, models, "").await;
+        assert_eq!(requests.try_recv()?.0, "/ai/v1/models");
+
         let mut validation = jsonwebtoken::Validation::new(Algorithm::ES256);
         validation.set_issuer(&["spacetimedb-ai-v1"]);
-        let claims = jsonwebtoken::decode::<serde_json::Value>(&token, &keys.public, &validation)?.claims;
+        let token_data = jsonwebtoken::decode::<serde_json::Value>(&token, &keys.public, &validation)?;
+        assert_eq!(token_data.header.kid, Some(key_id(&keys.public_pem)?));
+        let claims = token_data.claims;
+        let after_issue = claims["deadline_ms"].as_u64().unwrap() - claims["iat"].as_u64().unwrap() * 1000;
+        assert!((5000..6000).contains(&after_issue), "the deadline is the 5 s timeout");
         assert_eq!(claims["db"], database().database_identity.to_hex().to_string());
         assert_eq!(claims["owner"], database().owner_identity.to_hex().to_string());
         assert_eq!(claims["req"], request_hash("POST", "/v1/chat/completions", b"{}"));
@@ -301,6 +324,35 @@ mod tests {
             keys.public.validate_token(&token).await.is_err(),
             "an AI token is not a login"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_reserved_host_is_reserved() {
+        for (uri, reserved) in [
+            ("https://ai.spacetime.internal/v1/models", true),
+            ("http://AI.Spacetime.Internal.:9/x", true),
+            ("https://ai.spacetime.internal.example.com/", false),
+            ("https://example.com/ai.spacetime.internal", false),
+        ] {
+            assert_eq!(names_reserved_host(&uri.parse().unwrap()), reserved, "{uri}");
+        }
+    }
+
+    #[test]
+    fn base_url_must_be_plain() -> anyhow::Result<()> {
+        let keys = JwtKeys::generate()?;
+        for base_url in [
+            "ftp://a/v1",
+            "https://user:pw@a/v1",
+            "https://a/v1?key=x",
+            "https://a/v1#x",
+        ] {
+            let config = AiGatewayConfig {
+                base_url: base_url.into(),
+            };
+            assert!(AiGateway::new(&config, &keys).is_err(), "{base_url}");
+        }
         Ok(())
     }
 

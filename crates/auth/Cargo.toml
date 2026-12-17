@@ -7,8 +7,8 @@ license-file = "LICENSE"
 description = "Auth helpers for SpacetimeDB"
 
 [features]
-# Creates and reads key files. Optional because it builds OpenSSL.
-server-keys = ["dep:openssl", "dep:spacetimedb-paths"]
+# Creates and reads key files.
+server-keys = ["dep:p256", "dep:rand08", "dep:spacetimedb-paths"]
 
 [dependencies]
 spacetimedb-data-structures.workspace = true
@@ -19,7 +19,8 @@ serde.workspace = true
 serde_json.workspace = true
 serde_with.workspace = true
 jsonwebtoken.workspace = true
-openssl = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
+rand08 = { workspace = true, optional = true }
 spacetimedb-paths = { workspace = true, optional = true }
 
 [dev-dependencies]

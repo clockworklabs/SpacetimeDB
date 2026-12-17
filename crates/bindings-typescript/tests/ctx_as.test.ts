@@ -27,6 +27,18 @@ describe('ctx.as alias proxy', () => {
     ({ moduleHooks } = (await import('spacetime:sys@2.0')) as any);
   });
 
+  it('a procedure alias delegates http and ai', async () => {
+    const { buildProcedureAliasCtxMap } = await import('../src/server/runtime');
+    const parent = { http: {}, ai: {} } as any;
+    const as = buildProcedureAliasCtxMap(
+      parent,
+      [{ namespace: 'lib', subDispatches: [] } as any],
+      ''
+    ) as any;
+    expect(as.lib.http).toBe(parent.http);
+    expect(as.lib.ai).toBe(parent.ai);
+  });
+
   it('ctx.as.<alias> provides a narrowed ctx with library db and delegating sender', async () => {
     const sessions = table(
       { name: 'sessions' },

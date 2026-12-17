@@ -93,6 +93,20 @@ fn rust_tests() -> Result<()> {
         "--test-threads=2",
     )
     .run()?;
+    // Not with the run above: this feature changes the compile errors that the UI tests expect.
+    cmd!(
+        "cargo",
+        "test",
+        "-p",
+        "spacetimedb",
+        "--features",
+        "unstable,test-utils",
+        "--test",
+        "test_utils",
+        "--",
+        "--test-threads=2",
+    )
+    .run()?;
     // SDK tests have their own dedicated, sharded command: `cargo ci sdk-tests`.
     // TODO: This should check for a diff at the start. If there is one, we should alert the user
     // that we're disabling diff checks because they have a dirty git repo, and to re-run in a clean one

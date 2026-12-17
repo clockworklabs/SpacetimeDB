@@ -109,6 +109,10 @@ function chatBody(req: ChatRequest) {
   };
 }
 
+const string = (value: unknown) => (typeof value === 'string' ? value : '');
+const number = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
 export function makeAi(http: HttpClient): Ai {
   function post(path: string, body: object): any {
     let response;
@@ -129,9 +133,10 @@ export function makeAi(http: HttpClient): Ai {
       reply = undefined;
     }
     if (response.ok) return reply;
+    const { code, message } = reply?.error ?? {};
     throw new AiError(
-      reply?.error?.code ?? 'upstream_error',
-      reply?.error?.message ?? 'The AI call failed.'
+      typeof code === 'string' ? code : 'upstream_error',
+      typeof message === 'string' ? message : 'The AI call failed.'
     );
   }
 
@@ -139,7 +144,7 @@ export function makeAi(http: HttpClient): Ai {
     chat(req: ChatRequest): ChatReply {
       const body = post('chat/completions', chatBody(req));
       const choice = body?.choices?.[0];
-      if (!choice?.message) {
+      if (typeof choice?.message !== 'object' || choice.message === null) {
         throw new AiError(
           'upstream_error',
           'The provider returned no message.'
@@ -148,23 +153,28 @@ export function makeAi(http: HttpClient): Ai {
       const { content, tool_calls } = choice.message;
       return {
         text: typeof content === 'string' ? content : null,
-        tool_calls: (tool_calls ?? []).map((call: any) => ({
-          id: call.id ?? '',
-          name: call.function?.name ?? '',
-          arguments: call.function?.arguments ?? '',
-        })),
-        finish_reason: choice.finish_reason ?? '',
+        tool_calls: (Array.isArray(tool_calls) ? tool_calls : []).map(
+          (call: any) => ({
+            id: string(call?.id),
+            name: string(call?.function?.name),
+            arguments: string(call?.function?.arguments),
+          })
+        ),
+        finish_reason: string(choice.finish_reason),
         usage: {
-          prompt_tokens: body.usage?.prompt_tokens ?? 0,
-          completion_tokens: body.usage?.completion_tokens ?? 0,
-          energy_tev: body.usage?.energy_tev ?? 0,
+          prompt_tokens: number(body.usage?.prompt_tokens),
+          completion_tokens: number(body.usage?.completion_tokens),
+          energy_tev: number(body.usage?.energy_tev),
         },
         body,
       };
     },
     embed({ extra, ...fields }: EmbedRequest): EmbedReply {
       const body = post('embeddings', { ...fields, ...extra });
-      const embeddings = body?.data?.map((item: any) => item?.embedding);
+      const data = body?.data;
+      const embeddings = Array.isArray(data)
+        ? data.map((item: any) => item?.embedding)
+        : undefined;
       const isVector = (v: unknown) =>
         Array.isArray(v) && v.every(x => typeof x === 'number');
       if (!embeddings?.every(isVector)) {
@@ -176,8 +186,8 @@ export function makeAi(http: HttpClient): Ai {
       return {
         embeddings,
         usage: {
-          prompt_tokens: body.usage?.prompt_tokens ?? 0,
-          energy_tev: body.usage?.energy_tev ?? 0,
+          prompt_tokens: number(body.usage?.prompt_tokens),
+          energy_tev: number(body.usage?.energy_tev),
         },
         body,
       };
