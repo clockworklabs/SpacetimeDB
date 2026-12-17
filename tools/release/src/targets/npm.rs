@@ -58,7 +58,8 @@ impl NpmRelease {
             // --force is required to override the "package already exists" complaint
             cmd.args(["--dry-run", "--force"]);
         }
-        // Releases run from a detached HEAD, and the worktree may not be clean, so pnpm's git checks would fail.
+        // The publish step here runs from a directory that doesn't have a clean git worktree, and because we have a detached head,
+        // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
         cmd.env("npm_config_git_checks", "false");
         cmd.current_dir(sdk_dir);
         util::print_command(&cmd);
