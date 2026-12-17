@@ -31,11 +31,35 @@ impl NpmRelease {
         Ok(())
     }
 
+    /// The major version of the installed npm, which `pnpm publish` runs to upload the package.
+    fn npm_major_version(sdk_dir: &Path) -> Result<u32, String> {
+        let mut cmd = Command::new("npm");
+        cmd.arg("--version");
+        cmd.current_dir(sdk_dir);
+        util::print_command(&cmd);
+        let output = cmd
+            .output()
+            .map_err(|e| format!("Failed to run npm command. Is npm installed? Error: {}", e))?;
+        if !output.status.success() {
+            return Err("npm is not available. Please install npm.".to_string());
+        }
+
+        let version = String::from_utf8_lossy(&output.stdout);
+        let version = version.trim();
+        println!("npm version: {}", version);
+        version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse().ok())
+            .ok_or_else(|| format!("Failed to parse npm version: {:?}", version))
+    }
+
     /// Publish the package using pnpm
     fn publish_package(&self) -> Result<(), String> {
         println!("\nPublishing TypeScript SDK to npm...");
 
         let sdk_dir = Path::new("sdks/typescript");
+        let npm_major = Self::npm_major_version(sdk_dir)?;
 
         println!("Running pnpm publish in {}...", sdk_dir.display());
         println!("Note: prepublishOnly script will build, test, and size up the package");
@@ -55,14 +79,21 @@ impl NpmRelease {
         let mut cmd = Command::new("pnpm");
         // The publish step here runs from a directory that doesn't have a clean git worktree
         // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
-        // We need --no-git-checks because otherwise the workflow will complain that we're not
+        // We need this because otherwise the workflow will complain that we're not
         // on the main/master branch (we're in a detached HEAD state at this point).
         // ERR_PNPM_GIT_UNKNOWN_BRANCH The Git HEAD may not attached to any branch, but your "publish-branch" is set to "master|main".
+        cmd.arg("publish");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
-            cmd.args(["publish", "--dry-run", "--force", "--no-git-checks"]);
+            cmd.args(["--dry-run", "--force"]);
+        }
+        if npm_major >= 12 {
+            // pnpm forwards its git-checks flag to npm, and npm 12 rejects unknown flags.
+            // It only warns about unknown config that comes from the environment.
+            println!("Disabling pnpm's git checks with npm_config_git_checks=false");
+            cmd.env("npm_config_git_checks", "false");
         } else {
-            cmd.args(["publish", "--no-git-checks"]);
+            cmd.arg("--no-git-checks");
         }
         cmd.current_dir(sdk_dir);
         util::print_command(&cmd);
