@@ -111,6 +111,7 @@ tikv-jemalloc-ctl = {workspace = true}
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true, features = ["sched"] }
+libc = "0.2"
 
 [features]
 # Print a warning when doing an unindexed `iter_by_col_range` on a large table.
