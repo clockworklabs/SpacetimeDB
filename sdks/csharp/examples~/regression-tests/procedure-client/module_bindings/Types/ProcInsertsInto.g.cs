@@ -9,6 +9,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ProcInsertsInto) && !SPACETIME_CLASS_ProcInsertsInto
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ProcInsertsInto
+    {
+        [DataMember(Name = "reducer_ts")]
+        public SpacetimeDB.Timestamp ReducerTs;
+        [DataMember(Name = "procedure_ts")]
+        public SpacetimeDB.Timestamp ProcedureTs;
+        [DataMember(Name = "x")]
+        public byte X;
+        [DataMember(Name = "y")]
+        public byte Y;
+
+        public ProcInsertsInto(
+            SpacetimeDB.Timestamp ReducerTs,
+            SpacetimeDB.Timestamp ProcedureTs,
+            byte X,
+            byte Y
+        )
+        {
+            this.ReducerTs = ReducerTs;
+            this.ProcedureTs = ProcedureTs;
+            this.X = X;
+            this.Y = Y;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ProcInsertsInto
@@ -39,4 +67,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

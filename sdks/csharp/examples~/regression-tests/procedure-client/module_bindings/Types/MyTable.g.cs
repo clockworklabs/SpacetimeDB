@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_MyTable) && !SPACETIME_CLASS_MyTable
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct MyTable
+    {
+        [DataMember(Name = "field")]
+        public ReturnStruct Field;
+
+        public MyTable(ReturnStruct Field)
+        {
+            this.Field = Field;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class MyTable
@@ -26,4 +40,5 @@ namespace SpacetimeDB.Types
             this.Field = new();
         }
     }
+#endif
 }

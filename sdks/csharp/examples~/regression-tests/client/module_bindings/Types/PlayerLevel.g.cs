@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_PlayerLevel) && !SPACETIME_CLASS_PlayerLevel
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct PlayerLevel
+    {
+        [DataMember(Name = "player_id")]
+        public ulong PlayerId;
+        [DataMember(Name = "level")]
+        public ulong Level;
+
+        public PlayerLevel(
+            ulong PlayerId,
+            ulong Level
+        )
+        {
+            this.PlayerId = PlayerId;
+            this.Level = Level;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class PlayerLevel
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

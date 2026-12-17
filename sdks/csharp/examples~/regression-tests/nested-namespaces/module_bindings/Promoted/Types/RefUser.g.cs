@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@Promoted
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_RefUser) && !SPACETIME_CLASS_RefUser
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct RefUser
+    {
+        [DataMember(Name = "id")]
+        public int Id;
+        [DataMember(Name = "value")]
+        public int Value;
+
+        public RefUser(
+            int Id,
+            int Value
+        )
+        {
+            this.Id = Id;
+            this.Value = Value;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class RefUser
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types.@Promoted
         {
         }
     }
+#endif
 }

@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Score) && !SPACETIME_CLASS_Score
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Score
+    {
+        [DataMember(Name = "player_id")]
+        public uint PlayerId;
+        [DataMember(Name = "level")]
+        public uint Level;
+        [DataMember(Name = "points")]
+        public long Points;
+
+        public Score(
+            uint PlayerId,
+            uint Level,
+            long Points
+        )
+        {
+            this.PlayerId = PlayerId;
+            this.Level = Level;
+            this.Points = Points;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Score
@@ -35,4 +59,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

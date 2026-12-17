@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ViewPkPlayer) && !SPACETIME_CLASS_ViewPkPlayer
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ViewPkPlayer
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "sender")]
+        public SpacetimeDB.Identity Sender;
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public ViewPkPlayer(
+            ulong Id,
+            SpacetimeDB.Identity Sender,
+            string Name
+        )
+        {
+            this.Id = Id;
+            this.Sender = Sender;
+            this.Name = Name;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ViewPkPlayer
@@ -36,4 +60,5 @@ namespace SpacetimeDB.Types
             this.Name = "";
         }
     }
+#endif
 }

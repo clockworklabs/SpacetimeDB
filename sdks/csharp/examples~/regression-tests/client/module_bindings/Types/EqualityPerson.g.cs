@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_EqualityPerson) && !SPACETIME_CLASS_EqualityPerson
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct EqualityPerson
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public EqualityPerson(
+            uint Id,
+            string Name
+        )
+        {
+            this.Id = Id;
+            this.Name = Name;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class EqualityPerson
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.Name = "";
         }
     }
+#endif
 }

@@ -9,6 +9,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ConsumeEntityTimer) && !SPACETIME_CLASS_ConsumeEntityTimer
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ConsumeEntityTimer
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+        [DataMember(Name = "consumed_entity_id")]
+        public int ConsumedEntityId;
+        [DataMember(Name = "consumer_entity_id")]
+        public int ConsumerEntityId;
+
+        public ConsumeEntityTimer(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt,
+            int ConsumedEntityId,
+            int ConsumerEntityId
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+            this.ConsumedEntityId = ConsumedEntityId;
+            this.ConsumerEntityId = ConsumerEntityId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ConsumeEntityTimer
@@ -40,4 +68,5 @@ namespace SpacetimeDB.Types
             this.ScheduledAt = null!;
         }
     }
+#endif
 }

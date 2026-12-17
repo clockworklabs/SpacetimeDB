@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_PkUuid) && !SPACETIME_CLASS_PkUuid
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct PkUuid
+    {
+        [DataMember(Name = "u")]
+        public SpacetimeDB.Uuid U;
+        [DataMember(Name = "data")]
+        public byte Data;
+
+        public PkUuid(
+            SpacetimeDB.Uuid U,
+            byte Data
+        )
+        {
+            this.U = U;
+            this.Data = Data;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class PkUuid
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_RetryLog) && !SPACETIME_CLASS_RetryLog
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct RetryLog
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "attempts")]
+        public uint Attempts;
+
+        public RetryLog(
+            uint Id,
+            uint Attempts
+        )
+        {
+            this.Id = Id;
+            this.Attempts = Attempts;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class RetryLog
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@MyAuth
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ProtectedRow) && !SPACETIME_CLASS_ProtectedRow
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ProtectedRow
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "owner")]
+        public SpacetimeDB.Identity Owner;
+        [DataMember(Name = "value")]
+        public uint Value;
+
+        public ProtectedRow(
+            uint Id,
+            SpacetimeDB.Identity Owner,
+            uint Value
+        )
+        {
+            this.Id = Id;
+            this.Owner = Owner;
+            this.Value = Value;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ProtectedRow
@@ -35,4 +59,5 @@ namespace SpacetimeDB.Types.@MyAuth
         {
         }
     }
+#endif
 }

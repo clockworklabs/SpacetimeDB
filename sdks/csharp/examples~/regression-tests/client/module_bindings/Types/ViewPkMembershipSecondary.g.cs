@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ViewPkMembershipSecondary) && !SPACETIME_CLASS_ViewPkMembershipSecondary
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ViewPkMembershipSecondary
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "player_id")]
+        public ulong PlayerId;
+
+        public ViewPkMembershipSecondary(
+            ulong Id,
+            ulong PlayerId
+        )
+        {
+            this.Id = Id;
+            this.PlayerId = PlayerId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ViewPkMembershipSecondary
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

@@ -9,6 +9,38 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@MyAuth
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ScheduleResult) && !SPACETIME_CLASS_ScheduleResult
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ScheduleResult
+    {
+        [DataMember(Name = "job_id")]
+        public uint JobId;
+        [DataMember(Name = "payload")]
+        public uint Payload;
+        [DataMember(Name = "kind")]
+        public string Kind;
+        [DataMember(Name = "executions")]
+        public uint Executions;
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+
+        public ScheduleResult(
+            uint JobId,
+            uint Payload,
+            string Kind,
+            uint Executions,
+            ulong ScheduledId
+        )
+        {
+            this.JobId = JobId;
+            this.Payload = Payload;
+            this.Kind = Kind;
+            this.Executions = Executions;
+            this.ScheduledId = ScheduledId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ScheduleResult
@@ -44,4 +76,5 @@ namespace SpacetimeDB.Types.@MyAuth
             this.Kind = "";
         }
     }
+#endif
 }

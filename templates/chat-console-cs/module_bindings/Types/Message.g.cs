@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Message) && !SPACETIME_CLASS_Message
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Message
+    {
+        [DataMember(Name = "sender")]
+        public SpacetimeDB.Identity Sender;
+        [DataMember(Name = "sent")]
+        public SpacetimeDB.Timestamp Sent;
+        [DataMember(Name = "text")]
+        public string Text;
+
+        public Message(
+            SpacetimeDB.Identity Sender,
+            SpacetimeDB.Timestamp Sent,
+            string Text
+        )
+        {
+            this.Sender = Sender;
+            this.Sent = Sent;
+            this.Text = Text;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Message
@@ -36,4 +60,5 @@ namespace SpacetimeDB.Types
             this.Text = "";
         }
     }
+#endif
 }

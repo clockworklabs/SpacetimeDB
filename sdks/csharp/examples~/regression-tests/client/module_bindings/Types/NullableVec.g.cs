@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_NullableVec) && !SPACETIME_CLASS_NullableVec
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct NullableVec
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "pos")]
+        public DbVector2? Pos;
+
+        public NullableVec(
+            uint Id,
+            DbVector2? Pos
+        )
+        {
+            this.Id = Id;
+            this.Pos = Pos;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class NullableVec
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

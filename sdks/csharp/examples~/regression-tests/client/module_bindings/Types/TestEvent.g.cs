@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestEvent) && !SPACETIME_CLASS_TestEvent
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestEvent
+    {
+        [DataMember(Name = "name")]
+        public string Name;
+        [DataMember(Name = "value")]
+        public ulong Value;
+
+        public TestEvent(
+            string Name,
+            ulong Value
+        )
+        {
+            this.Name = Name;
+            this.Value = Value;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestEvent
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.Name = "";
         }
     }
+#endif
 }

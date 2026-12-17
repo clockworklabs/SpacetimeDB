@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Config) && !SPACETIME_CLASS_Config
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Config
+    {
+        [DataMember(Name = "id")]
+        public int Id;
+        [DataMember(Name = "world_size")]
+        public long WorldSize;
+
+        public Config(
+            int Id,
+            long WorldSize
+        )
+        {
+            this.Id = Id;
+            this.WorldSize = WorldSize;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Config
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

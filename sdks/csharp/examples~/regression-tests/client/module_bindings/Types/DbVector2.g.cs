@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_DbVector2) && !SPACETIME_CLASS_DbVector2
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct DbVector2
+    {
+        [DataMember(Name = "x")]
+        public int X;
+        [DataMember(Name = "y")]
+        public int Y;
+
+        public DbVector2(
+            int X,
+            int Y
+        )
+        {
+            this.X = X;
+            this.Y = Y;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class DbVector2
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

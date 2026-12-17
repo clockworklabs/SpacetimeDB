@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_PlayerAction) && !SPACETIME_CLASS_PlayerAction
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct PlayerAction
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "action")]
+        public GameAction Action;
+
+        public PlayerAction(
+            uint Id,
+            GameAction Action
+        )
+        {
+            this.Id = Id;
+            this.Action = Action;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class PlayerAction
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.Action = null!;
         }
     }
+#endif
 }

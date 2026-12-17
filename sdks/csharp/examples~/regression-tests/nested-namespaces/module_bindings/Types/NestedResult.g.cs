@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_NestedResult) && !SPACETIME_CLASS_NestedResult
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct NestedResult
+    {
+        [DataMember(Name = "value")]
+        public int Value;
+
+        public NestedResult(int Value)
+        {
+            this.Value = Value;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class NestedResult
@@ -25,4 +39,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }
