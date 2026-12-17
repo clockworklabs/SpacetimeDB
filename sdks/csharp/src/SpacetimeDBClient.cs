@@ -398,8 +398,6 @@ namespace SpacetimeDB
         internal void ParseMessages()
 #endif
         {
-            static BsatnRowList EmptyRowList() => new(new RowSizeHint.RowOffsets(new()), new());
-
             IEnumerable<(IRemoteTableHandle, TableUpdate)> GetTables(IEnumerable<TableUpdate> updates)
             {
                 foreach (var update in updates)
@@ -418,7 +416,6 @@ namespace SpacetimeDB
             ParsedDatabaseUpdate ParseSubscribeRows(QueryRows queryRows, ParsedDatabaseUpdate? target = null)
             {
                 var dbOps = target ?? ParsedDatabaseUpdate.New();
-                var empty = EmptyRowList();
                 foreach (var tableRows in queryRows.Tables)
                 {
                     var table = Db.GetTable(tableRows.Table);
@@ -427,18 +424,7 @@ namespace SpacetimeDB
                         Log.Error($"Unknown table name: {tableRows.Table}");
                         continue;
                     }
-
-                    var update = new TableUpdate
-                    {
-                        TableName = tableRows.Table,
-                        Rows = new List<TableUpdateRows>
-                        {
-                            new TableUpdateRows.PersistentTable(
-                                new PersistentTableRows(tableRows.Rows, empty)
-                            )
-                        }
-                    };
-                    table.ParseInsertOnly(update, dbOps);
+                    table.ParseInsertOnly(tableRows.Rows, dbOps);
                 }
                 return dbOps;
             }
@@ -446,7 +432,6 @@ namespace SpacetimeDB
             ParsedDatabaseUpdate ParseUnsubscribeRows(QueryRows queryRows)
             {
                 var dbOps = ParsedDatabaseUpdate.New();
-                var empty = EmptyRowList();
                 foreach (var tableRows in queryRows.Tables)
                 {
                     var table = Db.GetTable(tableRows.Table);
@@ -455,18 +440,7 @@ namespace SpacetimeDB
                         Log.Error($"Unknown table name: {tableRows.Table}");
                         continue;
                     }
-
-                    var update = new TableUpdate
-                    {
-                        TableName = tableRows.Table,
-                        Rows = new List<TableUpdateRows>
-                        {
-                            new TableUpdateRows.PersistentTable(
-                                new PersistentTableRows(empty, tableRows.Rows)
-                            )
-                        }
-                    };
-                    table.ParseDeleteOnly(update, dbOps);
+                    table.ParseDeleteOnly(tableRows.Rows, dbOps);
                 }
                 return dbOps;
             }

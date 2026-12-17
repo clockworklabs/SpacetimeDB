@@ -25,7 +25,7 @@ use super::{
     check::{SchemaView, TypeChecker, TypingResult},
     errors::{InsertFieldsError, InsertValuesError, TypingError, UnexpectedType, Unresolved},
     expr::Expr,
-    parse, type_expr, type_proj, type_select, StatementCtx, StatementSource,
+    parse, parse_num, type_expr, type_proj, type_select, StatementCtx, StatementSource,
 };
 
 pub enum Statement {
@@ -148,8 +148,11 @@ pub fn type_insert(insert: SqlInsert, tx: &impl SchemaView) -> TypingResult<Tabl
                 (SqlLiteral::Str(_), _) => {
                     return Err(UnexpectedType::new(&AlgebraicType::String, ty).into());
                 }
-                (SqlLiteral::Hex(v), ty) | (SqlLiteral::Num(v), ty) => {
+                (SqlLiteral::Hex(v), ty) => {
                     values.push(parse(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?);
+                }
+                (SqlLiteral::Num(v), ty) => {
+                    values.push(parse_num(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?);
                 }
             }
         }
@@ -230,10 +233,16 @@ pub fn type_update(update: SqlUpdate, tx: &impl SchemaView) -> TypingResult<Tabl
             (SqlLiteral::Str(_), _) => {
                 return Err(UnexpectedType::new(&AlgebraicType::String, ty).into());
             }
-            (SqlLiteral::Hex(v), ty) | (SqlLiteral::Num(v), ty) => {
+            (SqlLiteral::Hex(v), ty) => {
                 values.push((
                     *col_id,
                     parse(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?,
+                ));
+            }
+            (SqlLiteral::Num(v), ty) => {
+                values.push((
+                    *col_id,
+                    parse_num(&v, ty).map_err(|_| InvalidLiteral::new(v.into_string(), ty))?,
                 ));
             }
         }

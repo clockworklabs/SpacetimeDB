@@ -643,6 +643,12 @@ fn write_type_builder_with_names<W: Write>(
         AlgebraicTypeUse::TimeDuration => write!(out, "{builder}.timeDuration()")?,
         AlgebraicTypeUse::ScheduleAt => write!(out, "{builder}.scheduleAt()")?,
         AlgebraicTypeUse::Uuid => write!(out, "{builder}.uuid()")?,
+        AlgebraicTypeUse::FileRef => {
+            write_type_builder_with_names(module, out, &crate::util::FILE_REF_REPR, builder, types)?
+        }
+        AlgebraicTypeUse::FileId => {
+            write_type_builder_with_names(module, out, &crate::util::FILE_ID_REPR, builder, types)?
+        }
         AlgebraicTypeUse::Option(inner_ty) => {
             write!(out, "{builder}.option(")?;
             write_type_builder_with_names(module, out, inner_ty, builder, types)?;
@@ -775,6 +781,8 @@ fn needs_parens_within_array(ty: &AlgebraicTypeUse) -> bool {
         | AlgebraicTypeUse::Timestamp
         | AlgebraicTypeUse::TimeDuration
         | AlgebraicTypeUse::Uuid
+        | AlgebraicTypeUse::FileRef
+        | AlgebraicTypeUse::FileId
         | AlgebraicTypeUse::Primitive(_)
         | AlgebraicTypeUse::Array(_)
         | AlgebraicTypeUse::Ref(_) // We use the type name for these.
@@ -802,6 +810,8 @@ pub fn write_type<W: Write>(
         AlgebraicTypeUse::Timestamp => write!(out, "__Infer<typeof __t.timestamp()>")?,
         AlgebraicTypeUse::TimeDuration => write!(out, "__Infer<typeof __t.timeDuration()>")?,
         AlgebraicTypeUse::Uuid => write!(out, "__Uuid")?,
+        AlgebraicTypeUse::FileRef => write_type(module, out, &crate::util::FILE_REF_REPR, ref_prefix, ref_suffix)?,
+        AlgebraicTypeUse::FileId => write_type(module, out, &crate::util::FILE_ID_REPR, ref_prefix, ref_suffix)?,
         AlgebraicTypeUse::ScheduleAt => write!(
             out,
             "{{ tag: \"Interval\", value: __Infer<typeof __t.timeDuration()> }} | {{ tag: \"Time\", value: __Infer<typeof __t.timestamp()> }}"
