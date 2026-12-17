@@ -2009,12 +2009,63 @@ fn autogen_csharp_tuple(module: &ModuleDef, name: String, tuple: &ProductTypeDef
         false,
     );
 
-    autogen_csharp_product_common(module, &mut output, name, tuple, "", TypeContext::Client, |_| {});
+    if tuple.recursive {
+        writeln!(output, "#if SPACETIME_STRUCT_{name}");
+        writeln!(
+            output,
+            "#error {name} refers to itself, directly or through other types, so it can't be a struct. Remove SPACETIME_STRUCT_{name}."
+        );
+        writeln!(output, "#endif");
+        write_csharp_product(
+            module,
+            &mut output,
+            name,
+            tuple,
+            "",
+            TypeContext::Client,
+            ProductKind::Class,
+            |_| {},
+        );
+    } else {
+        writeln!(
+            output,
+            "#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_{name}) && !SPACETIME_CLASS_{name}"
+        );
+        write_csharp_product(
+            module,
+            &mut output,
+            name.clone(),
+            tuple,
+            "",
+            TypeContext::Client,
+            ProductKind::Struct,
+            |_| {},
+        );
+        writeln!(output, "#else");
+        write_csharp_product(
+            module,
+            &mut output,
+            name,
+            tuple,
+            "",
+            TypeContext::Client,
+            ProductKind::Class,
+            |_| {},
+        );
+        writeln!(output, "#endif");
+    }
 
     output.into_inner()
 }
 
-/// Writes a product type's declaration. In client bindings it includes the `[Type]` attribute
+/// Whether a product type is written as a C# class or struct.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProductKind {
+    Class,
+    Struct,
+}
+
+/// Writes a product type's declaration as a class. In client bindings it includes the `[Type]` attribute
 /// and data contract; in receiver bindings the caller writes the `[Type]` attribute.
 fn autogen_csharp_product_common(
     module: &ModuleDef,
@@ -2025,12 +2076,45 @@ fn autogen_csharp_product_common(
     ctx: TypeContext,
     extra_body: impl FnOnce(&mut CodeIndenter<String>),
 ) {
+    write_csharp_product(
+        module,
+        output,
+        name,
+        product_type,
+        base,
+        ctx,
+        ProductKind::Class,
+        extra_body,
+    );
+}
+
+/// Writes a product type's declaration as `kind`. See [`autogen_csharp_product_common`].
+///
+/// A struct can't have a base type, and gets no parameterless constructor: C# 9, which Unity uses,
+/// doesn't allow declaring one on a struct. Its `default` therefore leaves `string` and `List` fields null.
+#[allow(clippy::too_many_arguments)]
+fn write_csharp_product(
+    module: &ModuleDef,
+    output: &mut CodeIndenter<String>,
+    name: String,
+    product_type: &ProductTypeDef,
+    base: &str,
+    ctx: TypeContext,
+    kind: ProductKind,
+    extra_body: impl FnOnce(&mut CodeIndenter<String>),
+) {
     let client = matches!(ctx, TypeContext::Client);
     if client {
         writeln!(output, "[SpacetimeDB.Type]");
         writeln!(output, "[DataContract]");
     }
-    write!(output, "public sealed partial class {name}");
+    match kind {
+        ProductKind::Class => write!(output, "public sealed partial class {name}"),
+        ProductKind::Struct => {
+            assert!(base.is_empty(), "a struct can't have a base type");
+            write!(output, "public partial struct {name}")
+        }
+    }
     if !base.is_empty() {
         write!(output, " : {base}");
     }
@@ -2079,17 +2163,20 @@ fn autogen_csharp_product_common(
                     writeln!(output, "this.{field_name} = {field_name};");
                 }
             });
-            writeln!(output);
 
-            // Generate default constructor.
-            writeln!(output, "public {name}()");
-            indented_block(output, |output| {
-                for ((field_name, _ty), (_field, field_ty)) in fields.iter().zip(product_type) {
-                    if let Some(default) = default_init(module.typespace_for_generate(), field_ty) {
-                        writeln!(output, "this.{field_name} = {default};");
+            if kind == ProductKind::Class {
+                writeln!(output);
+
+                // Generate default constructor.
+                writeln!(output, "public {name}()");
+                indented_block(output, |output| {
+                    for ((field_name, _ty), (_field, field_ty)) in fields.iter().zip(product_type) {
+                        if let Some(default) = default_init(module.typespace_for_generate(), field_ty) {
+                            writeln!(output, "this.{field_name} = {default};");
+                        }
                     }
-                }
-            });
+                });
+            }
         }
 
         extra_body(output);
