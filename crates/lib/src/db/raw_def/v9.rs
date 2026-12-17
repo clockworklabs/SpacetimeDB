@@ -563,6 +563,12 @@ pub enum Lifecycle {
     OnConnect,
     /// The reducer will be invoked when a client disconnects.
     OnDisconnect,
+    /// The reducer decides whether to accept a file upload, before any bytes arrive.
+    /// It takes one [`crate::UploadRequest`], and clients can't call it.
+    AllowFileUpload,
+    /// The reducer decides whether to delete a file, in the transaction that deletes it.
+    /// It takes the file's [`crate::FileId`], and clients can't call it.
+    AllowFileDelete,
 }
 
 /// A procedure definition.
