@@ -18,7 +18,9 @@ export * from '../lib/type_builders.ts';
 export { table } from '../lib/table.ts';
 export { CaseConversionPolicy } from '../lib/autogen/types.ts';
 
-export type ModuleSchemaExports = { readonly default: Schema<any> };
+export type ModuleSchemaExports = {
+  readonly default: Schema<SchemaEntries>;
+};
 export type SchemaEntry =
   | UntypedTableSchema
   | ModuleSchemaExports

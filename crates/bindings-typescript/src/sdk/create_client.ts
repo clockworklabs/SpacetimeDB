@@ -5,6 +5,7 @@ import {
   FunctionSchema,
   FunctionGroup,
   Schema,
+  type FunctionKind,
   type ModuleSchemaExports,
   type SchemaEntries,
 } from '../schema/module.ts';
@@ -23,7 +24,8 @@ import {
 } from '../lib/type_builders.ts';
 import { makeQueryBuilder, type QueryBuilder } from '../lib/query.ts';
 import type { NestAccessors, SnakeCase } from '../lib/type_util.ts';
-import { toSnakeCase } from '../lib/util.ts';
+import { accessorSlot } from '../lib/accessor_path.ts';
+import { hasOwn, toSnakeCase } from '../lib/util.ts';
 import type { DbConnectionConfig } from './db_connection_impl.ts';
 import { DbConnectionImpl } from './db_connection_impl.ts';
 import { DbConnectionBuilder as Builder } from './db_connection_builder.ts';
@@ -32,14 +34,26 @@ import {
   reducerSchema,
   reducersToSchema,
   type ReducersToSchema,
+  type UntypedReducerDef,
 } from './reducers.ts';
-import { procedureSchema, type ProcedureDef } from './procedures.ts';
-import type { ConvertToAccessorMap } from './schema.ts';
+import {
+  procedureSchema,
+  type ProcedureDef,
+  type UntypedProcedureDef,
+} from './procedures.ts';
+import { convertToAccessorMap, type ConvertToAccessorMap } from './schema.ts';
 import { _MINIMUM_CLI_VERSION } from './version.ts';
 import type { RemoteModule, UntypedRemoteModule } from './spacetime_module.ts';
 
 // The SDK consumes the same module schema at runtime and at the type level.
 type AnyFunction = FunctionSchema<any, any, any, any>;
+// What `collect` may assume about a function schema it has not inspected.
+type UntypedFunction = FunctionSchema<
+  FunctionKind,
+  ParamsObj,
+  TypeBuilder<any, any> | undefined,
+  { readonly name?: string }
+>;
 type ModuleEntries<Module> = Module extends { default: Schema<infer E, any> }
   ? E
   : never;
@@ -187,28 +201,26 @@ type ModuleFunctions<
               >;
         }[keyof ModuleEntries<Module> & string];
 
-// Alias entries for targets in T. `Rewrite` re-labels each table's accessorName
-// with the alias (connection tables); otherwise the target is reused as is.
-type TableAliases<
-  T,
-  AliasMap extends Record<string, string>,
-  Rewrite extends boolean = true,
-> = {
+// Alias entries for targets in T. An alias reads the same value as its target,
+// so a table reached through an alias keeps the target's `accessorName`.
+type TableAliases<T, AliasMap extends Record<string, string>> = {
   /** @deprecated Use the canonical table accessor instead. This alias will be removed in the next major version. */
   readonly [K in Exclude<keyof AliasMap, keyof T>]: AliasMap[K] extends keyof T
-    ? Rewrite extends true
-      ? Omit<T[AliasMap[K]], 'accessorName'> & { readonly accessorName: K }
-      : T[AliasMap[K]]
+    ? T[AliasMap[K]]
     : never;
 };
+type WithAliases<T, AliasMap extends Record<string, string>> = T &
+  TableAliases<T, AliasMap>;
 
 export type RemoteModuleOfSchema<
   Module,
   AliasMap extends Record<string, string> = {},
 > = RemoteModule<
   {
-    tables: Extract<ModuleTables<Module>, Record<string, UntypedTableDef>> &
-      TableAliases<ModuleTables<Module>, AliasMap>;
+    tables: WithAliases<
+      Extract<ModuleTables<Module>, Record<string, UntypedTableDef>>,
+      AliasMap
+    >;
   },
   { reducers: readonly ModuleFunctions<Module, 'reducer'>[] },
   { procedures: readonly ModuleFunctions<Module, 'procedure'>[] }
@@ -218,8 +230,6 @@ type AccessorMap<T extends { accessorName: string }> = NestAccessors<
   ConvertToAccessorMap<readonly T[]>
 >;
 
-type WithAliases<T, AliasMap extends Record<string, string>> = T &
-  TableAliases<T, AliasMap, false>;
 export type ClientConnection<
   Module,
   AliasMap extends Record<string, string> = {},
@@ -236,61 +246,75 @@ export interface Client<Module, AliasMap extends Record<string, string> = {}> {
   SubscriptionBuilder: typeof SubscriptionBuilderImpl<
     RemoteModuleOfSchema<Module, AliasMap>
   >;
-  tables: WithAliases<
-    NestAccessors<QueryBuilder<RemoteModuleOfSchema<Module>>>,
-    AliasMap
+  tables: Readonly<
+    WithAliases<
+      NestAccessors<QueryBuilder<RemoteModuleOfSchema<Module, AliasMap>>>,
+      AliasMap
+    >
   >;
   reducers: AccessorMap<ModuleFunctions<Module, 'reducer'>>;
   procedures: AccessorMap<ModuleFunctions<Module, 'procedure'>>;
 }
 
+// Every function kind, checked against `FunctionKind` so a new kind is a
+// compile error here until it is handled.
+const FUNCTION_KINDS: Record<FunctionKind, true> = {
+  reducer: true,
+  procedure: true,
+  view: true,
+  anonymousView: true,
+};
+
 function looksLikeFunctionSchema(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
   return (
-    (v.kind === 'reducer' || v.kind === 'procedure' || v.kind === 'view') &&
-    'schema' in v &&
-    'params' in v &&
-    'returnType' in v &&
-    'options' in v
+    typeof value === 'object' &&
+    value !== null &&
+    'kind' in value &&
+    typeof value.kind === 'string' &&
+    hasOwn(FUNCTION_KINDS, value.kind) &&
+    'schema' in value &&
+    'params' in value &&
+    'returnType' in value &&
+    'options' in value
   );
 }
 
-function withAliases<T extends object>(
+/** Copy `value` and add a property for each alias that reads its target. */
+function withAliases<
+  T extends Record<string, unknown>,
+  AliasMap extends Record<string, string>,
+>(
   value: T,
-  aliases: Record<string, string>
-): T {
-  const result = Object.create(Object.getPrototypeOf(value));
+  aliases: AliasMap | undefined,
+  enumerable: boolean
+): WithAliases<T, AliasMap> {
+  const result: object = Object.create(Object.getPrototypeOf(value));
   Object.defineProperties(result, Object.getOwnPropertyDescriptors(value));
-  for (const [alias, target] of Object.entries(aliases)) {
+  for (const [alias, target] of Object.entries(aliases ?? {})) {
     if (!(target in value))
       throw new TypeError(`Unknown table alias target: ${target}`);
     if (!(alias in result))
       Object.defineProperty(result, alias, {
-        enumerable: true,
-        get: () => (value as Record<string, unknown>)[target],
+        enumerable,
+        get: () => value[target],
       });
   }
-  return result;
+  // `defineProperty` in a loop is invisible to the type checker. The tests
+  // check this type against the object for aliases, targets and collisions.
+  return result as WithAliases<T, AliasMap>;
 }
 
 /** Turn dotted accessor paths into the same nested API used by connections. */
 function nest<T extends Record<string, unknown>>(flat: T): NestAccessors<T> {
   const result: Record<string, unknown> = Object.create(null);
   for (const [path, value] of Object.entries(flat)) {
-    const parts = path.split('.');
-    let target = result;
-    for (const part of parts.slice(0, -1)) {
-      target = (target[part] ??= Object.create(null)) as Record<
-        string,
-        unknown
-      >;
-    }
-    const key = parts.at(-1)!;
+    const [target, key] = accessorSlot(result, path);
     if (key in target)
       throw new TypeError(`Duplicate client accessor: ${path}`);
     target[key] = value;
   }
+  // Splitting keys on dots is invisible to the type checker. The tests check
+  // `NestAccessors` against this function's output.
   return result as NestAccessors<T>;
 }
 
@@ -305,20 +329,12 @@ export function createClient<
   moduleSchema: M & ([ModuleTables<M>] extends [never] ? never : unknown),
   options: { cliVersion?: string; tableAliases?: AliasMap } = {}
 ): Client<M, AliasMap> {
-  const remote: UntypedRemoteModule & {
-    reducers: UntypedRemoteModule['reducers'][number][];
-    procedures: UntypedRemoteModule['procedures'][number][];
-    viewsWithArgs: string[];
-  } = {
-    tables: Object.create(null),
-    reducers: [],
-    procedures: [],
-    versionInfo: {
-      cliVersion: options.cliVersion ?? _MINIMUM_CLI_VERSION.toString(),
-    },
-    viewsWithArgs: [],
-  };
-  const active = new Set<Schema<any>>();
+  type Remote = RemoteModuleOfSchema<M, AliasMap>;
+  const tableDefs: Record<string, UntypedTableDef> = Object.create(null);
+  const reducerDefs: UntypedReducerDef[] = [];
+  const procedureDefs: UntypedProcedureDef[] = [];
+  const viewsWithArgs: string[] = [];
+  const active = new Set<Schema<SchemaEntries>>();
   function collect(
     module: ModuleSchemaExports,
     accessorPrefix = '',
@@ -346,13 +362,11 @@ export function createClient<
       def.sourceName =
         canonicalPrefix + (tableSchema.tableName ?? canonical(accessor));
       def.accessorName = accessorPrefix + accessor;
-      if (def.accessorName in remote.tables)
+      if (def.accessorName in tableDefs)
         throw new TypeError(`Duplicate table: ${def.accessorName}`);
-      remote.tables[def.accessorName] = def;
+      tableDefs[def.accessorName] = def;
     };
-    for (const [accessor, entry] of Object.entries(
-      schema.entries as SchemaEntries
-    )) {
+    for (const [accessor, entry] of Object.entries(schema.entries)) {
       if ('rowType' in entry) registerTable(accessor, entry);
       else {
         const child = 'module' in entry ? entry.module : entry;
@@ -387,58 +401,82 @@ export function createClient<
           );
         continue;
       }
-      if (value.schema !== schema)
+      const fn: UntypedFunction = value;
+      if (fn.schema !== schema)
         throw new TypeError(`Function ${accessor} belongs to another schema`);
       if (names.has(accessor))
         throw new TypeError(`Duplicate function: ${accessor}`);
       names.add(accessor);
       const wireName =
-        canonicalPrefix + (value.options.name ?? canonical(accessor));
+        canonicalPrefix + (fn.options.name ?? canonical(accessor));
       const accessorName = accessorPrefix + accessor;
-      if (value.kind === 'reducer') {
-        const descriptor = reducerSchema(wireName, value.params, accessorName);
-        remote.reducers.push(...reducersToSchema([descriptor]).reducers);
-      } else if (value.kind === 'procedure') {
-        remote.procedures.push(
-          procedureSchema(
-            wireName,
-            value.params,
-            value.returnType,
-            accessorName
-          )
-        );
-      } else {
-        const builder = value.returnType;
-        const row =
-          builder instanceof ArrayBuilder
-            ? builder.element
-            : builder instanceof OptionBuilder
-              ? builder.value
-              : undefined;
-        if (!(row instanceof RowBuilder))
-          throw new TypeError(
-            `View ${accessor} must return an array or optional row`
+      switch (fn.kind) {
+        case 'reducer': {
+          const descriptor = reducerSchema(wireName, fn.params, accessorName);
+          reducerDefs.push(...reducersToSchema([descriptor]).reducers);
+          break;
+        }
+        case 'procedure': {
+          if (!fn.returnType)
+            throw new TypeError(`Procedure ${accessor} has no return type`);
+          procedureDefs.push(
+            procedureSchema(wireName, fn.params, fn.returnType, accessorName)
           );
-        registerTable(
-          accessor,
-          table(
-            { name: value.options.name ?? canonical(accessor), public: true },
-            row
-          )
-        );
-        if (Object.keys(value.params).length)
-          remote.viewsWithArgs.push(wireName);
+          break;
+        }
+        case 'view':
+        case 'anonymousView': {
+          const builder = fn.returnType;
+          const row =
+            builder instanceof ArrayBuilder
+              ? builder.element
+              : builder instanceof OptionBuilder
+                ? builder.value
+                : undefined;
+          if (!(row instanceof RowBuilder))
+            throw new TypeError(
+              `View ${accessor} must return an array or optional row`
+            );
+          registerTable(
+            accessor,
+            table(
+              { name: fn.options.name ?? canonical(accessor), public: true },
+              row
+            )
+          );
+          if (Object.keys(fn.params).length) viewsWithArgs.push(wireName);
+          break;
+        }
+        default:
+          // A compile error here means a `FunctionKind` has no case above.
+          fn.kind satisfies never;
+          throw new TypeError(`Function ${accessor} has an unknown kind`);
       }
     }
     active.delete(schema);
   }
   collect(moduleSchema);
-  const module: UntypedRemoteModule = remote;
-  class SubscriptionBuilder extends SubscriptionBuilderImpl<typeof module> {}
-  class DbConnection extends DbConnectionImpl<typeof module> {
-    constructor(config: DbConnectionConfig<typeof module>) {
+  const untyped: UntypedRemoteModule = {
+    // Aliases are not enumerable, so code that walks the tables sees each
+    // table once.
+    tables: withAliases(tableDefs, options.tableAliases, false),
+    reducers: reducerDefs,
+    procedures: procedureDefs,
+    versionInfo: {
+      cliVersion: options.cliVersion ?? _MINIMUM_CLI_VERSION.toString(),
+    },
+    viewsWithArgs,
+  };
+  // The only type assertion in `createClient` itself. `collect` walks the schema
+  // values, `Remote` is computed from the schema type, and the type checker
+  // cannot relate a loop to a mapped type. Everything below is checked against
+  // `Remote`, and the tests check `Remote` against the object.
+  const module = untyped as Remote;
+  class SubscriptionBuilder extends SubscriptionBuilderImpl<Remote> {}
+  class DbConnection extends DbConnectionImpl<Remote> {
+    constructor(config: DbConnectionConfig<Remote>) {
       super(config);
-      this.db = withAliases(this.db, options.tableAliases ?? {});
+      this.db = withAliases(this.db, options.tableAliases, true);
     }
     static builder(): DbConnectionBuilder {
       return new DbConnectionBuilder(
@@ -450,22 +488,15 @@ export function createClient<
     override subscriptionBuilder = (): SubscriptionBuilder =>
       new SubscriptionBuilder(this);
   }
-  class DbConnectionBuilder extends Builder<DbConnection> {}
-  const tables = Object.freeze(
-    withAliases(nest(makeQueryBuilder(module)), options.tableAliases ?? {})
-  );
-  const reducers = nest(
-    Object.fromEntries(module.reducers.map(r => [r.accessorName, r]))
-  );
-  const procedures = nest(
-    Object.fromEntries(module.procedures.map(p => [p.accessorName, p]))
-  );
+  class DbConnectionBuilder extends Builder<DbConnectionImpl<Remote>> {}
   return {
     DbConnection,
     DbConnectionBuilder,
     SubscriptionBuilder,
-    tables,
-    reducers,
-    procedures,
-  } as unknown as Client<M, AliasMap>;
+    tables: Object.freeze(
+      withAliases(nest(makeQueryBuilder(module)), options.tableAliases, true)
+    ),
+    reducers: nest(convertToAccessorMap(module.reducers)),
+    procedures: nest(convertToAccessorMap(module.procedures)),
+  };
 }
