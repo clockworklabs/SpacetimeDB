@@ -171,13 +171,17 @@ fn in_flight_call_is_unknown_and_disconnect_cancels_backoff() {
             }),
         );
         // Accept a reducer but deliberately lose its result.
-        let Message::Binary(bytes) = socket.read().unwrap() else {
-            panic!("expected reducer");
+        // Skip the Ping the client sends once connected, to take its first RTT sample.
+        let message = loop {
+            let Message::Binary(bytes) = socket.read().unwrap() else {
+                panic!("expected reducer");
+            };
+            match bsatn::from_slice::<ws::ClientMessage>(&bytes).unwrap() {
+                ws::ClientMessage::Ping(_) => continue,
+                message => break message,
+            }
         };
-        assert!(matches!(
-            bsatn::from_slice::<ws::ClientMessage>(&bytes).unwrap(),
-            ws::ClientMessage::CallReducer(_)
-        ));
+        assert!(matches!(message, ws::ClientMessage::CallReducer(_)));
     });
     let disconnects = Arc::new(Mutex::new(Vec::new()));
     let events = disconnects.clone();
@@ -373,5 +377,73 @@ fn async_runner_survives_a_drop_and_stops_from_reconnect_callback() {
             .unwrap();
     });
     assert_eq!(*reconnected.lock().unwrap(), 3);
+    server.join().unwrap();
+}
+
+#[test]
+fn ping_and_network_stats_follow_an_automatic_reconnect() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (drop_tx, drop_rx) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        for round in 0..2 {
+            let mut socket = accept(listener.accept().unwrap().0);
+            send(
+                &mut socket,
+                ws::ServerMessage::InitialConnection(ws::InitialConnection {
+                    identity: Identity::from_byte_array([1; 32]),
+                    token: "token".into(),
+                    connection_id: ConnectionId::from_u128(round + 1),
+                }),
+            );
+            if round == 0 {
+                // Never answer the first connection's Pings, then lose it.
+                drop_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                continue;
+            }
+            // Answer the second connection's Pings until the client goes away.
+            // The timeout fails the test, rather than hanging it, if the client never closes.
+            socket.get_mut().set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            while let Ok(message) = socket.read() {
+                let Message::Binary(bytes) = message else { continue };
+                if let ws::ClientMessage::Ping(ping) = bsatn::from_slice(&bytes).unwrap() {
+                    send(
+                        &mut socket,
+                        ws::ServerMessage::Pong(ws::Pong {
+                            request_id: ping.request_id,
+                            client_send_time: ping.client_send_time,
+                            server_receive_time: spacetimedb_lib::Timestamp::now(),
+                            server_hold_duration: spacetimedb_lib::TimeDuration::from_micros(0),
+                        }),
+                    );
+                }
+            }
+        }
+    });
+    let reconnects = Arc::new(Mutex::new(0));
+    let reconnected = reconnects.clone();
+    let connection = DbConnection::builder()
+        .with_uri(format!("http://{address}"))
+        .with_database_name("test")
+        .with_automatic_reconnect_options(policy())
+        .on_automatic_reconnect(move |_, _, _| *reconnected.lock().unwrap() += 1)
+        .build()
+        .unwrap();
+    tick_until(&connection, || connection.try_identity().is_some());
+    assert!(connection.network_stats().is_none());
+    drop_tx.send(()).unwrap();
+    tick_until(&connection, || *reconnects.lock().unwrap() == 1);
+
+    // Before the Ping handle was swapped on reconnect, this resolved with `Disconnected`,
+    // as it went to the first connection's closed WebSocket loop.
+    let (result_tx, result_rx) = mpsc::channel();
+    let pong = connection.ping();
+    std::thread::spawn(move || result_tx.send(futures::executor::block_on(pong)).unwrap());
+    let result = result_rx.recv_timeout(Duration::from_secs(8)).expect("ping timed out");
+    assert!(result.is_ok(), "ping after reconnect failed: {result:?}");
+    tick_until(&connection, || connection.network_stats().is_some());
+
+    connection.disconnect().unwrap();
+    let _ = connection.frame_tick();
     server.join().unwrap();
 }
