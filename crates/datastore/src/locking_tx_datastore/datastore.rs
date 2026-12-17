@@ -5326,17 +5326,33 @@ pub(crate) mod tests {
         let row = u32_str_u32(1, &"x".repeat(1024 * 1024), 30);
         let pointer = insert(&datastore, &mut tx, table_id, &row)?.1.pointer();
 
-        // Deleting the tx row must read its evicted blob, which cannot fit in this budget.
+        // Leave 256 KiB, not enough for any 1 MiB blob.
         tx.tx_state.blob_store.evict(0)?;
         assert_eq!(tx.tx_state.blob_store.resident_bytes_used_by_blobs(), 0);
         let reservation = budget.acquire(HARD_LIMIT_BYTES - budget.usage().accounted_bytes - 256 * 1024)?;
-        for result in [
-            datastore.delete_mut_tx(&mut tx, table_id, [pointer]),
-            datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()]),
-        ] {
-            let error = result.unwrap_err();
-            assert!(error.resident_memory_limit().is_some(), "{error:?}");
-        }
+
+        // By pointer, the delete fails reading the row's evicted blob.
+        let error = datastore.delete_mut_tx(&mut tx, table_id, [pointer]).unwrap_err();
+        assert!(
+            matches!(&error,
+                crate::error::DatastoreError::TableStorage(spacetimedb_table::table::TableError::Blob(error))
+                if matches!(**error, BlobError::MemoryLimitExceeded(_))),
+            "{error:?}"
+        );
+
+        // By value, it fails earlier, storing the 1 MiB row it searches for.
+        let error = datastore
+            .delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()])
+            .unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                crate::error::DatastoreError::Table(TableError::Bflatn(spacetimedb_table::bflatn_to::Error::Blobs(
+                    BlobError::MemoryLimitExceeded(_)
+                )))
+            ),
+            "{error:?}"
+        );
         drop(reservation);
 
         assert_eq!(all_rows(&datastore, &tx, table_id), vec![row]);
