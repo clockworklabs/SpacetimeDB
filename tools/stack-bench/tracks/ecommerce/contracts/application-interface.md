@@ -7,7 +7,7 @@ model, libraries, or transport.
 
 Each exposed server operation completes every valid request, including requests that
 overlap, without relying on the browser to retry it. A business refusal, such as insufficient
-stock, still completes the request.
+stock, also completes the request, but must not be reported as a success.
 
 <!-- interface:http -->
 For expected refusals, use HTTP 400, 401, 403, 409, or 422. Prefer 401 or 403 for

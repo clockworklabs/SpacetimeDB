@@ -7,9 +7,9 @@
   "recipe": {
     "path": "../recipes/progression-catalog.json",
     "id": "ecommerce.progression-catalog",
-    "meaningSha256": "84e8350295d8f6e203a5b448b9afbf5cfa0d3e8f731e40cf170ca10014ceb40c",
+    "meaningSha256": "1cffeeb0a0843622f263a5946d7e90929fd61b08cf5e096621a6009515b82226",
     "executionSha256": "472b4da12b1a219bdb210abd8953c362bb8e2eeb48d9a096e2a7079c886eb208",
-    "contentSha256": "d626da01af6d57d57c70e0fdd9234a2326bdc1855e087ffd92eafc687848ab9f"
+    "contentSha256": "c45f8ad87fec0743f8625957a867d70ac28d039acaee09b5b19e4715b7911331"
   },
   "fixture": {
     "id": "ecommerce.operations",
