@@ -970,6 +970,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ci-approvals-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ci-common",
+ "clap 4.5.50",
+ "duct",
+]
+
+[[package]]
 name = "ci-cache-warm"
 version = "0.1.0"
 dependencies = [
@@ -2709,6 +2719,18 @@ name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
+
+[[package]]
+name = "files-client"
+version = "2.19.0"
+dependencies = [
+ "anyhow",
+ "env_logger 0.10.2",
+ "futures",
+ "spacetimedb-sdk",
+ "test-counter",
+ "tokio",
+]
 
 [[package]]
 name = "filetime"
@@ -7696,6 +7718,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdk-test-files-module"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
 name = "sdk-test-module"
 version = "0.1.0"
 dependencies = [
@@ -8450,6 +8479,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "sha2 0.10.9",
  "spacetimedb-client-api-messages",
  "spacetimedb-core",
  "spacetimedb-data-structures",
@@ -8753,6 +8783,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "pretty_assertions",
  "prometheus",
+ "rand 0.9.5",
  "serde",
  "sled",
  "spacetimedb-commitlog",
@@ -8760,6 +8791,7 @@ dependencies = [
  "spacetimedb-datastore",
  "spacetimedb-durability",
  "spacetimedb-expr",
+ "spacetimedb-file-store",
  "spacetimedb-fs-utils",
  "spacetimedb-lib",
  "spacetimedb-metrics",
@@ -8771,6 +8803,7 @@ dependencies = [
  "spacetimedb-snapshot",
  "spacetimedb-table",
  "sqlparser",
+ "subtle",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -8807,6 +8840,21 @@ dependencies = [
  "spacetimedb-schema",
  "spacetimedb-sql-parser",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "spacetimedb-file-store"
+version = "2.19.0"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "bytes",
+ "futures",
+ "log",
+ "spacetimedb-lib",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -8893,7 +8941,6 @@ dependencies = [
  "chrono",
  "dirs",
  "fs2",
- "itoa",
  "junction",
  "serde",
  "tempfile",
@@ -9123,6 +9170,7 @@ dependencies = [
  "once_cell",
  "prometheus",
  "rand 0.9.5",
+ "reqwest",
  "serde_json",
  "shlex",
  "spacetimedb-client-api-messages",
@@ -9136,9 +9184,11 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.27.0",
  "tokio-tungstenite-wasm",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]

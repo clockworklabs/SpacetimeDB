@@ -5,7 +5,9 @@ use crate::algebraic_value::de::{ValueDeserializeError, ValueDeserializer};
 use crate::algebraic_value::ser::value_serialize;
 use crate::de::Deserialize;
 use crate::meta_type::MetaType;
-use crate::product_type::{CONNECTION_ID_TAG, IDENTITY_TAG, TIMESTAMP_TAG, TIME_DURATION_TAG, UUID_TAG};
+use crate::product_type::{
+    CONNECTION_ID_TAG, FILE_ID_TAG, FILE_REF_TAG, IDENTITY_TAG, TIMESTAMP_TAG, TIME_DURATION_TAG, UUID_TAG,
+};
 use crate::sum_type::{OPTION_NONE_TAG, OPTION_SOME_TAG, RESULT_ERR_TAG, RESULT_OK_TAG};
 use crate::typespace::Typespace;
 use crate::{i256, u256};
@@ -192,6 +194,16 @@ impl AlgebraicType {
         matches!(self, Self::Product(p) if p.is_uuid())
     }
 
+    /// Returns whether this type is the conventional file reference type.
+    pub fn is_file_ref(&self) -> bool {
+        matches!(self, Self::Product(p) if p.is_file_ref())
+    }
+
+    /// Returns whether this type is the conventional file ID type.
+    pub fn is_file_id(&self) -> bool {
+        matches!(self, Self::Product(p) if p.is_file_id())
+    }
+
     /// Returns whether this type is the conventional `ScheduleAt` type.
     pub fn is_schedule_at(&self) -> bool {
         matches!(self, Self::Sum(p) if p.is_schedule_at())
@@ -356,6 +368,17 @@ impl AlgebraicType {
     /// Construct a copy of the `UUID` type.
     pub fn uuid() -> Self {
         AlgebraicType::product([(UUID_TAG, AlgebraicType::U128)])
+    }
+
+    /// Construct a copy of the file reference type: a file's ID in the low 128 bits of a `U256`,
+    /// and its read secret in the high 128 bits.
+    pub fn file_ref() -> Self {
+        AlgebraicType::product([(FILE_REF_TAG, AlgebraicType::U256)])
+    }
+
+    /// Construct a copy of the file ID type.
+    pub fn file_id() -> Self {
+        AlgebraicType::product([(FILE_ID_TAG, AlgebraicType::U128)])
     }
 
     /// Returns a sum type of unit variants with names taken from `var_names`.
@@ -833,6 +856,10 @@ mod tests {
         assert!(AlgebraicType::time_duration().is_time_duration());
         assert!(AlgebraicType::uuid().is_uuid());
         assert!(AlgebraicType::uuid().is_special());
+        assert!(AlgebraicType::file_ref().is_file_ref());
+        assert!(AlgebraicType::file_ref().is_special());
+        assert!(AlgebraicType::file_id().is_file_id());
+        assert!(AlgebraicType::file_id().is_special());
     }
 
     #[test]
