@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "case-conversion-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "env_logger 0.10.2",
@@ -956,6 +956,26 @@ name = "ci"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "duct",
+]
+
+[[package]]
+name = "ci-agents-claude-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ci-common",
+ "clap 4.5.50",
+ "duct",
+]
+
+[[package]]
+name = "ci-approvals-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ci-common",
+ "clap 4.5.50",
  "duct",
 ]
 
@@ -1186,6 +1206,7 @@ dependencies = [
  "duct",
  "spacetimedb-guard",
  "tempfile",
+ "which 8.0.0",
 ]
 
 [[package]]
@@ -1520,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "connect_disconnect_client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2598,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "event-table-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2698,6 +2719,18 @@ name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
+
+[[package]]
+name = "files-client"
+version = "2.19.0"
+dependencies = [
+ "anyhow",
+ "env_logger 0.10.2",
+ "futures",
+ "spacetimedb-sdk",
+ "test-counter",
+ "tokio",
+]
 
 [[package]]
 name = "filetime"
@@ -6269,7 +6302,7 @@ dependencies = [
 
 [[package]]
 name = "procedural-view-pk-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -6283,7 +6316,7 @@ dependencies = [
 
 [[package]]
 name = "procedure-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -6300,7 +6333,7 @@ dependencies = [
 
 [[package]]
 name = "procedure-concurrency-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -7664,7 +7697,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sdk-csharp-test-harness"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "serial_test",
  "spacetimedb-testing",
@@ -7679,6 +7712,13 @@ dependencies = [
 
 [[package]]
 name = "sdk-test-event-table-module"
+version = "0.1.0"
+dependencies = [
+ "spacetimedb",
+]
+
+[[package]]
+name = "sdk-test-files-module"
 version = "0.1.0"
 dependencies = [
  "spacetimedb",
@@ -7731,7 +7771,7 @@ dependencies = [
 
 [[package]]
 name = "sdk-unreal-test-harness"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "serial_test",
  "spacetimedb-testing",
@@ -8240,7 +8280,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -8263,7 +8303,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-auth"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "jsonwebtoken",
@@ -8276,7 +8316,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-bench"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "ahash 0.8.12",
  "anyhow",
@@ -8319,7 +8359,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-bindings-macro"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "heck 0.4.1",
  "humantime",
@@ -8330,14 +8370,14 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-bindings-sys"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "spacetimedb-primitives",
 ]
 
 [[package]]
 name = "spacetimedb-cli"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -8408,7 +8448,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-client-api"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -8439,6 +8479,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "sha2 0.10.9",
  "spacetimedb-client-api-messages",
  "spacetimedb-core",
  "spacetimedb-data-structures",
@@ -8458,7 +8499,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-client-api-messages"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "bytes",
  "bytestring",
@@ -8481,7 +8522,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-codegen"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "convert_case 0.6.0",
@@ -8500,7 +8541,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-commitlog"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "async-stream",
  "bitflags 2.10.0",
@@ -8534,7 +8575,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-core"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8634,7 +8675,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-data-structures"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "ahash 0.8.12",
  "crossbeam-queue",
@@ -8650,7 +8691,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-datastore"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -8688,7 +8729,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-dst-lib"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "spacetimedb-commitlog",
@@ -8706,7 +8747,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-durability"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -8726,7 +8767,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-engine"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8742,6 +8783,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "pretty_assertions",
  "prometheus",
+ "rand 0.9.5",
  "serde",
  "sled",
  "spacetimedb-commitlog",
@@ -8749,6 +8791,7 @@ dependencies = [
  "spacetimedb-datastore",
  "spacetimedb-durability",
  "spacetimedb-expr",
+ "spacetimedb-file-store",
  "spacetimedb-fs-utils",
  "spacetimedb-lib",
  "spacetimedb-metrics",
@@ -8760,6 +8803,7 @@ dependencies = [
  "spacetimedb-snapshot",
  "spacetimedb-table",
  "sqlparser",
+ "subtle",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -8768,7 +8812,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-execution"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "itertools 0.12.1",
@@ -8782,7 +8826,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-expr"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "bigdecimal",
@@ -8799,8 +8843,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacetimedb-file-store"
+version = "2.19.0"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "bytes",
+ "futures",
+ "log",
+ "spacetimedb-lib",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "spacetimedb-fs-utils"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8816,7 +8875,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-guard"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "reqwest",
  "tempfile",
@@ -8824,7 +8883,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-index-scan-gate"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "spacetimedb-sats",
@@ -8834,7 +8893,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-lib"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -8856,7 +8915,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-memory-usage"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "decorum",
  "ethnum",
@@ -8866,7 +8925,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-metrics"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "arrayvec",
  "itertools 0.12.1",
@@ -8876,13 +8935,12 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-paths"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "chrono",
  "dirs",
  "fs2",
- "itoa",
  "junction",
  "serde",
  "tempfile",
@@ -8892,7 +8950,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-pg"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8911,7 +8969,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-physical-plan"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "derive_more 0.99.20",
@@ -8928,7 +8986,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-portable-datastore"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -8944,7 +9002,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-portable-datastore-wasm"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "js-sys",
  "spacetimedb-lib",
@@ -8955,7 +9013,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-primitives"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "bitflags 2.10.0",
  "either",
@@ -8968,7 +9026,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-query"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "spacetimedb-datastore",
@@ -8983,7 +9041,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-query-builder"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "spacetimedb-lib",
 ]
@@ -9004,7 +9062,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-runtime"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "futures",
  "libc",
@@ -9014,7 +9072,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-runtime-core"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "async-task",
  "spin",
@@ -9022,7 +9080,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-sats"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "ahash 0.8.12",
  "anyhow",
@@ -9057,7 +9115,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-schema"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "convert_case 0.6.0",
@@ -9089,9 +9147,10 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-sdk"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anymap3",
+ "base64 0.21.7",
  "brotli 3.5.0",
  "bytes",
  "flate2",
@@ -9101,6 +9160,7 @@ dependencies = [
  "gloo-console",
  "gloo-net",
  "gloo-storage",
+ "gloo-timers",
  "gloo-utils",
  "home",
  "http",
@@ -9109,6 +9169,9 @@ dependencies = [
  "native-tls",
  "once_cell",
  "prometheus",
+ "rand 0.9.5",
+ "reqwest",
+ "serde_json",
  "shlex",
  "spacetimedb-client-api-messages",
  "spacetimedb-data-structures",
@@ -9121,14 +9184,16 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.27.0",
  "tokio-tungstenite-wasm",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]
 name = "spacetimedb-smoketests"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -9149,13 +9214,14 @@ dependencies = [
  "tokio-postgres",
  "tokio-tungstenite 0.27.0",
  "toml 0.8.23",
+ "wait-timeout",
  "which 8.0.0",
  "xmltree",
 ]
 
 [[package]]
 name = "spacetimedb-snapshot"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -9165,6 +9231,7 @@ dependencies = [
  "futures",
  "log",
  "pretty_assertions",
+ "proptest",
  "rand 0.9.5",
  "scopeguard",
  "spacetimedb-core",
@@ -9189,7 +9256,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-sql-parser"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "spacetimedb-lib",
  "sqlparser",
@@ -9198,7 +9265,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-standalone"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9233,7 +9300,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-subscription"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "spacetimedb-data-structures",
@@ -9248,7 +9315,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-table"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "ahash 0.8.12",
  "blake3",
@@ -9277,7 +9344,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-test-datastore"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "scopeguard",
@@ -9294,7 +9361,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-test-datastore-ffi"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "spacetimedb-lib",
  "spacetimedb-primitives",
@@ -9303,7 +9370,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-testing"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -9339,7 +9406,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-tiered-storage"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "log",
  "spacetimedb-fs-utils",
@@ -9352,7 +9419,7 @@ dependencies = [
 
 [[package]]
 name = "spacetimedb-update"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -9769,7 +9836,7 @@ checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 
 [[package]]
 name = "test-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -9786,7 +9853,7 @@ dependencies = [
 
 [[package]]
 name = "test-counter"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "gloo-timers",
@@ -10737,7 +10804,7 @@ dependencies = [
 
 [[package]]
 name = "view-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -10753,7 +10820,7 @@ dependencies = [
 
 [[package]]
 name = "view-pk-client"
-version = "2.17.0"
+version = "2.19.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",

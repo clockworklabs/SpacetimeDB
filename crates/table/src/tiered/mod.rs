@@ -17,10 +17,10 @@ mod storage;
 
 pub(crate) use self::{blob_set::DiskPinnedBlobHandle, page_set::DiskPinnedPageHandle};
 pub use self::{
-    blob_set::{BlobHandle, BlobMap, BlobReadSet, BlobSet},
+    blob_set::{BlobHandle, BlobMap, BlobReadSet, BlobScan, BlobSet, ScannedBlob},
     budget::{BudgetExceeded, BudgetPermit, ByteBudget, ByteBudgetConfig, ByteBudgetUsage},
-    error::{BlobError, ObjectStoreError, PageError, TrimError},
-    map::ObjectKey,
+    error::{BlobError, EvictionError, ObjectStoreError, PageError, TrimError},
+    map::{ObjectKey, ObjectMap, PageHash},
     mem::ResidentObjects,
     page_manager::{PageHandle, PageManager, ReservedPage},
     page_ref::{PageBorrow, PageRead, PageRef},
@@ -138,11 +138,11 @@ impl TieredDatabaseStorage {
     }
 
     /// Attempt to free space by reclaiming orphaned objects and evicting from
-    /// the shared blob set and local storage.
+    /// memory resident sets and local storage.
     ///
     /// Returns the total number of bytes freed.
     pub fn trim(&self) -> Result<u64, TrimError> {
-        let mut bytes_freed = self.blobs.trim()?;
+        let mut bytes_freed = self.cache.trim()?;
         bytes_freed += self.store.trim()?;
 
         Ok(bytes_freed)
@@ -187,6 +187,10 @@ impl TieredDatabaseStorage {
 
     pub fn new_empty_blob_set(&self) -> BlobSet {
         BlobSet::new(self.cache.clone(), self.store.clone())
+    }
+
+    pub fn store(&self) -> &TieredStorage {
+        &self.store
     }
 }
 

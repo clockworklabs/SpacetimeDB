@@ -15,6 +15,7 @@ anyhow.workspace = true
 fs_extra.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 which = "8.0.0"
+wait-timeout = "0.2"
 
 [dev-dependencies]
 spacetimedb-core.workspace = true
