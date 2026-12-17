@@ -53,7 +53,6 @@ impl NpmRelease {
         }
 
         let mut cmd = Command::new("pnpm");
-        cmd.arg("publish");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
             cmd.args(["publish", "--dry-run", "--force"]);
