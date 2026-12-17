@@ -163,8 +163,6 @@ namespace SpacetimeDB
 
         private ProcedureTxContext? _cached;
 
-        public Local Db => _db;
-
         public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body) =>
             base.WithTx(tx => body((ProcedureTxContext)tx));
 
@@ -702,6 +700,15 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::DemoTable? Find(int key) => FindSingle(key);
 
+            public bool TryFind(int key, out global::DemoTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
+
             public global::DemoTable Update(global::DemoTable row) => DoUpdate(row);
         }
 
@@ -725,14 +732,11 @@ sealed class demo_viewViewDispatcher : global::SpacetimeDB.Internal.IView
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Reducers.DemoView((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Reducers.DemoView(ctx);
             var listSerializer = new SpacetimeDB.BSATN.List<DemoTable, DemoTable.BSATN>();
             var listValue = global::System.Linq.Enumerable.ToList(returnValue);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RowData(default);
@@ -779,6 +783,15 @@ namespace SpacetimeDB.Generated.explicitnames_7C0F8C6449994F31.ViewHandles
                 : base(accessor, "DemoTable_Id_idx_btree") { }
 
             public global::DemoTable? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::DemoTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
         }
 
         public ByIdIndex ById => new(__access);
@@ -830,9 +843,9 @@ static class ModuleRegistration
 
         public SpacetimeDB.Internal.Lifecycle? Lifecycle => null;
 
-        public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx)
+        public static void Invoke(BinaryReader reader, SpacetimeDB.ReducerContext ctx)
         {
-            Reducers.DemoReducer((SpacetimeDB.ReducerContext)ctx, valueRW.Read(reader));
+            Reducers.DemoReducer(ctx, valueRW.Read(reader));
         }
     }
 
@@ -848,9 +861,9 @@ static class ModuleRegistration
                 Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable
             );
 
-        public static byte[] Invoke(BinaryReader reader, SpacetimeDB.Internal.IProcedureContext ctx)
+        public static byte[] Invoke(BinaryReader reader, SpacetimeDB.ProcedureContext ctx)
         {
-            Reducers.DemoProcedure((SpacetimeDB.ProcedureContext)ctx);
+            Reducers.DemoProcedure(ctx);
             return System.Array.Empty<byte>();
         }
     }

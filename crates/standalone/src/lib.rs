@@ -12,7 +12,7 @@ use http::StatusCode;
 use spacetimedb::client::ClientActorIndex;
 use spacetimedb::config::{CertificateAuthority, MetadataFile, ModuleHttpConfig, V8Config, WasmConfig};
 use spacetimedb::db;
-use spacetimedb::db::persistence::{DurabilityConfig, LocalPersistenceProvider};
+use spacetimedb::db::persistence::{DurabilityConfig, FileStoreConfig, LocalPersistenceProvider};
 use spacetimedb::energy::{EnergyBalance, EnergyQuanta, NullEnergyMonitor};
 use spacetimedb::host::module_host::UpdateEnvironmentResult;
 use spacetimedb::host::{
@@ -68,6 +68,7 @@ pub use spacetimedb_client_api::routes::subscribe::{BIN_PROTOCOL, TEXT_PROTOCOL}
 pub struct StandaloneOptions {
     pub db_config: db::Config,
     pub durability: DurabilityConfig,
+    pub file_store: FileStoreConfig,
     pub websocket: WebSocketOptions,
     pub module_http: ModuleHttpConfig,
     pub wasm: WasmConfig,
@@ -108,7 +109,8 @@ impl StandaloneEnv {
         let persistence_provider = Arc::new(
             LocalPersistenceProvider::new(data_dir.clone(), page_pool.clone())
                 .with_durability_config(config.durability)
-                .with_table_storage(open_table_storage),
+                .with_table_storage(open_table_storage)
+                .with_file_store_config(config.file_store),
         );
         let host_controller = HostController::new(
             data_dir,
@@ -773,6 +775,7 @@ mod tests {
                 page_pool_max_size: None,
             },
             durability: DurabilityConfig::default(),
+            file_store: FileStoreConfig::default(),
             websocket: WebSocketOptions::default(),
             module_http: ModuleHttpConfig::default(),
             wasm: WasmConfig::default(),

@@ -233,6 +233,13 @@ An individual HTTP response's size in bytes is the sum of the sizes of the heade
         #[labels(db: Identity)]
         pub http_response_size_bytes: IntCounterVec,
 
+        #[name = spacetime_file_storage_download_bytes_total]
+        #[help = "Total bytes of file contents sent by File Storage downloads.
+
+Counts only the body bytes actually sent: a ranged download counts its range, and `HEAD` and `304 Not Modified` responses count nothing."]
+        #[labels(db: Identity)]
+        pub file_storage_download_bytes: IntCounterVec,
+
         #[name = spacetime_procedure_num_http_requests]
         #[help = "Number of HTTP requests performed by procedures running in databases.
 
@@ -357,6 +364,17 @@ Each HTTP request performed by a database will be counted either here, in `space
         #[labels(database_identity: Identity, replica_id: u64, outcome: str)]
         #[buckets(0.00001, 0.0001, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0)]
         pub page_cache_reclamation_time: HistogramVec,
+
+        #[name = spacetime_page_cache_ensure_local_duration_seconds]
+        #[help = "Time spent promoting objects from remote to local storage."]
+        #[labels(database_identity: Identity, replica_id: u64, object_type: str, outcome: str)]
+        #[buckets(0.00001, 0.0001, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0)]
+        pub page_cache_ensure_local_time: HistogramVec,
+
+        #[name = spacetime_page_cache_ensure_local_promoted_bytes_total]
+        #[help = "Total number of bytes installed to disk from remote storage."]
+        #[labels(database_identity: Identity, replica_id: u64, object_type: str)]
+        pub page_cache_ensure_local_bytes: IntCounterVec,
     }
 );
 
