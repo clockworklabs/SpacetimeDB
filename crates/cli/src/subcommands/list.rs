@@ -3,7 +3,7 @@ use crate::subcommands::db_arg_resolution::resolve_config_server;
 use crate::util;
 use crate::util::ResponseExt;
 use crate::util::UNSTABLE_WARNING;
-use crate::util::{get_auth_header, send_with_auth};
+use crate::util::{get_auth_header, send_with_auth, IfLoggedOut};
 use crate::Config;
 use anyhow::Context;
 use clap::{Arg, ArgMatches, Command};
@@ -57,7 +57,15 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         .map(|s| s.as_str())
         .or(config_server.as_deref());
 
-    let auth_header = get_auth_header(&mut config, false, server, !force).await?;
+    let auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server,
+            interactive: !force,
+        },
+    )
+    .await?;
     let identity = util::decode_identity(auth_header.token().context("not logged in")?)?;
 
     let client = reqwest::Client::new();

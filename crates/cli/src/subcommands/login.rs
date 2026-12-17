@@ -1,7 +1,7 @@
 use crate::credentials::{
     self, credentials_from_refresh_token, Credentials, RefreshTokenFormatError, REFRESH_TOKEN_PREFIX,
 };
-use crate::util::{saved_token, SavedToken};
+use crate::util::{get_auth_header, IfLoggedOut};
 use crate::Config;
 use crate::{logout::ensure_logged_out, util::decode_identity};
 use anyhow::Context as _;
@@ -136,19 +136,13 @@ async fn exec_show(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::
     let include_token = args.get_flag("token");
     let include_access_token = args.get_flag("access-token");
 
-    let token = match saved_token(&mut config).await? {
-        SavedToken::Token(token) => token,
-        SavedToken::LoggedOut => {
-            println!("You are not logged in. Run `spacetime login` to log in.");
-            return Ok(());
-        }
-        SavedToken::Expired(message) => {
-            println!("{message}");
-            return Ok(());
-        }
+    let auth_header = get_auth_header(&mut config, false, IfLoggedOut::Anonymous).await?;
+    let Some(token) = auth_header.token() else {
+        println!("You are not logged in. Run `spacetime login` to log in.");
+        return Ok(());
     };
 
-    let identity = decode_identity(&token)?;
+    let identity = decode_identity(token)?;
     println!("You are logged in as {identity}");
 
     let refresh_token = config.credentials_file().load()?.map(|c| c.refresh_token);

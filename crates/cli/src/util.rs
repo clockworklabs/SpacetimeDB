@@ -192,42 +192,76 @@ pub async fn send_with_auth(builder: RequestBuilder, auth_header: &AuthHeader) -
     }
 }
 
-/// Gets the `auth_header` for a request to the server depending on how you want
-/// to identify yourself.  If you specify `anon_identity = true` then no
-/// `auth_header` is returned. If you specify an identity this function will try
-/// to find the identity in the config file. If no identity can be found, the
-/// program will `exit(1)`. If you do not specify an identity this function will
-/// either get the default identity if one exists or create and save a new
-/// default identity returning the one that was just created.
-///
-/// # Arguments
-///  * `config` - The config file reference
-///  * `anon_identity` - Whether or not to just use an anonymous identity (no identity)
-///  * `identity_or_name` - The identity to try to lookup, which is typically provided from the command line
+/// What [`get_auth_header`] does when there is no usable login.
+#[derive(Debug, Clone, Copy)]
+pub enum IfLoggedOut<'a> {
+    /// Return no token.
+    Anonymous,
+    /// Ask to log in with spacetimedb.com, or else create a server-issued identity
+    /// on `server`. Without `interactive`, creates the server-issued identity.
+    LogIn { server: Option<&'a str>, interactive: bool },
+}
+
+/// The token to send: an access token from spacetimedb.com, refreshed if needed, or
+/// a server-issued token. This is the only way commands get a token.
 pub async fn get_auth_header(
     config: &mut Config,
     anon_identity: bool,
-    target_server: Option<&str>,
-    interactive: bool,
+    if_logged_out: IfLoggedOut<'_>,
 ) -> anyhow::Result<AuthHeader> {
-    let token = if anon_identity {
-        None
-    } else {
-        Some(get_login_token_or_log_in(config, target_server, interactive).await?)
-    };
-    Ok(AuthHeader::new(config, token))
+    if anon_identity {
+        return Ok(AuthHeader::default());
+    }
+    match (saved_login(config).await?, if_logged_out) {
+        (SavedLogin::Token(header), _) => Ok(header),
+        (SavedLogin::LoggedOut, IfLoggedOut::Anonymous) => Ok(AuthHeader::default()),
+        (SavedLogin::Expired(message), IfLoggedOut::Anonymous) => {
+            eprintln!("{message}");
+            Ok(AuthHeader::default())
+        }
+        (SavedLogin::LoggedOut, IfLoggedOut::LogIn { server, interactive }) => {
+            log_in(config, server, interactive).await
+        }
+        // Never fall back to a server-issued identity when a login stops working:
+        // databases published with it would not belong to the user.
+        (SavedLogin::Expired(message), IfLoggedOut::LogIn { interactive: false, .. }) => anyhow::bail!(message),
+        (
+            SavedLogin::Expired(message),
+            IfLoggedOut::LogIn {
+                server,
+                interactive: true,
+            },
+        ) => {
+            eprintln!("{message}");
+            log_in(config, server, true).await
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
-    /// Where to refresh `token` if SpacetimeDB rejects it.
+    /// Where to refresh `token` if SpacetimeDB rejects it. `None` for a server-issued token.
     credentials: Option<CredentialsFile>,
 }
 impl AuthHeader {
-    pub fn new(config: &Config, token: Option<String>) -> Self {
-        let credentials = token.is_some().then(|| config.credentials_file());
-        Self { token, credentials }
+    fn spacetimedb_com(config: &Config, token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: Some(config.credentials_file()),
+        }
+    }
+
+    fn server_issued(token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: None,
+        }
+    }
+
+    /// Whether the token is an access token from a spacetimedb.com login.
+    pub fn is_spacetimedb_com(&self) -> bool {
+        self.credentials.is_some()
     }
 
     pub fn with_token(&self, token: String) -> Self {
@@ -264,22 +298,8 @@ impl AuthHeader {
     }
 }
 
-/// The saved token, without prompting to log in. No token if not logged in.
-pub async fn auth_header_from_saved_token(config: &mut Config, anon_identity: bool) -> anyhow::Result<AuthHeader> {
-    let token = match anon_identity {
-        true => None,
-        false => match saved_token(config).await? {
-            SavedToken::Token(token) => Some(token),
-            SavedToken::LoggedOut | SavedToken::Expired(_) => None,
-        },
-    };
-    Ok(AuthHeader::new(config, token))
-}
-
-/// The login a command can use, from [`saved_token`].
-pub enum SavedToken {
-    /// A token to send to SpacetimeDB.
-    Token(String),
+enum SavedLogin {
+    Token(AuthHeader),
     LoggedOut,
     /// There was a login, but it can no longer be used and has been removed.
     Expired(&'static str),
@@ -288,28 +308,26 @@ pub enum SavedToken {
 const LEGACY_LOGIN_REMOVED: &str = "You were logged in by an older version of the CLI, \
     whose tokens cannot be revoked. That login has been removed. Run `spacetime login` to log in again.";
 
-/// The token to send to SpacetimeDB: an access token from spacetimedb.com, refreshed
-/// if needed, or a server-issued token. This is the only way commands get a token.
-pub async fn saved_token(config: &mut Config) -> anyhow::Result<SavedToken> {
+async fn saved_login(config: &mut Config) -> anyhow::Result<SavedLogin> {
     if credentials::is_legacy_login(config) {
         crate::logout::clear_legacy_login(config, DEFAULT_AUTH_HOST).await;
         if config.spacetimedb_token().is_none() {
-            return Ok(SavedToken::Expired(LEGACY_LOGIN_REMOVED));
+            return Ok(SavedLogin::Expired(LEGACY_LOGIN_REMOVED));
         }
     }
     match credentials::access_token(&config.credentials_file()).await {
-        Ok(Some(token)) => return Ok(SavedToken::Token(token)),
+        Ok(Some(token)) => return Ok(SavedLogin::Token(AuthHeader::spacetimedb_com(config, token))),
         Ok(None) => {}
         Err(AccessTokenError::LoginExpired) => {
-            return Ok(SavedToken::Expired(
+            return Ok(SavedLogin::Expired(
                 "Your login has expired or was revoked. Run `spacetime login` to log in again.",
             ))
         }
         Err(e) => return Err(e.into()),
     }
     Ok(match config.spacetimedb_token() {
-        Some(token) => SavedToken::Token(token.clone()),
-        None => SavedToken::LoggedOut,
+        Some(token) => SavedLogin::Token(AuthHeader::server_issued(token.clone())),
+        None => SavedLogin::LoggedOut,
     })
 }
 
@@ -492,20 +510,7 @@ pub fn decode_identity(token: &str) -> anyhow::Result<String> {
     Ok(claims.identity.to_string())
 }
 
-pub async fn get_login_token_or_log_in(
-    config: &mut Config,
-    target_server: Option<&str>,
-    interactive: bool,
-) -> anyhow::Result<String> {
-    match saved_token(config).await? {
-        SavedToken::Token(token) => return Ok(token),
-        SavedToken::LoggedOut => {}
-        // Never fall back to a server-issued identity when a login stops working:
-        // databases published with it would not belong to the user.
-        SavedToken::Expired(message) if !interactive => anyhow::bail!(message),
-        SavedToken::Expired(message) => eprintln!("{message}"),
-    }
-
+async fn log_in(config: &mut Config, target_server: Option<&str>, interactive: bool) -> anyhow::Result<AuthHeader> {
     let full_login = interactive
         && YesOrNo::new(
             // It would be "ideal" if we could print the `spacetimedb.com` by deriving it from the `default_auth_host` constant,
@@ -520,7 +525,8 @@ pub async fn get_login_token_or_log_in(
 
     if full_login {
         let host = Url::parse(DEFAULT_AUTH_HOST)?;
-        spacetimedb_login_and_save(config, &host, false, true).await
+        let token = spacetimedb_login_and_save(config, &host, false, true).await?;
+        Ok(AuthHeader::spacetimedb_com(config, token))
     } else {
         let message = "WARNING: Continuing without spacetimedb.com will create a server-issued identity that only works on this server.\n\
                  Databases you publish will be owned by this identity. Running `spacetime login` later will discard its token, \
@@ -543,7 +549,8 @@ pub async fn get_login_token_or_log_in(
             "Login cancelled. Run `spacetime login` to log in with spacetimedb.com."
         );
         let host = Url::parse(&config.get_host_url(target_server)?)?;
-        spacetimedb_login_and_save(config, &host, true, true).await
+        let token = spacetimedb_login_and_save(config, &host, true, true).await?;
+        Ok(AuthHeader::server_issued(token))
     }
 }
 
@@ -709,11 +716,8 @@ mod tests {
     async fn server_issued_token_is_not_retried() {
         let (host, requests) = stub_server(None).await;
         let dir = tempfile::tempdir().unwrap();
-        let file = credentials_file(&dir, &host);
-        let auth = AuthHeader {
-            token: Some("server-issued".to_owned()),
-            credentials: Some(file),
-        };
+        let _credentials = credentials_file(&dir, &host);
+        let auth = AuthHeader::server_issued("server-issued".to_owned());
 
         let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
         let response = send_with_auth(request, &auth).await.unwrap();

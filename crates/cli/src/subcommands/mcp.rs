@@ -3,7 +3,7 @@ use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
 use crate::util::{
-    auth_header_from_saved_token, database_identity, send_with_auth, AuthHeader, ResponseExt, UNSTABLE_WARNING,
+    database_identity, get_auth_header, send_with_auth, AuthHeader, IfLoggedOut, ResponseExt, UNSTABLE_WARNING,
 };
 use anyhow::Context;
 use clap::{Arg, ArgMatches};
@@ -69,7 +69,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         if line.trim().is_empty() {
             continue;
         }
-        let auth_header = auth_header_from_saved_token(&mut config, anon_identity)
+        let auth_header = get_auth_header(&mut config, anon_identity, IfLoggedOut::Anonymous)
             .await
             .unwrap_or_else(|e| {
                 eprintln!("Sending the request without a token: {e:#}");

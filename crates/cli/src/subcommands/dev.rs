@@ -6,8 +6,8 @@ use crate::spacetime_config::{
 };
 use crate::subcommands::init;
 use crate::util::{
-    database_identity, find_module_path, get_auth_header, get_login_token_or_log_in, send_with_auth,
-    spacetime_reverse_dns, strip_verbatim_prefix, AuthHeader, ResponseExt,
+    database_identity, find_module_path, get_auth_header, send_with_auth, spacetime_reverse_dns, strip_verbatim_prefix,
+    AuthHeader, IfLoggedOut, ResponseExt,
 };
 use crate::{common_args, generate};
 use crate::{publish, tasks};
@@ -535,7 +535,15 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             generate_database_name()
         } else {
             // If not logged in before, but login was successful just now, this will have the token
-            let auth_header = get_auth_header(&mut config, false, Some(resolved_server), !force).await?;
+            let auth_header = get_auth_header(
+                &mut config,
+                false,
+                IfLoggedOut::LogIn {
+                    server: Some(resolved_server),
+                    interactive: !force,
+                },
+            )
+            .await?;
 
             let choice = FuzzySelect::with_theme(&ColorfulTheme::default())
                 .with_prompt("Database selection")
@@ -644,7 +652,11 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             resolved_server = "local";
         } else {
             // Login
-            get_login_token_or_log_in(&mut config, Some(resolved_server), !force).await?;
+            let if_logged_out = IfLoggedOut::LogIn {
+                server: Some(resolved_server),
+                interactive: !force,
+            };
+            get_auth_header(&mut config, false, if_logged_out).await?;
         }
     }
 
@@ -1364,7 +1376,15 @@ async fn start_log_stream(
 ) -> Result<JoinHandle<()>, anyhow::Error> {
     let server = server.map(|s| s.to_string());
     let host_url = config.get_host_url(server.as_deref())?;
-    let mut auth_header = get_auth_header(&mut config, false, server.as_deref(), false).await?;
+    let mut auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server: server.as_deref(),
+            interactive: false,
+        },
+    )
+    .await?;
 
     let handle = tokio::spawn(async move {
         loop {
@@ -1374,7 +1394,7 @@ async fn start_log_stream(
                 tokio::time::sleep(Duration::from_secs(10)).await;
             }
             // The access token may have expired while the stream was open.
-            match crate::util::auth_header_from_saved_token(&mut config, false).await {
+            match get_auth_header(&mut config, false, IfLoggedOut::Anonymous).await {
                 Ok(header) => auth_header = header,
                 Err(e) => eprintln!("\n{} Could not refresh your login: {e:#}", "Error:".red().bold()),
             }

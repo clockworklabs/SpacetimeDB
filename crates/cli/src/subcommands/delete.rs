@@ -3,7 +3,7 @@ use std::io;
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
-use crate::util::{database_identity, get_auth_header, send_with_auth, AuthHeader, YesOrNo};
+use crate::util::{database_identity, get_auth_header, send_with_auth, AuthHeader, IfLoggedOut, YesOrNo};
 use clap::{Arg, ArgMatches};
 use http::StatusCode;
 use itertools::Itertools as _;
@@ -64,7 +64,15 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
 
     let host_url = config.get_host_url(server)?;
     let request_path = format!("{host_url}/v1/database/{identity}");
-    let auth_header = get_auth_header(&mut config, false, server, !force).await?;
+    let auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server,
+            interactive: !force,
+        },
+    )
+    .await?;
     let client = reqwest::Client::new();
 
     let response = send_request(&client, &request_path, &auth_header, None).await?;

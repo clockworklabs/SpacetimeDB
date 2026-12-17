@@ -24,7 +24,7 @@ use crate::spacetime_config::{
     FlatTarget, Key, LoadedConfig, SpacetimeConfig,
 };
 use crate::util::{decode_identity, YesOrNo};
-use crate::util::{get_auth_header, send_with_auth, strip_verbatim_prefix, AuthHeader, ResponseExt};
+use crate::util::{get_auth_header, send_with_auth, strip_verbatim_prefix, AuthHeader, IfLoggedOut, ResponseExt};
 use crate::{build, common_args};
 
 /// Individual prompts that `--yes` can suppress. `All` is a shorthand for every category below.
@@ -638,7 +638,15 @@ async fn execute_publish_configs<'a>(
         // we want to use the default identity
         // TODO(jdetter): We should maybe have some sort of user prompt here for them to be able to
         //  easily create a new identity with an email
-        let auth_header = get_auth_header(config, anon_identity, server, !yes.skip_login).await?;
+        let auth_header = get_auth_header(
+            config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server,
+                interactive: !yes.skip_login,
+            },
+        )
+        .await?;
 
         let (name_or_identity, parent) = validate_name_and_parent(name_or_identity, parent)?;
 

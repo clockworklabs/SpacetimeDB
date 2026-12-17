@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{
     load_config_db_targets, resolve_database_arg, resolve_optional_database_parts, ResolvedDbArgs,
 };
-use crate::util::{database_identity, get_auth_header, ResponseExt, UNSTABLE_WARNING};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut, ResponseExt, UNSTABLE_WARNING};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use reqwest::RequestBuilder;
@@ -57,7 +57,15 @@ pub(crate) async fn parse_req(
 
     Ok(Connection {
         host: config.get_host_url(server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, database_name_or_identity, server).await?,
         database: database_name_or_identity.to_string(),
     })

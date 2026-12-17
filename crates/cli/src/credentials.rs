@@ -324,8 +324,8 @@ pub enum AccessTokenError {
 }
 
 /// A valid access token from the stored credentials, refreshed if needed.
-/// `Ok(None)` if there are no credentials.
-pub async fn access_token(file: &CredentialsFile) -> Result<Option<String>, AccessTokenError> {
+/// `Ok(None)` if there are no credentials. Commands use [`crate::util::get_auth_header`].
+pub(crate) async fn access_token(file: &CredentialsFile) -> Result<Option<String>, AccessTokenError> {
     let Some(credentials) = file.load()? else {
         return Ok(None);
     };
@@ -344,19 +344,18 @@ pub async fn access_token(file: &CredentialsFile) -> Result<Option<String>, Acce
 }
 
 /// An access token to replace `rejected`, which SpacetimeDB answered with 401.
-/// `None` if `rejected` is not from the credentials, e.g. a server-issued token.
-pub async fn replace_rejected_access_token(
+/// `None` if there are no credentials.
+pub(crate) async fn replace_rejected_access_token(
     file: &CredentialsFile,
     rejected: &str,
 ) -> Result<Option<String>, AccessTokenError> {
     let Some(credentials) = file.load()? else {
         return Ok(None);
     };
-    match credentials.access_token.as_deref() {
-        Some(token) if token == rejected => refresh(file, &credentials).await.map(Some),
+    match credentials.access_token {
         // Another command refreshed it since.
-        Some(token) if decode_claims(rejected).is_ok_and(|c| c["sid"].is_string()) => Ok(Some(token.to_owned())),
-        _ => Ok(None),
+        Some(token) if token != rejected => Ok(Some(token)),
+        _ => refresh(file, &credentials).await.map(Some),
     }
 }
 

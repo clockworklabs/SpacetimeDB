@@ -1,7 +1,7 @@
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
-use crate::util::{get_auth_header, send_with_auth, ResponseExt};
+use crate::util::{get_auth_header, send_with_auth, IfLoggedOut, ResponseExt};
 use clap::ArgMatches;
 use clap::{Arg, Command};
 
@@ -45,7 +45,15 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         .get_one::<String>("server")
         .map(|s| s.as_str())
         .or(config_server.as_deref());
-    let auth_header = get_auth_header(&mut config, false, server, !force).await?;
+    let auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server,
+            interactive: !force,
+        },
+    )
+    .await?;
 
     let domain: DomainName = domain.parse()?;
 
