@@ -384,7 +384,7 @@ body:has(.board)::before {
   align-items: center;
   display: grid;
   gap: 14px;
-  grid-template-columns: 1fr 2.2ch;
+  grid-template-columns: 1fr auto;
 }
 
 .timer-track {
@@ -410,6 +410,7 @@ body:has(.board)::before {
   font-family: var(--mono);
   font-size: 1.375rem;
   font-weight: 700;
+  min-width: 2ch;
   text-align: right;
 }
 

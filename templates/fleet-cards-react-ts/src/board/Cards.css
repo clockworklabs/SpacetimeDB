@@ -101,15 +101,15 @@
   width: 104px;
 }
 
-.zone.ally .unit.idle {
-  --mark: #aab1bd;
+.zone.ally .unit.idle .painted {
+  filter: saturate(0.45) brightness(0.65);
 }
 
 .zone.ally .unit.idle .emblem-glyphs {
   opacity: 0.3;
 }
 
-.zone.ally .unit.idle .emblem.holo :is(.ship-art, .emblem-glyphs) {
+.zone.ally .unit.idle .emblem.holo .emblem-glyphs {
   filter: none;
 }
 
@@ -266,7 +266,8 @@
 }
 
 .hand-card {
-  --tint: var(--n4);
+  --tint: #8fa3bf;
+  --metal: #b4c4dc;
   --glyph: var(--green);
 
   display: block;
@@ -283,6 +284,7 @@
 
 .hand-card.spell {
   --tint: var(--green);
+  --metal: var(--tint);
   --glyph: var(--tint);
 }
 
@@ -290,27 +292,33 @@
   --tint: var(--red);
 }
 
-.hand-card.holo:not(.spell) {
+.hand-card.gold {
+  --tint: #e9b95a;
+  --metal: #ffe9b0;
+}
+
+.hand-card.gold .frame-edge {
+  stroke: #e0ad4e;
+}
+
+.hand-card.holo:not(.spell, .gold) {
   --tint: var(--glyph);
+  --metal: color-mix(in srgb, var(--glyph) 50%, #fff);
 }
 
-.hand-card.holo .card {
-  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 55%, transparent);
-}
-
-.hand-card.holo .card::after {
+.hand-card.holo .card-scene::after {
   background:
     repeating-linear-gradient(
       115deg,
       transparent 0 16px,
-      color-mix(in srgb, var(--glyph) 9%, transparent) 16px 18px
+      color-mix(in srgb, var(--glyph) 22%, transparent) 16px 18px
     ),
     linear-gradient(
       115deg,
       transparent 22%,
-      color-mix(in srgb, var(--glyph) 24%, transparent) 44%,
-      rgb(255 255 255 / 16%) 50%,
-      color-mix(in srgb, var(--glyph) 24%, transparent) 56%,
+      color-mix(in srgb, var(--glyph) 45%, transparent) 44%,
+      rgb(255 255 255 / 38%) 50%,
+      color-mix(in srgb, var(--glyph) 45%, transparent) 56%,
       transparent 78%
     );
   content: '';
@@ -320,16 +328,8 @@
   position: absolute;
 }
 
-.hand-card.holo .frame-edge {
+.hand-card.holo:not(.gold) .frame-edge {
   stroke: var(--glyph);
-}
-
-.hand-card.holo .frame-rail {
-  stroke: color-mix(in srgb, var(--glyph) 50%, #fff);
-}
-
-.hand-card.holo .frame-line {
-  stroke: color-mix(in srgb, var(--glyph) 45%, #fff);
 }
 
 .hand-card.holo .card-name {
@@ -347,7 +347,7 @@
     transform 0.12s;
 }
 
-.hand-slot .hand-card.holo:hover:not(:disabled) .card::after {
+.hand-slot .hand-card.holo:hover:not(:disabled) .card-scene::after {
   background:
     radial-gradient(
       circle at calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%),
@@ -361,12 +361,12 @@
     ),
     linear-gradient(
         115deg,
-        rgb(255 76 76 / 42%),
-        rgb(251 220 142 / 42%),
-        rgb(76 244 144 / 42%),
-        rgb(2 190 250 / 42%),
-        rgb(176 123 255 / 42%),
-        rgb(255 76 76 / 42%)
+        rgb(255 76 76 / 26%),
+        rgb(251 220 142 / 26%),
+        rgb(76 244 144 / 26%),
+        rgb(2 190 250 / 26%),
+        rgb(176 123 255 / 26%),
+        rgb(255 76 76 / 26%)
       )
       calc(var(--lean-x, 0.5) * 100%) calc(var(--lean-y, 0.5) * 100%) / 300%
       300%;
@@ -377,24 +377,17 @@
   touch-action: pan-x;
 }
 
-.hand-card:disabled :is(.card-frame, .card-art, .stat .icon) {
-  opacity: 0.42;
+.hand-card:disabled
+  :is(.card-scene, .card-seam, .card-type, .card-frame, .icon) {
+  filter: saturate(0.35) brightness(0.55);
 }
 
-.hand-card:disabled :is(.card-name, .card-ability, .card-keyword, .stat-value) {
+.hand-card:disabled :is(.card-name, .card-ability b, .stat-value) {
   color: var(--n3);
 }
 
-.hand-card:disabled .emblem.holo .emblem-mark::after {
-  display: none;
-}
-
-.hand-card.holo:disabled .card::after {
+.hand-card.holo:disabled .card-scene::after {
   opacity: 0.4;
-}
-
-.hand-card.holo:disabled .card {
-  box-shadow: inset 0 0 24px color-mix(in srgb, var(--glyph) 22%, transparent);
 }
 
 .hand-card:hover,
@@ -420,170 +413,178 @@
 }
 
 .card {
-  background:
-    linear-gradient(
-      110deg,
-      transparent 14%,
-      rgb(255 255 255 / 3.5%) 14% 40%,
-      transparent 40% 58%,
-      rgb(255 255 255 / 2.5%) 58% 64%,
-      transparent 64%
-    ),
-    radial-gradient(
-      circle at 50% 50%,
-      color-mix(in srgb, var(--tint, var(--n4)) 12%, transparent),
-      transparent 46%
-    ),
-    linear-gradient(
-      color-mix(in srgb, var(--tint, var(--n4)) 9%, #121418),
-      #08090b
-    );
-  box-shadow: inset 0 0 12px
-    color-mix(in srgb, var(--tint, var(--n4)) 32%, transparent);
+  --accent: var(--tint);
+
+  background: #08090c;
   clip-path: polygon(
-    14px 0,
-    calc(100% - 14px) 0,
-    100% 14px,
-    100% calc(100% - 14px),
-    calc(100% - 14px) 100%,
-    14px 100%,
-    0 calc(100% - 14px),
-    0 14px
+    0 0,
+    calc(100% - 20px) 0,
+    100% 20px,
+    100% 100%,
+    20px 100%,
+    0 calc(100% - 20px)
   );
   inset: 0;
   position: absolute;
 }
 
-.card-frame {
-  filter: var(--bloom);
-  inset: 0;
-  position: absolute;
-}
-
-.card-frame * {
-  fill: none;
-}
-
-.card-cost {
-  display: grid;
-  filter: var(--bloom);
-  height: 30px;
-  inset: 16px 0 auto;
-  place-items: center;
-  position: absolute;
-}
-
-.card-cost .stat {
-  gap: 8px;
-}
-
-.card-cost .icon {
-  width: 16px;
-}
-
-.card-cost .stat-value {
-  font-size: 1.4375rem;
-}
-
-.card-art {
-  left: 25px;
-  position: absolute;
-  top: 56px;
-  width: 100px;
+.card-back {
+  background: repeating-linear-gradient(
+    135deg,
+    #12151a 0 10px,
+    #0e1115 10px 20px
+  );
 }
 
 .card-back .card-art {
-  left: 17px;
-  top: 54px;
-  width: 116px;
+  left: 22px;
+  position: absolute;
+  top: 59px;
+  width: 106px;
+}
+
+.card-back .emblem-ring {
+  stroke: #2a2f37;
+}
+
+.card-panel {
+  background:
+    radial-gradient(
+      90% 70% at 50% 0,
+      color-mix(in srgb, var(--accent) 24%, transparent),
+      transparent
+    ),
+    linear-gradient(color-mix(in srgb, var(--accent) 8%, #0b0c10), #08090c);
+  inset: 126px 0 0;
+  padding: 7px 8px 0 11px;
+  position: absolute;
+}
+
+.spell .card-panel {
+  padding-top: 13px;
+  top: 150px;
+}
+
+.card-type {
+  background: var(--accent);
+  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%);
+  color: #0b0c10;
+  font-family: var(--mono);
+  font-size: 0.53125rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 12px;
+  padding: 0 6px 0 9px;
+  position: absolute;
+  right: 9px;
+  text-transform: uppercase;
+  top: -3px;
 }
 
 /* The constant is the box width over a letter's width per px of font size. */
 .card-name {
-  align-content: center;
-  display: grid;
+  display: block;
   font-family: var(--mono);
-  font-size: clamp(0.5rem, 169px / var(--letters), 0.6875rem);
+  font-size: clamp(0.5rem, 208px / var(--letters), 0.8125rem);
   font-weight: 700;
-  height: 22px;
-  inset: 164px 20px auto;
-  letter-spacing: 0.05em;
-  line-height: 1.1;
-  position: absolute;
-  text-align: center;
+  height: 17px;
+  letter-spacing: 0.03em;
+  line-height: 14px;
   text-transform: uppercase;
-  text-wrap: balance;
+  white-space: nowrap;
 }
 
-.card-foot {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  height: 16px;
-  inset: 192px 23px auto;
-  justify-content: center;
-  position: absolute;
-}
-
-.card-foot .stat-value {
-  font-size: 0.8125rem;
-}
-
-.card-type {
-  color: var(--n3);
-  font-family: var(--mono);
-  font-size: 0.5625rem;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.card:not(.card-back) .emblem-disc {
-  fill: color-mix(in srgb, var(--glyph) 16%, var(--disc));
-}
-
-.card.has-ability .card-art {
-  left: 36px;
-  top: 50px;
-  width: 78px;
-}
-
-.hand-card:not(.holo) .has-ability .card-art::before {
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--glyph) 35%, transparent),
-    transparent
-  );
-  content: '';
-  inset: -6px -24px;
-  position: absolute;
-}
-
-/* Flat sides up and down, clear of the frame and the text. */
-.card-art .emblem-shield {
-  rotate: 30deg;
-  transform-origin: 60px 60px;
-}
-
+/* The longest text the server takes fits on three lines. */
 .card-ability {
-  align-content: center;
-  color: var(--n1);
-  display: grid;
-  font-family: var(--mono);
-  font-size: clamp(0.4375rem, 400px / var(--letters), 0.5rem);
-  font-weight: 700;
-  height: 32px;
-  inset: 122px 20px auto;
-  letter-spacing: 0.05em;
-  line-height: 1.1;
-  position: absolute;
-  text-align: center;
-  text-transform: uppercase;
-  text-wrap: balance;
+  --most: 0.6875rem;
+
+  color: #d5dce8;
+  display: block;
+  font-size: clamp(0.53125rem, 490px / var(--letters), var(--most));
+  font-weight: 500;
+  line-height: 1.2;
 }
 
-.card-keyword {
+.spell .card-ability {
+  --most: 0.78125rem;
+}
+
+.card-ability b {
+  color: color-mix(in srgb, var(--accent) 75%, #fff);
+  font-weight: 700;
+}
+
+.card-ability .card-keyword {
   color: var(--teal);
+}
+
+.card .stat {
+  bottom: 7px;
+  display: grid;
+  filter: drop-shadow(0 1.5px 2px rgb(0 0 0 / 80%));
+  place-items: center;
+  position: absolute;
+}
+
+.card .stat > * {
+  grid-area: 1 / 1;
+}
+
+.card .stat .icon {
+  width: 30px;
+}
+
+.card .stat-value {
+  color: #fff;
+  font-size: 1.125rem;
+  text-shadow:
+    0 0 2px #000,
+    0 1px 1px #000;
+  z-index: 1;
+}
+
+.card .stat-cost {
+  bottom: auto;
+  left: 6px;
+  top: 6px;
+}
+
+.card .stat-attack {
+  left: 15px;
+}
+
+.card .stat-attack .icon {
+  width: 34px;
+}
+
+.card .stat-hull {
+  right: 10px;
+}
+
+.card :is(.icon-body, .icon-outline) {
+  stroke: #fff;
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+}
+
+.card .icon-body {
+  fill: #0a86dd;
+}
+
+.card .stat-attack .icon-outline {
+  fill: #c9630c;
+}
+
+.card .stat-hull .icon-outline {
+  fill: #3b4b65;
+}
+
+.card .icon-shine {
+  fill: rgb(255 255 255 / 22%);
+}
+
+.card .icon-facets {
+  stroke: rgb(255 255 255 / 30%);
 }
 
 .cast {

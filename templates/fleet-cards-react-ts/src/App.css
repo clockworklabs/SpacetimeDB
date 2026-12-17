@@ -4,8 +4,31 @@
   flex-direction: column;
   gap: 1rem;
   justify-content: center;
+  isolation: isolate;
   min-height: 100vh;
   padding: 2rem 1rem;
+}
+
+/* A planet rising under the fleet. */
+.screen::before {
+  aspect-ratio: 1;
+  background: radial-gradient(
+    circle at 50% 0,
+    #1d6f58,
+    #0a2a24 9%,
+    #050c0d 24%
+  );
+  border-radius: 50%;
+  box-shadow:
+    0 -2px 6px rgb(190 255 222 / 70%),
+    0 -10px 70px rgb(76 244 144 / 35%);
+  content: '';
+  left: 50%;
+  position: fixed;
+  top: max(82vh, 660px);
+  translate: -50%;
+  width: max(220vw, 1400px);
+  z-index: -1;
 }
 
 .stage {
@@ -322,7 +345,7 @@
   width: 18px;
 }
 
-.result .mothership-art {
+.result .painted {
   animation: arrive 0.9s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
   filter: drop-shadow(
     0 0 36px color-mix(in srgb, var(--side) 45%, transparent)
@@ -388,7 +411,7 @@
   animation-duration: 1.4s;
 }
 
-.result.enemy .mothership-art {
+.result.enemy .painted {
   animation-duration: 2.4s;
   filter: grayscale(0.6)
     drop-shadow(0 0 36px color-mix(in srgb, var(--side) 45%, transparent));

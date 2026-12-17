@@ -78,29 +78,12 @@ function HullRing({ hull, maxHull }: { hull: number; maxHull: number }) {
   });
 }
 
-function SpellRing() {
-  return (
-    <>
-      <circle className="emblem-ring thin" cx={CENTRE} cy={CENTRE} r="43.5" />
-      <circle className="emblem-ring thin" cx={CENTRE} cy={CENTRE} r="37" />
-      {[0, 90, 180, 270].map(degrees => (
-        <path
-          className="emblem-ring block"
-          d={arc(RING, degrees - 12, degrees + 12)}
-          key={degrees}
-        />
-      ))}
-    </>
-  );
-}
-
 const SHIELD = [-90, -30, 30, 90, 150, 210];
 
 export function Emblem({
   seed,
   hull,
   maxHull,
-  spell,
   shield,
   holo,
   children,
@@ -108,17 +91,11 @@ export function Emblem({
   seed: string;
   hull?: number;
   maxHull?: number;
-  spell?: boolean;
   shield?: boolean;
   holo?: boolean;
   children: ReactNode;
 }) {
-  const classes = [
-    'emblem',
-    hull !== undefined && 'ship',
-    spell && 'spell',
-    holo && 'holo',
-  ];
+  const classes = ['emblem', hull !== undefined && 'ship', holo && 'holo'];
   return (
     <span className={classes.filter(Boolean).join(' ')}>
       <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -135,9 +112,7 @@ export function Emblem({
         )}
         <path className="emblem-glyphs" d={glyphs(seed)} />
         <circle className="emblem-disc" cx={CENTRE} cy={CENTRE} r="44.5" />
-        {spell ? (
-          <SpellRing />
-        ) : hull !== undefined && maxHull !== undefined ? (
+        {hull !== undefined && maxHull !== undefined ? (
           <HullRing hull={hull} maxHull={maxHull} />
         ) : (
           <circle className="emblem-ring" cx={CENTRE} cy={CENTRE} r={RING} />

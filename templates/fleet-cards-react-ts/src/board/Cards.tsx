@@ -4,21 +4,15 @@ import {
   type PointerEvent,
   type PointerEventHandler,
 } from 'react';
-import { CardFrame } from '../art/CardFrame';
+import { CardFrame, CardSeam } from '../art/CardFrame';
 import './Cards.css';
 import { Emblem } from '../art/Emblem';
 import { AttackMark, EnergyCrystal, HullPlate } from '../art/Icons';
 import { FleetMark } from '../art/Motherships';
-import { ShipArt } from '../art/Ships';
-import { SpellArt } from '../art/Spells';
+import { SceneCard } from '../art/Scenes';
+import { PaintedShip } from '../art/Painted';
 import type * as Types from '../module_bindings/types';
 import type { Drag } from './useDrag';
-
-function weightClass(cost: number) {
-  if (cost <= 2) return 1;
-  if (cost <= 4) return 2;
-  return 3;
-}
 
 export type CardLook = Omit<Types.HandCard, 'id' | 'gameId' | 'aim'>;
 
@@ -148,7 +142,7 @@ export function ShipUnit({
           shield={ship.shield}
           holo={ship.holo}
         >
-          <ShipArt card={ship.definitionId} />
+          <PaintedShip card={ship.definitionId} />
         </Emblem>
       </span>
       <span
@@ -173,67 +167,47 @@ const lettersOf = (text: string) =>
 
 function CardFace({ card }: { card: CardLook }) {
   const ship = card.type.tag === 'Ship';
-  const keywords = ship
-    ? [card.shield && 'Shield', card.charge && 'Charge'].filter(word => word)
-    : [];
-  const written = [...keywords, card.text].filter(word => word).join('. ');
+  const keywords = [
+    ...(ship && card.shield ? ['Shield'] : []),
+    ...(ship && card.charge ? ['Charge'] : []),
+  ];
+  // A trigger ends in a colon, as in "Played: draw a card".
+  const text = card.text.split(/(\w[\w ]*:)/);
   return (
-    <span className={written ? 'card has-ability' : 'card'}>
-      <CardFrame weight={ship ? weightClass(card.cost) : undefined} />
-      <span className="card-cost">
-        <Stat kind="cost" value={card.cost} />
-      </span>
-      <span className="card-art">
-        {ship ? (
-          <Emblem
-            seed={card.name}
-            hull={card.hull}
-            maxHull={card.hull}
-            shield={card.shield}
-            holo={card.holo}
-          >
-            <ShipArt card={card.definitionId} />
-          </Emblem>
-        ) : (
-          <Emblem seed={card.name} spell holo={card.holo}>
-            <SpellArt card={card.definitionId} />
-          </Emblem>
-        )}
-      </span>
-      {written && (
-        <span className="card-ability" style={lettersOf(written)}>
-          <span>
-            {keywords.length > 0 && (
-              <span className="card-keyword">
-                {keywords.join('. ')}
-                {card.text && '. '}
-              </span>
-            )}
-            {card.text}
-          </span>
+    <SceneCard card={card.definitionId} spell={!ship} shield={card.shield}>
+      <span className="card-panel">
+        <CardSeam />
+        {!ship && <span className="card-type">Spell</span>}
+        <span className="card-name" style={lettersOf(card.name)}>
+          {card.name}
         </span>
-      )}
-      <span className="card-name" style={lettersOf(card.name)}>
-        {card.name}
+        <span
+          className="card-ability"
+          style={lettersOf([...keywords, card.text].join('. '))}
+        >
+          {keywords.length > 0 && (
+            <b className="card-keyword">
+              {keywords.join('. ')}
+              {card.text && '. '}
+            </b>
+          )}
+          {text.map((part, index) =>
+            index % 2 ? <b key={index}>{part}</b> : part
+          )}
+        </span>
       </span>
-      <span className="card-foot">
-        {ship ? (
-          <>
-            <Stat kind="attack" value={card.attack} />
-            <Stat kind="hull" value={card.hull} />
-          </>
-        ) : (
-          <span className="card-type">Spell</span>
-        )}
-      </span>
-    </span>
+      <CardFrame />
+      <Stat kind="cost" value={card.cost} />
+      {ship && <Stat kind="attack" value={card.attack} />}
+      {ship && <Stat kind="hull" value={card.hull} />}
+    </SceneCard>
   );
 }
 
 function CardBack() {
   return (
     <span className="card card-back">
-      <CardFrame back />
+      <CardFrame />
       <span className="card-art">
         <Emblem seed="fleet">
           <FleetMark />
@@ -253,9 +227,13 @@ export function DeckPile({ count }: { count: number }) {
   );
 }
 
+// A ship this dear gets a gold frame.
+const GOLD_COST = 5;
+
 function lookOf(card: CardLook) {
   return [
     card.type.tag === 'Spell' && (card.harm ? 'spell harm' : 'spell'),
+    card.type.tag === 'Ship' && card.cost >= GOLD_COST && 'gold',
     card.holo && 'holo',
   ];
 }

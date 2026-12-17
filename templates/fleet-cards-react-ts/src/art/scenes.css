@@ -1,0 +1,180 @@
+.card-scene {
+  height: 126px;
+  inset: 0 0 auto;
+  overflow: hidden;
+  position: absolute;
+}
+
+.spell .card-scene {
+  height: 150px;
+}
+
+.card-scene > svg,
+.card-ship > svg {
+  inset: 0;
+  overflow: visible;
+  position: absolute;
+}
+
+.card-ship {
+  aspect-ratio: 1;
+  filter: drop-shadow(0 0 3px rgb(0 0 0 / 75%));
+  position: absolute;
+}
+
+.card-shield {
+  fill: rgb(0 204 180 / 16%);
+  stroke: var(--teal);
+  stroke-width: 1.8;
+}
+
+:is(
+  .stars,
+  .streaks,
+  .shots,
+  .trails,
+  .bands,
+  .lights,
+  .beam,
+  .sparks,
+  .sight,
+  .station,
+  .deck-lines
+),
+.planet > :first-child {
+  fill: none;
+}
+
+.stars {
+  opacity: 0.8;
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-width: 1.4;
+}
+
+.planet {
+  stroke: rgb(255 255 255 / 55%);
+}
+
+.planet > :first-child {
+  stroke-width: 7;
+}
+
+.burst {
+  fill: #ff6a1f;
+  filter: drop-shadow(0 0 4px #ff7a1f);
+}
+
+.burst > :nth-child(2) {
+  fill: #ffc24a;
+}
+
+.burst > :nth-child(3) {
+  fill: #fff6dd;
+}
+
+.rock {
+  fill: #1a2430;
+}
+
+.rock .lit {
+  fill: #6f8494;
+}
+
+.station {
+  opacity: 0.6;
+  stroke: #081820;
+}
+
+.core {
+  filter: drop-shadow(0 0 5px #ff8a2a);
+  stroke: #0c0d12;
+}
+
+.sparks {
+  stroke: #ffe3a0;
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+
+.streaks {
+  stroke: rgb(255 255 255 / 55%);
+  stroke-dasharray: 22 34 9 26;
+  stroke-width: 1.2;
+}
+
+.beam {
+  filter: drop-shadow(0 0 2px #f4f08c);
+  stroke: #f8f5a8;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.bands {
+  stroke: rgb(90 34 12 / 45%);
+  stroke-width: 7;
+}
+
+.trails {
+  stroke: #ffe9c0;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.tips {
+  fill: #ff5a3c;
+  stroke: #1a0c08;
+}
+
+.sight {
+  stroke: #ff5a3c;
+  stroke-width: 1.6;
+}
+
+.shots {
+  stroke: #ff8a5c;
+  stroke-linecap: round;
+  stroke-width: 2.4;
+}
+
+.lights {
+  stroke: #ffcf7a;
+  stroke-dasharray: 2 5 1 9 3 4 1 13;
+  stroke-width: 0.8;
+}
+
+.bombs {
+  fill: #e9dfff;
+  stroke: #ffb14a;
+  stroke-width: 1.2;
+}
+
+.hulk {
+  fill: #3a1015;
+  stroke: #ff9a52;
+}
+
+.deck-lines {
+  stroke: rgb(127 240 180 / 30%);
+}
+
+.spell-art {
+  fill: #14070a;
+  filter: drop-shadow(0 0 3px rgb(0 0 0 / 60%));
+  stroke: #0b0c12;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+.spell-art .shock {
+  fill: none;
+  stroke: #ffd08a;
+  stroke-dasharray: 10 6;
+  stroke-width: 2;
+}
+
+.weld {
+  filter: drop-shadow(0 0 3px #c9ffe4);
+  stroke: #c9ffe4;
+  stroke-width: 2.4;
+}

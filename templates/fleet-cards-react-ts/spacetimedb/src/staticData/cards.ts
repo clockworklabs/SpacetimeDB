@@ -18,7 +18,7 @@ import type { Kind } from './types';
 
 const PASSIVES = ['Shield', 'Charge'] as const;
 // The most letters that fit on the client's card.
-const MAX_NAME_LENGTH = 30;
+const MAX_NAME_LENGTH = 26;
 // A ship's text starts with its passives, as in "Shield. Turn start: ...".
 const MAX_TEXT_LENGTH = 66;
 

@@ -6,9 +6,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Timestamp } from 'spacetimedb';
-import { MothershipArt } from './art/Motherships';
 import { CardCode } from '../spacetimedb/src/codes';
-import { ShipArt } from './art/Ships';
+import { PaintedMothership, PaintedShip } from './art/Painted';
 import { play } from './motion/sound';
 import { useTimeLeft } from './board/useTimeLeft';
 
@@ -17,19 +16,19 @@ function Lockup({ hidden }: { hidden?: boolean }) {
     <div className={hidden ? 'lockup hidden' : 'lockup'}>
       <div className="lockup-fleet" aria-hidden="true">
         <span className="escort outer">
-          <ShipArt card={CardCode.LaserScout} />
+          <PaintedShip card={CardCode.LaserScout} flying />
         </span>
         <span className="escort inner">
-          <ShipArt card={CardCode.MissileFrigate} />
+          <PaintedShip card={CardCode.MissileFrigate} flying />
         </span>
         <span className="flagship">
-          <MothershipArt />
+          <PaintedMothership />
         </span>
         <span className="escort inner right">
-          <ShipArt card={CardCode.ArmoredCruiser} />
+          <PaintedShip card={CardCode.ArmoredCruiser} flying />
         </span>
         <span className="escort outer right">
-          <ShipArt card={CardCode.Sniper} />
+          <PaintedShip card={CardCode.Sniper} flying />
         </span>
       </div>
       <h1 className="title">
@@ -132,7 +131,7 @@ export function Result({
           />
         ))}
       </span>
-      <MothershipArt enemy={!won} />
+      <PaintedMothership enemy={!won} />
       <h2>{won ? 'Victory' : 'Defeat'}</h2>
       <button className="large" onClick={onPlayAgain} type="button">
         Play again

@@ -16,13 +16,7 @@
   stroke-width: 1.5;
 }
 
-.p1,
-.p2,
-.p3,
-.gun,
-.lamp,
-.field,
-.heat {
+.p1 {
   fill: var(--mark);
 }
 
@@ -38,18 +32,9 @@
   stroke-width: 1.7;
 }
 
-.ship-art .ring,
-.ship-art .shock {
-  fill: none;
-  stroke: var(--mark);
-}
-
 .ship-art .ring {
+  fill: none;
   stroke-width: 3.2;
-}
-
-.ship-art .shock {
-  stroke-width: 1.8;
 }
 
 .emblem {
@@ -78,10 +63,6 @@
   inset: 0;
 }
 
-.emblem.spell .emblem-mark {
-  inset: 9%;
-}
-
 .emblem.ship .ship-art {
   scale: 0.84;
 }
@@ -94,15 +75,18 @@
   scale: 0.92;
 }
 
-.emblem.holo .ship-art {
+.emblem.holo .painted {
   filter: drop-shadow(
     0 0 3px color-mix(in srgb, var(--glyph, var(--green)) 65%, transparent)
   );
 }
 
+/* Inside the ring. */
 .emblem.holo .emblem-mark::before,
 .emblem.holo .emblem-mark::after {
+  border-radius: 50%;
   content: '';
+  inset: 16%;
   pointer-events: none;
   position: absolute;
   z-index: 1;
@@ -119,7 +103,6 @@
       color-mix(in srgb, var(--glyph, var(--green)) 24%, transparent),
       transparent 60%
     );
-  inset: 0;
 }
 
 .emblem.holo .emblem-mark::after {
@@ -130,8 +113,6 @@
       transparent
     )
     no-repeat 0 -57% / 100% 36%;
-  border-radius: 50%;
-  inset: 0;
 }
 
 @keyframes hologram-sweep {
@@ -143,19 +124,6 @@
   100% {
     background-position: 0 157%;
   }
-}
-
-/* Inside the ring. */
-.emblem.ship.holo .emblem-mark::before,
-.emblem.ship.holo .emblem-mark::after {
-  border-radius: 50%;
-  inset: 16%;
-}
-
-.emblem.spell.holo .emblem-mark::before,
-.emblem.spell.holo .emblem-mark::after {
-  border-radius: 50%;
-  inset: 13%;
 }
 
 .emblem-glyphs {
@@ -178,14 +146,6 @@
   fill: none;
   stroke: var(--ring-grey);
   stroke-width: 6.5;
-}
-
-.emblem-ring.thin {
-  stroke-width: 1.2;
-}
-
-.emblem-ring.block {
-  stroke-width: 4;
 }
 
 .emblem-hull {
@@ -237,6 +197,10 @@
   stroke-width: 1.6;
 }
 
+.icon-shine {
+  fill: none;
+}
+
 .icon-outline {
   fill: none;
   stroke: currentcolor;
@@ -244,25 +208,24 @@
   stroke-width: 2.2;
 }
 
+.card-frame,
+.card-seam {
+  fill: none;
+  inset: 0;
+  position: absolute;
+  stroke-width: 3;
+}
+
 .frame-edge {
-  stroke: #7d838d;
+  stroke: color-mix(in srgb, var(--metal, var(--n4)) 45%, #2a2e37);
 }
 
-.frame-rail {
-  stroke: var(--rail);
-  stroke-width: 3.4;
+.frame-accent {
+  stroke: var(--metal, var(--n3));
 }
 
-.frame-channel {
-  stroke: var(--channel);
+.card-seam {
+  inset: -7px 0 auto;
+  stroke: var(--accent);
   stroke-width: 1.6;
-}
-
-.frame-line {
-  stroke: var(--line);
-}
-
-.frame-line.bars {
-  stroke: var(--n1);
-  stroke-width: 1.4;
 }

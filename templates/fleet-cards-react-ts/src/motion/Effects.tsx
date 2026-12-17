@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Emblem } from '../art/Emblem';
-import { ShipArt } from '../art/Ships';
+import { PaintedShip } from '../art/Painted';
 import type * as Types from '../module_bindings/types';
 import { BIG_HIT, PIECES, type Box } from './animate';
 import type { Pop } from './useBoardMotion';
@@ -39,7 +39,7 @@ export function ShipWreck({
           maxHull={ship.maxHull}
           holo={ship.holo}
         >
-          <ShipArt card={ship.definitionId} />
+          <PaintedShip card={ship.definitionId} />
         </Emblem>
       </span>
       <span className="wreck-glow" />
