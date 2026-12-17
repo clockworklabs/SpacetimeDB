@@ -14,7 +14,10 @@ mod callbacks;
 mod client_cache;
 mod compression;
 mod db_connection;
+mod files;
 mod metrics;
+mod network_stats;
+mod ping;
 mod reconnect;
 mod spacetime_module;
 mod subscription;
@@ -30,11 +33,14 @@ pub use db_connection::DbConnectionBuilder;
 pub use db_context::DbContext;
 pub use error::{Error, Result};
 pub use event::{Event, ReducerEvent, Status};
+pub use files::{ByteStream, Files, FilesError, ServeOptions, UploadBody, UploadError, UploadOptions, Url};
+pub use network_stats::{NetworkStats, PingResult};
 pub use reconnect::{AutomaticReconnectOptions, NextReconnect, TokenFuture, TokenProvider};
 pub use table::{EventTable, Table, TableAccessor, TableWithPrimaryKey};
 
 pub use spacetime_module::SubscriptionHandle;
 pub use spacetimedb_client_api_messages::websocket::v1::Compression;
+pub use spacetimedb_lib::file::{FileId, FileMetadata, FileRef};
 pub use spacetimedb_lib::{ConnectionId, Identity, ScheduleAt, TimeDuration, Timestamp, Uuid};
 pub use spacetimedb_sats::{i256, u256};
 
@@ -64,8 +70,9 @@ pub mod __codegen {
     pub use crate::subscription::{OnEndedCallback, SubscriptionBuilder, SubscriptionHandleImpl};
     pub use crate::table::{TableLike, WithDelete, WithInsert, WithUpdate};
     pub use crate::{
-        ConnectionId, DbConnectionBuilder, DbContext, Event, EventTable, Identity, ReducerEvent, ScheduleAt, Table,
-        TableAccessor, TableWithPrimaryKey, TimeDuration, Timestamp, Uuid,
+        ConnectionId, DbConnectionBuilder, DbContext, Event, EventTable, FileId, FileRef, Files, Identity,
+        NetworkStats, PingResult, ReducerEvent, ScheduleAt, Table, TableAccessor, TableWithPrimaryKey, TimeDuration,
+        Timestamp, Uuid,
     };
 }
 
