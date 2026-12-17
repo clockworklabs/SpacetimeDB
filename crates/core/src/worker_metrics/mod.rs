@@ -718,6 +718,16 @@ metrics_group!(
         #[labels(database_identity: Identity, worker_kind: JsWorkerKind)]
         pub v8_external_memory_bytes: IntGaugeVec,
 
+        #[name = spacetime_worker_v8_malloced_memory_bytes]
+        #[help = "Memory V8 has allocated with malloc for a database's JS workers (compiler and parser zones, string table); not part of the V8 heap or jemalloc"]
+        #[labels(database_identity: Identity, worker_kind: JsWorkerKind)]
+        pub v8_malloced_memory_bytes: IntGaugeVec,
+
+        #[name = spacetime_worker_v8_peak_malloced_memory_bytes]
+        #[help = "Sum over a database's live JS isolates of each isolate's peak V8 zone malloc usage"]
+        #[labels(database_identity: Identity, worker_kind: JsWorkerKind)]
+        pub v8_peak_malloced_memory_bytes: IntGaugeVec,
+
         #[name = spacetime_worker_v8_native_contexts]
         #[help = "The number of native V8 contexts for a database's JS workers"]
         #[labels(database_identity: Identity, worker_kind: JsWorkerKind)]
