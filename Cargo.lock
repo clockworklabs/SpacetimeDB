@@ -8943,7 +8943,6 @@ dependencies = [
  "chrono",
  "dirs",
  "fs2",
- "itoa",
  "junction",
  "serde",
  "tempfile",
@@ -9191,6 +9190,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]

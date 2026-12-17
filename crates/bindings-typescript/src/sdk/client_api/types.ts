@@ -46,6 +46,14 @@ import { PersistentTableRows } from './module.ts';
 export { PersistentTableRows };
 export type PersistentTableRows = __Infer<typeof PersistentTableRows>;
 
+import { Ping } from './module.ts';
+export { Ping };
+export type Ping = __Infer<typeof Ping>;
+
+import { Pong } from './module.ts';
+export { Pong };
+export type Pong = __Infer<typeof Pong>;
+
 import { ProcedureResult } from './module.ts';
 export { ProcedureResult };
 export type ProcedureResult = __Infer<typeof ProcedureResult>;
