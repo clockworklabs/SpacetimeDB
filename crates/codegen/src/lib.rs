@@ -16,7 +16,7 @@ mod util;
 
 pub use self::csharp::Csharp;
 pub use self::rust::Rust;
-pub use self::typescript::{ImportExtension, TypeScript};
+pub use self::typescript::{ImportExtension, TypeScript, MIGRATION_SCHEMA_PATH as TYPESCRIPT_MIGRATION_SCHEMA_PATH};
 pub use self::unrealcpp::UnrealCpp;
 pub use util::private_table_names;
 pub use util::CodegenVisibility;
