@@ -28,8 +28,8 @@ use spacetimedb_table::{
 use tempfile::NamedTempFile;
 
 use crate::{
-    v0, v1, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics, TablePages, MAGIC,
-    SNAPSHOT_DIR_EXT,
+    v0, v1, v2, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics, TablePages,
+    MAGIC, SNAPSHOT_DIR_EXT,
 };
 
 /// Offset into a bsatn-encoded snapshot manifest where the version number
@@ -111,6 +111,9 @@ pub(crate) fn read_from_reader(
         v1::SNAPSHOT_VERSION => bsatn::from_slice(&snapshot_bsatn)
             .map_err(deserialize)
             .map(Snapshot::V1),
+        v2::SNAPSHOT_VERSION => bsatn::from_slice(&snapshot_bsatn)
+            .map_err(deserialize)
+            .map(Snapshot::V2),
         v => Err(bad_version(v)),
     }?;
 

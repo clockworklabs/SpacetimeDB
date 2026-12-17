@@ -22,15 +22,17 @@ const BLOB_USES: u16 = 2;
 enum Version {
     V0,
     V1,
+    V2,
 }
 
-const VERSIONS: [Version; 2] = [Version::V0, Version::V1];
+const VERSIONS: [Version; 3] = [Version::V0, Version::V1, Version::V2];
 
 impl Version {
     fn number(self) -> u8 {
         match self {
             Self::V0 => 0,
             Self::V1 => 1,
+            Self::V2 => 2,
         }
     }
 }
@@ -68,6 +70,7 @@ fn capture(
     let manifest = match version {
         Version::V0 => Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, offset)),
         Version::V1 => Snapshot::V1(v1::Snapshot::empty(Identity::ZERO, 7, offset)),
+        Version::V2 => Snapshot::V2(v2::Snapshot::empty(Identity::ZERO, 7, offset)),
     };
     let mut writable = manifest.into_writable(&dir)?;
 
@@ -105,8 +108,8 @@ fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) ->
         let hash = key.to_string();
         let namespace = match (version, key) {
             (Version::V0, _) => dir.objects().0,
-            (Version::V1, ObjectKey::Page(_)) => dir.objects().pages().0,
-            (Version::V1, ObjectKey::Blob(_)) => dir.objects().blobs().0,
+            (Version::V1 | Version::V2, ObjectKey::Page(_)) => dir.objects().pages().0,
+            (Version::V1 | Version::V2, ObjectKey::Blob(_)) => dir.objects().blobs().0,
         };
         let path = namespace.join(&hash[..2]).join(&hash[2..]);
         assert_eq!(writable.file_path(key), path);
@@ -192,7 +195,7 @@ fn v1_writes_separate_page_and_blob_namespaces() -> anyhow::Result<()> {
 
 proptest! {
     #[test]
-    fn reads_both_versions(
+    fn reads_all_versions(
         bytes in vec(any::<u8>(), 0..1024),
         row in any::<u64>(),
         offset in any::<u64>(),
@@ -207,8 +210,7 @@ proptest! {
                     .unwrap();
             }
 
-            // Both metadata decoding and the public restoring API must accept
-            // old snapshots, independently of the current write-version constant.
+            // Exercise each format through metadata decoding and the public restore API.
             let file = root.snapshot_dir(offset).snapshot_file(offset);
             let (decoded, compression) = Snapshot::read_from_file(&file).unwrap();
             prop_assert_eq!(decoded.version(), version.number());
@@ -221,17 +223,46 @@ proptest! {
 }
 
 #[test]
-fn v1_deserialization_requires_version_one() -> anyhow::Result<()> {
-    // Exhaust every possible version byte, including V0 and future versions.
-    let mut encoded = bsatn::to_vec(&v1::Snapshot::empty(Identity::ZERO, 7, OFFSET))?;
+fn v1_matches_released_manifest_encoding() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let bytes = b"released v1 layout";
+    let manifest = capture(&root, Version::V1, OFFSET, bytes, 123)?;
+    let page_hash = manifest
+        .object_keys()
+        .find_map(|key| match key {
+            ObjectKey::Page(hash) => Some(blake3::Hash::from(hash)),
+            ObjectKey::Blob(_) => None,
+        })
+        .expect("fixture has a page");
+    let blob_hash = BlobHash::hash_from_bytes(fixture_payload(bytes).as_bytes());
+
+    // Encode the fields and widths released in 2.19.0 independently of the manifest types.
+    let released = bsatn::to_vec(&(
+        (MAGIC, 1u8, Identity::ZERO, 7u64, CURRENT_MODULE_ABI_VERSION, OFFSET),
+        vec![(blob_hash, u32::from(BLOB_USES))],
+        vec![
+            (TABLE, vec![page_hash, blake3::Hash::from([0; 32])]),
+            (EMPTY_TABLE, vec![]),
+        ],
+    ))?;
+    assert_eq!(released, bsatn::to_vec(&manifest)?);
+
+    Ok(())
+}
+
+#[test]
+fn versioned_deserializers_require_their_wire_version() -> anyhow::Result<()> {
+    let mut v1 = bsatn::to_vec(&v1::Snapshot::empty(Identity::ZERO, 7, OFFSET))?;
+    let mut v2 = bsatn::to_vec(&v2::Snapshot::empty(Identity::ZERO, 7, OFFSET))?;
+
+    // Exhaust the version byte. Empty manifests exercise the version check
+    // even when the remaining fields have identical encodings.
     for version in 0..=u8::MAX {
-        encoded[common::VERSION_OFFSET] = version;
-        let decoded = bsatn::from_slice::<v1::Snapshot>(&encoded);
-        if version == v1::SNAPSHOT_VERSION {
-            assert_eq!(decoded?.tx_offset, OFFSET);
-        } else {
-            assert!(decoded.is_err(), "V1 accepted wire version {version}");
-        }
+        v1[common::VERSION_OFFSET] = version;
+        v2[common::VERSION_OFFSET] = version;
+        assert_eq!(bsatn::from_slice::<v1::Snapshot>(&v1).is_ok(), version == 1);
+        assert_eq!(bsatn::from_slice::<v2::Snapshot>(&v2).is_ok(), version == 2);
     }
 
     Ok(())
@@ -239,7 +270,7 @@ fn v1_deserialization_requires_version_one() -> anyhow::Result<()> {
 
 #[test]
 fn rejects_unsupported_versions() -> anyhow::Result<()> {
-    for version in [2, u8::MAX] {
+    for version in [3, u8::MAX] {
         let temp = tempdir()?;
         let root = SnapshotsPath::from_path_unchecked(temp.path());
         let mut manifest = capture(&root, Version::V0, OFFSET, b"blob", 123)?;
@@ -320,7 +351,7 @@ fn no_fetch() -> impl RawObjectProvider {
 async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow::Result<()> {
     struct Test {
         bytes: &'static [u8],
-        manifests: [Snapshot; 2],
+        manifests: [Snapshot; VERSIONS.len()],
         provider: Arc<WritableSnapshot>,
     }
 
@@ -334,9 +365,12 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
             let mut child = self.manifests[usize::from(child_version.number())].clone();
             *child.tx_offset_mut() = OFFSET + 1;
 
-            let stats = if matches!((parent_version, child_version), (Version::V1, Version::V0)) {
+            let stats = if matches!(
+                (parent_version, child_version),
+                (Version::V1 | Version::V2, Version::V0)
+            ) {
                 let stats = synchronize_snapshot(self.provider.clone(), root.clone(), child.clone()).await?;
-                // V1 -> V0 should not perform hardlinking
+                // A split namespace can contain hash collisions in the V0 layout.
                 assert_eq!(stats.objects_hardlinked, 0);
                 assert_eq!(stats.objects_written, 2);
                 stats
@@ -375,12 +409,20 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
         bytes,
         123,
     )?;
-    let original = capture(&source_root, Version::V1, OFFSET, bytes, 123)?;
+    let source_v1 = tempdir()?;
+    let released = capture(
+        &SnapshotsPath::from_path_unchecked(source_v1.path()),
+        Version::V1,
+        OFFSET,
+        bytes,
+        123,
+    )?;
+    let original = capture(&source_root, Version::V2, OFFSET, bytes, 123)?;
     let provider = Arc::new(original.clone().into_writable(&source_root.snapshot_dir(OFFSET))?);
 
     let test = Test {
         bytes,
-        manifests: [legacy, original],
+        manifests: [legacy, released, original],
         provider,
     };
 
@@ -428,7 +470,7 @@ fn v0_parent_hardlink_rejects_an_occupied_object_path() -> anyhow::Result<()> {
 }
 
 #[test]
-fn v1_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Result<()> {
+fn v2_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Result<()> {
     let temp = tempdir()?;
     let root = SnapshotsPath::from_path_unchecked(temp.path());
     let repo = SnapshotRepository::open(root.clone(), Identity::ZERO, 7)?;
@@ -446,10 +488,19 @@ fn v1_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
     // An inherited V0 catalog reference can outlive the row that owned it.
     storage.blobs().insert(EvictionPolicy::Disk, shared.as_bytes())?;
 
-    repo.create_snapshot(OFFSET, &storage, tables.iter_mut())?.sync_all()?;
-    let (manifest, _) = Snapshot::read_from_file(&root.snapshot_dir(OFFSET).snapshot_file(OFFSET))?;
-    let Snapshot::V1(manifest) = manifest else {
-        unreachable!("V1 is the current write version");
+    // Exercise V2 independently of the write version selected for this release.
+    let dir = root.snapshot_dir(OFFSET);
+    let lockfile = Lockfile::for_file(&dir)?;
+    dir.create()?;
+    let manifest = Snapshot::V2(v2::Snapshot::empty(Identity::ZERO, 7, OFFSET));
+    let mut writable = manifest.into_writable(&dir)?;
+    let captured = storage.create_snapshot(&writable, tables.iter_mut())?;
+    writable.set_capture(captured)?;
+    UnflushedSnapshot::new(dir.clone(), writable, lockfile).sync_all()?;
+
+    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(OFFSET))?;
+    let Snapshot::V2(manifest) = manifest else {
+        panic!("expected a V2 manifest");
     };
     let restored = repo.read_snapshot(OFFSET, &PagePool::new_for_test())?;
 
@@ -472,7 +523,7 @@ fn v1_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
         assert_eq!(entry.blob_refs, [(hash, count)]);
     }
 
-    let writable = Snapshot::V1(manifest).into_writable(&root.snapshot_dir(OFFSET))?;
+    let writable = Snapshot::V2(manifest).into_writable(&dir)?;
     assert!(!writable
         .file_path(BlobHash::hash_from_bytes(excluded.as_bytes()).into())
         .exists());
