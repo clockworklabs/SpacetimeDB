@@ -73,6 +73,7 @@ Choose from several built-in templates:
 - `chat-console-rs` - Complete Rust chat implementation
 - `chat-console-cs` - Complete C# chat implementation
 - `chat-react-ts` - Complete TypeScript chat implementation
+- `live-polls-react-ts` - Live polls and Q&A with React and a TypeScript server
 
 You can also clone an existing project by entering a GitHub repository (`owner/repo`) or git URL.
 

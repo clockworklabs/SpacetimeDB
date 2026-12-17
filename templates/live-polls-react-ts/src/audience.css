@@ -1,0 +1,173 @@
+.presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.room-activity {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+.activity-strip {
+  flex: 1;
+  position: relative;
+  height: clamp(48px, 7vh, 78px);
+  min-width: 0;
+  overflow: hidden;
+}
+.activity-strip .signal {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.45;
+}
+.reactions {
+  display: flex;
+  border-radius: 14px;
+  background: #11151af2;
+  border: 1px solid #323b41;
+  padding: 3px;
+  margin-left: auto;
+  position: relative;
+  flex-shrink: 0;
+}
+.reactions button {
+  position: relative;
+  color: var(--tone);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 42px;
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+.reaction-count {
+  display: none;
+}
+.reactions button:hover {
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+.reactions button:active {
+  transform: scale(0.88);
+}
+.reactions button[aria-disabled='true'] {
+  opacity: 0.62;
+}
+.reactions span[role='alert'] {
+  position: absolute;
+  top: 100%;
+  font-size: 0.75rem;
+  color: var(--red);
+}
+[data-kind='heart'] {
+  --tone: #ff819f;
+}
+[data-kind='fire'] {
+  --tone: #ffae68;
+}
+[data-kind='clap'] {
+  --tone: #5af5a0;
+}
+[data-kind='wow'] {
+  --tone: #c0a2ff;
+}
+[data-kind] svg {
+  fill: color-mix(in srgb, var(--tone) 24%, transparent);
+}
+.bursts {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+  align-items: center;
+  justify-content: safe center;
+  flex-direction: row-reverse;
+  gap: 6px;
+}
+.bursts span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(32px, 4.8vh, 46px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+  background: #11161e;
+  box-shadow: 0 4px 24px color-mix(in srgb, var(--tone) 24%, transparent);
+}
+.bursts svg {
+  width: 58%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bursts span {
+    position: absolute;
+    animation: float-up 2.5s both;
+  }
+}
+@keyframes float-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 65%) scale(0.55);
+  }
+  15% {
+    opacity: 1;
+  }
+  38% {
+    transform: translate(-50%, 0) rotate(-9deg);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -64%) rotate(9deg);
+  }
+}
+@media (max-width: 1100px) and (min-width: 851px) {
+  .reactions button {
+    width: 36px;
+  }
+  .room-activity {
+    gap: 6px;
+  }
+}
+@media (max-width: 850px) {
+  .room-activity {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  .reactions {
+    background: none;
+    border: 0;
+    padding: 0;
+    gap: 5px;
+  }
+  .room-activity .bursts {
+    display: none;
+  }
+  .reaction-count {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 0;
+    top: 0;
+    padding: 0 3px;
+    min-width: 16px;
+    height: 16px;
+    border-radius: 10px;
+    background: var(--tone);
+    color: var(--space);
+    font-size: 0.69rem;
+    font-weight: 680;
+  }
+  .reactions button {
+    width: 42px;
+  }
+}
