@@ -141,6 +141,14 @@ export function listExecutionJobs(results: string, { after = '', limit = 50 } = 
   return { jobs, errors, next: ids.length > limit ? page.at(-1)! : null };
 }
 
+/** Adapters in a job's plan with no account assigned: they use the login from appliance setup. */
+export function unassignedAdapters(results: string, job: ExecutionJob): string[] {
+  if (job.credentials.default) return [];
+  const plan = z.object({ agents: z.array(z.object({ adapter: z.string() })) })
+    .parse(read(join(directoryFor(results, job.id), 'plan.json')));
+  return plan.agents.map(agent => agent.adapter).filter(adapter => !job.credentials.adapters?.[adapter]);
+}
+
 export function cancelExecutionJob(results: string, id: string): void {
   if (['completed', 'failed', 'cancelled'].includes(readExecutionJob(results, id).status)) return;
   const directory = directoryFor(results, id);

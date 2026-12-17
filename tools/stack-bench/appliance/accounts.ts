@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { credentialFingerprint, profileSchema } from '../src/agents/credential-profiles.js';
-import { listExecutionJobs } from '../src/campaigns/execution-jobs.js';
+import { campaignLockIsActive, readCampaignLock } from '../src/campaigns/campaign-lock.js';
+import { CAMPAIGN_FILE } from '../src/campaigns/campaign-path.js';
+import { listExecutionJobs, unassignedAdapters } from '../src/campaigns/execution-jobs.js';
 import { adapterReadiness } from '../src/campaigns/run-setup.js';
+import { readArtifactPayload } from '../src/evidence/artifacts.js';
 import { normalizeStateSecret, writeStateFile, writeStateSecret } from './state-volume.js';
 
 // One account per provider, saved from the dashboard. Each is a credential profile named after its
@@ -38,6 +41,8 @@ export class AccountInUseError extends Error {
 const saveSchema = z.strictObject({ provider: z.enum(ACCOUNT_PROVIDERS), mode: z.enum(['api-key', 'subscription-token']),
   secret: z.string().min(1), replace: z.boolean().optional() });
 const removeSchema = z.strictObject({ provider: z.enum(ACCOUNT_PROVIDERS), replace: z.boolean().optional() });
+const campaignPlanSchema = z.object({ id: z.string(), contentSha256: z.string(),
+  agents: z.array(z.object({ adapter: z.string() })) });
 type Registry = Record<string, z.infer<typeof profileSchema>>;
 
 // A parse error can quote what was sent, and that includes the secret.
@@ -64,20 +69,46 @@ function writeRegistry(path: string, registry: Registry): void {
   writeStateFile(path, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
-// A changed secret stops every queued or running study that was admitted with the old one.
-function studiesUsing(results: string, provider: Provider): string[] {
+function setupAccount(env: NodeJS.ProcessEnv): [Provider, Mode] | undefined {
+  return SETUP_ACCOUNT[env.STACK_BENCH_AGENT_AUTH ?? 'subscription-token'];
+}
+
+// Queued or running studies a change would stop: those assigned the saved account, and those
+// with no account assigned, which use the login from appliance setup.
+function studiesUsing(results: string, provider: Provider, login: { saved: boolean; setup: boolean }): string[] {
   const keys: string[] = [];
+  const jobCampaigns = new Set<string>();
   let after = '';
   do {
     const page = listExecutionJobs(results, { after, limit: 200 });
-    for (const { job, status } of page.jobs) {
+    for (const { job, status, campaignDirectory } of page.jobs) {
+      jobCampaigns.add(basename(campaignDirectory));
+      if (status !== 'queued' && status !== 'running') continue;
       const { default: fallback, adapters = {}, attempts = {} } = job.credentials;
-      if ((status === 'queued' || status === 'running')
-        && [fallback, ...Object.values(adapters), ...Object.values(attempts)].includes(provider)) keys.push(job.key);
+      if ((login.saved && [fallback, ...Object.values(adapters), ...Object.values(attempts)].includes(provider))
+        || (login.setup && unassignedAdapters(results, job).includes(ADAPTER[provider]))) keys.push(job.key);
     }
     after = page.next ?? '';
   } while (after);
-  return keys;
+  return login.setup ? [...keys, ...directStudiesUsing(results, provider, jobCampaigns)] : keys;
+}
+
+// `campaign run` starts a study without a job, always on the setup login.
+function directStudiesUsing(results: string, provider: Provider, jobCampaigns: Set<string>): string[] {
+  const root = join(results, 'campaigns');
+  if (!existsSync(root)) return [];
+  const keys = readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && !jobCampaigns.has(entry.name)).map(entry => entry.name);
+  return keys.filter(key => {
+    const directory = join(root, key);
+    // A study whose state cannot be read may still be running.
+    try {
+      if (!readCampaignLock(directory)) return false;
+      const plan = campaignPlanSchema.parse(
+        readArtifactPayload(join(directory, CAMPAIGN_FILE.plan), { expectedKind: 'campaign_plan' }));
+      return plan.agents.some(agent => agent.adapter === ADAPTER[provider]) && campaignLockIsActive(directory, plan);
+    } catch { return true; }
+  });
 }
 
 // The page writes only its own entry: named after the provider, with the secret in the set-secret file.
@@ -104,7 +135,7 @@ export function accountStatuses(env: NodeJS.ProcessEnv, runEnv: NodeJS.ProcessEn
   const { registry, root } = locations(env);
   const profiles = readRegistry(registry);
   const ready = adapterReadiness(Object.values(ADAPTER), runEnv);
-  const setup = SETUP_ACCOUNT[env.STACK_BENCH_AGENT_AUTH ?? 'subscription-token'];
+  const setup = setupAccount(env);
   return ACCOUNT_PROVIDERS.map(provider => {
     const saved = Object.values(profiles).find(profile => profile.provider === provider);
     const fromSetup = setup?.[0] === provider && ready[ADAPTER[provider]] ? setup[1] : null;
@@ -121,13 +152,16 @@ export function saveAccount(env: NodeJS.ProcessEnv, results: string, input: unkn
   const name = SECRET[provider][mode];
   const value = normalizeStateSecret(name, secret);
   const existing = own(registry, provider, root);
+  const otherFile = join(root, 'secrets', SECRET[provider][mode === 'api-key' ? 'subscription-token' : 'api-key']);
   // The file this login replaces, which appliance setup may also use.
   const previous = fingerprintOf(provider, mode, join(root, 'secrets', name));
   // The version changes only with the account, so saving a refreshed login keeps running studies going.
-  const changed = (existing !== undefined && existing.mode !== mode)
-    || previous !== credentialFingerprint({ provider, mode }, value);
-  if (changed && !replace) {
-    const studies = studiesUsing(results, provider);
+  const replaced = previous !== credentialFingerprint({ provider, mode }, value);
+  const changed = (existing !== undefined && existing.mode !== mode) || replaced;
+  const [setupProvider, setupMode] = setupAccount(env) ?? [];
+  const setupChanged = setupProvider === provider && (setupMode === mode ? replaced : existsSync(otherFile));
+  if ((changed || setupChanged) && !replace) {
+    const studies = studiesUsing(results, provider, { saved: changed, setup: setupChanged });
     if (studies.length) throw new AccountInUseError(studies);
   }
   writeStateSecret(name, value, root);
@@ -135,7 +169,7 @@ export function saveAccount(env: NodeJS.ProcessEnv, results: string, input: unkn
     version: existing && !changed ? existing.version : newVersion() };
   writeRegistry(path, registry);
   // One account per provider: the other kind of login goes, so nothing falls back to it.
-  rmSync(join(root, 'secrets', SECRET[provider][mode === 'api-key' ? 'subscription-token' : 'api-key']), { force: true });
+  rmSync(otherFile, { force: true });
 }
 
 export function removeAccount(env: NodeJS.ProcessEnv, results: string, input: unknown): void {
@@ -143,8 +177,8 @@ export function removeAccount(env: NodeJS.ProcessEnv, results: string, input: un
   const { registry: path, root } = locations(env);
   const registry = readRegistry(path);
   if (foreignEntry(registry, provider, root)) throw new Error('This account is set in the credential profiles file. Change it there.');
-  if (registry[provider] && !replace) {
-    const studies = studiesUsing(results, provider);
+  if (!replace) {
+    const studies = studiesUsing(results, provider, { saved: true, setup: setupAccount(env)?.[0] === provider });
     if (studies.length) throw new AccountInUseError(studies);
   }
   delete registry[provider];

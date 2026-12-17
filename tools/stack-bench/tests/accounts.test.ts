@@ -6,9 +6,12 @@ import test from 'node:test';
 import type { AddressInfo } from 'node:net';
 import { AccountInUseError, accountStatuses, removeAccount, saveAccount } from '../appliance/accounts.js';
 import { createDashboardServer } from '../dashboard/dashboard-server.js';
+import { writeStateSecret } from '../appliance/state-volume.js';
 import { accountsPage } from '../dashboard/public/views/accounts.js';
 import { listCredentialProfiles } from '../src/agents/credential-profiles.js';
+import { controllerInstance } from '../src/campaigns/campaign-lock.js';
 import { submitExecutionJob } from '../src/campaigns/execution-jobs.js';
+import { emptyArtifactIdentities, writeArtifact } from '../src/evidence/artifacts.js';
 import { STACK_BENCH_ROOT } from '../src/package-root.js';
 
 function appliance(t: { after(fn: () => void): void }) {
@@ -73,6 +76,57 @@ test('changing or removing an account in use needs an explicit replace', t => {
   removeAccount(env, results, { provider: 'anthropic', replace: true });
   assert.deepEqual(profiles(), {});
   assert.ok(existsSync(join(root, 'results', 'jobs')));
+});
+
+test('a study on the login from appliance setup keeps it unless replaced', t => {
+  const { env, results, secret } = appliance(t);
+  mkdirSync(join(results, 'plans'), { recursive: true });
+  copyFileSync(join(STACK_BENCH_ROOT, 'tests/fixtures/campaign.deterministic.json'), join(results, 'plans/test.json'));
+  writeStateSecret('claude_subscription_token', 'setup-token', env.STACK_BENCH_STATE_ROOT);
+  const job = submitExecutionJob(results, { key: 'setup-study', planFile: 'test.json' });
+  const snapshot = join(results, 'jobs', job.id, 'plan.json');
+  // Only the adapter matters here, and a paid plan cannot be submitted from a fixture.
+  const planFor = (adapter: string) => writeFileSync(snapshot, JSON.stringify({ agents: [{ adapter }] }));
+  planFor('claude-code');
+  const inUse = (error: unknown) => error instanceof AccountInUseError && error.studies.join() === 'setup-study';
+  assert.throws(() => saveAccount(env, results, { provider: 'anthropic', mode: 'api-key', secret: 'test-key' }), inUse);
+  assert.throws(() => saveAccount(env, results, { provider: 'anthropic', mode: 'subscription-token', secret: 'other-token' }), inUse);
+  assert.throws(() => removeAccount(env, results, { provider: 'anthropic' }), inUse);
+  assert.equal(readFileSync(secret('claude_subscription_token'), 'utf8'), 'setup-token\n');
+  assert.equal(existsSync(secret('anthropic_api_key')), false);
+
+  saveAccount(env, results, { provider: 'anthropic', mode: 'subscription-token', secret: 'setup-token' });
+  saveAccount(env, results, { provider: 'openai', mode: 'api-key', secret: 'test-key' });
+  removeAccount(env, results, { provider: 'openai' });
+  planFor('codex');
+  saveAccount(env, results, { provider: 'anthropic', mode: 'subscription-token', secret: 'other-token' });
+  planFor('claude-code');
+  saveAccount(env, results, { provider: 'anthropic', mode: 'api-key', secret: 'test-key', replace: true });
+  assert.equal(existsSync(secret('claude_subscription_token')), false);
+});
+
+test('a study started by campaign run keeps the setup login unless replaced', t => {
+  const { env, results, secret } = appliance(t);
+  writeStateSecret('claude_subscription_token', 'setup-token', env.STACK_BENCH_STATE_ROOT);
+  const directory = join(results, 'campaigns', 'direct-study');
+  mkdirSync(directory, { recursive: true });
+  const plan = { id: 'direct-study', contentSha256: 'a'.repeat(64) };
+  const planFor = (adapter: string) =>
+    writeArtifact(join(directory, 'plan.json'), { kind: 'campaign_plan', id: `${plan.id}-plan`,
+      identities: emptyArtifactIdentities(), payload: { ...plan, agents: [{ adapter }] } });
+  const lock = join(directory, '.campaign.lock.json');
+  writeFileSync(lock, JSON.stringify({ version: 2, campaignId: plan.id, campaignSha256: plan.contentSha256,
+    ownerPid: process.pid, ownerInstance: controllerInstance(), ownershipMarkerSha256: 'b'.repeat(64),
+    acquiredAt: new Date().toISOString() }));
+  const inUse = (error: unknown) => error instanceof AccountInUseError && error.studies.join() === 'direct-study';
+  planFor('codex');
+  saveAccount(env, results, { provider: 'anthropic', mode: 'subscription-token', secret: 'other-token' });
+  planFor('claude-code');
+  assert.throws(() => saveAccount(env, results, { provider: 'anthropic', mode: 'api-key', secret: 'test-key' }), inUse);
+  assert.throws(() => removeAccount(env, results, { provider: 'anthropic' }), inUse);
+  rmSync(lock);
+  removeAccount(env, results, { provider: 'anthropic' });
+  assert.equal(existsSync(secret('claude_subscription_token')), false);
 });
 
 test('accounts from the credential profiles file are read-only, and bad requests never echo the secret', t => {
