@@ -174,6 +174,7 @@ pub fn validate(def: RawModuleDefV9) -> Result<ModuleDef> {
         submodules: IndexMap::new(),
         environment: None,
         migrations: Default::default(),
+        raw_def_v10: None,
     };
 
     // Records each def's namespace. V9 has no submodules, so this just resolves everything at

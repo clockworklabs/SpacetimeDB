@@ -190,6 +190,14 @@ pub struct ModuleDef {
 
     /// Migrations, keyed by the schema hash of the old module.
     migrations: IndexMap<spacetimedb_lib::Hash, MigrationDef>,
+
+    /// The raw definition this module was validated from, if it was authored as V10.
+    ///
+    /// Converting a `ModuleDef` back to a raw def loses every accessor name
+    /// that the case conversion policy derived a different canonical name from,
+    /// such as a C# column `Id` with the canonical name `id`.
+    /// Validating this def again gives back every name.
+    raw_def_v10: Option<RawModuleDefV10>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -207,6 +215,13 @@ impl ModuleDef {
             Some(schema) => schema,
             None => const { &EnvironmentSchema::empty() },
         }
+    }
+
+    /// The raw definition this module was validated from, if it was authored as V10.
+    ///
+    /// Unlike `RawModuleDefV10::from(module_def)`, validating it again keeps every accessor name.
+    pub fn raw_def_v10(&self) -> Option<&RawModuleDefV10> {
+        self.raw_def_v10.as_ref()
     }
 
     /// The raw module definition version this module was authored under.
@@ -1062,6 +1077,7 @@ impl From<ModuleDef> for RawModuleDefV9 {
             accessor_path: _,
             environment: _,
             migrations: _,
+            raw_def_v10: _,
         } = val;
 
         // Extract column defaults from tables before consuming tables
@@ -1125,6 +1141,7 @@ impl From<ModuleDef> for RawModuleDefV10 {
             accessor_path: _,
             environment,
             migrations,
+            raw_def_v10: _,
         } = val;
 
         // Names are already canonicalized. Disable further case conversion so revalidation
