@@ -85,8 +85,6 @@ jobs:
   csharp_testing_pack:
     needs: [prepare, csharp_testing_native]
     name: Assemble C# testing packages
-    # Unlike the native builds, this job doesn't need 22.04: it only packs libraries that are already built. It just matches
-    # the image that the linux-x64 jobs use.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
