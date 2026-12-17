@@ -162,9 +162,9 @@ impl Snapshot {
         self.blobs.len() + self.page_hashes().count()
     }
 
-    pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
+    pub fn write_snapshot_file(&self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
         let path = repo.snapshot_file(self.tx_offset);
-        let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
+        let snapshot_bsatn = bsatn::to_vec(self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
             cause,
         })?;

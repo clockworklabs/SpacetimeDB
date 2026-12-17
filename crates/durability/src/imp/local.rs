@@ -235,6 +235,11 @@ where
     pub fn compress_segments(&self, offsets: &[TxOffset]) -> io::Result<CompressionStats> {
         self.clog.compress_segments(offsets)
     }
+
+    /// Get the underlying commitlog's epoch.
+    pub fn epoch(&self) -> u64 {
+        self.clog.epoch()
+    }
 }
 
 impl<T: Send + Sync + 'static> Local<T, Fs> {

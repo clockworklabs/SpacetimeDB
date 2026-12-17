@@ -83,11 +83,17 @@ fn capture(
     // Exercise sparse slots without writing or fetching an object for the hole.
     captured.catalog.tables[0].pages.push(None);
 
+    // Keep the committed in-memory manifest for comparison with the on-disk read.
     assert!(!dir.snapshot_file(offset).0.exists());
-    persist_snapshot_blocking(writable, captured, lockfile)?;
-    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(offset))?;
+    let manifest = PendingSnapshot {
+        snapshot: writable,
+        captured,
+        lockfile,
+    }
+    .persist()?;
+    assert!(dir.snapshot_file(offset).0.exists());
 
-    Ok(manifest)
+    Ok(Arc::unwrap_or_clone(manifest))
 }
 
 fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) -> anyhow::Result<()> {
@@ -452,14 +458,14 @@ fn v0_parent_hardlink_rejects_an_occupied_object_path() -> anyhow::Result<()> {
     fs::write(&path, b"wrong object")?;
 
     let error = writable
-        .write_snapshot_object(tiered::SnapshotObject::Memory(object))
+        .write_snapshot_object(&tiered::SnapshotObject::Memory(object))
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read(&path)?, b"wrong object");
 
     // Reusing the same key is safe once the file holds the expected blob.
     fs::write(&path, payload.as_bytes())?;
-    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&blob)))?;
+    writable.write_snapshot_object(&tiered::SnapshotObject::Memory(tiered::Object::from(&blob)))?;
 
     Ok(())
 }
@@ -475,8 +481,8 @@ fn v0_reuses_a_matching_page_at_an_occupied_path() -> anyhow::Result<()> {
     let mut page = Page::new(spacetimedb_sats::layout::Size(8));
 
     // Repeated page keys must remain usable in the shared namespace.
-    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
-    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
+    writable.write_snapshot_object(&tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
+    writable.write_snapshot_object(&tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
 
     Ok(())
 }
@@ -500,18 +506,15 @@ fn v2_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
     // An inherited V0 catalog reference can outlive the row that owned it.
     storage.blobs().insert(EvictionPolicy::Disk, shared.as_bytes())?;
 
-    // Exercise V2 independently of the write version selected for this release.
-    let dir = root.snapshot_dir(OFFSET);
-    let lockfile = Lockfile::for_file(&dir)?;
-    dir.create()?;
-    let manifest = Snapshot::V2(v2::Snapshot::empty(Identity::ZERO, 7, OFFSET));
-    let writable = manifest.into_writable(&dir)?;
-    let captured = storage.capture_snapshot(tables.iter_mut())?;
-    persist_snapshot_blocking(writable, captured, lockfile)?;
-
-    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(OFFSET))?;
+    let pending = repo.create_snapshot(OFFSET, storage.clone(), tables.iter_mut())?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .unwrap()
+        .block_on(async move { pending.await })?;
+    let (manifest, _) = Snapshot::read_from_file(&root.snapshot_dir(OFFSET).snapshot_file(OFFSET))?;
     let Snapshot::V2(manifest) = manifest else {
-        panic!("expected a V2 manifest");
+        unreachable!("V2 is the current write version");
     };
     let restored = repo.read_snapshot(OFFSET, &PagePool::new_for_test())?;
 
@@ -534,7 +537,7 @@ fn v2_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
         assert_eq!(entry.blob_refs, [(hash, count)]);
     }
 
-    let writable = Snapshot::V2(manifest).into_writable(&dir)?;
+    let writable = Snapshot::V2(manifest).into_writable(&root.snapshot_dir(OFFSET))?;
     assert!(!writable
         .file_path(BlobHash::hash_from_bytes(excluded.as_bytes()).into())
         .exists());
