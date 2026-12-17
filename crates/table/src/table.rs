@@ -308,7 +308,7 @@ impl TableInner {
     }
 }
 
-static_assert_size!(Table, 336);
+static_assert_size!(Table, 360);
 
 impl MemoryUsage for Table {
     fn heap_usage(&self) -> usize {
