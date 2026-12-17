@@ -1,7 +1,7 @@
 //! Marks event views. A view without a row is an ordinary view.
 use super::*;
 
-pub const ST_VIEW_EVENT_ID: TableId = TableId(28);
+pub const ST_VIEW_EVENT_ID: TableId = TableId(33);
 pub const ST_VIEW_EVENT_NAME: &str = "st_view_event";
 
 st_fields_enum!(enum StViewEventFields {
