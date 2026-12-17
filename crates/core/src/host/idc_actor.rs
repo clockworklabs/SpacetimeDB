@@ -806,9 +806,21 @@ pub(super) fn run_callback_and_cleanup(
         );
 
         // Successful callbacks commit their changes and cleanup together.
+        let mut cleanup_error = None;
         let callback_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            common.call_reducer_with_success_action(Some(tx), params, inst, |tx, _| cleanup_message(db, tx, &msg))
+            common.call_reducer_with_success_action(Some(tx), params, inst, |tx, _| {
+                cleanup_message(db, tx, &msg).inspect_err(|error| cleanup_error = Some(format!("{error:#}")))
+            })
         }));
+        // The callback succeeded but its cleanup failed, e.g. on a tiered-storage limit,
+        // so the callback rolled back with it. Running the callback-less cleanup below
+        // would ack the message without its callback. Keep it pending to retry both.
+        if let Some(error) = cleanup_error {
+            if let Ok((_, did_trap)) = &callback_result {
+                trapped = *did_trap;
+            }
+            anyhow::bail!("on_result {name} rolled back because message cleanup failed: {error}");
+        }
         match callback_result {
             Ok((result, did_trap)) => {
                 trapped = did_trap;
