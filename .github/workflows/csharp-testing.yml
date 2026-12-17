@@ -24,8 +24,6 @@ permissions:
 
 jobs:
   prepare:
-    # Unlike the native builds, this job doesn't need 22.04: it only computes the version and platform list. It just matches
-    # the image that the linux-x64 jobs below use.
     runs-on: ubuntu-22.04
     outputs:
       sha: ${{ steps.prepare.outputs.sha }}
