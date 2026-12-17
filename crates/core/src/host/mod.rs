@@ -10,10 +10,10 @@ use spacetimedb_lib::ProductValue;
 use spacetimedb_schema::def::deserialize::{ArgsSeed, FunctionDef};
 use spacetimedb_schema::def::ModuleDef;
 
+pub mod ai_gateway;
 mod disk_storage;
 mod host_controller;
 mod idc;
-pub mod ai_gateway;
 pub mod idc_actor;
 mod module_common;
 #[allow(clippy::too_many_arguments)]

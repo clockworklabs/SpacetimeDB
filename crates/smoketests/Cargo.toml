@@ -18,7 +18,7 @@ which = "8.0.0"
 wait-timeout = "0.2"
 
 [dev-dependencies]
-base64.workspace = true
+axum.workspace = true
 spacetimedb-core.workspace = true
 spacetimedb-client-api-messages.workspace = true
 spacetimedb-lib.workspace = true

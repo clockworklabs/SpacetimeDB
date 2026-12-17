@@ -34,18 +34,7 @@ enum TestCommand {
 enum CppSuite {
     HttpHandlers,
     Indexes,
-    /// The AI library's JSON and request mapping, which builds without a module.
-    Ai,
-}
-
-impl CppSuite {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::HttpHandlers => "http-handlers",
-            Self::Indexes => "indexes",
-            Self::Ai => "ai",
-        }
-    }
+    Unit,
 }
 
 fn main() -> Result<()> {
@@ -60,7 +49,7 @@ fn main() -> Result<()> {
             csharp_tests()?;
             cpp_tests(CppSuite::HttpHandlers)?;
             cpp_tests(CppSuite::Indexes)?;
-            cpp_tests(CppSuite::Ai)
+            cpp_tests(CppSuite::Unit)
         }
     }
 }
@@ -171,16 +160,12 @@ fn csharp_tests() -> Result<()> {
 }
 
 fn cpp_tests(suite: CppSuite) -> Result<()> {
-    if let CppSuite::Ai = suite {
-        cmd!("bash", "crates/bindings-cpp/tests/ai/run-ai-tests.sh").run()?;
-        return Ok(());
+    let compile_tests = "crates/bindings-cpp/tests/compile/run-compile-tests.sh";
+    match suite {
+        CppSuite::HttpHandlers => cmd!("bash", compile_tests, "--suite", "http-handlers"),
+        CppSuite::Indexes => cmd!("bash", compile_tests, "--suite", "indexes"),
+        CppSuite::Unit => cmd!("bash", "crates/bindings-cpp/tests/unit/run-unit-tests.sh"),
     }
-    cmd!(
-        "bash",
-        "crates/bindings-cpp/tests/compile/run-compile-tests.sh",
-        "--suite",
-        suite.as_str(),
-    )
     .run()?;
 
     Ok(())

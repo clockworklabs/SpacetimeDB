@@ -119,7 +119,10 @@ export interface ProcedureCtx<S extends UntypedSchemaDef> {
   readonly timestamp: Timestamp;
   readonly connectionId: ConnectionId | null;
   readonly http: HttpClient;
-  /** Model calls through the Spacetime AI gateway or a provider. */
+  /**
+   * Model calls, billed to the database's owner. Like `http`, not available inside `withTx`.
+   * @experimental
+   */
   readonly ai: Ai;
   readonly random: Random;
   readonly as: ProcedureAliasViews<S>;

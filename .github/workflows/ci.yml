@@ -1235,13 +1235,13 @@ jobs:
   cpp_compile_tests:
     needs: [merge_queue_noop, lints]
     if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
-    name: Test Suite - C++ Compile (${{ matrix.suite }})
+    name: Test Suite - C++ (${{ matrix.suite }})
     runs-on: spacetimedb-linux
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        suite: [http-handlers, indexes, ai]
+        suite: [http-handlers, indexes, unit]
     env:
       RUST_BACKTRACE: full
     steps:
@@ -1254,6 +1254,12 @@ jobs:
       - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - *set-default-rust-toolchain
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Minimum 22.x release with the eMudhra CA fix.
+          node-version: '22.23.4'
+
       - name: Install cmake and emscripten
         run: |
           sudo apt-get update
@@ -1263,7 +1269,7 @@ jobs:
           ./emsdk install 4.0.21
           ./emsdk activate 4.0.21
 
-      - name: Run C++ compile tests
+      - name: Run C++ tests
         run: |
           source ~/emsdk/emsdk_env.sh
           cargo ci test cpp --suite "${{ matrix.suite }}"

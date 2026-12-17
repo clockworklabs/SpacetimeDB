@@ -1032,33 +1032,32 @@ fn procedure_context_after_tx_commit_hook_can_interleave_reducer() {
 
 #[cfg(feature = "unstable")]
 #[test]
-fn procedure_context_ai_uses_test_http_responder() {
+fn ai_calls_go_through_the_test_http_responder() {
     use spacetimedb::ai::{ChatMessage, ChatRequest};
+    use spacetimedb::http::{Body, Response};
+
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
-    let procedure = test
-        .procedure_context_builder(TestAuth::internal())
-        .http(|_test, request| {
-            assert_eq!(
-                request.uri().to_string(),
-                "https://ai.spacetime.internal/v1/chat/completions"
-            );
-            Ok(spacetimedb::http::Response::builder()
-                .status(200)
-                .body(spacetimedb::http::Body::from(
-                    r#"{"choices":[{"message":{"content":"hi"},"finish_reason":"stop"}]}"#,
-                ))
-                .expect("test response should be valid"))
-        })
-        .build();
-    let reply = procedure
-        .ai
-        .chat(&ChatRequest {
+    let chat = |status: u16, reply: &'static str| {
+        let procedure = test
+            .procedure_context_builder(TestAuth::internal())
+            .http(move |_test, request| {
+                assert_eq!(request.uri(), "https://ai.spacetime.internal/v1/chat/completions");
+                Ok(Response::builder().status(status).body(Body::from(reply)).unwrap())
+            })
+            .build();
+        procedure.ai.chat(&ChatRequest {
             model: "test/model".into(),
             messages: vec![ChatMessage::user("hello")],
             ..Default::default()
         })
-        .expect("the test reply should be read");
+    };
+
+    let reply = chat(200, r#"{"choices":[{"message":{"content":"hi"}}]}"#).unwrap();
     assert_eq!(reply.text.as_deref(), Some("hi"));
+    assert_eq!(chat(200, "{}").unwrap_err().code, "upstream_error");
+    let refused = chat(402, r#"{"error":{"code":"insufficient_quota","message":"over the cap"}}"#).unwrap_err();
+    assert_eq!(refused.to_string(), "insufficient_quota: over the cap");
+    assert_eq!(chat(502, "<html>").unwrap_err().code, "upstream_error");
 }
 
 #[cfg(feature = "unstable")]

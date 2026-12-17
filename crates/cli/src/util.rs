@@ -1,5 +1,5 @@
 use anyhow::Context;
-use base64::{engine::general_purpose::STANDARD_NO_PAD as BASE_64_STD_NO_PAD, Engine as _};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use reqwest::{RequestBuilder, Url};
 use spacetimedb_auth::identity::{IncomingClaims, SpacetimeIdentityClaims};
 use spacetimedb_client_api_messages::name::GetNamesResponse;
@@ -388,7 +388,11 @@ impl YesOrNo {
     }
 }
 
-pub fn decode_identity(token: &String) -> anyhow::Result<String> {
+pub fn decode_identity(token: &str) -> anyhow::Result<String> {
+    Ok(decode_claims(token)?.identity.to_string())
+}
+
+pub fn decode_claims(token: &str) -> anyhow::Result<SpacetimeIdentityClaims> {
     // Here, we manually extract and decode the claims from the json web token.
     // We do this without using the `jsonwebtoken` crate because it doesn't seem to have a way to skip signature verification.
     // But signature verification would require getting the public key from a server, and we don't necessarily want to do that.
@@ -396,13 +400,11 @@ pub fn decode_identity(token: &String) -> anyhow::Result<String> {
     if token_parts.len() != 3 {
         return Err(anyhow::anyhow!("Token does not look like a JSON web token: {token}"));
     }
-    let decoded_bytes = BASE_64_STD_NO_PAD.decode(token_parts[1])?;
+    let decoded_bytes = URL_SAFE_NO_PAD.decode(token_parts[1])?;
     let decoded_string = String::from_utf8(decoded_bytes)?;
 
     let claims_data: IncomingClaims = serde_json::from_str(decoded_string.as_str())?;
-    let claims_data: SpacetimeIdentityClaims = claims_data.try_into()?;
-
-    Ok(claims_data.identity.to_string())
+    claims_data.try_into()
 }
 
 pub async fn get_login_token_or_log_in(

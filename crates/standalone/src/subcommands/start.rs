@@ -13,6 +13,7 @@ use clap::{Arg, ArgMatches};
 use spacetimedb::config::{parse_config, CertificateAuthority};
 use spacetimedb::db::persistence::{CommitlogConfig, DurabilityConfig, FileStoreConfig};
 use spacetimedb::db::{self, Storage};
+use spacetimedb::host::ai_gateway::AiGateway;
 use spacetimedb::startup::{self, TracingOptions};
 use spacetimedb::util::jobs::JobCores;
 use spacetimedb::worker_metrics;
@@ -184,11 +185,10 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
         .context("cannot omit --jwt-{pub,priv}-key-path when those options are not specified in config.toml")?;
 
     let mut module_http = config.common.module_http;
-    spacetimedb::host::ai_gateway::AiGateway::install(
-        &mut module_http,
+    module_http.ai_gateway = Some(AiGateway::new(
         &config.common.ai_gateway,
         &certs.get_or_create_keys()?,
-    )?;
+    )?);
 
     let data_dir = Arc::new(data_dir.clone());
     let ctx = StandaloneEnv::init(
@@ -199,7 +199,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
             },
             websocket: config.websocket,
             file_store: config.file_store,
-            module_http: config.common.module_http,
+            module_http,
             wasm: config.common.wasm,
             v8: config.common.v8,
         },

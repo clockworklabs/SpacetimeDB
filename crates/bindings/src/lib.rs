@@ -6,6 +6,7 @@ use core::ops::Deref;
 use spacetimedb_lib::bsatn;
 use std::rc::Rc;
 
+#[cfg(feature = "unstable")]
 pub mod ai;
 #[cfg(feature = "unstable")]
 mod client_visibility_filter;
@@ -1498,7 +1499,8 @@ pub struct ProcedureContext {
 
     /// Methods for performing HTTP requests.
     pub http: crate::http::HttpClient,
-    /// Model calls through the Spacetime AI gateway or a provider.
+    /// Model calls, billed to the database's owner.
+    #[cfg(feature = "unstable")]
     pub ai: crate::ai::Ai,
     // TODO: Change rng?
     // Complex and requires design because we may want procedure RNG to behave differently from reducer RNG,
@@ -1532,7 +1534,10 @@ impl ProcedureContext {
             #[cfg(all(feature = "test-utils", feature = "rand08", not(target_arch = "wasm32")))]
             test_child_seed_rng: None,
             http: http::HttpClient::host(),
-            ai: ai::Ai::host(),
+            #[cfg(feature = "unstable")]
+            ai: ai::Ai {
+                http: http::HttpClient::host(),
+            },
             #[cfg(feature = "rand08")]
             rng: std::cell::OnceCell::new(),
             #[cfg(feature = "rand08")]
@@ -1556,7 +1561,6 @@ impl ProcedureContext {
         hooks: crate::test_utils::ProcedureTestHooks,
         #[cfg(feature = "rand08")] rng_seed: Option<u64>,
     ) -> Self {
-        let ai = ai::Ai::with_http(http.same_backend());
         Self {
             sender,
             timestamp,
@@ -1573,8 +1577,9 @@ impl ProcedureContext {
                     seed ^ 0xa53d_5eed_c01d_ca11,
                 ))
             }),
+            #[cfg(feature = "unstable")]
+            ai: ai::Ai { http: http.clone() },
             http,
-            ai,
             #[cfg(feature = "rand08")]
             rng: StdbRng::seeded_cell(rng_seed),
             #[cfg(feature = "rand")]

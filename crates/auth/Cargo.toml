@@ -6,6 +6,10 @@ rust-version.workspace = true
 license-file = "LICENSE"
 description = "Auth helpers for SpacetimeDB"
 
+[features]
+# Creates and reads key files. Optional because it builds OpenSSL.
+server-keys = ["dep:openssl", "dep:spacetimedb-paths"]
+
 [dependencies]
 spacetimedb-data-structures.workspace = true
 spacetimedb-lib = { workspace = true, features = ["serde"] }
@@ -15,9 +19,12 @@ serde.workspace = true
 serde_json.workspace = true
 serde_with.workspace = true
 jsonwebtoken.workspace = true
+openssl = { workspace = true, optional = true }
+spacetimedb-paths = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

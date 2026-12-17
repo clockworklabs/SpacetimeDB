@@ -73,8 +73,7 @@ public:
     // Always call HTTP before with_tx() or try_with_tx()
     HttpClient http;
 
-    // Model calls through the Spacetime AI gateway or a provider.
-    // Like http, not allowed inside transactions.
+    // Model calls, billed to the database's owner. Like http, not allowed inside transactions.
     ai::Ai ai;
 
 private:

@@ -1,13 +1,17 @@
 use crate::Config;
-use crate::{logout::ensure_logged_out, util::decode_identity};
+use crate::{
+    logout::ensure_logged_out,
+    util::{decode_claims, decode_identity},
+};
+use anyhow::Context as _;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
-use openssl::ec::{EcGroup, EcKey};
-use openssl::nid::Nid;
-use openssl::pkey::PKey;
-use reqwest::Url;
-use serde::{Deserialize, Serialize};
-use spacetimedb_paths::cli::ConfigDir;
+use reqwest::{StatusCode, Url};
+use serde::Deserialize;
+use spacetimedb_auth::identity::EncodingKey;
+use spacetimedb_auth::server_keys::EcKeyPair;
+use spacetimedb_auth::token_signing::TokenSigner as _;
 use spacetimedb_paths::SpacetimePaths;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use webbrowser;
 
 pub const DEFAULT_AUTH_HOST: &str = "https://spacetimedb.com";
@@ -85,140 +89,45 @@ pub async fn exec(mut config: Config, paths: &SpacetimePaths, args: &ArgMatches)
         spacetimedb_login_and_save(&mut config, &host, true, open_browser).await?;
     } else {
         let token = spacetimedb_login_and_save(&mut config, &host, false, open_browser).await?;
-        // Logging in has worked by now, so a registration problem is a warning, not an error.
-        let registered = match config.web_session_token() {
-            Some(session_token) => register_server_key(paths, &host, session_token, &token).await,
-            None => Err(anyhow::anyhow!("there is no website session to register it with")),
-        };
-        if let Err(e) = registered {
-            eprintln!("Warning: this machine's server key was not registered for AI Gateway calls: {e:#}");
+        if let Err(err) = register_server_key(&config, paths, &host, &token).await {
+            eprintln!("Warning: `ctx.ai` won't work on local servers: {err:#}");
         }
     }
 
     Ok(())
 }
 
-/// Creates the key a local server signs logins and AI Gateway calls with, if it doesn't exist yet,
-/// and registers it with the signed-in account, so AI calls from this machine's server bill that account.
-/// `spacetime start` uses the key in the same folder.
-///
-/// The website session token authorizes the registration. The login token only names the account:
-/// the CLI sends it to every server it talks to, so it must not be enough to register a key.
-async fn register_server_key(
-    paths: &SpacetimePaths,
-    host: &Url,
-    session_token: &str,
-    login_token: &str,
-) -> anyhow::Result<()> {
-    let (public_pem, private_pem) = server_key_pair(&paths.cli_config_dir)?;
-    let proof = sign_registration(&private_pem, login_token)?;
-
-    let response = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?
+/// Lets servers started from this config directory bill `ctx.ai` calls to the signed-in account.
+async fn register_server_key(config: &Config, paths: &SpacetimePaths, host: &Url, token: &str) -> anyhow::Result<()> {
+    let dir = &paths.cli_config_dir;
+    let keys = EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key())?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    // Proves this machine holds the key.
+    let proof = EncodingKey::from_ec_pem(&keys.private_key_bytes)?.sign(&serde_json::json!({
+        "iss": "spacetimedb-ai-key-v1",
+        "account": decode_claims(token)?.subject,
+        "iat": now,
+        "exp": now + 60,
+        "jti": uuid::Uuid::new_v4().simple().to_string(),
+    }))?;
+    let response = reqwest::Client::new()
         .post(host.join("ai/v1/keys")?)
-        .bearer_auth(session_token)
-        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(public_pem)?, "proof": proof }))
+        // Not the login token, which the CLI also sends to other servers.
+        .bearer_auth(config.web_session_token().context("not signed in to the website")?)
+        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(keys.public_key_bytes)?, "proof": proof }))
+        .timeout(Duration::from_secs(30))
         .send()
         .await?;
     let status = response.status();
+    // The site has no AI gateway.
+    if status.is_success() || matches!(status, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+        return Ok(());
+    }
     let body: serde_json::Value = response.json().await.unwrap_or_default();
-    if !status.is_success() {
-        let reason = body
-            .pointer("/error/message")
-            .and_then(|m| m.as_str())
-            .unwrap_or("no reason given");
-        anyhow::bail!("the website refused it ({status}): {reason}");
+    match body["error"]["message"].as_str() {
+        Some(message) => anyhow::bail!("{message}"),
+        None => anyhow::bail!("the website answered {status}"),
     }
-    let key_id = body.get("key_id").and_then(|k| k.as_str()).unwrap_or("?");
-    println!(
-        "Registered this machine's server key ({key_id}, {}) for AI Gateway calls.",
-        paths.cli_config_dir.jwt_pub_key().display()
-    );
-    Ok(())
-}
-
-/// The server key pair in `dir` as PEM, created if neither file exists.
-fn server_key_pair(dir: &ConfigDir) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
-    let public_path = dir.jwt_pub_key();
-    let private_path = dir.jwt_priv_key();
-    let read = |result: std::io::Result<Vec<u8>>, path: &std::path::Path| match result {
-        Ok(pem) => Ok(Some(pem)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(anyhow::Error::new(e).context(format!("could not read {}", path.display()))),
-    };
-    match (
-        read(public_path.read(), public_path.as_ref())?,
-        read(private_path.read(), private_path.as_ref())?,
-    ) {
-        (Some(public_pem), Some(private_pem)) => Ok((public_pem, private_pem)),
-        (None, None) => {
-            // The same key type and PEM forms the server creates in `get_or_create_keys`.
-            let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
-            let key = EcKey::generate(&group)?;
-            let public_pem = key.public_key_to_pem()?;
-            let private_pem = PKey::from_ec_key(key)?.private_key_to_pem_pkcs8()?;
-            public_path.write(&public_pem)?;
-            private_path.write(&private_pem)?;
-            Ok((public_pem, private_pem))
-        }
-        _ => anyhow::bail!(
-            "Only one of {} and {} exists. Remove it to create a new key.",
-            public_path.display(),
-            private_path.display()
-        ),
-    }
-}
-
-/// The issuer of key registration proofs. It differs from the AI token issuer, and the proof has no
-/// subject, so a proof is never accepted as an AI token or as a login.
-const REGISTRATION_ISSUER: &str = "spacetimedb-ai-key-v1";
-
-/// Signs a short note with the server's private key, naming the account the key is being registered to.
-/// The website accepts a key only with a note signed by that key, so a key can only be registered
-/// from the machine that holds it.
-fn sign_registration(private_pem: &[u8], token: &str) -> anyhow::Result<String> {
-    #[derive(Serialize)]
-    struct Proof<'a> {
-        iss: &'a str,
-        /// The website account ID, from the login token's subject.
-        account: String,
-        iat: u64,
-        /// The website accepts the note only until this time: 60 seconds after signing.
-        exp: u64,
-        /// A one-time ID. The website refuses an ID it has already seen.
-        jti: String,
-    }
-    #[derive(Deserialize)]
-    struct LoginClaims {
-        sub: String,
-    }
-    use base64::Engine as _;
-    let payload = token
-        .split('.')
-        .nth(1)
-        .ok_or_else(|| anyhow::anyhow!("The login token is not a JSON web token."))?;
-    let claims: LoginClaims =
-        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload)?)?;
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs();
-    let mut jti = [0u8; 16];
-    openssl::rand::rand_bytes(&mut jti)?;
-    let proof = Proof {
-        iss: REGISTRATION_ISSUER,
-        account: claims.sub,
-        iat: now,
-        exp: now + 60,
-        jti: jti.iter().map(|b| format!("{b:02x}")).collect(),
-    };
-    let key = jsonwebtoken::EncodingKey::from_ec_pem(private_pem)?;
-    Ok(jsonwebtoken::encode(
-        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256),
-        &proof,
-        &key,
-    )?)
 }
 
 async fn exec_subcommand(config: Config, cmd: &str, args: &ArgMatches) -> Result<(), anyhow::Error> {
@@ -433,41 +342,4 @@ async fn spacetimedb_direct_login(host: &Url) -> Result<String, anyhow::Error> {
         .json()
         .await?;
     Ok(response.token)
-}
-
-#[cfg(test)]
-mod server_key_tests {
-    use super::*;
-    use spacetimedb_paths::FromPathUnchecked;
-
-    #[test]
-    fn creates_a_pair_then_reuses_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = ConfigDir::from_path_unchecked(tmp.path());
-        let created = server_key_pair(&dir).unwrap();
-        assert_eq!(server_key_pair(&dir).unwrap(), created);
-    }
-
-    #[test]
-    fn refuses_half_a_pair() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = ConfigDir::from_path_unchecked(tmp.path());
-        server_key_pair(&dir).unwrap();
-        std::fs::remove_file(dir.jwt_priv_key()).unwrap();
-        assert!(server_key_pair(&dir).unwrap_err().to_string().contains("Only one of"));
-    }
-
-    #[test]
-    fn reports_a_key_it_cannot_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = ConfigDir::from_path_unchecked(tmp.path());
-        server_key_pair(&dir).unwrap();
-        std::fs::remove_file(dir.jwt_priv_key()).unwrap();
-        // A folder in the key's place can't be read as a file.
-        std::fs::create_dir(dir.jwt_priv_key()).unwrap();
-        assert!(server_key_pair(&dir)
-            .unwrap_err()
-            .to_string()
-            .contains("could not read"));
-    }
 }

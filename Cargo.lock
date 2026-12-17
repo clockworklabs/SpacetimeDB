@@ -8307,11 +8307,14 @@ version = "2.19.0"
 dependencies = [
  "anyhow",
  "jsonwebtoken",
+ "openssl",
  "serde",
  "serde_json",
  "serde_with",
  "spacetimedb-data-structures",
  "spacetimedb-lib",
+ "spacetimedb-paths",
+ "tempfile",
 ]
 
 [[package]]
@@ -8406,7 +8409,6 @@ dependencies = [
  "mimalloc",
  "names",
  "notify",
- "openssl",
  "path-clean",
  "percent-encoding",
  "pretty_assertions",
@@ -8440,6 +8442,7 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "url",
+ "uuid",
  "walkdir",
  "wasmbin",
  "webbrowser",
@@ -9198,7 +9201,7 @@ version = "2.19.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
- "base64 0.21.7",
+ "axum",
  "cargo_metadata",
  "fs_extra",
  "futures",

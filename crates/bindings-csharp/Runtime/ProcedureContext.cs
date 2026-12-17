@@ -15,9 +15,9 @@ public abstract class ProcedureContextBase : Internal.IInternalProcedureContext
     // (WOULD_BLOCK_TRANSACTION). Avoid calling `Http.*` inside WithTx.
     public HttpClient Http { get; } = new();
 
-    /// <summary>Model calls through the Spacetime AI gateway or a provider. Not available inside <c>WithTx</c>.</summary>
-    public Ai Ai => ai ??= new(Http);
-    private Ai? ai;
+    /// <summary>Model calls, billed to the database's owner. Not available inside <c>WithTx</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+    public Ai Ai => new(Http);
 
     // **Note:** must be 0..=u32::MAX
     protected int CounterUuid = 0;

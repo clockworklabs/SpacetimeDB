@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use std::{fmt, io};
 
@@ -8,6 +9,8 @@ use serde::Deserialize;
 use spacetimedb_lib::ConnectionId;
 use spacetimedb_paths::cli::{ConfigDir, PrivKeyPath, PubKeyPath};
 use spacetimedb_paths::server::{ConfigToml, MetadataTomlPath};
+
+use crate::host::ai_gateway::AiGateway;
 
 /// Parse a TOML file at the given path, returning `None` if the file does not exist.
 ///
@@ -138,7 +141,7 @@ pub struct ConfigFile {
     pub certificate_authority: Option<CertificateAuthority>,
     pub logs: LogConfig,
     pub module_http: ModuleHttpConfig,
-    pub ai_gateway: crate::host::ai_gateway::AiGatewayToml,
+    pub ai_gateway: AiGatewayConfig,
     pub wasm: WasmConfig,
     pub v8: V8Config,
 }
@@ -153,7 +156,7 @@ struct ConfigFileToml {
     #[serde(default)]
     module_http: ModuleHttpConfig,
     #[serde(default)]
-    ai_gateway: crate::host::ai_gateway::AiGatewayToml,
+    ai_gateway: AiGatewayConfig,
     #[serde(default)]
     wasm: WasmConfigToml,
     #[serde(default)]
@@ -226,19 +229,31 @@ pub struct LogConfig {
 pub struct ModuleHttpConfig {
     /// Whether modules may issue outbound HTTP requests.
     pub enabled: bool,
-    /// The longest a module's HTTP request may wait for its reply, in seconds.
-    pub max_timeout_secs: u64,
-    /// Where requests for the reserved AI address go. Built at startup from `[ai-gateway]`.
+    /// Built at startup from `[ai-gateway]` and the server's key.
     #[serde(skip)]
-    pub ai_gateway: Option<std::sync::Arc<crate::host::ai_gateway::AiGateway>>,
+    pub ai_gateway: Option<Arc<AiGateway>>,
 }
 
 impl Default for ModuleHttpConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            max_timeout_secs: 180,
             ai_gateway: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct AiGatewayConfig {
+    /// Where the host sends `ctx.ai` calls, including the `/v1` prefix.
+    pub base_url: String,
+}
+
+impl Default for AiGatewayConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "https://spacetimedb.com/ai/v1".into(),
         }
     }
 }

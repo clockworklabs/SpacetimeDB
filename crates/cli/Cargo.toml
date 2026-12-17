@@ -21,7 +21,7 @@ bench = false
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-spacetimedb-auth.workspace = true
+spacetimedb-auth = { workspace = true, features = ["server-keys"] }
 spacetimedb-client-api-messages.workspace = true
 spacetimedb-codegen.workspace = true
 spacetimedb-data-structures.workspace = true
@@ -68,6 +68,7 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 toml_edit.workspace = true
 url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 walkdir.workspace = true
 wasmbin.workspace = true
 webbrowser.workspace = true
@@ -82,7 +83,6 @@ rolldown_utils.workspace = true
 xmltree.workspace = true
 names.workspace = true
 notify.workspace = true
-openssl.workspace = true
 path-clean = "1.0.1"
 
 [dev-dependencies]

@@ -20,6 +20,8 @@ On Linux and macOS, this directory is by default `~/.local/share/spacetime/data`
 
 - [`module-http`](#module-http)
 
+- [`ai-gateway`](#ai-gateway)
+
 - [`commitlog`](#commitlog)
 
 - [`websocket`](#websocket)
@@ -44,6 +46,15 @@ enabled = false
 The `module-http` table controls outbound HTTP requests initiated by database modules. Requests are enabled by default.
 Setting `enabled` to `false` blocks outbound requests from procedures and module HTTP handlers. Inbound HTTP handlers remain unaffected.
 Changing this setting requires restarting the server.
+
+### `ai-gateway`
+
+```toml
+[ai-gateway]
+base-url = "https://spacetimedb.com/ai/v1"
+```
+
+The address that receives the AI calls modules make with `ctx.ai`. Calls are billed to the account that ran `spacetime login` on the server's machine, and work only for databases that account owns.
 
 ### `logs`
 
