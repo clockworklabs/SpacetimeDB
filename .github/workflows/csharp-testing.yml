@@ -24,6 +24,8 @@ permissions:
 
 jobs:
   prepare:
+    # Unlike the native builds, this job doesn't need 22.04: it only computes the version and platform list. It just matches
+    # the image that the linux-x64 jobs below use.
     runs-on: ubuntu-22.04
     outputs:
       sha: ${{ steps.prepare.outputs.sha }}
@@ -46,6 +48,7 @@ jobs:
   csharp_testing_native:
     needs: prepare
     name: C# testing native bridge (${{ matrix.rid }})
+    # See `PLATFORMS` in tools/ci/commands/csharp-testing-packages/src/main.rs for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -84,6 +87,8 @@ jobs:
   csharp_testing_pack:
     needs: [prepare, csharp_testing_native]
     name: Assemble C# testing packages
+    # Unlike the native builds, this job doesn't need 22.04: it only packs libraries that are already built. It just matches
+    # the image that the linux-x64 jobs use.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -116,6 +121,7 @@ jobs:
   csharp_testing_packages:
     needs: [prepare, csharp_testing_pack]
     name: C# testing package acceptance (${{ matrix.rid }})
+    # See `PLATFORMS` in tools/ci/commands/csharp-testing-packages/src/main.rs for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
