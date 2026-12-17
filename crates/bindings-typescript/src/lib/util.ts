@@ -147,15 +147,62 @@ export function toCamelCase<T extends string>(s: T): CamelCase<T> {
   return (str.charAt(0).toLowerCase() + str.slice(1)) as CamelCase<T>;
 }
 
-/** Type safe conversion from a string like "some_Identifier-name" to "some_identifier_name".
+type CharKind = 'upper' | 'lower' | 'digit' | 'other';
+
+function charKind(c: string | undefined): CharKind {
+  if (c === undefined) return 'other';
+  if (c >= '0' && c <= '9') return 'digit';
+  const upper = c.toUpperCase();
+  const lower = c.toLowerCase();
+  if (upper === lower) return 'other';
+  return c === upper ? 'upper' : 'lower';
+}
+
+/**
+ * Converts a name to snake case the way the server does under the snake-case
+ * policy (the `convert_case` crate): "parseHTTPResponse2" becomes
+ * "parse_http_response_2".
+ *
+ * The name is split into words, which are lowercased and joined with
+ * underscores. A word ends at "_", "-" or a space, between a lowercase letter
+ * and a capital, between a letter and a digit, and before the last capital of
+ * a run that is followed by a lowercase letter ("HTTPServer" is "http_server").
+ * Empty words are dropped, so "__foo--bar_" becomes "foo_bar".
  * @param str The string to convert
  * @returns The converted string
  */
 export function toSnakeCase<T extends string>(str: T): SnakeCase<T> {
-  return str
-    .replace(/([A-Z])/g, '_$1') // insert underscores before capitals
-    .replace(/[-\s]+/g, '_') // replace spaces and dashes with underscores
-    .toLowerCase() as SnakeCase<T>;
+  const chars = Array.from(str);
+  const words: string[] = [];
+  let word = '';
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === '_' || c === '-' || c === ' ') {
+      words.push(word);
+      word = '';
+      continue;
+    }
+    const prev = charKind(chars[i - 1]);
+    const kind = charKind(c);
+    const startsWord =
+      (prev === 'lower' && kind === 'upper') ||
+      (prev === 'upper' && kind === 'digit') ||
+      (prev === 'digit' && kind === 'upper') ||
+      (prev === 'digit' && kind === 'lower') ||
+      (prev === 'lower' && kind === 'digit') ||
+      (prev === 'upper' &&
+        kind === 'upper' &&
+        charKind(chars[i + 1]) === 'lower');
+    if (startsWord) {
+      words.push(word);
+      word = '';
+    }
+    word += c.toLowerCase();
+  }
+  words.push(word);
+  // A string built in a loop has type `string`. `tests/snake_case.test.ts`
+  // checks this function and the `SnakeCase` type against the same values.
+  return words.filter(w => w !== '').join('_') as SnakeCase<T>;
 }
 
 export function bsatnBaseSize(typespace: Typespace, ty: AlgebraicType): number {
