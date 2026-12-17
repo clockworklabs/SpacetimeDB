@@ -249,6 +249,7 @@ pub struct ViewInfo {
     pub params: Vec<ViewParamInfo>,
     pub columns: Vec<ViewColumnInfo>,
     pub is_anonymous: bool,
+    pub is_event: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -470,6 +471,7 @@ fn extract_view_info(key: ModuleItemKey<'_, ViewDef>, module_def: &ModuleDef) ->
 
     let name = joined(key);
     let is_anonymous = view_def.is_anonymous;
+    let is_event = view_def.is_event;
 
     let params = view_def
         .param_columns
@@ -504,6 +506,7 @@ fn extract_view_info(key: ModuleItemKey<'_, ViewDef>, module_def: &ModuleDef) ->
         params,
         columns,
         is_anonymous,
+        is_event,
     })
 }
 

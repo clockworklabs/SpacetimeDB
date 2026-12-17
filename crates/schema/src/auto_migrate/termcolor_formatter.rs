@@ -198,10 +198,11 @@ impl MigrationFormatter for TermColorFormatter {
         self.out.write_indent()?;
         self.out.write_plain("▸ ")?;
         self.write_action_prefix(&action)?;
-        self.out.write_plain(if view.is_anonymous {
-            " anonymous view: "
-        } else {
-            " view: "
+        self.out.write_plain(match (view.is_anonymous, view.is_event) {
+            (true, true) => " anonymous event view: ",
+            (true, false) => " anonymous view: ",
+            (false, true) => " event view: ",
+            (false, false) => " view: ",
         })?;
         self.out
             .write_colored(&view.name, Some(self.out.colors().table_name), true)?;
