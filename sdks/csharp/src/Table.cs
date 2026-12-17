@@ -95,7 +95,7 @@ namespace SpacetimeDB
     /// <typeparam name="Row"></typeparam>
     public abstract class RemoteTableHandleBase<EventContext, Row> : RemoteBase, IRemoteTableHandle
         where EventContext : class, IEventContext
-        where Row : class, IStructuralReadWrite, new()
+        where Row : IStructuralReadWrite, new()
     {
         // Note: This should really be also parameterized with RowRW: IReadWrite<Row>, but that is a backwards-
         // incompatible change. Instead, we call (IReadWrite<Row>)((IStructuralReadWrite)new Row()).GetSerializer().
@@ -121,7 +121,7 @@ namespace SpacetimeDB
                 table.OnInternalDelete += row => cache.Remove(GetKey(row));
             }
 
-            public Row? Find(Column value) => cache.TryGetValue(value, out var row) ? row : null;
+            public Row? Find(Column value) => cache.TryGetValue(value, out var row) ? row : default;
 
             public bool TryFind(Column value, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Row row) =>
                 cache.TryGetValue(value, out row);
@@ -585,7 +585,7 @@ namespace SpacetimeDB
     /// </summary>
     public abstract class RemoteTableHandle<EventContext, Row> : RemoteTableHandleBase<EventContext, Row>
         where EventContext : class, IEventContext
-        where Row : class, IStructuralReadWrite, new()
+        where Row : IStructuralReadWrite, new()
     {
         protected RemoteTableHandle(IDbConnection conn) : base(conn) { }
 
@@ -652,7 +652,7 @@ namespace SpacetimeDB
     /// </summary>
     public abstract class RemoteEventTableHandle<EventContext, Row> : RemoteTableHandleBase<EventContext, Row>
         where EventContext : class, IEventContext
-        where Row : class, IStructuralReadWrite, new()
+        where Row : IStructuralReadWrite, new()
     {
         protected RemoteEventTableHandle(IDbConnection conn) : base(conn, isEventTable: true) { }
     }
