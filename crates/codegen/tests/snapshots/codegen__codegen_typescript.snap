@@ -524,7 +524,7 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const add = spacetimedb.reducer({
+export const add = spacetimedb.reducer({ name: "add" }, {
   name: t.string(),
   age: t.u8(),
 });
@@ -563,7 +563,7 @@ export const expectEnvironment = spacetimedb.reducer({ name: "expect_environment
   expected: t.option(t.string()),
 });
 
-export const give = spacetimedb.reducer({
+export const give = spacetimedb.reducer({ name: "give" }, {
   recipient: t.identity(),
   image: t.u256(),
 });
@@ -582,7 +582,7 @@ export const setAvatar = spacetimedb.reducer({ name: "set_avatar" }, {
   avatar: t.u256(),
 });
 
-export const test = spacetimedb.reducer({
+export const test = spacetimedb.reducer({ name: "test" }, {
   arg: TestA,
   arg2: TestB,
   arg3: NamespaceTestC,

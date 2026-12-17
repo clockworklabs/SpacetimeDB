@@ -428,7 +428,7 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const add = spacetimedb.reducer({
+export const add = spacetimedb.reducer({ name: "add" }, {
   name: t.string(),
   age: t.u8(),
 });
@@ -471,7 +471,7 @@ export const queryPrivate = spacetimedb.reducer({ name: "query_private" }, {});
 
 export const sayHello = spacetimedb.reducer({ name: "say_hello" }, {});
 
-export const test = spacetimedb.reducer({
+export const test = spacetimedb.reducer({ name: "test" }, {
   arg: TestA,
   arg2: TestB,
   arg3: NamespaceTestC,
