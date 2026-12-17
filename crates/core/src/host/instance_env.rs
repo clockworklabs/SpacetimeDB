@@ -600,7 +600,7 @@ impl InstanceEnv {
             .collect::<Result<SmallVec<[_; 1]>, DatastoreError>>()
             .map_err(DBError::from)?;
 
-        Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
+        Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete)
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
@@ -630,7 +630,7 @@ impl InstanceEnv {
                 .map_err(DBError::from)?,
         };
 
-        Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
+        Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete)
     }
 
     /// Deletes `rows_to_delete` in `tx`
@@ -640,7 +640,7 @@ impl InstanceEnv {
         tx: &mut MutTxId,
         table_id: TableId,
         rows_to_delete: SmallVec<[RowPointer; 1]>,
-    ) -> u32 {
+    ) -> Result<u32, NodesError> {
         // Note, we're deleting rows based on the result of an index scan.
         // Hence we must update our `index_seeks` and `rows_scanned` metrics.
         //
@@ -650,7 +650,7 @@ impl InstanceEnv {
         tx.metrics.rows_scanned += rows_to_delete.len();
 
         // Delete them and count how many we deleted.
-        stdb.delete(tx, table_id, rows_to_delete)
+        Ok(stdb.delete(tx, table_id, rows_to_delete)?)
     }
 
     /// Deletes all rows in the table identified by `table_id`
@@ -682,7 +682,7 @@ impl InstanceEnv {
         tx.metrics.rows_scanned += relation.len();
 
         // Delete them and return how many we deleted.
-        Ok(stdb.delete_by_rel(tx, table_id, relation))
+        Ok(stdb.delete_by_rel(tx, table_id, relation)?)
     }
 
     /// Deletes all rows in the table identified by `table_id`.

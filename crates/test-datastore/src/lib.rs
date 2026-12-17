@@ -194,7 +194,7 @@ impl TestDatastore {
             let rows_to_delete = iter
                 .map(|row| row.map(|row_ref| row_ref.pointer()))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(self.db.delete(tx, table_id, rows_to_delete))
+            Ok(self.db.delete(tx, table_id, rows_to_delete)?)
         })
     }
 
@@ -219,7 +219,7 @@ impl TestDatastore {
                     .map(|row| row.map(|row_ref| row_ref.pointer()))
                     .collect::<Result<Vec<_>, _>>()?,
             };
-            Ok(self.db.delete(tx, table_id, rows_to_delete))
+            Ok(self.db.delete(tx, table_id, rows_to_delete)?)
         })
     }
 
@@ -378,7 +378,7 @@ impl TestTransaction {
             if !bytes.is_empty() {
                 return Err(spacetimedb_lib::bsatn::DecodeError::custom("Trailing bytes after row").into());
             }
-            Ok(self.db.delete_by_rel(tx, table_id, [row]))
+            Ok(self.db.delete_by_rel(tx, table_id, [row])?)
         })
     }
 
@@ -499,7 +499,7 @@ impl TestTransaction {
             let rows_to_delete = iter
                 .map(|row_ref| Ok(row_ref?.pointer()))
                 .collect::<Result<Vec<_>, TestDatastoreError>>()?;
-            Ok(self.db.delete(tx, table_id, rows_to_delete))
+            Ok(self.db.delete(tx, table_id, rows_to_delete)?)
         })
     }
 
@@ -525,7 +525,7 @@ impl TestTransaction {
                     .map(|row_ref| Ok(row_ref?.pointer()))
                     .collect::<Result<Vec<_>, TestDatastoreError>>()?,
             };
-            Ok(self.db.delete(tx, table_id, rows_to_delete))
+            Ok(self.db.delete(tx, table_id, rows_to_delete)?)
         })
     }
 

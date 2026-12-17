@@ -757,15 +757,12 @@ impl MutTxDatastore for Locking {
         tx: &'a mut Self::MutTx,
         table_id: TableId,
         row_ptrs: impl IntoIterator<Item = Self::RowId>,
-    ) -> u32 {
-        let mut num_deleted = 0;
+    ) -> Result<u32> {
+        let mut num_deleted: u32 = 0;
         for row_ptr in row_ptrs {
-            match tx.delete(table_id, row_ptr) {
-                Err(e) => log::error!("delete_mut_tx: {e:?}"),
-                Ok(b) => num_deleted += b as u32,
-            }
+            num_deleted += u32::from(tx.delete(table_id, row_ptr)?);
         }
-        num_deleted
+        Ok(num_deleted)
     }
 
     fn delete_by_rel_mut_tx(
@@ -773,15 +770,12 @@ impl MutTxDatastore for Locking {
         tx: &mut Self::MutTx,
         table_id: TableId,
         relation: impl IntoIterator<Item = ProductValue>,
-    ) -> u32 {
-        let mut num_deleted = 0;
+    ) -> Result<u32> {
+        let mut num_deleted: u32 = 0;
         for row in relation {
-            match tx.delete_by_row_value(table_id, &row) {
-                Err(e) => log::error!("delete_by_rel_mut_tx: {e:?}"),
-                Ok(b) => num_deleted += b as u32,
-            }
+            num_deleted += u32::from(tx.delete_by_row_value(table_id, &row)?);
         }
-        num_deleted
+        Ok(num_deleted)
     }
 
     fn insert_mut_tx<'a>(
@@ -2251,7 +2245,9 @@ pub(crate) mod tests {
         let original_row = u32_str_u32(1, &original_blob, 18);
         let mut tx = begin_mut_tx(&datastore);
         assert_eq!(
-            datastore.delete_by_rel_mut_tx(&mut tx, table_id, [original_row.clone()]),
+            datastore
+                .delete_by_rel_mut_tx(&mut tx, table_id, [original_row.clone()])
+                .unwrap(),
             1
         );
         insert(&datastore, &mut tx, table_id, &u32_str_u32(0, &replacement_blob, 19))?;
@@ -2284,7 +2280,9 @@ pub(crate) mod tests {
         datastore.commit_mut_tx(tx)?;
         let mut tx = begin_mut_tx(&datastore);
         let created_row = u32_str_u32(1, "Foo", 18);
-        let num_deleted = datastore.delete_by_rel_mut_tx(&mut tx, table_id, [created_row]);
+        let num_deleted = datastore
+            .delete_by_rel_mut_tx(&mut tx, table_id, [created_row])
+            .unwrap();
         assert_eq!(num_deleted, 1);
         assert_eq!(all_rows(&datastore, &tx, table_id).len(), 0);
         let created_row = u32_str_u32(1, "Foo", 19);
@@ -2302,7 +2300,7 @@ pub(crate) mod tests {
         insert(&datastore, &mut tx, table_id, &u32_str_u32(2, "Second", 19))?;
         datastore.commit_mut_tx(tx)?;
         let mut tx = begin_mut_tx(&datastore);
-        assert_eq!(datastore.delete_by_rel_mut_tx(&mut tx, table_id, [first]), 1);
+        assert_eq!(datastore.delete_by_rel_mut_tx(&mut tx, table_id, [first]).unwrap(), 1);
         insert(&datastore, &mut tx, table_id, &u32_str_u32(3, "Third", 20))?;
         assert_eq!(tx.clear_table(table_id)?, 2);
         assert_eq!(tx.clear_table(table_id)?, 0);
@@ -2321,7 +2319,9 @@ pub(crate) mod tests {
                 vec![row.clone()],
                 "Found unexpected set of rows before deleting",
             );
-            let num_deleted = datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()]);
+            let num_deleted = datastore
+                .delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()])
+                .unwrap();
             assert_eq!(
                 num_deleted, 1,
                 "delete_by_rel deleted an unexpected number of rows on iter {i}",
@@ -2639,7 +2639,7 @@ pub(crate) mod tests {
         let insert_assert_and_remove = |tx: &mut MutTxId, ins: &ProductValue, exp: &ProductValue| -> ResultTest<()> {
             insert(&datastore, tx, table_id, ins)?;
             assert_eq!(all_rows(&datastore, tx, table_id), std::slice::from_ref(exp));
-            datastore.delete_by_rel_mut_tx(tx, table_id, [exp.clone()]);
+            datastore.delete_by_rel_mut_tx(tx, table_id, [exp.clone()]).unwrap();
             assert_eq!(all_rows(&datastore, tx, table_id), []);
             Ok(())
         };
@@ -2751,7 +2751,7 @@ pub(crate) mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(row, rows[0]);
         // Delete the row.
-        let count_deleted = datastore.delete_by_rel_mut_tx(&mut tx, table_id, rows);
+        let count_deleted = datastore.delete_by_rel_mut_tx(&mut tx, table_id, rows).unwrap();
         assert_eq!(count_deleted, 1);
 
         // We shouldn't see the row when iterating now that it's deleted.
@@ -2912,7 +2912,9 @@ pub(crate) mod tests {
         let mut tx = begin_mut_tx(&datastore);
         // 1. delete the row.
         let row_to_del = find_row_by_key(&tx, KEY);
-        datastore.delete_mut_tx(&mut tx, table_id, row_to_del.iter().copied());
+        datastore
+            .delete_mut_tx(&mut tx, table_id, row_to_del.iter().copied())
+            .unwrap();
         // 2. insert a new row with the same key as the one we deleted but different extra field.
         // We should now have a committed row `row` marked as deleted and a row `row_prime`.
         // These share `KEY`.
@@ -3013,7 +3015,12 @@ pub(crate) mod tests {
         insert(&datastore, &mut tx, table_id, row)?;
         commit(&datastore, tx)?;
         let mut tx = begin_mut_tx(&datastore);
-        assert_eq!(1, datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()]));
+        assert_eq!(
+            1,
+            datastore
+                .delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()])
+                .unwrap()
+        );
 
         test_under_tx_and_commit(&datastore, tx, |tx| {
             for (index_pos, index) in basic_indices().into_iter().enumerate() {
@@ -3056,7 +3063,12 @@ pub(crate) mod tests {
                 if *iid == index.index_id
             );
         }
-        assert_eq!(1, datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()]));
+        assert_eq!(
+            1,
+            datastore
+                .delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()])
+                .unwrap()
+        );
 
         test_under_tx_and_commit(&datastore, tx, |tx| {
             for (index_pos, index) in indices.iter().enumerate() {
@@ -4397,7 +4409,7 @@ pub(crate) mod tests {
         let mut tx = begin_mut_tx(&datastore);
         let row = u32_str_u32(1, "Alice", 30);
         insert(&datastore, &mut tx, table_id, &row)?;
-        datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row]);
+        datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row]).unwrap();
 
         let tx_data = commit(&datastore, tx)?;
 
@@ -5289,6 +5301,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn test_delete_blob_fault_returns_error() -> ResultTest<()> {
+        // A delete that hits the memory limit must report it,
+        // not count the row as absent while it is still there.
+        const HARD_LIMIT_BYTES: u64 = 16 * 1024 * 1024;
+        let budget = ByteBudget::new(ByteBudgetConfig {
+            tier: CacheTier::Memory,
+            low_water_bytes: 0,
+            soft_limit_bytes: HARD_LIMIT_BYTES,
+            hard_limit_bytes: HARD_LIMIT_BYTES,
+        })?;
+        let mut config = TieredStorageConfig::new_for_test();
+        config.resident_budget = budget.clone();
+        let datastore = Locking::bootstrap(Identity::ZERO, config)?;
+        let mut tx = begin_mut_tx(&datastore);
+        let schema = basic_table_schema_with_indices(
+            vec![IndexSchema::for_test("Foo_id_idx", BTreeAlgorithm::from(0))],
+            vec![ConstraintSchema::unique_for_test("Foo_id_key", 0u16)],
+        );
+        let table_id = datastore.create_table_mut_tx(&mut tx, schema)?;
+        commit(&datastore, tx)?;
+
+        let mut tx = begin_mut_tx(&datastore);
+        let row = u32_str_u32(1, &"x".repeat(1024 * 1024), 30);
+        let pointer = insert(&datastore, &mut tx, table_id, &row)?.1.pointer();
+
+        // Deleting the tx row must read its evicted blob, which cannot fit in this budget.
+        tx.tx_state.blob_store.evict(0)?;
+        assert_eq!(tx.tx_state.blob_store.resident_bytes_used_by_blobs(), 0);
+        let reservation = budget.acquire(HARD_LIMIT_BYTES - budget.usage().accounted_bytes - 256 * 1024)?;
+        for result in [
+            datastore.delete_mut_tx(&mut tx, table_id, [pointer]),
+            datastore.delete_by_rel_mut_tx(&mut tx, table_id, [row.clone()]),
+        ] {
+            let error = result.unwrap_err();
+            assert!(error.resident_memory_limit().is_some(), "{error:?}");
+        }
+        drop(reservation);
+
+        assert_eq!(all_rows(&datastore, &tx, table_id), vec![row]);
+        let _ = datastore.rollback_mut_tx(tx);
+        Ok(())
+    }
+
+    #[test]
     fn view_refresh_reads_new_blobs_from_transaction_storage() -> ResultTest<()> {
         let datastore = get_datastore()?;
         let mut tx = begin_mut_tx(&datastore);
@@ -5628,7 +5684,8 @@ pub(crate) mod tests {
             let stale = stale_after(&f, |f, tx| {
                 let deleted = f
                     .datastore
-                    .delete_by_rel_mut_tx(tx, f.table_id, [u32_str_u32(1, "a", 10)]);
+                    .delete_by_rel_mut_tx(tx, f.table_id, [u32_str_u32(1, "a", 10)])
+                    .unwrap();
                 assert_eq!(deleted, 1);
                 Ok(())
             })?;

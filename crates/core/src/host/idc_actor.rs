@@ -899,11 +899,10 @@ fn cleanup_message(db: &RelationalDB, tx: &mut MutTxId, delivered: &DeliveredMes
     if !message_exists(db, tx, msg)? {
         return Ok(());
     }
-    // `delete_by_rel` logs and drops datastore errors, such as a tiered-storage
-    // limit, and reports them only as a lower count. Don't acknowledge a message
-    // whose row is still in the outbox; failing keeps it pending for a retry.
+    // Don't acknowledge a message whose row is still in the outbox;
+    // failing, e.g. on a tiered-storage limit, keeps it pending for a retry.
     if current_row_matches(db, tx, msg)? {
-        let deleted = db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()]);
+        let deleted = db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()])?;
         anyhow::ensure!(
             deleted == 1,
             "failed to delete delivered outbox row: table {}, stream {}, sequence {}",
@@ -1338,7 +1337,7 @@ mod tests {
 
         // Internal writes can replace a row. Cleanup of the old message must leave it alone.
         let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
-        db.delete_by_rel(&mut tx, table, [msg.message.outbox_row.clone()]);
+        db.delete_by_rel(&mut tx, table, [msg.message.outbox_row.clone()])?;
         db.insert(&mut tx, table, &to_vec(&replacement)?)?;
         assert!(!current_row_matches(&db, &tx, &msg.message)?);
         cleanup_message(&db, &mut tx, &msg)?;
@@ -1363,9 +1362,9 @@ mod tests {
                     .outbound_msg_by_stream_seq(&tx, first.stream_id.0, first.sequence)?
                     .unwrap();
                 let ptr = row.pointer();
-                db.delete(&mut tx, ST_OUTBOUND_MSG_ID, [ptr]);
+                db.delete(&mut tx, ST_OUTBOUND_MSG_ID, [ptr])?;
             } else {
-                db.delete_by_rel(&mut tx, table, [first.outbox_row]);
+                db.delete_by_rel(&mut tx, table, [first.outbox_row])?;
             }
             db.commit_tx(tx)?;
             let mut streams = DeliveryStreams::new(PIPELINE_DEPTH);
@@ -1574,7 +1573,7 @@ mod tests {
                 .outbound_msg_by_stream_seq(&tx, message.stream_id.0, message.sequence)?
                 .unwrap();
             let mut row = StOutboundMsgRow::try_from(row)?;
-            db.delete_by_rel(&mut tx, ST_OUTBOUND_MSG_ID, [row.clone().into()]);
+            db.delete_by_rel(&mut tx, ST_OUTBOUND_MSG_ID, [row.clone().into()])?;
             row.result_status = result_status;
             row.result_payload = result_payload;
             db.insert(&mut tx, ST_OUTBOUND_MSG_ID, &to_vec(&row)?)?;

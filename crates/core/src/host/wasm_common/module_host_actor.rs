@@ -2757,7 +2757,7 @@ mod tests {
             materialize_my_items(&f, 1)?;
 
             let mut tx = begin_mut_tx(&f.db);
-            f.db.delete_by_rel(&mut tx, f.membership, [product![1u32, 1u32]]);
+            f.db.delete_by_rel(&mut tx, f.membership, [product![1u32, 1u32]])?;
             f.db.commit_tx(tx)?;
             let (_, rows) = materialize_my_items(&f, 1)?;
             assert!(rows.is_empty());
