@@ -1568,6 +1568,8 @@ fn function_args(
     });
     // Always write the server's name, so it never depends on how the SDK would
     // derive one from the accessor.
+    // TODO: As a prettiness optimization, we could omit the name when the SDK
+    // would infer the correct one.
     write!(out, "{{ name: {}", ts_string_literal(local_name(name)));
     if let Some(i) = scheduled {
         write!(out, ", onSchedule: {}", names[i]);
