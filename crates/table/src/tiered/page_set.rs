@@ -40,10 +40,12 @@ pub struct PageSet {
 
 /// The original directly owned page representation, with allocation accounting.
 /// A table borrow protects page access; no per-page shared ownership or locks are needed.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct ResidentPages {
     pages: Pages,
     permits: smallvec::SmallVec<[Option<BudgetPermit>; 1]>,
+    // Indexed by page slot and allocated on capture only for layouts with a blob visitor.
+    blob_references: Vec<Option<PageBlobReferences>>,
 }
 
 #[derive(Debug)]
@@ -168,9 +170,22 @@ impl ResidentPages {
                 }
             },
         };
+        self.invalidate_blob_references(index);
         let result = f(self.pages.get_mut(index).unwrap());
         self.pages.record_page_non_full(index, fixed_row_size);
+
         Ok((index, result))
+    }
+
+    fn invalidate_blob_references(&mut self, index: PageIndex) {
+        if let Some(summary) = self.blob_references.get_mut(index.idx()) {
+            *summary = None;
+        }
+    }
+
+    fn with_page_mut<T>(&mut self, index: PageIndex, fixed_row_size: Size, f: impl FnOnce(&mut Page) -> T) -> T {
+        self.invalidate_blob_references(index);
+        self.pages.with_page_mut(index, fixed_row_size, f)
     }
 
     fn install(&mut self, index: PageIndex, reservation: ReservedPage) {
@@ -211,6 +226,7 @@ impl TieredPages {
         ResidentPages {
             pages: resident,
             permits,
+            blob_references: Vec::new(),
         }
     }
 
@@ -412,7 +428,7 @@ impl PageSet {
             return false;
         };
         let index = pointer.page_index();
-        let empty = resident.pages.with_page_mut(index, fixed_row_size, |page| {
+        let empty = resident.with_page_mut(index, fixed_row_size, |page| {
             // SAFETY: Forward the caller's guarantees about the row and its layout.
             unsafe { page.delete_fixed_row(pointer.page_offset(), fixed_row_size) };
             page.num_rows() == 0
@@ -426,10 +442,7 @@ impl PageSet {
     /// Create a fresh, empty page set.
     pub fn new(manager: Arc<PageManager>, eviction_policy: EvictionPolicy, fixed_row_size: Size) -> Self {
         let storage = match eviction_policy {
-            EvictionPolicy::Never => PageStorage::Resident(ResidentPages {
-                pages: Pages::default(),
-                permits: smallvec::SmallVec::new(),
-            }),
+            EvictionPolicy::Never => PageStorage::Resident(ResidentPages::default()),
             EvictionPolicy::Memory | EvictionPolicy::Disk => PageStorage::Tiered(TieredPages::default()),
         };
         Self {
@@ -465,6 +478,7 @@ impl PageSet {
                 .iter()
                 .map(|page| page.as_ref().map(|_| self.manager.restored_permit()))
                 .collect();
+            resident.blob_references.clear();
             resident.pages.set_contents(pages, fixed_row_size);
             self.fixed_row_size = fixed_row_size;
             return;
@@ -559,7 +573,7 @@ impl PageSet {
             if resident.pages.get(index).is_none() {
                 return Err(PageError::MissingPage(index));
             }
-            return Ok(resident.pages.with_page_mut(index, fixed_row_size, f));
+            return Ok(resident.with_page_mut(index, fixed_row_size, f));
         }
 
         self.with_tiered_page_mut(index, fixed_row_size, f)
@@ -869,6 +883,7 @@ impl PageSet {
     /// references belonging to the discarded rows before calling this method.
     pub(crate) fn clear(&mut self) {
         if let Some(resident) = self.storage.resident_mut() {
+            resident.blob_references.clear();
             resident.pages.clear(|index, page| {
                 let permit = resident.permits[index.idx()].take().expect("present page has a permit");
                 self.manager.recycle_resident(page, permit);
@@ -1096,19 +1111,27 @@ impl PageSet {
         // TODO: Resident pages without backing are serialized eagerly to BSATN.
         // Defer serialization until the writer needs the bytes, so it can reuse an existing object by hash.
         match &mut self.storage {
-            PageStorage::Resident(resident) => Left(resident.pages.iter_mut().map(|page| {
-                let page = page.as_deref_mut()?;
-                let blob_references = self
-                    .blob_visitor
-                    .as_ref()
-                    .map_or_else(PageBlobReferences::default, |visitor| visitor.collect(page));
+            PageStorage::Resident(resident) => {
+                let visitor = self.blob_visitor.as_deref();
+                if visitor.is_some() {
+                    resident.blob_references.resize_with(resident.pages.len(), || None);
+                }
 
-                Some(CapturedPage {
-                    metadata: page.metadata(self.fixed_row_size),
-                    blob_references,
-                    object: PageSnapshot::Memory(Object::from(page)),
-                })
-            })),
+                let summaries = &mut resident.blob_references;
+                let fixed_row_size = self.fixed_row_size;
+                Left(resident.pages.iter_mut().enumerate().map(move |(index, page)| {
+                    let page = page.as_deref_mut()?;
+                    let blob_references = visitor.map_or_else(PageBlobReferences::default, |visitor| {
+                        summaries[index].get_or_insert_with(|| visitor.collect(page)).clone()
+                    });
+
+                    Some(CapturedPage {
+                        metadata: page.metadata(fixed_row_size),
+                        blob_references,
+                        object: PageSnapshot::Memory(Object::from(page)),
+                    })
+                }))
+            }
             PageStorage::Tiered(tiered) => Right(tiered.slots.iter().map(|handle| {
                 let mut slot = handle.lock_ref();
                 match &mut *slot {
@@ -1201,6 +1224,7 @@ impl MemoryUsage for PageSet {
         let page_bytes = match &self.storage {
             PageStorage::Resident(pages) => {
                 pages.pages.heap_usage()
+                    + pages.blob_references.heap_usage()
                     + if pages.permits.spilled() {
                         pages.permits.capacity() * std::mem::size_of::<Option<BudgetPermit>>()
                     } else {

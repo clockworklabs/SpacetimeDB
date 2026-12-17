@@ -304,15 +304,42 @@ mod tests {
         }
     }
 
-    fn table(storage: &TieredDatabaseStorage, id: u32) -> Table {
+    fn table(storage: &TieredDatabaseStorage, id: u32, policy: EvictionPolicy) -> Table {
         let mut schema = TableSchema::from_product_type([AlgebraicType::U64, AlgebraicType::String].into());
         schema.table_id = TableId(id);
         Table::new(
             schema.into(),
             SquashedOffset::COMMITTED_STATE,
             storage.pages().clone(),
-            EvictionPolicy::Disk,
+            policy,
         )
+    }
+
+    #[test]
+    fn snapshot_reuses_resident_blob_summary_until_the_page_changes() {
+        let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+        let mut table = table(&storage, 1, EvictionPolicy::Never);
+        let remote = Remote::default();
+        let payload = "x".repeat(1024);
+        let hash = BlobHash::hash_from_bytes(payload.as_bytes());
+        table.insert(storage.blobs(), &product![0u64, payload.clone()]).unwrap();
+
+        // Both captures hold a reference to the same summary allocation.
+        let first = storage.create_snapshot(&remote, [&mut table]).unwrap();
+        let second = storage.create_snapshot(&remote, [&mut table]).unwrap();
+        let first_summary = first.tables[0].pages[0].as_ref().unwrap().blob_refs.as_slice();
+        let second_summary = second.tables[0].pages[0].as_ref().unwrap().blob_refs.as_slice();
+        assert_eq!(first_summary, &[(hash, 1)]);
+        assert!(std::ptr::eq(first_summary, second_summary));
+
+        // Updating the page refreshes its summary without changing past captures.
+        table.insert(storage.blobs(), &product![1u64, payload]).unwrap();
+        let third = storage.create_snapshot(&remote, [&mut table]).unwrap();
+        assert_eq!(
+            third.tables[0].pages[0].as_ref().unwrap().blob_refs.as_slice(),
+            &[(hash, 2)]
+        );
+        assert_eq!(first_summary, &[(hash, 1)]);
     }
 
     #[test]
@@ -339,7 +366,7 @@ mod tests {
             budget: ByteBudget::unlimited(),
         });
         let storage = TieredDatabaseStorage::empty(config);
-        let mut tables = [table(&storage, 1), table(&storage, 2)];
+        let mut tables = [1, 2].map(|id| table(&storage, id, EvictionPolicy::Disk));
         let payload = "x".repeat(1024);
         let hash = BlobHash::hash_from_bytes(payload.as_bytes());
         for table in &mut tables {
@@ -432,10 +459,11 @@ mod tests {
         fn capture_counts_live_refs_after_writes_and_eviction(
             // Repeated row IDs alternate insertion and deletion. Eviction at
             // different points exercises both fault-in and dirty summaries.
+            policy in prop_oneof![Just(EvictionPolicy::Never), Just(EvictionPolicy::Disk)],
             changes in proptest::collection::vec((0u64..12, any::<bool>()), 1..36),
         ) {
             let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
-            let mut table = table(&storage, 1);
+            let mut table = table(&storage, 1, policy);
             let mut live = BTreeMap::new();
             let payload = "x".repeat(1024);
             let hash = BlobHash::hash_from_bytes(payload.as_bytes());
@@ -448,7 +476,7 @@ mod tests {
                     let (_, row) = table.insert(storage.blobs(), &product![id, value]).unwrap();
                     live.insert(id, row.pointer());
                 }
-                if evict {
+                if evict && policy == EvictionPolicy::Disk {
                     table.pages().evict(0).unwrap();
                 }
 

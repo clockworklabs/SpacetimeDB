@@ -87,6 +87,15 @@ impl PageBlobReferences {
     }
 }
 
+impl MemoryUsage for PageBlobReferences {
+    fn heap_usage(&self) -> usize {
+        // Charge the summary to its page slot. A capture may hold a temporary clone.
+        self.0
+            .as_ref()
+            .map_or(0, |hashes| 2 * size_of::<usize>() + size_of_val(hashes.as_ref()))
+    }
+}
+
 /// Cached blob uses for a resident page. The blobs themselves may be on any tier.
 #[derive(Debug)]
 pub struct ResidentPageBlobReferences {
@@ -268,13 +277,7 @@ impl MemoryUsage for PageSlotHandle {
                 PageSlot::Resident { blob_references, .. } => blob_references.summary.as_ref(),
                 PageSlot::NonResident { blob_references, .. } => Some(blob_references),
             };
-            let bytes = references
-                .and_then(|references| references.0.as_ref())
-                .map_or(0, |hashes| {
-                    // Charge the summary to its slot. A capture may hold a temporary clone.
-                    2 * size_of::<usize>() + size_of_val(hashes.as_ref())
-                });
-            (slot.page().cloned(), bytes)
+            (slot.page().cloned(), references.heap_usage())
         };
         let refcounts = size_of::<usize>() * 2;
         refcounts
