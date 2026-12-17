@@ -53,16 +53,17 @@ impl NpmRelease {
         }
 
         let mut cmd = Command::new("pnpm");
-        // The publish step here runs from a directory that doesn't have a clean git worktree
-        // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
-        // We need this because otherwise the workflow will complain that we're not
-        // on the main/master branch (we're in a detached HEAD state at this point).
-        // ERR_PNPM_GIT_UNKNOWN_BRANCH The Git HEAD may not attached to any branch, but your "publish-branch" is set to "master|main".
         cmd.arg("publish");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
             cmd.args(["--dry-run", "--force"]);
         }
+        // The publish step here runs from a directory that doesn't have a clean git worktree
+        // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
+        // We need this because otherwise the workflow will complain that we're not
+        // on the main/master branch (we're in a detached HEAD state at this point).
+        // ERR_PNPM_GIT_UNKNOWN_BRANCH The Git HEAD may not attached to any branch, but your "publish-branch" is set to "master|main".
+        //
         // This is an environment variable rather than --no-git-checks because pnpm forwards that flag to npm,
         // and npm 12 rejects unknown flags.
         println!("Disabling pnpm's git checks with npm_config_git_checks=false");
