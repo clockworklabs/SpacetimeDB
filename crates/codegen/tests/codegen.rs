@@ -288,6 +288,46 @@ fn test_codegen_rust_outbox_fixture() {
     );
 }
 
+/// A reducer's `name` is written only when the SDK's snake-case conversion of its export would be wrong.
+#[test]
+fn typescript_reducer_names_are_written_only_when_the_sdk_would_infer_them_wrong() {
+    use spacetimedb_lib::db::raw_def::v10::{CaseConversionPolicy, ExplicitNames};
+    use spacetimedb_lib::ProductType;
+
+    fn module_code(
+        policy: CaseConversionPolicy,
+        reducers: &[&'static str],
+        explicit: &[(&'static str, &'static str)],
+    ) -> String {
+        let mut builder = RawModuleDefV10Builder::new();
+        builder.set_case_conversion_policy(policy);
+        for reducer in reducers {
+            builder.add_reducer(*reducer, ProductType::unit());
+        }
+        let mut names = ExplicitNames::default();
+        for (accessor, name) in explicit {
+            names.insert_function(*accessor, *name);
+        }
+        builder.add_explicit_names(names);
+        let module: ModuleDef = builder.finish().try_into().unwrap();
+        let files = generate(&module, &TypeScript::default(), &CodegenOptions::default());
+        files.into_iter().find(|f| f.filename == "module.ts").unwrap().code
+    }
+
+    // The server converts `ban2` to `ban_2`, and so does the SDK.
+    let code = module_code(CaseConversionPolicy::SnakeCase, &["ban2"], &[]);
+    assert!(code.contains("spacetimedb.reducer({})"), "{code}");
+    assert!(!code.contains("name:"), "{code}");
+
+    // An explicit name `kick2` differs from the converted `kick_2`.
+    let code = module_code(CaseConversionPolicy::SnakeCase, &["kick2"], &[("kick2", "kick2")]);
+    assert!(code.contains("{ name: \"kick2\" }"), "{code}");
+
+    // Without case conversion the server name stays `banPlayer`.
+    let code = module_code(CaseConversionPolicy::None, &["banPlayer"], &[]);
+    assert!(code.contains("{ name: \"banPlayer\" }"), "{code}");
+}
+
 #[test]
 fn test_typescript_table_handles_are_camel_case() {
     compile_typescript_client(

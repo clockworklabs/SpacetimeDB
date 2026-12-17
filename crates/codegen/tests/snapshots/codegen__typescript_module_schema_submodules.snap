@@ -428,69 +428,69 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const add = spacetimedb.reducer({ name: "add" }, {
+export const add = spacetimedb.reducer({
   name: t.string(),
   age: t.u8(),
 });
 
-export const addPlayer = spacetimedb.reducer({ name: "add_player" }, {
+export const addPlayer = spacetimedb.reducer({
   name: t.string(),
 });
 
-export const addPrivate = spacetimedb.reducer({ name: "add_private" }, {
+export const addPrivate = spacetimedb.reducer({
   name: t.string(),
 });
 
-export const assertCallerIdentityIsModuleIdentity = spacetimedb.reducer({ name: "assert_caller_identity_is_module_identity" }, {});
+export const assertCallerIdentityIsModuleIdentity = spacetimedb.reducer({});
 
-export const deletePlayer = spacetimedb.reducer({ name: "delete_player" }, {
+export const deletePlayer = spacetimedb.reducer({
   id: t.u64(),
 });
 
-export const deletePlayersByName = spacetimedb.reducer({ name: "delete_players_by_name" }, {
+export const deletePlayersByName = spacetimedb.reducer({
   name: t.string(),
 });
 
-export const enqueueIdc = spacetimedb.reducer({ name: "enqueue_idc" }, {
+export const enqueueIdc = spacetimedb.reducer({
   target: t.identity(),
   message: t.string(),
 });
 
-export const expectEnvironment = spacetimedb.reducer({ name: "expect_environment" }, {
+export const expectEnvironment = spacetimedb.reducer({
   key: t.string(),
   expected: t.option(t.string()),
 });
 
-export const listOverAge = spacetimedb.reducer({ name: "list_over_age" }, {
+export const listOverAge = spacetimedb.reducer({
   age: t.u8(),
 });
 
-export const logModuleIdentity = spacetimedb.reducer({ name: "log_module_identity" }, {});
+export const logModuleIdentity = spacetimedb.reducer({});
 
-export const queryPrivate = spacetimedb.reducer({ name: "query_private" }, {});
+export const queryPrivate = spacetimedb.reducer({});
 
-export const sayHello = spacetimedb.reducer({ name: "say_hello" }, {});
+export const sayHello = spacetimedb.reducer({});
 
-export const test = spacetimedb.reducer({ name: "test" }, {
+export const test = spacetimedb.reducer({
   arg: TestA,
   arg2: TestB,
   arg3: NamespaceTestC,
   arg4: NamespaceTestF,
 });
 
-export const testBtreeIndexArgs = spacetimedb.reducer({ name: "test_btree_index_args" }, {});
+export const testBtreeIndexArgs = spacetimedb.reducer({});
 
-export const useSubmodule = spacetimedb.reducer({ name: "use_submodule" }, {
+export const useSubmodule = spacetimedb.reducer({
   value: t.string(),
 });
 
-export const getMySchemaViaHttp = spacetimedb.procedure({ name: "get_my_schema_via_http" }, {}, t.string());
+export const getMySchemaViaHttp = spacetimedb.procedure({}, t.string());
 
-export const readEnvironment = spacetimedb.procedure({ name: "read_environment" }, {
+export const readEnvironment = spacetimedb.procedure({
   key: t.string(),
 }, t.option(t.string()));
 
-export const useSubmoduleProcedure = spacetimedb.procedure({ name: "use_submodule_procedure" }, {}, t.u64());
+export const useSubmoduleProcedure = spacetimedb.procedure({}, t.u64());
 
 export const envReadRootSqlView = spacetimedb.view({ name: "env_read_root_sql_view", public: true }, t.array(EnvReadRootSqlViewRow));
 
@@ -699,17 +699,17 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const envReadReducer = spacetimedb.reducer({ name: "env_read_reducer" }, {});
+export const envReadReducer = spacetimedb.reducer({});
 
-export const libInsert = spacetimedb.reducer({ name: "lib_insert" }, {
+export const libInsert = spacetimedb.reducer({
   value: t.string(),
 });
 
-export const envReadInTx = spacetimedb.procedure({ name: "env_read_in_tx" }, {}, t.string());
+export const envReadInTx = spacetimedb.procedure({}, t.string());
 
-export const envReadProcedure = spacetimedb.procedure({ name: "env_read_procedure" }, {}, t.string());
+export const envReadProcedure = spacetimedb.procedure({}, t.string());
 
-export const libCount = spacetimedb.procedure({ name: "lib_count" }, {}, t.u64());
+export const libCount = spacetimedb.procedure({}, t.u64());
 
 export const envReadSqlView = spacetimedb.view({ name: "env_read_sql_view", public: true }, t.array(EnvReadSqlViewRow));
 

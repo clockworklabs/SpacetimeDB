@@ -108,21 +108,15 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const createPlayer = spacetimedb.reducer(
-  { name: 'create_player' },
-  {
-    name: t.string(),
-    location: Point,
-  }
-);
+export const createPlayer = spacetimedb.reducer({
+  name: t.string(),
+  location: Point,
+});
 
-export const setPlayerAlias = spacetimedb.reducer(
-  { name: 'set_player_alias' },
-  {
-    name: t.string(),
-    alias: t.option(t.string()),
-  }
-);
+export const setPlayerAlias = spacetimedb.reducer({
+  name: t.string(),
+  alias: t.option(t.string()),
+});
 
 export const myUserProcedural = spacetimedb.view(
   { name: 'my_user_procedural', public: true },

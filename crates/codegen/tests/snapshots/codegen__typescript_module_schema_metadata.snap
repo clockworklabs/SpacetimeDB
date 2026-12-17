@@ -103,7 +103,7 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const submitPerson = spacetimedb.reducer({ name: "submit_person" }, {
+export const submitPerson = spacetimedb.reducer({
   person: Person,
 });
 '''

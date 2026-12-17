@@ -47,16 +47,10 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const sendMessage = spacetimedb.reducer(
-  { name: 'send_message' },
-  {
-    text: t.string(),
-  }
-);
+export const sendMessage = spacetimedb.reducer({
+  text: t.string(),
+});
 
-export const setName = spacetimedb.reducer(
-  { name: 'set_name' },
-  {
-    name: t.string(),
-  }
-);
+export const setName = spacetimedb.reducer({
+  name: t.string(),
+});
