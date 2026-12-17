@@ -95,6 +95,28 @@ impl ClientApi {
         Ok(module_def)
     }
 
+    /// Like [`Self::module_def`], but asks for a schema that keeps every accessor name
+    /// when validated again, and returns whether the server did so.
+    ///
+    /// The schema [`Self::module_def`] reads keeps only the accessor names of tables and functions.
+    /// Servers that predate this request ignore it.
+    pub async fn module_def_with_accessor_names(&self) -> anyhow::Result<(RawModuleDefV10, bool)> {
+        let res = self
+            .client
+            .get(self.con.db_uri("schema"))
+            .query(&[("version", "10"), ("accessor_names", "true")])
+            .send()
+            .await?;
+        if res.status().is_client_error() {
+            return Ok((self.module_def().await?, false));
+        }
+        let accessor_names = res
+            .headers()
+            .contains_key(spacetimedb_client_api_messages::http::SCHEMA_ACCESSOR_NAMES_HEADER);
+        let DeserializeWrapper(module_def) = res.json_or_error().await?;
+        Ok((module_def, accessor_names))
+    }
+
     pub async fn call(&self, reducer_name: &str, arg_json: String) -> anyhow::Result<reqwest::Response> {
         Ok(self
             .client
