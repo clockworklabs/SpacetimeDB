@@ -44,7 +44,10 @@ fn snapshot_evicts_other_tables_to_load_pages() -> anyhow::Result<()> {
 
     let tmp = tempdir()?;
     let repo = SnapshotRepository::open(SnapshotsPath::from_path_unchecked(tmp.path()), Identity::ZERO, 42)?;
-    repo.create_snapshot(0, &storage, &mut tables.iter_mut())?.sync_all()?;
+    let dir = repo.create_snapshot(0, &storage, &mut tables.iter_mut())?.sync_all()?;
+    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(0))?;
+    assert_eq!(manifest.version(), CURRENT_SNAPSHOT_VERSION);
+
     let mut snapshot = repo.read_snapshot(0, &pool)?;
     assert_eq!(snapshot.tables.len(), 2);
     for (table, expected) in tables.iter().zip([11_u64, 22_u64]) {

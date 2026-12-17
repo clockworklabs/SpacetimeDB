@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     io,
+    ops::Deref,
     path::{Path, PathBuf},
 };
 
@@ -13,193 +14,85 @@ use spacetimedb_lib::{
     ser::Serializer,
     Identity,
 };
-use spacetimedb_paths::server::SnapshotDirPath;
+use spacetimedb_paths::server::{SnapshotDirPath, SnapshotFilePath};
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
-    blob_store::BlobHash,
-    page::PageMetadata,
     page_pool::PagePool,
-    tiered::{BlobMap, ObjectKey, PageHash, SnapshotObjectReader},
+    tiered::{BlobMap, ObjectKey, SnapshotObjectReader},
 };
 
-use crate::{
-    common, remote::RawObjectProvider, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics, TablePages,
-    CURRENT_MODULE_ABI_VERSION, MAGIC,
-};
+use crate::{common, remote::RawObjectProvider, v0, ObjectType, SnapshotError, SnapshotReadKindMetrics, TablePages};
 
 pub const SNAPSHOT_VERSION: u8 = 1;
 
-#[derive(Clone, Copy)]
-struct Version;
-
-impl Serialize for Version {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u8(SNAPSHOT_VERSION)
-    }
-}
-
-impl<'de> Deserialize<'de> for Version {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let version = u8::deserialize(deserializer)?;
-        if version != SNAPSHOT_VERSION {
-            return Err(de::Error::custom(format!(
-                "snapshot manifest version mismatch: expected {SNAPSHOT_VERSION}, encountered: {version}"
-            )));
-        }
-
-        Ok(Self)
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Snapshot {
-    pub(crate) magic: [u8; 4],
-    version: Version,
-    pub database_identity: Identity,
-    pub replica_id: u64,
-    pub(crate) module_abi_version: [u16; 2],
-    pub tx_offset: TxOffset,
-    pub blobs: Vec<BlobEntry>,
-    pub tables: Vec<TableEntry>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct BlobEntry {
-    pub hash: BlobHash,
-    /// Uncompressed size of the blob.
-    pub size_bytes: u64,
-    pub uses: u64,
-    pub memory_pins: u64,
-    pub disk_pins: u64,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct TableEntry {
-    pub table_id: TableId,
-    /// Slots are indexed by the original page index.
-    pub pages: Vec<Option<PageEntry>>,
-    /// Sum of all blobs referenced by this table.
-    /// Each reference is counted, without deduplication.
-    pub blob_bytes: u64,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct PageEntry {
-    pub hash: blake3::Hash,
-    pub metadata: PageMetadata,
-    /// Sorted blob hashes and their uses on this page.
-    pub blob_refs: Vec<(BlobHash, u16)>,
-}
+/// V1 snapshot manifest.
+///
+/// The manifest remains unchanged from V0.
+/// The storage format uses separate namespaces for pages and blobs.
+#[derive(Clone)]
+pub struct Snapshot(v0::Snapshot);
 
 impl Snapshot {
     pub(super) fn empty(database_identity: Identity, replica_id: u64, tx_offset: TxOffset) -> Self {
-        Self {
-            magic: MAGIC,
-            version: Version,
-            database_identity,
-            replica_id,
-            module_abi_version: CURRENT_MODULE_ABI_VERSION,
-            tx_offset,
-            blobs: Vec::new(),
-            tables: Vec::new(),
-        }
+        let mut manifest = v0::Snapshot::empty(database_identity, replica_id, tx_offset);
+        manifest.version = SNAPSHOT_VERSION;
+        Self(manifest)
     }
 
-    pub(super) fn set_capture(&mut self, captured: spacetimedb_table::tiered::Snapshot) {
-        self.blobs = captured
-            .blobs
-            .into_iter()
-            .map(|blob| BlobEntry {
-                hash: blob.hash,
-                size_bytes: blob.size_bytes,
-                uses: blob.uses,
-                memory_pins: blob.memory_pins,
-                disk_pins: blob.disk_pins,
-            })
-            .collect();
+    pub(super) fn tx_offset_mut(&mut self) -> &mut TxOffset {
+        &mut self.0.tx_offset
+    }
 
-        self.tables = captured
-            .tables
-            .into_iter()
-            .map(|table| TableEntry {
-                table_id: table.id,
-                blob_bytes: table.blob_bytes,
-                pages: table
-                    .pages
-                    .into_iter()
-                    .map(|page| {
-                        page.map(|page| PageEntry {
-                            hash: page.hash.into(),
-                            metadata: page.metadata,
-                            blob_refs: page.blob_refs.as_slice().to_vec(),
-                        })
-                    })
-                    .collect(),
-            })
-            .collect();
+    pub(super) fn set_capture(&mut self, captured: spacetimedb_table::tiered::Snapshot) -> Result<(), SnapshotError> {
+        self.0.set_capture(captured)
     }
 
     pub fn files<'a>(&'a self, repo: &'a SnapshotRepo) -> impl Iterator<Item = (blake3::Hash, PathBuf)> {
         self.objects().map(|key| (key.into(), repo.file_path(key)))
     }
 
-    pub fn objects(&self) -> impl Iterator<Item = ObjectKey> {
-        self.blobs
-            .iter()
-            .map(|entry| ObjectKey::from(entry.hash))
-            .chain(self.page_hashes().map(|hash| {
-                // SAFETY: The manifest identifies this hash as a page address.
-                unsafe { PageHash::from_blake3(hash) }.into()
-            }))
-    }
-
-    pub(super) fn page_hashes(&self) -> impl Iterator<Item = blake3::Hash> + '_ {
-        self.tables
-            .iter()
-            .flat_map(|table| table.pages.iter().flatten().map(|page| page.hash))
-    }
-
-    pub fn total_objects(&self) -> usize {
-        self.blobs.len() + self.page_hashes().count()
-    }
-
     pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
-        let path = repo.root.snapshot_file(self.tx_offset);
+        let path = repo.snapshot_file(self.tx_offset);
+        // Serialize and hash the in-memory `Snapshot` object.
         let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
             cause,
         })?;
-
         common::write_snapshot_file(path, &snapshot_bsatn, overwrite)
     }
 
-    pub(super) fn repo(&self, dir: &SnapshotDirPath) -> io::Result<SnapshotRepo> {
-        SnapshotRepo::open(dir)
+    pub(super) fn database_identity_mut(&mut self) -> &mut Identity {
+        &mut self.0.database_identity
     }
+}
 
-    pub(super) fn reconstruct_blobs(
-        &self,
-        repo: &(impl SnapshotObjectReader + ?Sized),
-        metrics: &mut SnapshotReadKindMetrics,
-    ) -> Result<BlobMap, SnapshotError> {
-        common::reconstruct_blob_store(self.blobs.iter().map(|entry| (entry.hash, entry.uses)), repo, metrics)
+impl Deref for Snapshot {
+    type Target = v0::Snapshot;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
+}
 
-    pub(super) fn reconstruct_tables(
-        &self,
-        repo: &(impl SnapshotObjectReader + ?Sized),
-        page_pool: &PagePool,
-        metrics: &mut SnapshotReadKindMetrics,
-    ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
-        let slots = self.tables.iter().map(|table| {
-            (
-                table.table_id,
-                table.pages.iter().map(|page| page.as_ref().map(|page| page.hash)),
-            )
-        });
+impl Serialize for Snapshot {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
 
-        common::reconstruct_tables(slots, repo, page_pool, metrics)
+impl<'de> Deserialize<'de> for Snapshot {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let manifest = v0::Snapshot::deserialize(deserializer)?;
+        if manifest.version != self::SNAPSHOT_VERSION {
+            return Err(de::Error::custom(format!(
+                "snapshot manifest version mismatch: expected {}, encountered: {}",
+                self::SNAPSHOT_VERSION,
+                manifest.version
+            )));
+        }
+
+        Ok(Self(manifest))
     }
 }
 
@@ -227,6 +120,10 @@ impl SnapshotRepo {
         &self.root.0
     }
 
+    pub(super) fn snapshot_file(&self, offset: TxOffset) -> SnapshotFilePath {
+        self.root.snapshot_file(offset)
+    }
+
     pub fn reconstruct_blobs(
         &self,
         manifest: &Snapshot,
@@ -249,10 +146,6 @@ impl SnapshotRepo {
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
         }
-    }
-
-    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
-        common::parent_repo(&self.root)
     }
 
     pub(super) async fn untyped_object_reader(

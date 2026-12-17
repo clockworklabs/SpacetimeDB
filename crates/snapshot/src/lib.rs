@@ -65,6 +65,7 @@ mod common;
 pub mod remote;
 pub mod v0;
 pub mod v1;
+pub mod v2;
 
 use crate::remote::{verify_snapshot, RawObjectProvider};
 
@@ -241,8 +242,11 @@ impl SnapshotError {
 /// so a snapshot should be a point to which an interval can be applied.
 pub const MAGIC: [u8; 4] = *b"txyz";
 
-/// Snapshot format version number.
-pub const CURRENT_SNAPSHOT_VERSION: u8 = 1;
+/// Snapshot format version used for new snapshots.
+///
+/// Read support for a new version must always be release prior to enabling
+/// writes by incrementing this number.
+pub const CURRENT_SNAPSHOT_VERSION: u8 = v1::SNAPSHOT_VERSION;
 
 /// ABI version of the module from which this snapshot was created, as [MAJOR, MINOR].
 pub const CURRENT_MODULE_ABI_VERSION: [u16; 2] = [7, 0];
@@ -434,16 +438,11 @@ impl ParentRepo {
     /// Determine whether it is safe to hardlink objects from `self` into
     /// `target`.
     ///
-    /// Currently, the only unsafe combination is V1 -> V0, because an object
-    /// with hash `H` can exist both as a blob and a page in V1, but not in V0
-    /// repos.
+    /// A split repository can contain a page and a blob at the same hash.
+    /// The V0 layout has a single namespace, so copying into it needs to
+    /// check for collisions.
     fn can_hardlink_to(&self, target: &WritableSnapshot) -> bool {
-        match (self, &target.inner) {
-            (ParentRepo::V1 { .. }, RepoAndManifest::V0 { .. }) => false,
-            (ParentRepo::V0 { .. }, RepoAndManifest::V0 { .. })
-            | (ParentRepo::V0 { .. }, RepoAndManifest::V1 { .. })
-            | (ParentRepo::V1 { .. }, RepoAndManifest::V1 { .. }) => true,
-        }
+        !matches!((self, &target.inner), (Self::V1(_), RepoAndManifest::V0 { .. }))
     }
 }
 
@@ -456,13 +455,17 @@ enum RepoAndManifest {
         manifest: v1::Snapshot,
         repo: v1::SnapshotRepo,
     },
+    V2 {
+        manifest: v2::Snapshot,
+        repo: v1::SnapshotRepo,
+    },
 }
 
 impl RepoAndManifest {
     fn file_path(&self, key: ObjectKey) -> PathBuf {
         match self {
             Self::V0 { repo, .. } => repo.file_path(key),
-            Self::V1 { repo, .. } => repo.file_path(key),
+            Self::V1 { repo, .. } | Self::V2 { repo, .. } => repo.file_path(key),
         }
     }
 }
@@ -473,7 +476,7 @@ impl RawObjectProvider for RepoAndManifest {
     async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
             Self::V0 { repo, .. } => repo.raw_object_reader(key).await,
-            Self::V1 { repo, .. } => repo.raw_object_reader(key).await,
+            Self::V1 { repo, .. } | Self::V2 { repo, .. } => repo.raw_object_reader(key).await,
         }
     }
 }
@@ -484,7 +487,7 @@ impl SnapshotObjectReader for RepoAndManifest {
     fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
             Self::V0 { repo, .. } => repo.object_reader(key),
-            Self::V1 { repo, .. } => repo.object_reader(key),
+            Self::V1 { repo, .. } | Self::V2 { repo, .. } => repo.object_reader(key),
         }
     }
 }
@@ -493,14 +496,14 @@ impl WritableSnapshot {
     pub fn root(&self) -> &Path {
         match &self.inner {
             RepoAndManifest::V0 { repo, .. } => repo.root(),
-            RepoAndManifest::V1 { repo, .. } => repo.root(),
+            RepoAndManifest::V1 { repo, .. } | RepoAndManifest::V2 { repo, .. } => repo.root(),
         }
     }
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         match &self.inner {
             RepoAndManifest::V0 { repo, .. } => repo.file_path(key),
-            RepoAndManifest::V1 { repo, .. } => repo.file_path(key),
+            RepoAndManifest::V1 { repo, .. } | RepoAndManifest::V2 { repo, .. } => repo.file_path(key),
         }
     }
 
@@ -508,6 +511,7 @@ impl WritableSnapshot {
         match &self.inner {
             RepoAndManifest::V0 { manifest, .. } => manifest.tx_offset,
             RepoAndManifest::V1 { manifest, .. } => manifest.tx_offset,
+            RepoAndManifest::V2 { manifest, .. } => manifest.tx_offset,
         }
     }
 
@@ -515,6 +519,7 @@ impl WritableSnapshot {
         match &self.inner {
             RepoAndManifest::V0 { manifest, .. } => Snapshot::V0(manifest.clone()),
             RepoAndManifest::V1 { manifest, .. } => Snapshot::V1(manifest.clone()),
+            RepoAndManifest::V2 { manifest, .. } => Snapshot::V2(manifest.clone()),
         }
     }
 
@@ -523,12 +528,16 @@ impl WritableSnapshot {
     }
 
     pub fn objects(&self) -> impl Iterator<Item = ObjectKey> {
-        let (v0, v1) = match &self.inner {
-            RepoAndManifest::V0 { manifest, .. } => (Some(manifest.objects()), None),
-            RepoAndManifest::V1 { manifest, .. } => (None, Some(manifest.objects())),
+        let (v0, v1, v2) = match &self.inner {
+            RepoAndManifest::V0 { manifest, .. } => (Some(manifest.objects()), None, None),
+            RepoAndManifest::V1 { manifest, .. } => (None, Some(manifest.objects()), None),
+            RepoAndManifest::V2 { manifest, .. } => (None, None, Some(manifest.objects())),
         };
 
-        v0.into_iter().flatten().chain(v1.into_iter().flatten())
+        v0.into_iter()
+            .flatten()
+            .chain(v1.into_iter().flatten())
+            .chain(v2.into_iter().flatten())
     }
 
     /// Change the database identity of this snapshot.
@@ -546,6 +555,10 @@ impl WritableSnapshot {
                 manifest.write_snapshot_file(&repo, true)
             }
             RepoAndManifest::V1 { mut manifest, repo } => {
+                *manifest.database_identity_mut() = new_identity;
+                manifest.write_snapshot_file(&repo, true)
+            }
+            RepoAndManifest::V2 { mut manifest, repo } => {
                 manifest.database_identity = new_identity;
                 manifest.write_snapshot_file(&repo, true)
             }
@@ -553,29 +566,22 @@ impl WritableSnapshot {
     }
 
     fn object_keys_and_file_paths(&self) -> impl Iterator<Item = (ObjectKey, PathBuf)> {
-        let (v0, v1) = match &self.inner {
-            RepoAndManifest::V0 { manifest, repo } => {
-                (Some(manifest.objects().map(|key| (key, repo.file_path(key)))), None)
-            }
-            RepoAndManifest::V1 { manifest, repo } => {
-                (None, Some(manifest.objects().map(|key| (key, repo.file_path(key)))))
-            }
-        };
-
-        v0.into_iter().flatten().chain(v1.into_iter().flatten())
+        self.objects().map(|key| (key, self.file_path(key)))
     }
 
     fn commit(self) -> Result<(), SnapshotError> {
         match self.inner {
             RepoAndManifest::V0 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
             RepoAndManifest::V1 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
+            RepoAndManifest::V2 { manifest, repo } => manifest.write_snapshot_file(&repo, false),
         }
     }
 
     fn set_capture(&mut self, captured: tiered::Snapshot) -> Result<(), SnapshotError> {
         match &mut self.inner {
             RepoAndManifest::V0 { manifest, .. } => manifest.set_capture(captured),
-            RepoAndManifest::V1 { manifest, .. } => {
+            RepoAndManifest::V1 { manifest, .. } => manifest.set_capture(captured),
+            RepoAndManifest::V2 { manifest, .. } => {
                 manifest.set_capture(captured);
 
                 Ok(())
@@ -665,14 +671,14 @@ impl SnapshotObjectReader for ReadableSnapshot {
 
 enum ReadableSnapshotInner {
     V0(v0::SnapshotRepo),
-    V1(v1::SnapshotRepo),
+    Split(v1::SnapshotRepo),
 }
 
 impl ReadableSnapshotInner {
     async fn untyped_object_reader(&self, hash: blake3::Hash) -> io::Result<<DirTrie as RawObjectProvider>::Reader> {
         match self {
             Self::V0(repo) => repo.untyped_object_reader(hash).await,
-            Self::V1(repo) => repo.untyped_object_reader(hash).await,
+            Self::Split(repo) => repo.untyped_object_reader(hash).await,
         }
     }
 }
@@ -683,7 +689,7 @@ impl RawObjectProvider for ReadableSnapshotInner {
     async fn raw_object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
             Self::V0(repo) => repo.raw_object_reader(key).await,
-            Self::V1(repo) => repo.raw_object_reader(key).await,
+            Self::Split(repo) => repo.raw_object_reader(key).await,
         }
     }
 }
@@ -694,7 +700,7 @@ impl SnapshotObjectReader for ReadableSnapshotInner {
     fn object_reader(&self, key: ObjectKey) -> io::Result<Self::Reader> {
         match self {
             Self::V0(repo) => repo.object_reader(key),
-            Self::V1(repo) => repo.object_reader(key),
+            Self::Split(repo) => repo.object_reader(key),
         }
     }
 }
@@ -703,6 +709,7 @@ impl SnapshotObjectReader for ReadableSnapshotInner {
 pub enum Snapshot {
     V0(v0::Snapshot),
     V1(v1::Snapshot),
+    V2(v2::Snapshot),
 }
 
 impl Snapshot {
@@ -735,6 +742,10 @@ impl Snapshot {
                 manifest.blobs.len(),
                 manifest.tables.iter().map(|table| table.pages.len()).sum(),
             ),
+            Self::V2(manifest) => (
+                manifest.blobs.len(),
+                manifest.tables.iter().map(|table| table.pages.len()).sum(),
+            ),
         };
         let page_count = self.total_objects() - blob_count;
         read_metrics.blob.files = blob_count as u64;
@@ -752,6 +763,7 @@ impl Snapshot {
         let blob_store = match self {
             Self::V0(manifest) => manifest.reconstruct_blobs(reader, &mut read_metrics.blob)?,
             Self::V1(manifest) => manifest.reconstruct_blobs(reader, &mut read_metrics.blob)?,
+            Self::V2(manifest) => manifest.reconstruct_blobs(reader, &mut read_metrics.blob)?,
         };
         read_metrics.blob.read_time = started.elapsed();
 
@@ -759,6 +771,7 @@ impl Snapshot {
         let tables = match self {
             Self::V0(manifest) => manifest.reconstruct_tables(reader, page_pool, &mut read_metrics.page)?,
             Self::V1(manifest) => manifest.reconstruct_tables(reader, page_pool, &mut read_metrics.page)?,
+            Self::V2(manifest) => manifest.reconstruct_tables(reader, page_pool, &mut read_metrics.page)?,
         };
         read_metrics.page.read_time = started.elapsed();
 
@@ -778,6 +791,7 @@ impl Snapshot {
         match CURRENT_SNAPSHOT_VERSION {
             v0::SNAPSHOT_VERSION => Self::V0(v0::Snapshot::empty(database_identity, replica_id, tx_offset)),
             v1::SNAPSHOT_VERSION => Self::V1(v1::Snapshot::empty(database_identity, replica_id, tx_offset)),
+            v2::SNAPSHOT_VERSION => Self::V2(v2::Snapshot::empty(database_identity, replica_id, tx_offset)),
             version => unreachable!("invalid CURRENT_SNAPSHOT_VERSION: {version}"),
         }
     }
@@ -793,7 +807,8 @@ impl Snapshot {
         let mut manifest = Self::empty(database, replica, offset);
         match &mut manifest {
             Self::V0(inner) => inner.set_capture(captured)?,
-            Self::V1(inner) => inner.set_capture(captured),
+            Self::V1(inner) => inner.set_capture(captured)?,
+            Self::V2(inner) => inner.set_capture(captured),
         }
 
         Ok(manifest)
@@ -801,11 +816,15 @@ impl Snapshot {
 
     /// Typed keys required by this manifest, excluding absent page slots.
     pub fn object_keys(&self) -> impl Iterator<Item = ObjectKey> {
-        let (v0, v1) = match self {
-            Self::V0(inner) => (Some(inner.objects()), None),
-            Self::V1(inner) => (None, Some(inner.objects())),
+        let (v0, v1, v2) = match self {
+            Self::V0(inner) => (Some(inner.objects()), None, None),
+            Self::V1(inner) => (None, Some(inner.objects()), None),
+            Self::V2(inner) => (None, None, Some(inner.objects())),
         };
-        v0.into_iter().flatten().chain(v1.into_iter().flatten())
+        v0.into_iter()
+            .flatten()
+            .chain(v1.into_iter().flatten())
+            .chain(v2.into_iter().flatten())
     }
 
     /// Write the same hash-prefixed manifest accepted by `read_from`.
@@ -846,6 +865,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.tx_offset,
             Self::V1(inner) => inner.tx_offset,
+            Self::V2(inner) => inner.tx_offset,
         }
     }
 
@@ -855,7 +875,8 @@ impl Snapshot {
     pub fn tx_offset_mut(&mut self) -> &mut TxOffset {
         match self {
             Self::V0(inner) => &mut inner.tx_offset,
-            Self::V1(inner) => &mut inner.tx_offset,
+            Self::V1(inner) => inner.tx_offset_mut(),
+            Self::V2(inner) => &mut inner.tx_offset,
         }
     }
 
@@ -864,6 +885,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.total_objects(),
             Self::V1(inner) => inner.total_objects(),
+            Self::V2(inner) => inner.total_objects(),
         }
     }
 
@@ -871,6 +893,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.magic,
             Self::V1(inner) => inner.magic,
+            Self::V2(inner) => inner.magic,
         }
     }
 
@@ -879,6 +902,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.version,
             Self::V1(_) => v1::SNAPSHOT_VERSION,
+            Self::V2(_) => v2::SNAPSHOT_VERSION,
         }
     }
 
@@ -886,6 +910,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.database_identity,
             Self::V1(inner) => inner.database_identity,
+            Self::V2(inner) => inner.database_identity,
         }
     }
 
@@ -893,6 +918,7 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.replica_id,
             Self::V1(inner) => inner.replica_id,
+            Self::V2(inner) => inner.replica_id,
         }
     }
 
@@ -900,42 +926,40 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.module_abi_version,
             Self::V1(inner) => inner.module_abi_version,
+            Self::V2(inner) => inner.module_abi_version,
         }
     }
 
     pub fn into_writable(self, dir: &SnapshotDirPath) -> Result<WritableSnapshot, SnapshotError> {
-        match self {
-            Self::V0(inner) => {
-                let repo = inner.repo(dir)?;
-                let parent = repo
-                    .parent()
-                    .inspect_err(|e| warn!("failed to open parent of snapshot {}: {}", inner.tx_offset, e))
-                    .ok()
-                    .flatten();
-                Ok(WritableSnapshot {
-                    parent,
-                    inner: RepoAndManifest::V0 { manifest: inner, repo },
-                })
-            }
-            Self::V1(inner) => {
-                let repo = inner.repo(dir)?;
-                let parent = repo
-                    .parent()
-                    .inspect_err(|e| warn!("failed to open parent of snapshot {}: {}", inner.tx_offset, e))
-                    .ok()
-                    .flatten();
-                Ok(WritableSnapshot {
-                    parent,
-                    inner: RepoAndManifest::V1 { manifest: inner, repo },
-                })
-            }
-        }
+        let offset = self.tx_offset();
+        let inner = match self {
+            Self::V0(manifest) => RepoAndManifest::V0 {
+                repo: manifest.repo(dir)?,
+                manifest,
+            },
+            Self::V1(manifest) => RepoAndManifest::V1 {
+                repo: v1::SnapshotRepo::open(dir)?,
+                manifest,
+            },
+            Self::V2(manifest) => RepoAndManifest::V2 {
+                repo: v1::SnapshotRepo::open(dir)?,
+                manifest,
+            },
+        };
+
+        // A missing or unreadable parent only prevents reusing its object files.
+        let parent = common::parent_repo(dir)
+            .inspect_err(|e| warn!("failed to open parent of snapshot {offset}: {e}"))
+            .ok()
+            .flatten();
+
+        Ok(WritableSnapshot { parent, inner })
     }
 
     pub fn into_readable(self, dir: &SnapshotDirPath) -> Result<ReadableSnapshot, SnapshotError> {
         match self {
             Self::V0(inner) => inner.repo(dir).map(ReadableSnapshotInner::V0),
-            Self::V1(inner) => inner.repo(dir).map(ReadableSnapshotInner::V1),
+            Self::V1(_) | Self::V2(_) => v1::SnapshotRepo::open(dir).map(ReadableSnapshotInner::Split),
         }
         .map_err(Into::into)
         .map(|inner| ReadableSnapshot { inner })
@@ -944,7 +968,7 @@ impl Snapshot {
     pub(crate) fn into_parent_repo(self, dir: &SnapshotDirPath) -> io::Result<ParentRepo> {
         match self {
             Self::V0(inner) => inner.repo(dir).map(ParentRepo::V0),
-            Self::V1(inner) => inner.repo(dir).map(ParentRepo::V1),
+            Self::V1(_) | Self::V2(_) => v1::SnapshotRepo::open(dir).map(ParentRepo::V1),
         }
     }
 }
@@ -954,6 +978,7 @@ impl Serialize for Snapshot {
         match self {
             Self::V0(v0) => v0.serialize(serializer),
             Self::V1(v1) => v1.serialize(serializer),
+            Self::V2(v2) => v2.serialize(serializer),
         }
     }
 }
@@ -1203,8 +1228,8 @@ impl SnapshotRepository {
                 let repo = v.repo(&snapshot_dir)?;
                 snapshot.reconstruct_with(&repo, page_pool, compress_type, metadata_metrics)
             }
-            Snapshot::V1(v) => {
-                let repo = v.repo(&snapshot_dir)?;
+            Snapshot::V1(_) | Snapshot::V2(_) => {
+                let repo = v1::SnapshotRepo::open(&snapshot_dir)?;
                 snapshot.reconstruct_with(&repo, page_pool, compress_type, metadata_metrics)
             }
         }

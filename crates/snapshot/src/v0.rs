@@ -17,8 +17,8 @@ use spacetimedb_table::{
 };
 
 use crate::{
-    common, remote::RawObjectProvider, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages, CURRENT_MODULE_ABI_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
+    common, remote::RawObjectProvider, BlobEntry, ObjectType, SnapshotError, SnapshotReadKindMetrics, TableEntry,
+    TablePages, CURRENT_MODULE_ABI_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
 };
 
 pub const SNAPSHOT_VERSION: u8 = 0;
@@ -203,10 +203,6 @@ impl SnapshotRepo {
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         self.inner.file_path(key.as_bytes())
-    }
-
-    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
-        common::parent_repo(&self.root)
     }
 
     pub(super) fn verify_existing_object(&self, key: ObjectKey) -> io::Result<()> {
