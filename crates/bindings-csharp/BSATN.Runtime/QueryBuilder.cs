@@ -108,7 +108,7 @@ public static class SqlLit
     public static SqlLiteral<U256> Int(U256 value) => new(value.ToString());
 
     public static SqlLiteral<List<byte>> Bytes(List<byte> value) =>
-        new(SqlFormat.FormatHexLiteral(BitConverter.ToString(value.ToArray())));
+        new(SqlFormat.FormatHexLiteral(BitConverter.ToString([.. value])));
 
     public static SqlLiteral<Identity> Identity(Identity value) =>
         new(SqlFormat.FormatHexLiteral(value.ToString()));
