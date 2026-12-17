@@ -3,26 +3,29 @@ use std::{
     fs,
     io::{self, Write as _},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
+use async_trait::async_trait;
 use spacetimedb_fs_utils::dir_trie::DirTrie;
 use spacetimedb_memory_usage::MemoryUsage;
 use spacetimedb_paths::server::TablesDir;
 use spacetimedb_snapshot::FileOrDirPath;
 use spacetimedb_table::tiered::{
     metrics::{DiskOperation, Metrics},
-    Fsync, HardlinkObject,
+    AsyncObjectStore, Fsync, HardlinkObject,
 };
 use spacetimedb_table::{
     blob_store::BlobHash,
     page_pool::PagePool,
     tiered::{Object, ObjectBytes, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, RemoveObject},
 };
+use tokio::task::spawn_blocking;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DiskStorage {
-    pages: DirTrie,
-    blobs: DirTrie,
+    pages: Arc<DirTrie>,
+    blobs: Arc<DirTrie>,
     page_pool: PagePool,
     metrics: Metrics,
 }
@@ -35,8 +38,8 @@ impl DiskStorage {
             return Err(e);
         }
         fs::create_dir_all(&dir)?;
-        let pages = DirTrie::open(dir.0.join("pages"))?;
-        let blobs = DirTrie::open(dir.0.join("blobs"))?;
+        let pages = DirTrie::open(dir.0.join("pages"))?.into();
+        let blobs = DirTrie::open(dir.0.join("blobs"))?.into();
 
         Ok(Self {
             pages,
@@ -203,6 +206,24 @@ impl MemoryUsage for DiskStorage {
         // The page pool is a global resource, so don't count here.
         // Also exclude metrics.
         size_of::<DirTrie>()
+    }
+}
+
+#[async_trait]
+impl AsyncObjectStore for DiskStorage {
+    async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+        let this = self.clone();
+        spawn_blocking(move || this.stat(key)).await.unwrap()
+    }
+
+    async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+        let this = self.clone();
+        spawn_blocking(move || this.read(key)).await.unwrap()
+    }
+
+    async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+        let this = self.clone();
+        spawn_blocking(move || this.write(object)).await.unwrap()
     }
 }
 

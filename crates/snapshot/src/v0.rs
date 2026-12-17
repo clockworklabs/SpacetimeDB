@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -11,6 +11,7 @@ use spacetimedb_paths::server::SnapshotDirPath;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
+    page::Page,
     page_pool::PagePool,
     tiered::{self, BlobMap, ObjectKey, SnapshotObjectReader},
 };
@@ -202,6 +203,34 @@ impl SnapshotRepo {
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         self.inner.file_path(key.as_bytes())
+    }
+
+    pub(super) fn verify_existing_object(&self, key: ObjectKey) -> io::Result<()> {
+        let mut reader = self.object_reader(key)?;
+
+        // Page addresses hash the decoded page. Blob addresses hash the raw blob bytes.
+        let matches_key = match key {
+            ObjectKey::Page(hash) => {
+                let mut bytes = Vec::new();
+                reader.read_to_end(&mut bytes)?;
+                PagePool::new(Some(size_of::<Page>()))
+                    .take_deserialize_from(&bytes)
+                    .is_ok_and(|page| page.content_hash().as_bytes() == hash.as_bytes())
+            }
+            ObjectKey::Blob(hash) => {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update_reader(reader)?.finalize().as_bytes() == hash.as_bytes()
+            }
+        };
+
+        if !matches_key {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} contains a different object", self.file_path(key).display()),
+            ));
+        }
+
+        Ok(())
     }
 
     pub(super) async fn untyped_object_reader(

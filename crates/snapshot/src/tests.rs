@@ -44,8 +44,14 @@ fn snapshot_evicts_other_tables_to_load_pages() -> anyhow::Result<()> {
 
     let tmp = tempdir()?;
     let repo = SnapshotRepository::open(SnapshotsPath::from_path_unchecked(tmp.path()), Identity::ZERO, 42)?;
-    let dir = repo.create_snapshot(0, &storage, &mut tables.iter_mut())?.sync_all()?;
-    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(0))?;
+    let pending = repo.create_snapshot(0, storage.clone(), &mut tables.iter_mut())?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .unwrap()
+        .block_on(pending)?;
+
+    let (manifest, _) = Snapshot::read_from_file(&repo.snapshot_dir_path(0).snapshot_file(0))?;
     assert_eq!(manifest.version(), CURRENT_SNAPSHOT_VERSION);
 
     let mut snapshot = repo.read_snapshot(0, &pool)?;
