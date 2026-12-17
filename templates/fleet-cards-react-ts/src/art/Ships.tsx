@@ -1,0 +1,254 @@
+import type { ReactNode } from 'react';
+import { CardCode } from '../../spacetimedb/src/codes';
+import './art.css';
+
+export function Mirrored({
+  children,
+  width = 120,
+}: {
+  children: ReactNode;
+  width?: number;
+}) {
+  return (
+    <>
+      <g>{children}</g>
+      <g transform={`matrix(-1 0 0 1 ${width} 0)`}>{children}</g>
+    </>
+  );
+}
+
+function ScrapDrone() {
+  return (
+    <>
+      <Mirrored>
+        <polygon
+          className="p2"
+          points="44,60 29,52 24,36 30,24 37,28 33,37 37,46 47,50"
+        />
+        <polygon className="p3" points="30,24 35,14 40,22 37,28" />
+        <polygon className="p3" points="41,70 33,73 33,88 41,90" />
+      </Mirrored>
+      <polygon
+        className="p1"
+        points="50,44 70,44 80,54 80,74 70,84 50,84 40,74 40,54"
+      />
+      <polygon className="p2" points="60,44 70,44 80,54 80,66 60,66" />
+      <path className="seam" d="M40 66H60M60 66V84M47 77H55" />
+      <polygon className="p4" points="53,84 67,84 65,92 55,92" />
+      <path className="seam" d="M72 47L81 33" />
+      <circle className="lamp" cx="81" cy="33" r="2.2" />
+      <circle className="p4" cx="55" cy="57" r="7.5" />
+      <circle className="lamp" cx="55" cy="57" r="4.2" />
+    </>
+  );
+}
+
+function LaserScout() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="p2" points="55,60 31,86 31,95 43,90 55,84" />
+        <polygon className="lamp" points="31,86 27,82 27,97 31,95" />
+        <path className="seam" d="M50 68L38 88" />
+        <polygon className="p3" points="56,38 46,48 56,48" />
+      </Mirrored>
+      <rect className="gun" x="58.4" y="6" width="3.2" height="14" />
+      <circle className="lamp" cx="60" cy="6" r="3" />
+      <polygon
+        className="p1"
+        points="60,16 64.5,32 67,62 67,90 63,98 57,98 53,90 53,62 55.5,32"
+      />
+      <polygon
+        className="glass"
+        points="60,34 63.5,45 62.5,57 57.5,57 56.5,45"
+      />
+      <path className="seam" d="M53 68H67M60 68V92" />
+      <polygon className="p4" points="56,97 64,97 63,103 57,103" />
+    </>
+  );
+}
+
+function ShotgunCorvette() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="gun" points="43,44 30,19 36,16 50,42" />
+        <polygon className="p4" points="28,20 37,15 35,10 26,15" />
+      </Mirrored>
+      <rect className="gun" x="56.5" y="10" width="7" height="34" />
+      <rect className="p4" x="55" y="6" width="10" height="6" />
+      <polygon className="p3" points="38,40 82,40 87,51 33,51" />
+      <Mirrored>
+        <polygon className="p2" points="34,51 23,63 23,85 34,93 45,93 45,51" />
+        <rect className="lamp" x="25.5" y="67" width="3" height="11" />
+        <polygon className="p4" points="43,95 53,95 52,101 44,101" />
+      </Mirrored>
+      <polygon className="p1" points="45,51 75,51 80,71 76,97 44,97 40,71" />
+      <polygon className="glass" points="54,58 66,58 68,68 52,68" />
+      <path className="seam" d="M42 78H78M60 78V97M38 44H82" />
+    </>
+  );
+}
+
+function ShieldTender() {
+  return (
+    <>
+      <circle className="ring" cx="60" cy="56" r="35" />
+      <Mirrored>
+        <polygon className="p3" points="48,50 27,42 25,49 48,60" />
+        <polygon className="p3" points="48,66 28,74 31,80 48,74" />
+        <circle className="p4" cx="29" cy="34" r="5.5" />
+        <circle className="field" cx="29" cy="34" r="3" />
+        <circle className="p4" cx="31" cy="80" r="5.5" />
+        <circle className="field" cx="31" cy="80" r="3" />
+      </Mirrored>
+      <polygon
+        className="p1"
+        points="60,24 72,33 77,56 72,85 65,95 55,95 48,85 43,56 48,33"
+      />
+      <polygon className="glass" points="55.5,30 64.5,30 66.5,39 53.5,39" />
+      <path className="seam" d="M47 74H73M60 74V94" />
+      <circle className="p4" cx="60" cy="56" r="11" />
+      <circle className="field" cx="60" cy="56" r="7.5" />
+      <polygon className="p4" points="54,94 66,94 64,100 56,100" />
+    </>
+  );
+}
+
+function MissileFrigate() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="lamp" points="22.5,41 26.5,29 30.5,41" />
+        <polygon className="lamp" points="31.5,41 35.5,29 39.5,41" />
+        <rect className="p2" x="21" y="40" width="20" height="47" />
+        <path className="seam" d="M21 52H41M21 64H41M21 76H41M31 40V87" />
+        <polygon className="p3" points="41,54 49,52 49,71 41,73" />
+        <polygon className="p4" points="50,99 58,99 57,105 51,105" />
+      </Mirrored>
+      <polygon
+        className="p1"
+        points="60,10 68,25 72,50 72,92 66,101 54,101 48,92 48,50 52,25"
+      />
+      <polygon className="glass" points="56,30 64,30 66,44 54,44" />
+      <polygon className="p2" points="53,56 67,56 67,82 53,82" />
+      <path className="seam" d="M53 69H67M48 88H72" />
+      <circle className="lamp" cx="60" cy="62.5" r="1.8" />
+      <circle className="lamp" cx="60" cy="75.5" r="1.8" />
+    </>
+  );
+}
+
+function Sniper() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="p2" points="52,86 29,102 29,109 52,100" />
+        <rect className="lamp" x="26" y="101" width="3" height="9" />
+        <polygon className="p3" points="52,70 39,77 39,84 52,81" />
+        <polygon className="p3" points="56,48 50,55 50,66 56,66" />
+      </Mirrored>
+      <rect className="gun" x="57.4" y="6" width="5.2" height="62" />
+      <rect className="p4" x="55" y="3" width="10" height="7" />
+      <rect className="p3" x="56" y="24" width="8" height="3.4" />
+      <rect className="p3" x="56" y="40" width="8" height="3.4" />
+      <path className="charge" d="M60 11V22M60 29V38M60 45V60" />
+      <polygon
+        className="p1"
+        points="54,62 66,62 70,74 70,99 64,109 56,109 50,99 50,74"
+      />
+      <path className="seam" d="M50 90H70" />
+      <circle className="p4" cx="60" cy="77" r="6.2" />
+      <circle className="glass" cx="60" cy="77" r="4" />
+    </>
+  );
+}
+
+function ArmoredCruiser() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="p2" points="35,28 16,44 11,84 21,101 37,101" />
+        <polygon className="p3" points="30,41 21,50 18,80 30,87" />
+        <rect className="lamp" x="12.5" y="60" width="3" height="14" />
+      </Mirrored>
+      <polygon
+        className="p1"
+        points="48,9 72,9 84,26 88,60 84,100 72,108 48,108 36,100 32,60 36,26"
+      />
+      <polygon className="p2" points="48,9 72,9 79,24 41,24" />
+      <polygon className="p2" points="50,33 70,33 75,60 70,93 50,93 45,60" />
+      <polygon className="glass" points="54,38 66,38 68,48 52,48" />
+      <path className="seam" d="M33 60H45M75 60H87M41 24H79M50 82H70" />
+      <Mirrored>
+        <rect className="gun" x="39.8" y="52" width="2.6" height="14" />
+        <circle className="p3" cx="41" cy="70" r="5" />
+      </Mirrored>
+      <rect className="gun" x="56" y="54" width="2.8" height="14" />
+      <rect className="gun" x="61.2" y="54" width="2.8" height="14" />
+      <circle className="p3" cx="60" cy="71" r="7" />
+      <circle className="lamp" cx="60" cy="71" r="2.2" />
+    </>
+  );
+}
+
+function Bomber() {
+  return (
+    <>
+      <Mirrored>
+        <polygon className="p2" points="56,30 20,62 4,66 4,81 24,91 56,93" />
+        <polygon className="p1" points="56,30 20,62 24,69 56,43" />
+        <polygon className="lamp" points="4,66 8,65 8,83 4,81" />
+        <rect className="p3" x="36" y="71" width="10" height="27" />
+        <rect className="p3" x="23" y="76" width="8" height="18" />
+        <path className="seam" d="M12 70L33 62" />
+        <ellipse className="lamp" cx="18" cy="76" rx="3" ry="6" />
+      </Mirrored>
+      <polygon
+        className="p1"
+        points="60,14 70,28 72,60 70,96 60,105 50,96 48,60 50,28"
+      />
+      <polygon className="glass" points="60,20 66,30 66,38 54,38 54,30" />
+      <rect className="p4" x="53" y="47" width="14" height="42" />
+      <circle className="lamp" cx="60" cy="55" r="4.6" />
+      <circle className="lamp" cx="60" cy="68" r="4.6" />
+      <circle className="lamp" cx="60" cy="81" r="4.6" />
+      <path className="seam" d="M55.4 55H64.6M55.4 68H64.6M55.4 81H64.6" />
+    </>
+  );
+}
+
+type Size = 'light' | 'heavy';
+
+const SHIPS: Partial<Record<CardCode, [() => ReactNode, Size?]>> = {
+  [CardCode.ScrapDrone]: [ScrapDrone, 'light'],
+  [CardCode.LaserScout]: [LaserScout, 'light'],
+  [CardCode.ShotgunCorvette]: [ShotgunCorvette, 'light'],
+  [CardCode.ShieldTender]: [ShieldTender, 'light'],
+  [CardCode.MissileFrigate]: [MissileFrigate],
+  [CardCode.Sniper]: [Sniper],
+  [CardCode.ArmoredCruiser]: [ArmoredCruiser],
+  [CardCode.Bomber]: [Bomber, 'heavy'],
+};
+
+function UnknownShip() {
+  return (
+    <>
+      <polygon className="p1" points="60,18 78,84 60,94 42,84" />
+      <polygon className="glass" points="60,40 65,56 55,56" />
+    </>
+  );
+}
+
+export function ShipArt({ card }: { card: number }) {
+  const [Drawing, size] = SHIPS[card as CardCode] ?? [UnknownShip];
+  return (
+    <svg
+      className={size ? `ship-art ${size}` : 'ship-art'}
+      viewBox="0 0 120 120"
+      aria-hidden="true"
+    >
+      <Drawing />
+    </svg>
+  );
+}
