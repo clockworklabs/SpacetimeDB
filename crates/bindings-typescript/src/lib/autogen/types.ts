@@ -158,6 +158,8 @@ export const Lifecycle = __t.enum('Lifecycle', {
   Init: __t.unit(),
   OnConnect: __t.unit(),
   OnDisconnect: __t.unit(),
+  AllowFileUpload: __t.unit(),
+  AllowFileDelete: __t.unit(),
 });
 export type Lifecycle = __Infer<typeof Lifecycle>;
 

@@ -40,18 +40,18 @@ namespace SpacetimeDB
         internal void AddSnapshotDeletes(ParsedDatabaseUpdate update);
 
         /// <summary>
-        /// Parses an insert-only table update and applies the results to the specified parsed database update.
+        /// Parses inserted rows and applies them to the specified parsed database update.
         /// </summary>
-        /// <param name="update">The table update containing insert operations.</param>
+        /// <param name="inserts">The inserted rows.</param>
         /// <param name="dbOps">The parsed database update to apply changes to.</param>
-        internal void ParseInsertOnly(TableUpdate update, ParsedDatabaseUpdate dbOps);
+        internal void ParseInsertOnly(BsatnRowList inserts, ParsedDatabaseUpdate dbOps);
 
         /// <summary>
-        /// Parses a delete-only table update and applies the results to the specified parsed database update.
+        /// Parses deleted rows and applies them to the specified parsed database update.
         /// </summary>
-        /// <param name="update">The table update containing delete operations.</param>
+        /// <param name="deletes">The deleted rows.</param>
         /// <param name="dbOps">The parsed database update to apply changes to.</param>
-        internal void ParseDeleteOnly(TableUpdate update, ParsedDatabaseUpdate dbOps);
+        internal void ParseDeleteOnly(BsatnRowList deletes, ParsedDatabaseUpdate dbOps);
 
         /// <summary>
         /// Parses a general table update (insert, delete) and applies the results to the specified parsed database update.
@@ -323,72 +323,36 @@ namespace SpacetimeDB
         }
 
         /// <summary>
-        /// Parses an insert-only table update and applies the results to the specified parsed database update.
+        /// Parses inserted rows and applies them to the specified parsed database update.
         /// </summary>
-        /// <param name="update">The table update containing insert operations.</param>
+        /// <param name="inserts">The inserted rows.</param>
         /// <param name="dbOps">The parsed database update to apply changes to.</param>
-        void IRemoteTableHandle.ParseInsertOnly(TableUpdate update, ParsedDatabaseUpdate dbOps)
+        void IRemoteTableHandle.ParseInsertOnly(BsatnRowList inserts, ParsedDatabaseUpdate dbOps)
         {
             var delta = (ParsedTableUpdate)dbOps.UpdateForTable(this);
-
-            foreach (var rowSet in update.Rows)
+            var (reader, rowCount) = CompressionHelpers.ParseRowList(inserts);
+            for (var i = 0; i < rowCount; i++)
             {
-                if (rowSet is TableUpdateRows.PersistentTable(var persistent))
-                {
-                    if (persistent.Deletes.RowsData.Count > 0)
-                    {
-                        Log.Warn("Non-insert during an insert-only server message!");
-                    }
-                    var (insertReader, insertRowCount) = CompressionHelpers.ParseRowList(persistent.Inserts);
-                    for (var i = 0; i < insertRowCount; i++)
-                    {
-                        CompressionHelpers.SeekRow(insertReader, persistent.Inserts, i);
-                        var obj = Decode(insertReader, out var pk);
-                        delta.Delta.Add(pk, obj);
-                    }
-                }
-                else if (rowSet is TableUpdateRows.EventTable(var events))
-                {
-                    var (eventReader, eventRowCount) = CompressionHelpers.ParseRowList(events.Events);
-                    delta.EventRows ??= new();
-                    for (var i = 0; i < eventRowCount; i++)
-                    {
-                        CompressionHelpers.SeekRow(eventReader, events.Events, i);
-                        var obj = DecodeValue(eventReader);
-                        delta.EventRows.Add(obj);
-                    }
-                }
+                CompressionHelpers.SeekRow(reader, inserts, i);
+                var obj = Decode(reader, out var pk);
+                delta.Delta.Add(pk, obj);
             }
         }
 
         /// <summary>
-        /// Parses a delete-only table update and applies the results to the specified parsed database update.
+        /// Parses deleted rows and applies them to the specified parsed database update.
         /// </summary>
-        /// <param name="update">The table update containing delete operations.</param>
+        /// <param name="deletes">The deleted rows.</param>
         /// <param name="dbOps">The parsed database update to apply changes to.</param>
-        void IRemoteTableHandle.ParseDeleteOnly(TableUpdate update, ParsedDatabaseUpdate dbOps)
+        void IRemoteTableHandle.ParseDeleteOnly(BsatnRowList deletes, ParsedDatabaseUpdate dbOps)
         {
             var delta = (ParsedTableUpdate)dbOps.UpdateForTable(this);
-            foreach (var rowSet in update.Rows)
+            var (reader, rowCount) = CompressionHelpers.ParseRowList(deletes);
+            for (var i = 0; i < rowCount; i++)
             {
-                if (rowSet is TableUpdateRows.PersistentTable(var persistent))
-                {
-                    if (persistent.Inserts.RowsData.Count > 0)
-                    {
-                        Log.Warn("Non-delete during a delete-only operation!");
-                    }
-                    var (deleteReader, deleteRowCount) = CompressionHelpers.ParseRowList(persistent.Deletes);
-                    for (var i = 0; i < deleteRowCount; i++)
-                    {
-                        CompressionHelpers.SeekRow(deleteReader, persistent.Deletes, i);
-                        var obj = Decode(deleteReader, out var pk);
-                        delta.Delta.Remove(pk, obj);
-                    }
-                }
-                else if (rowSet is TableUpdateRows.EventTable(var events))
-                {
-                    // Event tables never have deletes; ignore event rows in delete-only context.
-                }
+                CompressionHelpers.SeekRow(reader, deletes, i);
+                var obj = Decode(reader, out var pk);
+                delta.Delta.Remove(pk, obj);
             }
         }
 
@@ -526,7 +490,7 @@ namespace SpacetimeDB
             }
             catch (Exception e)
             {
-                var deltaString = parsedTableUpdate.ToString();
+                var deltaString = parsedTableUpdate.ToString() ?? "";
                 deltaString = deltaString[..Math.Min(deltaString.Length, 10_000)];
                 var entriesString = Entries.ToString();
                 entriesString = entriesString[..Math.Min(entriesString.Length, 10_000)];
