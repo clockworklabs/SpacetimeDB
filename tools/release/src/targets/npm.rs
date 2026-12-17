@@ -59,7 +59,6 @@ impl NpmRelease {
             cmd.args(["--dry-run", "--force"]);
         }
         // Releases run from a detached HEAD, and the worktree may not be clean, so pnpm's git checks would fail.
-        // We don't use --no-git-checks because pnpm forwards it to npm, and npm 12 rejects unknown flags.
         println!("Disabling pnpm's git checks with npm_config_git_checks=false");
         cmd.env("npm_config_git_checks", "false");
         cmd.current_dir(sdk_dir);
