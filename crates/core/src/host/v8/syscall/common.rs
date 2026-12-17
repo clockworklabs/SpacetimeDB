@@ -707,11 +707,9 @@ pub fn procedure_start_mut_tx(
 ) -> SysCallResult<u64> {
     let env = get_env(scope)?;
 
-    env.instance_env.start_mutable_tx()?;
+    let timestamp = env.instance_env.start_mutable_tx()?;
 
-    let timestamp = Timestamp::now().to_micros_since_unix_epoch() as u64;
-
-    Ok(timestamp)
+    Ok(timestamp.to_micros_since_unix_epoch() as u64)
 }
 
 pub fn procedure_abort_mut_tx(scope: &mut PinScope<'_, '_>, _args: FunctionCallbackArguments<'_>) -> SysCallResult<()> {

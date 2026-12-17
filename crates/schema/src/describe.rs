@@ -76,6 +76,8 @@ impl fmt::Display for TypeName<'_> {
             AlgebraicTypeUse::Timestamp => f.write_str("Timestamp"),
             AlgebraicTypeUse::TimeDuration => f.write_str("TimeDuration"),
             AlgebraicTypeUse::Uuid => f.write_str("Uuid"),
+            AlgebraicTypeUse::FileRef => f.write_str("FileRef"),
+            AlgebraicTypeUse::FileId => f.write_str("FileId"),
             AlgebraicTypeUse::Unit => f.write_str("()"),
             AlgebraicTypeUse::Never => f.write_str("Never"),
             AlgebraicTypeUse::String => f.write_str("String"),
@@ -905,6 +907,8 @@ fn reachable_types<'a>(
             | AlgebraicTypeUse::Timestamp
             | AlgebraicTypeUse::TimeDuration
             | AlgebraicTypeUse::Uuid
+            | AlgebraicTypeUse::FileRef
+            | AlgebraicTypeUse::FileId
             | AlgebraicTypeUse::Unit
             | AlgebraicTypeUse::Never
             | AlgebraicTypeUse::String
@@ -1073,6 +1077,8 @@ mod tests {
             (AlgebraicTypeUse::Timestamp, "Timestamp"),
             (AlgebraicTypeUse::TimeDuration, "TimeDuration"),
             (AlgebraicTypeUse::Uuid, "Uuid"),
+            (AlgebraicTypeUse::FileRef, "FileRef"),
+            (AlgebraicTypeUse::FileId, "FileId"),
         ];
         for (ty, expected) in cases {
             assert_eq!(name_of(&def, &ty), expected);
