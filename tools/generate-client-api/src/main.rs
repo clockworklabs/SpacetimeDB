@@ -102,14 +102,6 @@ fn main() -> Result<()> {
         None,
     )?;
 
-    // Protocol schemas are used by the SDK itself; importing the root SDK
-    // here would create a runtime cycle through the connection implementation.
-    let module_schema = Path::new(out_dir).join("module.ts");
-    let code = fs::read_to_string(&module_schema)?
-        .replace("'spacetimedb/schema'", "'../../schema/module.ts'")
-        .replace("\"spacetimedb/schema\"", "\"../../schema/module.ts\"");
-    fs::write(module_schema, code)?;
-
     // 5) Replace "spacetimedb" references under out_dir
     let opts = ReplaceOptions {
         dry_run: false,

@@ -3,7 +3,7 @@
 
 /* eslint-disable */
 /* tslint:disable */
-import { schema, t } from '../../schema/module.ts';
+import { schema, t } from '../../schema/index.ts';
 
 export const RowSizeHint = t.enum('RowSizeHint', {
   FixedSize: t.u16(),
