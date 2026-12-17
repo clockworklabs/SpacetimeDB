@@ -342,6 +342,36 @@ metrics_group!(
         #[labels(node_id: str)]
         pub jemalloc_resident_bytes: IntGaugeVec,
 
+        #[name = spacetime_process_rss_anon_bytes]
+        #[help = "Resident anonymous memory of the process (RssAnon in /proc/self/status); Linux only"]
+        #[labels(node_id: str)]
+        pub process_rss_anon_bytes: IntGaugeVec,
+
+        #[name = spacetime_process_rss_file_bytes]
+        #[help = "Resident file-backed memory of the process (RssFile in /proc/self/status); Linux only"]
+        #[labels(node_id: str)]
+        pub process_rss_file_bytes: IntGaugeVec,
+
+        #[name = spacetime_process_rss_shmem_bytes]
+        #[help = "Resident shared memory of the process (RssShmem in /proc/self/status); Linux only"]
+        #[labels(node_id: str)]
+        pub process_rss_shmem_bytes: IntGaugeVec,
+
+        #[name = glibc_malloc_allocated_bytes]
+        #[help = "Bytes in use from glibc malloc, which serves C/C++ code such as V8 and which jemalloc does not see; Linux with glibc only"]
+        #[labels(node_id: str)]
+        pub glibc_malloc_allocated_bytes: IntGaugeVec,
+
+        #[name = glibc_malloc_system_bytes]
+        #[help = "Bytes glibc malloc has obtained from the OS, including free space it has not returned; Linux with glibc only"]
+        #[labels(node_id: str)]
+        pub glibc_malloc_system_bytes: IntGaugeVec,
+
+        #[name = glibc_mallinfo_duration_seconds]
+        #[help = "How long the last glibc mallinfo2 call took; it walks every free list while holding each arena's lock; Linux with glibc only"]
+        #[labels(node_id: str)]
+        pub glibc_mallinfo_duration_seconds: GaugeVec,
+
         #[name = page_pool_resident_bytes]
         #[help = "Total memory used by the page pool"]
         #[labels(node_id: str)]
@@ -778,6 +808,10 @@ static SPAWN_JEMALLOC_GUARD: Once = Once::new();
 pub fn spawn_jemalloc_stats(_node_id: String) {
     #[cfg(not(target_env = "msvc"))]
     SPAWN_JEMALLOC_GUARD.call_once(|| {
+        // Also report process-wide memory, so it can be compared against jemalloc.
+        #[cfg(target_os = "linux")]
+        process_memory::spawn_sampler(_node_id.clone());
+
         spawn(async move {
             let allocated_bytes = WORKER_METRICS.jemalloc_allocated_bytes.with_label_values(&_node_id);
             let resident_bytes = WORKER_METRICS.jemalloc_resident_bytes.with_label_values(&_node_id);
@@ -799,6 +833,155 @@ pub fn spawn_jemalloc_stats(_node_id: String) {
             }
         });
     });
+}
+
+/// Process-wide memory stats that jemalloc can't see.
+///
+/// jemalloc only serves Rust allocations.
+/// C/C++ code (notably V8) allocates through glibc malloc,
+/// and wasmtime maps linear memory, code and stacks directly with `mmap`.
+/// Comparing RSS against jemalloc and glibc shows how much memory is outside both allocators.
+#[cfg(target_os = "linux")]
+mod process_memory {
+    use super::WORKER_METRICS;
+    use prometheus::IntGauge;
+    use std::time::Duration;
+
+    /// How often to sample.
+    ///
+    /// `mallinfo2` takes time proportional to the number of free chunks glibc holds,
+    /// and blocks allocations in each arena while it walks it.
+    /// On a heavily fragmented heap that can be hundreds of milliseconds,
+    /// so sample rarely; this metric is for spotting slow growth.
+    const INTERVAL: Duration = Duration::from_secs(60);
+
+    /// Samples on a dedicated thread rather than a tokio task,
+    /// so a slow `mallinfo2` can't stall an async worker.
+    pub(super) fn spawn_sampler(node_id: String) {
+        let spawned = std::thread::Builder::new()
+            .name("proc-mem-stats".into())
+            .spawn(move || {
+                let gauges = Gauges::new(&node_id);
+                loop {
+                    gauges.record();
+                    std::thread::sleep(INTERVAL);
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("failed to spawn process memory stats thread: {e}");
+        }
+    }
+
+    struct Gauges {
+        rss_anon: IntGauge,
+        rss_file: IntGauge,
+        rss_shmem: IntGauge,
+        #[cfg(target_env = "gnu")]
+        glibc_allocated: IntGauge,
+        #[cfg(target_env = "gnu")]
+        glibc_system: IntGauge,
+        #[cfg(target_env = "gnu")]
+        glibc_mallinfo_duration: prometheus::Gauge,
+    }
+
+    impl Gauges {
+        fn new(node_id: &str) -> Self {
+            Self {
+                rss_anon: WORKER_METRICS.process_rss_anon_bytes.with_label_values(node_id),
+                rss_file: WORKER_METRICS.process_rss_file_bytes.with_label_values(node_id),
+                rss_shmem: WORKER_METRICS.process_rss_shmem_bytes.with_label_values(node_id),
+                #[cfg(target_env = "gnu")]
+                glibc_allocated: WORKER_METRICS.glibc_malloc_allocated_bytes.with_label_values(node_id),
+                #[cfg(target_env = "gnu")]
+                glibc_system: WORKER_METRICS.glibc_malloc_system_bytes.with_label_values(node_id),
+                #[cfg(target_env = "gnu")]
+                glibc_mallinfo_duration: WORKER_METRICS
+                    .glibc_mallinfo_duration_seconds
+                    .with_label_values(node_id),
+            }
+        }
+
+        fn record(&self) {
+            match std::fs::read_to_string("/proc/self/status") {
+                Ok(status) => {
+                    let rss = Rss::parse(&status);
+                    self.rss_anon.set(rss.anon as i64);
+                    self.rss_file.set(rss.file as i64);
+                    self.rss_shmem.set(rss.shmem as i64);
+                }
+                Err(e) => log::warn!("failed to read /proc/self/status: {e}"),
+            }
+
+            #[cfg(target_env = "gnu")]
+            {
+                let start = std::time::Instant::now();
+                // SAFETY: `mallinfo2` has no preconditions; it only reads allocator state.
+                let info = unsafe { libc::mallinfo2() };
+                self.glibc_mallinfo_duration.set(start.elapsed().as_secs_f64());
+                // `uordblks` and `arena` cover the malloc arenas,
+                // `hblkhd` covers large chunks that glibc maps directly.
+                self.glibc_allocated.set((info.uordblks + info.hblkhd) as i64);
+                self.glibc_system.set((info.arena + info.hblkhd) as i64);
+            }
+        }
+    }
+
+    /// Resident memory breakdown from `/proc/self/status`, in bytes.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Rss {
+        anon: u64,
+        file: u64,
+        shmem: u64,
+    }
+
+    impl Rss {
+        fn parse(status: &str) -> Self {
+            let mut rss = Self::default();
+            for line in status.lines() {
+                let Some((key, value)) = line.split_once(':') else {
+                    continue;
+                };
+                let field = match key {
+                    "RssAnon" => &mut rss.anon,
+                    "RssFile" => &mut rss.file,
+                    "RssShmem" => &mut rss.shmem,
+                    _ => continue,
+                };
+                if let Some(kb) = value
+                    .trim()
+                    .strip_suffix("kB")
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                {
+                    *field = kb * 1024;
+                }
+            }
+            rss
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::Rss;
+
+        #[test]
+        fn parses_rss_fields() {
+            let status = "Name:\tspacetimedb\nVmRSS:\t   12345 kB\nRssAnon:\t    1000 kB\nRssFile:\t     200 kB\nRssShmem:\t       3 kB\nThreads:\t42\n";
+            assert_eq!(
+                Rss::parse(status),
+                Rss {
+                    anon: 1000 * 1024,
+                    file: 200 * 1024,
+                    shmem: 3 * 1024,
+                }
+            );
+        }
+
+        #[test]
+        fn reads_own_status() {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            assert!(Rss::parse(&status).anon > 0);
+        }
+    }
 }
 
 static SPAWN_PAGE_POOL_GUARD: Once = Once::new();
