@@ -56,7 +56,9 @@ impl NpmRelease {
         cmd.arg("publish");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
-            cmd.args(["--dry-run", "--force"]);
+            cmd.args(["publish", "--dry-run", "--force"]);
+        } else {
+            cmd.args(["publish", "--no-git-checks"]);
         }
         // The publish step here runs from a detached head without a clean git worktree,
         // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
