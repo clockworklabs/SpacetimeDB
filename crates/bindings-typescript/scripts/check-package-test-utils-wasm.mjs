@@ -20,7 +20,8 @@ try {
 } finally {
   rmSync(npmCache, { force: true, recursive: true });
 }
-const [pack] = JSON.parse(output);
+// npm 11 prints an array of pack results; npm 12 prints an object keyed by package name.
+const [pack] = Object.values(JSON.parse(output));
 const packagedFiles = new Set(pack.files.map(file => file.path));
 const basename = 'spacetimedb_portable_datastore_wasm';
 const requiredFiles = [
