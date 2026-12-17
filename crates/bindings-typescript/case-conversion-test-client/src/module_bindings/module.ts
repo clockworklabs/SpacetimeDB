@@ -96,12 +96,15 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const addPerson2 = spacetimedb.reducer({
-  first3Name: t.string(),
-  playerRef: t.u32(),
-  ageValue: t.u8(),
-  scoreTotal: t.u32(),
-});
+export const addPerson2 = spacetimedb.reducer(
+  { name: 'add_person_2' },
+  {
+    first3Name: t.string(),
+    playerRef: t.u32(),
+    ageValue: t.u8(),
+    scoreTotal: t.u32(),
+  }
+);
 
 export const banPlayer1 = spacetimedb.reducer(
   { name: 'banPlayer1' },
@@ -111,10 +114,13 @@ export const banPlayer1 = spacetimedb.reducer(
   }
 );
 
-export const createPlayer1 = spacetimedb.reducer({
-  player1Name: t.string(),
-  start2Level: t.u32(),
-});
+export const createPlayer1 = spacetimedb.reducer(
+  { name: 'create_player_1' },
+  {
+    player1Name: t.string(),
+    start2Level: t.u32(),
+  }
+);
 
 export const personAtLevel2 = spacetimedb.anonymousView(
   { name: 'Level2Person', public: true },

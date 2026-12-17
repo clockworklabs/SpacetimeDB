@@ -734,95 +734,95 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const add = spacetimedb.reducer({
+export const add = spacetimedb.reducer({ name: "add" }, {
   name: t.string(),
   age: t.u8(),
 });
 
-export const addPlayer = spacetimedb.reducer({
+export const addPlayer = spacetimedb.reducer({ name: "add_player" }, {
   name: t.string(),
 });
 
-export const addPrivate = spacetimedb.reducer({
+export const addPrivate = spacetimedb.reducer({ name: "add_private" }, {
   name: t.string(),
 });
 
-export const assertCallerIdentityIsModuleIdentity = spacetimedb.reducer({});
+export const assertCallerIdentityIsModuleIdentity = spacetimedb.reducer({ name: "assert_caller_identity_is_module_identity" }, {});
 
-export const deletePlayer = spacetimedb.reducer({
+export const deletePlayer = spacetimedb.reducer({ name: "delete_player" }, {
   id: t.u64(),
 });
 
-export const deletePlayersByName = spacetimedb.reducer({
+export const deletePlayersByName = spacetimedb.reducer({ name: "delete_players_by_name" }, {
   name: t.string(),
 });
 
-export const discardGift = spacetimedb.reducer({
+export const discardGift = spacetimedb.reducer({ name: "discard_gift" }, {
   id: t.u64(),
 });
 
-export const drawAvatar = spacetimedb.reducer({});
+export const drawAvatar = spacetimedb.reducer({ name: "draw_avatar" }, {});
 
-export const enqueueIdc = spacetimedb.reducer({
+export const enqueueIdc = spacetimedb.reducer({ name: "enqueue_idc" }, {
   target: t.identity(),
   message: t.string(),
 });
 
-export const expectEnvironment = spacetimedb.reducer({
+export const expectEnvironment = spacetimedb.reducer({ name: "expect_environment" }, {
   key: t.string(),
   expected: t.option(t.string()),
 });
 
-export const give = spacetimedb.reducer({
+export const give = spacetimedb.reducer({ name: "give" }, {
   recipient: t.identity(),
   image: t.u256(),
 });
 
-export const listOverAge = spacetimedb.reducer({
+export const listOverAge = spacetimedb.reducer({ name: "list_over_age" }, {
   age: t.u8(),
 });
 
-export const logModuleIdentity = spacetimedb.reducer({});
+export const logModuleIdentity = spacetimedb.reducer({ name: "log_module_identity" }, {});
 
-export const nonrepeatingTest = spacetimedb.reducer({ onSchedule: nonrepeatingTestArg }, { arg: nonrepeatingTestArg.rowType });
+export const nonrepeatingTest = spacetimedb.reducer({ name: "nonrepeating_test", onSchedule: nonrepeatingTestArg }, { arg: nonrepeatingTestArg.rowType });
 
-export const onIdcResult = spacetimedb.reducer({
+export const onIdcResult = spacetimedb.reducer({ name: "on_idc_result" }, {
   row: IdcOutbox,
   result: t.result(t.unit(), t.string()),
 });
 
-export const queryPrivate = spacetimedb.reducer({});
+export const queryPrivate = spacetimedb.reducer({ name: "query_private" }, {});
 
-export const repeatingTest = spacetimedb.reducer({ onSchedule: repeatingTestArg }, { arg: repeatingTestArg.rowType });
+export const repeatingTest = spacetimedb.reducer({ name: "repeating_test", onSchedule: repeatingTestArg }, { arg: repeatingTestArg.rowType });
 
-export const sayHello = spacetimedb.reducer({});
+export const sayHello = spacetimedb.reducer({ name: "say_hello" }, {});
 
-export const setAvatar = spacetimedb.reducer({
+export const setAvatar = spacetimedb.reducer({ name: "set_avatar" }, {
   avatar: t.u256(),
 });
 
-export const test = spacetimedb.reducer({
+export const test = spacetimedb.reducer({ name: "test" }, {
   arg: TestA,
   arg2: TestB,
   arg3: NamespaceTestC,
   arg4: NamespaceTestF,
 });
 
-export const testBtreeIndexArgs = spacetimedb.reducer({});
+export const testBtreeIndexArgs = spacetimedb.reducer({ name: "test_btree_index_args" }, {});
 
-export const getMySchemaViaHttp = spacetimedb.procedure({}, t.string());
+export const getMySchemaViaHttp = spacetimedb.procedure({ name: "get_my_schema_via_http" }, {}, t.string());
 
-export const readEnvironment = spacetimedb.procedure({
+export const readEnvironment = spacetimedb.procedure({ name: "read_environment" }, {
   key: t.string(),
 }, t.option(t.string()));
 
-export const returnValue = spacetimedb.procedure({
+export const returnValue = spacetimedb.procedure({ name: "return_value" }, {
   foo: t.u64(),
 }, Baz);
 
-export const sleepOneSecond = spacetimedb.procedure({}, t.unit());
+export const sleepOneSecond = spacetimedb.procedure({ name: "sleep_one_second" }, {}, t.unit());
 
-export const withTx = spacetimedb.procedure({}, t.unit());
+export const withTx = spacetimedb.procedure({ name: "with_tx" }, {}, t.unit());
 
 export const myGifts = spacetimedb.view({ name: "my_gifts", public: true }, t.array(MyGiftsRow));
 

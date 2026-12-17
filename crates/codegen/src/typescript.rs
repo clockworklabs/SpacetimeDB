@@ -1254,7 +1254,6 @@ fn generate_module(module: &ModuleDef, options: &CodegenOptions, dir: &str, file
             module,
             out,
             &reducer.name,
-            &accessor,
             &reducer.params_for_generate.elements,
             &rows,
             &table_names,
@@ -1271,7 +1270,6 @@ fn generate_module(module: &ModuleDef, options: &CodegenOptions, dir: &str, file
             module,
             out,
             &procedure.name,
-            &accessor,
             &procedure.params_for_generate.elements,
             &rows,
             &table_names,
@@ -1559,7 +1557,6 @@ fn function_args(
     module: &ModuleDef,
     out: &mut Indenter,
     name: &str,
-    accessor: &str,
     elements: &[(Identifier, AlgebraicTypeUse)],
     rows: &[&TableDef],
     names: &[String],
@@ -1569,22 +1566,13 @@ fn function_args(
             .as_ref()
             .is_some_and(|s| local_name(&s.function_name) == local_name(name))
     });
-    // Prettiness optimization: if the name the SDK infers from the export (its
-    // snake-case conversion, as on the server) will be correct, omit the name.
-    let needs_name = local_name(name) != accessor.to_case(Case::Snake);
-    if needs_name || scheduled.is_some() {
-        write!(out, "{{ ");
-        if needs_name {
-            write!(out, "name: {}", ts_string_literal(local_name(name)));
-        }
-        if let Some(i) = scheduled {
-            if needs_name {
-                write!(out, ", ");
-            }
-            write!(out, "onSchedule: {}", names[i]);
-        }
-        write!(out, " }}, ");
+    // Always write the server's name, so it never depends on how the SDK would
+    // derive one from the accessor.
+    write!(out, "{{ name: {}", ts_string_literal(local_name(name)));
+    if let Some(i) = scheduled {
+        write!(out, ", onSchedule: {}", names[i]);
     }
+    write!(out, " }}, ");
     if let Some(i) = scheduled {
         write!(
             out,

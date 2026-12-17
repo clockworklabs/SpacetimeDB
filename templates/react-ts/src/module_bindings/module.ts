@@ -17,8 +17,11 @@ const spacetimedb = schema({
 });
 export default spacetimedb;
 
-export const add = spacetimedb.reducer({
-  name: t.string(),
-});
+export const add = spacetimedb.reducer(
+  { name: 'add' },
+  {
+    name: t.string(),
+  }
+);
 
-export const sayHello = spacetimedb.reducer({});
+export const sayHello = spacetimedb.reducer({ name: 'say_hello' }, {});
