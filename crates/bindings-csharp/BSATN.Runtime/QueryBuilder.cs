@@ -1,6 +1,7 @@
 namespace SpacetimeDB;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -45,9 +46,17 @@ public readonly struct SqlTableName
             : quotedNamespace + "." + SqlFormat.QuoteIdent(LocalName);
 }
 
-public readonly struct SqlLiteral<T>
+/// <summary>A SQL literal of any type, e.g. an argument to a <see cref="ViewCall{TRow}"/>.</summary>
+public interface ISqlLiteral
+{
+    string Sql { get; }
+}
+
+public readonly struct SqlLiteral<T> : ISqlLiteral
 {
     internal string Sql { get; }
+
+    string ISqlLiteral.Sql => Sql;
 
     internal SqlLiteral(string sql)
     {
@@ -88,7 +97,18 @@ public static class SqlLit
     public static SqlLiteral<ulong> Int(ulong value) =>
         new(value.ToString(CultureInfo.InvariantCulture));
 
+    public static SqlLiteral<I128> Int(I128 value) =>
+        new(value.AsBigInt().ToString(CultureInfo.InvariantCulture));
+
     public static SqlLiteral<U128> Int(U128 value) => new(value.ToString());
+
+    public static SqlLiteral<I256> Int(I256 value) =>
+        new(value.AsBigInt().ToString(CultureInfo.InvariantCulture));
+
+    public static SqlLiteral<U256> Int(U256 value) => new(value.ToString());
+
+    public static SqlLiteral<List<byte>> Bytes(List<byte> value) =>
+        new(SqlFormat.FormatHexLiteral(BitConverter.ToString(value.ToArray())));
 
     public static SqlLiteral<Identity> Identity(Identity value) =>
         new(SqlFormat.FormatHexLiteral(value.ToString()));
@@ -253,6 +273,19 @@ public sealed class Table<TRow, TCols, TIxCols>(SqlTableName tableName, TCols co
         Table<TRightRow, TRightCols, TRightIxCols> right,
         Func<TIxCols, TRightIxCols, IxJoinEq<TRow, TRightRow>> on
     ) => new(this, right, on(ixCols, right.IxCols), leftWhereExpr: null);
+}
+
+/// <summary>
+/// A call to a view that takes arguments, e.g. <c>SELECT * FROM "players_at_level"(5)</c>.
+/// The server doesn't support filters or joins on these, so neither does this type.
+/// </summary>
+public sealed class ViewCall<TRow>(SqlTableName viewName, params ISqlLiteral[] args) : IQuery<TRow>
+{
+    public ViewCall(string viewName, params ISqlLiteral[] args)
+        : this(new SqlTableName(viewName), args) { }
+
+    public string ToSql() =>
+        $"SELECT * FROM {viewName}({string.Join(", ", args.Select(arg => arg.Sql))})";
 }
 
 public sealed class FromWhere<TRow, TCols, TIxCols> : IQuery<TRow>

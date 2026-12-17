@@ -98,7 +98,7 @@ public readonly record struct I128 : IEquatable<I128>, IComparable, IComparable<
     /// <inheritdoc cref="INumberBase{TSelf}.IsNegative(TSelf)" />
     public static bool IsNegative(I128 value) => (long)value._upper < 0;
 
-    private BigInteger AsBigInt() =>
+    internal BigInteger AsBigInt() =>
         new(
             MemoryMarshal.AsBytes(stackalloc[] { this }),
             isUnsigned: false,

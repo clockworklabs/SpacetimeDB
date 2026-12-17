@@ -82,7 +82,7 @@ public readonly record struct U256 : IEquatable<U256>, IComparable, IComparable<
     private BigInteger AsBigInt() =>
         new(
             MemoryMarshal.AsBytes(stackalloc[] { this }),
-            isUnsigned: false,
+            isUnsigned: true,
             isBigEndian: !BitConverter.IsLittleEndian
         );
 
