@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override int GetKey(Config row) => row.Id;
 
                 public IdUniqueIndex(ConfigHandle table) : base(table) { }
+
+                public Config? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(PlayerAction row) => row.Id;
 
                 public IdUniqueIndex(PlayerActionHandle table) : base(table) { }
+
+                public PlayerAction? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

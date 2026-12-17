@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(Account row) => row.Id;
 
                 public IdUniqueIndex(AccountHandle table) : base(table) { }
+
+                public Account? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -31,6 +33,8 @@ namespace SpacetimeDB.Types
                 protected override SpacetimeDB.Identity GetKey(Account row) => row.Identity;
 
                 public IdentityUniqueIndex(AccountHandle table) : base(table) { }
+
+                public Account? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;

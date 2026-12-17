@@ -957,6 +957,8 @@ impl Lang for CsharpScope<'_> {
                             output,
                             "public {csharp_index_class_name}({csharp_table_class_name} table) : base(table) {{ }}"
                         );
+                        writeln!(output);
+                        emit_unique_index_find(output, &table_type, &csharp_field_type);
                     });
                     writeln!(output);
                     writeln!(output, "public readonly {csharp_index_class_name} {csharp_index_name};");
@@ -1023,6 +1025,8 @@ impl Lang for CsharpScope<'_> {
                                     output,
                                     "public {csharp_index_class_name}({csharp_table_class_name} table) : base(table) {{ }}"
                                 );
+                                writeln!(output);
+                                emit_unique_index_find(output, &table_type, &key_type);
                             });
                             writeln!(output);
                             writeln!(output, "public readonly {csharp_index_class_name} {csharp_index_name};");
@@ -2127,6 +2131,18 @@ fn autogen_csharp_proc_return(
             }
         });
     });
+}
+
+/// Writes a unique index's `Find`, which returns the matching row or `null`.
+///
+/// It is generated per index rather than inherited from `UniqueIndexBase`: there, `Row` is a type
+/// parameter without a `class` constraint, so `Row?` can't mean `Nullable<Row>` for struct rows.
+/// Here `{row_type}?` is a nullable reference for a class row and `Nullable<T>` for a struct row.
+fn emit_unique_index_find(output: &mut CodeIndenter<String>, row_type: &str, key_type: &str) {
+    writeln!(
+        output,
+        "public {row_type}? Find({key_type} value) => TryFind(value, out var row) ? row : null;"
+    );
 }
 
 fn indented_block<R>(output: &mut CodeIndenter<String>, f: impl FnOnce(&mut CodeIndenter<String>) -> R) -> R {

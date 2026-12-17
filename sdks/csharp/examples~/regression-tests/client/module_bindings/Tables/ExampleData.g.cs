@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(ExampleData row) => row.Id;
 
                 public IdUniqueIndex(ExampleDataHandle table) : base(table) { }
+
+                public ExampleData? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

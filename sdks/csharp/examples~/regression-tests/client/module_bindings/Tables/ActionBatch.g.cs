@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(ActionBatch row) => row.Id;
 
                 public IdUniqueIndex(ActionBatchHandle table) : base(table) { }
+
+                public ActionBatch? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

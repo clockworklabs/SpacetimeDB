@@ -24,6 +24,8 @@ namespace SpacetimeDB.Types.@MyAuth
                 protected override uint GetKey(ScheduleResult row) => row.JobId;
 
                 public JobIdUniqueIndex(ScheduleResultHandle table) : base(table) { }
+
+                public ScheduleResult? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly JobIdUniqueIndex JobId;

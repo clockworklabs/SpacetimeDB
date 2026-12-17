@@ -31,6 +31,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(PlayerLevel row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(PlayerLevelHandle table) : base(table) { }
+
+                public PlayerLevel? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;

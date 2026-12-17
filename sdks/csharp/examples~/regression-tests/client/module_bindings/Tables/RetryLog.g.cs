@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(RetryLog row) => row.Id;
 
                 public IdUniqueIndex(RetryLogHandle table) : base(table) { }
+
+                public RetryLog? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

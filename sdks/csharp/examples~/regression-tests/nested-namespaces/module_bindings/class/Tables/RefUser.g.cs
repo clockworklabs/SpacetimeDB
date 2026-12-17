@@ -24,6 +24,8 @@ namespace SpacetimeDB.Types.@class
                 protected override int GetKey(RefUser row) => row.Id;
 
                 public IdUniqueIndex(RefUserHandle table) : base(table) { }
+
+                public RefUser? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

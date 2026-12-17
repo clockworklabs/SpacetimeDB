@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(ViewPkPlayer row) => row.Id;
 
                 public IdUniqueIndex(SenderViewPkPlayersBHandle table) : base(table) { }
+
+                public ViewPkPlayer? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

@@ -24,6 +24,8 @@ namespace SpacetimeDB.Types.@Leaf
                 protected override int GetKey(User row) => row.Id;
 
                 public IdUniqueIndex(QueryCurrentHandle table) : base(table) { }
+
+                public User? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

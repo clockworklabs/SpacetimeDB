@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(NullableVec row) => row.Id;
 
                 public IdUniqueIndex(NullableVecHandle table) : base(table) { }
+
+                public NullableVec? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(ViewPkMembershipSecondary row) => row.Id;
 
                 public IdUniqueIndex(ViewPkMembershipSecondaryHandle table) : base(table) { }
+
+                public ViewPkMembershipSecondary? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

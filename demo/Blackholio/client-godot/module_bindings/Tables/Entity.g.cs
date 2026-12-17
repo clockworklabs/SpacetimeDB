@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override int GetKey(Entity row) => row.EntityId;
 
                 public EntityIdUniqueIndex(EntityHandle table) : base(table) { }
+
+                public Entity? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly EntityIdUniqueIndex EntityId;

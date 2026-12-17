@@ -2256,6 +2256,8 @@ namespace SpacetimeDB
                 protected override SpacetimeDB.Identity GetKey(Avatar row) => row.Owner;
 
                 public OwnerUniqueIndex(AvatarHandle table) : base(table) { }
+
+                public Avatar? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly OwnerUniqueIndex Owner;
@@ -2319,6 +2321,8 @@ namespace SpacetimeDB
                 protected override ulong GetKey(Gift row) => row.Id;
 
                 public IdUniqueIndex(GiftHandle table) : base(table) { }
+
+                public Gift? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -2398,6 +2402,8 @@ namespace SpacetimeDB
                 protected override ulong GetKey(IdcOutbox row) => row.Id;
 
                 public IdUniqueIndex(IdcOutboxHandle table) : base(table) { }
+
+                public IdcOutbox? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -2477,6 +2483,8 @@ namespace SpacetimeDB
                 protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
 
                 public IdentityUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;
@@ -2486,6 +2494,8 @@ namespace SpacetimeDB
                 protected override string GetKey(Player row) => row.Name;
 
                 public NameUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(string value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly NameUniqueIndex Name;
@@ -2495,6 +2505,8 @@ namespace SpacetimeDB
                 protected override ulong GetKey(Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;
@@ -2677,6 +2689,8 @@ namespace SpacetimeDB
                 protected override uint GetKey(Person row) => row.Id;
 
                 public IdUniqueIndex(PersonHandle table) : base(table) { }
+
+                public Person? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -2745,6 +2759,8 @@ namespace SpacetimeDB
                 protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
 
                 public IdentityUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;
@@ -2754,6 +2770,8 @@ namespace SpacetimeDB
                 protected override string GetKey(Player row) => row.Name;
 
                 public NameUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(string value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly NameUniqueIndex Name;
@@ -2763,6 +2781,8 @@ namespace SpacetimeDB
                 protected override ulong GetKey(Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;

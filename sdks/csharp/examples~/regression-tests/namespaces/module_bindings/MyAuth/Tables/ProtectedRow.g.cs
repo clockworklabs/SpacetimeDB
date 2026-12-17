@@ -24,6 +24,8 @@ namespace SpacetimeDB.Types.@MyAuth
                 protected override uint GetKey(ProtectedRow row) => row.Id;
 
                 public IdUniqueIndex(ProtectedRowHandle table) : base(table) { }
+
+                public ProtectedRow? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

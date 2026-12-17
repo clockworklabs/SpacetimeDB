@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(NullStringNonNullable row) => row.Id;
 
                 public IdUniqueIndex(NullStringNonnullableHandle table) : base(table) { }
+
+                public NullStringNonNullable? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

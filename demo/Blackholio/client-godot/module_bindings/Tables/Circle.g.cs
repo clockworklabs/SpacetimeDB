@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override int GetKey(Circle row) => row.EntityId;
 
                 public EntityIdUniqueIndex(CircleHandle table) : base(table) { }
+
+                public Circle? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly EntityIdUniqueIndex EntityId;

@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override uint GetKey(EqualityOrder row) => row.Id;
 
                 public IdUniqueIndex(EqualityOrderHandle table) : base(table) { }
+
+                public EqualityOrder? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;

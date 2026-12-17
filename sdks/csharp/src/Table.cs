@@ -121,8 +121,6 @@ namespace SpacetimeDB
                 table.OnInternalDelete += row => cache.Remove(GetKey(row));
             }
 
-            public Row? Find(Column value) => cache.TryGetValue(value, out var row) ? row : default;
-
             public bool TryFind(Column value, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Row row) =>
                 cache.TryGetValue(value, out row);
 

@@ -22,6 +22,8 @@ namespace SpacetimeDB.Types
                 protected override ulong GetKey(Player row) => row.Id;
 
                 public IdUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -31,6 +33,8 @@ namespace SpacetimeDB.Types
                 protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
 
                 public IdentityUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;

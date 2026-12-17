@@ -31,6 +31,8 @@ namespace SpacetimeDB.Types
                 protected override SpacetimeDB.Uuid GetKey(User row) => row.Id;
 
                 public IdUniqueIndex(UserHandle table) : base(table) { }
+
+                public User? Find(SpacetimeDB.Uuid value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
