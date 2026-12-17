@@ -10,7 +10,6 @@
     "src",
     "!src/server/test-utils/portable-datastore-wasm",
     "dist",
-    "schema",
     "README.md",
     "LICENSE.txt"
   ],
@@ -53,13 +52,6 @@
   "main": "dist/index.cjs",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
-  "typesVersions": {
-    "*": {
-      "schema": [
-        "dist/schema/index.d.ts"
-      ]
-    }
-  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

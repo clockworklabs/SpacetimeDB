@@ -43,6 +43,8 @@ First, create a new client project, and add the following to your `tsconfig.json
 }
 ```
 
+Newly generated bindings import `spacetimedb/schema`, which is resolved through the `exports` field in `package.json`. Your tooling must support `exports`; for TypeScript, set `moduleResolution` to `bundler`, `node16` or `nodenext` (the legacy `node10` setting does not work).
+
 Then add the SpacetimeDB SDK to your dependencies:
 
 ```bash
