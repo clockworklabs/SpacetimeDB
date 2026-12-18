@@ -4,6 +4,7 @@ import {
   extractLookupPrefix,
   formatApiKey,
   hashApiKey,
+  keyPrefixOf,
   matchesApiKeyHash,
   hasScope,
 } from '../src/keys';
@@ -22,6 +23,8 @@ assert.equal(
 assert.equal(extractLookupPrefix(formatted.key), formatted.prefix);
 assert.equal(extractLookupPrefix('missing-secret'), undefined);
 assert.equal(extractLookupPrefix('stdb_live_short'), undefined);
+assert.equal(extractLookupPrefix(`${formatted.key.slice(0, -1)}Z`), undefined);
+assert.equal(keyPrefixOf(formatted.prefix), 'stdb_live');
 
 const key = formatted.key;
 const hash = hashApiKey(key);

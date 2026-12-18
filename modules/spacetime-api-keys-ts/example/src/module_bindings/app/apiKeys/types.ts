@@ -23,6 +23,7 @@ export const ApiKey = __t.object("ApiKey", {
   },
   createdAt: __t.timestamp(),
   createdAtOrder: __t.i64(),
+  updatedAt: __t.timestamp(),
   expiresAt: __t.option(__t.timestamp()),
   lastUsedAt: __t.option(__t.timestamp()),
   revokedAt: __t.option(__t.timestamp()),
@@ -39,7 +40,7 @@ export const ApiKeyConfig = __t.object("ApiKeyConfig", {
   singleton: __t.bool(),
   secret: __t.string(),
   counter: __t.u64(),
-  usageRetentionSeconds: __t.u32(),
+  retentionSeconds: __t.u32(),
   updatedAt: __t.timestamp(),
 });
 export type ApiKeyConfig = __Infer<typeof ApiKeyConfig>;
@@ -64,6 +65,7 @@ export type ApiKeyCreateResult = __Infer<typeof ApiKeyCreateResult>;
 export const ApiKeyStatus = __t.enum("ApiKeyStatus", {
   Active: __t.unit(),
   Revoked: __t.unit(),
+  Expired: __t.unit(),
 });
 export type ApiKeyStatus = __Infer<typeof ApiKeyStatus>;
 

@@ -75,7 +75,7 @@ export type ApiKeySummary = {
   name: string;
   scopesJson: string;
   metadataJson?: string;
-  status: EnumTag<'Active' | 'Revoked'>;
+  status: EnumTag<'Active' | 'Revoked' | 'Expired'>;
   createdAt: TimestampLike;
   expiresAt?: TimestampLike;
   lastUsedAt?: TimestampLike;

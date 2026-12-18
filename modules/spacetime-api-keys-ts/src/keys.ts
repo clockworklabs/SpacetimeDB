@@ -8,6 +8,7 @@ import {
 
 // Hex characters of the secret stored as the lookup prefix (64 bits).
 const LOOKUP_SECRET_CHARS = 16;
+const SECRET_PATTERN = /^[0-9a-f]{64}$/;
 const textEncoder = new TextEncoder();
 
 // ctx.random is seeded from the call timestamp, so it cannot produce secrets.
@@ -37,14 +38,18 @@ export function formatApiKey(
   };
 }
 
+/** Returns the stored lookup prefix of a well-formed key, else undefined. */
 export function extractLookupPrefix(key: string): string | undefined {
-  const trimmed = key.trim();
-  const lastUnderscore = trimmed.lastIndexOf('_');
+  const lastUnderscore = key.lastIndexOf('_');
   if (lastUnderscore <= 0) return undefined;
-  const keyPrefix = trimmed.slice(0, lastUnderscore);
-  const secret = trimmed.slice(lastUnderscore + 1);
-  if (secret.length < LOOKUP_SECRET_CHARS) return undefined;
-  return `${keyPrefix}_${secret.slice(0, LOOKUP_SECRET_CHARS)}`;
+  const secret = key.slice(lastUnderscore + 1);
+  if (!SECRET_PATTERN.test(secret)) return undefined;
+  return key.slice(0, lastUnderscore + 1 + LOOKUP_SECRET_CHARS);
+}
+
+/** The `keyPrefix` a stored lookup prefix was formatted with. */
+export function keyPrefixOf(lookupPrefix: string): string {
+  return lookupPrefix.slice(0, lookupPrefix.lastIndexOf('_'));
 }
 
 export function hashApiKey(key: string): string {
@@ -66,8 +71,7 @@ export function hasScope(
   scopesJson: string,
   requiredScope: string | undefined
 ): boolean {
-  if (requiredScope === undefined || requiredScope.trim() === '') return true;
-  const required = requiredScope.trim();
+  if (!requiredScope) return true;
   let scopes: unknown;
   try {
     scopes = JSON.parse(scopesJson);
@@ -79,7 +83,7 @@ export function hasScope(
     scope =>
       typeof scope === 'string' &&
       (scope === '*' ||
-        scope === required ||
-        (scope.endsWith(':*') && required.startsWith(scope.slice(0, -1))))
+        scope === requiredScope ||
+        (scope.endsWith(':*') && requiredScope.startsWith(scope.slice(0, -1))))
   );
 }

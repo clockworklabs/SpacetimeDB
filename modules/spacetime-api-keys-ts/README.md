@@ -65,25 +65,29 @@ transaction:
 export const uploadWithApiKey = spacetimedb.procedure(
   { apiKey: t.string(), path: t.string(), bytes: t.array(t.u8()) },
   t.u64(),
-  (ctx, args) =>
-    ctx.withTx(tx => {
+  (ctx, args) => {
+    const fileId = ctx.withTx(tx => {
       const access = apiKeys.verifyApiKey(tx.as.apiKeys, {
         key: args.apiKey,
         requiredScope: 'files:write',
         action: 'upload_file',
       });
-      if (!access.allowed || !access.ownerSubject) {
-        throw new SenderError('api_key.unauthorized');
-      }
+      if (!access.allowed || !access.ownerSubject) return undefined;
       return writeAuthorizedFile(
         tx,
         access.ownerSubject,
         args.path,
         args.bytes
       );
-    })
+    });
+    if (fileId === undefined) throw new SenderError('api_key.unauthorized');
+    return fileId;
+  }
 );
 ```
+
+Return a denial from `withTx` and throw after it. Throwing inside rolls back the
+transaction, including the denial's audit row.
 
 `writeAuthorizedFile` represents the host application's protected mutation. It
 uses the verified subject from the key record as its owner. The generated
@@ -98,7 +102,9 @@ const fileId = await conn.procedures.uploadWithApiKey({
 ```
 
 Scope matching supports exact scopes, `*`, and prefix wildcards like
-`files:*`. The complete [Colony host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-api-keys-ts/example/spacetimedb) shows
+`files:*`. A caller can give its own keys any scope, including `*`, so a scope
+only limits what a key may do as its owner. Check the owner's own permissions
+before treating a scope as a grant. The complete [Colony host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-api-keys-ts/example/spacetimedb) shows
 scoped HTTP routes and one-time key delivery.
 
 ## API
@@ -121,15 +127,17 @@ const { key } = await conn.procedures.apiKeys.createApiKey({
 
 - `rotate_api_key({ keyId, expiresInSeconds, keyPrefix })` replaces the secret
   of a caller-owned active, unexpired key and returns the new raw key once.
-  Omitting `expiresInSeconds` keeps the current expiration.
+  Omitting `expiresInSeconds` keeps the current expiration, and omitting
+  `keyPrefix` keeps the current prefix.
 - `revoke_api_key({ keyId })` revokes a caller-owned key.
 
 ### Administrator operations
 
 - `create_api_key_for_subject` creates a key for a chosen owner subject.
 - `revoke_api_key_for_subject({ keyId, ownerSubject })` revokes any key.
-- `set_api_keys_config({ secret, usageRetentionSeconds })` stores the operator
-  secret and how long usage rows are kept (default 30 days, at least one hour).
+- `set_api_keys_config({ secret, retentionSeconds })` stores the operator
+  secret and how long usage rows and revoked or expired keys are kept (default
+  30 days, at least one hour).
 - `add_api_keys_admin({ identity })` and `remove_api_keys_admin({ identity })`
   manage the administrator allowlist. The last administrator cannot be
   removed.
@@ -142,7 +150,7 @@ revocation accept an `ownerSubject` so hosts can manage keys for application
 user IDs. Every failure throws a code from the exported `errors` object.
 
 Each owner may have up to 50 active, unexpired keys. Expiration may be set up to
-10 years from creation.
+10 years from creation or rotation.
 
 Package entrypoints:
 
@@ -158,26 +166,29 @@ Private tables:
 
 - `api_key`: key hash, prefix, owner, scopes, status, expiration, timestamps.
 - `api_key_admin_identity`: submodule admins.
-- `api_key_config`: operator secret, derivation counter, and usage retention.
+- `api_key_config`: operator secret, derivation counter, and retention.
 - `api_key_usage`: audit rows for verification, creation, rotation, and
   revocation.
 
 Public views:
 
-- `my_api_keys`: up to 500 current-identity key summaries, with no hashes or raw keys.
+- `my_api_keys`: up to 500 current-identity key summaries, active keys first,
+  with no hashes or raw keys.
 - `api_keys_admin`: up to 200 recent key summaries for submodule admins.
 - `api_key_usage_admin`: recent usage/audit rows for submodule admins.
 
-A scheduled sweep deletes up to 1,000 usage rows older than the retention
-window every minute.
+Keys move to `Expired` when an expired key is verified or its owner creates a
+key. A scheduled sweep runs every 10 seconds and deletes up to 5,000 usage rows,
+and up to 5,000 revoked and 5,000 expired keys, older than the retention
+window.
 
 ## Security model
 
 - Key secrets are 256-bit HMAC-SHA256 outputs keyed by the operator secret
   over a stored counter and the transaction timestamp.
 - Audit rows cover recognized keys, including wrong secrets for a known prefix
-  and expired, revoked, and scope-denied keys. Malformed and unknown input is
-  rejected before audit storage.
+  and expired, revoked, and scope-denied keys. Malformed keys and unknown
+  prefixes are rejected without an audit row.
 
 ## Testing
 

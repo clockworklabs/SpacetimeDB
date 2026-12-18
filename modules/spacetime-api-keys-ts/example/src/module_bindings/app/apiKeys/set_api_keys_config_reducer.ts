@@ -12,5 +12,5 @@ import {
 
 export default {
   secret: __t.option(__t.string()),
-  usageRetentionSeconds: __t.option(__t.u32()),
+  retentionSeconds: __t.option(__t.u32()),
 };

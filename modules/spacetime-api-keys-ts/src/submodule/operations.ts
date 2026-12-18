@@ -28,6 +28,7 @@ import {
   extractLookupPrefix,
   formatApiKey,
   hashApiKey,
+  keyPrefixOf,
   matchesApiKeyHash,
   hasScope,
 } from '../keys.js';
@@ -42,9 +43,9 @@ const MAX_RAW_KEY_LENGTH = 128;
 const MAX_ACTIVE_KEYS_PER_OWNER = 50;
 const MAX_EXPIRATION_SECONDS = 60 * 60 * 24 * 365 * 10;
 const MIN_SECRET_LENGTH = 32;
-const MIN_USAGE_RETENTION_SECONDS = 60 * 60;
-const DEFAULT_USAGE_RETENTION_SECONDS = 60 * 60 * 24 * 30;
-const USAGE_SWEEP_BATCH = 1000;
+const MIN_RETENTION_SECONDS = 60 * 60;
+const DEFAULT_RETENTION_SECONDS = 60 * 60 * 24 * 30;
+const SWEEP_BATCH = 5000;
 const ONE_SECOND_MICROS = 1_000_000n;
 
 type ApiKeyRow = Infer<typeof apiKey.rowType>;
@@ -223,6 +224,14 @@ function isExpired(row: ApiKeyRow, now: Timestamp): boolean {
   );
 }
 
+function markExpired(ctx: WriteCtx, row: ApiKeyRow): void {
+  ctx.db.apiKey.keyId.update({
+    ...row,
+    status: ApiKeyStatus.Expired,
+    updatedAt: ctx.timestamp,
+  });
+}
+
 function toSummary(row: ApiKeyRow) {
   return {
     keyId: row.keyId,
@@ -286,12 +295,13 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
   const expiresAt = expiresAtFromSeconds(ctx, args.expiresInSeconds);
   const keyPrefix = normalizeKeyPrefix(args.keyPrefix);
   let activeKeys = 0;
-  for (const row of ctx.db.apiKey.ownerSubject.filter(ownerSubject)) {
-    if (row.status.tag === 'Active' && !isExpired(row, ctx.timestamp)) {
-      activeKeys++;
-      if (activeKeys >= MAX_ACTIVE_KEYS_PER_OWNER) {
-        throwSenderError(errors.activeKeyLimitReached);
-      }
+  for (const row of [
+    ...ctx.db.apiKey.byOwnerStatus.filter([ownerSubject, ApiKeyStatus.Active]),
+  ]) {
+    if (isExpired(row, ctx.timestamp)) {
+      markExpired(ctx, row);
+    } else if (++activeKeys >= MAX_ACTIVE_KEYS_PER_OWNER) {
+      throwSenderError(errors.activeKeyLimitReached);
     }
   }
   const { key, prefix } = generateRawKey(ctx, keyPrefix);
@@ -307,6 +317,7 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
     status: ApiKeyStatus.Active,
     createdAt: ctx.timestamp,
     createdAtOrder: -ctx.timestamp.microsSinceUnixEpoch,
+    updatedAt: ctx.timestamp,
     expiresAt,
     lastUsedAt: undefined,
     revokedAt: undefined,
@@ -377,7 +388,7 @@ export function verifyApiKey(
       reason: 'invalid_key',
     });
   }
-  if (row.status.tag !== 'Active') {
+  if (row.status.tag === 'Revoked') {
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
@@ -386,7 +397,8 @@ export function verifyApiKey(
       reason: 'revoked',
     });
   }
-  if (isExpired(row, ctx.timestamp)) {
+  if (row.status.tag === 'Expired' || isExpired(row, ctx.timestamp)) {
+    if (row.status.tag === 'Active') markExpired(ctx, row);
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
@@ -447,6 +459,7 @@ export function revokeApiKeyInTx(
   ctx.db.apiKey.keyId.update({
     ...row,
     status: ApiKeyStatus.Revoked,
+    updatedAt: ctx.timestamp,
     revokedAt: ctx.timestamp,
   });
   recordUsage(ctx, {
@@ -477,9 +490,13 @@ export function rotateApiKeyInTx(
   );
   if (!canManageKey(ctx, row, subject)) throwSenderError(errors.notAuthorized);
   // Only live keys rotate, so rotation never revives a key or exceeds the cap.
-  if (row.status.tag !== 'Active') throwSenderError(errors.keyRevoked);
-  if (isExpired(row, ctx.timestamp)) throwSenderError(errors.keyExpired);
-  const keyPrefix = normalizeKeyPrefix(args.keyPrefix);
+  if (row.status.tag === 'Revoked') throwSenderError(errors.keyRevoked);
+  if (row.status.tag === 'Expired' || isExpired(row, ctx.timestamp)) {
+    throwSenderError(errors.keyExpired);
+  }
+  const keyPrefix = normalizeKeyPrefix(
+    args.keyPrefix ?? keyPrefixOf(row.prefix)
+  );
   const expiresAt =
     args.expiresInSeconds === undefined
       ? row.expiresAt
@@ -489,6 +506,7 @@ export function rotateApiKeyInTx(
     ...row,
     prefix,
     hash: hashApiKey(key),
+    updatedAt: ctx.timestamp,
     expiresAt,
     lastUsedAt: undefined,
   };
@@ -596,7 +614,7 @@ export const revokeApiKeyForSubject: ReducerExport<
 const setApiKeysConfigArgs = {
   /** Required on the first call. Generate it outside the module. */
   secret: t.option(t.string()),
-  usageRetentionSeconds: t.option(t.u32()),
+  retentionSeconds: t.option(t.u32()),
 };
 export const setApiKeysConfig: ReducerExport<
   typeof spacetimedb.schemaType,
@@ -609,13 +627,13 @@ export const setApiKeysConfig: ReducerExport<
   if (secret.length < MIN_SECRET_LENGTH) {
     throwSenderError(errors.invalidSecret);
   }
-  const usageRetentionSeconds =
-    args.usageRetentionSeconds ??
-    existing?.usageRetentionSeconds ??
-    DEFAULT_USAGE_RETENTION_SECONDS;
+  const retentionSeconds =
+    args.retentionSeconds ??
+    existing?.retentionSeconds ??
+    DEFAULT_RETENTION_SECONDS;
   if (
-    usageRetentionSeconds < MIN_USAGE_RETENTION_SECONDS ||
-    usageRetentionSeconds > MAX_EXPIRATION_SECONDS
+    retentionSeconds < MIN_RETENTION_SECONDS ||
+    retentionSeconds > MAX_EXPIRATION_SECONDS
   ) {
     throwSenderError(errors.invalidUsageRetention);
   }
@@ -623,7 +641,7 @@ export const setApiKeysConfig: ReducerExport<
     singleton: true,
     secret,
     counter: existing?.counter ?? 0n,
-    usageRetentionSeconds,
+    retentionSeconds,
     updatedAt: ctx.timestamp,
   };
   if (existing) ctx.db.apiKeyConfig.singleton.update(row);
@@ -661,29 +679,54 @@ export const removeApiKeysAdmin: ReducerExport<
 const apiKeysSweepArgs: { arg: typeof apiKeySweepTick.rowType } = {
   arg: apiKeySweepTick.rowType,
 };
-/** Deletes a bounded batch of usage rows older than the retention window. */
+/**
+ * Deletes bounded batches of usage rows and of revoked or expired keys older
+ * than the retention window.
+ */
+export function sweep(ctx: WriteCtx): void {
+  const retention =
+    ctx.db.apiKeyConfig.singleton.find(true)?.retentionSeconds ??
+    DEFAULT_RETENTION_SECONDS;
+  const cutoff = new Range(undefined, {
+    tag: 'included',
+    value: new Timestamp(
+      ctx.timestamp.microsSinceUnixEpoch - BigInt(retention) * ONE_SECOND_MICROS
+    ),
+  });
+  for (const row of takeRows(
+    ctx.db.apiKeyUsage.usedAt.filter(cutoff),
+    SWEEP_BATCH
+  )) {
+    ctx.db.apiKeyUsage.delete(row);
+  }
+  for (const status of [ApiKeyStatus.Revoked, ApiKeyStatus.Expired]) {
+    for (const row of takeRows(
+      ctx.db.apiKey.byStatusUpdatedAt.filter([status, cutoff]),
+      SWEEP_BATCH
+    )) {
+      ctx.db.apiKey.delete(row);
+    }
+  }
+}
+
 export const apiKeysSweep: ReducerExport<
   typeof spacetimedb.schemaType,
   typeof apiKeysSweepArgs
 > = spacetimedb.reducer(
   { onSchedule: apiKeySweepTick },
   apiKeysSweepArgs,
-  ctx => {
-    const retention =
-      ctx.db.apiKeyConfig.singleton.find(true)?.usageRetentionSeconds ??
-      DEFAULT_USAGE_RETENTION_SECONDS;
-    const cutoff = new Timestamp(
-      ctx.timestamp.microsSinceUnixEpoch - BigInt(retention) * ONE_SECOND_MICROS
-    );
-    const expired = takeRows(
-      ctx.db.apiKeyUsage.usedAt.filter(
-        new Range(undefined, { tag: 'included', value: cutoff })
-      ),
-      USAGE_SWEEP_BATCH
-    );
-    for (const row of expired) ctx.db.apiKeyUsage.delete(row);
-  }
+  ctx => sweep(ctx)
 );
+
+function* ownerKeys(ctx: ViewModuleCtx, ownerSubject: string) {
+  for (const status of [
+    ApiKeyStatus.Active,
+    ApiKeyStatus.Expired,
+    ApiKeyStatus.Revoked,
+  ]) {
+    yield* ctx.db.apiKey.byOwnerStatus.filter([ownerSubject, status]);
+  }
+}
 
 const myApiKeysResult: ArrayBuilder<typeof apiKeySummary> =
   t.array(apiKeySummary);
@@ -693,8 +736,7 @@ export const myApiKeys: ViewExport<
   { name: 'my_api_keys', public: true },
   myApiKeysResult,
   ctx => {
-    const subject = ctx.sender.toHexString();
-    return takeRows(ctx.db.apiKey.ownerSubject.filter(subject), 500).map(
+    return takeRows(ownerKeys(ctx, ctx.sender.toHexString()), 500).map(
       toSummary
     );
   }

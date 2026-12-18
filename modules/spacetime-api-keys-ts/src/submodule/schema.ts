@@ -8,40 +8,52 @@ import {
   type TransactionCtx,
   type ViewCtx,
   type SumBuilder,
-  type SumColumnBuilder,
 } from 'spacetimedb/server';
 
-type ApiKeyStatusVariants = Record<
-  'Active' | 'Revoked',
-  ReturnType<typeof t.unit>
+type ApiKeyStatusBuilder = SumBuilder<
+  Record<'Active' | 'Revoked' | 'Expired', ReturnType<typeof t.unit>>
 >;
-type ApiKeyStatusBuilder = SumBuilder<ApiKeyStatusVariants>;
 export const apiKeyStatus: ApiKeyStatusBuilder = t.enum('ApiKeyStatus', {
   Active: t.unit(),
   Revoked: t.unit(),
+  Expired: t.unit(),
 });
-const apiKeyStatusIndexed: SumColumnBuilder<
-  ApiKeyStatusVariants,
-  { indexType: 'btree' }
-> = apiKeyStatus.index();
 
 export const ApiKeyStatus = {
   Active: { tag: 'Active' as const },
   Revoked: { tag: 'Revoked' as const },
+  Expired: { tag: 'Expired' as const },
 };
 
-const apiKeyOptions = { name: 'api_key', public: false };
+const apiKeyOptions = {
+  name: 'api_key',
+  public: false,
+  indexes: [
+    {
+      accessor: 'byOwnerStatus',
+      algorithm: 'btree',
+      columns: ['ownerSubject', 'status'],
+    } as const,
+    {
+      accessor: 'byStatusUpdatedAt',
+      algorithm: 'btree',
+      columns: ['status', 'updatedAt'],
+    } as const,
+  ],
+};
 const apiKeyColumns = {
   keyId: t.string().primaryKey(),
   prefix: t.string().unique(),
   hash: t.string(),
-  ownerSubject: t.string().index(),
+  ownerSubject: t.string(),
   name: t.string(),
   scopesJson: t.string(),
   metadataJson: t.option(t.string()),
-  status: apiKeyStatusIndexed,
-  createdAt: t.timestamp().index(),
+  status: apiKeyStatus,
+  createdAt: t.timestamp(),
   createdAtOrder: t.i64().index(),
+  /** Set on create, rotate, revoke, and expiry. */
+  updatedAt: t.timestamp(),
   expiresAt: t.option(t.timestamp()),
   lastUsedAt: t.option(t.timestamp()),
   revokedAt: t.option(t.timestamp()),
@@ -71,7 +83,8 @@ const apiKeyConfigColumns = {
   singleton: t.bool().primaryKey(),
   secret: t.string(),
   counter: t.u64(),
-  usageRetentionSeconds: t.u32(),
+  /** Usage rows and revoked or expired keys are deleted after this. */
+  retentionSeconds: t.u32(),
   updatedAt: t.timestamp(),
 };
 export const apiKeyConfig: ReturnType<
@@ -90,12 +103,12 @@ export const apiKeySweepTick: ReturnType<
 const apiKeyUsageOptions = { name: 'api_key_usage', public: false };
 const apiKeyUsageColumns = {
   usageId: t.u64().primaryKey().autoInc(),
-  keyId: t.string().index(),
+  keyId: t.string(),
   prefix: t.string(),
-  ownerSubject: t.string().index(),
-  action: t.string().index(),
-  allowed: t.bool().index(),
-  reason: t.string().index(),
+  ownerSubject: t.string(),
+  action: t.string(),
+  allowed: t.bool(),
+  reason: t.string(),
   usedAt: t.timestamp().index(),
   usedAtOrder: t.i64().index(),
 };
