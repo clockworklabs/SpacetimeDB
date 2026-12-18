@@ -26,8 +26,8 @@ instead of shell commands. If the client exposes `spacetimedb` tools, use them f
 reads or changes a running database.
 
 Check the tool list before deciding they are missing. The tools are passive: they appear as
-`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.sql`, `spacetimedb.call`, and
-`spacetimedb.ping`, and nothing announces them.
+`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.sql`, `spacetimedb.call`,
+`spacetimedb.whoami`, and `spacetimedb.ping`, and nothing announces them.
 
 ## Which to reach for
 
@@ -50,9 +50,11 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 | `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
 | `ping` | optional `message` | a health check |
+| `whoami` | none | the identity the tools run as, with issuer and subject, plus `owner` on a scoped server |
 
 `list_databases` lists only your own databases, so it is empty for an anonymous identity. Start there
-when you do not know the database name.
+when you do not know the database name. `whoami` tells you which identity you are, and on a scoped
+server whether you own the database. Check it before blaming a permission error on the database.
 
 ## Two shapes, so read `tools/list` first
 
@@ -94,6 +96,7 @@ else, so the `concepts` skill still governs:
 ## Inspecting a database
 
 ```
+whoami         {}
 list_databases {}
 get_schema     { "database": "mydb" }
 sql            { "database": "mydb", "sql": "SELECT * FROM message" }
