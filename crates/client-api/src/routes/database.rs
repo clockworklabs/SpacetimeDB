@@ -202,22 +202,33 @@ pub async fn call<S: ControlStateDelegate + NodeDelegate>(
     let module = find_database_module(&worker_ctx, &database).await?;
 
     let fut = async move |module: ModuleHost, caller_identity: Identity, connection_id: ConnectionId| {
-        let result = match module
-            .call_reducer_with_offset(
-                caller_identity,
-                Some(connection_id),
-                None,
-                None,
-                None,
-                &reducer,
-                args.clone(),
+        // Go straight to a procedure when no reducer has its name. Trying the reducer first
+        // would log a "nonexistent reducer" error to the module's logs on every procedure call.
+        let module_def = &module.info().module_def;
+        let only_procedure =
+            module_def.reducer_by_name(&reducer).is_none() && module_def.procedure_by_name(&reducer).is_some();
+        let reducer_result = if only_procedure {
+            None
+        } else {
+            Some(
+                module
+                    .call_reducer_with_offset(
+                        caller_identity,
+                        Some(connection_id),
+                        None,
+                        None,
+                        None,
+                        &reducer,
+                        args.clone(),
+                    )
+                    .await,
             )
-            .await
-        {
-            Ok(res) => Ok(CallResult::Reducer(
+        };
+        let result = match reducer_result {
+            Some(Ok(res)) => Ok(CallResult::Reducer(
                 confirm_reducer_call(res, confirmed, module.durable_tx_offset()).await?,
             )),
-            Err(ReducerCallError::NoSuchReducer | ReducerCallError::ScheduleReducerNotFound) => {
+            None | Some(Err(ReducerCallError::NoSuchReducer | ReducerCallError::ScheduleReducerNotFound)) => {
                 // Not a reducer — try procedure instead
                 let ret = module
                     .call_procedure(caller_identity, Some(connection_id), None, &reducer, args, confirmed)
@@ -232,7 +243,7 @@ pub async fn call<S: ControlStateDelegate + NodeDelegate>(
                     Err(e) => Err(map_procedure_error(e, &reducer)),
                 }
             }
-            Err(e) => Err(map_reducer_error(e, &reducer)),
+            Some(Err(e)) => Err(map_reducer_error(e, &reducer)),
         };
 
         match result {
