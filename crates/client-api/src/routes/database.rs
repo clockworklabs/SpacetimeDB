@@ -43,7 +43,7 @@ use spacetimedb::host::{IdcDeliveryFailure, IdcReducerCallOutcome, ProcedureCall
 use spacetimedb::host::{ModuleHost, ReducerCallResult, ReducerCallResultWithTxOffset, ReducerOutcome};
 use spacetimedb::identity::Identity;
 use spacetimedb::messages::control_db::{Database, HostType};
-use spacetimedb_client_api_messages::http::SqlStmtResult;
+use spacetimedb_client_api_messages::http::{SqlStmtResult, SCHEMA_ACCESSOR_NAMES_HEADER};
 use spacetimedb_client_api_messages::idc::{IdcDeliveryError, IdcResponse};
 use spacetimedb_client_api_messages::name::{
     self, DatabaseName, DomainName, EnvironmentPublishError, EnvironmentVersionConflict, MigrationPolicy,
@@ -729,6 +729,10 @@ fn procedure_outcome_response(return_val: AlgebraicValue) -> (StatusCode, axum::
 #[derive(Deserialize)]
 pub struct SchemaQueryParams {
     version: SchemaVersion,
+    /// Return a V10 schema that keeps every accessor name when validated again,
+    /// rather than one that keeps only those of tables and functions.
+    #[serde(default)]
+    accessor_names: bool,
 }
 
 #[derive(Deserialize)]
@@ -742,7 +746,10 @@ enum SchemaVersion {
 pub async fn schema<S>(
     State(worker_ctx): State<S>,
     Extension(ResolvedDatabase(database)): Extension<ResolvedDatabase>,
-    Query(SchemaQueryParams { version }): Query<SchemaQueryParams>,
+    Query(SchemaQueryParams {
+        version,
+        accessor_names,
+    }): Query<SchemaQueryParams>,
     Extension(auth): Extension<SpacetimeAuth>,
 ) -> axum::response::Result<impl IntoResponse>
 where
@@ -763,10 +770,22 @@ where
             let raw = RawModuleDefV9::from(module_def.as_ref().clone());
             axum::Json(sats::serde::SerdeWrapper(raw)).into_response()
         }
-        SchemaVersion::V10 => {
-            let raw = RawModuleDefV10::from(module_def.as_ref().clone());
-            axum::Json(sats::serde::SerdeWrapper(raw)).into_response()
-        }
+        // The raw def the module was validated from keeps every accessor name.
+        // Converting the `ModuleDef` back keeps only those of tables and functions,
+        // but existing clients rely on its exact output, so they must opt in to the raw def.
+        SchemaVersion::V10 => match module_def.raw_def_v10().filter(|_| accessor_names) {
+            Some(raw) => {
+                let mut response = axum::Json(sats::serde::SerdeWrapper(raw)).into_response();
+                response
+                    .headers_mut()
+                    .insert(SCHEMA_ACCESSOR_NAMES_HEADER, http::HeaderValue::from_static("true"));
+                response
+            }
+            None => {
+                let raw = RawModuleDefV10::from(module_def.as_ref().clone());
+                axum::Json(sats::serde::SerdeWrapper(raw)).into_response()
+            }
+        },
     };
 
     Ok((

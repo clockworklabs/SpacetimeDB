@@ -85,6 +85,7 @@ impl From<CaseConversionPolicy> for ValidationCase {
 /// Validate a `RawModuleDefV10` and convert it into a `ModuleDef`,
 /// or return a stream of errors if the definition is invalid.
 pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
+    let raw_def_v10 = def.clone();
     let environment = validate_environment(&def);
     let mut typespace = def.typespace().cloned().unwrap_or_else(|| Typespace::EMPTY.clone());
     let known_type_definitions = def.types().into_iter().flatten().map(|def| def.ty);
@@ -399,6 +400,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
         submodules,
         environment,
         migrations,
+        raw_def_v10: Some(raw_def_v10),
     };
 
     // Submodules were validated in isolation, so their defs carry root-relative names.
@@ -1626,7 +1628,7 @@ mod tests {
     use crate::identifier::Identifier;
     use crate::identifier::NamespacePath;
     use crate::reducer_name::ReducerName;
-    use crate::type_for_generate::ClientCodegenError;
+    use crate::type_for_generate::{AlgebraicTypeDef, ClientCodegenError};
 
     use itertools::Itertools;
     use spacetimedb_data_structures::expect_error_matching;
@@ -2435,6 +2437,53 @@ mod tests {
         assert_eq!(
             def.submodules()["PinnedLib"].mount_accessor_name().map(|n| &**n),
             Some("pinned")
+        );
+    }
+
+    /// Converting a `ModuleDef` back to a raw def loses the accessor names of columns and fields
+    /// that differ from their canonical names, but the raw def it was validated from keeps them.
+    #[test]
+    fn raw_def_v10_keeps_accessor_names() {
+        fn accessor_names(def: &ModuleDef) -> Vec<String> {
+            let table = def.table("scores").expect("table should exist");
+            let mut names: Vec<_> = table.columns.iter().map(|c| c.accessor_name.to_string()).collect();
+            for ty in def.types() {
+                let AlgebraicTypeDef::Product(product) = &def.typespace_for_generate()[ty.ty] else {
+                    panic!("`{}` should be a product type", ty.accessor_name);
+                };
+                names.extend(
+                    product
+                        .into_iter()
+                        .map(|(field, _)| format!("{}.{field}", ty.accessor_name)),
+                );
+            }
+            names.sort();
+            names
+        }
+
+        let mut builder = RawModuleDefV10Builder::new();
+        let point = AlgebraicType::product([("X", AlgebraicType::I32), ("Y", AlgebraicType::I32)]);
+        let point_ref = builder.add_algebraic_type([], "Point", point, false);
+        builder
+            .build_table_with_new_type(
+                "Scores",
+                ProductType::from([("Id", AlgebraicType::U64), ("Position", point_ref.into())]),
+                true,
+            )
+            .finish();
+        let def: ModuleDef = builder.finish().try_into().expect("module should validate");
+        let declared = ["Id", "Point.X", "Point.Y", "Position", "Scores.Id", "Scores.Position"];
+        assert_eq!(accessor_names(&def), declared);
+
+        let raw = def.raw_def_v10().expect("a V10 module should keep its raw def").clone();
+        let validated_again: ModuleDef = raw.try_into().expect("the raw def should validate again");
+        assert_eq!(accessor_names(&validated_again), declared);
+
+        let converted: RawModuleDefV10 = def.into();
+        let converted: ModuleDef = converted.try_into().expect("the converted def should validate");
+        assert_eq!(
+            accessor_names(&converted),
+            ["Point.x", "Point.y", "Scores.id", "Scores.position", "id", "position"]
         );
     }
 

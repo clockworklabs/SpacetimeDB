@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 use spacetimedb_lib::metrics::ExecutionMetrics;
 use spacetimedb_lib::{Hash, Identity, ProductType};
 
+/// Set on a response from the `schema` endpoint to a request with `accessor_names=true`
+/// when validating the returned schema again keeps every accessor name.
+///
+/// Servers that predate the `accessor_names` parameter ignore it and never set this header.
+pub const SCHEMA_ACCESSOR_NAMES_HEADER: &str = "spacetime-schema-accessor-names";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SqlStmtResult<Row> {
     pub schema: ProductType,
