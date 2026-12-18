@@ -22,6 +22,7 @@ native/
   linux-x64/libspacetimedb_test_datastore_ffi.so
   linux-arm64/libspacetimedb_test_datastore_ffi.so
   win-x64/spacetimedb_test_datastore_ffi.dll
+  win-arm64/spacetimedb_test_datastore_ffi.dll
 ```
 
 From the repository root:
@@ -31,7 +32,7 @@ dotnet pack crates/bindings-csharp/Testing -c Release \
   -p:TestingNativeArtifactsDir="$PWD/native"
 ```
 
-All three assets are required by default and are packaged under
+All four assets are required by default and are packaged under
 `runtimes/<rid>/native`. Packing does not compile Rust or inspect the binaries'
 architecture; CI must build and execute them on each supported platform.
 
