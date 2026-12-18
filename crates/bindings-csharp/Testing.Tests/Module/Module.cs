@@ -45,6 +45,27 @@ public partial struct Point
     public uint Score;
 }
 
+[Table(Accessor = "DirectEntries")]
+[Table(Accessor = "BTreeEntries")]
+[SpacetimeDB.Index.BTree(
+    Table = "DirectEntries",
+    Accessor = "ByTextAndId",
+    Columns = [nameof(Text), nameof(Id)]
+)]
+public partial struct IndexedEntry
+{
+    public string Text;
+
+    [PrimaryKey]
+    [SpacetimeDB.Index.Direct(Table = "DirectEntries", Accessor = "ById", Name = "dense_entry_id")]
+    [SpacetimeDB.Index.BTree(Table = "BTreeEntries", Accessor = "ByBTreeId")]
+    public uint Id;
+
+    [Unique(Table = "DirectEntries")]
+    [SpacetimeDB.Index.Direct(Table = "DirectEntries")]
+    public byte Code;
+}
+
 [Env]
 public struct EnvironmentSchema
 {
