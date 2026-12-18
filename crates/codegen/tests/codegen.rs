@@ -88,7 +88,10 @@ macro_rules! declare_tests {
 }
 
 declare_tests! {
-    test_codegen_csharp => Csharp { namespace: "SpacetimeDB" },
+    test_codegen_csharp => Csharp {
+        namespace: "SpacetimeDB",
+        classes_only: false,
+    },
     test_codegen_typescript => TypeScript::default(),
     test_codegen_rust => Rust,
 }
@@ -496,6 +499,7 @@ fn csharp_client_for_typescript_submodule_compiles_and_runs() {
             typescript,
             &Csharp {
                 namespace: "SpacetimeDB",
+                classes_only: false,
             },
             &CodegenOptions::default(),
         ),
@@ -667,6 +671,7 @@ fn csharp_struct_test_files() -> Vec<spacetimedb_codegen::OutputFile> {
         &csharp_struct_test_module(),
         &Csharp {
             namespace: "SpacetimeDB",
+            classes_only: false,
         },
         &CodegenOptions::default(),
     )
@@ -681,6 +686,23 @@ fn csharp_struct_kinds_program(item: bool, point: bool) -> String {
             if (typeof(SpacetimeDB.Node).IsValueType) throw new System.Exception("Node must stay a class");
         }} }}"#
     )
+}
+
+#[test]
+fn csharp_classes_only_writes_no_struct_versions() {
+    let files = generate(
+        &csharp_struct_test_module(),
+        &Csharp {
+            namespace: "SpacetimeDB",
+            classes_only: true,
+        },
+        &CodegenOptions::default(),
+    );
+    let item = files.iter().find(|file| file.filename == "Types/Item.g.cs").unwrap();
+    assert!(item.code.contains("public sealed partial class Item"), "{}", item.code);
+    for file in &files {
+        assert!(!file.code.contains("#if"), "{}:\n{}", file.filename, file.code);
+    }
 }
 
 #[test]

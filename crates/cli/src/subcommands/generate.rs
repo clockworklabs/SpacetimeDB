@@ -58,6 +58,7 @@ fn build_generate_config_schema(command: &clap::Command) -> Result<CommandSchema
         .key(Key::new("dependency_name").config_only().generate_entry_specific())
         .key(Key::new("sender_module_path").config_only().generate_entry_specific())
         .exclude("json_module")
+        .exclude("classes_only")
         .exclude("force")
         .exclude("no_config")
         .exclude("env")
@@ -364,6 +365,13 @@ pub fn cli() -> clap::Command {
                 .long("module-def")
                 .group("source")
                 .help("Generate from a ModuleDef encoded as json"),
+        )
+        .arg(
+            Arg::new("classes_only")
+                .hide(true)
+                .long("classes-only")
+                .action(SetTrue)
+                .help("Generate C# product types only as classes, without their struct versions. For SpacetimeDB's own types, such as the C# SDK's protocol messages."),
         )
         .arg(
             Arg::new("out_dir")
@@ -754,6 +762,7 @@ pub async fn run_prepared_generate_configs(
     json_module: Option<Vec<PathBuf>>,
     force: bool,
     namespace_from_cli: bool,
+    classes_only: bool,
 ) -> anyhow::Result<()> {
     for run in run_configs {
         println!(
@@ -765,6 +774,9 @@ pub async fn run_prepared_generate_configs(
 
         if namespace_from_cli && run.lang != Language::Csharp {
             return Err(anyhow::anyhow!("--namespace is only supported with --lang csharp"));
+        }
+        if classes_only && run.lang != Language::Csharp {
+            return Err(anyhow::anyhow!("--classes-only is only supported with --lang csharp"));
         }
         if run.import_extension.is_some() && run.lang != Language::TypeScript {
             return Err(anyhow::anyhow!(
@@ -838,6 +850,7 @@ pub async fn run_prepared_generate_configs(
                 Language::Csharp => {
                     csharp_lang = Csharp {
                         namespace: &run.namespace,
+                        classes_only,
                     };
                     &csharp_lang as &dyn Lang
                 }
@@ -985,6 +998,7 @@ pub async fn exec_ex(
         .map(|vals| vals.cloned().collect::<Vec<_>>());
     let force = args.get_flag("force");
     let namespace_from_cli = args.value_source("namespace") == Some(ValueSource::CommandLine);
+    let classes_only = args.get_flag("classes_only");
 
     run_prepared_generate_configs(
         run_configs,
@@ -992,6 +1006,7 @@ pub async fn exec_ex(
         json_module,
         force,
         namespace_from_cli,
+        classes_only,
     )
     .await
 }
@@ -1021,7 +1036,7 @@ pub async fn exec_from_entries(
         .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
     let run_configs = prepare_generate_run_configs(generate_configs, true, config_dir)?;
-    run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false).await
+    run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false, false).await
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, serde::Deserialize)]
@@ -1572,6 +1587,7 @@ mod tests {
                         .unwrap())
                 },
                 None,
+                false,
                 false,
                 false,
             )

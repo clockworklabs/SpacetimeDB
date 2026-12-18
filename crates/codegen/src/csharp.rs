@@ -505,6 +505,9 @@ const REDUCER_EVENTS: &str = r#"
 
 pub struct Csharp<'opts> {
     pub namespace: &'opts str,
+    /// Write product types only as classes (without the struct versions).
+    /// We use this for SpacetimeDB's own generated types.
+    pub classes_only: bool,
 }
 
 impl Lang for Csharp<'_> {
@@ -567,6 +570,7 @@ impl Csharp<'_> {
             namespace,
             root_namespace: self.namespace,
             path: module.path().clone(),
+            classes_only: self.classes_only,
         }
     }
 
@@ -719,6 +723,7 @@ struct CsharpScope<'a> {
     root_namespace: &'a str,
     // Canonical database path, never a C# member or CLR namespace path.
     path: NamespacePath,
+    classes_only: bool,
 }
 
 fn scoped_file(path: &NamespacePath, mut file: OutputFile) -> OutputFile {
@@ -1211,7 +1216,9 @@ impl Lang for CsharpScope<'_> {
         let filename = format!("Types/{name}.g.cs");
         let code = match &module.typespace_for_generate()[typ.ty] {
             AlgebraicTypeDef::Sum(sum) => autogen_csharp_sum(module, name.clone(), sum, &self.namespace),
-            AlgebraicTypeDef::Product(prod) => autogen_csharp_tuple(module, name.clone(), prod, &self.namespace),
+            AlgebraicTypeDef::Product(prod) => {
+                autogen_csharp_tuple(module, name.clone(), prod, &self.namespace, self.classes_only)
+            }
             AlgebraicTypeDef::PlainEnum(plain_enum) => {
                 autogen_csharp_plain_enum(name.clone(), plain_enum, &self.namespace)
             }
@@ -2002,14 +2009,22 @@ fn write_plain_enum(output: &mut CodeIndenter<String>, enum_type_name: &str, enu
     });
 }
 
-fn autogen_csharp_tuple(module: &ModuleDef, name: String, tuple: &ProductTypeDef, namespace: &str) -> String {
+fn autogen_csharp_tuple(
+    module: &ModuleDef,
+    name: String,
+    tuple: &ProductTypeDef,
+    namespace: &str,
+    classes_only: bool,
+) -> String {
     let mut output = CsharpAutogen::new(
         namespace,
         &["System.Collections.Generic", "System.Runtime.Serialization"],
         false,
     );
 
-    if tuple.recursive {
+    if classes_only {
+        autogen_csharp_product_common(module, &mut output, name, tuple, "", TypeContext::Client, |_| {});
+    } else if tuple.recursive {
         writeln!(output, "#if SPACETIME_STRUCT_{name}");
         writeln!(
             output,
