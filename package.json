@@ -48,7 +48,8 @@
       "vite-node@1>vite": "^6.4.4",
       "cross-spawn@7": "^7.1.0",
       "ws@8": "^8.23.0",
-      "websocket-driver@0": "^0.8.2"
+      "websocket-driver@0": "^0.8.2",
+      "minimatch@11": "^11.0.10"
     }
   }
 }
