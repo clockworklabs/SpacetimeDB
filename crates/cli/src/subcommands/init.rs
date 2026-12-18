@@ -609,7 +609,10 @@ pub async fn exec_with_options(config: &mut Config, options: &InitOptions) -> an
     }
 
     let default_server = config.default_server_name().unwrap_or("maincloud");
-    if let Some(path) = create_default_spacetime_config_if_missing(&project_path, needs_native_aot, default_server)? {
+    let client_lang = template_config.client_lang.filter(|_| !is_server_only);
+    if let Some(path) =
+        create_default_spacetime_config_if_missing(&project_path, needs_native_aot, default_server, client_lang)?
+    {
         println!("{} Created {}", "✓".green(), path.display());
     }
 
@@ -659,7 +662,7 @@ pub async fn exec_with_options(config: &mut Config, options: &InitOptions) -> an
     }
 
     if !options.skip_next_steps {
-        print_next_steps(&template_config, &local_database_name, &project_path)?;
+        print_next_steps(&template_config)?;
     }
 
     Ok(project_path)
@@ -693,6 +696,7 @@ fn create_default_spacetime_config_if_missing(
     project_path: &Path,
     native_aot: bool,
     default_server: &str,
+    client_lang: Option<ClientLanguage>,
 ) -> anyhow::Result<Option<PathBuf>> {
     let config_path = project_path.join(CONFIG_FILENAME);
     if config_path.exists() {
@@ -714,7 +718,34 @@ fn create_default_spacetime_config_if_missing(
         config.additional_fields.insert("native-aot".to_string(), json!(true));
     }
 
+    if let Some(lang) = client_lang {
+        let generate_target = std::collections::HashMap::from([
+            ("language".to_string(), json!(lang.as_str())),
+            (
+                "out-dir".to_string(),
+                json!(format!("./{}", client_bindings_dir(project_path, lang))),
+            ),
+        ]);
+        config.generate = Some(vec![generate_target]);
+    }
+
     Ok(Some(config.save_to_dir(project_path)?))
+}
+
+/// Where a client's generated bindings live, relative to the project root.
+///
+/// Prefers the directory the template ships its bindings in, since templates
+/// don't all agree (nuxt-ts keeps them at the root), and otherwise falls back
+/// to `spacetime generate`'s default for the language.
+fn client_bindings_dir(project_path: &Path, lang: ClientLanguage) -> &'static str {
+    const CANDIDATES: [&str; 2] = ["src/module_bindings", "module_bindings"];
+    CANDIDATES
+        .into_iter()
+        .find(|dir| project_path.join(dir).is_dir())
+        .unwrap_or(match lang {
+            ClientLanguage::Rust | ClientLanguage::TypeScript => "src/module_bindings",
+            ClientLanguage::Csharp => "module_bindings",
+        })
 }
 
 fn create_local_spacetime_config_if_missing(
@@ -1606,7 +1637,7 @@ fn init_empty_cpp_server(server_dir: &Path, _project_name: &str) -> anyhow::Resu
     init_cpp_project(server_dir)
 }
 
-fn print_next_steps(config: &TemplateConfig, database_name: &str, _project_path: &Path) -> anyhow::Result<()> {
+fn print_next_steps(config: &TemplateConfig) -> anyhow::Result<()> {
     println!();
     println!("{}", "Next steps:".bold());
 
@@ -1619,56 +1650,39 @@ fn print_next_steps(config: &TemplateConfig, database_name: &str, _project_path:
         println!("  cd {}", rel_path.display());
     }
 
+    // `spacetime.json` names the module and the bindings to generate, and
+    // `spacetime.local.json` the database, so neither command needs flags for them.
+    let publish_and_generate = || {
+        println!(
+            "  spacetime publish{}",
+            if config.use_local { " --server local" } else { "" }
+        );
+        println!("  spacetime generate");
+    };
+
     match (config.template_type, config.server_lang, config.client_lang) {
         (TemplateType::Builtin, Some(ServerLanguage::Rust), Some(ClientLanguage::Rust)) => {
-            println!(
-                "  spacetime publish --module-path spacetimedb {}{}",
-                if config.use_local { "--server local " } else { "" },
-                database_name
-            );
-            println!("  spacetime generate --lang rust --out-dir src/module_bindings --module-path spacetimedb");
+            publish_and_generate();
             println!("  cargo run");
         }
         (TemplateType::Builtin, Some(ServerLanguage::TypeScript), Some(ClientLanguage::TypeScript)) => {
             println!("  npm install");
-            println!(
-                "  spacetime publish --module-path spacetimedb {}{}",
-                if config.use_local { "--server local " } else { "" },
-                database_name
-            );
-            println!("  spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb");
+            publish_and_generate();
             println!("  npm run dev");
         }
         (TemplateType::Builtin, Some(ServerLanguage::Csharp), Some(ClientLanguage::Csharp)) => {
-            println!(
-                "  spacetime publish --module-path spacetimedb {}{}",
-                if config.use_local { "--server local " } else { "" },
-                database_name
-            );
-            println!("  spacetime generate --lang csharp --out-dir module_bindings --module-path spacetimedb");
+            publish_and_generate();
         }
         (TemplateType::Empty, _, Some(ClientLanguage::TypeScript)) => {
             println!("  npm install");
             if config.server_lang.is_some() {
-                println!(
-                    "  spacetime publish --module-path spacetimedb {}{}",
-                    if config.use_local { "--server local " } else { "" },
-                    database_name
-                );
-                println!(
-                    "  spacetime generate --lang typescript --out-dir src/module_bindings --module-path spacetimedb"
-                );
+                publish_and_generate();
             }
             println!("  npm run dev");
         }
         (TemplateType::Empty, _, Some(ClientLanguage::Rust)) => {
             if config.server_lang.is_some() {
-                println!(
-                    "  spacetime publish --module-path spacetimedb {}{}",
-                    if config.use_local { "--server local " } else { "" },
-                    database_name
-                );
-                println!("  spacetime generate --lang rust --out-dir src/module_bindings --module-path spacetimedb");
+                publish_and_generate();
             }
             println!("  cargo run");
         }
@@ -2768,7 +2782,7 @@ bytes.workspace = true
         let project_path = temp.path();
         std::fs::create_dir_all(project_path.join("spacetimedb")).unwrap();
 
-        let created = create_default_spacetime_config_if_missing(project_path, false, "maincloud")
+        let created = create_default_spacetime_config_if_missing(project_path, false, "maincloud", None)
             .unwrap()
             .expect("expected config to be created");
         assert_eq!(created, project_path.join("spacetime.json"));
@@ -2782,6 +2796,44 @@ bytes.workspace = true
             Some("./spacetimedb")
         );
         assert!(parsed.get("native-aot").is_none());
+        assert!(parsed.get("generate").is_none());
+    }
+
+    /// The `generate` entry `spacetime.json` gets for a project whose files are `dirs`.
+    fn default_generate_entry(dirs: &[&str], client_lang: ClientLanguage) -> serde_json::Value {
+        let temp = tempfile::TempDir::new().unwrap();
+        for dir in dirs {
+            std::fs::create_dir_all(temp.path().join(dir)).unwrap();
+        }
+        let created = create_default_spacetime_config_if_missing(temp.path(), false, "maincloud", Some(client_lang))
+            .unwrap()
+            .expect("expected config to be created");
+        let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(created).unwrap()).unwrap();
+        parsed["generate"].clone()
+    }
+
+    #[test]
+    fn test_create_default_spacetime_config_generates_into_shipped_bindings_dir() {
+        assert_eq!(
+            default_generate_entry(&["spacetimedb", "src/module_bindings"], ClientLanguage::TypeScript),
+            json!([{ "language": "typescript", "out-dir": "./src/module_bindings" }])
+        );
+        assert_eq!(
+            default_generate_entry(&["spacetimedb", "module_bindings"], ClientLanguage::TypeScript),
+            json!([{ "language": "typescript", "out-dir": "./module_bindings" }])
+        );
+    }
+
+    #[test]
+    fn test_create_default_spacetime_config_generates_into_language_default_without_bindings() {
+        assert_eq!(
+            default_generate_entry(&["spacetimedb"], ClientLanguage::Rust),
+            json!([{ "language": "rust", "out-dir": "./src/module_bindings" }])
+        );
+        assert_eq!(
+            default_generate_entry(&["spacetimedb"], ClientLanguage::Csharp),
+            json!([{ "language": "csharp", "out-dir": "./module_bindings" }])
+        );
     }
 
     #[test]
@@ -2790,7 +2842,7 @@ bytes.workspace = true
         let project_path = temp.path();
         std::fs::create_dir_all(project_path.join("spacetimedb")).unwrap();
 
-        let created = create_default_spacetime_config_if_missing(project_path, true, "maincloud")
+        let created = create_default_spacetime_config_if_missing(project_path, true, "maincloud", None)
             .unwrap()
             .expect("expected config to be created");
         assert_eq!(created, project_path.join("spacetime.json"));
