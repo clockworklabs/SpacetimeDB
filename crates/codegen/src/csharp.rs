@@ -11,6 +11,7 @@ use crate::util::{
     collect_case, dependency_scoped_type_name, is_parameterized_view, is_reducer_invokable, iter_indexes,
     iter_reducers, iter_table_names_and_types, iter_types, iter_unique_cols, module_binding_reducer_type_refs,
     print_auto_generated_file_comment, print_auto_generated_version_comment, reducer_signature_hash, type_ref_name,
+    view_call_params,
 };
 use crate::CodegenVisibility;
 use crate::{indent_scope, CodegenOptions, OutputFile};
@@ -831,6 +832,25 @@ impl CsharpScope<'_> {
                 } else {
                     format!("RemoteTables.{method_name}Handle.SqlName")
                 };
+                // A view that takes args is only queryable as a call, which can't be filtered or joined yet.
+                // If SQL can't express its params, it can't be queried at all, so it gets no accessor.
+                if let Some(view) = module.view(name).filter(|view| !view.params.elements.is_empty()) {
+                    if let Some(params) = view_call_params(view) {
+                        let (decls, args): (Vec<_>, Vec<_>) = params
+                            .iter()
+                            .map(|(ident, ty)| {
+                                let arg_name = ident.deref().to_case(Case::Camel);
+                                (
+                                    format!("{} @{arg_name}", ty_fmt(module, ty)),
+                                    format!("global::SpacetimeDB.SqlLit.{}(@{arg_name})", sql_lit_method(ty)),
+                                )
+                            })
+                            .unzip();
+                        let (decls, args) = (decls.join(", "), args.join(", "));
+                        writeln!(output, "public global::SpacetimeDB.ViewCall<{row_type}> {method_name}({decls}) => new({table_name_lit}, {args});");
+                    }
+                    continue;
+                }
                 writeln!(output, "public global::SpacetimeDB.Table<{row_type}, {method_name}Cols, {method_name}IxCols> {method_name}() => new({table_name_lit}, new {method_name}Cols({table_name_lit}), new {method_name}IxCols({table_name_lit}));");
             }
         });
@@ -1708,6 +1728,24 @@ enum TypeContext<'a> {
     Client,
     /// Receiver bindings in `namespace`, where `Identity` is the dependency's own wrapper.
     Receiver { namespace: &'a str },
+}
+
+/// The `SqlLit` method that writes a view arg of this type. Only for types [`view_call_params`] allows.
+fn sql_lit_method(ty: &AlgebraicTypeUse) -> &'static str {
+    match ty {
+        AlgebraicTypeUse::Primitive(PrimitiveType::Bool) => "Bool",
+        AlgebraicTypeUse::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => {
+            unimplemented!("views do not support float args yet")
+        }
+        AlgebraicTypeUse::Primitive(_) => "Int",
+        AlgebraicTypeUse::String => "String",
+        AlgebraicTypeUse::Identity => "Identity",
+        AlgebraicTypeUse::ConnectionId => "ConnectionId",
+        AlgebraicTypeUse::Timestamp => "Timestamp",
+        AlgebraicTypeUse::Uuid => "Uuid",
+        AlgebraicTypeUse::Array(_) => "Bytes",
+        _ => unreachable!("SQL has no literal for {ty:?}"),
+    }
 }
 
 fn ty_fmt<'a>(module: &'a ModuleDef, ty: &'a AlgebraicTypeUse) -> impl fmt::Display + 'a {

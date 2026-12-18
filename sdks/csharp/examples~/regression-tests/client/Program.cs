@@ -69,6 +69,7 @@ void OnConnected(DbConnection conn, Identity identity, string authToken)
         .AddQuery(qb => qb.From.UsersAge1865())
         .AddQuery(qb => qb.From.UsersAge18Plus())
         .AddQuery(qb => qb.From.UsersAgeUnder18())
+        .AddQuery(qb => qb.From.UsersByRole(isAdmin: true, minAge: 25))
         .AddQuery(qb => qb.From.ScoresPlayer123())
         .AddQuery(qb => qb.From.ScoresPlayer123Range())
         .AddQuery(qb => qb.From.ScoresPlayer123Level5())
@@ -508,6 +509,12 @@ void ValidateQueryingWithIndexesExamples(IRemoteDbContext conn)
 
     var youngerThan18 = conn.Db.UsersAgeUnder18.Iter().Select(u => u.Name).ToHashSet();
     Debug.Assert(youngerThan18.SetEquals(new[] { "Bob" }), "Expected Bob to be the only minor");
+
+    var adminsOver25 = conn.Db.UsersByRole.Iter().Select(u => u.Name).ToList();
+    Debug.Assert(
+        adminsOver25.SequenceEqual(new[] { "Alice" }),
+        "Expected Alice to be the only admin aged 25 or over"
+    );
 
     var player123Scores = conn.Db.ScoresPlayer123.Iter().ToList();
     Debug.Assert(

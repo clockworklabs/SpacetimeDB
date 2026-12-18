@@ -381,6 +381,41 @@ public sealed class QueryBuilderTests
     }
 
     [Fact]
+    public void ViewCall_Args_FormatCorrectly()
+    {
+        var max128 = new U128(ulong.MaxValue, ulong.MaxValue);
+        var originalCulture = Thread.CurrentThread.CurrentCulture;
+
+        try
+        {
+            // A culture with a minus sign that isn't '-'.
+            Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+            IQuery<Row> query = new ViewCall<Row>(
+                "v",
+                SqlLit.Bool(true),
+                SqlLit.Int(-3),
+                SqlLit.Int(new I128(ulong.MaxValue, ulong.MaxValue)),
+                SqlLit.Int(max128),
+                SqlLit.Int(new I256(max128, max128)),
+                SqlLit.Int(new U256(max128, max128)),
+                SqlLit.String("O'Reilly"),
+                SqlLit.Bytes(new() { 0, 171 })
+            );
+
+            Assert.Equal(
+                "SELECT * FROM \"v\"(TRUE, -3, -1, 340282366920938463463374607431768211455, -1, "
+                    + "115792089237316195423570985008687907853269984665640564039457584007913129639935, "
+                    + "'O''Reilly', 0x00AB)",
+                query.ToSql()
+            );
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
     public void Table_ImplementsIQuery()
     {
         var table = MakeTable("T");
