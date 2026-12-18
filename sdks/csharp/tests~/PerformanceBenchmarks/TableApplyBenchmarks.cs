@@ -91,6 +91,13 @@ public class TableApplyBenchmarks
         Check(conn.Db.Message.Count == 0, "deleting messages");
     }
 
+    /// <summary>
+    /// Stops the connection's message-parsing thread. It isn't a background thread, so it would keep the process
+    /// running after the benchmarks finish.
+    /// </summary>
+    [GlobalCleanup]
+    public void GlobalCleanup() => conn.Disconnect();
+
     private static void Check(bool condition, string what)
     {
         if (!condition)

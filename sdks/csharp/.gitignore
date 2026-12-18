@@ -72,6 +72,9 @@ crashlytics-build.properties
 bin~
 obj~
 
+# BenchmarkDotNet reports and logs, from tests~/PerformanceBenchmarks
+BenchmarkDotNet.Artifacts/
+
 # This is used for local paths to SpacetimeDB packages.
 [Nn][Uu][Gg][Ee][Tt].config
 [Nn][Uu][Gg][Ee][Tt].config.meta
