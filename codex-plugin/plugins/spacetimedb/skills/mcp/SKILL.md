@@ -1,6 +1,6 @@
 ---
 name: mcp
-description: Operate a running SpacetimeDB database through MCP tools rather than the CLI - list databases, read schemas, run SQL, and call reducers. Use when the client exposes spacetimedb MCP tools and the task is to inspect or change data in a live database.
+description: Operate a running SpacetimeDB database through MCP tools rather than the CLI - list databases, read schemas, run SQL, call reducers, and read logs. Use when the client exposes spacetimedb MCP tools and the task is to inspect or change data in a live database.
 license: Apache-2.0
 metadata:
   author: clockworklabs
@@ -15,6 +15,7 @@ triggers:
   - list my databases
   - read the schema
   - call a reducer
+  - read the logs
   - use the MCP server
   - spacetimedb MCP
 ---
@@ -26,15 +27,15 @@ instead of shell commands. If the client exposes `spacetimedb` tools, use them f
 reads or changes a running database.
 
 Check the tool list before deciding they are missing. The tools are passive: they appear as
-`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.sql`, `spacetimedb.call`, and
-`spacetimedb.ping`, and nothing announces them.
+`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.sql`, `spacetimedb.call`,
+`spacetimedb.logs`, and `spacetimedb.ping`, and nothing announces them.
 
 ## Which to reach for
 
 | Task | Use |
 | --- | --- |
-| List databases, read a schema, run SQL, call a reducer | **MCP tools** |
-| init, build, publish, generate, start, logs | **`spacetime` CLI** (see the `cli` skill) |
+| List databases, read a schema, run SQL, call a reducer, read logs | **MCP tools** |
+| init, build, publish, generate, start | **`spacetime` CLI** (see the `cli` skill) |
 
 The MCP tools only operate a database that already exists. They cannot scaffold a project, compile a
 module, publish, or generate bindings, so the two are complementary rather than alternatives. Prefer
@@ -49,6 +50,7 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 | `get_schema` | `database` | tables and reducers as JSON |
 | `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
+| `logs` | `database`, optional `lines`, `level` | the latest module log lines, owner only |
 | `ping` | optional `message` | a health check |
 
 `list_databases` lists only your own databases, so it is empty for an anonymous identity. Start there
@@ -98,9 +100,15 @@ list_databases {}
 get_schema     { "database": "mydb" }
 sql            { "database": "mydb", "sql": "SELECT * FROM message" }
 call           { "database": "mydb", "reducer": "send_message", "args": ["hello"] }
+logs           { "database": "mydb", "level": "error" }
 ```
 
 Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
+
+`logs` is owner only and returns the latest 100 lines unless you pass `"lines"`, up to 1000, and
+never more than 256 KiB. Each line is one JSON record with `level`, `ts`, `function` and `message`.
+Pass `"level": "error"` after a failed `call` to see only what went wrong. The level filter searches
+the latest 1000 lines.
 
 ## Troubleshooting
 
@@ -110,6 +118,7 @@ Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
 | `unknown tool: list_databases` | The server is scoped to one database already |
 | `` `x` not found `` | No such database on this server, or a name where an identity was meant |
 | `no such table: x` | The table is private, or you are querying the wrong database |
+| `not authorized to perform action on database <id>: view module logs` | `logs` is owner only |
 | No `spacetimedb` tools at all | No MCP server is connected. Use the CLI instead (`cli` skill) |
 
 `spacetime mcp` is UNSTABLE and subject to breaking changes. If a client cannot start it, fall back
