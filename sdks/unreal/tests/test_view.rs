@@ -38,3 +38,15 @@ fn unreal_view_blueprint_query_builder_flow() {
 fn unreal_view_blueprint_query_builder_runtime() {
     make_test("ViewBlueprintQueryBuilderRuntimeTest").run();
 }
+
+#[test]
+#[serial(ViewGroup)]
+fn unreal_view_blueprint_view_call() {
+    make_test("ViewBlueprintViewCallTest").run();
+}
+
+#[test]
+#[serial(ViewGroup)]
+fn unreal_view_call_runtime() {
+    make_test("ViewCallRuntimeTest").run();
+}

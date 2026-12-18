@@ -3,6 +3,7 @@
 #include "QueryBuilder/expr.h"
 #include "QueryBuilder/join.h"
 #include "QueryBuilder/table.h"
+#include "QueryBuilder/view_call.h"
 
 #include <optional>
 #include <type_traits>
