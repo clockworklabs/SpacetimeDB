@@ -8605,6 +8605,7 @@ dependencies = [
  "itertools 0.12.1",
  "jsonwebtoken",
  "lazy_static",
+ "libc",
  "log",
  "memchr",
  "nix 0.30.1",
