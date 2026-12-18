@@ -5,6 +5,7 @@ import type {
   RawTableDefV10,
 } from './autogen/types.ts';
 import type { IndexOpts } from './indexes.ts';
+import type { ParamsObj } from './reducers.ts';
 import type { ModuleContext } from './schema.ts';
 import type { ColumnBuilder, RowBuilder } from './type_builders.ts';
 import type { HasExactlyOneKnownKey } from './type_util.ts';
@@ -107,6 +108,9 @@ export type TableSchema<
    * live in a separate module from reducer/procedure definitions.
    */
   readonly schedule?: TableSchedule;
+
+  /** Client bindings only: a view's params, set by `withViewParams`. */
+  readonly viewParams?: ParamsObj;
 };
 
 export type UntypedTableSchema = TableSchema<
