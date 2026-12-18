@@ -1449,12 +1449,6 @@ label {
     width: min(100vw - 20px, 720px);
     padding-top: 10px;
   }
-
-  .topbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .launch-card {
     grid-template-columns: 1fr;
   }

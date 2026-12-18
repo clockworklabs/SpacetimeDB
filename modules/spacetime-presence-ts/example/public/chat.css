@@ -845,40 +845,6 @@ main.shell:not(.signed-out) .chat-body > .main > .composer.hidden {
   border-color: rgba(255, 162, 92, 0.45) !important;
   background: rgba(255, 162, 92, 0.06) !important;
 }
-.composer-right {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  flex: 0 0 auto;
-}
-.composer-icon {
-  background: transparent;
-  border: none;
-  color: var(--color-n3);
-  cursor: pointer;
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  padding: 0;
-  font-family: var(--font-ibm);
-  font-size: 10px;
-  font-weight: 800;
-}
-.composer-icon:hover {
-  color: var(--color-n1);
-}
-.composer-gif {
-  border: 2px solid currentColor !important;
-  border-radius: 4px;
-  font-size: 9px;
-  width: auto;
-  padding: 0 4px;
-  line-height: 1;
-  height: 18px;
-}
 .composer-send {
   background: var(--color-green);
   border: none;
