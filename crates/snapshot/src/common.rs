@@ -114,14 +114,22 @@ pub(crate) fn read_from_reader(
     Ok((hash, manifest))
 }
 
-pub(crate) fn reconstruct_blob_store(
-    blobs: &[BlobEntry],
+pub(crate) fn reconstruct_blob_store<'a>(
+    blobs: impl Iterator<Item = (&'a BlobHash, u64)>,
     repo: &DirTrie,
     metrics: &mut SnapshotReadKindMetrics,
 ) -> Result<BlobMap, SnapshotError> {
     let mut blob_store = BlobMap::default();
 
-    for BlobEntry { hash, uses } in blobs {
+    for (hash, uses) in blobs {
+        let uses = usize::try_from(uses).map_err(|_| {
+            SnapshotError::deserialize(
+                ObjectType::Blob(*hash),
+                repo.root().to_path_buf(),
+                bsatn::DecodeError::Other("blob reference count is too large".into()),
+            )
+        })?;
+
         // Read the bytes of the blob object.
         let (buf, disk_bytes) = read_object_with_disk_bytes(repo, &hash.data, ObjectType::Blob(*hash))?;
         metrics.disk_bytes += disk_bytes;
@@ -142,7 +150,7 @@ pub(crate) fn reconstruct_blob_store(
             ));
         }
 
-        if let Some(uses) = NonZeroUsize::new(*uses as usize) {
+        if let Some(uses) = NonZeroUsize::new(uses) {
             blob_store.insert_with_uses(hash, uses, buf.into());
         }
     }

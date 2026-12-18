@@ -346,10 +346,9 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
 
     async fn fetch_blobs(&self) -> Result<()> {
         let tasks = self
-            .manifest
-            .blobs()
-            .iter()
-            .map(|entry| self.fetch_blob(entry.hash))
+            .object_repo
+            .objects()
+            .filter_map(|key| key.as_blob_hash().map(|hash| self.fetch_blob((*hash).into())))
             .collect::<Box<[_]>>();
         stream::iter(tasks)
             .map(Ok)
@@ -359,10 +358,9 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
 
     async fn fetch_pages(&self) -> Result<()> {
         let tasks = self
-            .manifest
-            .tables()
-            .iter()
-            .flat_map(|entry| entry.present_pages().map(|hash| self.fetch_page(hash)))
+            .object_repo
+            .objects()
+            .filter_map(|key| key.as_page_hash().map(|hash| self.fetch_page(*hash)))
             .collect::<Box<[_]>>();
         stream::iter(tasks)
             .map(Ok)
