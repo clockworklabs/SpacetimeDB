@@ -238,7 +238,7 @@ impl EngineTarget {
                     .active_mut_tx
                     .as_mut()
                     .ok_or_else(|| anyhow::anyhow!("delete without active mutable transaction"))?;
-                db.delete_by_rel(tx, table_id, [row.clone()]);
+                db.delete_by_rel(tx, table_id, [row.clone()])?;
                 Ok(Observation::Deleted)
             }
             Interaction::CommitTx => {

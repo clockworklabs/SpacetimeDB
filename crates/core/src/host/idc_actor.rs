@@ -806,9 +806,21 @@ pub(super) fn run_callback_and_cleanup(
         );
 
         // Successful callbacks commit their changes and cleanup together.
+        let mut cleanup_error = None;
         let callback_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            common.call_reducer_with_success_action(Some(tx), params, inst, |tx, _| cleanup_message(db, tx, &msg))
+            common.call_reducer_with_success_action(Some(tx), params, inst, |tx, _| {
+                cleanup_message(db, tx, &msg).inspect_err(|error| cleanup_error = Some(format!("{error:#}")))
+            })
         }));
+        // The callback succeeded but its cleanup failed, e.g. on a tiered-storage limit,
+        // so the callback rolled back with it. Running the callback-less cleanup below
+        // would ack the message without its callback. Keep it pending to retry both.
+        if let Some(error) = cleanup_error {
+            if let Ok((_, did_trap)) = &callback_result {
+                trapped = *did_trap;
+            }
+            anyhow::bail!("on_result {name} rolled back because message cleanup failed: {error}");
+        }
         match callback_result {
             Ok((result, did_trap)) => {
                 trapped = did_trap;
@@ -899,8 +911,17 @@ fn cleanup_message(db: &RelationalDB, tx: &mut MutTxId, delivered: &DeliveredMes
     if !message_exists(db, tx, msg)? {
         return Ok(());
     }
+    // Don't acknowledge a message whose row is still in the outbox;
+    // failing, e.g. on a tiered-storage limit, keeps it pending for a retry.
     if current_row_matches(db, tx, msg)? {
-        db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()]);
+        let deleted = db.delete_by_rel(tx, msg.outbox_table_id, [msg.outbox_row.clone()])?;
+        anyhow::ensure!(
+            deleted == 1,
+            "failed to delete delivered outbox row: table {}, stream {}, sequence {}",
+            msg.table_name,
+            msg.stream_id.0,
+            msg.sequence
+        );
     }
     tx.ack_outbound_idc_msg(msg.stream_id.0, msg.sequence)?;
     Ok(())
@@ -1328,7 +1349,7 @@ mod tests {
 
         // Internal writes can replace a row. Cleanup of the old message must leave it alone.
         let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
-        db.delete_by_rel(&mut tx, table, [msg.message.outbox_row.clone()]);
+        db.delete_by_rel(&mut tx, table, [msg.message.outbox_row.clone()])?;
         db.insert(&mut tx, table, &to_vec(&replacement)?)?;
         assert!(!current_row_matches(&db, &tx, &msg.message)?);
         cleanup_message(&db, &mut tx, &msg)?;
@@ -1353,9 +1374,9 @@ mod tests {
                     .outbound_msg_by_stream_seq(&tx, first.stream_id.0, first.sequence)?
                     .unwrap();
                 let ptr = row.pointer();
-                db.delete(&mut tx, ST_OUTBOUND_MSG_ID, [ptr]);
+                db.delete(&mut tx, ST_OUTBOUND_MSG_ID, [ptr])?;
             } else {
-                db.delete_by_rel(&mut tx, table, [first.outbox_row]);
+                db.delete_by_rel(&mut tx, table, [first.outbox_row])?;
             }
             db.commit_tx(tx)?;
             let mut streams = DeliveryStreams::new(PIPELINE_DEPTH);
@@ -1564,7 +1585,7 @@ mod tests {
                 .outbound_msg_by_stream_seq(&tx, message.stream_id.0, message.sequence)?
                 .unwrap();
             let mut row = StOutboundMsgRow::try_from(row)?;
-            db.delete_by_rel(&mut tx, ST_OUTBOUND_MSG_ID, [row.clone().into()]);
+            db.delete_by_rel(&mut tx, ST_OUTBOUND_MSG_ID, [row.clone().into()])?;
             row.result_status = result_status;
             row.result_payload = result_payload;
             db.insert(&mut tx, ST_OUTBOUND_MSG_ID, &to_vec(&row)?)?;

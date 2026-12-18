@@ -87,7 +87,7 @@ fn delete(db: &RelationalDB, tx: &mut MutTx, key: &str) -> Result<bool, Environm
         .map(|row| row.map(|row| row.pointer()))
         .transpose()?;
     if let Some(pointer) = pointer {
-        db.delete(tx, ST_ENV_ID, [pointer]);
+        db.delete(tx, ST_ENV_ID, [pointer])?;
         return Ok(true);
     }
     Ok(false)

@@ -1886,17 +1886,28 @@ impl RelationalDB {
         Ok(self.inner.update_mut_tx(tx, table_id, index_id, row)?)
     }
 
-    pub fn delete(&self, tx: &mut MutTx, table_id: TableId, row_ids: impl IntoIterator<Item = RowPointer>) -> u32 {
-        self.inner.delete_mut_tx(tx, table_id, row_ids)
+    /// Deletes the rows at `row_ids` and returns how many were present.
+    ///
+    /// On `Err`, earlier deletes stay applied, so the caller must abort `tx`.
+    pub fn delete(
+        &self,
+        tx: &mut MutTx,
+        table_id: TableId,
+        row_ids: impl IntoIterator<Item = RowPointer>,
+    ) -> Result<u32, DBError> {
+        Ok(self.inner.delete_mut_tx(tx, table_id, row_ids)?)
     }
 
+    /// Deletes the rows equal to those in `relation` and returns how many were present.
+    ///
+    /// On `Err`, earlier deletes stay applied, so the caller must abort `tx`.
     pub fn delete_by_rel<R: IntoIterator<Item = ProductValue>>(
         &self,
         tx: &mut MutTx,
         table_id: TableId,
         relation: R,
-    ) -> u32 {
-        self.inner.delete_by_rel_mut_tx(tx, table_id, relation)
+    ) -> Result<u32, DBError> {
+        Ok(self.inner.delete_by_rel_mut_tx(tx, table_id, relation)?)
     }
 
     /// Clears all rows from a table without dropping it.
@@ -2010,7 +2021,7 @@ impl RelationalDB {
             .iter_by_col_eq_mut(tx, table_id, VIEW_ARG_HASH_COL, &arg_hash)?
             .map(|res| res.map(|r| r.pointer()))
             .collect::<Result<Vec<_>, DatastoreError>>()?;
-        self.delete(tx, table_id, rows_to_delete);
+        self.delete(tx, table_id, rows_to_delete)?;
 
         self.write_view_rows(tx, table_id, rows, &arg_hash)?;
 
@@ -3854,7 +3865,8 @@ mod tests {
         let mut delete_insert_tx = begin_mut_tx(&stdb);
         // Delete the row, so it's in the `delete_tables` of `delete_insert_tx`.
         assert_eq!(
-            stdb.delete_by_rel(&mut delete_insert_tx, table_id, [product!(AlgebraicValue::I32(0))]),
+            stdb.delete_by_rel(&mut delete_insert_tx, table_id, [product!(AlgebraicValue::I32(0))])
+                .unwrap(),
             1
         );
 

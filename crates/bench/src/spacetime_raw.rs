@@ -140,7 +140,7 @@ impl BenchDatabase for SpacetimeRaw {
                     .pointer();
 
                 assert_eq!(
-                    self.db.delete(tx, *table_id, [id]),
+                    self.db.delete(tx, *table_id, [id])?,
                     1,
                     "failed to delete row during update!"
                 );
