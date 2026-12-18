@@ -34,7 +34,7 @@ use spacetimedb_lib::db::raw_def;
 use spacetimedb_lib::db::raw_def::v10::{
     ExplicitNames, MethodOrAny, RawColumnDefaultValueV10, RawConstraintDefV10, RawHttpHandlerDefV10,
     RawHttpRouteDefV10, RawIndexDefV10, RawLifeCycleReducerDefV10, RawMigrationDefV10, RawModuleDefV10,
-    RawModuleDefV10Section, RawOutboxDefV10, RawProcedureDefV10, RawReducerDefV10, RawRowLevelSecurityDefV10,
+    RawModuleDefV10Sections, RawOutboxDefV10, RawProcedureDefV10, RawReducerDefV10, RawRowLevelSecurityDefV10,
     RawScheduleDefV10, RawScopedTypeNameV10, RawSequenceDefV10, RawSubmoduleV10, RawTableCachePolicyV10,
     RawTableDefV10, RawTypeDefV10, RawViewDefV10, RawViewPrimaryKeyDefV10,
 };
@@ -1129,17 +1129,9 @@ impl From<ModuleDef> for RawModuleDefV10 {
 
         // Names are already canonicalized. Disable further case conversion so revalidation
         // preserves them.
-        let mut sections = vec![RawModuleDefV10Section::CaseConversionPolicy(
-            raw_def::v10::CaseConversionPolicy::None,
-        )];
-        if let Some(environment) = environment {
-            sections.push(RawModuleDefV10Section::Environment(
-                environment.into_declarations().into_iter().map(|x| x.into()).collect(),
-            ));
-        }
-        let mut explicit_names = ExplicitNames::default();
+        let case_conversion_policy = raw_def::v10::CaseConversionPolicy::None;
 
-        sections.push(RawModuleDefV10Section::Typespace(typespace));
+        let mut explicit_names = ExplicitNames::default();
 
         // Extract lifecycle reducer names before consuming reducers.
         let raw_lifecycle: Vec<RawLifeCycleReducerDefV10> = lifecycle_reducers
@@ -1155,9 +1147,6 @@ impl From<ModuleDef> for RawModuleDefV10 {
             .collect();
 
         let raw_types: Vec<RawTypeDefV10> = types.into_values().map(Into::into).collect();
-        if !raw_types.is_empty() {
-            sections.push(RawModuleDefV10Section::Types(raw_types));
-        }
 
         // Collect schedules and outboxes from tables (V10 stores them in separate sections).
         // Also collect ExplicitNames for tables: accessor_name → source_name, name → canonical_name.
@@ -1201,12 +1190,6 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 td.into()
             })
             .collect();
-        if !raw_tables.is_empty() {
-            sections.push(RawModuleDefV10Section::Tables(raw_tables));
-        }
-        if !cache_policies.is_empty() {
-            sections.push(RawModuleDefV10Section::TableCachePolicies(cache_policies));
-        }
 
         // Collect ExplicitNames for reducers: accessor_name → source_name, name → canonical_name.
         // local name so re-validating this raw def doesn't reject dotted identifiers.
@@ -1220,9 +1203,6 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 rd.into()
             })
             .collect();
-        if !raw_reducers.is_empty() {
-            sections.push(RawModuleDefV10Section::Reducers(raw_reducers));
-        }
 
         // Collect ExplicitNames for procedures: accessor_name → source_name, name → canonical_name.
         let raw_procedures: Vec<RawProcedureDefV10> = procedures
@@ -1235,9 +1215,6 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 pd.into()
             })
             .collect();
-        if !raw_procedures.is_empty() {
-            sections.push(RawModuleDefV10Section::Procedures(raw_procedures));
-        }
 
         let raw_http_routes: Vec<RawHttpRouteDefV10> = http_routes
             .into_iter()
@@ -1258,13 +1235,6 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 }
             })
             .collect();
-        if !raw_http_handlers.is_empty() {
-            sections.push(RawModuleDefV10Section::HttpHandlers(raw_http_handlers));
-        }
-
-        if !raw_http_routes.is_empty() {
-            sections.push(RawModuleDefV10Section::HttpRoutes(raw_http_routes));
-        }
 
         // Collect ExplicitNames for views: accessor_name → source_name, name → canonical_name.
         let mut raw_view_primary_keys = Vec::new();
@@ -1298,30 +1268,8 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 vd.into()
             })
             .collect();
-        if !raw_views.is_empty() {
-            sections.push(RawModuleDefV10Section::Views(raw_views));
-        }
-        if !raw_view_primary_keys.is_empty() {
-            sections.push(RawModuleDefV10Section::ViewPrimaryKeys(raw_view_primary_keys));
-        }
-
-        if !schedules.is_empty() {
-            sections.push(RawModuleDefV10Section::Schedules(schedules));
-        }
-
-        if !outboxes.is_empty() {
-            sections.push(RawModuleDefV10Section::Outboxes(outboxes));
-        }
-
-        if !raw_lifecycle.is_empty() {
-            sections.push(RawModuleDefV10Section::LifeCycleReducers(raw_lifecycle));
-        }
 
         let raw_rls: Vec<RawRowLevelSecurityDefV10> = row_level_security_raw.into_values().collect();
-        if !raw_rls.is_empty() {
-            sections.push(RawModuleDefV10Section::RowLevelSecurity(raw_rls));
-        }
-
         let submodules: Vec<_> = submodules
             .into_iter()
             .map(|(namespace, module)| {
@@ -1333,26 +1281,41 @@ impl From<ModuleDef> for RawModuleDefV10 {
                 }
             })
             .collect();
-        if !submodules.is_empty() {
-            sections.push(RawModuleDefV10Section::Submodules(submodules));
+
+        let environment = environment.map(|env| env.into_declarations().into_iter().map(|x| x.into()).collect());
+
+        let migrations = migrations
+            .into_iter()
+            .map(|(schema_hash, MigrationDef { name, dropped, .. })| RawMigrationDefV10 {
+                schema_hash,
+                name: name.into(),
+                dropped: dropped.into(),
+            })
+            .collect();
+
+        RawModuleDefV10Sections {
+            typespace: Some(typespace),
+            types: Some(raw_types),
+            tables: Some(raw_tables),
+            reducers: Some(raw_reducers),
+            procedures: Some(raw_procedures),
+            views: Some(raw_views),
+            schedules: Some(schedules),
+            life_cycle_reducers: Some(raw_lifecycle),
+            row_level_security: Some(raw_rls),
+            case_conversion_policy: Some(case_conversion_policy),
+            // Always emit ExplicitNames so canonical names survive the round-trip.
+            explicit_names: Some(explicit_names),
+            http_handlers: Some(raw_http_handlers),
+            http_routes: Some(raw_http_routes),
+            view_primary_keys: Some(raw_view_primary_keys),
+            submodules: Some(submodules),
+            environment,
+            outboxes: Some(outboxes),
+            table_cache_policies: Some(cache_policies),
+            migrations: Some(migrations),
         }
-
-        if !migrations.is_empty() {
-            let migrations = migrations
-                .into_iter()
-                .map(|(schema_hash, MigrationDef { name, dropped, .. })| RawMigrationDefV10 {
-                    schema_hash,
-                    name: name.into(),
-                    dropped: dropped.into(),
-                })
-                .collect();
-            sections.push(RawModuleDefV10Section::Migrations(migrations))
-        }
-
-        // Always emit ExplicitNames so canonical names survive the round-trip.
-        sections.push(RawModuleDefV10Section::ExplicitNames(explicit_names));
-
-        RawModuleDefV10 { sections }
+        .into()
     }
 }
 
@@ -3132,8 +3095,8 @@ mod tests {
             .finish();
 
         let module_def: ModuleDef = builder.finish().try_into().expect("valid module");
-        let raw = RawModuleDefV10::from(module_def);
-        let tables = raw.tables().expect("tables section");
+        let raw = RawModuleDefV10::from(module_def).into_sections();
+        let tables = raw.tables.expect("tables section");
         let defaults = &tables[0].default_values;
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[0].col_id, ColId(1));
