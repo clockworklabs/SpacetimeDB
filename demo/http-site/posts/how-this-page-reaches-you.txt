@@ -1,0 +1,9 @@
+How this page reaches you
+
+A SpacetimeDB module can register HTTP handlers. A handler is a function that takes a request and returns a response, and it can open a transaction on the database while it does that.
+
+When you opened this post, a handler looked the post up by the name in the address, read its comments, read which version of the stylesheet is deployed, and wrote the page from those rows. All of it happened in one transaction, so the page never shows half of a change.
+
+The comment form is a plain HTML form. It posts to the same address, where a handler checks the text, stores a row and sends you back to the post. It works with JavaScript turned off.
+
+With JavaScript on, the page also opens a subscription to the comments of this post. When somebody else comments, the database pushes the new row to your browser and the list updates without a reload.

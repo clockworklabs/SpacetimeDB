@@ -1,0 +1,8 @@
+{
+  "name": "stdb-http-site-client",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "spacetimedb": "link:../../../crates/bindings-typescript"
+  }
+}
