@@ -33,6 +33,7 @@ import {
   type VariantsObj,
 } from './type_builders.ts';
 import type { Values } from './type_util.ts';
+import { capitalize } from './util.ts';
 
 export type TableNamesOf<S extends UntypedSchemaDef> = Values<
   S['tables']
@@ -223,70 +224,17 @@ export class ModuleContext {
   rawModuleDefV10(): RawModuleDefV10 {
     const sections: Section[] = [];
 
-    const push = <T extends Section>(s: T | undefined) => {
-      if (s) sections.push(s);
-    };
+    const entries = <T extends object>(
+      obj: T
+    ): Values<{ [K in keyof T]: [K, T[K]] }>[] => Object.entries(obj) as any;
 
-    const module = this.#moduleDef;
+    for (const [key, value] of entries(this.#moduleDef)) {
+      if (!value) continue;
+      // skip empty sections
+      if (Array.isArray(value) && value.length === 0) continue;
+      sections.push({ tag: capitalize(key), value } as Section);
+    }
 
-    push(module.typespace && { tag: 'Typespace', value: module.typespace });
-    push(module.types && { tag: 'Types', value: module.types });
-    push(module.tables && { tag: 'Tables', value: module.tables });
-    push(module.reducers && { tag: 'Reducers', value: module.reducers });
-    push(module.procedures && { tag: 'Procedures', value: module.procedures });
-    push(module.views && { tag: 'Views', value: module.views });
-    push(
-      module.viewPrimaryKeys && {
-        tag: 'ViewPrimaryKeys',
-        value: module.viewPrimaryKeys,
-      }
-    );
-    push(module.schedules && { tag: 'Schedules', value: module.schedules });
-    push(module.outboxes && { tag: 'Outboxes', value: module.outboxes });
-    push({ tag: 'TableCachePolicies', value: module.tableCachePolicies });
-    push(
-      module.lifeCycleReducers && {
-        tag: 'LifeCycleReducers',
-        value: module.lifeCycleReducers,
-      }
-    );
-    push(
-      module.httpHandlers && {
-        tag: 'HttpHandlers',
-        value: module.httpHandlers,
-      }
-    );
-    push(
-      module.httpRoutes && {
-        tag: 'HttpRoutes',
-        value: module.httpRoutes,
-      }
-    );
-    push(
-      module.rowLevelSecurity && {
-        tag: 'RowLevelSecurity',
-        value: module.rowLevelSecurity,
-      }
-    );
-    push(
-      module.explicitNames && {
-        tag: 'ExplicitNames',
-        value: module.explicitNames,
-      }
-    );
-    push(
-      module.caseConversionPolicy && {
-        tag: 'CaseConversionPolicy',
-        value: module.caseConversionPolicy,
-      }
-    );
-    push(
-      module.submodules && {
-        tag: 'Submodules',
-        value: module.submodules,
-      }
-    );
-    push({ tag: 'Environment', value: module.environment });
     return { sections };
   }
 

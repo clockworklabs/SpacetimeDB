@@ -50,10 +50,6 @@ describe('declared database environment', () => {
       tag: 'Environment',
       value: environmentDeclarations(declarations),
     });
-    expect(schema({}).buildRawModuleDefV10({}).sections).toContainEqual({
-      tag: 'Environment',
-      value: [],
-    });
     // Enum values outside env retain their existing tagged-sum interpretation.
     expect(Reflect.get(declarations.ENABLE_EMAIL, 'true')).toEqual({
       tag: 'true',

@@ -1,3 +1,5 @@
+use crate::HostType;
+
 use super::*;
 use spacetimedb_lib::environment::{EnvVarType, EnvironmentDeclaration as Declaration};
 use std::{path::PathBuf, time::Duration};
@@ -164,7 +166,7 @@ async fn actual_precompiled_declarations_are_inspected_without_server_or_values(
     let module = PathBuf::from(std::env::var_os("SPACETIMEDB_ENV_CLI_TEST_MODULE").expect("explicit module path"));
     assert!(extractor.is_absolute() && module.is_absolute());
     let program = read_program(&module).unwrap();
-    let inspected = crate::schema_extract::inspect_with(extractor, program, "Wasm".into(), Duration::from_secs(60))
+    let inspected = crate::schema_extract::inspect_with(extractor, program, HostType::Wasm, Duration::from_secs(60))
         .await
         .unwrap();
     let schema = inspected.environment();

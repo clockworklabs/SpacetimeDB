@@ -18,7 +18,7 @@ use clap::{ArgMatches, Command};
 pub use config::Config;
 use spacetimedb_paths::{RootDir, SpacetimePaths};
 pub use subcommands::*;
-pub use tasks::build;
+pub use tasks::{build, HostType};
 
 pub fn get_subcommands() -> Vec<Command> {
     vec![

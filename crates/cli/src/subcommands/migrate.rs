@@ -1,23 +1,32 @@
 //! `spacetime migrate`: tools for manual migrations.
 
 use crate::api::ClientApi;
-use crate::common_args;
 use crate::config::Config;
 use crate::spacetime_config::find_and_load_with_env;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
 use crate::subcommands::publish::default_publish_module_path;
 use crate::subcommands::{build, generate};
-use crate::util::{database_identity, get_auth_header, YesOrNo};
+use crate::util::{database_identity, detect_module_language, get_auth_header, ModuleLanguage, YesOrNo};
+use crate::{common_args, HostType};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
-use spacetimedb_codegen::{DroppedSchema, Lang, Rust, GENERATED_MIGRATION_MARKER};
+use spacetimedb_codegen::{
+    DroppedSchema, Lang, Rust, TypeScript, GENERATED_MIGRATION_MARKER, TYPESCRIPT_MIGRATION_SCHEMA_PATH,
+};
 use spacetimedb_schema::def::ModuleDef;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 /// The module, and so the directory under `src`, that holds a module's migrations by default.
 const MIGRATION_MOD: &str = "migration";
+
+/// The entry file of a TypeScript module, relative to its `src` directory, without its extension.
+const TS_ENTRY: &str = "index";
+
+/// The function that the `index.ts` of a TypeScript module's migration directory exports,
+/// which registers each migration in the directory with the module's schema.
+const TS_REGISTER_FN: &str = "registerMigrations";
 
 const GENERATE_USAGE: &str = "spacetime migrate generate [database] [--no-config]";
 
@@ -34,11 +43,12 @@ fn generate_cli() -> clap::Command {
         .long_about(
             "Generate a manual migration from a database's current schema to the module's schema.\n\n\
              Builds the module, compares its schema to the one the database is running, and writes \
-             a Rust file declaring the tables the new schema removes or changes incompatibly, along \
-             with a `migrate` function to fill in, in a `migrate.rs` submodule. Add the file to your \
-             module and publish it to migrate the database's data to the new schema.\n\n\
+             a file declaring the tables the new schema removes or changes incompatibly, along \
+             with a `migrate` function to fill in, in a `migrate.rs` or `migrate.ts` file next to it. \
+             Add the migration to your module and publish it to migrate the database's data to the \
+             new schema. Rust and TypeScript modules are supported.\n\n\
              Run the command again after changing the module's schema further: it replaces the \
-             declared tables, and leaves an existing `migrate.rs` as it is.",
+             declared tables, and leaves an existing `migrate` file as it is.",
         )
         .arg(
             Arg::new("database")
@@ -50,13 +60,21 @@ fn generate_cli() -> clap::Command {
             Arg::new("module_path")
                 .long("module-path")
                 .value_parser(clap::value_parser!(PathBuf))
-                .help("Path to the Rust module project. Defaults to the project's configured module path"),
+                .help("Path to the module project. Defaults to the project's configured module path"),
         )
         .arg(
             Arg::new("wasm_file")
                 .long("bin-path")
                 .value_parser(clap::value_parser!(PathBuf))
+                .conflicts_with("js_file")
+                .conflicts_with("build_options")
                 .help("Read the new schema from this compiled module, instead of building the module"),
+        )
+        .arg(
+            Arg::new("js_file")
+                .value_parser(clap::value_parser!(PathBuf))
+                .long("js-path")
+                .help("The system path (absolute or relative) to the bundled javascript file we should inspect"),
         )
         .arg(
             Arg::new("build_options")
@@ -64,7 +82,6 @@ fn generate_cli() -> clap::Command {
                 .alias("build-opts")
                 .action(ArgAction::Set)
                 .default_value("")
-                .conflicts_with("wasm_file")
                 .help("Options to pass to the build command, for example --build-options='--lint-dir='"),
         )
         .arg(
@@ -73,8 +90,9 @@ fn generate_cli() -> clap::Command {
                 .short('o')
                 .value_parser(clap::value_parser!(PathBuf))
                 .help(
-                    "Where to write the migration's tables, instead of asking. Defaults to `src/migration/migration_<hash>.rs` \
-                     in the module. The `migrate` function goes in `migrate.rs`, in the directory of the same name",
+                    "Where to write the migration's tables, instead of asking. Defaults to \
+                     `src/migration/migration_<hash>.rs`, or `.ts`, in the module. The `migrate` function goes in \
+                     `migrate.rs` or `migrate.ts`, in the directory of the same name",
                 ),
         )
         .arg(common_args::anonymous())
@@ -112,13 +130,17 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         .or(resolved.server.as_deref());
 
     let module_path = module_path(args, &resolved.database, no_config)?;
-    if !module_path.join("Cargo.toml").is_file() {
-        anyhow::bail!(
-            "`{}` is not a Rust module. Generating migrations is only supported for Rust modules. \
+    let language = detect_module_language(&module_path)?;
+    let typescript = TypeScript::default();
+    let lang: &dyn Lang = match language {
+        ModuleLanguage::Rust => &Rust,
+        ModuleLanguage::Javascript => &typescript,
+        ModuleLanguage::Csharp | ModuleLanguage::Cpp => anyhow::bail!(
+            "`{}` is a {language:?} module. Generating migrations is only supported for Rust and TypeScript modules. \
              If this is not the right module, pass --module-path.",
             module_path.display()
-        );
-    }
+        ),
+    };
 
     // The schema the database is running now...
     let api = ClientApi::new(crate::api::Connection {
@@ -135,19 +157,17 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         .context("the database's schema is invalid")?;
 
     // ...and the schema of the module that will replace it.
-    let wasm_path = match args.get_one::<PathBuf>("wasm_file") {
-        Some(path) => {
-            println!("Skipping build. Instead we are inspecting {}", path.display());
-            path.clone()
-        }
-        None => {
-            let build_options = args.get_one::<String>("build_options").unwrap();
-            build::exec_with_argstring(&module_path, build_options, false, None)
-                .await?
-                .0
-        }
+    let (path, host_type) = if let Some(path) = args.get_one::<PathBuf>("wasm_file") {
+        println!("Skipping build. Instead we are inspecting {}", path.display());
+        (path.clone(), HostType::Wasm)
+    } else if let Some(path) = args.get_one::<PathBuf>("js_file") {
+        println!("Skipping build. Instead we are inspecting {}", path.display());
+        (path.clone(), HostType::Js)
+    } else {
+        let build_options = args.get_one::<String>("build_options").unwrap();
+        build::exec_with_argstring(&module_path, build_options, false, None).await?
     };
-    let new = generate::extract_descriptions(&wasm_path).context("could not extract the module's schema")?;
+    let new = generate::extract_descriptions(&path, host_type).context("could not extract the module's schema")?;
 
     let dropped = DroppedSchema::new(&old, &new).with_context(|| {
         format!(
@@ -177,7 +197,7 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
              new rows may be given values that are already in use."
         );
     }
-    let files = Rust.generate_migration(&dropped)?;
+    let files = lang.generate_migration(&dropped)?;
 
     let src_dir = module_path.join("src");
     let migration_dir = src_dir.join(MIGRATION_MOD);
@@ -186,9 +206,12 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         println!("Aborting");
         return Ok(());
     };
-    // The tables file declares `mod migrate;`, so that's where Rust will look for the function.
-    let submodule_dir = submodule_dir(&out_path);
-    let migrate_path = submodule_dir.join("migrate.rs");
+    let migrate_path = match language {
+        // The tables file declares `mod migrate;`, so that's where Rust will look for the function.
+        ModuleLanguage::Rust => submodule_dir(&out_path).join("migrate.rs"),
+        // The tables file re-exports `migrate` from this path, relative to itself.
+        _ => out_path.parent().unwrap_or(Path::new("")).join(&files.migrate.filename),
+    };
 
     write_file(&out_path, &files.dropped.code)?;
     println!("Wrote the dropped tables to {}.", out_path.display());
@@ -198,7 +221,7 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         println!("Left {} as it is.", migrate_path.display());
         let existing = std::fs::read_to_string(&migrate_path)
             .with_context(|| format!("could not read {}", migrate_path.display()))?;
-        let unread = unread_tables(&existing, dropped.tables.iter().map(|t| &*t.accessor_name));
+        let unread = unread_tables(&existing, dropped.tables.iter().map(|t| &*t.accessor_name), language);
         if !unread.is_empty() {
             eprintln!(
                 "Warning: it doesn't seem to read these dropped tables, whose rows are lost unless it copies them: {}",
@@ -206,31 +229,94 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
             );
         }
     } else {
-        write_file(&migrate_path, &files.migrate.code)?;
+        let code = match language {
+            ModuleLanguage::Rust => files.migrate.code,
+            // The function imports the schema's type from the entry file, assuming the default layout.
+            _ => {
+                let entry = src_dir.join(TS_ENTRY);
+                let migrate_dir = migrate_path.parent().unwrap_or(Path::new(""));
+                match relative_import(migrate_dir, &entry) {
+                    Some(import) => files.migrate.code.replacen(
+                        &format!("\"{TYPESCRIPT_MIGRATION_SCHEMA_PATH}\""),
+                        &format!("\"{import}\""),
+                        1,
+                    ),
+                    None => files.migrate.code,
+                }
+            }
+        };
+        write_file(&migrate_path, &code)?;
         println!("Wrote the migration function to {}.", migrate_path.display());
     }
 
     // In the default directory, the `migration` module is ours to keep up to date.
     // Anywhere else, the user chose the layout, so including the migration is up to them.
-    let mod_name = submodule_dir.file_name().unwrap_or_default().to_string_lossy();
     let in_migration_dir = out_path
         .parent()
         .is_some_and(|parent| same_path(parent, &migration_dir));
-    let to_add = if in_migration_dir {
-        let mod_file = declare_migration(&src_dir, &mod_name)?;
-        println!("Declared `mod {mod_name};` in {}.", mod_file.display());
-        let declared_in_root = ["lib.rs", "main.rs"].iter().any(|root| {
-            std::fs::read_to_string(src_dir.join(root)).is_ok_and(|code| declares_mod(&code, MIGRATION_MOD))
-        });
-        (!declared_in_root).then_some(MIGRATION_MOD)
-    } else {
-        Some(&*mod_name)
-    };
-    match to_add {
-        Some(name) => {
-            println!("Add `mod {name};` to your module, fill in `migrate`, then publish the module to run it.")
+    match language {
+        ModuleLanguage::Rust => {
+            let mod_name = submodule_dir(&out_path)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let to_add = if in_migration_dir {
+                let mod_file = declare_migration(&src_dir, &mod_name)?;
+                println!("Declared `mod {mod_name};` in {}.", mod_file.display());
+                let declared_in_root = ["lib.rs", "main.rs"].iter().any(|root| {
+                    std::fs::read_to_string(src_dir.join(root)).is_ok_and(|code| declares_mod(&code, MIGRATION_MOD))
+                });
+                (!declared_in_root).then_some(MIGRATION_MOD)
+            } else {
+                Some(&*mod_name)
+            };
+            match to_add {
+                Some(name) => {
+                    println!("Add `mod {name};` to your module, fill in `migrate`, then publish the module to run it.")
+                }
+                None => println!("Fill in `migrate`, then publish the module to run it."),
+            }
         }
-        None => println!("Fill in `migrate`, then publish the module to run it."),
+        _ => {
+            let entry_file = src_dir.join(TS_ENTRY).with_extension("ts");
+            let entry_dir = entry_file.parent().unwrap_or(Path::new(""));
+            let to_add = if in_migration_dir {
+                let stem = out_path.file_stem().unwrap_or_default().to_string_lossy();
+                let index = declare_ts_migration(&migration_dir, &stem)?;
+                println!("Added it to {}.", index.display());
+                let registered =
+                    std::fs::read_to_string(&entry_file).is_ok_and(|code| code.contains(&format!("{TS_REGISTER_FN}(")));
+                let import = relative_import(entry_dir, &migration_dir).unwrap_or_else(|| format!("./{MIGRATION_MOD}"));
+                (!registered).then(|| {
+                    format!(
+                        "import {{ {TS_REGISTER_FN} }} from \"{import}\";\n\
+                         export const migrations = {TS_REGISTER_FN}(spacetimedb);"
+                    )
+                })
+            } else {
+                let import = relative_import(entry_dir, &out_path.with_extension(""))
+                    .unwrap_or_else(|| out_path.with_extension("").display().to_string());
+                let ident = js_identifier(&out_path.file_stem().unwrap_or_default().to_string_lossy());
+                Some(format!(
+                    "import * as {ident} from \"{import}\";\n\
+                     export const {ident}_export = spacetimedb.migration({ident}.dropped, {ident}.migrate);"
+                ))
+            };
+            match to_add {
+                Some(lines) => {
+                    println!(
+                        "Add these lines to {}, where `spacetimedb` is the schema it exports:\n",
+                        entry_file.display()
+                    );
+                    for line in lines.lines() {
+                        println!("    {line}");
+                    }
+                    println!("\nThen fill in `migrate`, and publish the module to run it.");
+                }
+                None => println!("Fill in `migrate`, then publish the module to run it."),
+            }
+        }
     }
     Ok(())
 }
@@ -299,13 +385,130 @@ fn submodule_dir(path: &Path) -> PathBuf {
 ///
 /// A function written for an earlier run doesn't know about the tables a later run adds,
 /// and unlike a freshly generated one, it has no check that refuses to delete their rows.
-/// This only looks for `dropped.<accessor>()`, so it can be wrong either way.
-fn unread_tables<'a>(code: &str, tables: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+/// This only looks for `dropped.<accessor>()` in Rust, and `dropped.<accessor>` or
+/// `dropped["<accessor>"]` in TypeScript, so it can be wrong either way.
+fn unread_tables<'a>(code: &str, tables: impl Iterator<Item = &'a str>, language: ModuleLanguage) -> Vec<&'a str> {
     tables
-        .filter(|table| {
-            !code.contains(&format!("dropped.{table}()")) && !code.contains(&format!("dropped.r#{table}()"))
+        .filter(|table| match language {
+            ModuleLanguage::Rust => {
+                !code.contains(&format!("dropped.{table}()")) && !code.contains(&format!("dropped.r#{table}()"))
+            }
+            _ => {
+                let is_ident_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+                let member = format!("dropped.{table}");
+                let read_as_member = code
+                    .match_indices(&member)
+                    .any(|(i, _)| !code[i + member.len()..].starts_with(is_ident_char));
+                let read_by_key = [format!("dropped[\"{table}\"]"), format!("dropped['{table}']")]
+                    .iter()
+                    .any(|key| code.contains(key));
+                !read_as_member && !read_by_key
+            }
         })
         .collect()
+}
+
+/// The `index.ts` of a TypeScript module's migration directory, before any migrations are added.
+///
+/// The migrations add themselves to the list when they're imported, at the end of the file.
+const TS_MIGRATIONS_INDEX: &str = r#"// The manual migrations of this module, written by `spacetime migrate generate`.
+//
+// Register them in the module's entry file, where `spacetimedb` is the schema it exports:
+//
+//     import { registerMigrations } from "./migration";
+//     export const migrations = registerMigrations(spacetimedb);
+
+import type { DroppedSchema, MigrationContext, ModuleExport, Schema } from "spacetimedb/server";
+
+const migrations: {
+  dropped: DroppedSchema<any>;
+  migrate: (ctx: MigrationContext<any, any>) => void;
+}[] = [];
+
+/** Registers the migrations below with the module's schema. */
+export function registerMigrations(spacetimedb: Schema<any>): ModuleExport {
+  return spacetimedb.exportGroup(
+    Object.fromEntries(
+      migrations.map((m, i) => [`migration${i}`, spacetimedb.migration(m.dropped, m.migrate)])
+    )
+  );
+}
+"#;
+
+/// Adds the migration in `<migration_dir>/<stem>.ts` to the `index.ts` of `migration_dir`,
+/// unless it already is, creating the file if need be. Returns the file.
+fn declare_ts_migration(migration_dir: &Path, stem: &str) -> anyhow::Result<PathBuf> {
+    let index = migration_dir.join("index.ts");
+    let mut code = match std::fs::read_to_string(&index) {
+        Ok(code) => code,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => TS_MIGRATIONS_INDEX.to_owned(),
+        Err(e) => return Err(e).with_context(|| format!("could not read {}", index.display())),
+    };
+    let path = format!("./{stem}");
+    let imported = [format!("\"{path}\""), format!("'{path}'")]
+        .iter()
+        .any(|quoted| code.contains(quoted));
+    if !imported {
+        if !code.is_empty() && !code.ends_with('\n') {
+            code.push('\n');
+        }
+        let ident = js_identifier(stem);
+        code.push_str(&format!(
+            "\nimport * as {ident} from \"{path}\";\nmigrations.push({ident});\n"
+        ));
+        write_file(&index, &code)?;
+    }
+    Ok(index)
+}
+
+/// `name` with the characters a JavaScript identifier can't have replaced by `_`.
+fn js_identifier(name: &str) -> String {
+    let mut ident: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '$' { c } else { '_' })
+        .collect();
+    if !ident.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '$') {
+        ident.insert(0, '_');
+    }
+    ident
+}
+
+/// The import specifier of `target`, a path without an extension, from a file in the directory `from`,
+/// like `../index` or `./migration`. `None` if the two paths share no root.
+fn relative_import(from: &Path, target: &Path) -> Option<String> {
+    use std::path::Component;
+    let from = std::path::absolute(from).ok()?;
+    let target = std::path::absolute(target).ok()?;
+    fn normal(path: &Path) -> Vec<Component<'_>> {
+        let mut parts: Vec<Component> = vec![];
+        for component in path.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir if matches!(parts.last(), Some(Component::Normal(_))) => {
+                    parts.pop();
+                }
+                c => parts.push(c),
+            }
+        }
+        parts
+    }
+    let (from, target) = (normal(&from), normal(&target));
+    let common = from.iter().zip(&target).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return None;
+    }
+    let mut parts: Vec<String> = from[common..].iter().map(|_| "..".to_owned()).collect();
+    parts.extend(
+        target[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    let import = parts.join("/");
+    Some(if import.starts_with("..") {
+        import
+    } else {
+        format!("./{import}")
+    })
 }
 
 /// The module to build: `--module-path`, else the configured module path of `database`,
@@ -429,6 +632,74 @@ mod tests {
     fn unread_tables_are_those_the_function_never_mentions() {
         let code =
             "for row in ctx.dropped.apples().iter() {}\nctx.db.pears().insert(..);\nctx.dropped.r#type().count();";
-        assert_eq!(unread_tables(code, ["apples", "pears", "type"].into_iter()), ["pears"]);
+        assert_eq!(
+            unread_tables(code, ["apples", "pears", "type"].into_iter(), ModuleLanguage::Rust),
+            ["pears"]
+        );
+    }
+
+    #[test]
+    fn unread_tables_in_typescript() {
+        let code = "for (const row of ctx.dropped.apples.iter()) {}\n\
+                    ctx.db.pears.insert(row);\n\
+                    ctx.dropped.plums_old.count();\n\
+                    ctx.dropped[\"my-figs\"].count();";
+        assert_eq!(
+            unread_tables(
+                code,
+                ["apples", "pears", "plums", "my-figs"].into_iter(),
+                ModuleLanguage::Javascript
+            ),
+            ["pears", "plums"]
+        );
+    }
+
+    #[test]
+    fn declare_ts_migration_adds_each_migration_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = declare_ts_migration(dir.path(), "migration_ab").unwrap();
+        assert_eq!(index, dir.path().join("index.ts"));
+        declare_ts_migration(dir.path(), "migration_cd").unwrap();
+        declare_ts_migration(dir.path(), "migration_ab").unwrap();
+        let code = std::fs::read_to_string(&index).unwrap();
+        assert!(code.starts_with(TS_MIGRATIONS_INDEX));
+        let added: Vec<_> = code[TS_MIGRATIONS_INDEX.len()..]
+            .lines()
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            added,
+            [
+                "import * as migration_ab from \"./migration_ab\";",
+                "migrations.push(migration_ab);",
+                "import * as migration_cd from \"./migration_cd\";",
+                "migrations.push(migration_cd);",
+            ]
+        );
+    }
+
+    #[test]
+    fn relative_import_walks_between_directories() {
+        let root = std::env::current_dir().unwrap();
+        let src = root.join("src");
+        assert_eq!(
+            relative_import(&src.join("migration/migration_ab"), &src.join("index")).as_deref(),
+            Some("../../index")
+        );
+        assert_eq!(
+            relative_import(&src, &src.join("migration")).as_deref(),
+            Some("./migration")
+        );
+        assert_eq!(
+            relative_import(&root.join("other/./x/.."), &src.join("index")).as_deref(),
+            Some("../src/index")
+        );
+    }
+
+    #[test]
+    fn js_identifier_replaces_invalid_characters() {
+        assert_eq!(js_identifier("migration_ab"), "migration_ab");
+        assert_eq!(js_identifier("my-migration.v2"), "my_migration_v2");
+        assert_eq!(js_identifier("2fast"), "_2fast");
     }
 }

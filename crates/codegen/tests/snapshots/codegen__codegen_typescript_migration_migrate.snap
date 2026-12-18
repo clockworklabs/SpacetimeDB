@@ -1,0 +1,74 @@
+---
+source: crates/codegen/tests/codegen.rs
+expression: unhash(&files.migrate.code)
+---
+// The migration from the database schema with hash
+// HASH.
+//
+// `spacetime migrate generate` wrote this file once, and won't overwrite it.
+// The tables it reads from are declared in `../migration_HASH16.ts`,
+// which is generated anew whenever the migration is.
+
+import type { InferSchema, MigrationContext } from "spacetimedb/server";
+import type { Dropped } from "../migration_HASH16";
+// The schema your module's entry file exports by default. Only its type is imported,
+// so importing it doesn't run the entry file. Correct the path if need be.
+import type spacetimedb from "../../index";
+
+/**
+ * Copies the rows the new schema should keep out of the tables in `ctx.dropped`.
+ *
+ * Anything not copied is lost once this returns. Throw to abort the publish.
+ */
+export function migrate(ctx: MigrationContext<InferSchema<typeof spacetimedb>, Dropped>): void {
+  // TODO: Copy the rows of each dropped table into the new tables.
+  // Until then, refuse to delete any rows.
+  if (ctx.dropped.has_special_stuff.count() !== 0n) {
+    throw new Error("the new schema removes the `has_special_stuff` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.idc_noop_outbox.count() !== 0n) {
+    throw new Error("the new schema removes the `idc_noop_outbox` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.idc_outbox.count() !== 0n) {
+    throw new Error("the new schema removes the `idc_outbox` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.logged_out_player.count() !== 0n) {
+    throw new Error("the new schema removes the `logged_out_player` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.nonrepeating_test_arg.count() !== 0n) {
+    throw new Error("the new schema removes the `nonrepeating_test_arg` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.person.count() !== 0n) {
+    throw new Error("the new schema removes the `person` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.pk_multi_identity.count() !== 0n) {
+    throw new Error("the new schema removes the `pk_multi_identity` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.player.count() !== 0n) {
+    throw new Error("the new schema removes the `player` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.points.count() !== 0n) {
+    throw new Error("the new schema removes the `points` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.private_table.count() !== 0n) {
+    throw new Error("the new schema removes the `private_table` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.repeating_test_arg.count() !== 0n) {
+    throw new Error("the new schema removes the `repeating_test_arg` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.table_to_remove.count() !== 0n) {
+    throw new Error("the new schema removes the `table_to_remove` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.test_a.count() !== 0n) {
+    throw new Error("the new schema removes the `test_a` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.test_d.count() !== 0n) {
+    throw new Error("the new schema removes the `test_d` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.test_e.count() !== 0n) {
+    throw new Error("the new schema removes the `test_e` table; delete this check to discard its rows");
+  }
+  if (ctx.dropped.test_f.count() !== 0n) {
+    throw new Error("the new schema removes the `test_f` table; delete this check to discard its rows");
+  }
+}

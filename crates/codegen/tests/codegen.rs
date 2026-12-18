@@ -326,6 +326,24 @@ fn test_codegen_rust_migration() {
     insta::assert_snapshot!("codegen_rust_migration_migrate", unhash(&files.migrate.code));
 }
 
+/// The TypeScript migration of `module-test` to an empty schema.
+#[test]
+fn test_codegen_typescript_migration() {
+    let old = compiled_module();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let files = generate_migration(old, &new, &TypeScript::default()).unwrap();
+    let mod_name = format!("migration_{}", &hash_value(old).to_hex()[..16]);
+    assert_eq!(files.dropped.filename, format!("{mod_name}.ts"));
+    assert_eq!(files.migrate.filename, format!("{mod_name}/migrate.ts"));
+    assert!(files.dropped.code.starts_with(GENERATED_MIGRATION_MARKER));
+    let unhash = |code: &str| {
+        let hash = hash_value(old).to_hex();
+        code.replace(&*hash, "HASH").replace(&hash[..16], "HASH16")
+    };
+    insta::assert_snapshot!(unhash(&files.dropped.code));
+    insta::assert_snapshot!("codegen_typescript_migration_migrate", unhash(&files.migrate.code));
+}
+
 /// `spacetime migrate generate` rebuilds the database's schema from the JSON of the server's
 /// `RawModuleDefV10`, and the migration it generates only runs if that rebuilt schema
 /// has the same hash as the server's own.
@@ -363,6 +381,39 @@ fn test_codegen_rust_migration_distinguishes_removed_tables() {
     let code = generate_migration(&old, &new, &Rust).unwrap().migrate.code;
     assert!(
         code.contains("//     for row in ctx.dropped.apples().iter() {"),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"the new schema removes the `pears` table; delete this check to discard its rows\""),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"rows of the old `apples` table have not been migrated\""),
+        "{code}"
+    );
+}
+
+/// Like `test_codegen_rust_migration_distinguishes_removed_tables`, for TypeScript.
+#[test]
+fn test_codegen_typescript_migration_distinguishes_removed_tables() {
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+    fn def(tables: &[(&'static str, AlgebraicType)]) -> ModuleDef {
+        let mut builder = RawModuleDefV10Builder::new();
+        for (name, ty) in tables {
+            builder
+                .build_table_with_new_type(*name, ProductType::from([("x", ty.clone())]), true)
+                .finish();
+        }
+        builder.finish().try_into().unwrap()
+    }
+    let old = def(&[("apples", AlgebraicType::U8), ("pears", AlgebraicType::U8)]);
+    let new = def(&[("apples", AlgebraicType::String)]);
+    let code = generate_migration(&old, &new, &TypeScript::default())
+        .unwrap()
+        .migrate
+        .code;
+    assert!(
+        code.contains("//     for (const row of ctx.dropped.apples.iter()) {"),
         "{code}"
     );
     assert!(

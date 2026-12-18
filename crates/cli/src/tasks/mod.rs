@@ -18,7 +18,7 @@ pub fn build(
     features: Option<&std::ffi::OsString>,
     native_aot: bool,
     dotnet_version: Option<u8>,
-) -> anyhow::Result<(PathBuf, &'static str)> {
+) -> anyhow::Result<(PathBuf, HostType)> {
     let lang = util::detect_module_language(project_path)?;
     if features.is_some() && lang != ModuleLanguage::Rust {
         anyhow::bail!("The --features option is only supported for Rust modules.");
@@ -31,9 +31,9 @@ pub fn build(
     }?;
 
     if lang == ModuleLanguage::Javascript {
-        Ok((output_path, "Js"))
+        Ok((output_path, HostType::Js))
     } else if build_debug {
-        Ok((output_path, "Wasm"))
+        Ok((output_path, HostType::Wasm))
     } else {
         // for release builds, optimize wasm modules with wasm-opt
         let mut wasm_path = output_path;
@@ -56,7 +56,22 @@ pub fn build(
                 eprintln!("Continuing with unoptimised module.");
             }
         }
-        Ok((wasm_path, "Wasm"))
+        Ok((wasm_path, HostType::Wasm))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum HostType {
+    Wasm,
+    Js,
+}
+
+impl HostType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            HostType::Wasm => "Wasm",
+            HostType::Js => "Js",
+        }
     }
 }
 

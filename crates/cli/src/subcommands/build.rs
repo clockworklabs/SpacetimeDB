@@ -1,6 +1,6 @@
-use crate::common_args;
 use crate::util::find_module_path;
 use crate::Config;
+use crate::{common_args, HostType};
 use clap::ArgAction::SetTrue;
 use clap::{Arg, ArgMatches};
 use colored::Colorize;
@@ -45,7 +45,7 @@ pub fn cli() -> clap::Command {
         .arg(common_args::dotnet_version())
 }
 
-pub async fn exec(_config: Config, args: &ArgMatches) -> Result<(PathBuf, &'static str), anyhow::Error> {
+pub async fn exec(_config: Config, args: &ArgMatches) -> Result<(PathBuf, HostType), anyhow::Error> {
     let module_path = match args.get_one::<PathBuf>("module_path").cloned() {
         Some(path) => path,
         None => find_module_path(&std::env::current_dir()?).ok_or_else(|| {
@@ -76,7 +76,7 @@ pub fn run_build(
     features: Option<OsString>,
     native_aot: bool,
     dotnet_version: Option<u8>,
-) -> Result<(PathBuf, &'static str), anyhow::Error> {
+) -> Result<(PathBuf, HostType), anyhow::Error> {
     // Create the project path, or make sure the target project path is empty.
     if module_path.exists() {
         if !module_path.is_dir() {
@@ -104,8 +104,8 @@ pub fn run_build(
     // For TypeScript modules, extract the schema from the bundle and emit
     // advisory warnings (e.g. HTTP handlers in mounted sub-modules are unsupported).
     // If the standalone binary is unavailable or extraction fails, skip silently.
-    if result.1 == "Js"
-        && let Ok(module_def) = crate::subcommands::generate::extract_descriptions(&result.0)
+    if let HostType::Js = result.1
+        && let Ok(module_def) = crate::subcommands::generate::extract_descriptions(&result.0, result.1)
     {
         let tty = std::io::stderr().is_terminal();
         for warning in module_def.collect_warnings() {
@@ -129,7 +129,7 @@ pub async fn exec_with_argstring(
     arg_string: &str,
     native_aot: bool,
     dotnet_version: Option<u8>,
-) -> Result<(PathBuf, &'static str), anyhow::Error> {
+) -> Result<(PathBuf, HostType), anyhow::Error> {
     let argv = exec_with_argstring_argv(project_path, arg_string);
     let arg_matches = cli().get_matches_from(argv);
 
