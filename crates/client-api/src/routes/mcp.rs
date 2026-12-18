@@ -175,7 +175,8 @@ fn tools_list(host_wide: bool) -> Value {
     if host_wide {
         tools.push(json!({
             "name": "list_databases",
-            "description": "List the databases you own on this host, with their identity and names.",
+            "description": "List the databases you own on this host, with their identity, names, and whether \
+                            each is locked against deletion and data clearing publishes.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "title": "List databases", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
         }));
@@ -335,9 +336,14 @@ where
             .reverse_lookup(&database.database_identity)
             .await
             .map_err(log_and_500)?;
+        let locked = ctx
+            .is_database_locked(&database.database_identity)
+            .await
+            .map_err(log_and_500)?;
         databases.push(json!({
             "identity": database.database_identity.to_hex().to_string(),
             "names": names.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "locked": locked,
         }));
     }
     serde_json::to_string(&json!({ "databases": databases })).map_err(log_and_500)
