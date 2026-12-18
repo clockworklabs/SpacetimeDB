@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
     <ProjectReference Include="../../SpacetimeDB.ClientSDK.csproj" />
+    <!-- Generated bindings for `TableApplyBenchmarks`. -->
+    <ProjectReference Include="../../../../templates/chat-console-cs/client.csproj" />
   </ItemGroup>
 
 </Project>
