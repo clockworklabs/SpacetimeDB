@@ -164,6 +164,17 @@ struct TemplateInfo {
     server_lang: Option<String>,
     client_lang: Option<String>,
     client_framework: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pnpm_allow_builds: Option<PnpmAllowBuilds>,
+}
+
+/// Mirrors `PnpmAllowBuilds` in `init.rs`.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct PnpmAllowBuilds {
+    #[serde(default)]
+    client: Vec<String>,
+    #[serde(default)]
+    server: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -177,6 +188,9 @@ struct TemplateMetadata {
     client_lang: Option<String>,
     client_framework: Option<String>,
     server_lang: Option<String>,
+    /// The dependencies of each TypeScript package that pnpm may run build scripts for.
+    #[serde(default)]
+    pnpm_allow_builds: Option<PnpmAllowBuilds>,
 }
 
 fn discover_templates(templates_dir: &Path) -> Vec<TemplateInfo> {
@@ -235,6 +249,7 @@ fn discover_templates(templates_dir: &Path) -> Vec<TemplateInfo> {
                 server_lang: metadata.server_lang,
                 client_lang: metadata.client_lang,
                 client_framework: metadata.client_framework,
+                pnpm_allow_builds: metadata.pnpm_allow_builds,
             });
         }
     }
