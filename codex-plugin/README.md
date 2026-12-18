@@ -66,10 +66,10 @@ Two pieces of the repository back this. The host serves MCP over HTTP at `/v1/mc
 same auth and internals as the rest of the API. The `spacetime mcp` subcommand is a stdio to HTTP
 bridge to that route, because agents launch MCP servers over stdio.
 
-`spacetime mcp` with no arguments serves the host-wide `/v1/mcp` endpoint of your default server,
-and the agent names a database per call: `list_databases` shows the ones you own, then
-`get_schema`, `sql`, and `call` each take a `database` argument. Everything runs with your
-`spacetime login` identity.
+`spacetime mcp` with no arguments serves the host-wide `/v1/mcp` endpoint of the server your CLI
+resolves (the one a project's `spacetime.json` names, otherwise your default), and the agent names
+a database per call: `list_databases` shows the ones you own, then `get_schema`, `sql`, and `call`
+each take a `database` argument. Everything runs with your `spacetime login` identity.
 
 To pin a single database instead, pass it (`"args": ["mcp", "mydb"]`) or set `SPACETIMEDB_DB_NAME`.
 The tools then drop the `database` argument.
@@ -81,9 +81,9 @@ wrapped in a top-level `mcpServers` key, the same shape as this plugin's `.mcp.j
 { "mcpServers": { "spacetimedb": { "command": "spacetime", "args": ["mcp"] } } }
 ```
 
-> Heads up: `spacetime mcp` is UNSTABLE and may not be in your released CLI yet. Build it from this
-> repo if needed. If the command is missing, the MCP server simply fails to start and the skills
-> keep working on their own.
+> Heads up: `spacetime mcp` is marked UNSTABLE, so its tools and flags may change between CLI
+> releases. Run `spacetime mcp --help` to check your CLI has it. If the command is missing, the MCP
+> server simply fails to start and the skills keep working on their own.
 
 ## Repo contents
 
@@ -97,8 +97,14 @@ wrapped in a top-level `mcpServers` key, the same shape as this plugin's `.mcp.j
 
 This plugin collects no data and sends no telemetry. The skills are plain text that the agent
 reads, and they run nothing on your machine. The MCP server is the only part that uses the
-network, and it connects only to the SpacetimeDB server you choose, using the login you already
-have.
+network. It runs the `spacetime` CLI you already have, and connects to the SpacetimeDB server your
+CLI resolves (the one a project's `spacetime.json` names, otherwise your default, which is
+Maincloud unless you changed it), using the login you already have.
+
+That means a `spacetime.json` in the folder you work in, or any folder above it, decides where
+your saved CLI token goes. Only start the agent in projects you trust, the same as running any
+`spacetime` command there. The installed `spacetime` launcher also checks GitHub (with an S3
+mirror as fallback) for a newer CLI release once a day, as every `spacetime` command does.
 
 ## Maintaining
 
