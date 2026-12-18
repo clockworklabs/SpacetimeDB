@@ -1072,6 +1072,12 @@ impl SmoketestBuilder {
         if let Ok(base_config_path) = std::env::var("SPACETIME_SMOKETEST_BASE_CONFIG_PATH") {
             fs::copy(&base_config_path, &config_path)
                 .unwrap_or_else(|err| panic!("failed to copy base smoketest config from {base_config_path}: {err:#}"));
+            // A spacetimedb.com login (`--auth-host`) is kept next to the config.
+            let base_credentials = Path::new(&base_config_path).with_file_name("credentials.toml");
+            if base_credentials.exists() {
+                fs::copy(&base_credentials, config_path.with_file_name("credentials.toml"))
+                    .unwrap_or_else(|err| panic!("failed to copy base smoketest credentials: {err:#}"));
+            }
         }
         let mut smoketest = Smoketest {
             guard,
@@ -1217,18 +1223,21 @@ impl Smoketest {
         self.guard.as_ref().and_then(|g| g.pg_port)
     }
 
-    /// Reads the authentication token from the config file.
+    /// Reads the token sent to SpacetimeDB: a server-issued token from the config
+    /// file, or else the access token of a spacetimedb.com login.
     pub fn read_token(&self) -> Result<String> {
         let config_content = fs::read_to_string(&self.config_path).context("Failed to read config file")?;
-
-        // Parse as TOML and extract spacetimedb_token
         let config: toml::Value = config_content.parse().context("Failed to parse config as TOML")?;
+        if let Some(token) = config.get("spacetimedb_token").and_then(|v| v.as_str()) {
+            return Ok(token.to_owned());
+        }
 
-        config
-            .get("spacetimedb_token")
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .context("No spacetimedb_token found in config")
+        let output = self.spacetime(&["login", "show", "--access-token"])?;
+        output
+            .lines()
+            .find_map(|line| line.strip_prefix("Your access token (don't share this!) is "))
+            .map(|token| token.trim().to_owned())
+            .context("No token found in config or login")
     }
 
     pub fn login_with_token(&self, token: &str) -> Result<()> {

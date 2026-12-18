@@ -72,21 +72,23 @@ The `auth token` is sensitive. Do not expose it in logs, version control, or ins
 SpacetimeDB uses the `password` field to pass the `auth token`. Obtain the token with:
 
 ```bash
-spacetime login show --token
+spacetime login show --access-token
 ```
+
+When you are logged in with spacetimedb.com, this token expires after an hour. Run the command again to get a new one.
 
 To export the token to `PGPASSWORD`:
 
 _For bash_:
 
 ```bash
-export PGPASSWORD="$(spacetime login show --token | sed -n 's/^Your auth token.*is //p')"
+export PGPASSWORD="$(spacetime login show --access-token | sed -n 's/^Your access token.*is //p')"
 ```
 
 _For PowerShell_:
 
 ```powershell
-$env:PGPASSWORD = (spacetime login show --token | Select-String 'Your auth token.*is (.*)' | % { $_.Matches[0].Groups[1].Value })
+$env:PGPASSWORD = (spacetime login show --access-token | Select-String 'Your access token.*is (.*)' | % { $_.Matches[0].Groups[1].Value })
 ```
 
 ### Enabling _PGWire_ in SpacetimeDB Standalone

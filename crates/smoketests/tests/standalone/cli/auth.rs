@@ -276,8 +276,9 @@ fn try_until_timeout<F: FnMut() -> Option<R>, R>(timeout: Duration, mut f: F) ->
     }
 }
 
-/// Test that `spacetime login --token <token>` exits immediately after saving
-/// the token, without falling through to the interactive web login flow.
+/// Test that `spacetime login --token <token>` exits immediately, without falling
+/// through to the interactive web login flow: it saves a JWT from a server other
+/// than spacetimedb.com, and rejects a value that is neither that nor a refresh token.
 ///
 /// Without the fix in PR #4579, the command would fall through to the web
 /// login flow, which hangs waiting for a browser callback.
@@ -289,33 +290,51 @@ fn cli_login_with_token() {
     let test = Smoketest::builder().autopublish(false).build();
     let cli_path = spacetimedb_guard::ensure_binaries_built();
 
-    let mut child = Command::new(&cli_path)
-        .arg("--config-path")
-        .arg(&test.config_path)
-        .args(["login", "--token", "test-dummy-token", "--no-browser"])
-        .env_remove("BROWSER")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("Failed to spawn spacetime login");
+    let login = |token: &str| {
+        let mut child = Command::new(&cli_path)
+            .arg("--config-path")
+            .arg(&test.config_path)
+            .args(["login", "--token", token, "--no-browser"])
+            .env_remove("BROWSER")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime login");
 
-    // Run with timeout in case something goes wrong and it tries to open the browser for login.
-    let timeout = Duration::from_secs(5);
-    let Some(status) = try_until_timeout(timeout, || child.try_wait().expect("Failed to poll child")) else {
-        child.kill().ok();
-        panic!(
-            "spacetime login --token hung for >{timeout:?} — \
-            likely fell through to web login flow"
-        );
+        // Run with timeout in case something goes wrong and it tries to open the browser for login.
+        let timeout = Duration::from_secs(5);
+        let Some(status) = try_until_timeout(timeout, || child.try_wait().expect("Failed to poll child")) else {
+            child.kill().ok();
+            panic!(
+                "spacetime login --token hung for >{timeout:?} — \
+                likely fell through to web login flow"
+            );
+        };
+        let mut output = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut output).unwrap();
+        child.stderr.take().unwrap().read_to_string(&mut output).unwrap();
+        (status, output)
     };
-    let mut stdout = String::new();
-    child.stdout.take().unwrap().read_to_string(&mut stdout).unwrap();
+
+    // {"iss":"localhost","sub":"smoketest"}, unsigned: the CLI does not check signatures.
+    let server_token = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJsb2NhbGhvc3QiLCJzdWIiOiJzbW9rZXRlc3QifQ.c2ln";
+    let (status, output) = login(server_token);
     assert!(
         status.success(),
-        "spacetime login --token failed (exit {status}):\n{stdout}"
+        "spacetime login --token failed (exit {status}):\n{output}"
     );
     assert!(
-        stdout.contains("Token saved."),
-        "Expected 'Token saved.' in output, got: {stdout}"
+        output.contains("Token saved."),
+        "Expected 'Token saved.' in output, got: {output}"
+    );
+
+    let (status, output) = login("test-dummy-token");
+    assert!(
+        !status.success(),
+        "spacetime login --token accepted a dummy token:\n{output}"
+    );
+    assert!(
+        output.contains("This is not a refresh token"),
+        "Expected a refresh token error, got: {output}"
     );
 }

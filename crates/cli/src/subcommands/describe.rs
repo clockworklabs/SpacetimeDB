@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_with_optional_parts};
 use crate::subcommands::publish::pretty_print_style_from_env;
 use crate::util::UNSTABLE_WARNING;
-use crate::util::{database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use spacetimedb_client_api_messages::name::PrettyPrintStyle as EnvStyle;
@@ -144,7 +144,15 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
     let anon_identity = args.get_flag("anon_identity");
     let conn = crate::api::Connection {
         host: config.get_host_url(server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, &resolved.database, server).await?,
         database: resolved.database,
     };

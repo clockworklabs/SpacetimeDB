@@ -10,7 +10,7 @@ use spacetimedb_lib::de::serde::DeserializeWrapper;
 use spacetimedb_lib::Identity;
 use spacetimedb_schema::def::ModuleDef;
 
-use crate::util::{AuthHeader, ResponseExt};
+use crate::util::{send_with_auth, AuthHeader, ResponseExt};
 
 static APP_USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"),);
 
@@ -72,19 +72,14 @@ impl ClientApi {
     /// that with a client error (e.g. servers predating V10 don't recognize the version)
     /// we fall back to version 9 and upgrade the result.
     pub async fn module_def(&self) -> anyhow::Result<RawModuleDefV10> {
-        let res = self
-            .client
-            .get(self.con.db_uri("schema"))
-            .query(&[("version", "10")])
-            .send()
-            .await?;
-        if res.status().is_client_error() {
-            let res9 = self
-                .client
+        let schema = |version| {
+            self.client
                 .get(self.con.db_uri("schema"))
-                .query(&[("version", "9")])
-                .send()
-                .await?;
+                .query(&[("version", version)])
+        };
+        let res = self.send(schema("10")).await?;
+        if res.status().is_client_error() {
+            let res9 = self.send(schema("9")).await?;
             if res9.status().is_success() {
                 let DeserializeWrapper::<RawModuleDefV9>(module_def) = res9.json_or_error().await?;
                 let module_def: ModuleDef = module_def.try_into()?;
@@ -96,13 +91,17 @@ impl ClientApi {
     }
 
     pub async fn call(&self, reducer_name: &str, arg_json: String) -> anyhow::Result<reqwest::Response> {
-        Ok(self
+        let request = self
             .client
             .post(self.con.db_uri("call") + "/" + reducer_name)
             .header(http::header::CONTENT_TYPE, "application/json")
-            .body(arg_json)
-            .send()
-            .await?)
+            .body(arg_json);
+        self.send(request).await
+    }
+
+    /// Sends a request built from this client, retrying once with a refreshed token on 401.
+    pub async fn send(&self, request: RequestBuilder) -> anyhow::Result<reqwest::Response> {
+        send_with_auth(request, &self.con.auth_header).await
     }
 }
 

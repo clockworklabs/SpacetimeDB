@@ -1,4 +1,5 @@
 use crate::login::DEFAULT_AUTH_HOST;
+use crate::util::{get_auth_header, send_with_auth, IfLoggedOut};
 use crate::Config;
 use clap::{Arg, ArgMatches, Command, ValueEnum};
 use is_terminal::IsTerminal;
@@ -81,19 +82,19 @@ fn api_url() -> String {
 }
 
 /// Sends `body` to the SpacetimeAuth management API and prints the response.
-async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
-    let token = config
-        .web_session_token()
-        .ok_or_else(|| anyhow::anyhow!("You are not logged in. Run `spacetime login` first."))?;
+async fn send(config: &mut Config, body: serde_json::Value) -> anyhow::Result<()> {
+    let auth_header = get_auth_header(config, false, IfLoggedOut::Anonymous).await?;
+    anyhow::ensure!(
+        auth_header.is_spacetimedb_com(),
+        "You are not logged in with spacetimedb.com. Run `spacetime login` first."
+    );
 
-    let response = Client::builder()
+    let request = Client::builder()
         .user_agent(concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION")))
         .build()?
         .post(api_url())
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await?;
+        .json(&body);
+    let response = send_with_auth(request, &auth_header).await?;
 
     let status = response.status();
     let text = response.text().await?;
@@ -262,7 +263,7 @@ fn get_subcommands() -> Vec<Command> {
     ]
 }
 
-pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     let (cmd, args) = args.subcommand().expect("Subcommand required");
     let (subcmd, args) = args.subcommand().expect("Subcommand required");
     let database = args.get_one::<String>("database").unwrap();
@@ -346,7 +347,7 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         (cmd, subcmd) => anyhow::bail!("Invalid subcommand: {cmd} {subcmd}"),
     };
 
-    send(&config, body).await?;
+    send(&mut config, body).await?;
     // On stderr, so stdout stays the JSON response.
     if let Some(hint) = hint {
         eprintln!("\n{hint}");

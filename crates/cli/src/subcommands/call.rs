@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::edit_distance::{edit_distance, find_best_match_for_name};
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_optional_database_parts};
 use crate::util::UNSTABLE_WARNING;
-use crate::util::{database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut};
 use anyhow::{bail, Context, Error};
 use clap::{Arg, ArgMatches};
 use convert_case::{Case, Casing};
@@ -86,7 +86,15 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), Error> {
     let mut config = config;
     let conn = crate::api::Connection {
         host: config.get_host_url(resolved_server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, resolved_server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server: resolved_server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, &resolved.database, resolved_server).await?,
         database: resolved.database.clone(),
     };

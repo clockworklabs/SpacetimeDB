@@ -823,6 +823,11 @@ Update the server's fingerprint with:
         self.home.clear_login_tokens();
     }
 
+    /// The path of `cli.toml`.
+    pub fn home_path(&self) -> &Path {
+        &self.home_path.0
+    }
+
     pub fn web_session_token(&self) -> Option<&String> {
         self.home.web_session_token.as_ref()
     }

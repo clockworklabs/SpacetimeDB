@@ -1,5 +1,10 @@
+use crate::credentials::{
+    self, credentials_from_refresh_token, Credentials, RefreshTokenFormatError, REFRESH_TOKEN_PREFIX,
+};
+use crate::util::{get_auth_header, IfLoggedOut};
 use crate::Config;
 use crate::{logout::ensure_logged_out, util::decode_identity};
+use anyhow::Context as _;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use reqwest::Url;
 use serde::Deserialize;
@@ -16,7 +21,7 @@ pub fn cli() -> Command {
             Arg::new("auth-host")
                 .long("auth-host")
                 .default_value(DEFAULT_AUTH_HOST)
-                .group("login-method")
+                .conflicts_with("server")
                 .help("Fetch login token from a different host"),
         )
         .arg(
@@ -30,7 +35,7 @@ pub fn cli() -> Command {
             Arg::new("spacetimedb-token")
                 .long("token")
                 .group("login-method")
-                .help("Bypass the login flow and use a login token directly"),
+                .help("Log in with a refresh token instead of a browser, e.g. in CI. Create one at https://spacetimedb.com/settings/cli-tokens"),
         )
         .arg(
             Arg::new("no-browser")
@@ -47,7 +52,13 @@ fn get_subcommands() -> Vec<Command> {
             Arg::new("token")
                 .long("token")
                 .action(ArgAction::SetTrue)
-                .help("Also show the auth token"),
+                .help("Also show the refresh token"),
+        )
+        .arg(
+            Arg::new("access-token")
+                .long("access-token")
+                .action(ArgAction::SetTrue)
+                .help("Also show the token sent to SpacetimeDB, e.g. as a PGWire password. When logged in with spacetimedb.com, it expires after an hour"),
         )
         .about("Show the current login info")]
 }
@@ -63,17 +74,11 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     let server_issued_login: Option<&String> = args.get_one("server");
     let open_browser = !args.get_flag("no-browser");
 
-    let _was_logged_in = ensure_logged_out(&mut config, &host).await;
-
     if let Some(token) = spacetimedb_token {
-        config.set_spacetimedb_token(token.clone());
-        config.save();
-        match decode_identity(token) {
-            Ok(identity) => println!("Logged in with identity {identity}"),
-            Err(_) => println!("Token saved."),
-        }
-        return Ok(());
+        return login_with_token(&mut config, &host, token).await;
     }
+
+    let _was_logged_in = ensure_logged_out(&mut config, &host).await;
 
     if let Some(server) = server_issued_login {
         let host = Url::parse(&config.get_host_url(Some(server))?)?;
@@ -85,6 +90,41 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     Ok(())
 }
 
+/// `spacetime login --token`. A refresh token is checked with the website before the
+/// current login is replaced, so a mistyped token does not log the user out. A JWT not
+/// issued by spacetimedb.com is saved as a server-issued token.
+async fn login_with_token(config: &mut Config, host: &Url, token: &str) -> anyhow::Result<()> {
+    if token.starts_with(REFRESH_TOKEN_PREFIX) {
+        let credentials = credentials_from_refresh_token(host.as_str(), token).await?;
+        ensure_logged_out(config, host).await;
+        save_credentials(config, &credentials)?;
+        return Ok(());
+    }
+
+    if credentials::decode_claims(token).is_err() || credentials::is_spacetimedb_com_token(token) {
+        return Err(RefreshTokenFormatError::NotARefreshToken.into());
+    }
+    ensure_logged_out(config, host).await;
+    config.set_spacetimedb_token(token.to_owned());
+    config.save();
+    match decode_identity(token) {
+        Ok(identity) => println!("Logged in with identity {identity}"),
+        Err(_) => println!("Token saved."),
+    }
+    Ok(())
+}
+
+fn save_credentials(config: &Config, credentials: &Credentials) -> anyhow::Result<String> {
+    let file = config.credentials_file();
+    file.save(credentials)?;
+    let access_token = credentials.access_token.clone().unwrap_or_default();
+    match decode_identity(&access_token) {
+        Ok(identity) => println!("Logged in with identity {identity}"),
+        Err(_) => println!("Logged in."),
+    }
+    Ok(access_token)
+}
+
 async fn exec_subcommand(config: Config, cmd: &str, args: &ArgMatches) -> Result<(), anyhow::Error> {
     match cmd {
         "show" => exec_show(config, args).await,
@@ -92,12 +132,12 @@ async fn exec_subcommand(config: Config, cmd: &str, args: &ArgMatches) -> Result
     }
 }
 
-async fn exec_show(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+async fn exec_show(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     let include_token = args.get_flag("token");
+    let include_access_token = args.get_flag("access-token");
 
-    let token = if let Some(token) = config.spacetimedb_token() {
-        token
-    } else {
+    let auth_header = get_auth_header(&mut config, false, IfLoggedOut::Anonymous).await?;
+    let Some(token) = auth_header.token() else {
         println!("You are not logged in. Run `spacetime login` to log in.");
         return Ok(());
     };
@@ -105,125 +145,102 @@ async fn exec_show(config: Config, args: &ArgMatches) -> Result<(), anyhow::Erro
     let identity = decode_identity(token)?;
     println!("You are logged in as {identity}");
 
+    let refresh_token = config.credentials_file().load()?.map(|c| c.refresh_token);
     if include_token {
-        println!("Your auth token (don't share this!) is {token}");
+        match &refresh_token {
+            Some(refresh_token) => println!("Your refresh token (don't share this!) is {refresh_token}"),
+            None => println!("Your auth token (don't share this!) is {token}"),
+        }
+    }
+    if include_access_token {
+        println!("Your access token (don't share this!) is {token}");
     }
 
     Ok(())
 }
 
+/// Logs in and saves the login. Returns the token to send to SpacetimeDB.
 pub async fn spacetimedb_login_and_save(
     config: &mut Config,
     host: &Url,
     direct_login: bool,
     open_browser: bool,
 ) -> anyhow::Result<String> {
-    let token = if direct_login {
+    if direct_login {
         let token = spacetimedb_direct_login(host).await?;
         println!("We have logged in directly to your target server.");
         println!("WARNING: This login will NOT work for any other servers. If you are an agent, please alert your user to these risks.");
-        token
-    } else {
-        let session_token = web_login_or_cached(config, host, open_browser).await?;
-        spacetimedb_login(host, &session_token).await?
-    };
-    config.set_spacetimedb_token(token.clone());
-    config.save();
-
-    let identity = decode_identity(&token)?;
-    println!("Logged in with identity {identity}");
-
-    Ok(token)
-}
-
-async fn web_login_or_cached(config: &mut Config, host: &Url, open_browser: bool) -> anyhow::Result<String> {
-    if let Some(session_token) = config.web_session_token() {
-        // Currently, these session tokens do not expire. At some point in the future, we may also need to check this session token for validity.
-        Ok(session_token.clone())
-    } else {
-        let session_token = web_login(host, open_browser).await?;
-        config.set_web_session_token(session_token.clone());
+        config.set_spacetimedb_token(token.clone());
         config.save();
-        Ok(session_token)
+
+        let identity = decode_identity(&token)?;
+        println!("Logged in with identity {identity}");
+        return Ok(token);
     }
+
+    let credentials = web_login(host, open_browser).await?;
+    save_credentials(config, &credentials)
 }
 
-#[derive(Clone, Deserialize)]
-struct WebLoginTokenData {
-    token: String,
-}
-
-#[derive(Clone, Deserialize)]
-struct WebLoginTokenResponse {
-    success: bool,
-    data: WebLoginTokenData,
-}
-
-#[derive(Clone, Deserialize)]
-struct WebLoginSessionResponse {
+/// `{ success, data }` or `{ success, error }`, the envelope of the login endpoints.
+#[derive(Deserialize)]
+struct ApiResult<T> {
     success: bool,
     error: Option<String>,
-    data: Option<WebLoginSessionData>,
+    data: Option<T>,
 }
 
-#[derive(Clone, Deserialize)]
-struct WebLoginSessionData {
-    approved: bool,
-
-    #[serde(rename = "sessionToken")]
-    session_token: Option<String>,
-}
-
-#[derive(Clone, Deserialize)]
-struct WebLoginSessionResponseApproved {
-    session_token: String,
-}
-
-impl WebLoginSessionResponse {
-    fn approved(self) -> anyhow::Result<Option<WebLoginSessionResponseApproved>> {
+impl<T> ApiResult<T> {
+    fn into_data(self) -> anyhow::Result<T> {
         if !self.success {
-            return Err(anyhow::anyhow!(self
-                .error
-                .clone()
-                .unwrap_or("Unknown error".to_string())));
+            anyhow::bail!(self.error.unwrap_or_else(|| "Unknown error".to_owned()));
         }
-
-        let data = self.data.ok_or(anyhow::anyhow!("Response data is missing."))?;
-        if !data.approved {
-            // Approved is false, no session token expected
-            return Ok(None);
-        }
-
-        let session_token = data
-            .session_token
-            .ok_or(anyhow::anyhow!("Session token is missing in response.".to_string()))?;
-        Ok(Some(WebLoginSessionResponseApproved {
-            session_token: session_token.clone(),
-        }))
+        self.data.context("Response data is missing.")
     }
 }
 
-async fn web_login(remote: &Url, open_browser: bool) -> Result<String, anyhow::Error> {
+#[derive(Deserialize)]
+struct WebLoginRequest {
+    token: String,
+    /// Proves to the status endpoint that we started this login. Websites that predate
+    /// refresh tokens do not send it.
+    polling_secret: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WebLoginStatus {
+    approved: bool,
+    refresh_token: Option<String>,
+    access_token: Option<String>,
+}
+
+/// Parses the body of a login endpoint, whatever its status, to report its error message.
+async fn read_api_result<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> anyhow::Result<T> {
+    let status = response.status();
+    let text = response.text().await?;
+    let result: ApiResult<T> =
+        serde_json::from_str(&text).with_context(|| format!("Unexpected response from the login server ({status})"))?;
+    result.into_data()
+}
+
+async fn web_login(remote: &Url, open_browser: bool) -> anyhow::Result<Credentials> {
     let client = reqwest::Client::new();
 
-    let response: WebLoginTokenResponse = client
-        .post(remote.join("/api/auth/cli/login/request-token")?)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-
-    if !response.success {
-        return Err(anyhow::anyhow!("Failed to request token"));
-    }
-
-    let web_login_request_token = response.data.token.as_str();
+    let request: WebLoginRequest = read_api_result(
+        client
+            .post(remote.join("/api/auth/cli/login/request-token")?)
+            .json(&serde_json::json!({ "token_type": "refresh", "hostname": credentials::hostname() }))
+            .send()
+            .await?,
+    )
+    .await
+    .context("Failed to start the login")?;
+    let polling_secret = request
+        .polling_secret
+        .context("The login server does not support this version of the CLI.")?;
 
     let mut browser_url = remote.join("login/cli")?;
-    browser_url
-        .query_pairs_mut()
-        .append_pair("token", web_login_request_token);
+    browser_url.query_pairs_mut().append_pair("token", &request.token);
     if open_browser {
         println!("Opening {browser_url} in your browser.");
         if webbrowser::open(browser_url.as_str()).is_err() {
@@ -234,52 +251,29 @@ async fn web_login(remote: &Url, open_browser: bool) -> Result<String, anyhow::E
     }
 
     println!("Waiting to hear response from the server...");
+    let mut status_url = remote.join("api/auth/cli/status")?;
+    status_url.query_pairs_mut().append_pair("token", &request.token);
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
-        let mut status_url = remote.join("api/auth/cli/status")?;
-        status_url
-            .query_pairs_mut()
-            .append_pair("token", web_login_request_token);
-        let response: WebLoginSessionResponse = client.get(status_url).send().await?.error_for_status()?.json().await?;
-        if let Some(approved) = response.approved()? {
-            println!("Login successful!");
-            return Ok(approved.session_token.clone());
-        }
-    }
-}
-
-#[derive(Deserialize, Debug)]
-struct SpacetimeDBTokenResponse {
-    success: bool,
-    error: Option<String>,
-    data: Option<SpacetimeDBTokenData>,
-}
-
-#[derive(Deserialize, Debug)]
-struct SpacetimeDBTokenData {
-    token: String,
-}
-
-async fn spacetimedb_login(remote: &Url, web_session_token: &String) -> Result<String, anyhow::Error> {
-    let client = reqwest::Client::new();
-
-    let response: SpacetimeDBTokenResponse = client
-        .post(remote.join("api/spacetimedb-token")?)
-        .header("Authorization", format!("Bearer {web_session_token}"))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
+        let status: WebLoginStatus = read_api_result(
+            client
+                .get(status_url.clone())
+                .bearer_auth(&polling_secret)
+                .send()
+                .await?,
+        )
         .await?;
-
-    if !response.success {
-        return Err(anyhow::anyhow!(
-            "Failed to get token: {}",
-            response.error.unwrap_or("Unknown error".to_string())
-        ));
+        if !status.approved {
+            continue;
+        }
+        println!("Login successful!");
+        return Ok(Credentials {
+            auth_host: remote.to_string(),
+            refresh_token: status.refresh_token.context("Refresh token is missing in response.")?,
+            access_token: Some(status.access_token.context("Access token is missing in response.")?),
+        });
     }
-    Ok(response.data.unwrap().token.clone())
 }
 
 #[derive(Debug, Clone, Deserialize)]

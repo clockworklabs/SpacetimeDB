@@ -7,6 +7,7 @@ use super::{
     db_arg_resolution::{load_config_db_targets, resolve_database_arg},
     sql,
 };
+use crate::util::{send_with_auth, AuthHeader};
 use crate::{api::ClientApi, common_args, Config};
 
 pub fn cli() -> Command {
@@ -82,21 +83,19 @@ pub async fn exec(config: Config, args: &ArgMatches) -> anyhow::Result<()> {
         "spacetime env get/list <database>",
     )?;
     let con = sql::parse_req(config, args, &database.database, database.server.as_deref()).await?;
-    let mut request = ClientApi::new(con).sql();
+    let api = ClientApi::new(con);
+    let mut request = api.sql();
     if let Some(confirmed) = args.get_one::<bool>("confirmed") {
         request = request.query(&[("confirmed", confirmed)]);
     }
-    print!("{}", fetch(request, query).await?);
+    print!("{}", fetch(request, &api.con.auth_header, query).await?);
     Ok(())
 }
 
-async fn fetch(request: reqwest::RequestBuilder, query: Query) -> anyhow::Result<String> {
+async fn fetch(request: reqwest::RequestBuilder, auth_header: &AuthHeader, query: Query) -> anyhow::Result<String> {
     use futures::StreamExt;
-    let response = request
-        .timeout(std::time::Duration::from_secs(30))
-        .body(query.sql()?)
-        .send()
-        .await?;
+    let request = request.timeout(std::time::Duration::from_secs(30)).body(query.sql()?);
+    let response = send_with_auth(request, auth_header).await?;
     let response = response.error_for_status().context("failed to fetch environment")?;
     // Read the body incrementally so a misbehaving server cannot make us buffer an unbounded
     // response, as `Response::bytes` would. The limit fits every variable at its maximum key and
@@ -300,6 +299,7 @@ mod tests {
                 .unwrap();
             let result = fetch(
                 client.post(format!("http://{address}/v1/database/owned/sql")),
+                &AuthHeader::default(),
                 query.clone(),
             )
             .await;

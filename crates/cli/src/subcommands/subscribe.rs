@@ -30,7 +30,7 @@ use crate::api::ClientApi;
 use crate::common_args;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_optional_database_parts};
 use crate::util::UNSTABLE_WARNING;
-use crate::util::{database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut};
 use crate::Config;
 
 pub fn cli() -> clap::Command {
@@ -180,7 +180,15 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
     let mut config = config;
     let conn = crate::api::Connection {
         host: config.get_host_url(resolved_server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, resolved_server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server: resolved_server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, &resolved.database, resolved_server).await?,
         database: resolved.database.clone(),
     };
@@ -241,12 +249,38 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
     .map_err(anyhow::Error::from)
 }
 
+/// Connects, retrying once with a refreshed access token if the server answers 401.
+async fn connect_with_fallback(api: &ClientApi, confirmed: Option<bool>) -> Result<SubscribeConnection, anyhow::Error> {
+    let error = match connect_with_protocol_fallback(api, confirmed).await {
+        Err(error) if is_unauthorized(&error) => error,
+        result => return result,
+    };
+    match api.con.auth_header.replacement().await? {
+        Some(token) => {
+            let mut con = api.con.clone();
+            con.auth_header = con.auth_header.with_token(token);
+            connect_with_protocol_fallback(&ClientApi::new(con), confirmed).await
+        }
+        None => Err(error),
+    }
+}
+
+/// Whether the server rejected the websocket handshake with 401.
+fn is_unauthorized(error: &anyhow::Error) -> bool {
+    error.chain().any(|e| {
+        matches!(e.downcast_ref::<WsError>(), Some(WsError::Http(response)) if response.status() == http::StatusCode::UNAUTHORIZED)
+    })
+}
+
 /// Connect using v3 when available, otherwise retry once with the v1 text protocol.
 ///
 /// Fallback is intentionally limited to connection setup and protocol
 /// negotiation. After a v3 connection is accepted, malformed v3 data is a real
 /// error and should not be hidden by silently reconnecting with v1.
-async fn connect_with_fallback(api: &ClientApi, confirmed: Option<bool>) -> Result<SubscribeConnection, anyhow::Error> {
+async fn connect_with_protocol_fallback(
+    api: &ClientApi,
+    confirmed: Option<bool>,
+) -> Result<SubscribeConnection, anyhow::Error> {
     match connect_v3(api, confirmed).await {
         Ok(conn) => Ok(conn),
         Err(v3_error) => connect_v1(api, confirmed)

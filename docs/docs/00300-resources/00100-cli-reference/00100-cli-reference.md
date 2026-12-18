@@ -562,7 +562,7 @@ Manage your login to the SpacetimeDB CLI
 * `--auth-host <AUTH-HOST>` — Fetch login token from a different host
 
   Default value: `https://spacetimedb.com`
-* `--token <SPACETIMEDB-TOKEN>` — Bypass the login flow and use a login token directly
+* `--token <SPACETIMEDB-TOKEN>` — Log in with a refresh token instead of a browser, e.g. in CI. Create one at https://spacetimedb.com/settings/cli-tokens
 * `--no-browser` — Do not open a browser window
 
 
@@ -575,7 +575,8 @@ Show the current login info
 
 ###### **Options:**
 
-* `--token` — Also show the auth token
+* `--token` — Also show the refresh token
+* `--access-token` — Also show the token sent to SpacetimeDB, e.g. as a PGWire password. When logged in with spacetimedb.com, it expires after an hour
 
 
 

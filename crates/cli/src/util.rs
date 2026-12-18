@@ -1,5 +1,4 @@
 use anyhow::Context;
-use base64::{engine::general_purpose::STANDARD_NO_PAD as BASE_64_STD_NO_PAD, Engine as _};
 use reqwest::{RequestBuilder, Url};
 use spacetimedb_auth::identity::{IncomingClaims, SpacetimeIdentityClaims};
 use spacetimedb_client_api_messages::name::GetNamesResponse;
@@ -8,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
+use crate::credentials::{self, AccessTokenError, CredentialsFile};
 use crate::login::{spacetimedb_login_and_save, DEFAULT_AUTH_HOST};
 
 pub const UNSTABLE_WARNING: &str = "WARNING: This command is UNSTABLE and subject to breaking changes.";
@@ -175,37 +175,120 @@ pub fn add_auth_header_opt(mut builder: RequestBuilder, auth_header: &AuthHeader
     builder
 }
 
-/// Gets the `auth_header` for a request to the server depending on how you want
-/// to identify yourself.  If you specify `anon_identity = true` then no
-/// `auth_header` is returned. If you specify an identity this function will try
-/// to find the identity in the config file. If no identity can be found, the
-/// program will `exit(1)`. If you do not specify an identity this function will
-/// either get the default identity if one exists or create and save a new
-/// default identity returning the one that was just created.
-///
-/// # Arguments
-///  * `config` - The config file reference
-///  * `anon_identity` - Whether or not to just use an anonymous identity (no identity)
-///  * `identity_or_name` - The identity to try to lookup, which is typically provided from the command line
+/// Sends `builder` with `auth_header`. If SpacetimeDB answers 401 to an access token
+/// from spacetimedb.com, refreshes it and retries once.
+pub async fn send_with_auth(builder: RequestBuilder, auth_header: &AuthHeader) -> anyhow::Result<reqwest::Response> {
+    let retry = builder.try_clone();
+    let response = add_auth_header_opt(builder, auth_header).send().await?;
+    if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+        return Ok(response);
+    }
+    let Some(retry) = retry else {
+        return Ok(response);
+    };
+    match auth_header.replacement().await? {
+        Some(token) => Ok(retry.bearer_auth(token).send().await?),
+        None => Ok(response),
+    }
+}
+
+/// What [`get_auth_header`] does when there is no usable login.
+#[derive(Debug, Clone, Copy)]
+pub enum IfLoggedOut<'a> {
+    /// Return no token.
+    Anonymous,
+    /// Ask to log in with spacetimedb.com, or else create a server-issued identity
+    /// on `server`. Without `interactive`, creates the server-issued identity.
+    LogIn { server: Option<&'a str>, interactive: bool },
+}
+
+/// The token to send: an access token from spacetimedb.com, refreshed if needed, or
+/// a server-issued token. This is the only way commands get a token.
 pub async fn get_auth_header(
     config: &mut Config,
     anon_identity: bool,
-    target_server: Option<&str>,
-    interactive: bool,
+    if_logged_out: IfLoggedOut<'_>,
 ) -> anyhow::Result<AuthHeader> {
-    let token = if anon_identity {
-        None
-    } else {
-        Some(get_login_token_or_log_in(config, target_server, interactive).await?)
-    };
-    Ok(AuthHeader { token })
+    if anon_identity {
+        return Ok(AuthHeader::default());
+    }
+    match (saved_login(config).await?, if_logged_out) {
+        (SavedLogin::Token(header), _) => Ok(header),
+        (SavedLogin::LoggedOut, IfLoggedOut::Anonymous) => Ok(AuthHeader::default()),
+        (SavedLogin::Expired(message), IfLoggedOut::Anonymous) => {
+            eprintln!("{message}");
+            Ok(AuthHeader::default())
+        }
+        (SavedLogin::LoggedOut, IfLoggedOut::LogIn { server, interactive }) => {
+            log_in(config, server, interactive).await
+        }
+        // Never fall back to a server-issued identity when a login stops working:
+        // databases published with it would not belong to the user.
+        (SavedLogin::Expired(message), IfLoggedOut::LogIn { interactive: false, .. }) => anyhow::bail!(message),
+        (
+            SavedLogin::Expired(message),
+            IfLoggedOut::LogIn {
+                server,
+                interactive: true,
+            },
+        ) => {
+            eprintln!("{message}");
+            log_in(config, server, true).await
+        }
+    }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
+    /// Where to refresh `token` if SpacetimeDB rejects it. `None` for a server-issued token.
+    credentials: Option<CredentialsFile>,
 }
 impl AuthHeader {
+    fn spacetimedb_com(config: &Config, token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: Some(config.credentials_file()),
+        }
+    }
+
+    fn server_issued(token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: None,
+        }
+    }
+
+    /// Whether the token is an access token from a spacetimedb.com login.
+    pub fn is_spacetimedb_com(&self) -> bool {
+        self.credentials.is_some()
+    }
+
+    pub fn with_token(&self, token: String) -> Self {
+        Self {
+            token: Some(token),
+            credentials: self.credentials.clone(),
+        }
+    }
+
+    /// A token to retry with after SpacetimeDB rejected this one with 401, if it
+    /// is an access token from spacetimedb.com.
+    pub async fn replacement(&self) -> anyhow::Result<Option<String>> {
+        let (Some(token), Some(file)) = (&self.token, &self.credentials) else {
+            return Ok(None);
+        };
+        match credentials::replace_rejected_access_token(file, token).await {
+            Ok(token) => Ok(token),
+            Err(AccessTokenError::LoginExpired) => Err(AccessTokenError::LoginExpired.into()),
+            // Report the 401 rather than an unrelated refresh failure.
+            Err(_) => Ok(None),
+        }
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
     pub fn to_header(&self) -> Option<http::HeaderValue> {
         self.token.as_ref().map(|token| {
             let mut val = http::HeaderValue::try_from(["Bearer ", token].concat()).unwrap();
@@ -215,13 +298,43 @@ impl AuthHeader {
     }
 }
 
-pub fn auth_header_from_saved_token(config: &Config, anon_identity: bool) -> AuthHeader {
-    let token = if anon_identity {
-        None
-    } else {
-        config.spacetimedb_token().cloned()
-    };
-    AuthHeader { token }
+enum SavedLogin {
+    Token(AuthHeader),
+    LoggedOut,
+    /// There was a login, but it can no longer be used and has been removed.
+    Expired(&'static str),
+}
+
+const LEGACY_LOGIN_REMOVED: &str = "You were logged in by an older version of the CLI, \
+    whose tokens cannot be revoked. That login has been removed. Run `spacetime login` to log in again.";
+
+async fn saved_login(config: &mut Config) -> anyhow::Result<SavedLogin> {
+    if credentials::is_legacy_login(config) {
+        crate::logout::clear_legacy_login(config, DEFAULT_AUTH_HOST).await;
+        if config.spacetimedb_token().is_none() {
+            return Ok(SavedLogin::Expired(LEGACY_LOGIN_REMOVED));
+        }
+    }
+    match credentials::access_token(&config.credentials_file()).await {
+        Ok(Some(token)) => return Ok(SavedLogin::Token(AuthHeader::spacetimedb_com(config, token))),
+        Ok(None) => {}
+        Err(AccessTokenError::LoginExpired) => {
+            return Ok(SavedLogin::Expired(
+                "Your login has expired or was revoked. Run `spacetime login` to log in again.",
+            ))
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(match config.spacetimedb_token() {
+        Some(token) => SavedLogin::Token(AuthHeader::server_issued(token.clone())),
+        None => SavedLogin::LoggedOut,
+    })
+}
+
+/// Whether there is a saved login, without contacting the website.
+pub fn is_logged_in(config: &Config) -> bool {
+    !credentials::is_legacy_login(config)
+        && (config.spacetimedb_token().is_some() || matches!(config.credentials_file().load(), Ok(Some(_))))
 }
 
 pub const VALID_PROTOCOLS: [&str; 2] = ["http", "https"];
@@ -388,32 +501,16 @@ impl YesOrNo {
     }
 }
 
-pub fn decode_identity(token: &String) -> anyhow::Result<String> {
-    // Here, we manually extract and decode the claims from the json web token.
-    // We do this without using the `jsonwebtoken` crate because it doesn't seem to have a way to skip signature verification.
-    // But signature verification would require getting the public key from a server, and we don't necessarily want to do that.
-    let token_parts: Vec<_> = token.split('.').collect();
-    if token_parts.len() != 3 {
-        return Err(anyhow::anyhow!("Token does not look like a JSON web token: {token}"));
-    }
-    let decoded_bytes = BASE_64_STD_NO_PAD.decode(token_parts[1])?;
-    let decoded_string = String::from_utf8(decoded_bytes)?;
+pub fn decode_identity(token: &str) -> anyhow::Result<String> {
+    // We decode the claims without verifying the signature, which would require
+    // getting the public key from a server.
+    let claims: IncomingClaims = serde_json::from_value(credentials::decode_claims(token)?)?;
+    let claims: SpacetimeIdentityClaims = claims.try_into()?;
 
-    let claims_data: IncomingClaims = serde_json::from_str(decoded_string.as_str())?;
-    let claims_data: SpacetimeIdentityClaims = claims_data.try_into()?;
-
-    Ok(claims_data.identity.to_string())
+    Ok(claims.identity.to_string())
 }
 
-pub async fn get_login_token_or_log_in(
-    config: &mut Config,
-    target_server: Option<&str>,
-    interactive: bool,
-) -> anyhow::Result<String> {
-    if let Some(token) = config.spacetimedb_token() {
-        return Ok(token.clone());
-    }
-
+async fn log_in(config: &mut Config, target_server: Option<&str>, interactive: bool) -> anyhow::Result<AuthHeader> {
     let full_login = interactive
         && YesOrNo::new(
             // It would be "ideal" if we could print the `spacetimedb.com` by deriving it from the `default_auth_host` constant,
@@ -428,7 +525,8 @@ pub async fn get_login_token_or_log_in(
 
     if full_login {
         let host = Url::parse(DEFAULT_AUTH_HOST)?;
-        spacetimedb_login_and_save(config, &host, false, true).await
+        let token = spacetimedb_login_and_save(config, &host, false, true).await?;
+        Ok(AuthHeader::spacetimedb_com(config, token))
     } else {
         let message = "WARNING: Continuing without spacetimedb.com will create a server-issued identity that only works on this server.\n\
                  Databases you publish will be owned by this identity. Running `spacetime login` later will discard its token, \
@@ -451,7 +549,8 @@ pub async fn get_login_token_or_log_in(
             "Login cancelled. Run `spacetime login` to log in with spacetimedb.com."
         );
         let host = Url::parse(&config.get_host_url(target_server)?)?;
-        spacetimedb_login_and_save(config, &host, true, true).await
+        let token = spacetimedb_login_and_save(config, &host, true, true).await?;
+        Ok(AuthHeader::server_issued(token))
     }
 }
 
@@ -463,4 +562,167 @@ pub fn resolve_sibling_binary(bin_name: &str) -> anyhow::Result<PathBuf> {
         .join(bin_name)
         .with_extension(std::env::consts::EXE_EXTENSION);
     Ok(bin_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const REFRESH_TOKEN: &str = "stdb_rt_0123456789abcdefghijABCDEFGHIJ0123456789abc2rH3eg";
+
+    fn access_token(n: u32) -> String {
+        let exp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3600;
+        let claims = serde_json::json!({ "sub": "user", "sid": "rt", "exp": exp, "n": n });
+        format!("e30.{}.signature", URL_SAFE_NO_PAD.encode(claims.to_string()))
+    }
+
+    /// Serves `POST /api/auth/cli/token` with `access_token(2)`, and answers other
+    /// paths with 200 if the bearer token is `accepted`, else 401. Records the
+    /// path and bearer token of each request.
+    async fn stub_server(accepted: Option<String>) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0; 16384];
+                let mut len = 0;
+                let text = loop {
+                    len += stream.read(&mut buf[len..]).await.unwrap();
+                    let text = String::from_utf8_lossy(&buf[..len]).into_owned();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let body_len = text
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(str::to_owned)
+                            })
+                            .map_or(0, |n| n.trim().parse().unwrap());
+                        if len >= end + 4 + body_len {
+                            break text;
+                        }
+                    }
+                };
+                let path = text.split(' ').nth(1).unwrap().to_owned();
+                let bearer = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("authorization: Bearer "))
+                    .unwrap_or_default()
+                    .to_owned();
+                let (status, body) = if path == "/api/auth/cli/token" {
+                    let body =
+                        serde_json::json!({ "access_token": access_token(2), "expires_at": "2099-01-01T00:00:00Z" });
+                    ("200 OK", body.to_string())
+                } else if accepted.as_deref() == Some(bearer.as_str()) {
+                    ("200 OK", "ok".to_owned())
+                } else {
+                    ("401 Unauthorized", "Authorization failed".to_owned())
+                };
+                recorded.lock().unwrap().push((path, bearer));
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{address}/"), requests)
+    }
+
+    fn credentials_file(dir: &tempfile::TempDir, auth_host: &str) -> CredentialsFile {
+        let file = CredentialsFile::new(dir.path().join("credentials.toml"));
+        file.save(&credentials::Credentials {
+            auth_host: auth_host.to_owned(),
+            refresh_token: REFRESH_TOKEN.to_owned(),
+            access_token: Some(access_token(1)),
+        })
+        .unwrap();
+        file
+    }
+
+    fn paths(requests: &Mutex<Vec<(String, String)>>) -> Vec<String> {
+        requests.lock().unwrap().iter().map(|(p, _)| p.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn rejected_access_token_is_refreshed_and_retried() {
+        let (host, requests) = stub_server(Some(access_token(2))).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        let auth = AuthHeader {
+            token: Some(access_token(1)),
+            credentials: Some(file.clone()),
+        };
+
+        let request = reqwest::Client::new()
+            .post(format!("{host}v1/database/db/call/r"))
+            .body("[]");
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            paths(&requests),
+            [
+                "/v1/database/db/call/r",
+                "/api/auth/cli/token",
+                "/v1/database/db/call/r"
+            ]
+        );
+        assert_eq!(requests.lock().unwrap()[2].1, access_token(2));
+        assert_eq!(file.load().unwrap().unwrap().access_token, Some(access_token(2)));
+
+        // A request still holding the old token reuses the refreshed one.
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            paths(&requests).iter().filter(|p| *p == "/api/auth/cli/token").count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn second_unauthorized_is_returned() {
+        let (host, requests) = stub_server(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        let auth = AuthHeader {
+            token: Some(access_token(1)),
+            credentials: Some(file.clone()),
+        };
+
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            paths(&requests),
+            ["/v1/database/db/logs", "/api/auth/cli/token", "/v1/database/db/logs"]
+        );
+        assert!(file.load().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn server_issued_token_is_not_retried() {
+        let (host, requests) = stub_server(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let _credentials = credentials_file(&dir, &host);
+        let auth = AuthHeader::server_issued("server-issued".to_owned());
+
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let response = send_with_auth(request, &auth).await.unwrap();
+
+        assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(paths(&requests), ["/v1/database/db/logs"]);
+    }
 }
