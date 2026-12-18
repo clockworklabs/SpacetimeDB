@@ -17,7 +17,7 @@ use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::traits::IsolationLevel;
 use spacetimedb_engine::relational_db::RelationalDB;
 use spacetimedb_expr::statement::Statement;
-use spacetimedb_lib::identity::AuthCtx;
+use spacetimedb_lib::identity::{AuthCtx, SqlPermission};
 use spacetimedb_lib::metrics::ExecutionMetrics;
 use spacetimedb_lib::Timestamp;
 use spacetimedb_lib::{AlgebraicType, ProductType, ProductValue};
@@ -42,6 +42,16 @@ pub struct SqlResult {
     /// These metrics will be reported via `report_tx_metrics`.
     /// They should not be reported separately to avoid double counting.
     pub metrics: ExecutionMetrics,
+}
+
+/// Restrict `auth` to reads: it keeps every permission it had except
+/// [SqlPermission::Write], so [run] refuses DML (including `SET`) for any caller, owners too.
+pub fn read_only(auth: AuthCtx) -> AuthCtx {
+    let caller = auth.caller();
+    AuthCtx::with_permissions(
+        caller,
+        Arc::new(move |p| !matches!(p, SqlPermission::Write) && auth.has_permission(p)),
+    )
 }
 
 /// Run the `SQL` string using the `auth` credentials
@@ -1571,6 +1581,44 @@ pub(crate) mod tests {
         result.sort();
 
         assert_eq!(result, input.data, "Inventory");
+
+        Ok(())
+    }
+
+    #[test]
+    fn read_only_auth_refuses_writes_even_for_the_owner() -> ResultTest<()> {
+        let (db, input) = create_data(1)?;
+        let runtime = tokio::runtime::Runtime::new()?;
+        let owner = AuthCtx::for_current(Identity::ZERO);
+        let reader = read_only(owner.clone());
+
+        assert!(!reader.has_write_access());
+        assert!(reader.has_read_access(StAccess::Private));
+        assert!(reader.bypass_rls());
+        assert!(reader.exceed_row_limit());
+        assert_eq!(reader.caller(), owner.caller());
+
+        let execute = |statement: &str| {
+            runtime.block_on(run(
+                db.clone(),
+                statement.to_string(),
+                reader.clone(),
+                None,
+                None,
+                &mut vec![],
+            ))
+        };
+
+        assert_eq!(execute("SELECT * FROM inventory")?.rows, input.data);
+        for statement in [
+            "INSERT INTO inventory (inventory_id, name) VALUES (2, 'test')",
+            "UPDATE inventory SET name = 'changed'",
+            "DELETE FROM inventory",
+            "SET row_limit = 4",
+        ] {
+            assert!(execute(statement).is_err(), "read-only auth accepted {statement}");
+        }
+        assert_eq!(execute("SELECT * FROM inventory")?.rows, input.data);
 
         Ok(())
     }

@@ -25,7 +25,7 @@ use pgwire::tokio::process_socket;
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::auth::validate_token;
 use spacetimedb_client_api::routes::database;
-use spacetimedb_client_api::routes::database::SqlQueryParams;
+use spacetimedb_client_api::routes::database::{SqlAccess, SqlQueryParams};
 use spacetimedb_client_api::{Authorization, ControlStateReadAccess, ControlStateWriteAccess, NodeDelegate};
 use spacetimedb_client_api_messages::http::SqlStmtResult;
 use spacetimedb_client_api_messages::name::DatabaseName;
@@ -185,6 +185,7 @@ where
                 params.caller_identity,
                 params.caller_auth.clone(),
                 query.to_string(),
+                SqlAccess::ReadWrite,
             )
             .await,
             &params.database,
