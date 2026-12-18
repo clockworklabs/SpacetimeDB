@@ -280,13 +280,13 @@ pub mod advisory {
 mod tests {
     use std::{fs, io::ErrorKind};
 
-    use tempdir::TempDir;
+    use tempfile::TempDir;
 
     use super::advisory::LockedFile;
 
     #[test]
     fn lockedfile_can_create_a_file() {
-        let tmp = TempDir::new("lockfile_test").unwrap();
+        let tmp = TempDir::with_prefix("lockfile_test").unwrap();
         let path = tmp.path().join("db.lock");
         let _lock1 = LockedFile::lock(&path).unwrap();
         assert!(path.exists());
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn lockedfile_can_create_a_directory_file() {
-        let tmp = TempDir::new("lockfile_test").unwrap();
+        let tmp = TempDir::with_prefix("lockfile_test").unwrap();
         let path = tmp.path().join("new_dir").join("db.lock");
         let _lock1 = LockedFile::lock(&path).unwrap();
         assert!(path.exists());
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn only_one_exclusive_lock_can_be_held() {
-        let tmp = TempDir::new("lockfile_test").unwrap();
+        let tmp = TempDir::with_prefix("lockfile_test").unwrap();
         let path = tmp.path().join("db.lock");
         let _lock1 = LockedFile::lock(&path).unwrap();
 
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn lockedfile_can_handle_existing_file() {
-        let tmp = TempDir::new("locked_file_test").unwrap();
+        let tmp = TempDir::with_prefix("locked_file_test").unwrap();
         let path = tmp.path().join("db.lock");
         let original = b"existing lock metadata";
         fs::write(&path, original).unwrap();
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn lockedfile_can_store_metadata() {
-        let tmp = TempDir::new("locked_file_test").unwrap();
+        let tmp = TempDir::with_prefix("locked_file_test").unwrap();
         let path = tmp.path().join("db.lock");
         let mut lock = LockedFile::lock(&path).unwrap();
 
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn lock_error_includes_existing_contents_when_already_locked() {
-        let tmp = TempDir::new("locked_file_test").unwrap();
+        let tmp = TempDir::with_prefix("locked_file_test").unwrap();
         let path = tmp.path().join("db.lock");
         let mut lock = LockedFile::lock(&path).unwrap();
         lock.write_metadata("pid=1234").unwrap();
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn dropping_unlocks_file() {
-        let tmp = TempDir::new("locked_file_test").unwrap();
+        let tmp = TempDir::with_prefix("locked_file_test").unwrap();
         let path = tmp.path().join("db.lock");
         let mut lock = LockedFile::lock(&path).unwrap();
         lock.write_metadata("pid=1234").unwrap();
