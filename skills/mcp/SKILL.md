@@ -45,14 +45,15 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_databases` | none | the databases **you own**, with identity and names |
+| `list_databases` | none | the databases **you own**, with identity, names and `locked` |
 | `get_schema` | `database` | tables and reducers as JSON |
 | `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
 | `ping` | optional `message` | a health check |
 
 `list_databases` lists only your own databases, so it is empty for an anonymous identity. Start there
-when you do not know the database name.
+when you do not know the database name. A database with `"locked": true` refuses deletion and
+`--delete-data` publishes until its owner runs `spacetime unlock`.
 
 ## Two shapes, so read `tools/list` first
 
