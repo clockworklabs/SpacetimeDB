@@ -1,0 +1,1 @@
+{"name":"stack-bench-browser-tools","private":true,"packageManager":"pnpm@10.16.0","dependencies":{"puppeteer-core":"25.10.0"}}

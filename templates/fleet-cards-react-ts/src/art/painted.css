@@ -1,0 +1,65 @@
+.painted {
+  display: block;
+  isolation: isolate;
+  position: relative;
+}
+
+.painted .p1 {
+  fill: var(--light);
+}
+
+.painted .p2 {
+  fill: var(--main);
+}
+
+.painted :is(.p3, .gun) {
+  fill: var(--dark);
+}
+
+.painted :is(.lamp, .field) {
+  fill: var(--lamp);
+}
+
+.painted .glass {
+  fill: color-mix(in srgb, var(--lamp) 15%, #3f8fd8);
+}
+
+.painted .ring {
+  stroke: var(--main);
+}
+
+.painted .charge {
+  stroke: var(--lamp);
+}
+
+.painted > .flame {
+  inset: 0;
+  overflow: visible;
+  position: absolute;
+}
+
+.flame {
+  fill: var(--flame, #ff9a2e);
+  stroke: none;
+}
+
+.hot {
+  fill: #fff6dd;
+}
+
+/* The same ship again, to darken its right side. */
+.painted-shade {
+  inset: 0;
+  mask-image: linear-gradient(90deg, transparent 49%, #000 64%);
+  mix-blend-mode: multiply;
+  position: absolute;
+}
+
+.painted-shade :is(.ship-art, .mothership-art) * {
+  fill: color-mix(in srgb, var(--dark) 45%, #a8a2c0);
+  stroke: none;
+}
+
+.painted-shade :is(.lamp, .field, .seam, .charge, .ring) {
+  display: none;
+}

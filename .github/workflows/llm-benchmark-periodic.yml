@@ -102,7 +102,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with:
+          toolchain: stable
 
       - name: Restore rusty_v8
         uses: actions/cache/restore@v4
@@ -311,7 +313,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: ./.github/actions/setup-certificate-trust
 
-      - uses: dsherret/rust-toolchain-file@v1
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
 
       - name: Download analysis reports
         continue-on-error: true
