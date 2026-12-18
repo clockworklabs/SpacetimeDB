@@ -4,13 +4,26 @@ use axum::extract::State;
 use axum::response::{ErrorResponse, IntoResponse, Response};
 use axum::{Extension, Json};
 use http::StatusCode;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use spacetimedb::auth::identity::ConnectionAuthCtx;
 use spacetimedb::host::{FunctionArgs, ReducerOutcome};
 use spacetimedb::identity::Identity;
 use spacetimedb::messages::control_db::Database;
-use spacetimedb_lib::db::raw_def::v9::RawModuleDefV9;
+use spacetimedb_lib::db::raw_def::v10::{
+    RawHttpRouteDefV10, RawModuleDefV10, RawProcedureDefV10, RawReducerDefV10, RawTableDefV10, RawTypeDefV10,
+    RawViewDefV10,
+};
+use spacetimedb_lib::environment::EnvironmentDeclaration;
 use spacetimedb_lib::sats;
+use spacetimedb_schema::auto_migrate::PrettyPrintStyle;
+use spacetimedb_schema::def::{HttpRouteDef, ModuleDef};
+use spacetimedb_schema::describe::{
+    all_named_types, describe_env_var, describe_env_vars, describe_http_route, describe_http_routes, describe_module,
+    describe_procedure, describe_procedures, describe_reducer, describe_reducers, describe_table, describe_tables,
+    describe_type, describe_types, describe_view, describe_views, sorted_procedures, sorted_reducers, sorted_tables,
+    sorted_types, sorted_views,
+};
 
 use super::database::{
     client_connected_error_to_response, client_disconnected_error_to_response, count_response_egress,
@@ -149,7 +162,15 @@ fn input_schema(properties: Value, required: Vec<&str>) -> Value {
 }
 
 fn tools_list(host_wide: bool) -> Value {
-    let mut get_schema_properties = json!({});
+    let mut get_schema_properties = json!({
+        "kind": {
+            "type": "string",
+            "enum": ["tables", "views", "reducers", "procedures", "routes", "env", "types"],
+            "description": "Describe only this kind of entity. A route is named by its path and an environment variable by its key."
+        },
+        "name": { "type": "string", "description": "With kind, describe only the entity with this name." },
+        "json": { "type": "boolean", "description": "Return the raw module definition instead of the describe listing." }
+    });
     let mut sql_properties = json!({
         "sql": { "type": "string", "description": "The SQL statement to execute." },
         "confirmed": { "type": "boolean", "description": "Wait for the read to be durably confirmed." }
@@ -188,7 +209,10 @@ fn tools_list(host_wide: bool) -> Value {
     }));
     tools.push(json!({
         "name": "get_schema",
-        "description": "Get the schema for the database as JSON, including its typespace, tables, and reducers.",
+        "description": "Describe the database like `spacetime describe`: tables, views, reducers, procedures, routes, \
+                        environment variables and types with resolved type names. Pass kind, or kind and name, for \
+                        part of it. Functions tagged [private] are callable only by the owner and lifecycle reducers \
+                        are not callable.",
         "inputSchema": input_schema(get_schema_properties, get_schema_required),
         "annotations": { "title": "Get schema", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
     }));
@@ -202,7 +226,8 @@ fn tools_list(host_wide: bool) -> Value {
     tools.push(json!({
         "name": "call",
         "description": "Invoke a reducer with positional JSON arguments, for example [\"alice\"] or [42]. \
-                        The reducer runs with your identity and is the standard way to write.",
+                        The reducer runs with your identity and is the standard way to write. Procedures \
+                        cannot be invoked this way.",
         "inputSchema": input_schema(call_properties, call_required),
         "annotations": { "title": "Call reducer", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
     }));
@@ -226,7 +251,7 @@ where
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err((INVALID_PARAMS, "missing tool name".to_owned()));
     };
-    let arguments = params.get("arguments");
+    let arguments = tool_arguments(params);
 
     let outcome: axum::response::Result<String> = match name {
         "ping" => Ok(match arguments.and_then(|a| a.get("message")).and_then(Value::as_str) {
@@ -235,7 +260,11 @@ where
         }),
         // offered only host-wide
         "list_databases" if scope.is_none() => tool_list_databases(ctx, auth.claims.identity).await,
-        "get_schema" => tool_get_schema(ctx, target_database(&scope, arguments)?, addressed).await,
+        "get_schema" => {
+            let target = target_database(&scope, arguments)?;
+            let selection = schema_arguments(arguments)?;
+            tool_get_schema(ctx, target, selection, addressed).await
+        }
         "sql" => {
             let target = target_database(&scope, arguments)?;
             let Some(sql) = arguments.and_then(|a| a.get("sql")).and_then(Value::as_str) else {
@@ -281,6 +310,11 @@ impl Target {
 
         Ok(database)
     }
+}
+
+/// some clients send arguments: null for no arguments
+fn tool_arguments(params: &Value) -> Option<&Value> {
+    params.get("arguments").filter(|arguments| !arguments.is_null())
 }
 
 fn target_database(scope: &Option<Database>, arguments: Option<&Value>) -> Result<Target, RpcError> {
@@ -343,16 +377,215 @@ where
     serde_json::to_string(&json!({ "databases": databases })).map_err(log_and_500)
 }
 
-async fn tool_get_schema<S>(ctx: &S, target: Target, addressed: &mut Option<Identity>) -> axum::response::Result<String>
+/// the kinds spacetime describe accepts, singular or plural
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SchemaKind {
+    #[serde(alias = "table")]
+    Tables,
+    #[serde(alias = "view")]
+    Views,
+    #[serde(alias = "reducer")]
+    Reducers,
+    #[serde(alias = "procedure")]
+    Procedures,
+    #[serde(alias = "route")]
+    Routes,
+    #[serde(alias = "environment")]
+    Env,
+    #[serde(alias = "type")]
+    Types,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SchemaArguments {
+    kind: Option<SchemaKind>,
+    name: Option<String>,
+    json: Option<bool>,
+}
+
+fn schema_arguments(arguments: Option<&Value>) -> Result<SchemaArguments, RpcError> {
+    let Some(arguments) = arguments else {
+        return Ok(SchemaArguments::default());
+    };
+    let selection = SchemaArguments::deserialize(arguments)
+        .map_err(|e| (INVALID_PARAMS, format!("invalid get_schema arguments: {e}")))?;
+
+    if selection.name.is_some() && selection.kind.is_none() {
+        return Err((INVALID_PARAMS, "name requires kind".to_owned()));
+    }
+
+    Ok(selection)
+}
+
+fn sats_json<T: sats::Serialize>(value: &T) -> axum::response::Result<String> {
+    serde_json::to_string(sats::serde::SerdeWrapper::from_ref(value)).map_err(log_and_500)
+}
+
+fn no_such(kind: &str, name: &str) -> ErrorResponse {
+    (StatusCode::NOT_FOUND, format!("no such {kind}: {name}")).into()
+}
+
+async fn tool_get_schema<S>(
+    ctx: &S,
+    target: Target,
+    selection: SchemaArguments,
+    addressed: &mut Option<Identity>,
+) -> axum::response::Result<String>
 where
     S: ControlStateDelegate + NodeDelegate,
 {
     let database = target.resolve(ctx, addressed).await?;
     let leader = find_database_leader(ctx, &database).await?;
     let module = leader.wait_for_module(MODULE_WAIT_TIMEOUT).await.map_err(log_and_500)?;
-    let raw = RawModuleDefV9::from(module.info.module_def.as_ref().clone());
-    let json = serde_json::to_string(&sats::serde::SerdeWrapper(raw)).map_err(log_and_500)?;
-    Ok(json)
+    describe_schema(&module.info.module_def, selection)
+}
+
+/// same output as spacetime describe
+fn describe_schema(def: &ModuleDef, selection: SchemaArguments) -> axum::response::Result<String> {
+    let SchemaArguments { kind, name, json } = selection;
+    let json = json.unwrap_or(false);
+    let style = PrettyPrintStyle::NoColor;
+
+    Ok(match (kind, name) {
+        (None, _) if json => sats_json(&RawModuleDefV10::from(def.clone()))?,
+        (None, _) => describe_module(def, style),
+        (Some(SchemaKind::Tables), None) if json => {
+            let tables: Vec<RawTableDefV10> = sorted_tables(def)
+                .into_iter()
+                .map(|(_, _, table)| table.clone().into())
+                .collect();
+            sats_json(&tables)?
+        }
+        (Some(SchemaKind::Tables), None) => describe_tables(def, style),
+        (Some(SchemaKind::Tables), Some(name)) => {
+            let (prefix, owning, table) = def
+                .all_tables_with_prefix()
+                .into_iter()
+                .find(|(prefix, _, table)| format!("{prefix}{}", table.name) == name)
+                .ok_or_else(|| no_such("table", &name))?;
+            if json {
+                sats_json(&RawTableDefV10::from(table.clone()))?
+            } else {
+                describe_table(&prefix, owning, table, style)
+            }
+        }
+        (Some(SchemaKind::Views), None) if json => {
+            let views: Vec<RawViewDefV10> = sorted_views(def)
+                .into_iter()
+                .map(|(_, _, view)| view.clone().into())
+                .collect();
+            sats_json(&views)?
+        }
+        (Some(SchemaKind::Views), None) => describe_views(def, style),
+        (Some(SchemaKind::Views), Some(name)) => {
+            let (prefix, owning, view) = def
+                .all_views_with_prefix()
+                .into_iter()
+                .find(|(prefix, _, view)| format!("{prefix}{}", view.name) == name)
+                .ok_or_else(|| no_such("view", &name))?;
+            if json {
+                sats_json(&RawViewDefV10::from(view.clone()))?
+            } else {
+                describe_view(&prefix, owning, view, style)
+            }
+        }
+        (Some(SchemaKind::Reducers), None) if json => {
+            let reducers: Vec<RawReducerDefV10> = sorted_reducers(def)
+                .into_iter()
+                .map(|(_, _, reducer)| reducer.clone().into())
+                .collect();
+            sats_json(&reducers)?
+        }
+        (Some(SchemaKind::Reducers), None) => describe_reducers(def, style),
+        (Some(SchemaKind::Reducers), Some(name)) => {
+            let (_, reducer, owning) = def
+                .reducer_by_name_with_module(&name)
+                .ok_or_else(|| no_such("reducer", &name))?;
+            if json {
+                sats_json(&RawReducerDefV10::from(reducer.clone()))?
+            } else {
+                describe_reducer(owning, reducer, style)
+            }
+        }
+        (Some(SchemaKind::Procedures), None) if json => {
+            let procedures: Vec<RawProcedureDefV10> = sorted_procedures(def)
+                .into_iter()
+                .map(|(_, _, procedure)| procedure.clone().into())
+                .collect();
+            sats_json(&procedures)?
+        }
+        (Some(SchemaKind::Procedures), None) => describe_procedures(def, style),
+        (Some(SchemaKind::Procedures), Some(name)) => {
+            let (prefix, owning, procedure) = def
+                .all_procedures_with_prefix()
+                .into_iter()
+                .find(|(prefix, _, procedure)| format!("{prefix}{}", procedure.name) == name)
+                .ok_or_else(|| no_such("procedure", &name))?;
+            if json {
+                sats_json(&RawProcedureDefV10::from(procedure.clone()))?
+            } else {
+                describe_procedure(&prefix, owning, procedure, style)
+            }
+        }
+        (Some(SchemaKind::Routes), None) if json => {
+            let routes: Vec<RawHttpRouteDefV10> = def.http_routes().iter().cloned().map(Into::into).collect();
+            sats_json(&routes)?
+        }
+        (Some(SchemaKind::Routes), None) => describe_http_routes(def, style),
+        (Some(SchemaKind::Routes), Some(path)) => {
+            // a path can have one route per method, so several can match
+            let routes: Vec<&HttpRouteDef> = def.http_routes().iter().filter(|route| *route.path == *path).collect();
+            if routes.is_empty() {
+                return Err(no_such("route", &path));
+            }
+            if json {
+                let routes: Vec<RawHttpRouteDefV10> = routes.into_iter().cloned().map(Into::into).collect();
+                sats_json(&routes)?
+            } else {
+                routes
+                    .into_iter()
+                    .map(|route| describe_http_route(route, style))
+                    .collect()
+            }
+        }
+        (Some(SchemaKind::Env), None) if json => {
+            let declarations: Vec<&EnvironmentDeclaration> = def.environment().declarations().collect();
+            sats_json(&declarations)?
+        }
+        (Some(SchemaKind::Env), None) => describe_env_vars(def, style),
+        (Some(SchemaKind::Env), Some(key)) => {
+            let declaration = def
+                .environment()
+                .get(&key)
+                .ok_or_else(|| no_such("environment variable", &key))?;
+            if json {
+                sats_json(declaration)?
+            } else {
+                describe_env_var(declaration, style)
+            }
+        }
+        (Some(SchemaKind::Types), None) if json => {
+            let types: Vec<RawTypeDefV10> = sorted_types(def)
+                .into_iter()
+                .map(|named| named.def.clone().into())
+                .collect();
+            sats_json(&types)?
+        }
+        (Some(SchemaKind::Types), None) => describe_types(def, style),
+        (Some(SchemaKind::Types), Some(name)) => {
+            // row types are not listed but can be looked up
+            let named = all_named_types(def)
+                .into_iter()
+                .find(|named| named.qualified == name)
+                .ok_or_else(|| no_such("type", &name))?;
+            if json {
+                sats_json(&RawTypeDefV10::from(named.def.clone()))?
+            } else {
+                describe_type(&named, style)
+            }
+        }
+    })
 }
 
 async fn tool_sql<S>(
@@ -484,6 +717,18 @@ mod tests {
 
         assert_eq!(sql_tool["annotations"]["readOnlyHint"], false);
         assert_eq!(call_tool["annotations"]["readOnlyHint"], false);
+
+        let get_schema = listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "get_schema")
+            .unwrap();
+        assert_eq!(
+            get_schema["inputSchema"]["properties"]["kind"]["enum"],
+            json!(["tables", "views", "reducers", "procedures", "routes", "env", "types"])
+        );
+        assert_eq!(get_schema["inputSchema"]["properties"]["json"]["type"], "boolean");
 
         // every tool carries human readable title so MCP clients can label it
         let every_tool = [tools_list(false), tools_list(true)];
@@ -663,6 +908,194 @@ mod tests {
         );
         assert!(reducer_args_json(Some(&json!({ "args": "nope" }))).is_err());
         assert!(reducer_args_json(Some(&json!({ "args": {} }))).is_err());
+    }
+
+    #[test]
+    fn schema_arguments_follow_spacetime_describe() {
+        let selection = schema_arguments(None).unwrap();
+        assert!(selection.kind.is_none() && selection.name.is_none() && selection.json.is_none());
+
+        let selection = schema_arguments(Some(&json!({ "database": "mydb" }))).unwrap();
+        assert!(selection.kind.is_none());
+
+        let selection = schema_arguments(Some(&json!({ "kind": "reducers", "name": "add", "json": true }))).unwrap();
+        assert_eq!(selection.kind, Some(SchemaKind::Reducers));
+        assert_eq!(selection.name.as_deref(), Some("add"));
+        assert_eq!(selection.json, Some(true));
+
+        for (kind, expected) in [
+            ("table", SchemaKind::Tables),
+            ("view", SchemaKind::Views),
+            ("reducer", SchemaKind::Reducers),
+            ("procedure", SchemaKind::Procedures),
+            ("routes", SchemaKind::Routes),
+            ("route", SchemaKind::Routes),
+            ("env", SchemaKind::Env),
+            ("environment", SchemaKind::Env),
+            ("type", SchemaKind::Types),
+        ] {
+            let selection = schema_arguments(Some(&json!({ "kind": kind }))).unwrap();
+            assert_eq!(selection.kind, Some(expected), "{kind} is a describe kind");
+        }
+
+        let selection = schema_arguments(Some(&json!({ "kind": null, "name": null }))).unwrap();
+        assert!(selection.kind.is_none() && selection.name.is_none());
+
+        let params = json!({ "name": "get_schema", "arguments": null });
+        assert!(schema_arguments(tool_arguments(&params)).unwrap().kind.is_none());
+        let params = json!({ "name": "get_schema", "arguments": { "kind": "tables" } });
+        assert_eq!(
+            schema_arguments(tool_arguments(&params)).unwrap().kind,
+            Some(SchemaKind::Tables)
+        );
+
+        let (code, message) = schema_arguments(Some(&json!({ "kind": "columns" }))).unwrap_err();
+        assert_eq!(code, INVALID_PARAMS);
+        assert!(message.contains("tables"), "the error must list the kinds: {message}");
+
+        let (code, _) = schema_arguments(Some(&json!({ "name": "player" }))).unwrap_err();
+        assert_eq!(code, INVALID_PARAMS);
+
+        let (code, _) = schema_arguments(Some(&json!({ "kind": "tables", "name": 7 }))).unwrap_err();
+        assert_eq!(code, INVALID_PARAMS);
+    }
+
+    fn test_module_def() -> ModuleDef {
+        use spacetimedb_lib::db::raw_def::v10::{
+            MethodOrAny, RawEnvVarTypeV10, RawEnvironmentDeclarationV10, RawModuleDefV10Builder,
+        };
+        use spacetimedb_lib::db::raw_def::v9::{Lifecycle, TableAccess};
+        use spacetimedb_lib::http::Method;
+        use spacetimedb_lib::{AlgebraicType, ProductType};
+
+        let mut builder = RawModuleDefV10Builder::new();
+        builder
+            .build_table_with_new_type(
+                "player",
+                ProductType::from([("id", AlgebraicType::U64), ("name", AlgebraicType::String)]),
+                true,
+            )
+            .with_access(TableAccess::Public)
+            .finish();
+        builder.add_reducer("add_player", ProductType::from([("name", AlgebraicType::String)]));
+        builder.add_lifecycle_reducer(Lifecycle::Init, "init", ProductType::unit());
+        builder.add_procedure("count_players", ProductType::unit(), AlgebraicType::U64);
+        builder.add_http_handler("hello");
+        builder.add_http_route("hello", MethodOrAny::Method(Method::Get), "/hello");
+        builder.add_environment(vec![RawEnvironmentDeclarationV10 {
+            name: "API_KEY".into(),
+            ty: RawEnvVarTypeV10::String,
+            optional: true,
+        }]);
+        builder.finish().try_into().expect("test module should validate")
+    }
+
+    fn selection(kind: Option<SchemaKind>, name: Option<&str>, json: bool) -> SchemaArguments {
+        SchemaArguments {
+            kind,
+            name: name.map(str::to_owned),
+            json: Some(json),
+        }
+    }
+
+    #[test]
+    fn describe_schema_renders_the_describe_selections() {
+        let def = test_module_def();
+
+        let module = describe_schema(&def, selection(None, None, false)).unwrap();
+        for expected in [
+            "player",
+            "add_player",
+            "count_players",
+            "[lifecycle: init]",
+            "[private]",
+        ] {
+            assert!(
+                module.contains(expected),
+                "whole module listing lacks {expected}:\n{module}"
+            );
+        }
+
+        let tables = describe_schema(&def, selection(Some(SchemaKind::Tables), None, false)).unwrap();
+        assert!(tables.contains("player") && !tables.contains("add_player"));
+
+        let reducer = describe_schema(&def, selection(Some(SchemaKind::Reducers), Some("add_player"), false)).unwrap();
+        assert!(reducer.contains("add_player") && !reducer.contains("init"));
+
+        let procedure = describe_schema(
+            &def,
+            selection(Some(SchemaKind::Procedures), Some("count_players"), false),
+        )
+        .unwrap();
+        assert!(procedure.contains("count_players"));
+
+        let route = describe_schema(&def, selection(Some(SchemaKind::Routes), Some("/hello"), false)).unwrap();
+        assert!(route.contains("GET /hello") && route.contains("hello"), "{route}");
+
+        let env = describe_schema(&def, selection(Some(SchemaKind::Env), None, false)).unwrap();
+        assert!(env.contains("API_KEY"), "{env}");
+
+        // the row type carries the PascalCase table name
+        let ty = describe_schema(&def, selection(Some(SchemaKind::Types), Some("Player"), false)).unwrap();
+        assert!(ty.starts_with("Player = ") && ty.contains("id: U64"), "{ty}");
+
+        assert!(describe_schema(&def, selection(Some(SchemaKind::Views), None, false))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn describe_schema_json_is_the_raw_v10_definition() {
+        let def = test_module_def();
+
+        let module: Value = serde_json::from_str(&describe_schema(&def, selection(None, None, true)).unwrap()).unwrap();
+        assert!(
+            module["sections"].is_array(),
+            "whole module json must be a v10 definition"
+        );
+
+        let reducers: Value =
+            serde_json::from_str(&describe_schema(&def, selection(Some(SchemaKind::Reducers), None, true)).unwrap())
+                .unwrap();
+        let names: Vec<&str> = reducers
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|reducer| reducer["source_name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["add_player", "init"]);
+
+        let table: Value = serde_json::from_str(
+            &describe_schema(&def, selection(Some(SchemaKind::Tables), Some("player"), true)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(table["source_name"], "player");
+
+        let routes: Value =
+            serde_json::from_str(&describe_schema(&def, selection(Some(SchemaKind::Routes), None, true)).unwrap())
+                .unwrap();
+        assert_eq!(routes[0]["path"], "/hello");
+
+        let env: Value = serde_json::from_str(
+            &describe_schema(&def, selection(Some(SchemaKind::Env), Some("API_KEY"), true)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(env["name"], "API_KEY");
+    }
+
+    #[tokio::test]
+    async fn describe_schema_reports_a_missing_entity_in_band() {
+        let def = test_module_def();
+
+        let err = describe_schema(&def, selection(Some(SchemaKind::Tables), Some("nope"), false)).unwrap_err();
+        let result = execution_error_to_tool_result(err).await;
+        assert_eq!(result["isError"], true);
+        assert_eq!(result["content"][0]["text"], "no such table: nope");
+
+        assert!(describe_schema(&def, selection(Some(SchemaKind::Reducers), Some("nope"), false)).is_err());
+        assert!(describe_schema(&def, selection(Some(SchemaKind::Types), Some("nope"), false)).is_err());
+        assert!(describe_schema(&def, selection(Some(SchemaKind::Routes), Some("/nope"), false)).is_err());
+        assert!(describe_schema(&def, selection(Some(SchemaKind::Env), Some("NOPE"), false)).is_err());
     }
 
     #[test]
