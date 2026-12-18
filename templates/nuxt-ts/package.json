@@ -14,13 +14,13 @@
     "spacetime:publish": "spacetime publish --module-path spacetimedb --server maincloud"
   },
   "dependencies": {
-    "spacetimedb": "workspace:*",
     "nuxt": "~3.21.11",
+    "spacetimedb": "workspace:*",
     "vue": "^3.5.13"
   },
   "devDependencies": {
     "@types/node": "^24.3.0",
-    "typescript": "~5.6.2",
+    "typescript": "~6.0",
     "vue-tsc": "^2.2.0"
   },
   "engines": {
