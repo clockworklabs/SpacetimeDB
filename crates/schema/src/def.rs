@@ -1564,6 +1564,7 @@ impl From<ViewDef> for TableDef {
         let ViewDef {
             name,
             is_public,
+            is_event,
             product_type_ref,
             primary_key,
             return_columns,
@@ -1583,7 +1584,7 @@ impl From<ViewDef> for TableDef {
             table_type: TableType::User,
             table_access: if is_public { Public } else { Private },
             cache_policy: TableCachePolicy::RequiredInMemory,
-            is_event: false,
+            is_event,
             accessor_name,
             outbox: None,
         }
@@ -2349,6 +2350,12 @@ pub struct ViewDef {
     /// This is set for query-builder views when the underlying table has a primary key.
     /// The database engine does not actually care about this, but client code generation does.
     pub primary_key: Option<ColId>,
+
+    /// Whether this is an event view.
+    ///
+    /// Inferred for query views whose row type belongs only to event tables in this module.
+    /// Like an event table's, its rows are not merged into committed state.
+    pub is_event: bool,
 
     /// The return columns of this view.
     /// The same information is stored in `product_type_ref`.
