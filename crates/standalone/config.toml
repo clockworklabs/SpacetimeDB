@@ -7,6 +7,22 @@
 # procedures and module HTTP handlers. Omit to allow requests.
 # enabled = true
 
+# Private or special-purpose destinations that modules may reach, which are
+# refused otherwise. Omit `database` (identity, hex) to apply to every database
+# published on this host (use with care on shared hosts). An endpoint (ip:port)
+# applies to IP-literal URLs with that exact address and port; a host name that
+# resolves to a private address needs a network (ip/prefix). Note that a network
+# entry admits any host name whose DNS resolves into that range; prefer exact
+# endpoints when modules fetch user-supplied URLs and over broad loopback
+# networks (127.0.0.0/8 exposes local services including SpacetimeDB's own HTTP
+# and PostgreSQL wire ports). Unspecified, link-local / known cloud metadata
+# (169.254.0.0/16, 100.100.100.200/32, fe80::/10, fd00:c1::a9fe:a9fe/128,
+# fd00:ec2::254/128, fd20:ce::254/128), multicast, reserved, and
+# IPv4-embedding IPv6 ranges cannot be allow-listed.
+# [[module-http.allow-private]]
+# database = "c200..."
+# targets = ["127.0.0.1:9000", "10.0.5.0/24"]
+
 [logs]
 # The default level filter for logging
 # level = "ERROR"
