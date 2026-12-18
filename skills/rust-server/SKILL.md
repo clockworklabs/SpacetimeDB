@@ -127,6 +127,7 @@ ctx.db.item().author_id().filter(author_id);                       // Filter by 
 ctx.db.entity().iter();                                            // All rows → iterator
 ctx.db.entity().count();                                           // Count rows
 ctx.db.entity().id().update(Entity { name: new_name, ..existing }); // Update (override + spread)
+ctx.db.entity().id().upsert(Entity { id: entity_id, name: new_name }); // Update by PK, or insert if absent
 ctx.db.entity().id().delete(entity_id);                            // Delete by PK
 ctx.db.entity().name().delete("Alice".to_string());                // Delete by indexed String column
 ```

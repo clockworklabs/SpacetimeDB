@@ -273,6 +273,7 @@ describe('IDC outboxes', () => {
     for (const index of [view.id, view.byNote, view.byNoteHash]) {
       expect('delete' in index).toBe(false);
       expect('update' in index).toBe(false);
+      expect('upsert' in index).toBe(false);
     }
     expect(view.id.find).toBeTypeOf('function');
     expect(view.byNote.filter).toBeTypeOf('function');

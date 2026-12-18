@@ -32,11 +32,11 @@ fn delete(ctx: &spacetimedb::ReducerContext, row: OutboundPing) {
 }
 
 fn upsert(ctx: &spacetimedb::ReducerContext, row: OutboundPing) {
-    ctx.db.outbound_ping().id().insert_or_update(row);
+    ctx.db.outbound_ping().id().upsert(row);
 }
 
 fn try_upsert(ctx: &spacetimedb::ReducerContext, row: OutboundPing) {
-    let _ = ctx.db.outbound_ping().id().try_insert_or_update(row);
+    let _ = ctx.db.outbound_ping().id().try_upsert(row);
 }
 
 fn main() {}
