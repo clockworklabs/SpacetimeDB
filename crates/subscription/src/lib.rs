@@ -251,7 +251,8 @@ impl Fragments {
 /// SELECT a.* FROM a JOIN b ON a.id = b.id WHERE b.x = n
 /// ```
 ///
-/// Whenever `a` is updated, only the relevant queries are evaluated.
+/// When `a` changes, look up `a.id` in the unique index on `b.id` and use
+/// `b.x` to select the relevant queries. This also applies to `SELECT b.*`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JoinEdge {
     /// The [`TableId`] for `a`
@@ -556,7 +557,6 @@ impl SubscriptionPlan {
 
     fn join_edge_for_plan(
         plan_opt: &ProjectPlan,
-        return_id: TableId,
         is_join: bool,
         params: &impl ParamResolver,
     ) -> Option<(JoinEdge, AlgebraicValue)> {
@@ -565,20 +565,23 @@ impl SubscriptionPlan {
         }
         let mut join_edge = None;
         plan_opt.visit(&mut |op| match op {
-            PhysicalPlan::IxJoin(join, _) if join.rhs.table_id == return_id => {
+            PhysicalPlan::IxJoin(join, _) => {
                 let Some((lhs_join_col, lhs_field)) = join.single_probe_field() else {
                     return;
                 };
                 let rhs_join_col = ColId(lhs_field.field_pos as u16);
                 match &*join.lhs {
                     PhysicalPlan::IxScan(scan, _)
-                        if scan.schema.table_id != return_id && scan.schema.is_unique(&ColList::new(rhs_join_col)) =>
+                        if scan.schema.table_id != join.rhs.table_id
+                            && scan.schema.is_unique(&ColList::new(rhs_join_col)) =>
                     {
                         let Some((rhs_col, rhs_val)) = scan.single_col_point(params) else {
                             return;
                         };
                         let edge = JoinEdge {
-                            lhs_table: return_id,
+                            // Route writes to the probed table through the filtered table,
+                            // regardless of which side the client projects.
+                            lhs_table: join.rhs.table_id,
                             rhs_table: scan.schema.table_id,
                             lhs_join_col,
                             rhs_join_col,
@@ -672,7 +675,7 @@ impl SubscriptionPlan {
                 reads_anonymous_view: plan_opt.reads_from_view(true),
                 reads_non_anonymous_view: plan_opt.reads_from_view(false),
                 search_args: plan_opt.physical_plan().search_args(&params),
-                join_edge: Self::join_edge_for_plan(&plan_opt, return_id, is_join, &params),
+                join_edge: Self::join_edge_for_plan(&plan_opt, is_join, &params),
                 scan_metrics: SubscriptionPlanMetrics::from_physical_plan(plan_opt.physical_plan()),
             };
 
