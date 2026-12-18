@@ -124,9 +124,10 @@ impl fmt::Display for TimeDuration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let micros = self.to_micros();
         let sign = if micros < 0 { "-" } else { "+" };
-        let pos = micros.abs();
-        let secs = pos / MICROSECONDS_PER_SECOND;
-        let micros_remaining = pos % MICROSECONDS_PER_SECOND;
+        // `unsigned_abs` rather than `abs`, as `i64::MIN` has no positive `i64` counterpart.
+        let pos = micros.unsigned_abs();
+        let secs = pos / MICROSECONDS_PER_SECOND as u64;
+        let micros_remaining = pos % MICROSECONDS_PER_SECOND as u64;
         write!(f, "{sign}{secs}.{micros_remaining:06}")
     }
 }
@@ -192,6 +193,18 @@ mod test {
         let time_duration = TimeDuration::from_duration(rounded);
         let now_prime = time_duration.to_duration().unwrap();
         assert_eq!(rounded, now_prime);
+    }
+
+    #[test]
+    fn display_at_the_bounds() {
+        assert_eq!(TimeDuration::from_micros(0).to_string(), "+0.000000");
+        assert_eq!(TimeDuration::from_micros(-1).to_string(), "-0.000001");
+        assert_eq!(TimeDuration::from_micros(i64::MAX).to_string(), "+9223372036854.775807");
+        assert_eq!(
+            TimeDuration::from_micros(i64::MIN + 1).to_string(),
+            "-9223372036854.775807"
+        );
+        assert_eq!(TimeDuration::from_micros(i64::MIN).to_string(), "-9223372036854.775808");
     }
 
     proptest! {
