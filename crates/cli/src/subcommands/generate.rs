@@ -1,5 +1,7 @@
 #![warn(clippy::uninlined_format_args)]
 
+mod sdk_version;
+
 use anyhow::Context;
 use clap::parser::ValueSource;
 use clap::Arg;
@@ -755,7 +757,12 @@ pub async fn run_prepared_generate_configs(
     force: bool,
     namespace_from_cli: bool,
 ) -> anyhow::Result<()> {
-    for run in run_configs {
+    // Preflight every target before building or changing any generated files.
+    // Only client bindings depend on the new client SDK; module (receiver) bindings import from `spacetimedb/server`.
+    for run in run_configs.iter().filter(|run| run.bindings == BindingKind::Client) {
+        sdk_version::ensure_compatible(run.lang, &run.out_dir)?;
+    }
+    for run in &run_configs {
         println!(
             "Generating {} {} bindings for module {}",
             run.lang.display_name(),
@@ -931,6 +938,10 @@ pub async fn run_prepared_generate_configs(
         }
 
         println!("Generate finished successfully.");
+    }
+
+    for run in run_configs.iter().filter(|run| run.bindings == BindingKind::Client) {
+        sdk_version::warn_if_incompatible(run.lang, &run.out_dir);
     }
 
     Ok(())

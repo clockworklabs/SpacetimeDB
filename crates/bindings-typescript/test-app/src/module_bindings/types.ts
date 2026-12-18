@@ -20,10 +20,8 @@ export const Player = __t.object('Player', {
 });
 export type Player = __Infer<typeof Player>;
 
-export const Point = __t.object('Point', {
-  x: __t.u16(),
-  y: __t.u16(),
-});
+import { Point } from './module';
+export { Point };
 export type Point = __Infer<typeof Point>;
 
 export const UnindexedPlayer = __t.object('UnindexedPlayer', {

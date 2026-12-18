@@ -77,6 +77,28 @@ export const BanPlayer1 = spacetimedb.reducer(
   }
 );
 
+// `ban2` and `sum2` have explicit names that snake-casing would change (to `ban_2` and `sum_2`).
+// See the Rust version of this module.
+export const ban2 = spacetimedb.reducer(
+  { name: "ban2" },
+  { Player1Id: t.u32(), BanUntil6: t.u32() },
+  (ctx, { Player1Id, BanUntil6 }) => {
+    const player = ctx.db.Player1.Player1Id.find(Player1Id);
+    if (player) {
+      ctx.db.Player1.Player1Id.update({
+        ...player,
+        status3Field: { tag: 'BannedUntil', value: BanUntil6 },
+      });
+    }
+  }
+);
+
+export const sum2 = spacetimedb.procedure(
+  { name: "sum2" },
+  { a: t.u32(), b: t.u32() },
+  t.u32(),
+  (_ctx, { a, b }) => a + b
+);
 
 export const PersonAtLevel2 = spacetimedb.view(
   { name: "Level2Person", public: true },

@@ -92,6 +92,8 @@ fn main() -> Result<()> {
             "-y",
             "--lang",
             "typescript",
+            "--import-extension",
+            "ts",
             "--out-dir",
             out_dir,
             "--module-def",
