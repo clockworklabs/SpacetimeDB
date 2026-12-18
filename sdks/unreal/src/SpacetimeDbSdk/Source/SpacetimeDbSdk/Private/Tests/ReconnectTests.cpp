@@ -501,4 +501,39 @@ bool FReconnectCacheReplay::RunTest(const FString&)
 	Conn->Disconnect();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSubscribeSameTable, "SpacetimeDB.TestClient.SubscribeSameTable",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FSubscribeSameTable::RunTest(const FString&)
+{
+	auto* Conn = NewObject<UReconnectTestConnection>();
+	Conn->Initialize();
+	TStrongObjectPtr<UReconnectTestTable> Table(UReconnectTestTable::Create(TEXT("a")));
+	Conn->AttachTable(Table.Get());
+	Conn->ConnectIdentity();
+	TArray<uint32> Inserts, Deletes;
+	Table->OnInsert.AddLambda([&](const auto&, const auto& Row) { Inserts.Add(Row.Id); });
+	Table->OnDelete.AddLambda([&](const auto&, const auto& Row) { Deletes.Add(Row.Id); });
+
+	// Two queries on one table, which both match row 2.
+	Conn->Subscribe({TEXT("SELECT * FROM a WHERE id < 3"), TEXT("SELECT * FROM a WHERE id > 1")});
+	FSubscribeAppliedType Applied;
+	Applied.QuerySetId = Conn->Sent[0].GetAsSubscribe().QuerySetId;
+	Applied.Rows = Rows(TEXT("a"), {{1, 10}, {2, 20}});
+	Applied.Rows.Tables.Append(Rows(TEXT("a"), {{2, 20}, {3, 30}}).Tables);
+	Conn->Inject(FServerMessageType::SubscribeApplied(Applied));
+	Inserts.Sort();
+	TestEqual(TEXT("each row inserted once"), Inserts, TArray<uint32>({1, 2, 3}));
+	TestEqual(TEXT("cached rows"), Table->Data->GetTable(TEXT("a"))->Entries.Num(), 3);
+
+	FUnsubscribeAppliedType Unsubscribed;
+	Unsubscribed.QuerySetId = Applied.QuerySetId;
+	Unsubscribed.Rows = FSpacetimeDbSdkOptionalQueryRows(Applied.Rows);
+	Conn->Inject(FServerMessageType::UnsubscribeApplied(Unsubscribed));
+	Deletes.Sort();
+	TestEqual(TEXT("each row deleted once"), Deletes, TArray<uint32>({1, 2, 3}));
+	TestEqual(TEXT("cache emptied"), Table->Data->GetTable(TEXT("a"))->Entries.Num(), 0);
+	Conn->Disconnect();
+	return true;
+}
 #endif

@@ -334,6 +334,12 @@ fn unreal_reconnect_cache_replay() {
 
 #[test]
 #[serial(Group1)]
+fn unreal_subscribe_same_table() {
+    make_test("SubscribeSameTable").run();
+}
+
+#[test]
+#[serial(Group1)]
 fn unreal_reconnect_live_server() {
     make_test("ReconnectLiveServer").run();
 }
