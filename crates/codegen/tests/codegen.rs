@@ -629,7 +629,7 @@ void consume;
 fn typescript_generation_preserves_existing_client_code() {
     for module in [compiled_module(), compiled_typescript_module()] {
         let options = CodegenOptions::default();
-        // Bindings emitted by the last released CLI (2.16) must keep working with the current SDK.
+        // Bindings emitted by the last released CLI (2.19) must keep working with the current SDK.
         let legacy = if std::ptr::eq(module, compiled_module()) {
             existing_typescript_bindings()
         } else {
@@ -867,14 +867,14 @@ assert.equal(reducers.banPlayer1.name, 'banPlayer1');
     );
 }
 
-/// Output of the released 2.16 CLI for `module-test`.
+/// Output of the released 2.19 CLI for `module-test`.
 fn existing_typescript_bindings() -> Vec<spacetimedb_codegen::OutputFile> {
-    parse_fixture(include_str!("fixtures/typescript_2_16.toml"))
+    parse_fixture(include_str!("fixtures/typescript_2_19.toml"))
 }
 
-/// Output of the released 2.16 CLI for `module-test-ts`, which has a submodule.
+/// Output of the released 2.19 CLI for `module-test-ts`, which has a submodule.
 fn existing_typescript_submodule_bindings() -> Vec<spacetimedb_codegen::OutputFile> {
-    parse_fixture(include_str!("fixtures/typescript_2_16_submodules.toml"))
+    parse_fixture(include_str!("fixtures/typescript_2_19_submodules.toml"))
 }
 
 fn parse_fixture(toml_source: &str) -> Vec<spacetimedb_codegen::OutputFile> {
