@@ -158,6 +158,26 @@ assert(
   upsertPresence(tx, {
     scope: 'room:1',
     subject: 'user:alice',
+    status: 'away',
+    payloadJson: '{"cursor":4}',
+    ttlSeconds: 5,
+  });
+  tx.timestamp = new Timestamp(10_000_000n);
+  const row = touchPresence(tx, 'room:1', 'user:alice', 30);
+  assert(
+    row.status === 'online' &&
+      row.payloadJson === undefined &&
+      row.joinedAt.microsSinceUnixEpoch === 10_000_000n &&
+      tx.rows.size === 1,
+    'touching an expired lease starts a fresh one'
+  );
+}
+
+{
+  const tx = makeTx();
+  upsertPresence(tx, {
+    scope: 'room:1',
+    subject: 'user:alice',
     status: 'online',
     ttlSeconds: 30,
   });

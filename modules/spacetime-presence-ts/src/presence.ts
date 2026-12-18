@@ -200,9 +200,10 @@ export function upsertPresence(
 
   const now = tx.timestamp;
   const expiresAt = plusSeconds(now, ttlSeconds);
-  const existing = tx.db.presenceEntry.key.find(key);
+  const existing = liveEntry(tx, key);
 
   if (!existing) {
+    removePresence(tx, scope, subject);
     const inserted: PresenceEntryRow = {
       key,
       scope,
@@ -239,8 +240,7 @@ export function touchPresence(
   subject: string,
   ttlSeconds?: number
 ): PresenceEntryRow {
-  const key = buildPresenceKey(scope, subject);
-  const existing = tx.db.presenceEntry.key.find(key);
+  const existing = liveEntry(tx, buildPresenceKey(scope, subject));
   if (!existing) return upsertPresence(tx, { scope, subject, ttlSeconds });
   const ttl = ttlSeconds ?? defaultTtl(tx);
   assertTtl(ttl);
@@ -253,6 +253,15 @@ export function touchPresence(
   };
   tx.db.presenceEntry.key.update(updated);
   return updated;
+}
+
+/** The entry under `key`, unless its lease has expired. */
+function liveEntry(tx: PresenceTxLike, key: string) {
+  const row = tx.db.presenceEntry.key.find(key);
+  return row &&
+    row.expiresAt.microsSinceUnixEpoch > tx.timestamp.microsSinceUnixEpoch
+    ? row
+    : undefined;
 }
 
 export function removePresence(

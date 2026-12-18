@@ -13,6 +13,7 @@ export const errors = {
   invalidEntityKind: 'grid.invalid_entity_kind',
   invalidEntityLabel: 'grid.invalid_entity_label',
   invalidMaxExpansions: 'grid.invalid_max_expansions',
+  invalidMaxCost: 'grid.invalid_max_cost',
   notFound: 'grid.not_found',
   notOwner: 'grid.not_owner',
   entityNotFound: 'grid.entity_not_found',

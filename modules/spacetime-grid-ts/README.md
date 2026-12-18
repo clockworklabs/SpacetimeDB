@@ -159,8 +159,8 @@ Package entrypoints:
 ### `setCellCost`
 
 - Args: `gridId`, `x`, `y`, `cost`, `terrain`.
-- Upserts the sparse row. Setting `cost === grid.defaultCost` with empty terrain
-  removes the sparse override. `cost` may be at most 10,000.
+- Upserts the sparse row. Setting `cost === grid.defaultCost` with no terrain
+  (or an empty string) removes the sparse override. `cost` may be at most 10,000.
 - `cost <= 0` blocks the cell for pathfinding.
 
 ### `paintCells`
@@ -174,12 +174,17 @@ Package entrypoints:
 - Returns: `bigint` (the entity `id`).
 - Entity `ownerUserId` is set to the host-supplied `owner` value.
 
+### `removeEntity`
+
+- Args: `entityId`.
+- Entity-owner-gated. Deletes the entity and its stored `entityPath` row.
+
 ### `moveEntity`
 
 - Args: `entityId`, `toX`, `toY`.
 - Entity-owner-gated (independent of grid mode).
 - Rejects with `grid.move_not_adjacent` unless `(toX, toY)` is in the entity's current neighbor set for the grid's `kind` and `connectivity`.
-- Rejects with `grid.move_blocked` when the destination cell costs `<= 0` or holds another entity with `blocksMovement`.
+- Rejects with `grid.move_blocked` when the destination cell costs `<= 0` or holds another entity with `blocksMovement`, or when a diagonal step on a square grid passes a blocked cell beside it.
 
 For multi-step movement, drive sequential `moveEntity` calls from `computePath` results, or compute a path with `storeFor` and replay cells client-side.
 
@@ -187,14 +192,14 @@ For multi-step movement, drive sequential `moveEntity` calls from `computePath` 
 
 - Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `storeFor` (entity id), `maxExpansions` (default 50,000).
 - Returns: `PathResult { found, cells: PathCell[], cost, expanded }`.
-- A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a kind-aware distance heuristic.
+- A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a kind-aware distance heuristic. Diagonal steps never cut a blocked corner.
 - When `storeFor` is set and a path is found, writes / overwrites the `entityPath` row for that entity.
 
 ### `cellsInRange`
 
 - Args: `gridId`, `originX`, `originY`, `maxCost`.
 - Returns: `{ cells: ReachableCell[] }`.
-- Dijkstra flood-fill from origin out to `maxCost`. Useful for movement-range overlays, area-of-effect previews, line-of-sight gates.
+- Dijkstra flood-fill from origin out to `maxCost`, which must be at least 0. Useful for movement-range overlays, area-of-effect previews, line-of-sight gates.
 
 ## Errors
 

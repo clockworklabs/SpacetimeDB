@@ -4,8 +4,6 @@ export {
   type HexOrientation,
   type Connectivity,
   coordKey,
-  parseCoordKey,
-  coordsEqual,
 } from './coords.js';
 
 export { neighbors } from './neighbors.js';

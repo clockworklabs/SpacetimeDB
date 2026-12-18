@@ -85,7 +85,10 @@ Submodule operations:
 - `clear_presence()` removes the caller's global presence.
 - `presence_online`: public view of up to 1,000 global presence entries,
   including their `activity` and `payloadJson`. Do not store secrets or
-  private application data in those fields.
+  private application data in those fields. Views cannot read the clock, so an
+  expired entry stays listed until the sweep, which runs every 10 seconds and
+  deletes up to `sweepBatch` rows (default 500), removes it. Raise `sweepBatch`
+  if more leases than that expire every 10 seconds.
 - `update_config({ defaultTtlSeconds, sweepBatch })`, `run_sweep()`, and the
   `presence_entries_admin` view require a presence administrator.
 - `add_presence_admin({ identity })` and `remove_presence_admin({ identity })`
@@ -95,7 +98,8 @@ Helpers, called with `ctx.as.presence` or `tx.as.presence`:
 
 - `upsertPresence` records a heartbeat or status change. `ttlSeconds` defaults
   to the configured `defaultTtlSeconds` (30 seconds unless updated).
-- `touchPresence` extends an existing lease while preserving its metadata.
+- `touchPresence` extends a live lease while preserving its metadata. An
+  expired lease starts fresh, as `upsertPresence` with defaults would.
 - `removePresence` removes one scope and subject pair.
 
 Invalid input throws a `SenderError` with a code from the exported `errors`

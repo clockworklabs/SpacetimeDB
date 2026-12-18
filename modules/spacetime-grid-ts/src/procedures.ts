@@ -212,6 +212,23 @@ export function placeEntity(
   return row.id;
 }
 
+export const removeEntityParams = {
+  entityId: t.u64(),
+};
+
+/** Deletes an owned entity and its stored path. */
+export function removeEntity(
+  tx: ReducerModuleCtx,
+  args: InferTypeOfParams<typeof removeEntityParams>,
+  owner: string
+): void {
+  const ent = tx.db.gridEntity.id.find(args.entityId);
+  if (!ent) throw new SenderError(errors.entityNotFound);
+  if (ent.ownerUserId !== owner) throw new SenderError(errors.entityNotOwner);
+  tx.db.entityPath.entityId.delete(ent.id);
+  tx.db.gridEntity.delete(ent);
+}
+
 export const moveEntityParams = {
   entityId: t.u64(),
   toX: t.i32(),
@@ -219,7 +236,7 @@ export const moveEntityParams = {
 };
 
 // Moves one step to an adjacent cell that is not blocked by terrain or by
-// another blocking entity.
+// another blocking entity. A diagonal step needs both cells beside it open.
 export function moveEntity(
   tx: ReducerModuleCtx,
   args: InferTypeOfParams<typeof moveEntityParams>,
@@ -230,21 +247,22 @@ export function moveEntity(
   if (ent.ownerUserId !== owner) throw new SenderError(errors.entityNotOwner);
   const grid = tx.db.grid.id.find(ent.gridId);
   if (!grid) throw new SenderError(errors.notFound);
+  const from = { x: ent.x, y: ent.y };
   const to = { x: args.toX, y: args.toY };
   assertInBounds(grid, to);
 
   const adjacent = neighbors(
     grid.kind as GridKind,
-    { x: ent.x, y: ent.y },
+    from,
     grid.connectivity as Connectivity
   ).some(n => n.x === to.x && n.y === to.y);
   if (!adjacent) throw new SenderError(errors.moveNotAdjacent);
-  if (
-    cellCost(tx, grid, to) <= 0 ||
-    [...tx.db.gridEntity.byGridCell.filter([grid.id, to.x, to.y])].some(
+  const blocked = (c: Coord) =>
+    cellCost(tx, grid, c) <= 0 ||
+    [...tx.db.gridEntity.byGridCell.filter([grid.id, c.x, c.y])].some(
       other => other.blocksMovement && other.id !== ent.id
-    )
-  ) {
+    );
+  if (blocked(to) || cutsCorner(grid, from, to, blocked)) {
     throw new SenderError(errors.moveBlocked);
   }
 
@@ -282,12 +300,12 @@ export function computePath(
     throw new SenderError(errors.invalidMaxExpansions);
   }
 
-  const costMap = buildCostMap(tx, grid);
+  const cost = costLookup(tx, grid);
   const result = findPathAstar({
     start: { x: args.startX, y: args.startY },
     goal: { x: args.endX, y: args.endY },
-    cost: c => costMap.get(coordKey(c)) ?? grid.defaultCost,
-    neighbors: c => neighborsInBounds(grid, c),
+    cost,
+    neighbors: c => openNeighbors(grid, c, cost),
     heuristic: (a, b) =>
       distance(grid.kind as GridKind, a, b, grid.connectivity as Connectivity),
     maxExpansions,
@@ -335,14 +353,15 @@ export function cellsInRange(
   args: InferTypeOfParams<typeof cellsInRangeParams>,
   owner: string
 ): Infer<typeof cellsInRangeReturn> {
+  if (args.maxCost < 0) throw new SenderError(errors.invalidMaxCost);
   const grid = requireGrid(tx, args.gridId, owner);
   assertInBounds(grid, { x: args.originX, y: args.originY });
 
-  const costMap = buildCostMap(tx, grid);
+  const cost = costLookup(tx, grid);
   const reached = dijkstra({
     start: { x: args.originX, y: args.originY },
-    cost: c => costMap.get(coordKey(c)) ?? grid.defaultCost,
-    neighbors: c => neighborsInBounds(grid, c),
+    cost,
+    neighbors: c => openNeighbors(grid, c, cost),
     maxCost: args.maxCost,
     maxExpansions: PATH_MAX_EXPANSIONS,
   });
@@ -378,12 +397,37 @@ function assertInBounds(grid: GridRow, c: Coord): void {
   }
 }
 
-function neighborsInBounds(grid: GridRow, c: Coord): Coord[] {
+function cutsCorner(
+  grid: GridRow,
+  from: Coord,
+  to: Coord,
+  blocked: (c: Coord) => boolean
+): boolean {
+  return (
+    grid.kind === GRID_KIND_SQUARE &&
+    from.x !== to.x &&
+    from.y !== to.y &&
+    (blocked({ x: to.x, y: from.y }) || blocked({ x: from.x, y: to.y }))
+  );
+}
+
+function openNeighbors(
+  grid: GridRow,
+  c: Coord,
+  cost: (c: Coord) => number
+): Coord[] {
   return neighbors(
     grid.kind as GridKind,
     c,
     grid.connectivity as Connectivity
-  ).filter(n => n.x >= 0 && n.y >= 0 && n.x < grid.width && n.y < grid.height);
+  ).filter(
+    n =>
+      n.x >= 0 &&
+      n.y >= 0 &&
+      n.x < grid.width &&
+      n.y < grid.height &&
+      !cutsCorner(grid, c, n, x => cost(x) <= 0)
+  );
 }
 
 function findCellState(tx: ReducerModuleCtx, gridId: bigint, c: Coord) {
@@ -403,12 +447,13 @@ function upsertCellState(
   cell: { x: number; y: number; cost: number; terrain?: string | undefined }
 ): void {
   if (cell.cost > MAX_CELL_COST) throw new SenderError(errors.invalidCost);
-  if ((cell.terrain?.length ?? 0) > MAX_TERRAIN_LENGTH) {
+  const terrain = cell.terrain || undefined;
+  if ((terrain?.length ?? 0) > MAX_TERRAIN_LENGTH) {
     throw new SenderError(errors.invalidTerrain);
   }
   assertInBounds(grid, cell);
   const existing = findCellState(tx, grid.id, cell);
-  if (cell.cost === grid.defaultCost && cell.terrain === undefined) {
+  if (cell.cost === grid.defaultCost && terrain === undefined) {
     if (existing) tx.db.cellState.delete(existing);
     return;
   }
@@ -416,7 +461,7 @@ function upsertCellState(
     tx.db.cellState.id.update({
       ...existing,
       cost: cell.cost,
-      terrain: cell.terrain,
+      terrain,
     });
     return;
   }
@@ -426,15 +471,12 @@ function upsertCellState(
     x: cell.x,
     y: cell.y,
     cost: cell.cost,
-    terrain: cell.terrain,
+    terrain,
   });
 }
 
 // Blocking entities override the cell cost, so painted cells cannot hide them.
-function buildCostMap(
-  tx: ReducerModuleCtx,
-  grid: GridRow
-): Map<string, number> {
+function costLookup(tx: ReducerModuleCtx, grid: GridRow): (c: Coord) => number {
   const map = new Map<string, number>();
   for (const c of tx.db.cellState.gridId.filter(grid.id)) {
     map.set(coordKey(c), c.cost);
@@ -442,7 +484,7 @@ function buildCostMap(
   for (const e of tx.db.gridEntity.gridId.filter(grid.id)) {
     if (e.blocksMovement) map.set(coordKey(e), -1);
   }
-  return map;
+  return c => map.get(coordKey(c)) ?? grid.defaultCost;
 }
 
 function writeEntityPath(

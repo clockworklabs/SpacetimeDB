@@ -23,6 +23,8 @@ export {
   paintCells,
   placeEntityParams,
   placeEntity,
+  removeEntityParams,
+  removeEntity,
   moveEntityParams,
   moveEntity,
   computePathParams,

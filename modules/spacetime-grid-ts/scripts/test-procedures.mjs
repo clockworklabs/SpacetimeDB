@@ -4,8 +4,10 @@ import { Timestamp } from 'spacetimedb';
 import {
   createGrid,
   deleteGrid,
+  cellsInRange,
   moveEntity,
   placeEntity,
+  removeEntity,
   setCellCost,
   computePath,
 } from '../src/procedures.ts';
@@ -35,6 +37,14 @@ function fakeTable() {
       return inserted;
     },
     delete: row => rows.delete(row.id),
+    entityId: {
+      find: entityId => [...rows.values()].find(r => r.entityId === entityId),
+      delete: entityId => {
+        for (const r of [...rows.values()]) {
+          if (r.entityId === entityId) rows.delete(r.id);
+        }
+      },
+    },
   };
 }
 
@@ -136,6 +146,84 @@ const gridArgs = {
       ),
     'grid.invalid_cost'
   );
+}
+
+{
+  // Diagonal steps cannot squeeze between two walls.
+  const tx = fakeTx();
+  const gridId = createGrid(tx, { ...gridArgs, connectivity: 8 }, 'alice');
+  const unit = placeEntity(
+    tx,
+    {
+      gridId,
+      x: 0,
+      y: 0,
+      kind: 'unit',
+      blocksMovement: true,
+      label: undefined,
+    },
+    'alice'
+  );
+  setCellCost(tx, { gridId, x: 1, y: 0, cost: 0, terrain: undefined }, 'alice');
+  throwsCode(
+    () => moveEntity(tx, { entityId: unit, toX: 1, toY: 1 }, 'alice'),
+    'grid.move_blocked'
+  );
+  const around = computePath(
+    tx,
+    {
+      gridId,
+      startX: 0,
+      startY: 0,
+      endX: 1,
+      endY: 1,
+      storeFor: undefined,
+      maxExpansions: undefined,
+    },
+    'alice'
+  );
+  assert.deepEqual(around.cells, [
+    { x: 0, y: 0 },
+    { x: 0, y: 1 },
+    { x: 1, y: 1 },
+  ]);
+
+  throwsCode(
+    () =>
+      cellsInRange(
+        tx,
+        { gridId, originX: 0, originY: 0, maxCost: -1 },
+        'alice'
+      ),
+    'grid.invalid_max_cost'
+  );
+
+  // Empty terrain at the default cost removes the sparse row.
+  setCellCost(tx, { gridId, x: 2, y: 2, cost: 4, terrain: 'mud' }, 'alice');
+  setCellCost(tx, { gridId, x: 2, y: 2, cost: 1, terrain: '' }, 'alice');
+  assert.equal(tx.db.cellState.rows.size, 1);
+
+  // Removing an entity deletes its stored path.
+  computePath(
+    tx,
+    {
+      gridId,
+      startX: 0,
+      startY: 0,
+      endX: 0,
+      endY: 2,
+      storeFor: unit,
+      maxExpansions: undefined,
+    },
+    'alice'
+  );
+  throwsCode(
+    () => removeEntity(tx, { entityId: unit }, 'bob'),
+    'grid.entity_not_owner'
+  );
+  removeEntity(tx, { entityId: unit }, 'alice');
+  assert.equal(tx.db.gridEntity.rows.size, 0);
+  assert.equal(tx.db.entityPath.rows.size, 0);
 }
 
 process.stdout.write('grid procedure tests passed\n');
