@@ -93,7 +93,7 @@ jobs:
         if: ${{ runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/') }}
         shell: bash
         env:
-          SM_CLIENT_CERT_FILE_B64: ${{ secrets.SM_CLIENT_CERT_FILE_B64 }}
+          SM_CLIENT_CERT_FILE_B64: ${{ secrets.RELEASE_SM_CLIENT_CERT_FILE_B64 }}
         run: |
           echo "$SM_CLIENT_CERT_FILE_B64" | base64 --decode > "$RUNNER_TEMP/Certificate_pkcs12.p12"
 
@@ -101,10 +101,10 @@ jobs:
         if: ${{ runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/') }}
         uses: digicert/code-signing-software-trust-action@fae23a455ba4bde62b64fd7cb2f81ade788f5a95 # v1.2.1
         env:
-          SM_HOST: ${{ vars.SM_HOST }}
-          SM_API_KEY: ${{ secrets.SM_API_KEY }}
+          SM_HOST: ${{ vars.RELEASE_SM_HOST }}
+          SM_API_KEY: ${{ secrets.RELEASE_SM_API_KEY }}
           SM_CLIENT_CERT_FILE: ${{ runner.temp }}\Certificate_pkcs12.p12
-          SM_CLIENT_CERT_PASSWORD: ${{ secrets.SM_CLIENT_CERT_PASSWORD }}
+          SM_CLIENT_CERT_PASSWORD: ${{ secrets.RELEASE_SM_CLIENT_CERT_PASSWORD }}
 
       - name: Compile
         run: |
@@ -114,11 +114,11 @@ jobs:
         if: ${{ runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/') }}
         shell: pwsh
         env:
-          SM_HOST: ${{ vars.SM_HOST }}
-          SM_API_KEY: ${{ secrets.SM_API_KEY }}
+          SM_HOST: ${{ vars.RELEASE_SM_HOST }}
+          SM_API_KEY: ${{ secrets.RELEASE_SM_API_KEY }}
           SM_CLIENT_CERT_FILE: ${{ runner.temp }}\Certificate_pkcs12.p12
-          SM_CLIENT_CERT_PASSWORD: ${{ secrets.SM_CLIENT_CERT_PASSWORD }}
-          DIGICERT_KEYPAIR_ALIAS: ${{ secrets.DIGICERT_KEYPAIR_ALIAS }}
+          SM_CLIENT_CERT_PASSWORD: ${{ secrets.RELEASE_SM_CLIENT_CERT_PASSWORD }}
+          DIGICERT_KEYPAIR_ALIAS: ${{ secrets.RELEASE_DIGICERT_KEYPAIR_ALIAS }}
         run: |
           $ErrorActionPreference = 'Stop'
           $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target\x86_64-pc-windows-msvc\release'

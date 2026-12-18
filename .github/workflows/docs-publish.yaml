@@ -39,7 +39,7 @@ jobs:
       - name: Publish docs to S3
         uses: shallwefootball/s3-upload-action@0d261a6f15b3b2e209dfebdecace4b100c04f95b # master
         with:
-          aws_key_id: ${{ secrets.DOCS_AWS_KEY_ID }}
+          aws_key_id: ${{ vars.DOCS_AWS_KEY_ID }}
           aws_secret_access_key: ${{ secrets.DOCS_AWS_SECRET_ACCESS_KEY}}
           aws_bucket: spacetimedb-docs
           source_dir: docs/build
@@ -54,7 +54,7 @@ jobs:
       - name: Send Discord notification
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_RELEASE_ANNOUNCE_URL }}
-          RELEASE_OPS_ROLE_ID: ${{ secrets.DEV_OPS_ROLE_ID }}
+          RELEASE_OPS_ROLE_ID: ${{ vars.DISCORD_ID_DEV_OPS }}
           RESULT: ${{ needs.build.result }}
         run: |
           set -euo pipefail

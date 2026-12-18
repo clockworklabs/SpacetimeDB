@@ -114,7 +114,7 @@ jobs:
     if: ${{ inputs.release_crates }}
     env:
       CARGO_TERM_COLOR: always
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      CARGO_REGISTRY_TOKEN: ${{ secrets.RELEASE_CARGO_REGISTRY_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -163,7 +163,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      NUGET_API_KEY: ${{ secrets.RELEASE_NUGET_API_KEY }}
 
     steps:
       # The runner context isn't available in job-level env, so set the feed path here.
@@ -218,7 +218,7 @@ jobs:
       - name: Setup SSH key for Unity SDK repo
         uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
-          ssh-private-key: ${{ secrets.UNITY_SDK_DEPLOY_KEY }}
+          ssh-private-key: ${{ secrets.RELEASE_UNITY_SDK_GITHUB_DEPLOY_KEY }}
 
       - name: Configure git
         run: |
@@ -281,7 +281,7 @@ jobs:
       - name: Setup SSH key for C++ SDK repo
         uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
-          ssh-private-key: ${{ secrets.CPP_SDK_DEPLOY_KEY }}
+          ssh-private-key: ${{ secrets.RELEASE_CPP_SDK_GITHUB_DEPLOY_KEY }}
 
       - name: Configure git
         run: |
@@ -426,9 +426,9 @@ jobs:
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: ${{ !inputs.dry_run }}
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
+          username: ${{ vars.RELEASE_DOCKERHUB_USERNAME }}
           # Docker Hub access tokens are passed to docker/login-action via the password input.
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          password: ${{ secrets.RELEASE_DOCKERHUB_TOKEN }}
       - name: Run Docker release
         run: cargo-release release docker ${{ github.event.inputs.release_tag }} ${{ inputs.dry_run && '--dry-run' || '' }}
 
