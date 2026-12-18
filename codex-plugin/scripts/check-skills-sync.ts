@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Checks that the plugin's skills copy matches the repository's skills/ directory
-// the copy cannot be a symlink, plugin installers materialize the payload without
+// Checks that each plugin's skills copy matches the repository's skills/ directory
+// the copies cannot be symlinks, plugin installers materialize the payload without
 // following symlinks, so a symlinked skills directory installs empty
 //
 // Usage:
 //   node codex-plugin/scripts/check-skills-sync.ts         exit 1 on drift
-//   node codex-plugin/scripts/check-skills-sync.ts --fix   resync the copy from skills/
+//   node codex-plugin/scripts/check-skills-sync.ts --fix   resync the copies from skills/
 //
 // Runs directly on Node 22.18+ via native type stripping, no build step needed.
 
@@ -18,18 +18,24 @@ const repoRoot: string = path.resolve(
   '../..'
 );
 const source: string = path.join(repoRoot, 'skills');
-const copy: string = path.join(
-  repoRoot,
-  'codex-plugin',
-  'plugins',
-  'spacetimedb',
-  'skills'
-);
+const copies: string[] = [
+  'codex-plugin/plugins/spacetimedb/skills',
+  'claude-plugin/plugins/spacetimedb/skills',
+];
+
+function symlinkError(abs: string): Error {
+  return new Error(
+    `${path.relative(repoRoot, abs)} is a symlink, plugin installers do not follow symlinks`
+  );
+}
 
 async function walk(dir: string, base: string = dir): Promise<string[]> {
+  if ((await fs.lstat(dir)).isSymbolicLink()) throw symlinkError(dir);
+
   const out: string[] = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) throw symlinkError(abs);
     if (entry.isDirectory()) out.push(...(await walk(abs, base)));
     else out.push(path.relative(base, abs));
   }
@@ -37,31 +43,37 @@ async function walk(dir: string, base: string = dir): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
-  if (process.argv.includes('--fix')) {
-    await fs.rm(copy, { recursive: true, force: true });
-    await fs.cp(source, copy, { recursive: true });
-    console.log('synced skills/ -> codex-plugin/plugins/spacetimedb/skills');
-  }
-
-  const [sourceFiles, copyFiles] = await Promise.all([
-    walk(source),
-    walk(copy),
-  ]);
+  const fix = process.argv.includes('--fix');
+  const sourceFiles = await walk(source);
   const drift: string[] = [];
 
-  for (const file of sourceFiles) {
-    if (!copyFiles.includes(file)) {
-      drift.push(`missing from copy: ${file}`);
-    } else {
-      const [a, b] = await Promise.all([
-        fs.readFile(path.join(source, file)),
-        fs.readFile(path.join(copy, file)),
-      ]);
-      if (!a.equals(b)) drift.push(`differs: ${file}`);
+  for (const relCopy of copies) {
+    const copy = path.join(repoRoot, relCopy);
+
+    if (fix) {
+      await fs.rm(copy, { recursive: true, force: true });
+      await fs.cp(source, copy, { recursive: true });
+      console.log(`synced skills/ -> ${relCopy}`);
     }
-  }
-  for (const file of copyFiles) {
-    if (!sourceFiles.includes(file)) drift.push(`extraneous in copy: ${file}`);
+
+    const copyFiles = await walk(copy);
+
+    for (const file of sourceFiles) {
+      if (!copyFiles.includes(file)) {
+        drift.push(`${relCopy}: missing from copy: ${file}`);
+      } else {
+        const [a, b] = await Promise.all([
+          fs.readFile(path.join(source, file)),
+          fs.readFile(path.join(copy, file)),
+        ]);
+        if (!a.equals(b)) drift.push(`${relCopy}: differs: ${file}`);
+      }
+    }
+    for (const file of copyFiles) {
+      if (!sourceFiles.includes(file)) {
+        drift.push(`${relCopy}: extraneous in copy: ${file}`);
+      }
+    }
   }
 
   if (drift.length > 0) {
@@ -72,7 +84,9 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  console.log(`skills in sync (${sourceFiles.length} files)`);
+  console.log(
+    `skills in sync (${sourceFiles.length} files, ${copies.length} copies)`
+  );
 }
 
 main().catch((err: unknown) => {

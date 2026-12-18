@@ -1,0 +1,34 @@
+{
+  "name": "spacetimedb",
+  "displayName": "SpacetimeDB",
+  "version": "0.1.0",
+  "description": "SpacetimeDB skills for building modules and clients in Rust, C#, TypeScript, C++, Unity, and Unreal, plus an MCP server that lists your databases, reads schemas, runs SQL, and calls reducers with your CLI login.",
+  "author": {
+    "name": "Clockwork Labs",
+    "url": "https://spacetimedb.com"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://spacetimedb.com",
+  "repository": "https://github.com/clockworklabs/SpacetimeDB",
+  "keywords": [
+    "spacetimedb",
+    "database",
+    "realtime",
+    "reducer",
+    "subscriptions",
+    "sql",
+    "wasm",
+    "multiplayer",
+    "rust",
+    "typescript",
+    "csharp",
+    "unity",
+    "unreal",
+    "mcp"
+  ],
+  "icon": "./assets/icon.png",
+  "documentationUrl": "https://spacetimedb.com/docs",
+  "supportUrl": "https://github.com/clockworklabs/SpacetimeDB/issues",
+  "privacyPolicyUrl": "https://spacetimedb.com/privacy",
+  "termsOfServiceUrl": "https://spacetimedb.com/terms-of-service"
+}

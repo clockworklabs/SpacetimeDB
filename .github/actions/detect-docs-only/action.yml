@@ -56,7 +56,7 @@ runs:
             run_everything "Tests run the code in ${path}"
           fi
           case "${path}" in
-            "" | docs/* | skills/* | codex-plugin/* | .claude-plugin/* | .agents/*) ;;
+            "" | docs/* | skills/* | codex-plugin/* | claude-plugin/* | .claude-plugin/* | .agents/*) ;;
             # Markdown only at the root: crate READMEs can be compiled as doc tests.
             */*) run_everything "Changes outside the docs, such as ${path}" ;;
             *.md) ;;
