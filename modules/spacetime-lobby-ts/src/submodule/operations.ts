@@ -3,7 +3,6 @@ import {
   Range,
   SenderError,
   type Infer,
-  type ProcedureExport,
   type ReducerExport,
 } from 'spacetimedb/server';
 import {
@@ -11,7 +10,6 @@ import {
   SeatStatus,
   TicketStatus,
   lobbyRoom,
-  lobbyStatus,
   lobbySubjectRating,
   lobbySweepTick,
   spacetimedb,
@@ -24,6 +22,7 @@ import {
   DEFAULT_RATING,
   MAX_RATING,
   MIN_RATING,
+  RANKED_MATCH_SIZE,
   expectedScore,
   rankedSelection,
   updatedRating,
@@ -132,7 +131,7 @@ function getConfig(ctx: WriteCtx) {
   return config;
 }
 
-function isAdmin(ctx: WriteCtx | ViewModuleCtx): boolean {
+export function isAdmin(ctx: WriteCtx | ViewModuleCtx): boolean {
   return ctx.db.lobbyAdminIdentity.identity.find(ctx.sender) != null;
 }
 
@@ -147,22 +146,13 @@ function isTerminalRoom(room: RoomRow): boolean {
   );
 }
 
-function take<T>(rows: Iterable<T>, limit: number): T[] {
+export function take<T>(rows: Iterable<T>, limit: number): T[] {
   const out: T[] = [];
   for (const row of rows) {
     if (out.length >= limit) break;
     out.push(row);
   }
   return out;
-}
-
-function countUpTo<T>(rows: Iterable<T>, limit: number): number {
-  let count = 0;
-  for (const _row of rows) {
-    if (count >= limit) break;
-    count++;
-  }
-  return count;
 }
 
 function seatsForRoom(ctx: WriteCtx, roomId: bigint) {
@@ -198,19 +188,19 @@ function attemptMatch(
   ranked: boolean
 ): bigint | undefined {
   const now = ctx.timestamp.microsSinceUnixEpoch;
-  const queued = take(
-    ctx.db.lobbyQueueTicket.byPoolStatusCreatedAt.filter([
-      pool,
-      TicketStatus.Queued,
-      new Range(),
-    ]),
-    MAX_MATCH_CANDIDATES
-  ).filter(
-    ticket =>
-      ticket.ranked === ranked &&
-      ticket.matchSize === matchSize &&
-      ticket.expiresAt.microsSinceUnixEpoch > now
-  );
+  const limit = ranked ? MAX_MATCH_CANDIDATES : matchSize;
+  const queued = [];
+  for (const ticket of ctx.db.lobbyQueueTicket.byQueue.filter([
+    pool,
+    TicketStatus.Queued,
+    ranked,
+    matchSize,
+    new Range(),
+  ])) {
+    if (ticket.expiresAt.microsSinceUnixEpoch <= now) continue;
+    queued.push(ticket);
+    if (queued.length >= limit) break;
+  }
   if (queued.length < matchSize) return undefined;
 
   const selected = ranked
@@ -223,12 +213,7 @@ function attemptMatch(
     pool,
     status: RoomStatus.Ready,
     capacity: matchSize,
-    metadataJson: ranked
-      ? JSON.stringify({
-          ranked: true,
-          ratingPool: selected[0].ratingPool ?? pool,
-        })
-      : undefined,
+    ratingPool: ranked ? (selected[0].ratingPool ?? pool) : undefined,
     createdAt: ctx.timestamp,
     updatedAt: ctx.timestamp,
     closedAt: undefined,
@@ -272,8 +257,9 @@ function enqueue(
   const matchSize = args.matchSize;
   if (
     !Number.isInteger(matchSize) ||
-    matchSize < 1 ||
-    matchSize > config.maxMatchSize
+    matchSize < 2 ||
+    matchSize > config.maxMatchSize ||
+    (ranked && matchSize !== RANKED_MATCH_SIZE)
   ) {
     fail(errors.invalidMatchSize);
   }
@@ -317,7 +303,6 @@ function enqueue(
           ?.rating ?? DEFAULT_RATING)
       : undefined,
     ratingPool,
-    partyId: undefined,
     attributesJson,
     roomId: undefined,
     createdAt: ctx.timestamp,
@@ -328,8 +313,15 @@ function enqueue(
     ),
   });
 
-  const roomId = attemptMatch(ctx, pool, matchSize, ranked !== undefined);
-  return { ticketId, roomId };
+  // A new ticket can complete an older match and stay queued, so keep matching.
+  let ticket = ctx.db.lobbyQueueTicket.ticketId.find(ticketId);
+  while (
+    ticket?.status.tag === TicketStatus.Queued.tag &&
+    attemptMatch(ctx, pool, matchSize, ranked !== undefined) !== undefined
+  ) {
+    ticket = ctx.db.lobbyQueueTicket.ticketId.find(ticketId);
+  }
+  return { ticketId, roomId: ticket?.roomId };
 }
 
 /** Queues `subject` for an unranked match, replacing its queued ticket. */
@@ -341,26 +333,14 @@ export function joinQueueForSubject(
 }
 
 /**
- * Queues `subject` for a ranked two-player match. Rating pools appear on the
- * public leaderboard, so only the host chooses them.
+ * Queues `subject` for a ranked two-player match; `matchSize` must be 2.
+ * Rating pools appear on the public leaderboard, so only the host chooses them.
  */
 export function joinRankedQueueForSubject(
   ctx: WriteCtx,
   args: JoinRankedQueueArgs
 ): JoinQueueResult {
   return enqueue(ctx, args, { ratingPool: args.ratingPool ?? args.pool });
-}
-
-function ratingPoolForRoom(room: RoomRow): string {
-  if (!room.metadataJson) return room.pool;
-  try {
-    const metadata = JSON.parse(room.metadataJson) as { ratingPool?: unknown };
-    return typeof metadata.ratingPool === 'string' && metadata.ratingPool.trim()
-      ? metadata.ratingPool.trim()
-      : room.pool;
-  } catch {
-    return room.pool;
-  }
 }
 
 function applyResultRow(
@@ -389,9 +369,9 @@ function applyResultRow(
 }
 
 /**
- * Records the result of an active two-player room, updates both Elo ratings,
- * and closes the room. The host determines the winner from its own game
- * state; seats that left still receive the result.
+ * Records the result of an active ranked room, updates both Elo ratings, and
+ * closes the room. The host determines the winner from its own game state;
+ * seats that left still receive the result.
  */
 export function reportMatchResult(
   ctx: WriteCtx,
@@ -400,8 +380,9 @@ export function reportMatchResult(
   const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
   if (room.status.tag !== RoomStatus.Active.tag) fail(errors.roomNotActive);
+  const ratingPool = room.ratingPool;
+  if (ratingPool === undefined) fail(errors.roomNotRanked);
   const seats = seatsForRoom(ctx, args.roomId);
-  if (seats.length !== 2) fail(errors.resultRequiresTwoSeats);
 
   const [seatA, seatB] = seats.sort((a, b) => a.seatIndex - b.seatIndex);
   const winnerSubject =
@@ -423,7 +404,6 @@ export function reportMatchResult(
   const scoreA =
     winnerSubject === undefined ? 0.5 : winnerSubject === seatA.subject ? 1 : 0;
   const scoreB = 1 - scoreA;
-  const ratingPool = ratingPoolForRoom(room);
   const ratingA = getOrCreateRating(ctx, ratingPool, seatA.subject);
   const ratingB = getOrCreateRating(ctx, ratingPool, seatB.subject);
   const nextA = applyResultRow(ctx, ratingA, scoreA, ratingB.rating);
@@ -476,7 +456,14 @@ export function cancelTicketForSubject(
 export function joinRoomForSubject(ctx: WriteCtx, args: RoomSubjectArgs): void {
   const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
-  if (isTerminalRoom(room)) fail(errors.roomClosed);
+  if (
+    isTerminalRoom(room) ||
+    (room.status.tag === RoomStatus.Ready.tag &&
+      room.updatedAt.microsSinceUnixEpoch <=
+        secondsAgo(ctx, getConfig(ctx).readyTimeoutSeconds))
+  ) {
+    fail(errors.roomClosed);
+  }
   const seat = findSeat(ctx, args.roomId, args.subject);
   if (!seat) fail(errors.seatNotFound);
   if (seat.status.tag === SeatStatus.Left.tag) fail(errors.seatLeft);
@@ -539,12 +526,16 @@ export function closeRoom(ctx: WriteCtx, roomId: bigint): void {
   finishRoom(ctx, room, RoomStatus.Closed);
 }
 
+function secondsAgo(ctx: WriteCtx, seconds: number): bigint {
+  return (
+    ctx.timestamp.microsSinceUnixEpoch - BigInt(seconds) * ONE_SECOND_MICROS
+  );
+}
+
 function olderThan(ctx: WriteCtx, seconds: number) {
   return new Range(undefined, {
     tag: 'included',
-    value: new Timestamp(
-      ctx.timestamp.microsSinceUnixEpoch - BigInt(seconds) * ONE_SECOND_MICROS
-    ),
+    value: new Timestamp(secondsAgo(ctx, seconds)),
   });
 }
 
@@ -558,8 +549,12 @@ function deleteRoom(ctx: WriteCtx, room: RoomRow): void {
   ctx.db.lobbyRoom.delete(room);
 }
 
-/** One bounded cleanup pass. Runs on the schedule `install` creates. */
-function sweep(ctx: WriteCtx): void {
+/**
+ * One bounded pass: expires tickets, retries ranked pools whose rating bands
+ * have widened, times out rooms, and deletes finished rows after retention.
+ * Runs on the schedule `install` creates.
+ */
+export function sweep(ctx: WriteCtx): void {
   const config = getConfig(ctx);
 
   for (const ticket of take(
@@ -576,6 +571,26 @@ function sweep(ctx: WriteCtx): void {
     });
   }
 
+  const rankedPools = new Set<string>();
+  for (const ticket of take(
+    ctx.db.lobbyQueueTicket.byStatusExpiresAt.filter([
+      TicketStatus.Queued,
+      new Range(),
+    ]),
+    SWEEP_BATCH
+  )) {
+    if (ticket.ranked) rankedPools.add(ticket.pool);
+  }
+  let matches = 0;
+  for (const pool of rankedPools) {
+    while (
+      matches < SWEEP_BATCH &&
+      attemptMatch(ctx, pool, RANKED_MATCH_SIZE, true) !== undefined
+    ) {
+      matches++;
+    }
+  }
+
   const retained = olderThan(ctx, config.retentionSeconds);
   for (const status of [TicketStatus.Cancelled, TicketStatus.Expired]) {
     for (const ticket of take(
@@ -590,6 +605,16 @@ function sweep(ctx: WriteCtx): void {
     ctx.db.lobbyRoom.byStatusUpdatedAt.filter([
       RoomStatus.Ready,
       olderThan(ctx, config.readyTimeoutSeconds),
+    ]),
+    SWEEP_BATCH
+  )) {
+    finishRoom(ctx, room, RoomStatus.Abandoned);
+  }
+
+  for (const room of take(
+    ctx.db.lobbyRoom.byStatusUpdatedAt.filter([
+      RoomStatus.Active,
+      olderThan(ctx, config.activeTimeoutSeconds),
     ]),
     SWEEP_BATCH
   )) {
@@ -691,6 +716,7 @@ const updateConfigArgs = {
   defaultTicketTtlSeconds: t.u32(),
   maxMatchSize: t.u32(),
   readyTimeoutSeconds: t.u32(),
+  activeTimeoutSeconds: t.u32(),
   retentionSeconds: t.u32(),
 };
 export const updateConfig: ReducerExport<
@@ -701,9 +727,10 @@ export const updateConfig: ReducerExport<
   if (
     args.defaultTicketTtlSeconds < 1 ||
     args.defaultTicketTtlSeconds > MAX_TTL_SECONDS ||
-    args.maxMatchSize < 1 ||
+    args.maxMatchSize < 2 ||
     args.maxMatchSize > MAX_MATCH_SIZE ||
     args.readyTimeoutSeconds < 1 ||
+    args.activeTimeoutSeconds < 1 ||
     args.retentionSeconds < 1
   ) {
     fail(errors.invalidConfig);
@@ -751,42 +778,3 @@ export const lobbySweep: ReducerExport<
 > = spacetimedb.reducer({ onSchedule: lobbySweepTick }, lobbySweepArgs, ctx => {
   sweep(ctx);
 });
-
-export const getLobbyStatus: ProcedureExport<
-  typeof spacetimedb.schemaType,
-  {},
-  typeof lobbyStatus
-> = spacetimedb.procedure({}, lobbyStatus, ctx =>
-  ctx.withTx(tx => {
-    const config = getConfig(tx);
-    return {
-      defaultTicketTtlSeconds: config.defaultTicketTtlSeconds,
-      maxMatchSize: config.maxMatchSize,
-      queuedTickets: countUpTo(
-        tx.db.lobbyQueueTicket.byStatus.filter(TicketStatus.Queued),
-        MAX_MATCH_CANDIDATES
-      ),
-      readyRooms: countUpTo(
-        tx.db.lobbyRoom.byStatus.filter(RoomStatus.Ready),
-        MAX_MATCH_CANDIDATES
-      ),
-      activeRooms: countUpTo(
-        tx.db.lobbyRoom.byStatus.filter(RoomStatus.Active),
-        MAX_MATCH_CANDIDATES
-      ),
-    };
-  })
-);
-
-export {
-  lobbyAdminMatchResults,
-  lobbyAdminRoomSeats,
-  lobbyAdminRooms,
-  lobbyAdminTickets,
-  lobbyQueueSummary,
-  lobbyRankedLeaderboard,
-  myLobbyRatings,
-  myLobbyRoomSeats,
-  myLobbyRooms,
-  myLobbyTickets,
-} from './views.js';

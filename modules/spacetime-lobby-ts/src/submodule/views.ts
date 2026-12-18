@@ -18,16 +18,13 @@ import {
   t,
   type ViewModuleCtx,
 } from './schema.js';
+import { isAdmin, take } from './operations.js';
 
-const MAX_MATCH_CANDIDATES = 5000;
+const MAX_SUMMARY_ROWS = 5000;
 const MAX_VIEW_ROWS = 500;
 
 function subjectForSender(ctx: ViewModuleCtx): string {
   return ctx.sender.toHexString();
-}
-
-function isAdmin(ctx: ViewModuleCtx): boolean {
-  return ctx.db.lobbyAdminIdentity.identity.find(ctx.sender) != null;
 }
 
 function newestFirst<T extends { createdAt: { microsSinceUnixEpoch: bigint } }>(
@@ -80,15 +77,6 @@ function newestRows<T extends { createdAt: { microsSinceUnixEpoch: bigint } }>(
   return newestRowsBy(rows, limit, row => row.createdAt.microsSinceUnixEpoch);
 }
 
-function take<T>(rows: Iterable<T>, limit: number): T[] {
-  const out: T[] = [];
-  for (const row of rows) {
-    if (out.length >= limit) break;
-    out.push(row);
-  }
-  return out;
-}
-
 const myLobbyTicketsResult: ArrayBuilder<typeof lobbyQueueTicket.rowType> =
   t.array(lobbyQueueTicket.rowType);
 export const myLobbyTickets: ViewExport<
@@ -119,17 +107,15 @@ export const myLobbyRatings: ViewExport<
       ctx.db.lobbySubjectRating.bySubject.filter(subjectForSender(ctx)),
       MAX_VIEW_ROWS,
       (a, b) => a.pool.localeCompare(b.pool)
-    )
-      .map(row => ({
-        pool: row.pool,
-        subject: row.subject,
-        rating: row.rating,
-        wins: row.wins,
-        losses: row.losses,
-        draws: row.draws,
-        matches: row.matches,
-      }))
-      .sort((a, b) => a.pool.localeCompare(b.pool))
+    ).map(row => ({
+      pool: row.pool,
+      subject: row.subject,
+      rating: row.rating,
+      wins: row.wins,
+      losses: row.losses,
+      draws: row.draws,
+      matches: row.matches,
+    }))
 );
 
 const myLobbyRoomSeatsResult: ArrayBuilder<typeof lobbyRoomSeat.rowType> =
@@ -207,19 +193,19 @@ export const lobbyQueueSummary: ViewExport<
     };
     for (const ticket of take(
       ctx.db.lobbyQueueTicket.byStatus.filter(TicketStatus.Queued),
-      MAX_MATCH_CANDIDATES
+      MAX_SUMMARY_ROWS
     )) {
       ensure(ticket.pool).queuedTickets++;
     }
     for (const room of take(
       ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Ready),
-      MAX_MATCH_CANDIDATES
+      MAX_SUMMARY_ROWS
     )) {
       ensure(room.pool).readyRooms++;
     }
     for (const room of take(
       ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Active),
-      MAX_MATCH_CANDIDATES
+      MAX_SUMMARY_ROWS
     )) {
       ensure(room.pool).activeRooms++;
     }

@@ -20,6 +20,6 @@ export const errors = {
   roomNotActive: 'lobby.room_not_active',
   seatNotFound: 'lobby.seat_not_found',
   seatLeft: 'lobby.seat_left',
-  resultRequiresTwoSeats: 'lobby.result_requires_two_seats',
+  roomNotRanked: 'lobby.room_not_ranked',
   winnerNotInRoom: 'lobby.winner_not_in_room',
 } as const;

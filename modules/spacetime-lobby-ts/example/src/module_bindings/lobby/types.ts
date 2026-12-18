@@ -33,6 +33,7 @@ export const LobbyConfig = __t.object("LobbyConfig", {
   defaultTicketTtlSeconds: __t.u32(),
   maxMatchSize: __t.u32(),
   readyTimeoutSeconds: __t.u32(),
+  activeTimeoutSeconds: __t.u32(),
   retentionSeconds: __t.u32(),
   updatedAt: __t.timestamp(),
 });
@@ -76,7 +77,6 @@ export const LobbyQueueTicket = __t.object("LobbyQueueTicket", {
   ranked: __t.bool(),
   rating: __t.option(__t.i32()),
   ratingPool: __t.option(__t.string()),
-  partyId: __t.option(__t.string()),
   attributesJson: __t.option(__t.string()),
   roomId: __t.option(__t.u64()),
   createdAt: __t.timestamp(),
@@ -106,7 +106,7 @@ export const LobbyRoom = __t.object("LobbyRoom", {
     return LobbyRoomStatus;
   },
   capacity: __t.u32(),
-  metadataJson: __t.option(__t.string()),
+  ratingPool: __t.option(__t.string()),
   createdAt: __t.timestamp(),
   updatedAt: __t.timestamp(),
   closedAt: __t.option(__t.timestamp()),
@@ -144,15 +144,6 @@ export const LobbySeatStatus = __t.enum("LobbySeatStatus", {
   Left: __t.unit(),
 });
 export type LobbySeatStatus = __Infer<typeof LobbySeatStatus>;
-
-export const LobbyStatus = __t.object("LobbyStatus", {
-  defaultTicketTtlSeconds: __t.u32(),
-  maxMatchSize: __t.u32(),
-  queuedTickets: __t.u32(),
-  readyRooms: __t.u32(),
-  activeRooms: __t.u32(),
-});
-export type LobbyStatus = __Infer<typeof LobbyStatus>;
 
 export const LobbySubjectRating = __t.object("LobbySubjectRating", {
   ratingId: __t.string(),

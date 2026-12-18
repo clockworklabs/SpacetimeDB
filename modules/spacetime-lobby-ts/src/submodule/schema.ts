@@ -69,6 +69,8 @@ const lobbyConfigColumns = {
   maxMatchSize: t.u32(),
   /** Ready rooms whose seats are not all joined by then are abandoned. */
   readyTimeoutSeconds: t.u32(),
+  /** Active rooms the host has not closed by then are abandoned. */
+  activeTimeoutSeconds: t.u32(),
   /** Finished tickets, rooms, seats, and results are deleted after this. */
   retentionSeconds: t.u32(),
   updatedAt: t.timestamp(),
@@ -122,9 +124,9 @@ const lobbyQueueTicketOptions = {
       columns: ['status', 'updatedAt'],
     } as const,
     {
-      accessor: 'byPoolStatusCreatedAt',
+      accessor: 'byQueue',
       algorithm: 'btree',
-      columns: ['pool', 'status', 'createdAt'],
+      columns: ['pool', 'status', 'ranked', 'matchSize', 'createdAt'],
     } as const,
     {
       accessor: 'byStatusExpiresAt',
@@ -147,7 +149,6 @@ const lobbyQueueTicketColumns = {
   ranked: t.bool(),
   rating: t.option(t.i32()),
   ratingPool: t.option(t.string()),
-  partyId: t.option(t.string()),
   attributesJson: t.option(t.string()),
   roomId: t.option(t.u64()),
   createdAt: t.timestamp(),
@@ -162,22 +163,15 @@ const lobbySubjectRatingOptions = {
   name: 'lobby_subject_rating',
   public: false,
   indexes: [
-    { accessor: 'byPool', algorithm: 'btree', columns: ['pool'] } as const,
     {
       accessor: 'bySubject',
       algorithm: 'btree',
       columns: ['subject'],
     } as const,
-    { accessor: 'byRating', algorithm: 'btree', columns: ['rating'] } as const,
     {
       accessor: 'byLeaderboardOrder',
       algorithm: 'btree',
       columns: ['pool', 'ratingOrder', 'subject'],
-    } as const,
-    {
-      accessor: 'byUpdatedAt',
-      algorithm: 'btree',
-      columns: ['updatedAt'],
     } as const,
   ],
 };
@@ -205,7 +199,6 @@ const lobbyRoomOptions = {
   public: false,
   indexes: [
     { accessor: 'byStatus', algorithm: 'btree', columns: ['status'] } as const,
-    { accessor: 'byPool', algorithm: 'btree', columns: ['pool'] } as const,
     {
       accessor: 'byCreatedAt',
       algorithm: 'btree',
@@ -223,7 +216,8 @@ const lobbyRoomColumns = {
   pool: t.string(),
   status: roomStatus,
   capacity: t.u32(),
-  metadataJson: t.option(t.string()),
+  /** Set on ranked rooms: the rating pool their result updates. */
+  ratingPool: t.option(t.string()),
   createdAt: t.timestamp(),
   updatedAt: t.timestamp(),
   closedAt: t.option(t.timestamp()),
@@ -236,8 +230,6 @@ const lobbyMatchResultOptions = {
   name: 'lobby_match_result',
   public: false,
   indexes: [
-    { accessor: 'byRoom', algorithm: 'btree', columns: ['roomId'] } as const,
-    { accessor: 'byPool', algorithm: 'btree', columns: ['pool'] } as const,
     {
       accessor: 'byReportedAt',
       algorithm: 'btree',
@@ -273,7 +265,6 @@ const lobbyRoomSeatOptions = {
       algorithm: 'btree',
       columns: ['subject'],
     } as const,
-    { accessor: 'byStatus', algorithm: 'btree', columns: ['status'] } as const,
     {
       accessor: 'byRoomSubject',
       algorithm: 'btree',
@@ -298,14 +289,6 @@ export const lobbyRoomSeat: ReturnType<
 
 export const queueSummaryRow = t.object('LobbyQueueSummaryRow', {
   pool: t.string(),
-  queuedTickets: t.u32(),
-  readyRooms: t.u32(),
-  activeRooms: t.u32(),
-});
-
-export const lobbyStatus = t.object('LobbyStatus', {
-  defaultTicketTtlSeconds: t.u32(),
-  maxMatchSize: t.u32(),
   queuedTickets: t.u32(),
   readyRooms: t.u32(),
   activeRooms: t.u32(),

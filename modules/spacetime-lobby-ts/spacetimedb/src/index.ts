@@ -3,25 +3,26 @@ import { install } from '../../src/submodule/install';
 export {
   addLobbyAdmin,
   cancelTicket,
-  getLobbyStatus,
   joinQueue,
   joinRoom,
   leaveRoom,
+  lobbySweep,
+  removeLobbyAdmin,
+  setRating,
+  updateConfig,
+} from '../../src/submodule/operations';
+export {
   lobbyAdminMatchResults,
   lobbyAdminRoomSeats,
   lobbyAdminRooms,
   lobbyAdminTickets,
   lobbyQueueSummary,
   lobbyRankedLeaderboard,
-  lobbySweep,
   myLobbyRatings,
   myLobbyRoomSeats,
   myLobbyRooms,
   myLobbyTickets,
-  removeLobbyAdmin,
-  setRating,
-  updateConfig,
-} from '../../src/submodule/operations';
+} from '../../src/submodule/views';
 
 export default spacetimedb;
 

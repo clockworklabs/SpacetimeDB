@@ -1,111 +1,235 @@
-// Room lifecycle checks against an in-memory table fake.
+// Queue and room lifecycle checks against an in-memory database fake.
 import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
-import { RoomStatus, SeatStatus } from '../src/submodule/schema.ts';
+import { Range } from 'spacetimedb/server';
+import { TicketStatus } from '../src/submodule/schema.ts';
 import {
   joinQueueForSubject,
+  joinRankedQueueForSubject,
   joinRoomForSubject,
   leaveRoomForSubject,
   reportMatchResult,
+  sweep,
 } from '../src/submodule/operations.ts';
 
-const rooms = new Map();
-const seats = new Map();
-const ratings = new Map();
-const results = [];
-const tickets = new Map();
-const tx = {
-  timestamp: new Timestamp(1n),
-  newUuidV7: () => `u${tickets.size}`,
-  db: {
-    lobbyConfig: {
-      singleton: {
-        find: () => ({ maxMatchSize: 16, defaultTicketTtlSeconds: 60 }),
-      },
-    },
-    lobbyQueueTicket: {
-      bySubjectStatus: { filter: () => [] },
-      byPoolStatusCreatedAt: { filter: () => [...tickets.values()] },
-      insert: row => (tickets.set(row.ticketId, row), row),
-    },
-    lobbyRoom: {
-      roomId: {
-        find: id => rooms.get(id),
-        update: row => rooms.set(row.roomId, row),
-      },
-    },
-    lobbyRoomSeat: {
-      byRoom: {
-        filter: roomId => [...seats.values()].filter(s => s.roomId === roomId),
-      },
-      byRoomSubject: {
-        filter: ([roomId, subject]) =>
-          [...seats.values()].filter(
-            s => s.roomId === roomId && s.subject === subject
-          ),
-      },
-      seatId: { update: row => seats.set(row.seatId, row) },
-    },
-    lobbySubjectRating: {
-      ratingId: {
-        find: id => ratings.get(id),
-        update: row => ratings.set(row.ratingId, row),
-      },
-      insert: row => (ratings.set(row.ratingId, row), row),
-    },
-    lobbyMatchResult: { insert: row => results.push(row) },
-  },
-};
+const SECOND = 1_000_000n;
 
-rooms.set(1n, { roomId: 1n, pool: 'duel', status: RoomStatus.Ready });
-for (const [seatId, subject] of [
-  [1n, 'alice'],
-  [2n, 'bob'],
-]) {
-  seats.set(seatId, {
-    seatId,
-    roomId: 1n,
-    subject,
-    seatIndex: Number(seatId) - 1,
-    status: SeatStatus.Reserved,
-  });
+function key(value) {
+  if (value instanceof Timestamp) return value.microsSinceUnixEpoch;
+  if (value && typeof value === 'object' && 'tag' in value) return value.tag;
+  return value;
 }
 
-joinRoomForSubject(tx, { roomId: 1n, subject: 'alice' });
-assert.equal(rooms.get(1n).status.tag, 'Ready');
-joinRoomForSubject(tx, { roomId: 1n, subject: 'bob' });
-assert.equal(rooms.get(1n).status.tag, 'Active');
+function inBound(value, bound, above) {
+  if (bound.tag === 'unbounded') return true;
+  const v = key(value);
+  const b = key(bound.value);
+  if (above) return bound.tag === 'included' ? v >= b : v > b;
+  return bound.tag === 'included' ? v <= b : v < b;
+}
 
-// A losing player who leaves cannot stop the host from reporting the result.
-leaveRoomForSubject(tx, { roomId: 1n, subject: 'bob' });
-assert.equal(rooms.get(1n).status.tag, 'Active');
-reportMatchResult(tx, { roomId: 1n, winnerSubject: 'alice' });
-assert.equal(rooms.get(1n).status.tag, 'Closed');
-assert.equal(results.length, 1);
-assert.ok(ratings.get('4:duel3:bob').rating < 1000);
-assert.throws(
-  () => reportMatchResult(tx, { roomId: 1n, winnerSubject: 'bob' }),
-  error => error.message === 'lobby.room_not_active'
+function matches(row, columns, prefix) {
+  const values = Array.isArray(prefix) ? prefix : [prefix];
+  return values.every((value, i) =>
+    value instanceof Range
+      ? inBound(row[columns[i]], value.from, true) &&
+        inBound(row[columns[i]], value.to, false)
+      : key(row[columns[i]]) === key(value)
+  );
+}
+
+function table(pk, indexes = {}, autoInc = false) {
+  const rows = new Map();
+  let next = 1n;
+  const api = {
+    rows,
+    insert(row) {
+      const out = autoInc && row[pk] === 0n ? { ...row, [pk]: next++ } : row;
+      rows.set(out[pk], out);
+      return out;
+    },
+    delete: row => rows.delete(row[pk]),
+    count: () => BigInt(rows.size),
+    iter: () => rows.values(),
+    [pk]: {
+      find: id => rows.get(id),
+      update: row => (rows.set(row[pk], row), row),
+      delete: id => rows.delete(id),
+    },
+  };
+  for (const [name, columns] of Object.entries(indexes)) {
+    api[name] = {
+      filter: prefix =>
+        [...rows.values()]
+          .filter(row => matches(row, columns, prefix))
+          .sort((a, b) => {
+            for (const c of columns) {
+              const x = key(a[c]);
+              const y = key(b[c]);
+              if (x < y) return -1;
+              if (x > y) return 1;
+            }
+            return 0;
+          }),
+    };
+  }
+  return api;
+}
+
+let now = 0n;
+let uuid = 0;
+const config = {
+  singleton: true,
+  defaultTicketTtlSeconds: 600,
+  maxMatchSize: 16,
+  readyTimeoutSeconds: 120,
+  activeTimeoutSeconds: 3600,
+  retentionSeconds: 3600,
+};
+const db = {
+  lobbyConfig: { singleton: { find: () => config } },
+  lobbyQueueTicket: table('ticketId', {
+    bySubjectStatus: ['subject', 'status'],
+    byQueue: ['pool', 'status', 'ranked', 'matchSize', 'createdAt'],
+    byStatusExpiresAt: ['status', 'expiresAt'],
+    byStatusUpdatedAt: ['status', 'updatedAt'],
+  }),
+  lobbyRoom: table(
+    'roomId',
+    { byStatusUpdatedAt: ['status', 'updatedAt'] },
+    true
+  ),
+  lobbyRoomSeat: table(
+    'seatId',
+    { byRoom: ['roomId'], byRoomSubject: ['roomId', 'subject'] },
+    true
+  ),
+  lobbySubjectRating: table('ratingId'),
+  lobbyMatchResult: table('resultId', { byReportedAt: ['reportedAt'] }, true),
+};
+const tx = {
+  get timestamp() {
+    return new Timestamp(now);
+  },
+  newUuidV7: () => `u${uuid++}`,
+  db,
+};
+const at = seconds => (now = BigInt(seconds) * SECOND);
+const room = id => db.lobbyRoom.roomId.find(id);
+const ticket = id => db.lobbyQueueTicket.ticketId.find(id);
+const rated = (pool, subject) =>
+  joinRankedQueueForSubject(tx, { pool, subject, matchSize: 2 });
+const throwsCode = (fn, code) =>
+  assert.throws(fn, error => error.message === code);
+
+// Ranked rooms are two-player only, and unranked queues need two players.
+throwsCode(
+  () =>
+    joinRankedQueueForSubject(tx, { pool: 'duel', subject: 'x', matchSize: 3 }),
+  'lobby.invalid_match_size'
+);
+throwsCode(
+  () => joinQueueForSubject(tx, { pool: 'solo', subject: 'x', matchSize: 1 }),
+  'lobby.invalid_match_size'
 );
 
-// Queue expiry is a timestamp, and expired tickets never match.
-tickets.set('stale', {
-  ticketId: 'stale',
-  subject: 'carol',
-  ranked: false,
-  matchSize: 2,
-  expiresAt: new Timestamp(1n),
-});
-const queued = joinQueueForSubject(tx, {
-  pool: 'duel',
+// A ranked match runs, and a player who left still receives the result.
+at(1);
+rated('duel', 'alice');
+const duel = rated('duel', 'bob');
+assert.notEqual(duel.roomId, undefined);
+joinRoomForSubject(tx, { roomId: duel.roomId, subject: 'alice' });
+assert.equal(room(duel.roomId).status.tag, 'Ready');
+joinRoomForSubject(tx, { roomId: duel.roomId, subject: 'bob' });
+assert.equal(room(duel.roomId).status.tag, 'Active');
+leaveRoomForSubject(tx, { roomId: duel.roomId, subject: 'bob' });
+assert.equal(room(duel.roomId).status.tag, 'Active');
+reportMatchResult(tx, { roomId: duel.roomId, winnerSubject: 'alice' });
+assert.equal(room(duel.roomId).status.tag, 'Closed');
+assert.ok(db.lobbySubjectRating.ratingId.find('4:duel3:bob').rating < 1000);
+throwsCode(
+  () => reportMatchResult(tx, { roomId: duel.roomId, winnerSubject: 'bob' }),
+  'lobby.room_not_active'
+);
+
+// Unranked rooms close without a rating change.
+joinQueueForSubject(tx, { pool: 'casual', subject: 'carol', matchSize: 2 });
+const casual = joinQueueForSubject(tx, {
+  pool: 'casual',
   subject: 'dave',
+  matchSize: 2,
+});
+joinRoomForSubject(tx, { roomId: casual.roomId, subject: 'carol' });
+joinRoomForSubject(tx, { roomId: casual.roomId, subject: 'dave' });
+throwsCode(
+  () => reportMatchResult(tx, { roomId: casual.roomId }),
+  'lobby.room_not_ranked'
+);
+
+// Expired tickets never match, and the TTL sets the expiry.
+at(100);
+const first = joinQueueForSubject(tx, {
+  pool: 'arena',
+  subject: 'erin',
   matchSize: 2,
   ttlSeconds: 5,
 });
-assert.equal(queued.roomId, undefined);
 assert.equal(
-  tickets.get(queued.ticketId).expiresAt.microsSinceUnixEpoch,
-  5_000_001n
+  ticket(first.ticketId).expiresAt.microsSinceUnixEpoch,
+  105n * SECOND
 );
+at(106);
+const second = joinQueueForSubject(tx, {
+  pool: 'arena',
+  subject: 'frank',
+  matchSize: 2,
+});
+assert.equal(second.roomId, undefined);
+
+// A newcomer that completes an older pair gets its own ticket back, unmatched.
+at(200);
+rated('ladder', 'p1000');
+db.lobbySubjectRating.insert({ ratingId: '6:ladder5:p1150', rating: 1150 });
+db.lobbySubjectRating.insert({ ratingId: '6:ladder5:p2000', rating: 2000 });
+assert.equal(rated('ladder', 'p1150').roomId, undefined);
+at(220);
+const late = rated('ladder', 'p2000');
+assert.equal(late.roomId, undefined);
+assert.equal(ticket(late.ticketId).status.tag, 'Queued');
+const paired = [...db.lobbyQueueTicket.rows.values()].filter(
+  t => t.pool === 'ladder' && t.status.tag === 'Matched'
+);
+assert.deepEqual(paired.map(t => t.subject).sort(), ['p1000', 'p1150']);
+
+// The sweep matches players whose bands widened while nobody joined.
+at(300);
+db.lobbySubjectRating.insert({ ratingId: '5:elo3005:p1300', rating: 1300 });
+rated('elo300', 'p1000');
+rated('elo300', 'p1300');
+at(340);
+sweep(tx);
+assert.equal(
+  [...db.lobbyQueueTicket.rows.values()].filter(
+    t => t.pool === 'elo300' && t.status.tag === TicketStatus.Matched.tag
+  ).length,
+  2
+);
+
+// A join after the ready timeout fails, even before the sweep abandons the room.
+at(400);
+rated('late', 'gina');
+const lateRoom = rated('late', 'hank').roomId;
+at(400 + config.readyTimeoutSeconds);
+throwsCode(
+  () => joinRoomForSubject(tx, { roomId: lateRoom, subject: 'gina' }),
+  'lobby.room_closed'
+);
+
+// The sweep abandons rooms past the ready and active timeouts.
+sweep(tx);
+assert.equal(room(lateRoom).status.tag, 'Abandoned');
+at(1000 + config.activeTimeoutSeconds);
+sweep(tx);
+assert.equal(room(casual.roomId).status.tag, 'Abandoned');
 
 process.stdout.write('lobby room tests passed\n');

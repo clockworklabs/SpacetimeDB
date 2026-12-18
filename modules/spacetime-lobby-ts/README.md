@@ -87,7 +87,7 @@ database with its client reducers, views, and administrator operations.
 Client reducers:
 
 - `join_queue({ pool, matchSize, attributesJson, ttlSeconds })` queues the
-  caller for an unranked match. A subject waits in one queue at a time, so
+  caller for an unranked match of at least two players. A subject waits in one queue at a time, so
   joining replaces its queued ticket.
 - `cancel_ticket({ ticketId })`
 - `join_room({ roomId })` marks the caller's reserved seat joined.
@@ -98,14 +98,9 @@ Client reducers:
 Administrator reducers:
 
 - `set_rating({ pool, subject, rating })`
-- `update_config({ defaultTicketTtlSeconds, maxMatchSize, readyTimeoutSeconds, retentionSeconds })`
+- `update_config({ defaultTicketTtlSeconds, maxMatchSize, readyTimeoutSeconds, activeTimeoutSeconds, retentionSeconds })`
 - `add_lobby_admin({ identity })` and `remove_lobby_admin({ identity })`. The
   last administrator cannot be removed.
-
-Procedure:
-
-- `get_lobby_status()` returns the configured defaults and queued, ready, and
-  active counts.
 
 Views:
 
@@ -123,12 +118,13 @@ Views:
 
 Host helpers, called with `ctx.as.lobby` or `tx.as.lobby`:
 
-- `joinQueueForSubject`, `joinRankedQueueForSubject`, and
-  `cancelTicketForSubject`.
+- `joinQueueForSubject`, `joinRankedQueueForSubject` (`matchSize` must be 2),
+  and `cancelTicketForSubject`. Both joins return the new ticket and, if it
+  matched, its room.
 - `joinRoomForSubject` and `leaveRoomForSubject`.
 - `reportMatchResult({ roomId, winnerSubject })` records the result of an
-  active two-player room, updates both ratings, and closes the room. Omit
-  `winnerSubject` for a draw.
+  active ranked room, updates both ratings, and closes the room. Omit
+  `winnerSubject` for a draw. Unranked rooms close with `closeRoom`.
 - `closeRoom(tx, roomId)` closes a room without a result.
 
 Every failure throws a code from the exported `errors` object.
@@ -145,7 +141,9 @@ Matching is deterministic:
 
 - tickets match only within the same `pool`
 - tickets match only with the same `matchSize`
-- an indexed `(pool, status, createdAt)` scan selects the oldest eligible tickets
+- tickets match only with the same ranked or unranked queue
+- an indexed `(pool, status, ranked, matchSize, createdAt)` scan selects the
+  oldest unexpired tickets
 - matched tickets create one room and one reserved seat per ticket
 - rooms become `Active` when every reserved seat joins
 
@@ -154,7 +152,9 @@ the metadata when applying product-specific rules.
 
 Ranked queues use a 1,000 starting rating and a widening rating band: 100
 points initially, 50 more for each 10 seconds waited, capped at 800. The oldest
-ticket that can fill a match takes the closest ratings in its rating pool. A
+ticket that can fill a match takes the closest ratings in its rating pool.
+Matching runs when a ticket joins and again on every sweep, so waiting players
+match once their bands overlap. A
 host reports a two-player result through `reportMatchResult` after validating
 its game-specific completion rules; seats that left still receive the result.
 Results update both players with Elo K=32.
@@ -164,8 +164,11 @@ Results update both players with Elo K=32.
 A scheduled sweep runs every 15 seconds and handles up to 500 rows per step:
 
 - queued tickets past their expiry become `Expired`
+- ranked pools with queued tickets are matched again
 - `Ready` rooms whose seats are not all joined within `readyTimeoutSeconds`
-  (default 120) become `Abandoned`
+  (default 120) become `Abandoned`, and joins after that time fail
+- `Active` rooms not closed within `activeTimeoutSeconds` (default six hours)
+  become `Abandoned`
 - cancelled and expired tickets, closed and abandoned rooms with their seats
   and tickets, and match results are deleted after `retentionSeconds`
   (default one hour)

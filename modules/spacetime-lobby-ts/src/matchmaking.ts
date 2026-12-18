@@ -1,6 +1,7 @@
 export const DEFAULT_RATING = 1000;
 export const MIN_RATING = 100;
 export const MAX_RATING = 5000;
+export const RANKED_MATCH_SIZE = 2;
 
 const ELO_K = 32;
 const RANKED_INITIAL_BAND = 100;

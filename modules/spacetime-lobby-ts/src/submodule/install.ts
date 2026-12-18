@@ -11,6 +11,7 @@ export function install(ctx: ReducerModuleCtx) {
       defaultTicketTtlSeconds: 60,
       maxMatchSize: 16,
       readyTimeoutSeconds: 120,
+      activeTimeoutSeconds: 6 * 60 * 60,
       retentionSeconds: 60 * 60,
       updatedAt: ctx.timestamp,
     });

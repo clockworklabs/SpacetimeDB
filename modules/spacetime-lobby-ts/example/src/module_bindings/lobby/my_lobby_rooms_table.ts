@@ -21,7 +21,7 @@ export default __t.row({
     return LobbyRoomStatus;
   },
   capacity: __t.u32(),
-  metadataJson: __t.option(__t.string()).name("metadata_json"),
+  ratingPool: __t.option(__t.string()).name("rating_pool"),
   createdAt: __t.timestamp().name("created_at"),
   updatedAt: __t.timestamp().name("updated_at"),
   closedAt: __t.option(__t.timestamp()).name("closed_at"),

@@ -25,7 +25,6 @@ export default __t.row({
   ranked: __t.bool(),
   rating: __t.option(__t.i32()),
   ratingPool: __t.option(__t.string()).name("rating_pool"),
-  partyId: __t.option(__t.string()).name("party_id"),
   attributesJson: __t.option(__t.string()).name("attributes_json"),
   roomId: __t.option(__t.u64()).name("room_id"),
   createdAt: __t.timestamp().name("created_at"),
