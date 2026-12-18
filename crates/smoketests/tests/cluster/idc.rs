@@ -546,6 +546,358 @@ fn idc_generated_receiver_types_are_scoped_by_dependency() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+// A module that is both sender and receiver: it depends on its own database, and its `outbox!`
+// table comes from bindings generated from that module. Each version of the module joins a
+// receiver to a sender, so the receiver can change while the sender still uses the old bindings.
+
+const SELF_RECEIVER_V1: &str = r#"
+#[spacetimedb::table(accessor = ping_log)]
+pub struct PingLog {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    sender: spacetimedb::Identity,
+    body: String,
+    seq: u32,
+}
+
+#[spacetimedb::reducer]
+pub fn receive_ping(ctx: &spacetimedb::ReducerContext, body: String, seq: u32) {
+    ctx.db.ping_log().insert(PingLog {
+        id: 0,
+        sender: ctx.sender(),
+        body,
+        seq,
+    });
+}
+"#;
+
+/// Adds a parameter of a new type.
+const SELF_RECEIVER_V2: &str = r#"
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub enum Priority {
+    Low,
+    High,
+}
+
+#[spacetimedb::table(accessor = ping_log)]
+pub struct PingLog {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    sender: spacetimedb::Identity,
+    body: String,
+    seq: u32,
+    priority: Priority,
+}
+
+#[spacetimedb::reducer]
+pub fn receive_ping(ctx: &spacetimedb::ReducerContext, body: String, seq: u32, priority: Priority) {
+    ctx.db.ping_log().insert(PingLog {
+        id: 0,
+        sender: ctx.sender(),
+        body,
+        seq,
+        priority,
+    });
+}
+"#;
+
+/// Changes the parameter's type by adding a variant.
+const SELF_RECEIVER_V3: &str = r#"
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub enum Priority {
+    Low,
+    High,
+    Urgent,
+}
+
+#[spacetimedb::table(accessor = ping_log)]
+pub struct PingLog {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    sender: spacetimedb::Identity,
+    body: String,
+    seq: u32,
+    priority: Priority,
+}
+
+#[spacetimedb::reducer]
+pub fn receive_ping(ctx: &spacetimedb::ReducerContext, body: String, seq: u32, priority: Priority) {
+    ctx.db.ping_log().insert(PingLog {
+        id: 0,
+        sender: ctx.sender(),
+        body,
+        seq,
+        priority,
+    });
+}
+"#;
+
+const SELF_SENDER_V1: &str = r#"
+mod remote_bindings;
+use remote_bindings::self_db;
+
+// The shorthand: the outbox table's columns come from the generated bindings.
+spacetimedb::outbox!(self_db::receive_ping, accessor = self_outbox, name = "self_wire_outbox");
+
+#[spacetimedb::table(accessor = ping_result)]
+pub struct PingResult {
+    #[primary_key]
+    msg_id: u64,
+    body: String,
+    seq: u32,
+    succeeded: bool,
+    error: Option<String>,
+}
+
+#[spacetimedb::reducer]
+pub fn enqueue_self_ping(ctx: &spacetimedb::ReducerContext, target: self_db::Identity, body: String, seq: u32) {
+    ctx.db.self_outbox().insert(ReceivePingOutbox {
+        msg_id: 0,
+        target,
+        body,
+        seq,
+    });
+}
+
+#[spacetimedb::reducer(on_result(self::self_outbox))]
+pub fn on_self_ping_result(ctx: &spacetimedb::ReducerContext, row: ReceivePingOutbox, result: Result<(), String>) {
+    ctx.db.ping_result().insert(PingResult {
+        msg_id: row.msg_id,
+        body: row.body,
+        seq: row.seq,
+        succeeded: result.is_ok(),
+        error: result.err(),
+    });
+}
+"#;
+
+/// Passes the parameter added in `SELF_RECEIVER_V2`. Its type comes from the bindings, and is
+/// distinct from the module's own `Priority`.
+const SELF_SENDER_V2: &str = r#"
+mod remote_bindings;
+use remote_bindings::self_db;
+
+spacetimedb::outbox!(self_db::receive_ping, accessor = self_outbox, name = "self_wire_outbox");
+
+#[spacetimedb::table(accessor = ping_result)]
+pub struct PingResult {
+    #[primary_key]
+    msg_id: u64,
+    body: String,
+    seq: u32,
+    succeeded: bool,
+    error: Option<String>,
+}
+
+#[spacetimedb::reducer]
+pub fn enqueue_self_ping(
+    ctx: &spacetimedb::ReducerContext,
+    target: self_db::Identity,
+    body: String,
+    seq: u32,
+    priority: self_db::Priority,
+) {
+    ctx.db.self_outbox().insert(ReceivePingOutbox {
+        msg_id: 0,
+        target,
+        body,
+        seq,
+        priority,
+    });
+}
+
+#[spacetimedb::reducer(on_result(self::self_outbox))]
+pub fn on_self_ping_result(ctx: &spacetimedb::ReducerContext, row: ReceivePingOutbox, result: Result<(), String>) {
+    ctx.db.ping_result().insert(PingResult {
+        msg_id: row.msg_id,
+        body: row.body,
+        seq: row.seq,
+        succeeded: result.is_ok(),
+        error: result.err(),
+    });
+}
+"#;
+
+struct SelfIdcTest {
+    test: Smoketest,
+    database: String,
+    identity: String,
+}
+
+impl SelfIdcTest {
+    /// Publishes `SELF_RECEIVER_V1` with `SELF_SENDER_V1`.
+    fn new() -> Self {
+        let test = Smoketest::builder().autopublish(false).build();
+        let database = format!("idc-self-{}", random_string());
+        std::fs::write(
+            test.project_dir.path().join("spacetime.json"),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "server": test.server_url,
+                "database": database,
+                "module-path": ".",
+                "dependencies": [{ "name": "self_db", "database": database }]
+            }))
+            .unwrap(),
+        )
+        .expect("failed to write spacetime.json");
+        let mut suite = Self {
+            test,
+            database,
+            identity: String::new(),
+        };
+
+        // Generating builds the module, so the sender is added only once its bindings exist.
+        suite.write(SELF_RECEIVER_V1, None);
+        let bindings = suite.generate();
+        assert!(bindings.contains("pub struct receive_ping;"), "{bindings}");
+        suite.write(SELF_RECEIVER_V1, Some(SELF_SENDER_V1));
+        suite.publish(&[]);
+
+        let response = suite
+            .test
+            .api_call("GET", &format!("/v1/database/{}/identity", suite.database))
+            .expect("failed to resolve database identity");
+        assert!(response.is_success(), "identity lookup failed for {}", suite.database);
+        suite.identity = response.text().expect("invalid database identity response");
+        suite.test.database_identity = Some(suite.identity.clone());
+        suite
+    }
+
+    fn write(&mut self, receiver: &str, sender: Option<&str>) {
+        let source = format!("use spacetimedb::Table;\n{receiver}{}", sender.unwrap_or_default());
+        self.test
+            .write_module_code(&source)
+            .expect("failed to write module code");
+    }
+
+    /// Regenerates the self bindings from the module as it is now, and returns them.
+    fn generate(&self) -> String {
+        self.test
+            .spacetime(&["generate", &self.database])
+            .expect("failed to generate bindings from the module itself");
+        let bindings_dir = self.test.project_dir.path().join("src/remote_bindings/self_db");
+        let mut files: Vec<_> = std::fs::read_dir(&bindings_dir)
+            .expect("generated self bindings are missing")
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        files
+            .into_iter()
+            .map(|file| std::fs::read_to_string(file).unwrap())
+            .collect()
+    }
+
+    fn publish(&self, extra_args: &[&str]) {
+        let mut args = vec!["publish", "--server", &self.test.server_url, "--yes=all"];
+        args.extend_from_slice(extra_args);
+        self.test
+            .spacetime(&args)
+            .expect("failed to publish the self-sending module");
+    }
+
+    fn rows(&self, sql: &str) -> Vec<serde_json::Value> {
+        let output = self
+            .test
+            .spacetime(&[
+                "sql",
+                "--no-config",
+                "--server",
+                &self.test.server_url,
+                "--format",
+                "json",
+                &self.database,
+                sql,
+            ])
+            .expect("failed to query IDC database");
+        let result: serde_json::Value = serde_json::from_str(&output).expect("invalid SQL JSON output");
+        result[0]["rows"].as_array().unwrap().clone()
+    }
+
+    /// Calls `enqueue_self_ping` and waits until the outbox is drained and `on_result` has run
+    /// for `body`.
+    fn send(&self, body: &str, args: &[&str]) {
+        let target = serde_json::to_string(&self.identity).unwrap();
+        let body_arg = serde_json::to_string(body).unwrap();
+        let mut call_args = vec![target.as_str(), body_arg.as_str()];
+        call_args.extend_from_slice(args);
+        self.test
+            .call("enqueue_self_ping", &call_args)
+            .expect("failed to enqueue self ping");
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let results = self.rows(&format!(
+                "SELECT succeeded, error FROM ping_result WHERE body = '{body}'"
+            ));
+            let pending = self.rows("SELECT msg_id FROM self_wire_outbox");
+            if !results.is_empty() && pending.is_empty() {
+                assert_eq!(results, vec![serde_json::json!([true, [1, []]])]);
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "self IDC did not finish for {body}: results={results:?}, pending={pending:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[test]
+fn idc_outbox_macro_delivers_to_own_module_through_self_generated_bindings() {
+    let suite = SelfIdcTest::new();
+    suite.send("hello-self", &["7"]);
+
+    // The module called itself, so the receiver sees its own identity as the sender.
+    let delivered = suite.rows("SELECT sender, body, seq FROM ping_log");
+    assert_eq!(delivered.len(), 1, "{delivered:?}");
+    let identity_hex = suite.identity.trim().trim_start_matches("0x");
+    assert!(delivered[0][0].to_string().contains(identity_hex), "{delivered:?}");
+    assert_eq!(delivered[0][1], "hello-self");
+    assert_eq!(delivered[0][2], 7);
+}
+
+#[test]
+fn idc_self_outbox_follows_regenerated_bindings_after_reducer_changes() {
+    let mut suite = SelfIdcTest::new();
+    suite.send("before-update", &["1"]);
+
+    // Add a parameter. The sender still uses the old bindings, so the module builds and
+    // `generate` can read the new signature from it.
+    suite.write(SELF_RECEIVER_V2, Some(SELF_SENDER_V1));
+    let bindings = suite.generate();
+    assert!(bindings.contains("pub priority: "), "{bindings}");
+    assert!(bindings.contains("#[sats(name = \"self_db.Priority\")]"), "{bindings}");
+    suite.write(SELF_RECEIVER_V2, Some(SELF_SENDER_V2));
+    // The outbox! table gains a column with no default, so its rows can't be migrated.
+    suite.publish(&["--delete-data=on-conflict"]);
+    // Variants are passed by tag: the canonical names are `low` and `high`.
+    suite.send("added-param", &["2", "[1, []]"]);
+    assert_eq!(
+        suite.rows("SELECT body, seq, priority FROM ping_log"),
+        vec![serde_json::json!(["added-param", 2, [1, []]])],
+    );
+
+    // Add a variant to the parameter's type. The sender needs no change, and both the receiver's
+    // table and the outbox table migrate in place, so the earlier delivery stays.
+    suite.write(SELF_RECEIVER_V3, Some(SELF_SENDER_V2));
+    let bindings = suite.generate();
+    assert!(bindings.contains("Urgent"), "{bindings}");
+    suite.publish(&[]);
+    suite.send("changed-type", &["3", "[2, []]"]);
+    assert_eq!(
+        suite.rows("SELECT body, seq, priority FROM ping_log"),
+        vec![
+            serde_json::json!(["added-param", 2, [1, []]]),
+            serde_json::json!(["changed-type", 3, [2, []]]),
+        ],
+    );
+}
+
 impl IdcTest {
     /// Publishes a receiver and a sender fixture. The suffix picks the language: `-ts` for
     /// TypeScript, `-cs` for C#, `-cpp` for C++, none for Rust.
