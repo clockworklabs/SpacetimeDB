@@ -21,12 +21,24 @@ Covered cases:
 - wrong request arg type
 - missing return
 - wrong return type
-- forbidden `HandlerContext::sender()`
 - forbidden `HandlerContext::connection_id`
 - forbidden `HandlerContext::db`
 - router authored with args
 - router wrong return type
 - router misuse in a non-function position
+
+## IDC Coverage
+
+The `idc` suite builds modules against the generated receiver bindings in
+`crates/bindings-cpp/tests/fixtures/idc_receiver`. The codegen test
+`cpp_receiver_fixtures_are_up_to_date` keeps those headers in sync with the generator;
+regenerate them with `SPACETIMEDB_UPDATE_FIXTURES=1 cargo test -p spacetimedb-codegen --test cpp_receiver`.
+
+Covered cases:
+- bindings for two dependencies used side by side, with a same-named local type
+- an identity from one dependency used for another
+- an implicit conversion from a plain `Identity`
+- outbox and regular tables sharing a row type, each keeping its own access rules
 
 ## Run
 

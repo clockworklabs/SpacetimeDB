@@ -74,15 +74,17 @@ use crate::config::{V8Config, V8HeapPolicyConfig};
 use crate::host::host_controller::CallProcedureReturn;
 use crate::host::instance_env::{ChunkPool, InstanceEnv, TxSlot};
 use crate::host::module_host::{
-    call_identity_connected, init_database, ClientConnectedError, HttpHandlerCallError, OneOffQueryRequest, SqlCommand,
-    SqlCommandResult, ViewCommand, ViewCommandMetric, ViewCommandResult,
+    call_allow_file_delete, call_identity_connected, init_database, ClientConnectedError, FileDeleteOutcome,
+    HttpHandlerCallError, OneOffQueryRequest, SqlCommand, SqlCommandResult, ViewCommand, ViewCommandMetric,
+    ViewCommandResult,
 };
 use crate::host::scheduler::{CallScheduledFunctionResult, ScheduledFunctionParams};
 use crate::host::wasm_common::instrumentation::CallTimes;
 use crate::host::wasm_common::module_host_actor::{
     AnonymousViewOp, DescribeError, EnergyStats, ExecutionError, ExecutionResult, ExecutionStats, ExecutionTimings,
-    HttpHandlerExecuteResult, HttpHandlerOp, InstanceCommon, InstanceOp, ProcedureExecuteResult, ProcedureOp,
-    ReducerExecuteResult, ReducerOp, ReducerSuccessAction, ViewExecuteResult, ViewOp, WasmInstance,
+    HttpHandlerExecuteResult, HttpHandlerOp, InstanceCommon, InstanceOp, MigrationExecuteResult, MigrationOp,
+    ProcedureExecuteResult, ProcedureOp, ReducerExecuteResult, ReducerOp, ReducerSuccessAction, ViewExecuteResult,
+    ViewOp, WasmInstance,
 };
 use crate::host::wasm_common::{RowIters, TimingSpanSet};
 use crate::host::{
@@ -103,7 +105,7 @@ use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api_messages::energy::FunctionBudget;
 use spacetimedb_datastore::locking_tx_datastore::FuncCallType;
 use spacetimedb_datastore::traits::Program;
-use spacetimedb_lib::{ConnectionId, Identity, RawModuleDef, Timestamp};
+use spacetimedb_lib::{ConnectionId, FileRef, Identity, RawModuleDef, Timestamp};
 use spacetimedb_schema::auto_migrate::MigrationPolicy;
 use spacetimedb_schema::def::ModuleDef;
 use spacetimedb_schema::identifier::NamespacedIdentifier;
@@ -200,7 +202,7 @@ impl V8RuntimeInner {
     fn init() -> Self {
         // If the number in the name of this function is changed, update the version
         // of the `deno_core_icudata` dep to match the number in the function name.
-        v8::icu::set_common_data_77(deno_core_icudata::ICU_DATA).ok();
+        v8::icu::set_common_data_78(deno_core_icudata::ICU_DATA).ok();
         // Set a default locale for functions like `toLocaleString()`.
         // en-001 is "International English". <https://www.ctrl.blog/entry/en-001.html>
         v8::icu::set_default_locale("en-001");
@@ -209,11 +211,11 @@ impl V8RuntimeInner {
         // as we intend to run on a single core.
         // Per the docs, `new_single_threaded_default_platform` requires
         // that we pass `--single-threaded`.
-        let mut flags = "--single-threaded".to_owned();
+        let flags = "--single-threaded --enforce-global-heap-limit --maximum-global-heap-limit-factor=1";
+        v8::V8::set_flags_from_string(flags);
         if let Ok(env_flags) = std::env::var("STDB_V8_FLAGS") {
-            flags.extend([" ", &env_flags]);
+            v8::V8::set_flags_from_string(&env_flags);
         }
-        v8::V8::set_flags_from_string(&flags);
         let platform = v8::new_single_threaded_default_platform(false).make_shared();
         // Initialize V8. Internally, this uses a global lock so it's safe that we don't.
         v8::V8::initialize_platform(platform);
@@ -293,6 +295,10 @@ impl JsModule {
 
     pub fn scheduler(&self) -> &Scheduler {
         self.common.scheduler()
+    }
+
+    pub fn idc_sender(&self) -> super::idc_actor::IdcActorSender {
+        self.common.idc_sender()
     }
 
     pub fn info(&self) -> Arc<ModuleInfo> {
@@ -498,6 +504,15 @@ impl JsMainInstance {
         self.request(UpdateEnvironmentRequest { environment }).await
     }
 
+    pub async fn insert_uploaded_file(
+        &self,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    ) -> anyhow::Result<crate::host::module_host::UploadedFileRecorded> {
+        self.request(InsertUploadedFileRequest { row, upload, uploader }).await
+    }
+
     pub async fn call_reducer(&self, params: CallReducerParams) -> ReducerCallResult {
         self.request(CallReducerRequest { params }).await.result
     }
@@ -528,6 +543,13 @@ impl JsMainInstance {
         self.request(ScheduledReducerRequest { params }).await
     }
 
+    pub(in crate::host) async fn run_idc_callback_and_cleanup(
+        &self,
+        msg: crate::host::idc_actor::DeliveredMessage,
+    ) -> anyhow::Result<()> {
+        self.request(RunIdcCallbackAndCleanupRequest { msg }).await
+    }
+
     pub(in crate::host) async fn enqueue_reducer(&self, params: CallReducerParams, on_panic: JsFatalHook) {
         self.send_detached_request(
             "call_reducer",
@@ -548,6 +570,20 @@ impl JsMainInstance {
         self.request(CallIdentityConnectedRequest {
             caller_auth,
             caller_connection_id,
+        })
+        .await
+    }
+
+    pub async fn call_allow_file_delete(
+        &self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    ) -> Result<FileDeleteOutcome, ReducerCallError> {
+        self.request(CallAllowFileDeleteRequest {
+            caller_identity,
+            caller_connection_id,
+            file_ref,
         })
         .await
     }
@@ -668,6 +704,14 @@ js_main_request! {
 }
 
 js_main_request! {
+    InsertUploadedFileRequest {
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    } => "insert_uploaded_file", anyhow::Result<crate::host::module_host::UploadedFileRecorded>, InsertUploadedFile
+}
+
+js_main_request! {
     CallReducerRequest {
         params: CallReducerParams,
     } => "call_reducer", ReducerCallResultWithTxOffset, CallReducer
@@ -688,6 +732,12 @@ js_main_request! {
 }
 
 js_main_request! {
+    RunIdcCallbackAndCleanupRequest {
+        msg: crate::host::idc_actor::DeliveredMessage,
+    } => "run_idc_callback_and_cleanup", anyhow::Result<()>, RunIdcCallbackAndCleanup
+}
+
+js_main_request! {
     ClearAllClientsRequest => "clear_all_clients", anyhow::Result<()>, ClearAllClients
 }
 
@@ -696,6 +746,14 @@ js_main_request! {
         caller_auth: ConnectionAuthCtx,
         caller_connection_id: ConnectionId,
     } => "call_identity_connected", Result<(), ClientConnectedError>, CallIdentityConnected
+}
+
+js_main_request! {
+    CallAllowFileDeleteRequest {
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    } => "call_allow_file_delete", Result<FileDeleteOutcome, ReducerCallError>, CallAllowFileDelete
 }
 
 js_main_request! {
@@ -864,6 +922,13 @@ enum JsMainWorkerRequest {
         reply_tx: JsReplyTx<anyhow::Result<UpdateEnvironmentResult>>,
         environment: std::collections::BTreeMap<String, String>,
     },
+    /// See [`JsMainInstance::insert_uploaded_file`].
+    InsertUploadedFile {
+        reply_tx: JsReplyTx<anyhow::Result<crate::host::module_host::UploadedFileRecorded>>,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    },
     /// See [`JsMainInstance::call_reducer`].
     CallReducer {
         reply_tx: JsReplyTx<ReducerCallResultWithTxOffset>,
@@ -885,6 +950,10 @@ enum JsMainWorkerRequest {
     ScheduledReducer {
         reply_tx: JsReplyTx<CallScheduledFunctionResult>,
         params: ScheduledFunctionParams,
+    },
+    RunIdcCallbackAndCleanup {
+        reply_tx: JsReplyTx<anyhow::Result<()>>,
+        msg: crate::host::idc_actor::DeliveredMessage,
     },
     /// See [`JsMainInstance::call_view`].
     CallView {
@@ -914,6 +983,13 @@ enum JsMainWorkerRequest {
         reply_tx: JsReplyTx<Result<(), ClientConnectedError>>,
         caller_auth: ConnectionAuthCtx,
         caller_connection_id: ConnectionId,
+    },
+    /// See [`JsMainInstance::call_allow_file_delete`].
+    CallAllowFileDelete {
+        reply_tx: JsReplyTx<Result<FileDeleteOutcome, ReducerCallError>>,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
     },
     /// See [`JsMainInstance::call_identity_disconnected`].
     CallIdentityDisconnected {
@@ -1476,6 +1552,14 @@ fn handle_main_worker_request(
                 (res, false)
             })
         }
+        JsMainWorkerRequest::InsertUploadedFile {
+            reply_tx,
+            row,
+            upload,
+            uploader,
+        } => handle_worker_request("insert_uploaded_file", reply_tx, || {
+            instance_common.insert_uploaded_file(row, upload, uploader, inst)
+        }),
         JsMainWorkerRequest::CallReducer { reply_tx, params } => {
             handle_worker_request("call_reducer", reply_tx, || {
                 let mut call_reducer = |tx, params| instance_common.call_reducer_with_tx(tx, params, inst);
@@ -1501,6 +1585,11 @@ fn handle_main_worker_request(
             handle_worker_request("scheduled_reducer", reply_tx, || {
                 let (res, trapped) = instance_common.call_scheduled_reducer(params, inst);
                 (res, trapped)
+            })
+        }
+        JsMainWorkerRequest::RunIdcCallbackAndCleanup { reply_tx, msg } => {
+            handle_worker_request("run_idc_callback_and_cleanup", reply_tx, || {
+                instance_common.run_idc_callback_and_cleanup(msg, inst)
             })
         }
         JsMainWorkerRequest::CallView { reply_tx, cmd } => handle_worker_request("call_view", reply_tx, || {
@@ -1545,6 +1634,27 @@ fn handle_main_worker_request(
             };
             let mut trapped = false;
             let res = call_identity_connected(caller_auth, caller_connection_id, &info, call_reducer, &mut trapped);
+            (res, trapped)
+        }),
+        JsMainWorkerRequest::CallAllowFileDelete {
+            reply_tx,
+            caller_identity,
+            caller_connection_id,
+            file_ref,
+        } => handle_worker_request("call_allow_file_delete", reply_tx, || {
+            let call_reducer = |tx, params| {
+                let (res, trapped) = instance_common.call_reducer_with_tx(tx, params, inst);
+                (res.result, trapped)
+            };
+            let mut trapped = false;
+            let res = call_allow_file_delete(
+                caller_identity,
+                caller_connection_id,
+                file_ref,
+                &info,
+                call_reducer,
+                &mut trapped,
+            );
             (res, trapped)
         }),
         JsMainWorkerRequest::CallIdentityDisconnected {
@@ -1715,15 +1825,38 @@ where
                     Either::Left(module) => (module.replica_ctx(), module.scheduler()),
                     Either::Right(mcc) => (&mcc.replica_ctx, &mcc.scheduler),
                 };
-                let instance_env = InstanceEnv::new(replica_ctx.clone(), scheduler.clone());
+                let idc_sender = match &generation_module_or_mcc {
+                    Either::Left(module) => module.idc_sender(),
+                    Either::Right(mcc) => mcc.idc_sender.clone(),
+                };
+                let instance_env = InstanceEnv::new(replica_ctx.clone(), scheduler.clone(), idc_sender);
                 scope.set_slot(JsInstanceEnv::new(instance_env));
 
+                let scope: &mut PinScope<'_, '_> = scope;
                 let startup_result = panic::catch_unwind(AssertUnwindSafe(|| {
-                    catch_exception(scope, |scope| Ok(builtins::evaluate_builtins(scope)?))
-                        .expect("our builtin code shouldn't error");
+                    let terminator = error::RemoteTerminator::new(scope);
+                    let near_heap_limit_callback = |current: usize, initial: usize| {
+                        // As in common_call, give V8 headroom to honor termination
+                        // instead of reaching its process-fatal hard heap limit.
+                        terminator.terminate_execution(ExceededMemoryLimit { current, initial }.into());
+                        current.saturating_mul(2)
+                    };
+                    let result = with_near_heap_limit_callback(
+                        scope,
+                        heap_policy.heap_limit_bytes,
+                        near_heap_limit_callback,
+                        |scope| {
+                            catch_exception(scope, |scope| Ok(builtins::evaluate_builtins(scope)?))?;
 
-                    // Setup the JS module, find call_reducer, and maybe build the module.
-                    startup_instance_worker(scope, program.clone(), generation_module_or_mcc)
+                            // Protect compilation, evaluation, and schema extraction,
+                            // including when recreating a worker's isolate.
+                            startup_instance_worker(scope, program.clone(), generation_module_or_mcc)
+                        },
+                    );
+                    match terminator.flag.clear() {
+                        Some(err) => Err(err),
+                        None => result,
+                    }
                 }));
 
                 let (hooks, module_common) = match startup_result {
@@ -2021,6 +2154,16 @@ impl WasmInstance for V8Instance<'_, '_, '_> {
         });
         (result, None)
     }
+
+    // TODO: migrations aren't supported in JS modules yet.
+    fn call_migration(&mut self, _op: MigrationOp<'_>, _budget: FunctionBudget) -> MigrationExecuteResult {
+        ExecutionResult {
+            stats: ExecutionStats::default(),
+            call_result: Err(ExecutionError::Trap(anyhow::anyhow!(
+                "migrations are not supported in JS modules"
+            ))),
+        }
+    }
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -2106,7 +2249,7 @@ where
                 // Must be called *after* we check `has_terminated()`, or else it will
                 // cause it to return `false`.
                 scope.cancel_terminate_execution();
-                let e = e.unwrap_or_else(|unknown| termination_error.unwrap_or_else(|| unknown.into()));
+                let e = termination_error.unwrap_or_else(|| e.unwrap_or_else(Into::into));
                 ExecutionError::Recoverable(e)
             } else {
                 // We cannot continue.

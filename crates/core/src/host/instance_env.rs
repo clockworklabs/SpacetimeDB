@@ -1,3 +1,4 @@
+use super::idc_actor::IdcActorSender;
 use super::scheduler::{get_schedule_from_row, scheduled_row_hash, ScheduleError, Scheduler};
 use crate::database_logger::{BacktraceFrame, BacktraceProvider, LogLevel, ModuleBacktrace, Record};
 use crate::db::relational_db::{MutTx, RelationalDB};
@@ -44,11 +45,17 @@ use std::vec::IntoIter;
 pub struct InstanceEnv {
     pub replica_ctx: Arc<ReplicaContext>,
     pub scheduler: Scheduler,
+    pub idc_sender: IdcActorSender,
     pub tx: TxSlot,
     /// The timestamp the current function began running.
     pub start_time: Timestamp,
     /// The instant the current function began running.
     pub start_instant: Instant,
+    /// When the current transaction began: when a reducer began running, or when a procedure
+    /// started the transaction.
+    tx_start_time: Timestamp,
+    /// The bytes of the files the current transaction has created.
+    tx_created_file_bytes: u64,
     /// The type of the last, including current, function to be executed by this environment.
     pub func_type: FuncCallType,
     /// The name of the last, including current, function to be executed by this environment.
@@ -202,10 +209,10 @@ impl ChunkedWriter {
         self.chunks
     }
 
-    pub fn collect_iter(
+    pub fn collect_iter<T: ToBsatn>(
         pool: &mut ChunkPool,
-        iter: impl Iterator<Item = impl ToBsatn>,
-    ) -> (Vec<Vec<u8>>, usize, usize) {
+        iter: impl Iterator<Item = Result<T, DatastoreError>>,
+    ) -> Result<(Vec<Vec<u8>>, usize, usize), DatastoreError> {
         // Track the number of rows and the number of bytes scanned by the iterator.
         let mut rows_scanned = 0;
         let mut bytes_scanned = 0;
@@ -214,6 +221,7 @@ impl ChunkedWriter {
         // Consume the iterator, serializing each `item`,
         // while allowing a chunk to be created at boundaries.
         for item in iter {
+            let item = item?;
             // Write the item directly to the BSATN `chunked_writer` buffer.
             item.to_bsatn_extend(&mut chunked_writer.curr).unwrap();
             // Flush at item boundaries.
@@ -227,18 +235,21 @@ impl ChunkedWriter {
         // Update (BSATN) bytes scanned
         bytes_scanned += chunks.iter().map(|chunk| chunk.len()).sum::<usize>();
 
-        (chunks, rows_scanned, bytes_scanned)
+        Ok((chunks, rows_scanned, bytes_scanned))
     }
 }
 
 // Generic 'instance environment' delegated to from various host types.
 impl InstanceEnv {
-    pub fn new(replica_ctx: Arc<ReplicaContext>, scheduler: Scheduler) -> Self {
+    pub fn new(replica_ctx: Arc<ReplicaContext>, scheduler: Scheduler, idc_sender: IdcActorSender) -> Self {
         Self {
             replica_ctx,
             scheduler,
+            idc_sender,
             tx: TxSlot::default(),
             start_time: Timestamp::now(),
+            tx_start_time: Timestamp::now(),
+            tx_created_file_bytes: 0,
             start_instant: Instant::now(),
             // arbitrary - change if we need to recognize that an `InstanceEnv` has never
             // run a function
@@ -261,6 +272,8 @@ impl InstanceEnv {
     pub fn start_funcall(&mut self, name: NamespacedIdentifier, ts: Timestamp, func_type: FuncCallType) {
         self.procedure_confirmed_reads = true;
         self.start_time = ts;
+        self.tx_start_time = ts;
+        self.tx_created_file_bytes = 0;
         self.start_instant = Instant::now();
         self.func_type = func_type;
         self.func_name = Some(name);
@@ -354,8 +367,9 @@ impl InstanceEnv {
             .iter(ST_MODULE_ID)
             .map_err(DBError::from)?
             .next()
-            .ok_or_else(|| fail("database program is not initialized"))?;
-        let current_hash = spacetimedb_datastore::system_tables::read_hash_from_col(row, StModuleFields::ProgramHash)
+            .ok_or_else(|| fail("database program is not initialized"))?
+            .map_err(DBError::from)?;
+        let current_hash = spacetimedb_datastore::system_tables::read_hash_from_col(&row, StModuleFields::ProgramHash)
             .map_err(DBError::from)?;
         if current_hash != *hash {
             return Err(fail("module was replaced while this function was running"));
@@ -428,7 +442,7 @@ impl InstanceEnv {
     /// and return the full length of the BSATN.
     ///
     /// Assumes that the full encoding of `cols` will fit in `buffer`.
-    fn project_cols_bsatn(buffer: &mut [u8], cols: ColList, row_ref: RowRef<'_>) -> usize {
+    fn project_cols_bsatn(buffer: &mut [u8], cols: ColList, row_ref: &RowRef<'_>) -> usize {
         // We get back a col-list with the columns with generated values.
         // Write those back to `buffer` and then the encoded length to `row_len`.
         let (_, count) = CountWriter::run(buffer, |writer| {
@@ -460,7 +474,7 @@ impl InstanceEnv {
         let (row_len, row_ptr, insert_flags) = stdb
             .insert(tx, table_id, buffer)
             .map(|(gen_cols, row_ref, insert_flags)| {
-                let row_len = Self::project_cols_bsatn(buffer, gen_cols, row_ref);
+                let row_len = Self::project_cols_bsatn(buffer, gen_cols, &row_ref);
                 (row_len, row_ref.pointer(), insert_flags)
             })
             .inspect_err(
@@ -484,7 +498,9 @@ impl InstanceEnv {
                 self.schedule_row(stdb, tx, table_id, row_ptr)?;
             }
             if insert_flags.is_outbox_table {
-                tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
+                let msg = tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
+                // The actor rechecks committed state, so a rolled-back insert is harmless.
+                let _ = self.idc_sender.send(msg);
             }
         }
 
@@ -547,7 +563,7 @@ impl InstanceEnv {
         let (row_len, row_ptr, update_flags) = stdb
             .update(tx, table_id, index_id, buffer)
             .map(|(gen_cols, row_ref, update_flags)| {
-                let row_len = Self::project_cols_bsatn(buffer, gen_cols, row_ref);
+                let row_len = Self::project_cols_bsatn(buffer, gen_cols, &row_ref);
                 (row_len, row_ref.pointer(), update_flags)
             })
             .inspect_err(
@@ -566,13 +582,8 @@ impl InstanceEnv {
                 },
             )?;
 
-        if update_flags.has_post_write_work() {
-            if update_flags.is_scheduler_table {
-                self.schedule_row(stdb, tx, table_id, row_ptr)?;
-            }
-            if update_flags.is_outbox_table {
-                tx.record_outbox_insert(table_id, row_ptr).map_err(DBError::from)?;
-            }
+        if update_flags.is_scheduler_table {
+            self.schedule_row(stdb, tx, table_id, row_ptr)?;
         }
         tx.metrics.bytes_written += buffer.len();
         tx.metrics.rows_updated += 1;
@@ -593,7 +604,10 @@ impl InstanceEnv {
         let (table_id, _, iter) = stdb.index_scan_point(tx, index_id, point)?;
         Self::require_module_table(table_id)?;
         // Re. `SmallVec`, `delete_by_field` only cares about 1 element, so optimize for that.
-        let rows_to_delete = iter.map(|row_ref| row_ref.pointer()).collect::<SmallVec<[_; 1]>>();
+        let rows_to_delete = iter
+            .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+            .collect::<Result<SmallVec<[_; 1]>, DatastoreError>>()
+            .map_err(DBError::from)?;
 
         Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
     }
@@ -615,8 +629,14 @@ impl InstanceEnv {
         Self::require_module_table(table_id)?;
         // Re. `SmallVec`, `delete_by_field` only cares about 1 element, so optimize for that.
         let rows_to_delete = match iter {
-            IndexScanPointOrRange::Point(_, iter) => iter.map(|row_ref| row_ref.pointer()).collect(),
-            IndexScanPointOrRange::Range(iter) => iter.map(|row_ref| row_ref.pointer()).collect(),
+            IndexScanPointOrRange::Point(_, iter) => iter
+                .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+                .collect::<Result<_, DatastoreError>>()
+                .map_err(DBError::from)?,
+            IndexScanPointOrRange::Range(iter) => iter
+                .map(|row_ref| row_ref.map(|rr| rr.pointer()))
+                .collect::<Result<_, DatastoreError>>()
+                .map_err(DBError::from)?,
         };
 
         Ok(Self::datastore_delete_by_index_scan(stdb, tx, table_id, rows_to_delete))
@@ -672,6 +692,109 @@ impl InstanceEnv {
 
         // Delete them and return how many we deleted.
         Ok(stdb.delete_by_rel(tx, table_id, relation))
+    }
+
+    /// Refuses a file operation that changes the database from a view, which runs in a mutable
+    /// transaction only so that its results can be materialized.
+    fn require_not_view(&self) -> Result<(), NodesError> {
+        match self.func_type {
+            FuncCallType::View(_) => Err(NodesError::ReadOnlyTransaction),
+            _ => Ok(()),
+        }
+    }
+
+    /// Records that a view reads the file `id`, so it's re-evaluated when that file changes.
+    fn record_file_read(&self, tx: &mut MutTxId, id: spacetimedb_lib::FileId) {
+        use spacetimedb_datastore::system_tables::{StFileFields, ST_FILE_ID};
+        let id = AlgebraicValue::U128(id.0.into());
+        tx.record_column_eq(&self.func_type, ST_FILE_ID, StFileFields::FileId.into(), id);
+    }
+
+    /// Creates a file from `bytes` in the current transaction, and returns its ID.
+    ///
+    /// The bytes are staged in the transaction, and so in the commitlog, until the host persists them,
+    /// so the database's [`FileLimits`](crate::db::files::FileLimits) apply.
+    pub fn file_create(
+        &mut self,
+        bytes: &[u8],
+        content_type: Option<String>,
+    ) -> Result<spacetimedb_lib::FileId, NodesError> {
+        use crate::db::files::MAX_CREATED_FILE_BYTES;
+        self.require_not_view()?;
+        if bytes.len() > MAX_CREATED_FILE_BYTES {
+            return Err(NodesError::FileTooLarge {
+                size: bytes.len(),
+                max: MAX_CREATED_FILE_BYTES,
+            });
+        }
+        if content_type
+            .as_deref()
+            .is_some_and(|ty| !spacetimedb_lib::file::is_valid_content_type(ty))
+        {
+            return Err(NodesError::InvalidContentType);
+        }
+        let files = self.relational_db().files().ok_or(NodesError::FilesUnavailable)?;
+        let created = self.tx_created_file_bytes + bytes.len() as u64;
+        let max = files.limits().max_tx_created_bytes;
+        if created > max {
+            return Err(NodesError::FileTooLarge {
+                size: created as usize,
+                max: max as usize,
+            });
+        }
+        if !files.has_room_to_stage(created) {
+            return Err(NodesError::FileStoreBusy);
+        }
+        let file_ref = {
+            let tx = &mut *self.get_tx()?;
+            let file_ref = crate::db::files::create_file(files, tx, bytes, content_type, self.tx_start_time)?;
+            tx.metrics.bytes_written += bytes.len();
+            file_ref
+        };
+        self.tx_created_file_bytes = created;
+        Ok(file_ref.id_unchecked())
+    }
+
+    /// Creates a new file that shares the bytes of the live file `source`, and returns its ID.
+    pub fn file_copy(&self, source: spacetimedb_lib::FileId) -> Result<spacetimedb_lib::FileId, NodesError> {
+        use crate::db::files::CopyFileError;
+        self.require_not_view()?;
+        let files = self.relational_db().files().ok_or(NodesError::FilesUnavailable)?;
+        let tx = &mut *self.get_tx()?;
+        match crate::db::files::copy_file(files, tx, source, self.tx_start_time) {
+            Ok(copy) => Ok(copy.id_unchecked()),
+            Err(CopyFileError::NoSuchFile) => Err(NodesError::NoSuchFile),
+            Err(CopyFileError::BytesMissing) => Err(NodesError::FileBytesMissing),
+            Err(CopyFileError::Db(e)) => Err(e.into()),
+        }
+    }
+
+    /// Deletes the live file `id`. Returns whether there was one.
+    pub fn file_delete(&self, id: spacetimedb_lib::FileId) -> Result<bool, NodesError> {
+        self.require_not_view()?;
+        let stdb = self.relational_db();
+        let tx = &mut *self.get_tx()?;
+        Ok(crate::db::files::delete_file(stdb, tx, id)?)
+    }
+
+    /// The metadata of the live file `id`, if any. It contains the file's reference, so the module
+    /// must authorize the requester before disclosing it.
+    pub fn file_metadata(
+        &self,
+        id: spacetimedb_lib::FileId,
+    ) -> Result<Option<spacetimedb_lib::FileMetadata>, NodesError> {
+        let tx = &mut *self.get_tx()?;
+        self.record_file_read(tx, id);
+        let row = crate::db::files::live_file_row(&*tx, id).map_err(DBError::from)?;
+        Ok(row.map(|row| row.metadata()))
+    }
+
+    /// Resolves a file's ID to its reference. The caller must authorize the requester before disclosing it.
+    pub fn file_reference(&self, id: spacetimedb_lib::FileId) -> Result<spacetimedb_lib::FileRef, NodesError> {
+        let tx = &mut *self.get_tx()?;
+        self.record_file_read(tx, id);
+        let row = crate::db::files::live_file_row(&*tx, id).map_err(DBError::from)?;
+        row.map(|row| row.file_ref()).ok_or(NodesError::NoSuchFile)
     }
 
     /// Deletes all rows in the table identified by `table_id`.
@@ -750,7 +873,7 @@ impl InstanceEnv {
         let iter = self.relational_db().iter_mut(tx, table_id)?;
 
         // Scan the index and serialize rows to BSATN.
-        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter);
+        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?;
 
         // Record the number of rows and the number of bytes scanned by the iterator.
         tx.metrics.bytes_scanned += bytes_scanned;
@@ -775,7 +898,7 @@ impl InstanceEnv {
         Self::require_module_table(table_id)?;
 
         // Scan the index and serialize rows to BSATN.
-        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter);
+        let (chunks, rows_scanned, bytes_scanned) = ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?;
 
         // Record the number of rows and the number of bytes scanned by the iterator.
         tx.metrics.index_seeks += 1;
@@ -807,8 +930,13 @@ impl InstanceEnv {
 
         // Scan the index and serialize rows to BSATN.
         let (point, (chunks, rows_scanned, bytes_scanned)) = match iter {
-            IndexScanPointOrRange::Point(point, iter) => (Some(point), ChunkedWriter::collect_iter(pool, iter)),
-            IndexScanPointOrRange::Range(iter) => (None, ChunkedWriter::collect_iter(pool, iter)),
+            IndexScanPointOrRange::Point(point, iter) => (
+                Some(point),
+                ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?,
+            ),
+            IndexScanPointOrRange::Range(iter) => {
+                (None, ChunkedWriter::collect_iter(pool, iter).map_err(DBError::from)?)
+            }
         };
 
         // Record the number of rows and the number of bytes scanned by the iterator.
@@ -852,7 +980,8 @@ impl InstanceEnv {
     // *before* requiring an async runtime. Otherwise, the v8 module host would have to call
     // on `tokio::runtime::Handle::try_current()` before being able to run the `get_tx()` check.
 
-    pub fn start_mutable_tx(&mut self) -> Result<(), NodesError> {
+    /// Starts a procedure's transaction, and returns when it started.
+    pub fn start_mutable_tx(&mut self) -> Result<Timestamp, NodesError> {
         if self.get_tx().is_ok() {
             return Err(NodesError::WouldBlockTransaction(
                 super::AbiCall::ProcedureStartMutTransaction,
@@ -862,10 +991,18 @@ impl InstanceEnv {
         let tx = self
             .relational_db()
             .begin_mut_tx(IsolationLevel::Serializable, Workload::Procedure);
+        // Checked after acquiring the lock, so that `HostController::exit_module_host`
+        // can wait for procedure transactions by acquiring the lock itself.
+        if self.replica_ctx.procedures_running.is_cancelled() {
+            self.rollback_procedure_tx(tx);
+            return Err(NodesError::ShuttingDown);
+        }
         self.tx.set_raw(tx);
         self.in_anon_tx = true;
+        self.tx_start_time = Timestamp::now();
+        self.tx_created_file_bytes = 0;
 
-        Ok(())
+        Ok(self.tx_start_time)
     }
 
     /// Finishes an anonymous transaction,
@@ -918,7 +1055,7 @@ impl InstanceEnv {
             host_execution_duration: Duration::from_millis(0),
         };
         // Commit the tx and broadcast it.
-        let event = commit_and_broadcast_event(&subs, None, event, tx);
+        let event = commit_and_broadcast_event(&subs, None, event, tx)?;
         self.procedure_last_tx_offset = Some(event.tx_offset);
 
         Ok(())
@@ -1020,6 +1157,10 @@ impl InstanceEnv {
         if self.in_tx() {
             // If we're holding a transaction open, refuse to perform this blocking operation.
             return Err(NodesError::WouldBlockTransaction(super::AbiCall::ProcedureHttpRequest));
+        }
+
+        if self.replica_ctx.procedures_running.is_cancelled() {
+            return Err(NodesError::ShuttingDown);
         }
 
         // Record in metrics that we're starting an HTTP request.
@@ -1130,10 +1271,13 @@ impl InstanceEnv {
         .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
 
         let database_identity = *self.database_identity();
+        let procedures_running = self.replica_ctx.procedures_running.clone();
 
         Ok(async move {
-            let (response, body) = response_fut
+            let (response, body) = procedures_running
+                .run_until_cancelled(response_fut)
                 .await
+                .ok_or(NodesError::ShuttingDown)?
                 .inspect_err(|err: &reqwest::Error| {
                     // Report the request's failure in our metrics as either a timeout or a misc. failure, as appropriate.
                     if err.is_timeout() {
@@ -1494,7 +1638,7 @@ impl Display for GetTxError {
 impl std::error::Error for GetTxError {}
 
 #[cfg(test)]
-mod test {
+pub(super) mod test {
     use super::*;
 
     use std::{ops::Bound, sync::Arc};
@@ -1517,6 +1661,7 @@ mod test {
     use spacetimedb_lib::{bsatn::to_vec, AlgebraicType, AlgebraicValue, Hash, Identity, ProductValue};
     use spacetimedb_primitives::{IndexId, TableId};
     use spacetimedb_sats::product;
+    use spacetimedb_table::tiered::TieredStorageConfig;
 
     /// An `InstanceEnv` requires a `DatabaseLogger`
     fn temp_logger() -> DatabaseLogger {
@@ -1549,16 +1694,21 @@ mod test {
                 subscriptions: subs,
                 module_instance_memory_tracker: ModuleInstanceMemoryTracker::new(Identity::ZERO, Arc::new(())),
                 module_http,
+                procedures_running: Default::default(),
             },
             runtime,
         ))
     }
 
     /// An `InstanceEnv` used for testing the database syscalls.
-    fn instance_env(db: Arc<RelationalDB>) -> Result<(InstanceEnv, tokio::runtime::Runtime)> {
+    pub(in crate::host) fn instance_env(db: Arc<RelationalDB>) -> Result<(InstanceEnv, tokio::runtime::Runtime)> {
         let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
         let (replica_context, runtime) = replica_ctx(db, crate::config::ModuleHttpConfig::default())?;
-        Ok((InstanceEnv::new(Arc::new(replica_context), scheduler), runtime))
+        Ok((
+            InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender),
+            runtime,
+        ))
     }
 
     struct PendingDurability(tokio::sync::watch::Receiver<Option<u64>>);
@@ -1584,15 +1734,16 @@ mod test {
 
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (durable, rx) = tokio::sync::watch::channel(None);
-        let persistence = Persistence::new(
-            PendingDurability(rx),
-            || Ok(Default::default()),
+        let persistence = Persistence::persistent(
+            Arc::new(PendingDurability(rx)),
+            Arc::new(|| Ok(Default::default())),
             None,
+            TieredStorageConfig::new_for_test(),
             spacetimedb_runtime::Handle::tokio(runtime.handle().clone()),
         );
         let db = Arc::new(TestDB::open_db(
             spacetimedb_durability::EmptyHistory::new(),
-            Some(persistence),
+            persistence,
             None,
             0,
         )?);
@@ -1636,6 +1787,95 @@ mod test {
     }
 
     #[test]
+    fn files_created_in_a_procedure_transaction_record_when_it_started() -> Result<()> {
+        let stdb = TestDB::durable_with_files()?;
+        let (mut env, _runtime) = instance_env((*stdb).clone())?;
+        env.start_time = Timestamp::UNIX_EPOCH;
+
+        let started = env.start_mutable_tx()?;
+        let id = env.file_create(b"created in with_tx", None)?;
+        let row = crate::db::files::live_file_row(&*env.get_tx()?, id)?.expect("the file exists");
+        assert_eq!(row.created_at.0, started);
+        assert_ne!(started, env.start_time);
+        env.abort_mutable_tx()?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_transaction_may_create_only_so_many_file_bytes() -> Result<()> {
+        use crate::db::files::MAX_CREATED_FILE_BYTES;
+        let stdb = TestDB::durable_with_files()?;
+        let max = stdb.files().expect("files are enabled").limits().max_tx_created_bytes as usize;
+        let (mut env, _runtime) = instance_env((*stdb).clone())?;
+        let file = |n: usize| vec![n as u8; MAX_CREATED_FILE_BYTES];
+
+        env.start_mutable_tx()?;
+        for n in 0..max / MAX_CREATED_FILE_BYTES {
+            env.file_create(&file(n), None)?;
+        }
+        let err = env.file_create(&file(usize::MAX), None).unwrap_err();
+        assert!(matches!(err, NodesError::FileTooLarge { .. }), "{err}");
+        env.abort_mutable_tx()?;
+
+        // The limit is per transaction.
+        env.start_mutable_tx()?;
+        env.file_create(&file(usize::MAX), None)?;
+        env.abort_mutable_tx()?;
+        Ok(())
+    }
+
+    #[test]
+    fn views_cannot_create_copy_or_delete_files() -> Result<()> {
+        use spacetimedb_datastore::locking_tx_datastore::ViewCallInfo;
+        use spacetimedb_primitives::ViewId;
+        let stdb = TestDB::durable_with_files()?;
+        let (mut env, _runtime) = instance_env((*stdb).clone())?;
+        env.start_mutable_tx()?;
+        let id = env.file_create(b"made by a reducer", None)?;
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("view".into())?),
+            Timestamp::now(),
+            FuncCallType::View(ViewCallInfo::anonymous(ViewId(1))),
+        );
+        let read_only = |result: Result<(), NodesError>| matches!(result, Err(NodesError::ReadOnlyTransaction));
+        assert!(read_only(env.file_create(b"made by a view", None).map(drop)));
+        assert!(read_only(env.file_copy(id).map(drop)));
+        assert!(read_only(env.file_delete(id).map(drop)));
+        assert!(env.file_metadata(id)?.is_some(), "views can still read files");
+        env.abort_mutable_tx()?;
+        Ok(())
+    }
+
+    #[test]
+    fn views_that_read_a_file_are_refreshed_only_when_that_file_changes() -> Result<()> {
+        use spacetimedb_datastore::locking_tx_datastore::ViewCallInfo;
+        use spacetimedb_primitives::ViewId;
+        let stdb = TestDB::durable_with_files()?;
+        let db: Arc<RelationalDB> = (*stdb).clone();
+        let files = stdb.files().unwrap();
+        let (mut env, _runtime) = instance_env(db.clone())?;
+        env.start_mutable_tx()?;
+        let id = env.file_create(b"watched", None)?;
+        let view = ViewCallInfo::anonymous(ViewId(1));
+        env.start_funcall(
+            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("view".into())?),
+            Timestamp::now(),
+            FuncCallType::View(view.clone()),
+        );
+        assert!(env.file_metadata(id)?.is_some());
+        db.commit_tx(env.tx.take()?)?;
+
+        let now = Timestamp::now();
+        let mut tx = begin_mut_tx(&db);
+        crate::db::files::create_file(files, &mut tx, b"unrelated", None, now)?;
+        assert!(!tx.views_for_refresh()?.any(|dependency| dependency == &view));
+        crate::db::files::delete_file(&db, &mut tx, id)?;
+        assert!(tx.views_for_refresh()?.any(|dependency| dependency == &view));
+        let _ = db.rollback_mut_tx(tx);
+        Ok(())
+    }
+
+    #[test]
     fn anonymous_procedure_transactions_are_labeled_as_procedure() -> Result<()> {
         let db = relational_db()?;
         let (mut env, _runtime) = instance_env(db)?;
@@ -1652,8 +1892,9 @@ mod test {
     fn module_http_config_disables_requests() -> Result<()> {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
+        let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
         let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
-        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler);
+        let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
         let request = st_http::Request {
             method: st_http::Method::Get,
             headers: std::iter::empty().collect(),
@@ -1744,7 +1985,7 @@ mod test {
             &schema,
             &BTreeMap::from([("A".into(), "uncommitted".into()), ("MISSING".into(), "".into())]),
         )?;
-        assert!(tx.views_for_refresh().any(|dependency| dependency == &view));
+        assert!(tx.views_for_refresh()?.any(|dependency| dependency == &view));
         let (_, metrics, reducer) = db.rollback_mut_tx(tx);
         db.report_mut_tx_metrics(reducer, metrics, None);
         env.start_funcall(

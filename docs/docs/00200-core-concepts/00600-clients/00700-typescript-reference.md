@@ -85,7 +85,15 @@ spacetime generate --lang typescript \
     --module-path PATH-TO-MODULE-DIRECTORY
 ```
 
-Import the `module_bindings` in your client's _main_ file:
+### Import extensions
+
+The default generated imports are extensionless, which suits bundler-based clients. For TypeScript projects using `moduleResolution: "nodenext"`, add `--import-extension js` to the generate command. Generated files then import each other with `.js` extensions, which TypeScript resolves to their `.ts` sources and preserves when emitting JavaScript. Use explicit file paths in your own imports too, for example `./module_bindings/index.js` rather than a directory import.
+
+For runtimes that execute TypeScript source directly, use `--import-extension ts` and import `./module_bindings/index.ts` in your application. If typechecking those imports with TypeScript, enable `allowImportingTsExtensions` with `noEmit` (or another compatible emit configuration). The flag controls imports within the generated bindings, not your application's imports or how it is executed.
+
+Set `"import-extension": "js"` or `"ts"` on a `generate` entry in [`spacetime.json`](../../00300-resources/00100-cli-reference/00300-spacetime-json.md#generate-configuration) to retain the choice across generation runs.
+
+For the default bundler configuration, import the `module_bindings` in your client's _main_ file:
 
 ```typescript
 import * as moduleBindings from './module_bindings/index';
@@ -340,6 +348,26 @@ A recognized rejection of the retained token forces a refresh on the next attemp
 
 Refresh happens before reconnecting, not on a periodic timer while connected. The SDK retains tokens in memory; persistence across page reloads remains the application's responsibility. If your application persists tokens, save the token from both `onConnect` and `onAutomaticReconnect` so that successful reconnects also save refreshed credentials.
 
+#### Method `withPingInterval`
+
+```typescript
+class DbConnectionBuilder {
+  public withPingInterval(intervalMs: number): DbConnectionBuilder;
+}
+```
+
+Set how often the connection pings the server to measure [`networkStats`](#field-networkstats), in milliseconds. The first ping is sent as soon as the connection is established. Defaults to `1000`. `0` disables periodic pinging, which leaves `networkStats` `undefined` unless [`ping()`](#method-ping) is called, and turns off the dead-connection check described under [`withPingTimeout`](#method-withpingtimeout). Throws a `RangeError` if `intervalMs` is negative or not an integer.
+
+#### Method `withPingTimeout`
+
+```typescript
+class DbConnectionBuilder {
+  public withPingTimeout(timeoutMs: number): DbConnectionBuilder;
+}
+```
+
+Set how long pings may go unanswered before the connection is treated as lost, in milliseconds. Defaults to `10000`. A silently failed network closes the connection with an error once the oldest unanswered ping is older than this, or than a few round-trip timeouts on a slow link, and another ping has been sent since. It reconnects if [`withAutomaticReconnect`](#method-withautomaticreconnect) is set, and disconnects otherwise. The check runs once per ping interval. See [Detecting a Dead Connection](./00300-connection.md#detecting-a-dead-connection). Throws a `RangeError` if `timeoutMs` is not a positive integer.
+
 #### Method `build`
 
 ```typescript
@@ -503,7 +531,7 @@ conn.subscriptionBuilder().subscribe(
 );
 ```
 
-For raw SQL subscription syntax, see [the SpacetimeDB SQL Reference](../../00300-resources/00200-reference/00400-sql-reference.md#subscriptions).
+For raw SQL subscription syntax, see [the SpacetimeDB SQL Reference](../../00300-resources/00400-sql-reference.md#subscriptions).
 
 ##### Method `subscribeToAllTables`
 
@@ -703,6 +731,45 @@ class DbConnection {
 ```
 
 `true` after losing an established connection while the SDK is waiting for or attempting a reconnect. It is `false` during the initial connection, after a successful reconnect, and after the connection ends. This field is on `DbConnection`, not the general `DbContext` interface.
+
+#### Field `networkStats`
+
+```typescript
+class DbConnection {
+  readonly networkStats: NetworkStats | undefined;
+}
+
+type NetworkStats = Readonly<{
+  rtt: number;
+  rttLatest: number;
+  rttMin: number;
+  jitter: number;
+  serverNow: Timestamp;
+  serverTimeLatest: Timestamp;
+  pongWait: number;
+}>;
+```
+
+A snapshot of the connection's network statistics, measured by periodically pinging the server. Durations are in milliseconds. `undefined` until the first ping is answered, after the connection closes, and always when pinging is disabled with [`withPingInterval(0)`](#method-withpinginterval). Each access returns a fresh snapshot. `serverNow` estimates the server's current time on the same clock as a reducer's `ctx.timestamp`; it adjusts gradually and never goes backwards. See [Connection Metrics](./00300-connection.md#connection-metrics) for what each field means.
+
+#### Method `ping`
+
+```typescript
+class DbConnection {
+  ping(): Promise<PingResult>;
+}
+
+type PingResult = Readonly<{
+  rtt: number;
+  roundTrip: number;
+  serverHold: number;
+  serverReceiveTime: Timestamp;
+  sentAt: number;
+  receivedAt: number;
+}>;
+```
+
+Send a single ping now and resolve with the timings from its reply. `rtt` is `roundTrip - serverHold`, floored at zero; durations are in milliseconds, and `sentAt` and `receivedAt` are `performance.now()` readings. The sample also feeds [`networkStats`](#field-networkstats), and this works even with periodic pinging disabled. Rejects if the connection isn't established, including during an automatic reconnect, or if it closes before the reply arrives.
 
 ## Type `EventContext`
 
@@ -1063,7 +1130,7 @@ Each table or view defined by a module has an accessor method, whose name is the
 
 ```typescript
 class TableHandle {
-  public count(): number;
+  public count(): bigint;
 }
 ```
 

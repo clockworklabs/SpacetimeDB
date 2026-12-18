@@ -22,6 +22,8 @@ pub const CALL_VIEW_DUNDER: &str = "__call_view__";
 
 pub const CALL_VIEW_ANON_DUNDER: &str = "__call_view_anon__";
 
+pub const CALL_MIGRATION_DUNDER: &str = "__call_migration__";
+
 pub const DESCRIBE_MODULE_DUNDER: &str = "__describe_module__";
 
 /// functions with this prefix run prior to __setup__, initializing global variables and the like
@@ -370,6 +372,13 @@ pub fn err_to_errno(err: NodesError) -> Result<(NonZeroU16, Option<String>), Nod
         NodesError::IndexCannotSeekRange => errno::WRONG_INDEX_ALGO,
         NodesError::ScheduleError(ScheduleError::DelayTooLong(_)) => errno::SCHEDULE_AT_DELAY_TOO_LONG,
         NodesError::HttpError(message) => return Ok((errno::HTTP_ERROR, Some(message))),
+        NodesError::ReadOnlyTransaction => errno::TRANSACTION_IS_READ_ONLY,
+        NodesError::NoSuchFile => errno::NO_SUCH_FILE,
+        NodesError::FileTooLarge { .. } => errno::FILE_TOO_LARGE,
+        NodesError::FilesUnavailable => errno::FILES_UNAVAILABLE,
+        NodesError::FileStoreBusy => errno::FILE_STORE_BUSY,
+        NodesError::FileBytesMissing => errno::FILE_BYTES_MISSING,
+        NodesError::InvalidContentType => errno::INVALID_CONTENT_TYPE,
         NodesError::Internal(ref internal) => match **internal {
             DBError::Datastore(DatastoreError::Index(IndexError::UniqueConstraintViolation(
                 UniqueConstraintViolation {
@@ -444,6 +453,11 @@ macro_rules! abi_funcs {
 
             "spacetime_10.5"::datastore_clear,
             "spacetime_10.6"::env_get,
+            "spacetime_10.7"::file_create,
+            "spacetime_10.7"::file_copy,
+            "spacetime_10.7"::file_delete,
+            "spacetime_10.7"::file_metadata,
+            "spacetime_10.7"::file_reference,
         }
 
         $link_async! {

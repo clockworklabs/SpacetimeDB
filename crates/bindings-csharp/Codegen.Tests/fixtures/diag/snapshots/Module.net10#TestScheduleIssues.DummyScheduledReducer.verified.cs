@@ -4,30 +4,21 @@
 
 partial struct TestScheduleIssues
 {
-    private static class __ScheduleDummyScheduledReducerName
-    {
-        internal static readonly string Name =
-            global::SpacetimeDB.Internal.Module.ResolveFunctionName(
-                "diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                nameof(DummyScheduledReducer),
-                null
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static __ScheduleDummyScheduledReducerName() { }
-    }
-
     [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
     public static void VolatileNonatomicScheduleImmediateDummyScheduledReducer(
         TestScheduleIssues table
-    )
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        new TestScheduleIssues.BSATN().Write(writer, table);
-        SpacetimeDB.Internal.IReducer.VolatileNonatomicScheduleImmediate(
-            __ScheduleDummyScheduledReducerName.Name,
-            stream
+    ) =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
         );
-    }
+
+    [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+    public static void VolatileNonatomicScheduleImmediateDummyScheduledReducer<__Context>(
+        __Context __context,
+        TestScheduleIssues table
+    )
+        where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
+        );
 } // TestScheduleIssues

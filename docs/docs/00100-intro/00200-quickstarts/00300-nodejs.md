@@ -12,7 +12,7 @@ Get a SpacetimeDB Node.js app running in under 5 minutes.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) 18+ installed
+- A recent version of [Node.js](https://nodejs.org/) 22, 24, or 26 or later
 - [SpacetimeDB CLI](https://spacetimedb.com/install) installed
 
 <InstallCardLink />
@@ -208,9 +208,7 @@ spacetime logs
 
   <Step title="Node.js considerations">
     <StepText>
-      **WebSocket support:** Node.js 22+ has native WebSocket support. For Node.js 18-21, the SDK automatically uses the `undici` package (included in devDependencies).
-
-      **Environment variables:** Configure the connection using `SPACETIMEDB_HOST` and `SPACETIMEDB_DB_NAME` environment variables.
+      **Environment variables:** Configure the connection using `SPACETIMEDB_HOST` and `SPACETIMEDB_DB_NAME` environment variables. The `dev` and `start` scripts also load them from `.env.local`, where `spacetime dev` records your database's host and name, using Node's `--env-file-if-exists`. Variables set in your shell take precedence over the file.
 
       **Exiting:** Press Ctrl+C to stop the client.
     </StepText>
@@ -221,7 +219,7 @@ SPACETIMEDB_HOST=ws://localhost:3000 \
 SPACETIMEDB_DB_NAME=my-app \
 npm run start
 
-# Or use a .env file with dotenv
+# Or put them in .env.local, which the dev and start scripts load
 ````
 
     </StepCode>

@@ -4,30 +4,21 @@
 
 partial class Timers
 {
-    private static class __ScheduleSendScheduledMessageName
-    {
-        internal static readonly string Name =
-            global::SpacetimeDB.Internal.Module.ResolveFunctionName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                nameof(SendScheduledMessage),
-                null
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static __ScheduleSendScheduledMessageName() { }
-    }
-
     [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
     public static void VolatileNonatomicScheduleImmediateSendScheduledMessage(
         Timers.SendMessageTimer arg
-    )
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        new Timers.SendMessageTimer.BSATN().Write(writer, arg);
-        SpacetimeDB.Internal.IReducer.VolatileNonatomicScheduleImmediate(
-            __ScheduleSendScheduledMessageName.Name,
-            stream
+    ) =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
         );
-    }
+
+    [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+    public static void VolatileNonatomicScheduleImmediateSendScheduledMessage<__Context>(
+        __Context __context,
+        Timers.SendMessageTimer arg
+    )
+        where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
+        );
 } // Timers

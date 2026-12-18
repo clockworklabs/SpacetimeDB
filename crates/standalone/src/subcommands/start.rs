@@ -11,7 +11,7 @@ use axum::extract::{DefaultBodyLimit, Extension};
 use clap::ArgAction::SetTrue;
 use clap::{Arg, ArgMatches};
 use spacetimedb::config::{parse_config, CertificateAuthority};
-use spacetimedb::db::persistence::{CommitlogConfig, DurabilityConfig};
+use spacetimedb::db::persistence::{CommitlogConfig, DurabilityConfig, FileStoreConfig};
 use spacetimedb::db::{self, Storage};
 use spacetimedb::startup::{self, TracingOptions};
 use spacetimedb::util::jobs::JobCores;
@@ -104,6 +104,8 @@ struct ConfigFile {
     commitlog: CommitlogConfig,
     #[serde(default)]
     websocket: WebSocketOptions,
+    #[serde(default, rename = "file-store")]
+    file_store: FileStoreConfig,
 }
 
 impl ConfigFile {
@@ -189,6 +191,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
                 commitlog: config.commitlog,
             },
             websocket: config.websocket,
+            file_store: config.file_store,
             module_http: config.common.module_http,
             wasm: config.common.wasm,
             v8: config.common.v8,
@@ -208,6 +211,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
     db_routes.db_put = db_routes.db_put.layer(DefaultBodyLimit::disable());
     db_routes.pre_publish = db_routes.pre_publish.layer(DefaultBodyLimit::disable());
     db_routes.db_reset = db_routes.db_reset.layer(DefaultBodyLimit::disable());
+    db_routes.files_post = db_routes.files_post.layer(DefaultBodyLimit::disable());
     let extra = axum::Router::new().nest("/health", spacetimedb_client_api::routes::health::router());
     let task_dumps = TaskDumpRegistry::new([("main", main_rt)]);
     let service = router(&ctx, db_routes, IdentityRoutes::default(), extra)
@@ -263,7 +267,9 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
         "failed to bind the SpacetimeDB server to '{listen_addr}', please check that the address is valid and not already in use"
     ))?;
     socket2::SockRef::from(&tcp).set_nodelay(true)?;
-    log::info!("Starting SpacetimeDB listening on {}", tcp.local_addr()?);
+    let local_addr = tcp.local_addr()?;
+    ctx.configure_idc(local_addr.port())?;
+    log::info!("Starting SpacetimeDB listening on {local_addr}");
 
     if let Some(pg_port) = pg_port {
         let server_addr = listen_addr.split(':').next().unwrap();
@@ -550,6 +556,10 @@ mod tests {
             offset-index-require-segment-fsync = false
             preallocate-segments = true
             write-buffer-size = 131072
+
+            [file-store]
+            max-staged-bytes = 1048576
+            max-upload-bytes = 2097152
 "#;
 
         let config: ConfigFile = toml::from_str(toml).unwrap();
@@ -583,6 +593,13 @@ mod tests {
         assert_eq!(
             config.commitlog.write_buffer_size.map(|val| val.get()),
             Some(128 * 1024)
+        );
+
+        assert_eq!(config.file_store.limits.max_staged_bytes, 1024 * 1024);
+        assert_eq!(config.file_store.limits.max_upload_bytes, 2 * 1024 * 1024);
+        assert_eq!(
+            config.file_store.limits.max_tx_created_bytes,
+            spacetimedb::db::files::FileLimits::default().max_tx_created_bytes
         );
 
         assert_eq!(

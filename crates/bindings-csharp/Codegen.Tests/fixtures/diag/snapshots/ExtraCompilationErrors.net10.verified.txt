@@ -253,55 +253,9 @@ public partial struct TestDefaultFieldValues
     }
   },
   {/*
-            {
-                var tableName = TestDuplicateTableNameSqlNameCache.Name;
-                                                                   ^^^^
-                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
-*/
-    Message: Ambiguity between 'AssemblyDescriptor.TestDuplicateTableNameSqlNameCache.Name' and 'AssemblyDescriptor.TestDuplicateTableNameSqlNameCache.Name',
-    Severity: Error,
-    Descriptor: {
-      Id: CS0229,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0229),
-      MessageFormat: Ambiguity between '{0}' and '{1}',
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
-            {
-                var tableName = TestDuplicateTableNameSqlNameCache.Name;
-                                                                   ^^^^
-                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
-*/
-    Message: Ambiguity between 'AssemblyDescriptor.TestDuplicateTableNameSqlNameCache.Name' and 'AssemblyDescriptor.TestDuplicateTableNameSqlNameCache.Name',
-    Severity: Error,
-    Descriptor: {
-      Id: CS0229,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0229),
-      MessageFormat: Ambiguity between '{0}' and '{1}',
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
         try {
-            var returnValue = Module.ViewDefWrongContext((SpacetimeDB.ViewContext)ctx);
-                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            var returnValue = Module.ViewDefWrongContext(ctx);
+                                                         ^^^
                 var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
 */
     Message: Argument 1: cannot convert from 'SpacetimeDB.ViewContext' to 'SpacetimeDB.ReducerContext',
@@ -369,7 +323,7 @@ public partial struct TestDefaultFieldValues
   },
   {/*
         try {
-            var returnValue = Module.ViewDefNoContext((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.ViewDefNoContext(ctx);
                                      ^^^^^^^^^^^^^^^^
                 var listSerializer = new SpacetimeDB.BSATN.List<Player, Player.BSATN>();
 */
@@ -392,11 +346,11 @@ public partial struct TestDefaultFieldValues
   },
   {/*
         {
-            public global::SpacetimeDB.Table<global::InAnotherNamespace.TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries().TestDuplicateTableName();
-                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^
+            public global::SpacetimeDB.Table<global::InAnotherNamespace.TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries(from).TestDuplicateTableName();
+                                                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^
         }
 */
-    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(808)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1030)]',
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1212)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1410)]',
     Severity: Error,
     Descriptor: {
       Id: CS0121,
@@ -415,11 +369,103 @@ public partial struct TestDefaultFieldValues
   },
   {/*
         {
-            public global::SpacetimeDB.Table<global::TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries().TestDuplicateTableName();
-                                                                                                                                                                                                    ^^^^^^^^^^^^^^^^^^^^^^
+            public global::SpacetimeDB.Table<global::TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries(from).TestDuplicateTableName();
+                                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^
         }
 */
-    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(808)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1030)]',
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1212)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.AssemblyDescriptor.Queries.TestDuplicateTableName() [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1410)]',
+    Severity: Error,
+    Descriptor: {
+      Id: CS0121,
+      Title: ,
+      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0121),
+      MessageFormat: The call is ambiguous between the following methods or properties: '{0}' and '{1}',
+      Category: Compiler,
+      DefaultSeverity: Error,
+      IsEnabledByDefault: true,
+      CustomTags: [
+        Compiler,
+        Telemetry,
+        NotConfigurable
+      ]
+    }
+  },
+  {/*
+                var tableName = __owner.ResolveTableName("diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null", "TestDuplicateTableName");
+                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+            }
+*/
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameCols.TestDuplicateTableNameCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1190)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameCols.TestDuplicateTableNameCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1388)]',
+    Severity: Error,
+    Descriptor: {
+      Id: CS0121,
+      Title: ,
+      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0121),
+      MessageFormat: The call is ambiguous between the following methods or properties: '{0}' and '{1}',
+      Category: Compiler,
+      DefaultSeverity: Error,
+      IsEnabledByDefault: true,
+      CustomTags: [
+        Compiler,
+        Telemetry,
+        NotConfigurable
+      ]
+    }
+  },
+  {/*
+                var tableName = __owner.ResolveTableName("diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null", "TestDuplicateTableName");
+                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+            }
+*/
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameCols.TestDuplicateTableNameCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1190)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameCols.TestDuplicateTableNameCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1388)]',
+    Severity: Error,
+    Descriptor: {
+      Id: CS0121,
+      Title: ,
+      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0121),
+      MessageFormat: The call is ambiguous between the following methods or properties: '{0}' and '{1}',
+      Category: Compiler,
+      DefaultSeverity: Error,
+      IsEnabledByDefault: true,
+      CustomTags: [
+        Compiler,
+        Telemetry,
+        NotConfigurable
+      ]
+    }
+  },
+  {/*
+                var tableName = __owner.ResolveTableName("diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null", "TestDuplicateTableName");
+                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
+                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            }
+*/
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameIxCols.TestDuplicateTableNameIxCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1200)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameIxCols.TestDuplicateTableNameIxCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1398)]',
+    Severity: Error,
+    Descriptor: {
+      Id: CS0121,
+      Title: ,
+      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0121),
+      MessageFormat: The call is ambiguous between the following methods or properties: '{0}' and '{1}',
+      Category: Compiler,
+      DefaultSeverity: Error,
+      IsEnabledByDefault: true,
+      CustomTags: [
+        Compiler,
+        Telemetry,
+        NotConfigurable
+      ]
+    }
+  },
+  {/*
+                var tableName = __owner.ResolveTableName("diag, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null", "TestDuplicateTableName");
+                return new(tableName, new TestDuplicateTableNameCols(tableName), new TestDuplicateTableNameIxCols(tableName));
+                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            }
+*/
+    Message: The call is ambiguous between the following methods or properties: 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameIxCols.TestDuplicateTableNameIxCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1200)]' and 'SpacetimeDB.Generated.diag_4F830E2879BB50E3.TestDuplicateTableNameIxCols.TestDuplicateTableNameIxCols(SpacetimeDB.SqlTableName) [{ProjectDirectory}fixtures/diag/SpacetimeDB.Codegen/SpacetimeDB.Codegen.Module/FFI.cs(1398)]',
     Severity: Error,
     Descriptor: {
       Id: CS0121,
@@ -483,29 +529,6 @@ public partial struct TestDefaultFieldValues
     }
   },
   {/*
-    {
-        private static class TestDuplicateTableNameSqlNameCache
-                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        {
-*/
-    Message: The type 'AssemblyDescriptor' already contains a definition for 'TestDuplicateTableNameSqlNameCache',
-    Severity: Error,
-    Descriptor: {
-      Id: CS0102,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0102),
-      MessageFormat: The type '{0}' already contains a definition for '{1}',
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
     Params: [],
     ReturnType: new SpacetimeDB.BSATN.ValueOption<NotSpacetimeType, NotSpacetimeType.BSATN>().GetAlgebraicType(registrar)
                                                                                      ^^^^^
@@ -529,7 +552,7 @@ public partial struct TestDefaultFieldValues
     }
   },
   {/*
-            var returnValue = Module.ViewDefReturnsNotASpacetimeType((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.ViewDefReturnsNotASpacetimeType(ctx);
                 var listSerializer = SpacetimeDB.BSATN.ValueOption<NotSpacetimeType, NotSpacetimeType.BSATN>.GetListSerializer();
                                                                                                       ^^^^^
     var listValue = ModuleRegistration.ToListOrEmpty(returnValue);
@@ -621,31 +644,8 @@ public partial struct TestDefaultFieldValues
     }
   },
   {/*
-            // Prevent eager initialization before the root installs namespace placements.
-            static TestDuplicateTableNameSqlNameCache() { }
-                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        }
-*/
-    Message: Type 'AssemblyDescriptor.TestDuplicateTableNameSqlNameCache' already defines a member called 'TestDuplicateTableNameSqlNameCache' with the same parameter types,
-    Severity: Error,
-    Descriptor: {
-      Id: CS0111,
-      Title: ,
-      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0111),
-      MessageFormat: Type '{1}' already defines a member called '{0}' with the same parameter types,
-      Category: Compiler,
-      DefaultSeverity: Error,
-      IsEnabledByDefault: true,
-      CustomTags: [
-        Compiler,
-        Telemetry,
-        NotConfigurable
-      ]
-    }
-  },
-  {/*
         {
-            public global::SpacetimeDB.Table<global::TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries().TestDuplicateTableName();
+            public global::SpacetimeDB.Table<global::TestDuplicateTableName, TestDuplicateTableNameCols, TestDuplicateTableNameIxCols> TestDuplicateTableName() => new AssemblyDescriptor.Queries(from).TestDuplicateTableName();
                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^
         }
 */

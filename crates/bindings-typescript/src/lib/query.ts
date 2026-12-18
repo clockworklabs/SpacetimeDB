@@ -1,22 +1,27 @@
-import { accessorSlot } from './accessor_path';
-import { ConnectionId } from './connection_id';
-import { Identity } from './identity';
-import type { ColumnIndex, IndexColumns, IndexOpts } from './indexes';
-import type { ParamsObj } from './reducers';
-import type { UntypedSchemaDef } from './schema';
-import type { UntypedTableDef } from './table';
-import type { UntypedTableSchema } from './table_schema';
-import { Timestamp } from './timestamp';
+import { accessorSlot } from './accessor_path.ts';
+import { ConnectionId } from './connection_id.ts';
+import { Identity } from './identity.ts';
+import type {
+  ColumnIndex,
+  IndexColumns,
+  IndexOpts,
+  UnbrandedIdentity,
+} from './indexes.ts';
+import type { ParamsObj } from './reducers.ts';
+import type { UntypedSchemaDef } from './schema.ts';
+import type { UntypedTableDef } from './table.ts';
+import type { UntypedTableSchema } from './table_schema.ts';
+import { Timestamp } from './timestamp.ts';
 import type {
   ColumnBuilder,
   ColumnMetadata,
   InferTypeOfRow,
   RowBuilder,
   TypeBuilder,
-} from './type_builders';
-import type { NestAccessors, Values } from './type_util';
-import type { Bool as SatsBool } from './algebraic_type_variants';
-import { Uuid } from './uuid';
+} from './type_builders.ts';
+import type { NestAccessors, Values } from './type_util.ts';
+import type { Bool as SatsBool } from './algebraic_type_variants.ts';
+import { Uuid } from './uuid.ts';
 
 /**
  * Helper to get the set of table names.
@@ -252,10 +257,11 @@ class ViewCallImpl<TableDef extends TypedTableDef>
 }
 
 // The params of a view with args, or `never` for a table or a view without params.
+// Every table has the general `ParamsObj`, so only a type with specific keys is a view's params.
 type ViewParamsOf<TableDef> = TableDef extends { viewParams?: infer Params }
-  ? Params extends ParamsObj
-    ? Params
-    : never
+  ? ParamsObj extends Params
+    ? never
+    : Params
   : never;
 
 // A view with args is queried by calling it; anything else is a table reference.
@@ -389,7 +395,7 @@ export function createTableRefFromDef<TableDef extends TypedTableDef>(
 function createViewCaller(
   tableDef: UntypedTableDef,
   params: ParamsObj
-): (args: Record<string, unknown>) => ViewCall<any> {
+): (args: Record<string, unknown>) => ViewCall<UntypedTableDef> {
   const names = Object.keys(params);
   return args =>
     new ViewCallImpl(
@@ -411,11 +417,9 @@ function createQueryBuilderEntry(
 export function makeQueryBuilder<SchemaDef extends UntypedSchemaDef>(
   schema: SchemaDef
 ): QueryBuilder<SchemaDef> {
-  const qb = Object.create(null) as QueryBuilder<SchemaDef>;
+  const qb: Record<string, unknown> = Object.create(null);
   for (const table of Object.values(schema.tables)) {
-    (qb as Record<string, ReturnType<typeof createQueryBuilderEntry>>)[
-      table.accessorName
-    ] = createQueryBuilderEntry(table);
+    qb[table.accessorName] = createQueryBuilderEntry(table);
   }
   return Object.freeze(qb) as QueryBuilder<SchemaDef>;
 }
@@ -582,7 +586,7 @@ export class ColumnExpression<
   }
 
   eq(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   eq<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>
@@ -597,7 +601,7 @@ export class ColumnExpression<
   }
 
   ne(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   ne<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>
@@ -612,7 +616,7 @@ export class ColumnExpression<
   }
 
   lt(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   lt<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>
@@ -627,7 +631,7 @@ export class ColumnExpression<
   }
 
   lte(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   lte<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>
@@ -642,7 +646,7 @@ export class ColumnExpression<
   }
 
   gt(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   gt<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>
@@ -657,7 +661,7 @@ export class ColumnExpression<
   }
 
   gte(
-    literal: LiteralValue & RowType<TableDef>[ColumnName]
+    literal: LiteralValue & UnbrandedIdentity<RowType<TableDef>[ColumnName]>
   ): BooleanExpr<TableDef>;
   gte<OtherCol extends ColumnExpr<any, any>>(
     value: ColumnSameSpacetime<TableDef, ColumnName, OtherCol>

@@ -1,10 +1,10 @@
-import type { DbConnectionImpl } from './db_connection_impl';
-import { procedures } from './procedures';
-import { reducers } from './reducers';
-import { schema, withViewParams } from './schema';
-import type { RemoteModule } from './spacetime_module';
-import { table } from '../lib/table';
-import t from '../lib/type_builders';
+import type { DbConnectionImpl } from './db_connection_impl.ts';
+import { procedures } from './procedures.ts';
+import { reducers } from './reducers.ts';
+import { schema, withViewParams } from './schema.ts';
+import type { RemoteModule } from './spacetime_module.ts';
+import { table } from '../lib/table.ts';
+import t from '../lib/type_builders.ts';
 
 // A module declared the way generated client bindings declare one.
 const person = table(

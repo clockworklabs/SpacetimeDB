@@ -4,28 +4,19 @@
 
 partial struct MultiTableRow
 {
-    private static class __ScheduleInsertMultiDataName
-    {
-        internal static readonly string Name =
-            global::SpacetimeDB.Internal.Module.ResolveFunctionName(
-                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                nameof(InsertMultiData),
-                null
-            );
-
-        // Prevent eager initialization before the root installs namespace placements.
-        static __ScheduleInsertMultiDataName() { }
-    }
+    [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
+    public static void VolatileNonatomicScheduleImmediateInsertMultiData(MultiTableRow data) =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
+        );
 
     [System.Diagnostics.CodeAnalysis.Experimental("STDB_UNSTABLE")]
-    public static void VolatileNonatomicScheduleImmediateInsertMultiData(MultiTableRow data)
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        new MultiTableRow.BSATN().Write(writer, data);
-        SpacetimeDB.Internal.IReducer.VolatileNonatomicScheduleImmediate(
-            __ScheduleInsertMultiDataName.Name,
-            stream
+    public static void VolatileNonatomicScheduleImmediateInsertMultiData<__Context>(
+        __Context __context,
+        MultiTableRow data
+    )
+        where __Context : global::SpacetimeDB.Internal.IModuleContext =>
+        throw new System.NotSupportedException(
+            "VolatileNonatomicScheduleImmediate is unavailable in managed module tests. Call the function directly."
         );
-    }
 } // MultiTableRow

@@ -1,11 +1,14 @@
 use crate::durability::{request_durability, spawn_close as spawn_durability_close};
 use crate::error::{DBError, RestoreSnapshotError};
+use crate::files::{DatabaseFiles, FilePersistingDurability};
 use crate::metrics::ExecutionCounters;
 use crate::metrics::ENGINE_METRICS;
+use crate::persistence::Persistent;
 use crate::resource::{DatabaseMemoryType, MemoryObservation, MemoryObserver};
 use crate::util::asyncify;
 use crate::MetricsRecorderQueue;
 use anyhow::{anyhow, Context};
+use core::fmt;
 use enum_map::EnumMap;
 use spacetimedb_commitlog::payload::txdata::{Mutations, Ops};
 use spacetimedb_commitlog::repo::OnNewSegmentFn;
@@ -16,13 +19,14 @@ use spacetimedb_datastore::error::{DatastoreError, TableError, ViewError};
 use spacetimedb_datastore::execution_context::{ReducerContext, Workload, WorkloadType};
 use spacetimedb_datastore::locking_tx_datastore::datastore::TxMetrics;
 use spacetimedb_datastore::locking_tx_datastore::state_view::{
-    IterByColEqMutTx, IterByColRangeMutTx, IterMutTx, StateView,
+    IterByColEqMutTx, IterByColRangeMutTx, IterMutTx, StateView, TableScanIter,
 };
 use spacetimedb_datastore::locking_tx_datastore::{
     ApplyHistoryCounters, IndexScanPointOrRange, MutTxId, TxId, ViewCallInfo,
 };
 use spacetimedb_datastore::system_tables::{
-    system_tables, StModuleRow, ST_CLIENT_ID, ST_CONNECTION_CREDENTIALS_ID, ST_VIEW_SUB_ID,
+    system_tables, StModuleRow, StOutboundStreamRow, ST_CLIENT_ID, ST_CONNECTION_CREDENTIALS_ID, ST_OUTBOUND_STREAM_ID,
+    ST_VIEW_SUB_ID,
 };
 use spacetimedb_datastore::system_tables::{StFields, StVarFields, StVarName, StVarRow, ST_MODULE_ID, ST_VAR_ID};
 use spacetimedb_datastore::traits::{
@@ -55,15 +59,16 @@ use spacetimedb_schema::def::{ModuleDef, TableDef, ViewDef};
 use spacetimedb_schema::identifier::NamespacePath;
 use spacetimedb_schema::reducer_name::ReducerName;
 use spacetimedb_schema::schema::{
-    ColumnSchema, ConstraintSchema, IndexSchema, RowLevelSecuritySchema, Schema, SequenceSchema, TableSchema,
-    VIEW_ARG_HASH_COL,
+    ColumnSchema, ConstraintSchema, IndexSchema, RowLevelSecuritySchema, Schema, SequenceSchema, TableCachePolicy,
+    TableSchema, VIEW_ARG_HASH_COL,
 };
 use spacetimedb_schema::table_name::TableName;
 use spacetimedb_snapshot::{DynSnapshotRepo, ReconstructedSnapshot, SnapshotError, SnapshotRepository};
 use spacetimedb_table::indexes::RowPointer;
 use spacetimedb_table::page_pool::PagePool;
-use spacetimedb_table::table::{RowRef, TableScanIter};
+use spacetimedb_table::table::RowRef;
 use spacetimedb_table::table_index::IndexKey;
+use spacetimedb_table::tiered::TieredStorageConfig;
 use std::borrow::Cow;
 use std::io;
 use std::ops::RangeBounds;
@@ -100,6 +105,47 @@ pub const ONLY_MODULE_VERSION: &str = "0.0.1";
 /// for each entry in [`ConnectedClients`].
 pub type ConnectedClients = HashSet<(Identity, ConnectionId)>;
 
+/// The database owner supplied by the host at startup.
+#[derive(Clone, Copy)]
+pub struct OwnerIdentity {
+    pub identity: Identity,
+    must_match_publisher: bool,
+}
+
+impl OwnerIdentity {
+    /// Create a new owner identity from the given `identity`.
+    ///
+    /// By default, the identity must be the same as the original publisher of
+    /// the database. This is checked at startup.
+    pub fn new(identity: Identity) -> Self {
+        Self {
+            identity,
+            must_match_publisher: true,
+        }
+    }
+
+    /// Configure whether this owner identity must match the persistent original
+    /// publisher of the database.
+    pub fn with_publisher_check(self, must_match: bool) -> Self {
+        Self {
+            must_match_publisher: must_match,
+            ..self
+        }
+    }
+}
+
+impl From<Identity> for OwnerIdentity {
+    fn from(identity: Identity) -> Self {
+        Self::new(identity)
+    }
+}
+
+impl fmt::Display for OwnerIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.identity.fmt(f)
+    }
+}
+
 pub struct RelationalDB {
     database_identity: Identity,
     owner_identity: Identity,
@@ -108,6 +154,8 @@ pub struct RelationalDB {
     durability: Option<Arc<Durability>>,
     durability_runtime: Option<Handle>,
     snapshot_worker: Option<SnapshotWorker>,
+    /// File Storage, if this database supports it.
+    files: Option<Arc<DatabaseFiles>>,
 
     row_count_fn: RowCountFn,
     /// Function to determine the durable size on disk.
@@ -143,6 +191,10 @@ impl std::fmt::Debug for RelationalDB {
 
 impl Drop for RelationalDB {
     fn drop(&mut self) {
+        // Stop background file uploads; whatever is still staged is persisted when the database next opens.
+        if let Some(files) = &self.files {
+            files.shut_down();
+        }
         // Attempt to flush the outstanding transactions.
         if let (Some(durability), Some(runtime)) = (self.durability.take(), self.durability_runtime.take()) {
             spawn_durability_close(durability, &runtime, self.database_identity);
@@ -155,19 +207,29 @@ impl RelationalDB {
         database_identity: Identity,
         owner_identity: Identity,
         inner: Locking,
-        persistence: Option<Persistence>,
+        persistence: Option<Persistent>,
         metrics_recorder_queue: Option<MetricsRecorderQueue>,
     ) -> Self {
         let workload_type_to_exec_counters =
             Arc::new(EnumMap::from_fn(|ty| ExecutionCounters::new(&ty, &database_identity)));
-
-        let (durability, disk_size_fn, snapshot_worker, durability_runtime) = Persistence::unzip(persistence);
+        let (durability, disk_size_fn, snapshot_worker, durability_runtime, files) = Persistent::unzip(persistence);
+        // Files need durability: a reducer's files are staged in the commitlog until persisted.
+        let files = files.filter(|_| durability.is_some());
+        let durability = match (durability, &files, &durability_runtime) {
+            (Some(durability), Some(files), Some(runtime)) => Some(Arc::new(FilePersistingDurability::new(
+                durability,
+                files.clone(),
+                runtime.clone(),
+            )) as Arc<Durability>),
+            (durability, ..) => durability,
+        };
 
         Self {
             inner,
             durability,
             durability_runtime,
             snapshot_worker,
+            files,
 
             database_identity,
             owner_identity,
@@ -236,12 +298,14 @@ impl RelationalDB {
     ///
     /// - `owner_identity`
     ///
-    ///   The [`Identity`] of the database's owner.
+    ///   The [`OwnerIdentity`] of the database's owner.
     ///
-    ///   An error is returned if the database already exists, but has a
-    ///   different owner.
     ///   If it is a new database, the identity is stored in the database's
-    ///   system tables upon calling [`Self::set_initialized`].
+    ///   system tables as the original publisher upon calling
+    ///   [`Self::set_initialized`]. It is not updated when the owner changes.
+    ///
+    ///   Note that [`OwnerIdentity`] enforces that the owner equals the
+    ///   publisher, unless configured not to.
     ///
     /// - `history`
     ///
@@ -281,20 +345,48 @@ impl RelationalDB {
     #[allow(clippy::too_many_arguments)]
     pub fn open(
         database_identity: Identity,
-        owner_identity: Identity,
+        owner_identity: OwnerIdentity,
         history: impl durability::History<TxData = Txdata>,
-        mut persistence: Option<Persistence>,
+        persistence: Persistence,
         metrics_recorder_queue: Option<MetricsRecorderQueue>,
-        page_pool: PagePool,
+    ) -> Result<(Self, ConnectedClients), DBError> {
+        // Persisted transactions must be recoverable even if the memory limit
+        // was lowered below the size of required-in-memory data. Keep startup
+        // migrations and reads in the same scope so they cannot block recovery.
+        let budget = persistence.table_storage.resident_budget.clone();
+        let (db, connected_clients) = budget.with_hard_limit_suspended(|| {
+            Self::open_recovering(
+                database_identity,
+                owner_identity,
+                history,
+                persistence,
+                metrics_recorder_queue,
+            )
+        })?;
+        db.trim_after_recovery();
+        Ok((db, connected_clients))
+    }
+
+    fn open_recovering(
+        database_identity: Identity,
+        owner_identity: OwnerIdentity,
+        history: impl durability::History<TxData = Txdata>,
+        persistence: Persistence,
+        metrics_recorder_queue: Option<MetricsRecorderQueue>,
     ) -> Result<(Self, ConnectedClients), DBError> {
         log::trace!("[{database_identity}] DATABASE: OPEN");
+
+        let Persistence {
+            persistent,
+            table_storage,
+        } = persistence;
 
         // Check the latest durable TX and restore from a snapshot no newer than it,
         // so that you drop TXes which were committed but not durable before the restart.
         // TODO: delete or mark as invalid snapshots newer than this.
-        let durable_tx_offset = persistence
+        let durable_tx_offset = persistent
             .as_ref()
-            .map(|p| p.durable_tx_offset())
+            .map(|p| p.durability.durable_tx_offset().get())
             .transpose()?
             .flatten();
         let (min_commitlog_offset, max_commitlog_offset) = history.tx_range_hint();
@@ -303,24 +395,21 @@ impl RelationalDB {
 
         let start_time = std::time::Instant::now();
 
-        let snapshot_repo = persistence.as_ref().and_then(|p| p.snapshot_repo());
+        let snapshot_repo = Persistent::snapshots(&persistent).map(|worker| worker.snapshot_repo());
         let inner = Self::restore_from_snapshot_or_bootstrap(
             database_identity,
             snapshot_repo.as_deref(),
             durable_tx_offset,
             min_commitlog_offset,
-            page_pool,
+            table_storage,
         )?;
-        if let Some(persistence) = &mut persistence {
-            // Sanity check because the snapshot worker could've been used before.
+        // Sanity check because the snapshot worker could've been used before.
+        if let Some(snapshot_worker) = Persistent::snapshots(&persistent) {
             debug_assert!(
-                persistence
-                    .snapshot_repo()
-                    .map(|repo| repo.database_identity() == database_identity)
-                    .unwrap_or(true),
+                snapshot_worker.snapshot_repo().database_identity() == database_identity,
                 "snapshot repo does not match database identity",
             );
-            persistence.set_snapshot_state(inner.committed_state.clone());
+            snapshot_worker.set_state(inner.committed_state.clone());
         }
 
         apply_history(&inner, database_identity, history)?;
@@ -333,9 +422,9 @@ impl RelationalDB {
 
         let db = Self::new(
             database_identity,
-            owner_identity,
+            owner_identity.identity,
             inner,
-            persistence,
+            persistent,
             metrics_recorder_queue,
         );
         if max_commitlog_offset.is_none() {
@@ -352,18 +441,29 @@ impl RelationalDB {
                 )
                 .into());
             }
-            if meta.owner_identity != owner_identity {
+            if owner_identity.must_match_publisher && meta.owner_identity != owner_identity.identity {
                 return Err(anyhow!(
                     "mismatched owner identity: {} != {}",
                     meta.owner_identity,
-                    owner_identity
+                    owner_identity.identity
                 )
                 .into());
             }
-        };
+        }
         let connected_clients = db.connected_clients()?;
 
         Ok((db, connected_clients))
+    }
+
+    fn trim_after_recovery(&self) {
+        // Recovery is complete and the allocation limit is enforced again.
+        // Failed eviction must leave the reconstructed database available.
+        if let Err(error) = self.inner.trim() {
+            log::warn!(
+                "[{}] cache eviction after recovery failed: {error:#}",
+                self.database_identity
+            );
+        }
     }
 
     /// Shut down the database, without dropping it.
@@ -380,6 +480,10 @@ impl RelationalDB {
     ///
     /// Returns the durable [TxOffset] in a `Some` otherwise.
     pub async fn shutdown(&self) -> Option<TxOffset> {
+        // File maintenance commits, which panics once the durability is closed.
+        if let Some(files) = &self.files {
+            files.shut_down();
+        }
         if let Some(durability) = &self.durability {
             return durability.close().await;
         }
@@ -487,10 +591,7 @@ impl RelationalDB {
         // Probably a bug: the database is already initialized.
         // Ignore if it would be a no-op.
         if let Some(meta) = self.inner.metadata_mut_tx(tx)? {
-            if program.hash == meta.program_hash
-                && self.database_identity == meta.database_identity
-                && self.owner_identity == meta.owner_identity
-            {
+            if program.hash == meta.program_hash && self.database_identity == meta.database_identity {
                 return Ok(());
             }
             return Err(anyhow!("database {} already initialized", self.database_identity).into());
@@ -564,7 +665,7 @@ impl RelationalDB {
         snapshot_repo: Option<&DynSnapshotRepo>,
         durable_tx_offset: Option<TxOffset>,
         min_commitlog_offset: TxOffset,
-        page_pool: PagePool,
+        storage_config: TieredStorageConfig,
     ) -> Result<Locking, RestoreSnapshotError> {
         // Try to load the `ReconstructedSnapshot` at `snapshot_offset`.
         fn try_load_snapshot(
@@ -621,11 +722,11 @@ impl RelationalDB {
         fn restore_from_snapshot(
             database_identity: &Identity,
             snapshot: ReconstructedSnapshot,
-            page_pool: PagePool,
+            config: TieredStorageConfig,
         ) -> Result<Locking, Box<DBError>> {
             let start = std::time::Instant::now();
             let snapshot_offset = snapshot.tx_offset;
-            Locking::restore_from_snapshot(snapshot, page_pool)
+            Locking::restore_from_snapshot(snapshot, config)
                 .inspect(|_| {
                     let elapsed_time = start.elapsed();
 
@@ -662,6 +763,10 @@ impl RelationalDB {
                 | SnapshotError::Deserialize { .. }
                 | SnapshotError::BadMagic { .. }
                 | SnapshotError::BadVersion { .. } => false,
+
+                SnapshotError::Page(inner) => inner.is_transient(),
+                SnapshotError::Blob(inner) => inner.is_transient(),
+                SnapshotError::ObjectStore(inner) => inner.is_transient(),
             }
         }
 
@@ -687,7 +792,12 @@ impl RelationalDB {
                     log::debug!("snapshot_offset={snapshot_offset} min_commitlog_offset={min_commitlog_offset}");
                     break;
                 }
-                match try_load_snapshot(&database_identity, snapshot_repo, snapshot_offset, &page_pool) {
+                match try_load_snapshot(
+                    &database_identity,
+                    snapshot_repo,
+                    snapshot_offset,
+                    &storage_config.page_pool,
+                ) {
                     Ok(snapshot) if snapshot.database_identity != database_identity => {
                         return Err(RestoreSnapshotError::IdentityMismatch {
                             expected: database_identity,
@@ -695,7 +805,7 @@ impl RelationalDB {
                         });
                     }
                     Ok(snapshot) => {
-                        return restore_from_snapshot(&database_identity, snapshot, page_pool)
+                        return restore_from_snapshot(&database_identity, snapshot, storage_config)
                             .map_err(RestoreSnapshotError::Datastore);
                     }
                     Err(e) => {
@@ -732,7 +842,7 @@ impl RelationalDB {
             return Err(RestoreSnapshotError::NoConnectedSnapshot { min_commitlog_offset });
         }
 
-        Locking::bootstrap(database_identity, page_pool)
+        Locking::bootstrap(database_identity, storage_config)
             .map_err(DBError::from)
             .map_err(Box::new)
             .map_err(RestoreSnapshotError::Bootstrap)
@@ -748,7 +858,9 @@ impl RelationalDB {
     where
         T: durability::History<TxData = Txdata>,
     {
-        apply_history(&self.inner, self.database_identity, history)?;
+        self.inner
+            .with_resident_hard_limit_suspended(|| apply_history(&self.inner, self.database_identity, history))?;
+        self.trim_after_recovery();
         Ok(self)
     }
 
@@ -787,9 +899,7 @@ impl RelationalDB {
 
     /// Update data size metrics.
     pub fn update_data_size_metrics(&self) {
-        let cs = self.inner.committed_state.read();
-
-        cs.report_data_size(self.database_identity)
+        self.inner.update_data_size_metrics();
     }
 
     pub fn encode_row(row: &ProductValue, bytes: &mut Vec<u8>) {
@@ -944,19 +1054,38 @@ impl RelationalDB {
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
-    pub fn commit_tx_downgrade(&self, tx: MutTx, workload: Workload) -> (Arc<TxData>, TxMetrics, Tx) {
+    pub fn commit_tx_downgrade(&self, tx: MutTx, workload: Workload) -> Result<(Arc<TxData>, TxMetrics, Tx), DBError> {
         log::trace!("COMMIT MUT TX");
 
         let reducer_context = tx.ctx.reducer_context().cloned();
         let (tx_data, tx_metrics, tx, datastore_memory_bytes) =
             self.inner.commit_mut_tx_downgrade_and_then(tx, workload, |tx_data| {
                 self.request_durability(reducer_context, tx_data);
-            });
+            })?;
 
         self.maybe_do_snapshot(&tx_data);
         self.observe_datastore_memory(datastore_memory_bytes);
 
-        (tx_data, tx_metrics, tx)
+        Ok((tx_data, tx_metrics, tx))
+    }
+
+    /// File Storage for this database, or `None` if it doesn't support files.
+    pub fn files(&self) -> Option<&Arc<DatabaseFiles>> {
+        self.files.as_ref()
+    }
+
+    /// Lets this database, which has no durability, create files that are never persisted, so that
+    /// a module whose `init` creates files can be checked against it.
+    ///
+    /// It has no limits on files, since the server may configure higher ones for real databases.
+    pub fn enable_unpersisted_files(&mut self, runtime: Handle) {
+        let unlimited = crate::files::FileLimits {
+            max_upload_bytes: u64::MAX,
+            max_tx_created_bytes: u64::MAX,
+            max_staged_bytes: u64::MAX,
+        };
+        let files = DatabaseFiles::new(Arc::new(crate::files::NullFileStore), runtime, unlimited);
+        self.files = Some(files);
     }
 
     /// Get the [`DurableOffset`] of this database, or `None` if this is an
@@ -968,6 +1097,13 @@ impl RelationalDB {
     }
 
     fn request_durability(&self, reducer_context: Option<ReducerContext>, tx_data: &Arc<TxData>) {
+        // Count staged bytes from the moment they commit, since they start persisting only once the
+        // durability reaches the transaction.
+        if let Some(files) = &self.files
+            && let Some(staged) = tx_data.inserts_for_table(spacetimedb_datastore::system_tables::ST_FILE_STAGED_ID)
+        {
+            files.note_committed_staged(staged);
+        }
         if let Some(durability) = &self.durability {
             request_durability(durability.as_ref(), reducer_context, tx_data);
         }
@@ -1080,6 +1216,18 @@ impl RelationalDB {
         res
     }
 
+    /// Like [`Self::with_read_only`], also returning the offset of the state `f` read.
+    pub fn with_read_only_at<F, T>(&self, workload: Workload, f: F) -> (TxOffset, T)
+    where
+        F: FnOnce(&mut Tx) -> T,
+    {
+        let mut tx = self.begin_tx(workload);
+        let res = f(&mut tx);
+        let (tx_offset, tx_metrics, reducer) = self.release_tx(tx);
+        self.report_read_tx_metrics(reducer, tx_metrics);
+        (tx_offset, res)
+    }
+
     /// Perform the transactional logic for the `tx` according to the `res`
     pub fn finish_tx<A, E>(&self, tx: MutTx, res: Result<A, E>) -> Result<A, E>
     where
@@ -1116,6 +1264,15 @@ impl RelationalDB {
 
     pub(crate) fn alter_table_access(&self, tx: &mut MutTx, name: &str, access: StAccess) -> Result<(), DBError> {
         Ok(self.inner.alter_table_access_mut_tx(tx, name, access)?)
+    }
+
+    pub(crate) fn alter_table_cache_policy(
+        &self,
+        tx: &mut MutTx,
+        table_id: TableId,
+        policy: TableCachePolicy,
+    ) -> Result<(), DBError> {
+        Ok(self.inner.alter_table_cache_policy_mut_tx(tx, table_id, policy)?)
     }
 
     pub(crate) fn alter_table_primary_key(
@@ -1442,6 +1599,23 @@ impl RelationalDB {
         Ok(self.inner.rename_table_mut_tx(tx, table_id, new_name)?)
     }
 
+    /// Gives each sequence of `to_table` the state of the same-named sequence of `from_table`.
+    /// See [`MutTxId::copy_sequence_allocations`].
+    pub fn copy_sequence_allocations(
+        &self,
+        tx: &mut MutTx,
+        from_table: TableId,
+        to_table: TableId,
+    ) -> Result<(), DBError> {
+        Ok(self.inner.copy_sequence_allocations_mut_tx(tx, from_table, to_table)?)
+    }
+
+    /// Renames a table, its indexes and their accessor names, so that a new table
+    /// can take its names. See [`MutTxId::move_table_aside`].
+    pub fn move_table_aside(&self, tx: &mut MutTx, table_id: TableId, prefix: &NamespacePath) -> Result<(), DBError> {
+        Ok(self.inner.move_table_aside_mut_tx(tx, table_id, prefix)?)
+    }
+
     pub fn view_id_from_name_mut(&self, tx: &MutTx, view_name: &str) -> Result<Option<ViewId>, DBError> {
         Ok(self.inner.view_id_from_name_mut_tx(tx, view_name)?)
     }
@@ -1554,6 +1728,52 @@ impl RelationalDB {
         Ok(tx.row_level_security_for_table_id(table_id)?)
     }
 
+    /// Read sender streams to discover pending IDC deliveries.
+    pub fn st_outbound_streams<'a>(
+        &'a self,
+        tx: &'a Tx,
+    ) -> Result<impl Iterator<Item = Result<StOutboundStreamRow, DBError>> + 'a, DBError> {
+        Ok(self
+            .iter(tx, ST_OUTBOUND_STREAM_ID)?
+            .map(|row| StOutboundStreamRow::try_from(row?).map_err(DBError::from)))
+    }
+
+    /// Find a sender stream by its durable id.
+    pub fn st_outbound_stream_by_id(
+        &self,
+        tx: &impl StateView,
+        stream_id: u64,
+    ) -> Result<Option<StOutboundStreamRow>, DBError> {
+        Ok(tx.st_outbound_stream_by_id(stream_id)?)
+    }
+
+    /// Find a pending delivery by stream and sequence.
+    pub fn outbound_msg_by_stream_seq<'a>(
+        &self,
+        tx: &'a impl StateView,
+        stream_id: u64,
+        seq: u64,
+    ) -> Result<Option<RowRef<'a>>, DBError> {
+        Ok(tx.outbound_msg_by_stream_seq(stream_id, seq)?)
+    }
+
+    /// Find the user outbox row by its message id.
+    pub fn outbox_row(
+        &self,
+        tx: &impl StateView,
+        table_id: TableId,
+        msg_id: u64,
+    ) -> Result<Option<ProductValue>, DBError> {
+        let schema = tx.schema_for_table(table_id)?;
+        let msg_column = schema
+            .primary_key
+            .ok_or_else(|| anyhow!("outbox table {table_id} has no primary key"))?;
+        tx.iter_by_col_eq(table_id, msg_column, &msg_id.into())?
+            .next()
+            .map(|row| Ok(row?.to_product_value()))
+            .transpose()
+    }
+
     /// Returns an iterator,
     /// yielding every row in the table identified by `table_id`.
     pub fn iter_mut<'a>(&'a self, tx: &'a MutTx, table_id: TableId) -> Result<IterMutTx<'a>, DBError> {
@@ -1636,7 +1856,14 @@ impl RelationalDB {
         tx: &'a MutTx,
         index_id: IndexId,
         point: &'p [u8],
-    ) -> Result<(TableId, IndexKey<'p>, impl Iterator<Item = RowRef<'a>> + use<'a>), DBError> {
+    ) -> Result<
+        (
+            TableId,
+            IndexKey<'p>,
+            impl Iterator<Item = Result<RowRef<'a>, DatastoreError>> + use<'a>,
+        ),
+        DBError,
+    > {
         Ok(tx.index_scan_point(index_id, point)?)
     }
 
@@ -1744,7 +1971,7 @@ impl RelationalDB {
             .iter_by_col_eq(tx, ST_VAR_ID, StVarFields::Name.col_id(), &name.into())?
             .next()
         {
-            return Ok(Some(StVarRow::try_from(row_ref)?.value));
+            return Ok(Some(StVarRow::try_from(row_ref?)?.value));
         }
         Ok(None)
     }
@@ -1781,8 +2008,8 @@ impl RelationalDB {
     ) -> Result<(), DBError> {
         let rows_to_delete = self
             .iter_by_col_eq_mut(tx, table_id, VIEW_ARG_HASH_COL, &arg_hash)?
-            .map(|res| res.pointer())
-            .collect::<Vec<_>>();
+            .map(|res| res.map(|r| r.pointer()))
+            .collect::<Result<Vec<_>, DatastoreError>>()?;
         self.delete(tx, table_id, rows_to_delete);
 
         self.write_view_rows(tx, table_id, rows, &arg_hash)?;
@@ -2067,6 +2294,7 @@ pub mod tests_utils {
 
         durable: Option<DurableState>,
         want_snapshot_repo: bool,
+        want_files: bool,
     }
 
     pub struct TempReplicaDir(ReplicaDir);
@@ -2106,7 +2334,22 @@ pub mod tests_utils {
                 db,
                 durable: None,
                 want_snapshot_repo: false,
+                want_files: false,
             })
+        }
+
+        /// Fork the committed state of an in-memory test database.
+        pub fn fork_in_memory(source: &RelationalDB) -> Result<RelationalDB, DBError> {
+            assert!(source.durability.is_none());
+            assert!(source.snapshot_worker.is_none());
+            Ok(RelationalDB::new(
+                source.database_identity,
+                source.owner_identity,
+                source.inner.fork_for_test()?,
+                None,
+                None,
+            )
+            .with_row_count(Self::row_count_fn()))
         }
 
         /// Create a [`TestDB`] which stores data in a local commitlog.
@@ -2119,7 +2362,7 @@ pub mod tests_utils {
             let rt = TokioRuntimeBuilder::new_multi_thread().enable_all().build()?;
             // Enter the runtime so that `Self::durable_internal` can spawn a `SnapshotWorker`.
             let _rt = rt.enter();
-            let (db, durability) = Self::durable_internal(&dir, rt.handle().clone(), true)?;
+            let (db, durability) = Self::durable_internal(&dir, rt.handle().clone(), true, false)?;
             let durable = DurableState {
                 durability,
                 rt,
@@ -2130,6 +2373,32 @@ pub mod tests_utils {
                 db: Arc::new(db),
                 durable: Some(durable),
                 want_snapshot_repo: true,
+                want_files: false,
+            })
+        }
+
+        /// Like [`Self::durable`], with File Storage keeping file bytes in the replica directory.
+        ///
+        /// [`Self::reopen`] keeps File Storage enabled.
+        pub fn durable_with_files() -> Result<Self, DBError> {
+            let dir = TempReplicaDir::new()?;
+            let rt = TokioRuntimeBuilder::new_multi_thread().enable_all().build()?;
+            let _rt = rt.enter();
+            let (db, durability) = Self::durable_internal(&dir, rt.handle().clone(), true, true)?;
+            let db = Arc::new(db);
+            // As a host would, so that staged files are persisted and transactions confirmed.
+            crate::files::spawn_file_maintenance(db.clone(), Handle::tokio(rt.handle().clone()));
+            let durable = DurableState {
+                durability,
+                rt,
+                replica_dir: dir.into(),
+            };
+
+            Ok(Self {
+                db,
+                durable: Some(durable),
+                want_snapshot_repo: true,
+                want_files: true,
             })
         }
 
@@ -2138,7 +2407,7 @@ pub mod tests_utils {
             let rt = TokioRuntimeBuilder::new_multi_thread().enable_all().build()?;
             // Enter the runtime so that `Self::durable_internal` can spawn a `SnapshotWorker`.
             let _rt = rt.enter();
-            let (db, durability) = Self::durable_internal(&dir, rt.handle().clone(), false)?;
+            let (db, durability) = Self::durable_internal(&dir, rt.handle().clone(), false, false)?;
             let durable = DurableState {
                 durability,
                 rt,
@@ -2149,6 +2418,7 @@ pub mod tests_utils {
                 db: Arc::new(db),
                 durable: Some(durable),
                 want_snapshot_repo: false,
+                want_files: false,
             })
         }
 
@@ -2157,7 +2427,7 @@ pub mod tests_utils {
             rt: TokioHandle,
             replica_id: u64,
             db_identity: Identity,
-            owner_identity: Identity,
+            owner_identity: OwnerIdentity,
             want_snapshot_repo: bool,
         ) -> Result<(RelationalDB, Arc<durability::Local<ProductValue>>), DBError> {
             let snapshots = want_snapshot_repo
@@ -2173,20 +2443,17 @@ pub mod tests_utils {
                 rt.block_on(local_durability(root.clone(), runtime.clone(), snapshots.as_ref()))?;
 
             let persistence = Persistence {
-                durability: local.clone(),
-                disk_size: disk_size_fn,
-                snapshots,
-                runtime,
+                persistent: Some(Persistent {
+                    durability: local.clone(),
+                    disk_size: disk_size_fn,
+                    snapshots,
+                    runtime,
+                    files: None,
+                }),
+                table_storage: TieredStorageConfig::new_for_test(),
             };
 
-            let (db, _) = RelationalDB::open(
-                db_identity,
-                owner_identity,
-                local.as_history(),
-                Some(persistence),
-                None,
-                PagePool::new_for_test(),
-            )?;
+            let (db, _) = RelationalDB::open(db_identity, owner_identity, local.as_history(), persistence, None)?;
             let db = db.with_row_count(Self::row_count_fn());
             Ok((db, local))
         }
@@ -2203,11 +2470,17 @@ pub mod tests_utils {
             history: impl durability::History<TxData = Txdata>,
             expected_num_clients: usize,
         ) -> Result<Self, DBError> {
-            let db = Self::open_db(history, None, None, expected_num_clients)?;
+            let db = Self::open_db(
+                history,
+                Persistence::ephemeral(TieredStorageConfig::new_for_test()),
+                None,
+                expected_num_clients,
+            )?;
             Ok(Self {
                 db: Arc::new(db),
                 durable: None,
                 want_snapshot_repo: false,
+                want_files: false,
             })
         }
 
@@ -2229,7 +2502,16 @@ pub mod tests_utils {
                 drop(durability);
                 // Enter the runtime so that `Self::durable_internal` can spawn a `SnapshotWorker`.
                 let _rt = rt.enter();
-                let (db, handle) = Self::durable_internal(&replica_dir, rt.handle().clone(), self.want_snapshot_repo)?;
+                let (db, handle) = Self::durable_internal(
+                    &replica_dir,
+                    rt.handle().clone(),
+                    self.want_snapshot_repo,
+                    self.want_files,
+                )?;
+                let db = Arc::new(db);
+                if self.want_files {
+                    crate::files::spawn_file_maintenance(db.clone(), Handle::tokio(rt.handle().clone()));
+                }
                 let durable = DurableState {
                     durability: handle,
                     rt,
@@ -2237,7 +2519,7 @@ pub mod tests_utils {
                 };
 
                 Ok(Self {
-                    db: Arc::new(db),
+                    db,
                     durable: Some(durable),
                     ..self
                 })
@@ -2279,13 +2561,19 @@ pub mod tests_utils {
         }
 
         fn in_memory_internal() -> Result<RelationalDB, DBError> {
-            Self::open_db(EmptyHistory::new(), None, None, 0)
+            Self::open_db(
+                EmptyHistory::new(),
+                Persistence::ephemeral(TieredStorageConfig::new_for_test()),
+                None,
+                0,
+            )
         }
 
         fn durable_internal(
             root: &ReplicaDir,
             rt: TokioHandle,
             want_snapshot_repo: bool,
+            want_files: bool,
         ) -> Result<(RelationalDB, Arc<durability::Local<ProductValue>>), DBError> {
             let snapshots = want_snapshot_repo
                 .then(|| {
@@ -2297,30 +2585,37 @@ pub mod tests_utils {
             let runtime = Handle::tokio(rt.clone());
             let (local, disk_size_fn): (LocalDurability, DiskSizeFn) =
                 rt.block_on(local_durability(root.clone(), runtime.clone(), snapshots.as_ref()))?;
-            let persistence = Persistence {
-                durability: local.clone(),
-                disk_size: disk_size_fn,
+            let files = want_files
+                .then(|| spacetimedb_file_store::LocalFileStore::open(root.files().0))
+                .transpose()?
+                .map(|store| DatabaseFiles::new(Arc::new(store), runtime.clone(), Default::default()));
+            let mut persistence = Persistence::persistent(
+                local.clone(),
+                disk_size_fn,
                 snapshots,
+                TieredStorageConfig::new_for_test(),
                 runtime,
-            };
-            let db = Self::open_db(local.as_history(), Some(persistence), None, 0)?;
+            );
+            if let Some(files) = files {
+                persistence = persistence.with_files(files);
+            }
+            let db = Self::open_db(local.as_history(), persistence, None, 0)?;
 
             Ok((db, local))
         }
 
         pub fn open_db(
             history: impl durability::History<TxData = Txdata>,
-            persistence: Option<Persistence>,
+            persistence: Persistence,
             metrics_recorder_queue: Option<MetricsRecorderQueue>,
             expected_num_clients: usize,
         ) -> Result<RelationalDB, DBError> {
             let (db, connected_clients) = RelationalDB::open(
                 Self::DATABASE_IDENTITY,
-                Self::OWNER,
+                Self::OWNER.into(),
                 history,
                 persistence,
                 metrics_recorder_queue,
-                PagePool::new_for_test(),
             )?;
             assert_eq!(connected_clients.len(), expected_num_clients);
             let db = db.with_row_count(Self::row_count_fn());
@@ -2631,7 +2926,7 @@ mod tests {
             stdb.runtime().unwrap().clone(),
             0,
             stdb.database_identity(),
-            stdb.owner_identity(),
+            stdb.owner_identity().into(),
             false,
         ) {
             Ok(_) => {
@@ -2690,7 +2985,7 @@ mod tests {
         stdb.iter_by_col_eq(&tx, table_id, VIEW_ARG_HASH_COL, &arg_hash)
             .unwrap()
             .map(|row| {
-                let pv = row.to_product_value();
+                let pv = row.unwrap().to_product_value();
                 ProductValue {
                     elements: pv.elements.iter().skip(1).cloned().collect(),
                 }
@@ -2705,7 +3000,7 @@ mod tests {
         stdb.iter_by_col_eq(&tx, table_id, VIEW_ARG_HASH_COL, &arg_hash)
             .unwrap()
             .map(|row| {
-                let pv = row.to_product_value();
+                let pv = row.unwrap().to_product_value();
                 ProductValue {
                     elements: pv.elements.iter().skip(1).cloned().collect(),
                 }
@@ -3063,8 +3358,8 @@ mod tests {
         Ok(())
     }
 
-    fn read_first_col<T: ReadColumn>(row: RowRef<'_>) -> T {
-        row.read_col(0).unwrap()
+    fn read_first_col<T: ReadColumn>(row: Result<RowRef<'_>, DatastoreError>) -> T {
+        row.unwrap().read_col(0).unwrap()
     }
 
     fn collect_sorted<T: ReadColumn + Ord>(stdb: &RelationalDB, tx: &MutTx, table_id: TableId) -> ResultTest<Vec<T>> {
@@ -3430,21 +3725,21 @@ mod tests {
 
         let indexes = stdb
             .iter_mut(&tx, ST_INDEX_ID)?
-            .map(|x| StIndexRow::try_from(x).unwrap())
+            .map(|x| StIndexRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(indexes.len(), 4, "Wrong number of indexes: {:#?}", indexes);
 
         let sequences = stdb
             .iter_mut(&tx, ST_SEQUENCE_ID)?
-            .map(|x| StSequenceRow::try_from(x).unwrap())
+            .map(|x| StSequenceRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(sequences.len(), 1, "Wrong number of sequences");
 
         let constraints = stdb
             .iter_mut(&tx, ST_CONSTRAINT_ID)?
-            .map(|x| StConstraintRow::try_from(x).unwrap())
+            .map(|x| StConstraintRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(constraints.len(), 3, "Wrong number of constraints");
@@ -3453,21 +3748,21 @@ mod tests {
 
         let indexes = stdb
             .iter_mut(&tx, ST_INDEX_ID)?
-            .map(|x| StIndexRow::try_from(x).unwrap())
+            .map(|x| StIndexRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(indexes.len(), 0, "Wrong number of indexes DROP");
 
         let sequences = stdb
             .iter_mut(&tx, ST_SEQUENCE_ID)?
-            .map(|x| StSequenceRow::try_from(x).unwrap())
+            .map(|x| StSequenceRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(sequences.len(), 0, "Wrong number of sequences DROP");
 
         let constraints = stdb
             .iter_mut(&tx, ST_CONSTRAINT_ID)?
-            .map(|x| StConstraintRow::try_from(x).unwrap())
+            .map(|x| StConstraintRow::try_from(x.unwrap()).unwrap())
             .filter(|x| x.table_id == table_id)
             .collect::<Vec<_>>();
         assert_eq!(constraints.len(), 0, "Wrong number of constraints DROP");
@@ -3489,7 +3784,7 @@ mod tests {
         // Also make sure we've removed the old ST_TABLES_ID row
         let mut n = 0;
         for row in stdb.iter_mut(&tx, ST_TABLE_ID)? {
-            let table = StTableRow::try_from(row)?;
+            let table = StTableRow::try_from(row?)?;
             if table.table_id == table_id {
                 n += 1;
             }
@@ -3531,7 +3826,7 @@ mod tests {
             panic!("expected non-empty iterator");
         };
 
-        assert_eq!(row.to_product_value(), product![0u64, 1u64, 2u64]);
+        assert_eq!(row?.to_product_value(), product![0u64, 1u64, 2u64]);
 
         // iter should only return a single row, so this count should now be 0.
         assert_eq!(iter.count(), 0);
@@ -3579,7 +3874,7 @@ mod tests {
             &stdb
                 .iter_mut(&delete_insert_tx, table_id)
                 .expect("iter delete_insert_tx failed")
-                .map(|row_ref| row_ref.to_product_value())
+                .map(|row_ref| row_ref.unwrap().to_product_value())
                 .collect::<Vec<_>>(),
             &[product!(AlgebraicValue::I32(0))],
         );
@@ -4030,8 +4325,8 @@ mod tests {
         let tx = begin_tx(&stdb);
         let rows = stdb
             .iter(&tx, future_table_id)?
-            .map(|row_ref| row_ref.to_product_value())
-            .collect::<Vec<_>>();
+            .map(|row| row.map(|row_ref| row_ref.to_product_value()))
+            .collect::<Result<Vec<_>, _>>()?;
         assert_eq!(rows, vec![future_row]);
         let _ = stdb.release_tx(tx);
         Ok(())
@@ -4106,7 +4401,7 @@ mod tests {
         let present_rows: Vec<StClientRow> = stdb
             .iter(&read_tx, ST_CLIENT_ID)
             .unwrap()
-            .map(|row_ref| row_ref.try_into().unwrap())
+            .map(|row_ref| row_ref.unwrap().try_into().unwrap())
             .collect();
         assert_eq!(present_rows.len(), 1);
         assert_eq!(present_rows[0], row_1);
@@ -4170,10 +4465,10 @@ mod tests {
             let mut hard_linked_on = 0;
             let mut hard_linked_off = 0;
 
-            let (snapshot, compress) = Snapshot::read_from_file(&snapshot_dir.snapshot_file(last_compress))?;
+            let (manifest, compress) = Snapshot::read_from_file(&snapshot_dir.snapshot_file(last_compress))?;
             assert!(compress.is_compressed());
-            let repo = SnapshotRepository::object_repo(&snapshot_dir)?;
-            for (_, path) in snapshot.files(&repo) {
+            let snapshot = manifest.into_writable(&snapshot_dir)?;
+            for path in snapshot.file_paths() {
                 match path.metadata()?.nlink() {
                     0 => hard_linked_off += 1,
                     _ => hard_linked_on += 1,
@@ -4190,7 +4485,7 @@ mod tests {
             Some(repo.as_ref()),
             Some(last_compress),
             0,
-            PagePool::new_for_test(),
+            TieredStorageConfig::new_for_test(),
         )?;
 
         Ok(())
@@ -4220,7 +4515,7 @@ mod tests {
             Some(repo.as_ref()),
             last,
             0,
-            PagePool::new_for_test(),
+            TieredStorageConfig::new_for_test(),
         )?;
 
         let out = TempDir::with_prefix("snapshot_test")?;
@@ -4270,7 +4565,7 @@ mod tests {
                 Some(&repo),
                 Some(durable_tx_offset),
                 min_commitlog_offset,
-                PagePool::new_for_test(),
+                TieredStorageConfig::new_for_test(),
             )
         };
 
@@ -4378,7 +4673,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
         let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
@@ -4444,7 +4739,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
         let schemas = db.with_read_only(Workload::ForTests, |tx| db.get_all_tables(tx))?;
@@ -4474,7 +4769,7 @@ mod tests {
             rt.handle().clone(),
             22000001,
             db_identity,
-            owner_identity,
+            owner_identity.into(),
             use_snapshot,
         )?;
 

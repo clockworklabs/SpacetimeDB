@@ -379,14 +379,8 @@ internal static class ErrorDescriptor
             _ => Location.None
         );
 
-    public static readonly ErrorDescriptor<string> DependencyNamespaceMounts =
-        new(
-            group,
-            "Dependency declares namespace mounts",
-            identity =>
-                $"Dependency '{identity}' declares namespace mounts. Only the consuming root may choose dependency placement; move those declarations to the root.",
-            _ => Location.None
-        );
+    public static readonly ErrorDescriptor<string> InvalidNamespaceComposition =
+        new(group, "Invalid namespace composition", message => $"{message}", _ => Location.None);
 
     public static readonly ErrorDescriptor<(
         string assembly,
@@ -397,7 +391,7 @@ internal static class ErrorDescriptor
             group,
             "Root-only declarations in mounted dependency",
             ctx =>
-                $"Dependency '{ctx.assembly}' mounted in namespace '{ctx.name}' declares {ctx.declarations}. These declarations are only supported in the root scope. Move them to the root, or omit the namespace declaration so the dependency registers automatically in public. Root-defined RLS may target namespace-qualified tables.",
+                $"Dependency '{ctx.assembly}' mounted in namespace '{ctx.name}' declares {ctx.declarations}. These declarations are only supported in the root scope. Move them to the root or register the dependency in the root's public scope. A public contribution inside a named submodule remains in that submodule's scope. Root-defined RLS may target namespace-qualified tables.",
             _ => Location.None
         );
 
@@ -417,8 +411,9 @@ internal static class ErrorDescriptor
         );
 
     public static readonly ErrorDescriptor<(
-        string root,
-        string rootPolicy,
+        string scope,
+        string owner,
+        string policy,
         string dependency,
         string dependencyPolicy
     )> ConflictingCaseConversionPolicies =
@@ -426,7 +421,60 @@ internal static class ErrorDescriptor
             group,
             "Conflicting case conversion policies",
             ctx =>
-                $"Root assembly '{ctx.root}' uses case conversion policy '{ctx.rootPolicy}', but dependency '{ctx.dependency}' declares '{ctx.dependencyPolicy}' in the shared public scope. Use the same policy, remove the dependency's setting to inherit the root policy, or mount the dependency in a distinct namespace.",
+                $"Assembly '{ctx.owner}' uses case conversion policy '{ctx.policy}' in scope '{ctx.scope}', but dependency '{ctx.dependency}' declares '{ctx.dependencyPolicy}' in the same scope. Use the same policy, remove the dependency's setting to inherit the containing scope's policy, or mount the dependency in a distinct namespace.",
+            _ => Location.None
+        );
+
+    public static readonly ErrorDescriptor<string> AmbiguousTestModule =
+        new(
+            group,
+            "Ambiguous test module root",
+            roots =>
+                $"The test project references multiple independent SpacetimeDB module roots: {roots}. Use a separate test project for each root module.",
+            _ => Location.None
+        );
+
+    public static readonly ErrorDescriptor<(
+        AttributeData attr,
+        string message
+    )> InvalidOutboxDeclaration =
+        new(group, "Invalid outbox table declaration", ctx => $"{ctx.message}", ctx => ctx.attr);
+
+    public static readonly ErrorDescriptor<(
+        IFieldSymbol field,
+        string attribute
+    )> OutboxAttributeWithoutOutbox =
+        new(
+            group,
+            "Outbox column attribute on a table that isn't an outbox",
+            ctx =>
+                $"Field {ctx.field.Name} is marked [{ctx.attribute}], but none of the tables it applies to is an outbox table.",
+            ctx => ctx.field
+        );
+
+    public static readonly ErrorDescriptor<(
+        MethodDeclarationSyntax method,
+        string message
+    )> InvalidOnResult =
+        new(
+            group,
+            "Invalid [OnResult] reducer",
+            ctx => $"{ctx.method.Identifier}: {ctx.message}",
+            ctx => ctx.method.Identifier
+        );
+
+    public static readonly ErrorDescriptor<string> UnresolvedOnResult =
+        new(group, "Unresolved [OnResult] reducer", message => $"{message}", _ => Location.None);
+
+    public static readonly ErrorDescriptor<(
+        string assembly,
+        string tables
+    )> DependencyOutboxTables =
+        new(
+            group,
+            "Outbox tables in dependency",
+            ctx =>
+                $"Dependency '{ctx.assembly}' declares outbox tables ({ctx.tables}). Outbox tables are only supported in the root assembly.",
             _ => Location.None
         );
 }

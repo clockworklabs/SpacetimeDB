@@ -4,17 +4,17 @@ use crate::client::ClientActorId;
 use crate::database_logger;
 use crate::db::sql::ast::SchemaViewer;
 use crate::energy::{EnergyMonitor, FunctionBudget, FunctionFingerprint};
-use crate::error::DBError;
+use crate::error::{memory_budget_error_message, DBError};
 use crate::host::host_controller::CallProcedureReturn;
 use crate::host::host_controller::ReducerCallResultWithTxOffset;
 use crate::host::instance_env::{InstanceEnv, TxSlot};
 use crate::host::module_common::{build_common_module_from_raw, ModuleCommon};
 use crate::host::module_host::{
-    call_identity_connected, init_database, CallHttpHandlerParams, CallProcedureParams, CallReducerParams,
-    CallViewParams, ClientConnectedError, DatabaseUpdate, EventStatus, HttpHandlerCallError, IdcDeliveryFailure,
-    IdcMessageParams, IdcReducerCallOutcome, InitDatabaseResult, ModuleEvent, ModuleFunctionCall, ModuleInfo,
-    RefInstance, SqlCommand, SqlCommandResult, UpdateEnvironmentResult, ViewCallResult, ViewCommand, ViewCommandResult,
-    ViewOutcome,
+    call_allow_file_delete, call_identity_connected, init_database, CallHttpHandlerParams, CallProcedureParams,
+    CallReducerParams, CallViewParams, ClientConnectedError, DatabaseUpdate, EventStatus, FileDeleteOutcome,
+    HttpHandlerCallError, IdcDeliveryFailure, IdcMessageParams, IdcReducerCallOutcome, InitDatabaseResult,
+    MigrationExecutionError, ModuleEvent, ModuleFunctionCall, ModuleInfo, RefInstance, SqlCommand, SqlCommandResult,
+    UpdateEnvironmentResult, ViewCallResult, ViewCommand, ViewCommandResult, ViewOutcome,
 };
 use crate::host::scheduler::{CallScheduledFunctionResult, ScheduledFunctionParams};
 use crate::host::{
@@ -42,15 +42,16 @@ use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo, ViewInstanceArgs};
 use spacetimedb_datastore::system_tables::StInboundMsgResultStatus;
 use spacetimedb_datastore::traits::{IsolationLevel, Program};
+use spacetimedb_engine::update;
 use spacetimedb_execution::ExecutionParams;
 use spacetimedb_lib::buffer::DecodeError;
 use spacetimedb_lib::db::raw_def::v9::{Lifecycle, ViewResultHeader};
 use spacetimedb_lib::de::DeserializeSeed;
 use spacetimedb_lib::identity::AuthCtx;
 use spacetimedb_lib::metrics::ExecutionMetrics;
-use spacetimedb_lib::{bsatn, http as st_http, ConnectionId, Hash, ProductType, RawModuleDef, Timestamp};
+use spacetimedb_lib::{bsatn, http as st_http, ConnectionId, FileRef, Hash, ProductType, RawModuleDef, Timestamp};
 use spacetimedb_metrics::utils::{HistogramExt, TimerGuard};
-use spacetimedb_primitives::{HttpHandlerId, ProcedureId, TableId, ViewFnPtr, ViewId};
+use spacetimedb_primitives::{HttpHandlerId, MigrationId, ProcedureId, TableId, ViewFnPtr, ViewId};
 use spacetimedb_sats::algebraic_type::fmt::fmt_algebraic_type;
 use spacetimedb_sats::{AlgebraicType, AlgebraicTypeRef, Deserialize, ProductValue, Typespace, WithTypespace};
 use spacetimedb_schema::auto_migrate::{MigratePlan, MigrationPolicy, MigrationPolicyError};
@@ -113,6 +114,8 @@ pub trait WasmInstance {
         op: HttpHandlerOp,
         budget: FunctionBudget,
     ) -> impl Future<Output = (HttpHandlerExecuteResult, Option<TransactionOffset>)>;
+
+    fn call_migration(&mut self, op: MigrationOp, budget: FunctionBudget) -> MigrationExecuteResult;
 }
 
 pub struct EnergyStats {
@@ -221,22 +224,18 @@ pub(crate) fn run_query_for_view(
         }
     }
 
-    let op = FuncCallType::View(call_info.clone());
     let mut metrics = ExecutionMetrics::default();
     let mut rows = Vec::new();
 
     let params = ExecutionParams::from_auth(&auth);
 
     for plan in plans {
-        // Track read sets for all tables involved in this plan.
-        // TODO(jsdt): This means we will rerun the view and query for any change to these tables, so we should optimize this asap.
-        for table_id in plan.table_ids() {
-            tx.record_table_scan(&op, table_id);
-        }
-
-        plan.base_plan().execute(&*tx, &params, &mut metrics, &mut |row| {
-            rows.push(row.to_product_value());
-            Ok(())
+        // Record the plan's reads, so only writes that affect them refresh this view.
+        tx.with_view_reads(call_info, |rtx| {
+            plan.base_plan().execute(rtx, &params, &mut metrics, &mut |row| {
+                rows.push(row.to_product_value());
+                Ok(())
+            })
         })?;
     }
 
@@ -352,6 +351,8 @@ pub type ProcedureExecuteResult = ExecutionResult<Bytes, anyhow::Error>;
 
 pub type HttpHandlerExecuteResult = ExecutionResult<(Bytes, Bytes), anyhow::Error>;
 
+pub type MigrationExecuteResult = ExecutionResult<(), ExecutionError>;
+
 pub struct WasmModuleHostActor<T: WasmModule> {
     module: T::InstancePre,
     common: ModuleCommon,
@@ -415,7 +416,7 @@ impl<T: WasmModule> WasmModuleHostActor<T> {
             func_names
         };
         let uninit_instance = module.instantiate_pre()?;
-        let instance_env = InstanceEnv::new(mcc.replica_ctx.clone(), mcc.scheduler.clone());
+        let instance_env = InstanceEnv::new(mcc.replica_ctx.clone(), mcc.scheduler.clone(), mcc.idc_sender.clone());
         let mut instance = uninit_instance.instantiate(instance_env, &func_names)?;
 
         let desc = instance.extract_descriptions()?;
@@ -465,13 +466,21 @@ impl<T: WasmModule> WasmModuleHostActor<T> {
         self.common.scheduler()
     }
 
+    pub fn idc_sender(&self) -> crate::host::idc_actor::IdcActorSender {
+        self.common.idc_sender()
+    }
+
     pub fn info(&self) -> Arc<ModuleInfo> {
         self.common.info()
     }
 
     pub fn create_instance(&self) -> WasmModuleInstance<T::Instance> {
         let common = &self.common;
-        let env = InstanceEnv::new(common.replica_ctx().clone(), common.scheduler().clone());
+        let env = InstanceEnv::new(
+            common.replica_ctx().clone(),
+            common.scheduler().clone(),
+            common.idc_sender(),
+        );
         // this shouldn't fail, since we already called module.create_instance()
         // before and it didn't error, and ideally they should be deterministic
         let mut instance = self
@@ -518,6 +527,19 @@ impl<T: WasmInstance> WasmModuleInstance<T> {
         self.common.update_environment(environment, &mut self.instance)
     }
 
+    pub fn insert_uploaded_file(
+        &mut self,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
+    ) -> anyhow::Result<crate::host::module_host::UploadedFileRecorded> {
+        let (res, trapped) = self
+            .common
+            .insert_uploaded_file(row, upload, uploader, &mut self.instance);
+        self.trapped = trapped;
+        res
+    }
+
     pub fn call_reducer(&mut self, params: CallReducerParams) -> ReducerCallResult {
         let (res, trapped) = self.call_reducer_with_tx(None, params);
         self.trapped = trapped;
@@ -558,6 +580,27 @@ impl<T: WasmInstance> WasmModuleInstance<T> {
         let call_reducer = |tx, params| self.call_reducer_with_tx(tx, params);
         let mut trapped = false;
         let res = call_identity_connected(caller_auth, caller_connection_id, module, call_reducer, &mut trapped);
+        self.trapped = trapped;
+        res
+    }
+
+    pub fn call_allow_file_delete(
+        &mut self,
+        caller_identity: Identity,
+        caller_connection_id: ConnectionId,
+        file_ref: FileRef,
+    ) -> Result<FileDeleteOutcome, ReducerCallError> {
+        let module = &self.common.info.clone();
+        let call_reducer = |tx, params| self.call_reducer_with_tx(tx, params);
+        let mut trapped = false;
+        let res = call_allow_file_delete(
+            caller_identity,
+            caller_connection_id,
+            file_ref,
+            module,
+            call_reducer,
+            &mut trapped,
+        );
         self.trapped = trapped;
         res
     }
@@ -635,6 +678,15 @@ impl<T: WasmInstance> WasmModuleInstance<T> {
         self.trapped = trapped;
         res
     }
+
+    pub(in crate::host) fn run_idc_callback_and_cleanup(
+        &mut self,
+        msg: crate::host::idc_actor::DeliveredMessage,
+    ) -> anyhow::Result<()> {
+        let (result, trapped) = self.common.run_idc_callback_and_cleanup(msg, &mut self.instance);
+        self.trapped = trapped;
+        result
+    }
 }
 
 impl<T: WasmInstance> WasmModuleInstance<T> {
@@ -676,13 +728,15 @@ struct UpdateEffects {
 }
 
 impl UpdateEffects {
-    fn after_migration(result: crate::db::update::UpdateResult, tx: &MutTxId) -> Self {
+    fn after_migration(result: crate::db::update::UpdateResult, tx: &MutTxId) -> Result<Self, DatastoreError> {
         use crate::db::update::UpdateResult;
-        Self {
-            refresh_views: matches!(result, UpdateResult::EvaluateSubscribedViews)
-                || tx.views_for_refresh().next().is_some(),
+        Ok(Self {
+            refresh_views: matches!(
+                result,
+                UpdateResult::EvaluateSubscribedViews | UpdateResult::RequiresClientDisconnect
+            ) || tx.views_for_refresh()?.next().is_some(),
             disconnect_clients: matches!(result, UpdateResult::RequiresClientDisconnect),
-        }
+        })
     }
 
     fn committed(
@@ -742,6 +796,8 @@ impl InstanceCommon {
         let system_logger = replica_ctx.logger.system_logger();
         let stdb = &replica_ctx.relational_db();
 
+        let timestamp = Timestamp::now();
+
         let plan: MigratePlan = match policy.try_migrate(
             self.info.database_identity,
             old_module_info.module_hash,
@@ -753,7 +809,9 @@ impl InstanceCommon {
             Err(e) => {
                 return match e {
                     MigrationPolicyError::AutoMigrateFailure(e) => Ok(UpdateDatabaseResult::AutoMigrateError(e.into())),
-                    _ => Ok(UpdateDatabaseResult::ErrorExecutingMigration(e.into())),
+                    _ => Ok(UpdateDatabaseResult::ErrorExecutingMigration(
+                        anyhow::Error::from(e).into(),
+                    )),
                 }
             }
         };
@@ -766,9 +824,10 @@ impl InstanceCommon {
             let row = tx
                 .iter(ST_MODULE_ID)?
                 .next()
-                .context("database program is not initialized")?;
+                .context("database program is not initialized")?
+                .context("failed to load database program")?;
             let current_hash =
-                spacetimedb_datastore::system_tables::read_hash_from_col(row, StModuleFields::ProgramHash)?;
+                spacetimedb_datastore::system_tables::read_hash_from_col(&row, StModuleFields::ProgramHash)?;
             anyhow::ensure!(
                 current_hash == old_module_info.module_hash,
                 "database program changed before publication"
@@ -781,27 +840,55 @@ impl InstanceCommon {
 
         let auth_ctx = AuthCtx::for_current(replica_ctx.database.owner_identity);
         let res = crate::db::update::update_database(stdb, &mut tx, auth_ctx, plan, system_logger);
+        let res = match res {
+            Ok(update::UpdateStep::Done(res)) => Ok(res),
+            Err(e) => Err(e.into()),
+            Ok(update::UpdateStep::RunManual(inflight)) => {
+                let mut tx_slot = inst.tx_slot();
+                let op = MigrationOp {
+                    name: inflight.migration_name(),
+                    id: inflight.migration_id(),
+                    hash: inflight.migration_hash(),
+                    timestamp,
+                };
+                let res;
+                (tx, res) = tx_slot.set(tx, || inst.call_migration(op, FunctionBudget::DEFAULT_BUDGET));
+                match res.call_result {
+                    Ok(()) => inflight
+                        .finish(stdb, &mut tx, system_logger)
+                        .map_err(MigrationExecutionError::Other),
+                    Err(e) => Err(match e {
+                        ExecutionError::User(user) => MigrationExecutionError::User(user.into()),
+                        ExecutionError::Recoverable(error) | ExecutionError::Trap(error) => error.into(),
+                    }),
+                }
+            }
+        };
 
         match res {
             Err(e) => {
                 // TODO: Review log level after migration/user errors can be distinguished from internal database failures.
-                log::warn!("Database update failed: {:#} @ {}", e, stdb.database_identity());
-                system_logger.warn(&format!("Database update failed: {e:#}"));
+                match &e {
+                    MigrationExecutionError::Other(e) => {
+                        log::warn!("Database update failed: {:#} @ {}", e, stdb.database_identity());
+                        system_logger.warn(&format!("Database update failed: {e:#}"));
+                    }
+                    MigrationExecutionError::User(e) => {
+                        system_logger.warn(&format!("Database update failed: {e}"));
+                    }
+                }
                 let (_, tx_metrics, reducer) = stdb.rollback_mut_tx(tx);
                 stdb.report_mut_tx_metrics(reducer, tx_metrics, None);
                 Ok(UpdateDatabaseResult::ErrorExecutingMigration(e))
             }
             Ok(res) => {
-                system_logger.info("Database updated");
-                log::info!("Database updated, {} host-type={}", stdb.database_identity(), host_type);
-
                 let succeed = |info: Arc<ModuleInfo>,
                                execution_budget_used: FunctionBudget,
                                host_execution_duration: Duration,
                                tx: MutTxId|
-                 -> TransactionOffset {
+                 -> Result<TransactionOffset, DBError> {
                     let event = ModuleEvent {
-                        timestamp: Timestamp::now(),
+                        timestamp,
                         caller_identity: info.owner_identity,
                         caller_connection_id: None,
                         function_call: ModuleFunctionCall::update(),
@@ -813,17 +900,36 @@ impl InstanceCommon {
                         timer: None,
                     };
                     let CommitAndBroadcastEventSuccess { tx_offset, .. } =
-                        commit_and_broadcast_event(&info.subscriptions, None, event, tx);
+                        commit_and_broadcast_event(&info.subscriptions, None, event, tx)?;
 
-                    tx_offset
+                    system_logger.info("Database updated");
+                    log::info!("Database updated, {} host-type={}", stdb.database_identity(), host_type);
+                    Ok(tx_offset)
                 };
                 let durable_offset = stdb.durable_tx_offset();
 
-                let effects = UpdateEffects::after_migration(res, &tx);
+                let effects = match UpdateEffects::after_migration(res, &tx) {
+                    Ok(effects) => effects,
+                    Err(e) => {
+                        let (_, tx_metrics, reducer) = stdb.rollback_mut_tx(tx);
+                        stdb.report_mut_tx_metrics(reducer, tx_metrics, None);
+                        return Ok(UpdateDatabaseResult::ErrorExecutingMigration(
+                            anyhow::Error::from(e).into(),
+                        ));
+                    }
+                };
                 let res = if effects.refresh_views {
                     // Resolve surviving materializations through the new module,
                     // even when this migration also requires client disconnection.
-                    let (out, _, trapped) = self.evaluate_subscribed_views(tx, inst)?;
+                    let view_calls = match self.subscribed_view_calls(&tx) {
+                        Ok(view_calls) => view_calls,
+                        Err(e) => {
+                            let (_, tx_metrics, reducer) = stdb.rollback_mut_tx(tx);
+                            stdb.report_mut_tx_metrics(reducer, tx_metrics, None);
+                            return Ok(UpdateDatabaseResult::ErrorExecutingMigration(e.into()));
+                        }
+                    };
+                    let (out, _, trapped) = self.execute_view_calls(tx, view_calls, inst);
                     tx = out.tx;
                     if trapped || out.outcome != ViewOutcome::Success {
                         let msg = match trapped {
@@ -836,13 +942,13 @@ impl InstanceCommon {
 
                         let (_, tx_metrics, reducer) = stdb.rollback_mut_tx(tx);
                         stdb.report_mut_tx_metrics(reducer, tx_metrics, None);
-                        UpdateDatabaseResult::ErrorExecutingMigration(anyhow::anyhow!(msg))
+                        UpdateDatabaseResult::ErrorExecutingMigration(anyhow::anyhow!(msg).into())
                     } else {
-                        let tx_offset = succeed(self.info.clone(), out.execution_budget_used, out.total_duration, tx);
+                        let tx_offset = succeed(self.info.clone(), out.execution_budget_used, out.total_duration, tx)?;
                         effects.committed(tx_offset, durable_offset)
                     }
                 } else {
-                    let tx_offset = succeed(self.info.clone(), FunctionBudget::ZERO, Duration::ZERO, tx);
+                    let tx_offset = succeed(self.info.clone(), FunctionBudget::ZERO, Duration::ZERO, tx)?;
                     effects.committed(tx_offset, durable_offset)
                 };
 
@@ -866,15 +972,24 @@ impl InstanceCommon {
             let row = tx
                 .iter(ST_MODULE_ID)?
                 .next()
-                .context("database program is not initialized")?;
+                .context("database program is not initialized")?
+                .context("failed to load database program")?;
             anyhow::ensure!(
-                read_hash_from_col(row, StModuleFields::ProgramHash)? == self.info.module_hash,
+                read_hash_from_col(&row, StModuleFields::ProgramHash)? == self.info.module_hash,
                 "database program changed before publication"
             );
             crate::db::environment::replace(db, tx, self.info.module_def.environment(), &environment)?;
             Ok(())
         })?;
-        let (out, _, trapped) = self.evaluate_subscribed_views(tx, inst)?;
+        let view_calls = match self.subscribed_view_calls(&tx) {
+            Ok(view_calls) => view_calls,
+            Err(e) => {
+                let (_, tx_metrics, reducer) = db.rollback_mut_tx(tx);
+                db.report_mut_tx_metrics(reducer, tx_metrics, None);
+                return Ok(UpdateEnvironmentResult::ErrorExecutingMigration(e));
+            }
+        };
+        let (out, _, trapped) = self.execute_view_calls(tx, view_calls, inst);
         if trapped || out.outcome != ViewOutcome::Success {
             let (_, metrics, reducer) = db.rollback_mut_tx(out.tx);
             db.report_mut_tx_metrics(reducer, metrics, None);
@@ -896,21 +1011,93 @@ impl InstanceCommon {
         };
         let durable_offset = db.durable_tx_offset();
         let CommitAndBroadcastEventSuccess { tx_offset, .. } =
-            commit_and_broadcast_event(&self.info.subscriptions, None, event, out.tx);
+            commit_and_broadcast_event(&self.info.subscriptions, None, event, out.tx)?;
         Ok(UpdateEnvironmentResult::UpdatePerformed {
             tx_offset,
             durable_offset,
         })
     }
 
-    /// Re-evaluates all materialized view instances tracked in view lifecycle state.
-    fn evaluate_subscribed_views<I: WasmInstance>(
+    /// Collect the materialized view instance tracked in view lifecycle state.
+    fn subscribed_view_calls(&self, tx: &MutTxId) -> anyhow::Result<Vec<CallViewParams>> {
+        collect_subscribed_view_calls(tx, &self.info.module_def, self.info.owner_identity)
+    }
+
+    /// Commits the `st_file` row of a file `uploader` uploaded, and its idempotency record if it has one,
+    /// refreshing the views that read files.
+    ///
+    /// Returns whether a view trapped, as reducer calls do.
+    pub(crate) fn insert_uploaded_file<I: WasmInstance>(
         &mut self,
-        tx: MutTxId,
+        row: spacetimedb_datastore::system_tables::StFileRow,
+        upload: Option<spacetimedb_datastore::system_tables::StUploadRow>,
+        uploader: Identity,
         inst: &mut I,
-    ) -> Result<(ViewCallResult, u32, bool), anyhow::Error> {
-        let view_calls = collect_subscribed_view_calls(&tx, &self.info.module_def, self.info.owner_identity)?;
-        Ok(self.execute_view_calls(tx, view_calls, inst))
+    ) -> (anyhow::Result<crate::host::module_host::UploadedFileRecorded>, bool) {
+        use crate::host::module_host::UploadedFileRecorded;
+        let replica_ctx = inst.replica_ctx().clone();
+        let db = replica_ctx.relational_db();
+        let timestamp = Timestamp::now();
+        let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        let inserted = db.with_auto_rollback(
+            tx,
+            |tx| -> Result<Option<spacetimedb_lib::FileId>, crate::error::DBError> {
+                if let Some(upload) = &upload
+                    && let Some(file_id) = crate::db::files::record_upload(db, tx, upload, timestamp)?
+                {
+                    return Ok(Some(file_id));
+                }
+                crate::db::files::insert_file_row(tx, &row)?;
+                Ok(None)
+            },
+        );
+        let tx = match inserted {
+            Ok((tx, None)) => tx,
+            Ok((tx, Some(file_id))) => {
+                // Another attempt with the same key won the race; this one records nothing.
+                let (_, metrics, reducer) = db.rollback_mut_tx(tx);
+                db.report_mut_tx_metrics(reducer, metrics, None);
+                return (Ok(UploadedFileRecorded::KeyAlreadyCompleted { file_id }), false);
+            }
+            Err(e) => return (Err(e.into()), false),
+        };
+        // Refresh only the views whose reads this transaction touched, as reducer commits do.
+        let (out, _, trapped) = self.call_views_with_tx(tx, uploader, inst, timestamp);
+        let failure = match (&out.outcome, trapped) {
+            (ViewOutcome::Success, false) => None,
+            (ViewOutcome::Failed(message), _) => Some(message.clone()),
+            (ViewOutcome::BudgetExceeded, _) => Some("a view ran out of energy".to_owned()),
+            (ViewOutcome::Success, true) => Some("a view trapped".to_owned()),
+        };
+        if let Some(message) = failure {
+            let (_, metrics, reducer) = db.rollback_mut_tx(out.tx);
+            db.report_mut_tx_metrics(reducer, metrics, None);
+            return (Ok(UploadedFileRecorded::ViewFailed { message }), trapped);
+        }
+        let event = ModuleEvent {
+            timestamp,
+            caller_identity: uploader,
+            caller_connection_id: None,
+            function_call: ModuleFunctionCall::update(),
+            status: EventStatus::Committed(DatabaseUpdate::default()),
+            reducer_return_value: None,
+            execution_budget_used: out.execution_budget_used,
+            host_execution_duration: out.total_duration,
+            request_id: None,
+            timer: None,
+        };
+        let durable_offset = db.durable_tx_offset();
+        let tx_offset = match commit_and_broadcast_event(&self.info.subscriptions, None, event, out.tx) {
+            Ok(CommitAndBroadcastEventSuccess { tx_offset, .. }) => tx_offset,
+            Err(e) => return (Err(e.into()), false),
+        };
+        (
+            Ok(UploadedFileRecorded::Inserted {
+                tx_offset,
+                durable_offset,
+            }),
+            false,
+        )
     }
 
     pub(crate) async fn call_procedure<I: WasmInstance>(
@@ -997,6 +1184,7 @@ impl InstanceCommon {
     ) -> (Result<(st_http::Response, Bytes), HttpHandlerCallError>, bool) {
         let CallHttpHandlerParams {
             timestamp,
+            caller_auth,
             handler_id,
             request,
             request_body,
@@ -1022,6 +1210,8 @@ impl InstanceCommon {
         let op = HttpHandlerOp {
             id: handler_id,
             name: handler_name.clone().into(),
+            caller_identity: caller_auth.identity,
+            caller_jwt_payload: caller_auth.jwt_payload.unwrap_or_default(),
             timestamp,
             request_bytes,
             request_body_bytes: request_body,
@@ -1091,7 +1281,7 @@ impl InstanceCommon {
         params: CallReducerParams,
         inst: &mut I,
     ) -> (ReducerCallResultWithTxOffset, bool) {
-        self.call_reducer_with_tx_inner(tx, params, inst, None)
+        self.call_reducer_with_tx_inner(tx, params, inst, None::<ReducerSuccessAction>)
     }
 
     pub(crate) fn call_reducer_with_success_action<I: WasmInstance>(
@@ -1099,7 +1289,7 @@ impl InstanceCommon {
         tx: Option<MutTxId>,
         params: CallReducerParams,
         inst: &mut I,
-        on_success: ReducerSuccessAction,
+        on_success: impl FnOnce(&mut MutTxId, &Option<Bytes>) -> anyhow::Result<()>,
     ) -> (ReducerCallResultWithTxOffset, bool) {
         self.call_reducer_with_tx_inner(tx, params, inst, Some(on_success))
     }
@@ -1163,7 +1353,7 @@ impl InstanceCommon {
         tx: Option<MutTxId>,
         params: CallReducerParams,
         inst: &mut I,
-        on_success: Option<ReducerSuccessAction>,
+        on_success: Option<impl FnOnce(&mut MutTxId, &Option<Bytes>) -> anyhow::Result<()>>,
     ) -> (ReducerCallResultWithTxOffset, bool) {
         let CallReducerParams {
             timestamp,
@@ -1222,7 +1412,10 @@ impl InstanceCommon {
             Err(ExecutionError::Recoverable(err) | ExecutionError::Trap(err)) => {
                 inst.log_traceback("reducer", reducer_name, &err);
 
-                (self.handle_outer_error(&result.stats.energy, reducer_name), None)
+                (
+                    self.handle_outer_error(inst.replica_ctx(), &result.stats, reducer_name, &err),
+                    None,
+                )
             }
             Err(ExecutionError::User(err)) => {
                 log_reducer_error(
@@ -1311,11 +1504,26 @@ impl InstanceCommon {
             request_id,
             timer,
         };
-        let CommitAndBroadcastEventSuccess { event, tx_offset, .. } =
-            commit_and_broadcast_event(&info.subscriptions, client, event, out.tx);
+        let (outcome, tx_offset) = match commit_and_broadcast_event(&info.subscriptions, client, event, out.tx) {
+            Ok(committed) => (ReducerOutcome::from(&committed.event.status), committed.tx_offset),
+            Err(error) => {
+                // Failed commits have no offset, but the result type requires a receiver.
+                // Dropping the sender closes the channel. Failed calls skip the durability wait.
+                // TODO: Make ReducerCallResultWithTxOffset::tx_offset optional so failed
+                // commits can return None instead of creating a closed channel.
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                drop(sender);
+                (
+                    ReducerOutcome::from(&EventStatus::FailedInternal(
+                        memory_budget_error_message(&error).unwrap_or_else(|| error.to_string()),
+                    )),
+                    receiver,
+                )
+            }
+        };
 
         let res = ReducerCallResult {
-            outcome: ReducerOutcome::from(&event.status),
+            outcome,
             execution_budget_used,
             execution_duration: total_duration,
         };
@@ -1323,16 +1531,35 @@ impl InstanceCommon {
         (ReducerCallResultWithTxOffset { result: res, tx_offset }, trapped)
     }
 
-    fn handle_outer_error(&mut self, energy: &EnergyStats, reducer_name: &str) -> EventStatus {
+    fn handle_outer_error(
+        &mut self,
+        replica_ctx: &ReplicaContext,
+        stats: &ExecutionStats,
+        function_name: &str,
+        error: &anyhow::Error,
+    ) -> EventStatus {
         WORKER_METRICS
             .wasm_instance_errors
-            .with_label_values(&self.info.database_identity, &self.info.module_hash, reducer_name)
+            .with_label_values(&self.info.database_identity, &self.info.module_hash, function_name)
             .inc();
 
-        if energy.remaining.get() == 0 {
+        if stats.energy.remaining.get() == 0 {
+            let message = format!(
+                "aborted after {:.2?}: reached the maximum CPU usage allowed per call",
+                stats.timings.total_duration
+            );
+            let record = database_logger::Record {
+                ts: InstanceEnv::now_for_logging(),
+                function: Some(function_name),
+                ..database_logger::Record::injected(&message)
+            };
+            replica_ctx.logger.write(database_logger::LogLevel::Error, &record, &());
             EventStatus::OutOfEnergy
         } else {
-            EventStatus::FailedInternal("The instance encountered a fatal error.".into())
+            EventStatus::FailedInternal(
+                memory_budget_error_message(error.as_ref())
+                    .unwrap_or_else(|| "The instance encountered a fatal error.".into()),
+            )
         }
     }
 
@@ -1582,12 +1809,15 @@ impl InstanceCommon {
         let outcome: ViewOutcome = match (result.call_result, sender) {
             (Err(ExecutionError::Recoverable(err) | ExecutionError::Trap(err)), _) => {
                 inst.log_traceback("view", &view_name, &err);
-                self.handle_outer_error(&result.stats.energy, &view_name).into()
+                self.handle_outer_error(inst.replica_ctx(), &result.stats, &view_name, &err)
+                    .into()
             }
             // TODO: maybe do something else with user errors?
             (Err(ExecutionError::User(err)), _) => {
-                inst.log_traceback("view", &view_name, &anyhow::anyhow!(err));
-                self.handle_outer_error(&result.stats.energy, &view_name).into()
+                let err = anyhow::anyhow!(err);
+                inst.log_traceback("view", &view_name, &err);
+                self.handle_outer_error(inst.replica_ctx(), &result.stats, &view_name, &err)
+                    .into()
             }
             (Ok(raw), _) => {
                 // This is wrapped in a closure to simplify error handling.
@@ -1677,6 +1907,55 @@ impl InstanceCommon {
         ModuleHost::call_views_with_tx_at(tx, &mut instance, caller, timestamp)
     }
 
+    /// Refresh views for an internal transaction, then commit and broadcast its changes.
+    /// A failed refresh rolls back the transaction. The boolean reports whether the instance trapped.
+    pub(crate) fn refresh_views_then_commit_and_broadcast(
+        &mut self,
+        tx: MutTxId,
+        inst: &mut impl WasmInstance,
+    ) -> (anyhow::Result<()>, bool) {
+        let timestamp = Timestamp::now();
+        let (view_result, _n_evaluated, trapped) =
+            self.call_views_with_tx(tx, self.info.database_identity, inst, timestamp);
+        let mut status = match view_result.outcome {
+            ViewOutcome::Success => EventStatus::Committed(DatabaseUpdate::default()),
+            ViewOutcome::Failed(err) => EventStatus::FailedInternal(err),
+            ViewOutcome::BudgetExceeded => EventStatus::OutOfEnergy,
+        };
+        if trapped && matches!(status, EventStatus::Committed(_)) {
+            status = EventStatus::FailedInternal("The instance encountered a fatal error.".into());
+        }
+
+        // The commit helper returns Ok after rolling back a failed event.
+        // Preserve the view failure so callers do not mistake rollback for a successful commit.
+        let outcome = match &status {
+            EventStatus::Committed(_) => Ok(()),
+            status => Err(anyhow!("view refresh failed: {status:?}")),
+        };
+        let event = ModuleEvent {
+            timestamp,
+            caller_identity: self.info.database_identity,
+            caller_connection_id: None,
+            function_call: ModuleFunctionCall::default(),
+            status,
+            reducer_return_value: None,
+            // No reducer ran for this internal transaction.
+            execution_budget_used: FunctionBudget::ZERO,
+            host_execution_duration: Duration::ZERO,
+            request_id: None,
+            timer: None,
+        };
+
+        let result = self
+            .info
+            .subscriptions
+            .commit_and_broadcast_event(None, event, view_result.tx)
+            .map(|_| ())
+            .map_err(anyhow::Error::from)
+            .and(outcome);
+        (result, trapped)
+    }
+
     /// Executes view calls and accumulate results.
     /// Returns early if any call traps or fails.
     fn execute_view_calls<I: WasmInstance>(
@@ -1729,6 +2008,14 @@ impl InstanceCommon {
         inst: &mut I,
     ) -> (CallScheduledFunctionResult, bool) {
         crate::host::scheduler::call_scheduled_reducer(&self.info.clone(), params, self, inst)
+    }
+
+    pub(in crate::host) fn run_idc_callback_and_cleanup<I: WasmInstance>(
+        &mut self,
+        msg: crate::host::idc_actor::DeliveredMessage,
+        inst: &mut I,
+    ) -> (anyhow::Result<()>, bool) {
+        crate::host::idc_actor::run_callback_and_cleanup(&self.info.clone(), msg, self, inst)
     }
 }
 
@@ -2083,6 +2370,7 @@ fn lifecyle_modifications_to_tx(
 pub trait InstanceOp {
     /// The full namespaced name of the function being called.
     fn name(&self) -> &NamespacedIdentifier;
+    fn args(&self) -> bytes::Bytes;
     fn timestamp(&self) -> Timestamp;
     fn call_type(&self) -> FuncCallType;
 }
@@ -2103,6 +2391,10 @@ pub struct ViewOp<'a> {
 impl InstanceOp for ViewOp<'_> {
     fn name(&self) -> &NamespacedIdentifier {
         self.name
+    }
+
+    fn args(&self) -> bytes::Bytes {
+        self.args.get_bsatn().clone()
     }
 
     fn timestamp(&self) -> Timestamp {
@@ -2131,6 +2423,10 @@ impl InstanceOp for AnonymousViewOp<'_> {
         self.name
     }
 
+    fn args(&self) -> bytes::Bytes {
+        self.args.get_bsatn().clone()
+    }
+
     fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
@@ -2155,6 +2451,9 @@ pub struct ReducerOp<'a> {
 impl InstanceOp for ReducerOp<'_> {
     fn name(&self) -> &NamespacedIdentifier {
         self.name.as_namespaced()
+    }
+    fn args(&self) -> bytes::Bytes {
+        self.args.get_bsatn().clone()
     }
     fn timestamp(&self) -> Timestamp {
         self.timestamp
@@ -2223,6 +2522,9 @@ impl InstanceOp for ProcedureOp {
     fn name(&self) -> &NamespacedIdentifier {
         &self.name
     }
+    fn args(&self) -> bytes::Bytes {
+        self.arg_bytes.clone()
+    }
     fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
@@ -2236,6 +2538,8 @@ impl InstanceOp for ProcedureOp {
 pub struct HttpHandlerOp {
     pub id: HttpHandlerId,
     pub name: NamespacedIdentifier,
+    pub caller_identity: Identity,
+    pub caller_jwt_payload: Box<str>,
     pub timestamp: Timestamp,
     pub request_bytes: Bytes,
     pub request_body_bytes: Bytes,
@@ -2245,6 +2549,9 @@ impl InstanceOp for HttpHandlerOp {
     fn name(&self) -> &NamespacedIdentifier {
         &self.name
     }
+    fn args(&self) -> bytes::Bytes {
+        self.request_bytes.clone()
+    }
     fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
@@ -2253,8 +2560,37 @@ impl InstanceOp for HttpHandlerOp {
     }
 }
 
+/// Describes a migration call in a cheaply shareable way.
+#[derive(Clone, Debug)]
+pub struct MigrationOp<'a> {
+    pub id: MigrationId,
+    pub hash: Hash,
+    pub timestamp: Timestamp,
+    pub name: &'a NamespacedIdentifier,
+}
+
+impl InstanceOp for MigrationOp<'_> {
+    fn name(&self) -> &NamespacedIdentifier {
+        self.name
+    }
+
+    fn args(&self) -> bytes::Bytes {
+        bytes::Bytes::new()
+    }
+
+    fn timestamp(&self) -> Timestamp {
+        self.timestamp
+    }
+
+    fn call_type(&self) -> FuncCallType {
+        FuncCallType::Reducer
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::collect_subscribed_view_calls;
     use crate::db::relational_db::tests_utils::{begin_mut_tx, TestDB};
     use crate::host::FunctionArgs;
@@ -2264,6 +2600,21 @@ mod tests {
     use spacetimedb_sats::product;
     use spacetimedb_sats::raw_identifier::RawIdentifier;
     use spacetimedb_schema::def::ModuleDef;
+
+    #[test]
+    fn disconnecting_migration_refreshes_views_without_writes() -> anyhow::Result<()> {
+        use super::UpdateEffects;
+        use crate::db::update::UpdateResult;
+
+        let db = TestDB::in_memory()?;
+        let tx = begin_mut_tx(&db);
+        let effects = UpdateEffects::after_migration(UpdateResult::RequiresClientDisconnect, &tx)?;
+
+        assert!(effects.disconnect_clients);
+        assert!(effects.refresh_views);
+        let _ = db.rollback_mut_tx(tx);
+        Ok(())
+    }
 
     #[test]
     fn breaking_migration_preserves_disconnect_and_refreshes_surviving_environment_view() -> anyhow::Result<()> {
@@ -2356,10 +2707,14 @@ mod tests {
             plan.breaks_client(),
             "removing the unrelated table must require disconnection"
         );
-        let result = update::update_database(&db, &mut tx, AuthCtx::for_testing(), plan, &TestLogger)?;
-        assert!(matches!(result, update::UpdateResult::RequiresClientDisconnect));
-        assert!(tx.views_for_refresh().any(|dirty| *dirty == call));
-        let effects = UpdateEffects::after_migration(result, &tx);
+        let update::UpdateStep::Done(result) =
+            update::update_database(&db, &mut tx, AuthCtx::for_testing(), plan, &TestLogger)?
+        else {
+            panic!("expected UpdateStep::Done")
+        };
+        assert_matches!(result, update::UpdateResult::RequiresClientDisconnect);
+        assert!(tx.views_for_refresh()?.any(|dirty| *dirty == call));
+        let effects = UpdateEffects::after_migration(result, &tx)?;
         assert!(effects.refresh_views);
         assert!(effects.disconnect_clients);
         let calls = collect_subscribed_view_calls(&tx, &new, Identity::ZERO)?;
@@ -2434,6 +2789,199 @@ mod tests {
         }
         let _ = db.rollback_mut_tx(tx);
         Ok(())
+    }
+
+    /// Read sets recorded for query-builder views: which writes make a materialized view call stale.
+    mod query_view_read_sets {
+        use super::*;
+        use crate::host::wasm_common::module_host_actor::run_query_for_view;
+        use spacetimedb_lib::db::auth::StAccess;
+        use spacetimedb_primitives::{col_list, TableId, ViewId};
+        use spacetimedb_sats::{product, ProductValue};
+        use std::collections::HashSet;
+
+        struct Fixture {
+            db: TestDB,
+            membership: TableId,
+            item: TableId,
+            team: TableId,
+        }
+
+        /// `membership(owner, grp)` indexed on `owner`, `item(id, grp)` indexed on `grp`,
+        /// and `team(id)` with a unique index on `id`.
+        /// Owner 1 is in group 1 and owner 2 in group 2, and each group has one item.
+        fn setup() -> anyhow::Result<Fixture> {
+            let db = TestDB::in_memory()?;
+            let membership = db.create_table_for_test(
+                "membership",
+                &[("owner", AlgebraicType::U32), ("grp", AlgebraicType::U32)],
+                &[0.into()],
+            )?;
+            let item = db.create_table_for_test(
+                "item",
+                &[("id", AlgebraicType::U32), ("grp", AlgebraicType::U32)],
+                &[1.into()],
+            )?;
+            let team = db.create_table_for_test_with_the_works(
+                "team",
+                &[("id", AlgebraicType::U32)],
+                &[col_list![0]],
+                &[col_list![0]],
+                StAccess::Public,
+            )?;
+            let mut tx = begin_mut_tx(&db);
+            for row in [product![1u32, 1u32], product![2u32, 2u32]] {
+                tx.insert_via_serialize_bsatn(membership, &row)?;
+            }
+            for row in [product![10u32, 1u32], product![20u32, 2u32]] {
+                tx.insert_via_serialize_bsatn(item, &row)?;
+            }
+            db.commit_tx(tx)?;
+            Ok(Fixture {
+                db,
+                membership,
+                item,
+                team,
+            })
+        }
+
+        fn call(n: u8) -> ViewCallInfo {
+            ViewCallInfo::sender(ViewId(1), Identity::from_byte_array([n; 32]))
+        }
+
+        fn item_row_type() -> ProductType {
+            ProductType::from_iter([("id", AlgebraicType::U32), ("grp", AlgebraicType::U32)])
+        }
+
+        fn commit_insert(f: &Fixture, table_id: TableId, row: ProductValue) -> anyhow::Result<()> {
+            let mut tx = begin_mut_tx(&f.db);
+            tx.insert_via_serialize_bsatn(table_id, &row)?;
+            f.db.commit_tx(tx)?;
+            Ok(())
+        }
+
+        /// Runs `query` for `call` and commits its read set, as a view refresh does.
+        fn materialize(
+            f: &Fixture,
+            call: &ViewCallInfo,
+            query: &str,
+            row_type: &ProductType,
+        ) -> anyhow::Result<Vec<ProductValue>> {
+            let mut tx = begin_mut_tx(&f.db);
+            let rows = run_query_for_view(&mut tx, query, row_type, call, f.db.database_identity())?;
+            tx.replace_view_read_set(call.clone());
+            f.db.commit_tx(tx)?;
+            Ok(rows)
+        }
+
+        fn materialize_my_items(f: &Fixture, owner: u8) -> anyhow::Result<(ViewCallInfo, Vec<ProductValue>)> {
+            let call = call(owner);
+            let query =
+                format!("SELECT i.* FROM membership AS m JOIN item AS i ON m.grp = i.grp WHERE m.owner = {owner}");
+            let rows = materialize(f, &call, &query, &item_row_type())?;
+            Ok((call, rows))
+        }
+
+        /// Returns the view calls that inserting `row` makes stale, then rolls the insert back.
+        fn stale_after_insert(
+            f: &Fixture,
+            table_id: TableId,
+            row: ProductValue,
+        ) -> anyhow::Result<HashSet<ViewCallInfo>> {
+            let mut tx = begin_mut_tx(&f.db);
+            tx.insert_via_serialize_bsatn(table_id, &row)?;
+            let stale = tx.views_for_refresh()?.cloned().collect();
+            let _ = f.db.rollback_mut_tx(tx);
+            Ok(stale)
+        }
+
+        #[test]
+        fn writes_refresh_only_the_view_calls_that_read_them() -> anyhow::Result<()> {
+            let f = setup()?;
+            let (a, rows) = materialize_my_items(&f, 1)?;
+            assert_eq!(rows, vec![product![10u32, 1u32]]);
+            let (b, _) = materialize_my_items(&f, 2)?;
+
+            assert_eq!(
+                stale_after_insert(&f, f.item, product![11u32, 1u32])?,
+                HashSet::from([a.clone()])
+            );
+            assert_eq!(stale_after_insert(&f, f.item, product![30u32, 3u32])?, HashSet::new());
+
+            // Joining group 2 makes `a` stale, and once refreshed, `a` also reads group 2.
+            assert_eq!(
+                stale_after_insert(&f, f.membership, product![1u32, 2u32])?,
+                HashSet::from([a.clone()])
+            );
+            commit_insert(&f, f.membership, product![1u32, 2u32])?;
+            materialize_my_items(&f, 1)?;
+            assert_eq!(
+                stale_after_insert(&f, f.item, product![21u32, 2u32])?,
+                HashSet::from([a, b])
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn views_that_start_empty_refresh_when_their_first_row_arrives() -> anyhow::Result<()> {
+            let f = setup()?;
+
+            // Owner 3 has no memberships.
+            let (no_memberships, rows) = materialize_my_items(&f, 3)?;
+            assert!(rows.is_empty());
+            assert_eq!(
+                stale_after_insert(&f, f.membership, product![3u32, 1u32])?,
+                HashSet::from([no_memberships])
+            );
+
+            // Owner 4 is in group 7, which has no items.
+            commit_insert(&f, f.membership, product![4u32, 7u32])?;
+            let (no_items, rows) = materialize_my_items(&f, 4)?;
+            assert!(rows.is_empty());
+            assert_eq!(
+                stale_after_insert(&f, f.item, product![70u32, 7u32])?,
+                HashSet::from([no_items])
+            );
+
+            // A probe of a unique index that finds no team.
+            let no_team = call(5);
+            let query = "SELECT t.* FROM membership AS m JOIN team AS t ON m.grp = t.id WHERE m.owner = 1";
+            let team_row_type = ProductType::from_iter([("id", AlgebraicType::U32)]);
+            assert!(materialize(&f, &no_team, query, &team_row_type)?.is_empty());
+            assert_eq!(
+                stale_after_insert(&f, f.team, product![1u32])?,
+                HashSet::from([no_team])
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn leaving_a_group_stops_refreshes_from_it() -> anyhow::Result<()> {
+            let f = setup()?;
+            materialize_my_items(&f, 1)?;
+
+            let mut tx = begin_mut_tx(&f.db);
+            f.db.delete_by_rel(&mut tx, f.membership, [product![1u32, 1u32]]);
+            f.db.commit_tx(tx)?;
+            let (_, rows) = materialize_my_items(&f, 1)?;
+            assert!(rows.is_empty());
+
+            assert_eq!(stale_after_insert(&f, f.item, product![11u32, 1u32])?, HashSet::new());
+            Ok(())
+        }
+
+        #[test]
+        fn filters_without_an_index_depend_on_the_whole_table() -> anyhow::Result<()> {
+            let f = setup()?;
+            let a = call(1);
+            materialize(&f, &a, "SELECT * FROM item WHERE id = 10", &item_row_type())?;
+
+            assert_eq!(
+                stale_after_insert(&f, f.item, product![99u32, 9u32])?,
+                HashSet::from([a])
+            );
+            Ok(())
+        }
     }
 
     #[test]

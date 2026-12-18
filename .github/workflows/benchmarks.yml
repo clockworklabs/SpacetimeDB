@@ -68,6 +68,14 @@ jobs:
         if: ${{ env.PR_NUMBER }}
         run: echo "PR_REF=$(gh pr view $PR_NUMBER --json headRefName --jq .headRefName)" >>"$GITHUB_ENV"
 
+      - name: Checkout trusted rustup action
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up certificate trust
+        uses: ./.github/actions/setup-certificate-trust
+
       - name: Checkout sources
         uses: actions/checkout@v4
         with:
@@ -78,13 +86,7 @@ jobs:
           fetch-depth: ${{ env.PR_NUMBER && 1 || 2 }}
 
       - name: Install Rust toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          components: clippy
-          toolchain: stable
-          target: wasm32-unknown-unknown
-          override: true
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
 
       - name: Install .NET toolchain
         uses: actions/setup-dotnet@v3
@@ -185,7 +187,7 @@ jobs:
     timeout-minutes: 20 # on a successful run, runs in 8 minutes
     container:
       # !rust-toolchain-sync
-      image: rust:1.97.1
+      image: rust:1.98.1
       options: --privileged
     # disable until we fix the benchmarks
     if: false
@@ -200,11 +202,10 @@ jobs:
         run: |
           rm -fr /stdb/*
 
-      - name: Install valgrind & iai-callgrind-runner
+      - name: Install benchmark system dependencies
         run: |
           apt-get update
           apt-get install -y valgrind protobuf-compiler bash sudo curl gh
-          cargo install --git https://github.com/clockworklabs/iai-callgrind.git --branch main iai-callgrind-runner
           git config --global --add safe.directory /__w/SpacetimeDB/SpacetimeDB
 
       # can't do this off self hosted:
@@ -230,6 +231,18 @@ jobs:
         if: ${{ env.PR_NUMBER }}
         shell: bash
         run: echo "PR_REF=$(gh pr view $PR_NUMBER --json headRefName --jq .headRefName)" >>"$GITHUB_ENV"
+
+      - name: Checkout trusted rustup action
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      # Rustup comes from the job container, so updating the fleet VM image does not update it.
+      - name: Set up certificate trust
+        uses: ./.github/actions/setup-certificate-trust
+
+      - name: Install iai-callgrind-runner
+        run: cargo install --git https://github.com/clockworklabs/iai-callgrind.git --branch main iai-callgrind-runner
 
       - name: Checkout sources
         uses: actions/checkout@v3
@@ -263,13 +276,7 @@ jobs:
           echo "COMMENT_UPDATE_URL=/repos/{owner}/{repo}/$comment_update/$comment_id" >>$GITHUB_ENV
 
       - name: Install stable toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          components: clippy
-          toolchain: stable
-          target: wasm32-unknown-unknown
-          override: true
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
 
       - name: Build
         working-directory: crates/bench/

@@ -377,6 +377,11 @@ metrics_group!(
         #[labels(node_id: str)]
         pub bsatn_rlb_pool_dropped: IntGaugeVec,
 
+        #[name = bsatn_rlb_pool_oversized_dropped]
+        #[help = "Total number of buffers dropped by the `BsatnRowListBuilderPool` for being above its 64 KiB buffer cap"]
+        #[labels(node_id: str)]
+        pub bsatn_rlb_pool_oversized_dropped: IntGaugeVec,
+
         #[name = bsatn_rlb_pool_new_allocated]
         #[help = "Total number of fresh buffers allocated by the `BsatnRowListBuilderPool`"]
         #[labels(node_id: str)]
@@ -588,6 +593,51 @@ metrics_group!(
         #[labels(db: Identity)]
         pub scheduler_active_scheduled_functions: IntGaugeVec,
 
+        #[name = spacetime_idc_in_flight_messages]
+        #[help = "Messages admitted by IDC actors that have not finished delivery, callback, and cleanup"]
+        #[labels(database_identity: Identity)]
+        pub idc_in_flight_messages: IntGaugeVec,
+
+        #[name = spacetime_idc_in_flight_bytes]
+        #[help = "Estimated retained IDC message bytes: outbox heap, encoded arguments, and completed response bodies; excludes transient HTTP and callback buffers"]
+        #[labels(database_identity: Identity)]
+        pub idc_in_flight_bytes: IntGaugeVec,
+
+        #[name = spacetime_idc_notification_queue_depth]
+        #[help = "Insert notifications waiting in IDC actor channels"]
+        #[labels(database_identity: Identity)]
+        pub idc_notification_queue_depth: IntGaugeVec,
+
+        #[name = spacetime_idc_delivery_attempts_total]
+        #[help = "IDC delivery attempts, including retries"]
+        #[labels(database_identity: Identity, table_name: str)]
+        pub idc_delivery_attempts: IntCounterVec,
+
+        #[name = spacetime_idc_delivery_failures_total]
+        #[help = "IDC attempts that failed to obtain and store a receiver result; excludes terminal reducer errors"]
+        #[labels(database_identity: Identity, table_name: str)]
+        pub idc_delivery_failures: IntCounterVec,
+
+        #[name = spacetime_idc_delivery_duration_seconds]
+        #[help = "Time spent obtaining and storing an IDC receiver result, in seconds"]
+        #[labels(database_identity: Identity, table_name: str)]
+        pub idc_delivery_duration_seconds: HistogramVec,
+
+        #[name = spacetime_idc_retries_total]
+        #[help = "IDC retries scheduled after an unsuccessful delivery, callback, or cleanup attempt"]
+        #[labels(database_identity: Identity, table_name: str)]
+        pub idc_retries: IntCounterVec,
+
+        #[name = spacetime_idc_callback_failures_total]
+        #[help = "IDC callbacks that failed preparation or execution"]
+        #[labels(database_identity: Identity, table_name: str)]
+        pub idc_callback_failures: IntCounterVec,
+
+        #[name = spacetime_idc_actor_errors_total]
+        #[help = "IDC actors that failed startup or exited with an error"]
+        #[labels(database_identity: Identity)]
+        pub idc_actor_errors: IntCounterVec,
+
         #[name = spacetime_worker_wasm_instance_errors_total]
         #[help = "The number of fatal WASM instance errors, such as reducer panics."]
         #[labels(database_identity: Identity, module_hash: Hash, reducer_symbol: str)]
@@ -766,7 +816,7 @@ pub fn spawn_page_pool_stats(node_id: String, page_pool: PagePool) {
                 dropped_pages.set(page_pool.dropped_count() as i64);
                 new_pages.set(page_pool.new_allocated_count() as i64);
                 reused_pages.set(page_pool.reused_count() as i64);
-                returned_pages.set(page_pool.reused_count() as i64);
+                returned_pages.set(page_pool.returned_count() as i64);
 
                 sleep(Duration::from_secs(10)).await;
             }
@@ -780,6 +830,9 @@ pub fn spawn_bsatn_rlb_pool_stats(node_id: String, pool: BsatnRowListBuilderPool
         spawn(async move {
             let resident_bytes = WORKER_METRICS.bsatn_rlb_pool_resident_bytes.with_label_values(&node_id);
             let dropped_pages = WORKER_METRICS.bsatn_rlb_pool_dropped.with_label_values(&node_id);
+            let oversized_dropped = WORKER_METRICS
+                .bsatn_rlb_pool_oversized_dropped
+                .with_label_values(&node_id);
             let new_pages = WORKER_METRICS.bsatn_rlb_pool_new_allocated.with_label_values(&node_id);
             let reused_pages = WORKER_METRICS.bsatn_rlb_pool_reused.with_label_values(&node_id);
             let returned_pages = WORKER_METRICS.bsatn_rlb_pool_returned.with_label_values(&node_id);
@@ -787,9 +840,10 @@ pub fn spawn_bsatn_rlb_pool_stats(node_id: String, pool: BsatnRowListBuilderPool
             loop {
                 resident_bytes.set(pool.heap_usage() as i64);
                 dropped_pages.set(pool.dropped_count() as i64);
+                oversized_dropped.set(pool.oversized_dropped_count() as i64);
                 new_pages.set(pool.new_allocated_count() as i64);
                 reused_pages.set(pool.reused_count() as i64);
-                returned_pages.set(pool.reused_count() as i64);
+                returned_pages.set(pool.returned_count() as i64);
 
                 sleep(Duration::from_secs(10)).await;
             }

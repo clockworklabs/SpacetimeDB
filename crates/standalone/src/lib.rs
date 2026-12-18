@@ -12,10 +12,12 @@ use http::StatusCode;
 use spacetimedb::client::ClientActorIndex;
 use spacetimedb::config::{CertificateAuthority, MetadataFile, ModuleHttpConfig, V8Config, WasmConfig};
 use spacetimedb::db;
-use spacetimedb::db::persistence::{DurabilityConfig, LocalPersistenceProvider};
+use spacetimedb::db::persistence::{DurabilityConfig, FileStoreConfig, LocalPersistenceProvider};
 use spacetimedb::energy::{EnergyBalance, EnergyQuanta, NullEnergyMonitor};
 use spacetimedb::host::module_host::UpdateEnvironmentResult;
-use spacetimedb::host::{DiskStorage, HostController, HostRuntimeConfig, MigratePlanResult, UpdateDatabaseResult};
+use spacetimedb::host::{
+    DiskStorage, HostController, HostRuntimeConfig, IdcConfig, MigratePlanResult, UpdateDatabaseResult,
+};
 use spacetimedb::identity::{AuthCtx, Identity};
 use spacetimedb::messages::control_db::{Database, HostType, Node, Replica};
 use spacetimedb::metrics::ENGINE_METRICS;
@@ -37,15 +39,36 @@ use spacetimedb_paths::server::{ModuleLogsDir, PidFile, ServerDataDir};
 use spacetimedb_paths::standalone::StandaloneDataDirExt;
 use spacetimedb_schema::auto_migrate::{MigrationPolicy, PrettyPrintStyle};
 use spacetimedb_table::page_pool::PagePool;
+use spacetimedb_table::tiered::{metrics::CacheTier, BackingStore, ByteBudget, ByteBudgetConfig, TieredStorageConfig};
 use std::sync::Arc;
 use std::time::Duration;
 
+fn open_table_storage(
+    dir: spacetimedb_paths::server::ReplicaDir,
+    page_pool: PagePool,
+) -> std::io::Result<TieredStorageConfig> {
+    let object_store = spacetimedb_tiered_storage::DiskStorage::open(dir.tables(), page_pool.clone())?;
+    // Standalone still uses an unlimited memory budget. Per-database limits
+    // are not wired into `resident_budget` yet.
+    let mut config = TieredStorageConfig::new_for_memory_database(page_pool);
+    config.local_store = BackingStore {
+        object_store: Box::new(object_store),
+        budget: ByteBudget::new(ByteBudgetConfig {
+            tier: CacheTier::Disk,
+            ..ByteBudgetConfig::unlimited()
+        })
+        .unwrap(),
+    };
+    Ok(config)
+}
+
 pub use spacetimedb_client_api::routes::subscribe::{BIN_PROTOCOL, TEXT_PROTOCOL};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct StandaloneOptions {
     pub db_config: db::Config,
     pub durability: DurabilityConfig,
+    pub file_store: FileStoreConfig,
     pub websocket: WebSocketOptions,
     pub module_http: ModuleHttpConfig,
     pub wasm: WasmConfig,
@@ -59,7 +82,7 @@ pub struct StandaloneEnv {
     client_actor_index: ClientActorIndex,
     metrics_registry: prometheus::Registry,
     _pid_file: PidFile,
-    auth_provider: auth::DefaultJwtAuthProvider,
+    auth_provider: Arc<auth::DefaultJwtAuthProvider>,
     websocket_options: WebSocketOptions,
 }
 
@@ -82,8 +105,13 @@ impl StandaloneEnv {
         let energy_monitor = Arc::new(NullEnergyMonitor);
         let program_store = Arc::new(DiskStorage::new(data_dir.program_bytes().0).await?);
 
-        let persistence_provider =
-            Arc::new(LocalPersistenceProvider::new(data_dir.clone()).with_durability_config(config.durability));
+        let page_pool = PagePool::new(config.db_config.page_pool_max_size);
+        let persistence_provider = Arc::new(
+            LocalPersistenceProvider::new(data_dir.clone(), page_pool.clone())
+                .with_durability_config(config.durability)
+                .with_table_storage(open_table_storage)
+                .with_file_store_config(config.file_store),
+        );
         let host_controller = HostController::new(
             data_dir,
             config.db_config,
@@ -92,6 +120,7 @@ impl StandaloneEnv {
             energy_monitor,
             Arc::new(()),
             persistence_provider,
+            page_pool,
             db_cores,
         )
         .with_initial_environment_source(Arc::new(control_db.clone()));
@@ -113,7 +142,7 @@ impl StandaloneEnv {
             client_actor_index,
             metrics_registry,
             _pid_file,
-            auth_provider: auth_env,
+            auth_provider: Arc::new(auth_env),
             websocket_options: config.websocket,
         }))
     }
@@ -128,6 +157,13 @@ impl StandaloneEnv {
 
     pub fn bsatn_rlb_pool(&self) -> &BsatnRowListBuilderPool {
         &self.host_controller.bsatn_rlb_pool
+    }
+
+    pub fn configure_idc(&self, http_port: u16) -> anyhow::Result<()> {
+        self.host_controller.set_idc_config(IdcConfig {
+            http_port,
+            token_signer: self.auth_provider.clone(),
+        })
     }
 }
 
@@ -739,13 +775,14 @@ mod tests {
                 page_pool_max_size: None,
             },
             durability: DurabilityConfig::default(),
+            file_store: FileStoreConfig::default(),
             websocket: WebSocketOptions::default(),
             module_http: ModuleHttpConfig::default(),
             wasm: WasmConfig::default(),
             v8: V8Config::default(),
         };
 
-        let _env = StandaloneEnv::init(config, &ca, data_dir.clone(), JobCores::without_pinned_cores()).await?;
+        let _env = StandaloneEnv::init(config.clone(), &ca, data_dir.clone(), JobCores::without_pinned_cores()).await?;
         // Ensure that we have a lock.
         assert!(
             StandaloneEnv::init(config, &ca, data_dir.clone(), JobCores::without_pinned_cores())

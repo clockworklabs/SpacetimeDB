@@ -5,14 +5,14 @@ use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::traits::{IsolationLevel, TxData};
 use spacetimedb_engine::error::{DBError, DatastoreError, IndexError};
 use spacetimedb_engine::persistence::{DiskSizeFn, Durability as EngineDurability, Persistence};
-use spacetimedb_engine::relational_db::{MutTx, RelationalDB};
+use spacetimedb_engine::relational_db::{MutTx, OwnerIdentity, RelationalDB};
 use spacetimedb_lib::{Identity, RawModuleDef};
 use spacetimedb_primitives::TableId;
 use spacetimedb_runtime::sim::{Rng, Runtime as SimRuntime};
 use spacetimedb_runtime::Handle;
 use spacetimedb_schema::def::ModuleDef;
 use spacetimedb_schema::schema::{Schema, TableSchema};
-use spacetimedb_table::page_pool::PagePool;
+use spacetimedb_table::tiered::TieredStorageConfig;
 
 mod model;
 mod properties;
@@ -62,11 +62,14 @@ impl EngineTarget {
         let persistence = Self::persistence(history.clone(), runtime_handle);
         let (db, connected_clients) = RelationalDB::open(
             Identity::ZERO,
-            Identity::ZERO,
+            // The identity is always `ZERO` under DST so owner and publisher
+            // are always equal.
+            // TODO: If and when DST exercises ownership transfer, we need to
+            // decide what to do here.
+            OwnerIdentity::new(Identity::ZERO),
             history,
-            Some(persistence),
+            persistence,
             None,
-            PagePool::new_for_test(),
         )?;
         anyhow::ensure!(connected_clients.is_empty(), "replay produced connected clients");
         Ok(db)
@@ -80,12 +83,13 @@ impl EngineTarget {
                 total_blocks: 0,
             })
         });
-        Persistence {
+        Persistence::persistent(
             durability,
             disk_size,
-            snapshots: None,
-            runtime: runtime_handle,
-        }
+            None,
+            TieredStorageConfig::new_for_test(),
+            runtime_handle,
+        )
     }
 
     fn install_schema(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<()> {

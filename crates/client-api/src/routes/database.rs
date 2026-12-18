@@ -34,8 +34,8 @@ use serde::{Deserialize, Serialize};
 use spacetimedb::auth::identity::ConnectionAuthCtx;
 use spacetimedb::database_logger::DatabaseLogger;
 use spacetimedb::host::module_host::{
-    ClientConnectedError, DurabilityExited, DurableOffset, TransactionOffset, UpdateEnvironmentResult,
-    TRANSACTION_CONFIRMATION_TIMEOUT,
+    ClientConnectedError, DurabilityExited, DurableOffset, MigrationExecutionError, TransactionOffset,
+    UpdateEnvironmentResult, TRANSACTION_CONFIRMATION_TIMEOUT,
 };
 use spacetimedb::host::{CallResult, UpdateDatabaseResult};
 use spacetimedb::host::{FunctionArgs, MigratePlanResult};
@@ -469,7 +469,12 @@ async fn handle_http_route_impl<S: ControlStateDelegate + NodeDelegate>(
         version: http_version_to_st(parts.version),
     };
 
-    let response = match module.call_http_handler(handler_id, request, body).await {
+    // Each request gets a new identity, like a client that connects without a token.
+    let caller_auth = SpacetimeAuth::alloc(&worker_ctx).await?;
+    let response = match module
+        .call_http_handler(caller_auth.into(), handler_id, request, body)
+        .await
+    {
         Ok(response) => response,
         Err(spacetimedb::host::module_host::HttpHandlerCallError::NoSuchHandler) => {
             return Ok((StatusCode::NOT_FOUND, NO_SUCH_ROUTE).into_response());
@@ -638,9 +643,9 @@ fn idc_stored_outcome_response(result_status: StInboundMsgResultStatus, result_p
 fn map_idc_call_error(e: IdcDeliveryFailure, reducer: &str) -> IdcDeliveryError {
     let status = match &e {
         IdcDeliveryFailure::OutOfOrder { .. } => {
-            // The receiver needs an earlier sequence before it can process this one.
-            // TODO(idc): Lower the log level when pipelining makes this expected.
-            log::error!("Retryable IDC delivery error for {reducer}: {e:#}");
+            // An earlier sequence did not arrive while this one waited.
+            // The sender retries it after sending the missing message again.
+            log::warn!("Retryable IDC delivery error for {reducer}: {e:#}");
             StatusCode::TOO_EARLY
         }
         IdcDeliveryFailure::NoSuchModule(_) | IdcDeliveryFailure::Datastore(_) | IdcDeliveryFailure::Internal(_) => {
@@ -843,8 +848,13 @@ fn publish_error(error: anyhow::Error) -> axum::response::ErrorResponse {
     environment_error_response(error, PublishResult::EnvironmentError, log_and_500)
 }
 
-fn publish_migration_error(error: anyhow::Error) -> axum::response::ErrorResponse {
-    environment_error_response(error, PublishResult::EnvironmentError, migration_error_fallback)
+fn publish_migration_error(error: MigrationExecutionError) -> axum::response::ErrorResponse {
+    match error {
+        MigrationExecutionError::User(error) => bad_request(error.to_string().into()),
+        MigrationExecutionError::Other(error) => {
+            environment_error_response(error, PublishResult::EnvironmentError, migration_error_fallback)
+        }
+    }
 }
 
 pub async fn environment_metadata<S>(
@@ -1078,7 +1088,7 @@ pub struct SqlQueryParams {
 /// The lifecycle is detached from the request task, so once `client_connected`
 /// succeeds, `client_disconnected` still runs if the handler is dropped or
 /// `fut` returns an error.
-async fn with_connection<F, Fut, R>(
+pub(crate) async fn with_connection<F, Fut, R>(
     module: ModuleHost,
     caller_auth: ConnectionAuthCtx,
     caller_identity: Identity,
@@ -1369,7 +1379,22 @@ pub async fn publish<S: NodeDelegate + ControlStateDelegate + Authorization>(
         ));
     }
 
-    let (database_identity, db_name) = get_or_create_identity_and_name(&ctx, &auth, name_or_identity.as_ref()).await?;
+    // Resolve the target, allocating an identity if needed. Defer name registration
+    // until publication permissions have been checked.
+    let (database_identity, name_to_register) = match name_or_identity.as_ref() {
+        Some(target) => match target.try_resolve(&ctx).await.map_err(log_and_500)? {
+            Ok(identity) => (identity, None),
+            Err(name) => {
+                allow_creation(&auth)?;
+                let database_auth = SpacetimeAuth::alloc(&ctx).await?;
+                (database_auth.claims.identity, Some(name))
+            }
+        },
+        None => {
+            let database_auth = SpacetimeAuth::alloc(&ctx).await?;
+            (database_auth.claims.identity, None)
+        }
+    };
     let maybe_parent_database_identity = match parent.as_ref() {
         None => None,
         Some(parent) => parent.resolve(&ctx).await.map(Some)?,
@@ -1391,6 +1416,21 @@ pub async fn publish<S: NodeDelegate + ControlStateDelegate + Authorization>(
         .map_err(log_and_500)?;
     match existing.as_ref() {
         None => {
+            match name_or_identity.as_ref() {
+                Some(NameOrIdentity::Identity(_)) => {
+                    return Err(bad_request("Cannot create a database at a supplied identity".into()));
+                }
+                Some(NameOrIdentity::Name(name)) if name_to_register.is_none() => {
+                    // Deleted databases retain their name and namespace owner.
+                    // Reusing the identity requires that owner, not merely
+                    // permission to create a new database.
+                    let owner = ctx.lookup_namespace_owner(name.as_ref()).await.map_err(log_and_500)?;
+                    if owner != Some(auth.claims.identity) {
+                        return Err((StatusCode::FORBIDDEN, "Only the name owner can recreate this database").into());
+                    }
+                }
+                Some(NameOrIdentity::Name(_)) | None => {}
+            }
             allow_creation(&auth)?;
             ctx.authorize_action(
                 auth.claims.identity,
@@ -1406,6 +1446,11 @@ pub async fn publish<S: NodeDelegate + ControlStateDelegate + Authorization>(
             ctx.authorize_action(auth.claims.identity, database.database_identity, Action::UpdateDatabase)
                 .await?;
         }
+    }
+
+    // Reserve a new name only after checking publication permissions.
+    if let Some(name) = name_to_register {
+        create_name(&ctx, &auth, &database_identity, name).await?;
     }
 
     // Indicate in the response whether we created or updated the database.
@@ -1448,7 +1493,7 @@ pub async fn publish<S: NodeDelegate + ControlStateDelegate + Authorization>(
 
     let success = || {
         axum::Json(PublishResult::Success {
-            domain: db_name.cloned(),
+            domain: name_or_identity.as_ref().and_then(NameOrIdentity::name).cloned(),
             database_identity,
             op: publish_op,
         })
@@ -1519,40 +1564,6 @@ impl From<UpdateConfirmationError> for ErrorResponse {
             ),
         }
         .into()
-    }
-}
-
-/// Try to resolve `name_or_identity` to an [Identity] and [DatabaseName].
-///
-/// - If the database exists and has a name registered for it, return that.
-/// - If the database does not exist, but `name_or_identity` is a name,
-///   try to register the name and return alongside a newly allocated [Identity]
-/// - Otherwise, if the database does not exist and `name_or_identity` is `None`,
-///   allocate a fresh [Identity] and no name.
-///
-async fn get_or_create_identity_and_name<'a>(
-    ctx: &(impl ControlStateDelegate + NodeDelegate),
-    auth: &SpacetimeAuth,
-    name_or_identity: Option<&'a NameOrIdentity>,
-) -> axum::response::Result<(Identity, Option<&'a DatabaseName>)> {
-    match name_or_identity {
-        Some(noi) => match noi.try_resolve(ctx).await.map_err(log_and_500)? {
-            Ok(resolved) => Ok((resolved, noi.name())),
-            Err(name) => {
-                // `name_or_identity` was a `NameOrIdentity::Name`, but no record
-                // exists yet. Create it now with a fresh identity.
-                allow_creation(auth)?;
-                let database_auth = SpacetimeAuth::alloc(ctx).await?;
-                let database_identity = database_auth.claims.identity;
-                create_name(ctx, auth, &database_identity, name).await?;
-                Ok((database_identity, Some(name)))
-            }
-        },
-        None => {
-            let database_auth = SpacetimeAuth::alloc(ctx).await?;
-            let database_identity = database_auth.claims.identity;
-            Ok((database_identity, None))
-        }
     }
 }
 
@@ -1915,6 +1926,16 @@ pub struct DatabaseRoutes<S> {
     pub http_route_root_slash: MethodRouter<S>,
     /// ANY: /database/:name_or_identity/route/*path
     pub http_route: MethodRouter<S>,
+    /// POST: /database/:name_or_identity/files
+    pub files_post: MethodRouter<S>,
+    /// GET, HEAD: /database/:name_or_identity/files/:file_ref
+    pub file_get: MethodRouter<S>,
+    /// DELETE: /database/:name_or_identity/files/:file_ref
+    pub file_delete: MethodRouter<S>,
+    /// GET: /database/:name_or_identity/files/:file_ref/metadata
+    pub file_metadata_get: MethodRouter<S>,
+    /// GET: /database/:name_or_identity/files/uploads/:key
+    pub file_upload_get: MethodRouter<S>,
 }
 
 impl<S> Default for DatabaseRoutes<S>
@@ -1950,6 +1971,11 @@ where
             http_route_root: any(handle_http_route_root::<S>),
             http_route_root_slash: any(handle_http_route_root_slash::<S>),
             http_route: any(handle_http_route::<S>),
+            files_post: post(super::files::upload::<S>),
+            file_get: get(super::files::download::<S>),
+            file_delete: delete(super::files::delete::<S>),
+            file_metadata_get: get(super::files::metadata::<S>),
+            file_upload_get: get(super::files::completed_upload::<S>),
         }
     }
 }
@@ -2034,6 +2060,15 @@ where
             .route("/:name_or_identity/route", self.http_route_root)
             .route("/:name_or_identity/route/", self.http_route_root_slash)
             .route("/:name_or_identity/route/*path", self.http_route)
+            .route_layer(resolving_egress_metrics_middleware.clone());
+        // File routes authorize themselves: downloads by the `FileRef` in the URL,
+        // and uploads by an optional `Authorization` header or `?token=`.
+        let files_router = axum::Router::<S>::new()
+            .route("/:name_or_identity/files", self.files_post)
+            .route("/:name_or_identity/files/:file_ref", self.file_get)
+            .route("/:name_or_identity/files/:file_ref", self.file_delete)
+            .route("/:name_or_identity/files/:file_ref/metadata", self.file_metadata_get)
+            .route("/:name_or_identity/files/uploads/:key", self.file_upload_get)
             .route_layer(resolving_egress_metrics_middleware);
 
         axum::Router::new()
@@ -2041,6 +2076,7 @@ where
             .merge(authed_named_router)
             .merge(idc_router)
             .merge(http_route_router)
+            .merge(files_router)
     }
 }
 
@@ -2389,24 +2425,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn publish_migration_user_error_is_a_bad_request() {
+        let error = MigrationExecutionError::User(Box::<str>::from("rows of `person` have not been migrated").into());
+        let response = Err::<(), _>(publish_migration_error(error)).into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            std::str::from_utf8(&body).unwrap(),
+            "the migration returned an error: rows of `person` have not been migrated"
+        );
+    }
+
+    #[tokio::test]
     async fn publish_environment_error_identifies_only_typed_missing_required_keys() {
         use spacetimedb_lib::environment::EnvironmentSchemaError;
         let missing = || EnvironmentSchemaError::MissingRequired { key: "API_KEY".into() };
         for response in [
             publish_error(anyhow::Error::new(missing()).context("publication failed")),
-            publish_migration_error(spacetimedb::db::environment::EnvironmentError::Schema(missing()).into()),
+            publish_migration_error(MigrationExecutionError::Other(
+                spacetimedb::db::environment::EnvironmentError::Schema(missing()).into(),
+            )),
             publish_error(
                 spacetimedb::host::module_host::InitDatabaseError::Other(
                     spacetimedb::db::environment::EnvironmentError::Schema(missing()).into(),
                 )
                 .into(),
             ),
-            publish_migration_error(
+            publish_migration_error(MigrationExecutionError::Other(
                 spacetimedb::host::module_host::InitDatabaseError::Other(
                     spacetimedb::db::environment::EnvironmentError::Schema(missing()).into(),
                 )
                 .into(),
-            ),
+            )),
         ] {
             let response = Err::<(), _>(response).into_response();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -2441,7 +2491,7 @@ mod tests {
             anyhow::anyhow!("environment key API_KEY: required value is missing"),
             EnvironmentSchemaError::ConstraintMismatch { key: "API_KEY".into() }.into(),
         ] {
-            let response = Err::<(), _>(publish_migration_error(error)).into_response();
+            let response = Err::<(), _>(publish_migration_error(error.into())).into_response();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
             assert_ne!(response.headers()[http::header::CONTENT_TYPE], "application/json");
         }
@@ -2499,6 +2549,9 @@ mod tests {
         databases: std::sync::Arc<HashMap<Identity, Database>>,
         dns: std::sync::Arc<HashMap<String, Identity>>,
         dns_lookups: std::sync::Arc<AtomicUsize>,
+        reject_publication: bool,
+        name_registrations: std::sync::Arc<AtomicUsize>,
+        allow_publish_update: bool,
     }
 
     impl DummyState {
@@ -2513,6 +2566,9 @@ mod tests {
                 databases: std::sync::Arc::new(HashMap::new()),
                 dns: std::sync::Arc::new(HashMap::new()),
                 dns_lookups: std::sync::Arc::new(AtomicUsize::new(0)),
+                reject_publication: false,
+                name_registrations: std::sync::Arc::new(AtomicUsize::new(0)),
+                allow_publish_update: false,
             }
         }
 
@@ -2547,6 +2603,63 @@ mod tests {
             host_type: HostType::Wasm,
             initial_program: Hash::from_byte_array([0; 32]),
             bootstrap_generation: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn rejected_publication_does_not_reserve_name() {
+        let mut state = DummyState::new();
+        state.reject_publication = true;
+        let registrations = state.name_registrations.clone();
+        let app = DatabaseRoutes::<DummyState>::default()
+            .into_router(state.clone())
+            .with_state(state);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(http::Method::PUT)
+                    .uri("/unreserved-name")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(registrations.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn supplied_identity_can_update_but_not_create_database() {
+        let identity = test_identity(42);
+        let mut existing = DummyState::new().with_database(identity);
+        existing.allow_publish_update = true;
+
+        for (state, expected_status) in [(DummyState::new(), StatusCode::BAD_REQUEST), (existing, StatusCode::OK)] {
+            let app = DatabaseRoutes::<DummyState>::default()
+                .into_router(state.clone())
+                .with_state(state);
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .method(http::Method::PUT)
+                        .uri(format!("/{identity}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected_status);
+            if expected_status == StatusCode::OK {
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                assert!(matches!(
+                    serde_json::from_slice::<PublishResult>(&body).unwrap(),
+                    PublishResult::Success {
+                        database_identity,
+                        op: PublishOp::Updated,
+                        ..
+                    } if database_identity == identity
+                ));
+            }
         }
     }
 
@@ -2694,10 +2807,13 @@ mod tests {
         async fn publish_database(
             &self,
             _publisher: &Identity,
-            _spec: DatabaseDef,
+            spec: DatabaseDef,
             _policy: MigrationPolicy,
             _environment: EnvironmentUpdate,
         ) -> anyhow::Result<Option<UpdateDatabaseResult>> {
+            if self.allow_publish_update && self.databases.contains_key(&spec.database_identity) {
+                return Ok(None);
+            }
             Err(anyhow::anyhow!("unused"))
         }
 
@@ -2744,6 +2860,7 @@ mod tests {
         }
 
         async fn register_tld(&self, _identity: &Identity, _tld: Tld) -> anyhow::Result<RegisterTldResult> {
+            self.name_registrations.fetch_add(1, Ordering::Relaxed);
             Err(anyhow::anyhow!("unused"))
         }
 
@@ -2779,10 +2896,24 @@ mod tests {
     impl Authorization for DummyState {
         async fn authorize_action(
             &self,
-            _subject: Identity,
-            _database: Identity,
-            _action: Action,
+            subject: Identity,
+            database: Identity,
+            action: Action,
         ) -> Result<(), Unauthorized> {
+            if self.reject_publication {
+                return Err(Unauthorized::Unauthorized {
+                    subject,
+                    action,
+                    database: Some(database),
+                    source: None,
+                });
+            }
+            if self.allow_publish_update
+                && matches!(action, Action::UpdateDatabase)
+                && self.databases.contains_key(&database)
+            {
+                return Ok(());
+            }
             Err(Unauthorized::InternalError(anyhow::anyhow!("unused")))
         }
 
