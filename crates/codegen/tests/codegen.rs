@@ -666,6 +666,13 @@ assert.equal(reducers.add.name, 'add');
 assert.equal(procedures.returnValue.name, 'return_value');
 const builder: DbConnectionBuilder = DbConnection.builder().withUri('ws://localhost:3000').withDatabaseName('example');
 assert.ok(builder instanceof DbConnectionBuilder);
+// A WebSocket that never opens, so the connection's runtime accessors can be checked offline.
+const conn = builder.withWSFn(() => new Promise(() => {})).build();
+assert.ok(conn.db.person);
+assert.equal(conn.db.logged_out_player, conn.db.loggedOutPlayer);
+assert.equal(typeof conn.reducers.add, 'function');
+assert.equal(typeof conn.procedures.returnValue, 'function');
+assert.equal(tables.person.toSql(), 'SELECT * FROM "person"');
 function consume(conn: DbConnection, event: EventContext, reducer: ReducerEventContext,
  subscription: SubscriptionEventContext, error: ErrorContext, handle: SubscriptionHandle) {
   conn.reducers.add(reducerArgs);
@@ -693,6 +700,11 @@ import type { LibData } from './myLib/types';
 assert.equal(tables.myLib.libData.sourceName, 'my_lib.libData');
 assert.equal(reducers.myLib.libInsert.name, 'my_lib.lib_insert');
 assert.equal(procedures.myLib.libCount.name, 'my_lib.lib_count');
+const conn = DbConnection.builder().withUri('ws://localhost:3000').withDatabaseName('example')
+  .withWSFn(() => new Promise(() => {})).build();
+assert.ok(conn.db.myLib.libData);
+assert.equal(typeof conn.reducers.myLib.libInsert, 'function');
+assert.equal(typeof conn.procedures.myLib.libCount, 'function');
 function consume(conn: DbConnection) {
   const rows: LibData[] = [...conn.db.myLib.libData.iter()];
   conn.reducers.myLib.libInsert({ value: 'hello' });
@@ -871,26 +883,6 @@ fn parse_fixture(toml_source: &str) -> Vec<spacetimedb_codegen::OutputFile> {
         .into_iter()
         .map(|(filename, code)| spacetimedb_codegen::OutputFile { filename, code })
         .collect()
-}
-
-#[test]
-fn existing_typescript_bindings_work_with_current_sdk() {
-    compile_typescript_client(
-        existing_typescript_bindings(),
-        r#"
-import assert from 'node:assert/strict';
-import { DbConnection, tables, reducers } from './index';
-assert.equal(typeof DbConnection.builder().build, 'function');
-assert.equal(tables.person.toSql(), 'SELECT * FROM "person"');
-assert.equal(reducers.add.name, 'add');
-function consume(conn: DbConnection) {
-  conn.reducers.add({ name: 'Alice', age: 30 });
-  // @ts-expect-error invalid argument
-  conn.reducers.add({ name: 123, age: 30 });
-}
-void consume;
-"#,
-    );
 }
 
 #[test]
