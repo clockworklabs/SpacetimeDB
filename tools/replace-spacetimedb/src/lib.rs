@@ -34,7 +34,9 @@ pub struct ReplaceStats {
 }
 
 /// Replace only occurrences inside `} from 'spacetimedb'` or `} from "spacetimedb"`
-/// (works for both `import { ... } from ...` and `export { ... } from ...`).
+/// (works for both `import { ... } from ...` and `export { ... } from ...`),
+/// and imports from `spacetimedb/schema`, which point at the schema entry
+/// beside the root SDK entry.
 pub fn replace_in_tree(
     root: impl AsRef<Path>,
     replacement_index_ts: &str,
@@ -103,12 +105,8 @@ pub fn replace_in_tree(
         let depth = rel_parent.components().count();
 
         // Decide which replacement to use for this file
-        let is_entry_point = depth == 0
-            && matches!(
-                path.file_name().and_then(|n| n.to_str()),
-                Some("index.ts" | "module.ts")
-            );
-        let repl = if is_entry_point {
+        let is_index_ts = depth == 0 && path.file_name().and_then(|n| n.to_str()) == Some("index.ts");
+        let repl = if is_index_ts {
             replacement_index_ts
         } else {
             replacement_other_ts
@@ -166,13 +164,13 @@ pub fn replace_in_tree(
         let updated = re_double.replace_all(&updated1, format!("}} from \"{}\"", repl));
 
         if options.dry_run {
-            let which = if is_entry_point { "entry point" } else { "*.ts" };
+            let which = if is_index_ts { "index.ts" } else { "*.ts" };
             println!("[dry-run] {} ({} matches, rule: {})", path.display(), matches, which);
         } else if let Err(err) = fs::write(path, updated.as_ref()) {
             eprintln!("write error {}: {err}", path.display());
             continue;
         } else {
-            let which = if is_entry_point { "entry point" } else { "*.ts" };
+            let which = if is_index_ts { "index.ts" } else { "*.ts" };
             println!("✔ {} ({} matches, rule: {})", path.display(), matches, which);
         }
 
