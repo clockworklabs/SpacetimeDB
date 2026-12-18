@@ -105,8 +105,9 @@ Each sending database with dependencies must define `module-path`. Dependencies 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Local dependency name passed to receiver binding generation; not the receiver's database name |
-| `module-path` | One source required | Receiver source directory; takes precedence over `database` when both are set |
-| `database` | One source required | Exact name of another target in the same config, used to look up its local module source; not a live-schema fetch |
+| `module-path` | One source required | Receiver source directory; takes precedence over `database` when both are set without `server` |
+| `database` | One source required | Without `server`, the exact name of another target in the same config, used to look up its local module source. With `server`, the name or identity of a database published on that server |
+| `server` | No | Server of a published `database`, as a nickname from the CLI config or a URL. Fetches that database's schema instead of building a module. Can't be combined with `module-path`, `build-options` or `dotnet-version` |
 | `out-dir` | No | Output directory, relative to the config directory |
 | `build-options` | No | Receiver build options when using a direct `module-path` |
 | `dotnet-version` | No | Receiver .NET SDK version when using a direct `module-path` |
@@ -146,6 +147,22 @@ Declaring a dependency does not publish the receiver. To make it a publish targe
 ```
 
 A `database` reference uses the target's `module-path`, `bin-path`, or `js-path`, and its resolved receiver build options and .NET SDK version. It fails if no matching target or module source exists. A dependency does not inherit the sending module's build options or .NET SDK version.
+
+### Published receiver
+
+To generate bindings for a database that is already published, without its source, set `server` as well as `database`:
+
+```json
+{
+  "database": "lobby",
+  "module-path": "./lobby",
+  "dependencies": [
+    { "name": "auth", "database": "clockwork-auth", "server": "maincloud" }
+  ]
+}
+```
+
+`spacetime generate` fetches the database's schema from that server and builds nothing, even if a target in the config has the same name. `server` is required for this source and is not taken from the sending target, `--server`, or the default server, so it doesn't change with the environment you publish to. It only says where the schema comes from: calls go to whatever target identity each outbox row holds, on the sending database's server.
 
 `spacetime generate lobby` selects the sending database's regular `generate` entries and dependencies; without a database filter, generation includes all targets' entries. For `dependencies` entries, the module binding language is inferred from the sending module, not the external client project. Each dependency's bindings go in a directory named after it, under a default output directory that depends on the sending module's language:
 
