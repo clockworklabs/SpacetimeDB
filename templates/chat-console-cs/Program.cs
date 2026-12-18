@@ -143,12 +143,7 @@ void Message_OnInsert(EventContext ctx, Message insertedValue)
 
 void PrintMessage(RemoteTables tables, Message message)
 {
-    var sender = tables.User.Identity.Find(message.Sender);
-    var senderName = "unknown";
-    if (sender != null)
-    {
-        senderName = UserNameOrIdentity(sender);
-    }
+    var senderName = tables.User.Identity.TryFind(message.Sender, out var sender) ? UserNameOrIdentity(sender) : "unknown";
 
     Console.WriteLine($"{senderName}: {message.Text}");
 }

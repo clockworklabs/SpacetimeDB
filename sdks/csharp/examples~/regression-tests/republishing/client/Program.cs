@@ -87,7 +87,7 @@ void OnSubscriptionApplied(SubscriptionEventContext context)
             if (Math.Abs(exampleData.DefaultF32 - 1.0f) > TOLERANCE) { errors.Add("DefaultF32"); }
             if (Math.Abs(exampleData.DefaultF64 - 1.0) > TOLERANCE) { errors.Add("DefaultF64"); }
             if (exampleData.DefaultEnum != MyEnum.SetByInitalization) { errors.Add("DefaultEnum"); }
-            if (exampleData.DefaultNull == null || exampleData.DefaultNull.X != 1) { errors.Add("DefaultNull"); }
+            if (exampleData.DefaultNull?.X != 1) { errors.Add("DefaultNull"); }
 
             if (errors.Count > 0)
             {
