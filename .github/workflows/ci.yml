@@ -1992,6 +1992,7 @@ jobs:
         run: |
           docker build --pull \
             --build-arg BASE_IMAGE=unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-3 \
+            --build-arg UNITY_MACHINE_ID="${UNITY_MACHINE_ID:-}" \
             --tag spacetimedb-unity-linux-il2cpp:${{ env.UNITY_VERSION }} \
             --file .github/docker/unity.Dockerfile .
 
@@ -2061,6 +2062,7 @@ jobs:
         run: |
           docker build --pull \
             --build-arg BASE_IMAGE=unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-webgl-3 \
+            --build-arg UNITY_MACHINE_ID="${UNITY_MACHINE_ID:-}" \
             --tag spacetimedb-unity-webgl:${{ env.UNITY_VERSION }} \
             --file .github/docker/unity.Dockerfile .
 
