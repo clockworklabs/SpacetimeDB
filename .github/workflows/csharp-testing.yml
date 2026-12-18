@@ -34,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.use-release-tag && '0' || '1' }}
-      - uses: dsherret/rust-toolchain-file@v1
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - id: prepare
         env:
           RELEASE_TAG: ${{ inputs.release-tag }}
@@ -46,6 +46,8 @@ jobs:
   csharp_testing_native:
     needs: prepare
     name: C# testing native bridge (${{ matrix.rid }})
+    # This value comes from the `platforms` output of the `prepare` job, which is populated from `PLATFORMS` in
+    # tools/ci/commands/csharp-testing-packages/src/main.rs. See the comments there for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -59,8 +61,8 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - uses: dsherret/rust-toolchain-file@v1
-      - uses: Swatinem/rust-cache@v2
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: csharp-testing-${{ matrix.rid }}
           # Only CI pushes to master populate the cache, so pull requests don't evict each other's entries
@@ -91,7 +93,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - uses: dsherret/rust-toolchain-file@v1
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -116,6 +118,8 @@ jobs:
   csharp_testing_packages:
     needs: [prepare, csharp_testing_pack]
     name: C# testing package acceptance (${{ matrix.rid }})
+    # This value comes from the `platforms` output of the `prepare` job, which is populated from `PLATFORMS` in
+    # tools/ci/commands/csharp-testing-packages/src/main.rs. See the comments there for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -126,7 +130,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - uses: dsherret/rust-toolchain-file@v1
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json

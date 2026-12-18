@@ -92,7 +92,7 @@ When `spacetime generate` runs, it deduplicates by module path. If multiple data
 `spacetime generate` produces two kinds of bindings:
 
 - **Client bindings** are used by clients to connect to a database, subscribe to data, and call its reducers.
-- **Module bindings**, also called **receiver bindings**, are used inside one database module to make [asynchronous inter-database communication (IDC)](../../00200-core-concepts/00100-databases/00650-inter-database-communication.md) calls to another database's reducers. Rust, TypeScript, and C# modules support these bindings; C++ module bindings are not implemented yet.
+- **Module bindings**, also called **receiver bindings**, are used inside one database module to make [asynchronous inter-database communication (IDC)](../../00200-core-concepts/00100-databases/00650-inter-database-communication.md) calls to another database's reducers. Rust, TypeScript, C#, and C++ modules support these bindings.
 
 With `spacetime.json`, put client bindings in `generate` and receiver bindings in `dependencies`. Running `spacetime generate` processes both arrays: regular `generate` entries default to client bindings, and dependencies automatically generate module bindings. No `--bindings` flag or second `generate` entry is needed for a dependency.
 
@@ -165,6 +165,11 @@ A `database` reference uses the target's `module-path`, `bin-path`, or `js-path`
 `<sending module-path>/src/remote_bindings`, with a `mod.rs` that declares each dependency's module.
 
 </TabItem>
+<TabItem value="cpp" label="C++">
+
+`<sending module-path>/remote_bindings`, with each dependency's header at `<name>/bindings.h`.
+
+</TabItem>
 </Tabs>
 
 ### Explicit module-binding request
@@ -199,9 +204,19 @@ spacetime generate --no-config --bindings module --lang rust \
 ```
 
 </TabItem>
+<TabItem value="cpp" label="C++">
+
+```bash
+spacetime generate --no-config --bindings module --lang cpp \
+  --module-path ./game_world --out-dir ./lobby/remote_bindings/game_world
+```
+
+Without a dependency name, the bindings are written to `bindings.h` in the `remote_module` namespace.
+
+</TabItem>
 </Tabs>
 
-This generates module bindings for `game_world` in the `lobby` module's source tree. `unrealcpp` is client-only; the CLI accepts `cpp` only with `--bindings module`, but C++ module binding generation is not implemented yet.
+This generates module bindings for `game_world` in the `lobby` module's source tree. `unrealcpp` is client-only, and `cpp` is accepted only with `--bindings module`.
 
 ## Children and inheritance
 

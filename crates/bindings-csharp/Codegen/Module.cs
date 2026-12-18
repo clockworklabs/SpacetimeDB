@@ -847,6 +847,28 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             ? $"internal {typeName}(global::SpacetimeDB.Internal.TableAccessor accessor) : base(accessor, {SymbolDisplay.FormatLiteral(name, true)}) {{ }}"
             : "";
 
+    // Generated next to `Find` for the same reason `Find` is: `Row?` means `Nullable<Row>` for
+    // struct rows and a nullable reference for class rows, so each needs its own body.
+    private string UniqueIndexLookupMethods(string globalName, string keyType) =>
+        (
+            isRowStruct
+                ? $$"""
+                    public bool TryFind({{keyType}} key, out {{globalName}} row)
+                    {
+                        var found = FindSingle(key);
+                        row = found.GetValueOrDefault();
+                        return found.HasValue;
+                    }
+                    """
+                : $$"""
+                    public bool TryFind({{keyType}} key, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out {{globalName}} row)
+                    {
+                        row = FindSingle(key);
+                        return row is not null;
+                    }
+                    """
+        ) + $"\npublic bool Contains({keyType} key) => FindSingle(key) is not null;";
+
     private string ManagedTableAccess(string name, string owner = "db") =>
         managedAccess
             ? $"new global::SpacetimeDB.Internal.TableAccessor({owner}, {SymbolDisplay.FormatLiteral(assemblyIdentity, true)}, {SymbolDisplay.FormatLiteral(name, true)})"
@@ -1259,6 +1281,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
                     // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
                     public {{globalName}}? Find({{f.Type.Name}} key) => FindSingle(key);
+                    {{UniqueIndexLookupMethods(globalName, f.Type.Name)}}
                     {{updateMethod}}
                 }
                 {{vis}} {{identifier}}UniqueIndex {{identifier}} => {{IndexInstance(
@@ -1368,6 +1391,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     {{{(managedAccess ? ManagedIndexConstructor(identifier + "Index", standardIndexName) : $"internal {identifier}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}")}}}
 
                     public {{{globalName}}}? Find({{{f.Type.Name}}} key) => FindSingle(key);
+                    {{{UniqueIndexLookupMethods(globalName, f.Type.Name)}}}
                 }
 
                 {{{IndexInstanceCache(identifier + "Index", identifier)}}}
@@ -2016,6 +2040,7 @@ record ViewDeclaration
     public readonly TypeUse? QueryRowType;
     public readonly EquatableArray<MemberDeclaration> Parameters;
     public readonly Scope Scope;
+    private readonly bool sharedContexts;
 
     private static ITypeSymbol? NullableElementType(ITypeSymbol type) =>
         type switch
@@ -2067,6 +2092,7 @@ record ViewDeclaration
 
     public ViewDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
         var attrData = context.Attributes.Single();
@@ -2266,12 +2292,15 @@ record ViewDeclaration
         var interfaceName = IsAnonymous
             ? "global::SpacetimeDB.Internal.IAnonymousView"
             : "global::SpacetimeDB.Internal.IView";
-        var interfaceContext = IsAnonymous
-            ? "global::SpacetimeDB.Internal.IAnonymousViewContext"
-            : "global::SpacetimeDB.Internal.IViewContext";
         var concreteContext = IsAnonymous
             ? "SpacetimeDB.AnonymousViewContext"
             : "SpacetimeDB.ViewContext";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var parameterContext =
+            sharedContexts ? concreteContext
+            : IsAnonymous ? "global::SpacetimeDB.Internal.IAnonymousViewContext"
+            : "global::SpacetimeDB.Internal.IViewContext";
+        var contextArgument = sharedContexts ? "ctx" : $"({concreteContext})ctx";
 
         var isOption =
             ReturnType.BSATNName.Contains("SpacetimeDB.BSATN.ValueOption")
@@ -2335,10 +2364,10 @@ record ViewDeclaration
 
                 public static byte[] Invoke(
                     System.IO.BinaryReader reader,
-                    {{{interfaceContext}}} ctx
+                    {{{parameterContext}}} ctx
                 ) {
                     try {
-                        var returnValue = {{{FullName}}}(({{{concreteContext}}})ctx{{{invocationArgs}}});
+                        var returnValue = {{{FullName}}}({{{contextArgument}}}{{{invocationArgs}}});
                         {{{writeOutput}}}
                     } catch (System.Exception e) {
                         global::SpacetimeDB.Log.Error("Error in view '{{{Name}}}': " + e);
@@ -2356,6 +2385,7 @@ record ViewDeclaration
 record ReducerDeclaration
 {
     private readonly bool managedAccess;
+    private readonly bool sharedContexts;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -2373,7 +2403,8 @@ record ReducerDeclaration
     public ReducerDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
         managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
-        declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
+        declaringAssembly = sharedContexts
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
@@ -2458,8 +2489,12 @@ record ReducerDeclaration
             : $"{FullName}({string.Join(
                 ", ",
                 Args.Select(a => $"{a.Identifier}{TypeUse.BsatnFieldSuffix}.Read(reader)")
-                    .Prepend("(SpacetimeDB.ReducerContext)ctx")
+                    .Prepend(sharedContexts ? "ctx" : "(SpacetimeDB.ReducerContext)ctx")
             )})";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.ReducerContext"
+            : "SpacetimeDB.Internal.IReducerContext";
 
         return $$"""
              sealed class {{Identifier}}: SpacetimeDB.Internal.IReducer {
@@ -2481,7 +2516,7 @@ record ReducerDeclaration
             _ => "null"
         }}};
 
-                 public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx) {
+                 public static void Invoke(BinaryReader reader, {{contextType}} ctx) {
                      {{invocation}};
                  }
              }
@@ -2576,6 +2611,7 @@ record ReducerDeclaration
 record ProcedureDeclaration
 {
     private readonly bool managedAccess;
+    private readonly bool sharedContexts;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -2593,7 +2629,8 @@ record ProcedureDeclaration
     public ProcedureDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
         managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
-        declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
+        declaringAssembly = sharedContexts
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
@@ -2666,7 +2703,12 @@ record ProcedureDeclaration
     {
         var invocationArgs =
             Args.Length == 0 ? "" : ", " + string.Join(", ", Args.Select(a => a.Identifier));
-        var invocation = $"{FullName}((SpacetimeDB.ProcedureContext)ctx{invocationArgs})";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.ProcedureContext"
+            : "SpacetimeDB.Internal.IProcedureContext";
+        var contextArgument = sharedContexts ? "ctx" : "(SpacetimeDB.ProcedureContext)ctx";
+        var invocation = $"{FullName}({contextArgument}{invocationArgs})";
 
         var txPayload = TxPayloadType ?? ReturnType;
         var txPayloadIsUnit = TxPayloadIsUnit;
@@ -2760,7 +2802,7 @@ record ProcedureDeclaration
                     Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable
                 );
 
-                public static byte[] Invoke(BinaryReader reader, SpacetimeDB.Internal.IProcedureContext ctx) {
+                public static byte[] Invoke(BinaryReader reader, {{{contextType}}} ctx) {
                     {{{paramReads}}}{{{invokeBody}}}
                 }
             }
@@ -2854,11 +2896,13 @@ record HttpHandlerDeclaration
     public readonly string Name;
     public readonly string FullName;
     private readonly bool HasWrongSignature;
+    private readonly bool sharedContexts;
 
     public string Identifier => EscapeIdentifier(Name);
 
     public HttpHandlerDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
         var compilation = context.SemanticModel.Compilation;
@@ -2939,9 +2983,15 @@ record HttpHandlerDeclaration
 
     public string GenerateClass()
     {
-        var body = HasWrongSignature
-            ? "throw new System.InvalidOperationException(\"Invalid HTTP handler signature.\");"
+        var body =
+            HasWrongSignature
+                ? "throw new System.InvalidOperationException(\"Invalid HTTP handler signature.\");"
+            : sharedContexts ? $"return {FullName}(ctx, request);"
             : $"return {FullName}((SpacetimeDB.HandlerContext)ctx, request);";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.HandlerContext"
+            : "SpacetimeDB.HandlerContextBase";
 
         return $$"""
             sealed class {{Identifier}} : SpacetimeDB.Internal.IHttpHandler {
@@ -2950,7 +3000,7 @@ record HttpHandlerDeclaration
                 );
 
                 public static SpacetimeDB.HttpResponse Invoke(
-                    SpacetimeDB.HandlerContextBase ctx,
+                    {{contextType}} ctx,
                     SpacetimeDB.HttpRequest request
                 ) {
                     {{body}}
@@ -3587,6 +3637,8 @@ public class Module : IIncrementalGenerator
     {
         var isTestProject = TestModule.IsTestProject(context);
         TestModule.Register(context, isTestProject);
+        var environmentDeclarations = Environment.Declarations(context);
+        Environment.Register(context, environmentDeclarations, isTestProject);
         var settings = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(SettingsAttribute).FullName,
@@ -3894,15 +3946,13 @@ public class Module : IIncrementalGenerator
             .Combine(columnDefaultValues)
             .Select((tuple, ct) => FlattenModuleOutputInputs(tuple));
 
-        var environment = EnvironmentGenerator
-            .Declarations(context)
-            .Select(
-                (types, _) =>
-                    (
-                        HasDeclarations: types.Length != 0,
-                        Registrations: EnvironmentGenerator.RegistrationCode(types)
-                    )
-            );
+        var environment = environmentDeclarations.Select(
+            (types, _) =>
+                (
+                    HasDeclarations: types.Length != 0,
+                    Registrations: Environment.RegistrationCode(types)
+                )
+        );
         var extensionNamespace = context
             .CompilationProvider.Select(
                 (compilation, _) =>
@@ -4604,8 +4654,6 @@ public class Module : IIncrementalGenerator
                                 _cached ??= new ProcedureTxContext(inner);
 
                             private ProcedureTxContext? _cached;
-
-                            public Local Db => _db;
 
                             public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body) =>
                                 base.WithTx(tx => body((ProcedureTxContext)tx));
