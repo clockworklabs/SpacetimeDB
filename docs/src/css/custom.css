@@ -897,14 +897,20 @@ button.theme-back-to-top-button {
   }
 }
 
-/* Make the page content left aligned */
+/* Center the page content */
 .container {
-  margin: 0 40px 0 16px;
+  margin: 0 auto;
 }
 
 .docs-doc-page .container {
-  margin: 0 12px 0 32px;
   padding-top: 0 !important;
+}
+
+@media screen and (min-width: 997px) {
+  /* Keep a gutter between the content and the sidebar and window edge */
+  .docs-doc-page main[class*='docMainContainer'] {
+    padding: 0 12px 0 32px;
+  }
 }
 
 @media screen and (max-width: 996px) {
