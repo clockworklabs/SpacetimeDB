@@ -602,10 +602,10 @@ class ModuleHooksImpl implements ModuleHooks {
     const m = this.#flatSubmodules[submoduleIdx];
     return (m.queryBuilder_ ??= makeQueryBuilder({
       tables: Object.fromEntries(
-        Object.entries(m.schemaTables).map(([key, def]) => [
-          key,
-          { ...def, sourceName: m.namePrefix + def.accessorName },
-        ])
+        Object.entries(m.schemaTables).map(([key, def]) => {
+          const tableName = m.namePrefix + def.accessorName;
+          return [key, { ...def, tableName, sourceName: tableName }];
+        })
       ),
     }));
   }

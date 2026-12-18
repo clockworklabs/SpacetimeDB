@@ -150,11 +150,13 @@ export function tableToSchema<
     }
   );
 
+  // For client,`schama.tableName` will always be there as canonical name.
+  // For module, if explicit name is not provided via `name`, accessor name will
+  // be used, it is stored as alias in database, hence works in query builder.
+  const tableName = schema.tableName || accName;
   return {
-    // For client,`schama.tableName` will always be there as canonical name.
-    // For module, if explicit name is not provided via `name`, accessor name will
-    // be used, it is stored as alias in database, hence works in query builder.
-    sourceName: schema.tableName || accName,
+    tableName,
+    sourceName: tableName,
     accessorName: accName,
     isOutbox: (schema.outbox !== undefined) as TableToSchema<
       AccName,
