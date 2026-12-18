@@ -96,13 +96,7 @@ const vault = {
   setFileVisibility: (path: string, visibility: Visibility) =>
     conn!.reducers.setFileVisibility({ path, visibility }),
   /** Reads file bytes over the authenticated connection (works for private files). */
-  readFileBytes: async (
-    path: string
-  ): Promise<{ bytes: Uint8Array; mimeType: string }> => {
-    const result = await conn!.procedures.readFileBytes({ path });
-    // Bytes may arrive as a plain number[] over the wire; normalize.
-    return { bytes: new Uint8Array(result.bytes), mimeType: result.mimeType };
-  },
+  readFileBytes: (path: string) => conn!.procedures.readFileBytes({ path }),
   getToken: () => authToken,
 };
 

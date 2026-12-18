@@ -104,7 +104,8 @@ caller.
 
 ### `uploadFile(ctx, args, owner, opts?)`
 
-- Args: `path`, `mimeType`, `bytes` (`u8[]`), `visibility`.
+- Args: `path`, `mimeType`, `bytes` (`Uint8Array` or `number[]`), `visibility`.
+- Pass a `Uint8Array` directly. The helper converts a plain array once before hashing and storing the file.
 - Returns: `bigint` (the file `id`).
 - Upserts by the owner/path pair. Different owners may use the same path.
 - Requires an absolute canonical path such as `/images/avatar.png`.
@@ -138,7 +139,7 @@ caller.
 
 ### `readFileBytes(ctx, args, owner)`
 
-- Args: `path`. Returns: `{ bytes: u8[], mimeType: string }`.
+- Args: `path`. Returns: `{ bytes: Uint8Array, mimeType: string }`.
 - HTTP handlers have no caller identity, so private files are read through a
   procedure that knows the sender. Use HTTP for cacheable public files.
 
