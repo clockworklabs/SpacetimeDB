@@ -74,13 +74,12 @@ This matters when you persist tokens on the client:
 - Expect this distinction on browser-style transports where WebSocket headers
   are unavailable, such as Unity WebGL builds.
 
-For C# clients with `.WithAutomaticReconnect()` enabled, the SDK retains the
-authentication token and reuses it during recovery. `OnConnect` receives it on
-the initial connection; `OnAutomaticReconnect` receives the retained or refreshed
-token after each successful recovery. Persist tokens from both callbacks for
-future application sessions. This also applies on Unity WebGL: these callbacks
-receive the authentication token, rather than the transport's short-lived token.
-The WebGL precaution above still applies to C# connections without automatic reconnect.
+In C# clients, `OnConnect` receives the authentication token rather than the
+transport's short-lived token, including on Unity WebGL. With
+`.WithAutomaticReconnect()` enabled, the SDK also reuses that token during
+recovery, and `OnAutomaticReconnect` receives the retained or refreshed token
+after each successful recovery. Persist tokens from both callbacks for future
+application sessions.
 
 For expiring credentials, also configure `.WithTokenProvider(() => RefreshTokenAsync())`.
 Supply the initial token through `.WithToken(initialToken)`; the provider is only
@@ -89,6 +88,14 @@ the retained token is near expiry, its expiry cannot be read, or a reused token
 has been rejected. The SDK does not refresh tokens periodically while connected.
 See the [C# token-provider reference](./00600-clients/00600-csharp-reference.md#method-withtokenprovider)
 for refresh timing, rejection handling, and cancellation behavior.
+
+### Short-lived token lifetime
+
+A short-lived WebSocket token expires 60 seconds after it is issued, or when the
+token used to request it expires, whichever is earlier. Exchanging a short-lived
+token again doesn't extend it, so keep the long-lived token and exchange that on
+each connection. The short-lived token's `iat` is the time of the exchange, so
+your module can't use `iat` to tell how long ago the user signed in.
 
 ## SpacetimeAuth
 
