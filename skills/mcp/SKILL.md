@@ -47,7 +47,7 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 | --- | --- | --- |
 | `list_databases` | none | the databases **you own**, with identity and names |
 | `get_schema` | `database` | tables and reducers as JSON |
-| `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
+| `sql` | `database`, `sql`, optional `confirmed`, `limit` | rows as JSON, capped at `limit` |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
 | `ping` | optional `message` | a health check |
 
@@ -101,6 +101,11 @@ call           { "database": "mydb", "reducer": "send_message", "args": ["hello"
 ```
 
 Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
+
+`sql` returns at most 100 rows per statement unless you pass `"limit"`, up to 1000, and never more
+than 256 KiB of rows. A cut off result carries `truncated: true` and `total_rows`, so narrow the
+query with `WHERE` or `LIMIT`, select fewer columns or raise the limit rather than assuming you saw
+every row, and use `SELECT COUNT(*)` when only the number matters.
 
 ## Troubleshooting
 
