@@ -154,7 +154,9 @@ Ranked queues use a 1,000 starting rating and a widening rating band: 100
 points initially, 50 more for each 10 seconds waited, capped at 800. The oldest
 ticket that can fill a match takes the closest ratings in its rating pool.
 Matching runs when a ticket joins and again on every sweep, so waiting players
-match once their bands overlap. A
+match once their bands overlap. A room can form during the sweep, so set up your
+game's per-room state when players join the room, not only from the queue
+join's return value. A
 host reports a two-player result through `reportMatchResult` after validating
 its game-specific completion rules; seats that left still receive the result.
 Results update both players with Elo K=32.
