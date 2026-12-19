@@ -1108,7 +1108,11 @@ impl ViewContext {
 
     /// Obtain an [`AnonymousViewContext`] by dropping `sender`.
     pub fn as_anonymous(&self) -> AnonymousViewContext {
-        AnonymousViewContext::default()
+        AnonymousViewContext {
+            env: self.env,
+            db: self.db.clone(),
+            from: QueryBuilder {},
+        }
     }
 }
 
@@ -1308,12 +1312,21 @@ impl ReducerContext {
 
     /// Create an anonymous (no sender) read-only view context
     pub fn as_anonymous_read_only(&self) -> AnonymousViewContext {
-        AnonymousViewContext::default()
+        AnonymousViewContext {
+            env: self.env,
+            db: self.db.get_read_only().clone(),
+            from: QueryBuilder {},
+        }
     }
 
     /// Create a sender-bound read-only view context using this reducer's caller.
     pub fn as_read_only(&self) -> ViewContext {
-        ViewContext::new(self.sender)
+        ViewContext {
+            sender: self.sender,
+            env: self.env,
+            db: self.db.get_read_only().clone(),
+            from: QueryBuilder {},
+        }
     }
 
     ///  Create a new random [`Uuid`] `v4` using the built-in RNG.
