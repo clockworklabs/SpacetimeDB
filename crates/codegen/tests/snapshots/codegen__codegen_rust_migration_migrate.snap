@@ -72,6 +72,9 @@ pub(super) fn migrate(ctx: &MigrationContext<Dropped>) -> Result<(), String> {
     if ctx.dropped.test_e().count() != 0 {
         return Err("the new schema removes the `test_e` table; delete this check to discard its rows".into());
     }
+    if ctx.dropped.test_event().count() != 0 {
+        return Err("the new schema removes the `test_event` table; delete this check to discard its rows".into());
+    }
     if ctx.dropped.test_f().count() != 0 {
         return Err("the new schema removes the `test_f` table; delete this check to discard its rows".into());
     }

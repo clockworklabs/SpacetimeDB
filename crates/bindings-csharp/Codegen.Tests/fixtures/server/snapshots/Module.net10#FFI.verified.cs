@@ -4510,14 +4510,11 @@ sealed class private_table_queryViewDispatcher : global::SpacetimeDB.Internal.IV
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.ViewContext ctx)
     {
         try
         {
-            var returnValue = Module.PrivateTableQuery((SpacetimeDB.ViewContext)ctx);
+            var returnValue = Module.PrivateTableQuery(ctx);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RawSql(
                 returnValue.ToSql()
             );
@@ -4676,14 +4673,11 @@ sealed class private_table_query_anonViewDispatcher : global::SpacetimeDB.Intern
             )
         );
 
-    public static byte[] Invoke(
-        System.IO.BinaryReader reader,
-        global::SpacetimeDB.Internal.IAnonymousViewContext ctx
-    )
+    public static byte[] Invoke(System.IO.BinaryReader reader, SpacetimeDB.AnonymousViewContext ctx)
     {
         try
         {
-            var returnValue = Module.PrivateTableQueryAnon((SpacetimeDB.AnonymousViewContext)ctx);
+            var returnValue = Module.PrivateTableQueryAnon(ctx);
             var header = new global::SpacetimeDB.Internal.ViewResultHeader.RawSql(
                 returnValue.ToSql()
             );
