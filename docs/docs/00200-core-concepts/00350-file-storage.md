@@ -17,7 +17,8 @@ Until then, see [Storing Files in Tables](./00300-tables/00210-file-storage.md) 
 ## How File Storage works
 
 A file is a sequence of immutable bytes plus a record of the file in the database.
-SpacetimeDB stores the bytes in an object store, separately from your tables, and the record holds the file's size, content type and creation time.
+SpacetimeDB stores the bytes separately from your tables, and the record holds the file's size, content type and creation time.
+Maincloud keeps the bytes in object storage, while a self-hosted server always keeps them on its local disk.
 
 A typical upload goes like this:
 
