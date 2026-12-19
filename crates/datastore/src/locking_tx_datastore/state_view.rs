@@ -14,6 +14,7 @@ use crate::system_tables::{
     ST_TABLE_ID, ST_VIEW_ID, ST_VIEW_PARAM_ID,
 };
 use crate::system_tables::{StTableCachePolicyFields, StTableCachePolicyRow, ST_TABLE_CACHE_POLICY_ID};
+use crate::system_tables::{StViewEventFields, ST_VIEW_EVENT_ID};
 use anyhow::anyhow;
 use core::ops::RangeBounds;
 use spacetimedb_lib::ConnectionId;
@@ -320,6 +321,18 @@ pub trait StateView {
             Err(DatastoreError::Table(TableError::IdNotFound(..))) => false,
             Err(e) => return Err(e),
         };
+        // `st_view_event` may be missing for the same reason.
+        let is_event_view = match &view_info {
+            Some(info) => {
+                match self.iter_by_col_eq(ST_VIEW_EVENT_ID, StViewEventFields::ViewId, &info.view_id.into()) {
+                    Ok(mut iter) => iter.next().is_some(),
+                    Err(DatastoreError::Table(TableError::IdNotFound(..))) => false,
+                    Err(e) => return Err(e),
+                }
+            }
+            None => false,
+        };
+        let is_event = is_event || is_event_view;
 
         // During restore from snapshots produced before IDC outboxes existed,
         // `st_outbox` is missing until `migrate_system_tables` runs.

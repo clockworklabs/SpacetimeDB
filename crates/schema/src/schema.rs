@@ -781,6 +781,7 @@ impl TableSchema {
         let ViewDef {
             name,
             is_public,
+            is_event,
             primary_key,
             return_columns,
             ..
@@ -815,7 +816,7 @@ impl TableSchema {
             table_access,
             None,
             view_primary_key,
-            false,
+            *is_event,
             None,
             None,
         )
@@ -868,6 +869,7 @@ impl TableSchema {
         let ViewDef {
             name,
             is_public,
+            is_event,
             is_anonymous,
             primary_key,
             return_columns,
@@ -965,7 +967,7 @@ impl TableSchema {
             table_access,
             None,
             None,
-            false,
+            *is_event,
             Some(accessor_name.clone().into()),
             None,
         )
@@ -1764,5 +1766,42 @@ mod tests {
         // Nor a different namespace.
         schema.table_name = TableName::for_test("other.my_table");
         assert!(schema.check_compatible(owning, table_def).is_err());
+    }
+
+    #[test]
+    fn view_schemas_carry_is_event() {
+        use spacetimedb_lib::db::raw_def::v9::btree;
+        use spacetimedb_lib::db::view::QUERY_VIEW_RETURN_TAG;
+
+        let mut builder = RawModuleDefV10Builder::new();
+        let row = ProductType::from([("id", AlgebraicType::U64)]);
+        let hit_ref = builder
+            .build_table_with_new_type("hit", row.clone(), true)
+            .with_event(true)
+            .with_unique_constraint(ColId(0))
+            .with_primary_key(0)
+            .with_index_no_accessor_name(btree(0), "hit_id")
+            .finish();
+        let counter_ref = builder.build_table_with_new_type("counter", row, true).finish();
+        let query_of = |row_ref| AlgebraicType::product([(QUERY_VIEW_RETURN_TAG, AlgebraicType::Ref(row_ref))]);
+        builder.add_view("hits", 0, true, true, ProductType::unit(), query_of(hit_ref));
+        builder.add_view("counters", 1, true, true, ProductType::unit(), query_of(counter_ref));
+        let def: ModuleDef = builder
+            .finish()
+            .try_into()
+            .expect("should be a valid module definition");
+
+        for (view_name, is_event) in [("hits", true), ("counters", false)] {
+            let view = def.view(view_name).expect("view should exist");
+            assert_eq!(view.is_event, is_event);
+            assert_eq!(TableDef::from(view.clone()).is_event, is_event);
+            assert_eq!(TableSchema::from_view_def_for_codegen(&def, view).is_event, is_event);
+            assert_eq!(TableSchema::from_view_def_for_datastore(&def, view).is_event, is_event);
+        }
+
+        // An event view keeps its inherited key as a unique `(arg_hash, key)` constraint.
+        let hits = TableSchema::from_view_def_for_datastore(&def, def.view("hits").unwrap());
+        let key = ColSet::from(col_list![VIEW_ARG_HASH_COL, ColId(1)]);
+        assert!(hits.constraints.iter().any(|c| c.data.unique_columns() == Some(&key)));
     }
 }
