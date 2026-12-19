@@ -17,7 +17,7 @@ export const fileRow = {
 
 export const fileBlobRow = {
   fileId: t.u64().primaryKey(),
-  bytes: t.array(t.u8()),
+  bytes: t.byteArray(),
 };
 
 export const fileSummary = t.object('FileSummary', {

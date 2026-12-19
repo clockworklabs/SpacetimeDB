@@ -6,6 +6,7 @@ packages:
   - 'templates/chat-react-ts'
   - 'templates/money-exchange-react-ts'
   - 'templates/hangman-react-ts'
+  - 'templates/fleet-cards-react-ts'
   - 'templates/react-ts'
   - 'templates/basic-ts'
   - 'templates/llm-chat-ts'
