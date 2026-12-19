@@ -8,7 +8,7 @@ expression: unhash(&files.dropped.code)
 // A migration from the database schema with hash
 // HASH.
 //
-// Include it in your module with `mod migration_7aa9f9e29030cf65;`,
+// Include it in your module with `mod migration_20e1cf3b326b77c6;`,
 // then fill in `migrate` in the `migrate` submodule, which is yours to edit.
 //
 // When this module is published to a database with that schema,
@@ -180,6 +180,12 @@ mod dropped {
         pub id: u64,
         #[index(btree)]
         pub name: String,
+    }
+
+    #[spacetimedb::table(accessor = test_event, public, event)]
+    pub struct TestEvent {
+        pub name: String,
+        pub value: u64,
     }
 
     #[spacetimedb::table(accessor = test_f, public)]

@@ -63,9 +63,21 @@ const order = table(
   }
 );
 
+const eventOnly = table(
+  {
+    name: 'eventOnly',
+    event: true,
+  },
+  {
+    id: t.u32().primaryKey(),
+    person_id: t.u32(),
+  }
+);
+
 const spacetime = schema({
   person,
   order,
+  eventOnly,
   personWithExtra,
   personReordered,
   personWithMissing,
@@ -236,3 +248,37 @@ spacetime.anonymousView(
   multiplePrimaryKeyRows,
   () => []
 );
+
+// A `t.query(...)` view over an event table makes an event view.
+const eventOnlyQuery = t.query(eventOnly.rowType);
+
+spacetime.view({ name: 'v10', public: true }, eventOnlyQuery, ctx => {
+  return ctx.from.eventOnly;
+});
+
+spacetime.anonymousView({ name: 'v11', public: true }, eventOnlyQuery, ctx => {
+  return ctx.from.eventOnly.where(row => row.person_id.eq(1));
+});
+
+spacetime.anonymousView(
+  { name: 'v12', public: true },
+  eventOnlyQuery,
+  // @ts-expect-error a `t.query(...)` view must return a query, not rows.
+  () => []
+);
+
+spacetime.anonymousView(
+  { name: 'v13', public: true },
+  eventOnlyQuery,
+  // @ts-expect-error the query must read the declared row type.
+  ctx => ctx.from.person
+);
+
+// A return builder that is either an array or an option still takes a callback
+// returning either shape.
+const arrayOrOption = Math.random() < 0.5 ? arrayRetValue : optionalPerson;
+
+spacetime.anonymousView({ name: 'v14', public: true }, arrayOrOption, ctx => {
+  const first = ctx.db.person.iter().next().value;
+  return Math.random() < 0.5 ? first : [...ctx.db.person.iter()];
+});

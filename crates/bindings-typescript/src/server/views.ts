@@ -13,6 +13,7 @@ import { type UntypedSchemaDef } from '../lib/schema.ts';
 import {
   ArrayBuilder,
   OptionBuilder,
+  QueryReturnBuilder,
   RowBuilder,
   type ColumnBuilder,
   type ColumnMetadata,
@@ -25,7 +26,12 @@ import {
 import type { IsUnion } from '../lib/type_util.ts';
 import { bsatnBaseSize, toPascalCase } from '../lib/util.ts';
 import type { ReadonlyDbView } from './db_view.ts';
-import { type QueryBuilder, type RowTypedQuery } from './query.ts';
+import {
+  getQueryTableDef,
+  isRowTypedQuery,
+  type QueryBuilder,
+  type RowTypedQuery,
+} from './query.ts';
 import {
   exportContext,
   registerExport,
@@ -163,27 +169,37 @@ export type ValidateViewPrimaryKey<Ret extends ViewReturnTypeBuilder> =
 //   | Infer<Ret>
 //   | RowTypedQuery<FlattenedArray<Infer<Ret>>>;
 
+type ViewQuery<Ret extends ViewReturnTypeBuilder> = RowTypedQuery<
+  FlattenedArray<Infer<Ret>>,
+  ExtractArrayProduct<Ret>
+>;
+
+// A `t.query(...)` view must return a query.
 export type ViewFn<
   S extends UntypedSchemaDef,
   Params extends ParamsObj,
   Ret extends ViewReturnTypeBuilder,
-> =
-  | ((ctx: ViewCtx<S>, params: InferTypeOfRow<Params>) => Infer<Ret>)
-  | ((
-      ctx: ViewCtx<S>,
-      params: InferTypeOfRow<Params>
-    ) => RowTypedQuery<FlattenedArray<Infer<Ret>>, ExtractArrayProduct<Ret>>);
+> = [Ret] extends [QueryReturnBuilder<any>]
+  ? (ctx: ViewCtx<S>, params: InferTypeOfRow<Params>) => ViewQuery<Ret>
+  :
+      | ((ctx: ViewCtx<S>, params: InferTypeOfRow<Params>) => Infer<Ret>)
+      | ((ctx: ViewCtx<S>, params: InferTypeOfRow<Params>) => ViewQuery<Ret>);
 
 export type AnonymousViewFn<
   S extends UntypedSchemaDef,
   Params extends ParamsObj,
   Ret extends ViewReturnTypeBuilder,
-> =
-  | ((ctx: AnonymousViewCtx<S>, params: InferTypeOfRow<Params>) => Infer<Ret>)
-  | ((
-      ctx: AnonymousViewCtx<S>,
-      params: InferTypeOfRow<Params>
-    ) => RowTypedQuery<FlattenedArray<Infer<Ret>>, ExtractArrayProduct<Ret>>);
+> = [Ret] extends [QueryReturnBuilder<any>]
+  ? (ctx: AnonymousViewCtx<S>, params: InferTypeOfRow<Params>) => ViewQuery<Ret>
+  :
+      | ((
+          ctx: AnonymousViewCtx<S>,
+          params: InferTypeOfRow<Params>
+        ) => Infer<Ret>)
+      | ((
+          ctx: AnonymousViewCtx<S>,
+          params: InferTypeOfRow<Params>
+        ) => ViewQuery<Ret>);
 
 export type ViewReturnTypeBuilder =
   | TypeBuilder<
@@ -252,8 +268,24 @@ function describeView<
   ctx.defineFunction(exportName);
   const paramsBuilder = new RowBuilder(params, toPascalCase(exportName));
 
+  const query = ret instanceof QueryReturnBuilder;
   // Register return types if they are product types
   let returnType = ctx.registerTypesRecursively(ret).algebraicType;
+
+  // A `t.query(...)` view must query a table with its declared row type: the host
+  // takes event status and the primary key from that type, not from the query.
+  let queryRowRef: number | undefined;
+  if (query) {
+    // Typed as a product, but a table's row type is registered as a `Ref`.
+    const registered = returnType as AlgebraicType;
+    const row = registered.tag === 'Array' ? registered.value : undefined;
+    if (row?.tag !== 'Ref') {
+      throw new TypeError(
+        `View '${exportName}' must pass a table's row type to \`t.query(...)\``
+      );
+    }
+    queryRowRef = row.value;
+  }
 
   const { value: paramType } = ctx.resolveType(
     ctx.registerTypesRecursively(paramsBuilder)
@@ -265,7 +297,8 @@ function describeView<
     isPublic: opts.public,
     isAnonymous: anon,
     params: paramType,
-    returnType,
+    returnType:
+      queryRowRef === undefined ? returnType : queryReturnType(queryRowRef),
   });
 
   // Runtime counterpart to `ValidateViewPrimaryKey`: the type-level check gives
@@ -279,7 +312,12 @@ function describeView<
   }
   // A view with params doesn't get a primary key: the host rejects one, and a
   // table's `rowType` carries its `.primaryKey()` into views that return it.
-  if (primaryKeyColumns.length === 1 && paramType.elements.length === 0) {
+  // A `t.query(...)` view doesn't need one: the host gives it its table's key.
+  if (
+    primaryKeyColumns.length === 1 &&
+    paramType.elements.length === 0 &&
+    !query
+  ) {
     ctx.moduleDef.viewPrimaryKeys.push({
       viewSourceName: exportName,
       columns: primaryKeyColumns,
@@ -306,7 +344,15 @@ function describeView<
     );
   }
 
-  return { paramType, returnType, wrapOption };
+  return { paramType, returnType, wrapOption, query, queryRowRef };
+}
+
+// The host recognizes a query view by its return type `{ __query__: T }`,
+// where `T` is the row type. This is what the Rust, C# and C++ bindings emit.
+function queryReturnType(rowRef: number): AlgebraicType {
+  return AlgebraicType.Product({
+    elements: [{ name: '__query__', algebraicType: AlgebraicType.Ref(rowRef) }],
+  });
 }
 
 // Build the stored `ViewInfo` for `fn`. Generic over the stored function type so
@@ -314,17 +360,40 @@ function describeView<
 // of being collapsed into one type by a cast.
 function buildViewInfo<F extends (viewCtx: any, params: any) => any>(
   ctx: SchemaInner,
-  { paramType, returnType, wrapOption }: ReturnType<typeof describeView>,
+  {
+    paramType,
+    returnType,
+    wrapOption,
+    query,
+    queryRowRef,
+  }: ReturnType<typeof describeView>,
   fn: F
 ): ViewInfo<F> {
   const { typespace } = ctx;
   return {
-    fn: wrapOption
+    // Checks what the types can't: a cast can return rows, and a same-shaped table type-checks.
+    fn: query
       ? (((viewCtx, args) => {
           const ret = fn(viewCtx, args);
-          return ret == null ? [] : [ret];
+          if (!isRowTypedQuery(ret)) {
+            throw new TypeError(
+              'A view returning `t.query(...)` must return a query, not rows'
+            );
+          }
+          const table = getQueryTableDef(ret);
+          if (table.tableDef.productTypeRef !== queryRowRef) {
+            throw new TypeError(
+              `A view returning \`t.query(...)\` must query a table with that row type, not '${table.accessorName}'`
+            );
+          }
+          return ret;
         }) as F)
-      : fn,
+      : wrapOption
+        ? (((viewCtx, args) => {
+            const ret = fn(viewCtx, args);
+            return ret == null ? [] : [ret];
+          }) as F)
+        : fn,
     deserializeParams: ProductType.makeDeserializer(paramType, typespace),
     serializeReturn: AlgebraicType.makeSerializer(returnType, typespace),
     returnTypeBaseSize: bsatnBaseSize(typespace, returnType),
