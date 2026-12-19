@@ -119,13 +119,33 @@ fn expand_table(args: StdTokenStream, item: StdTokenStream, reset_accessor_span:
             derive_input.attrs.push(derive_table_helper);
         }
 
-        let mut args = table::TableArgs::parse(args.into(), proc_macro2::Span::call_site(), &derive_input.ident)?;
-        if reset_accessor_span {
-            args.use_call_site_accessor_span();
+        let args = TokenStream::from(args);
+        // rustc resolves field cfg_attr predicates before derives, but after attribute
+        // macros. Defer these tables to the helper, keeping ordinary table diagnostics
+        // attached to the original attribute macro.
+        if let syn::Data::Struct(data) = &derive_input.data
+            && data
+                .fields
+                .iter()
+                .flat_map(|f| &f.attrs)
+                .any(|a| a.path().is_ident("cfg_attr"))
+        {
+            derive_input
+                .attrs
+                .push(syn::parse_quote!(#[__stdb_table(#reset_accessor_span, #args)]));
+            return Ok(quote!(#derive_input));
         }
-        let generated = table::table_impl(args, &derive_input)?;
-        Ok(TokenStream::from_iter([quote!(#derive_input), generated]))
+        let generated = generate_table(args, &derive_input, reset_accessor_span)?;
+        Ok(quote!(#derive_input #generated))
     })
+}
+
+fn generate_table(args: TokenStream, item: &syn::DeriveInput, reset_accessor_span: bool) -> syn::Result<TokenStream> {
+    let mut args = table::TableArgs::parse(args, proc_macro2::Span::call_site(), &item.ident)?;
+    if reset_accessor_span {
+        args.use_call_site_accessor_span();
+    }
+    table::table_impl(args, item)
 }
 
 #[proc_macro_attribute]
@@ -249,10 +269,21 @@ fn derive_table_helper_attr() -> Attribute {
 #[doc(hidden)]
 #[proc_macro_derive(
     __TableHelper,
-    attributes(sats, unique, auto_inc, primary_key, target, index, default, param)
+    attributes(sats, unique, auto_inc, primary_key, target, index, default, param, __stdb_table)
 )]
 pub fn table_helper(input: StdTokenStream) -> StdTokenStream {
-    schema_type(input)
+    ok_or_compile_error(|| {
+        let item = syn::parse::<syn::DeriveInput>(input)?;
+        let mut generated = derive_schema_type(&item)?;
+        for attr in item.attrs.iter().filter(|attr| attr.path().is_ident("__stdb_table")) {
+            generated.extend(attr.parse_args_with(|input: ParseStream| {
+                let reset = input.parse::<syn::LitBool>()?;
+                input.parse::<syn::Token![,]>()?;
+                generate_table(input.parse()?, &item, reset.value)
+            })?);
+        }
+        Ok(generated)
+    })
 }
 
 /// Alias for `derive(SpacetimeType)` used on the items of a `#[spacetimedb::migration]` module.
@@ -331,19 +362,22 @@ pub fn serialize(input: StdTokenStream) -> StdTokenStream {
 
 #[proc_macro_derive(SpacetimeType, attributes(sats))]
 pub fn schema_type(input: StdTokenStream) -> StdTokenStream {
-    sats_derive(input, true, |ty| {
-        let ident = ty.ident;
-        let name = &ty.name;
+    ok_or_compile_error(|| derive_schema_type(&syn::parse(input)?))
+}
 
-        let krate = &ty.krate;
-        TokenStream::from_iter([
-            sats::derive_satstype(ty),
-            sats::derive_deserialize(ty),
-            sats::derive_serialize(ty),
-            // unfortunately, generic types don't work in modules at the moment.
-            quote!(#krate::__make_register_reftype!(#ident, #name);),
-        ])
-    })
+fn derive_schema_type(item: &syn::DeriveInput) -> syn::Result<TokenStream> {
+    let ty = &sats::sats_type_from_derive(item, quote!(spacetimedb::spacetimedb_lib))?;
+    let ident = ty.ident;
+    let name = &ty.name;
+
+    let krate = &ty.krate;
+    Ok(TokenStream::from_iter([
+        sats::derive_satstype(ty),
+        sats::derive_deserialize(ty),
+        sats::derive_serialize(ty),
+        // unfortunately, generic types don't work in modules at the moment.
+        quote!(#krate::__make_register_reftype!(#ident, #name);),
+    ]))
 }
 
 #[proc_macro_attribute]
