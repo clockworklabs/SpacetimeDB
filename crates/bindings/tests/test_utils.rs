@@ -444,6 +444,47 @@ fn test_context_anonymous_view_context_uses_test_backed_db() {
 }
 
 #[test]
+fn reducer_view_contexts_read_the_reducers_db() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    let expected_user = || TestUtilsUser {
+        id: 5,
+        name: "Reducer row".to_owned(),
+    };
+
+    test.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+        ctx.db.test_utils_user().insert(expected_user());
+
+        let view = ctx.as_read_only();
+        assert_eq!(view.db.test_utils_user().count(), 1);
+
+        for anonymous_view in [ctx.as_anonymous_read_only(), view.as_anonymous()] {
+            assert_eq!(test_utils_user_by_id_view(&anonymous_view, 5), Some(expected_user()));
+        }
+
+        Ok(())
+    })
+    .expect("transaction should commit");
+}
+
+#[test]
+fn reducer_view_contexts_read_the_reducers_env() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    test.set_env("FORK_VALUE", "reducer value").unwrap();
+
+    test.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+        let view = ctx.as_read_only();
+        assert_eq!(view.env.FORK_VALUE().as_deref(), Some("reducer value"));
+
+        for anonymous_view in [ctx.as_anonymous_read_only(), view.as_anonymous()] {
+            assert_eq!(anonymous_view.env.FORK_VALUE().as_deref(), Some("reducer value"));
+        }
+
+        Ok(())
+    })
+    .expect("transaction should commit");
+}
+
+#[test]
 fn test_context_view_context_derives_sender_from_auth() {
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
     let payload = r#"{"iss":"view-issuer","sub":"view-subject"}"#;
