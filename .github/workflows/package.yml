@@ -26,6 +26,7 @@ jobs:
           - { name: aarch64 macOS, target: aarch64-apple-darwin, runner: macos-latest }
           - { name: x86_64 macOS, target: x86_64-apple-darwin, runner: macos-latest }
           - { name: x86_64 Windows, target: x86_64-pc-windows-msvc, runner: spacetimedb-windows-runner }
+          - { name: aarch64 Windows, target: aarch64-pc-windows-msvc, runner: windows-11-arm }
 
     name: Build CLI for ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
@@ -121,7 +122,7 @@ jobs:
           DIGICERT_KEYPAIR_ALIAS: ${{ secrets.DIGICERT_KEYPAIR_ALIAS }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target\x86_64-pc-windows-msvc\release'
+          $targetDir = Join-Path $env:GITHUB_WORKSPACE "target\${{ matrix.target }}\release"
           foreach ($exe in @('spacetimedb-update.exe','spacetimedb-cli.exe','spacetimedb-standalone.exe')) {
             $path = Join-Path $targetDir $exe
             Write-Host "Signing $exe..."
@@ -135,7 +136,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $targetDir = Join-Path $env:GITHUB_WORKSPACE 'target\x86_64-pc-windows-msvc\release'
+          $targetDir = Join-Path $env:GITHUB_WORKSPACE "target\${{ matrix.target }}\release"
           foreach ($exe in @('spacetimedb-update.exe','spacetimedb-cli.exe','spacetimedb-standalone.exe')) {
             $path = Join-Path $targetDir $exe
             & signtool.exe verify /v /pa $path
