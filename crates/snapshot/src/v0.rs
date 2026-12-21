@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    io,
+    io::{self, Read as _},
     path::{Path, PathBuf},
 };
 
@@ -11,13 +11,14 @@ use spacetimedb_paths::server::SnapshotDirPath;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
+    page::Page,
     page_pool::PagePool,
-    tiered::{BlobMap, ObjectKey, SnapshotObjectReader},
+    tiered::{self, BlobMap, ObjectKey, SnapshotObjectReader},
 };
 
 use crate::{
-    common, remote::RawObjectProvider, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages,
+    common, remote::RawObjectProvider, BlobEntry, ObjectType, SnapshotError, SnapshotReadKindMetrics, TableEntry,
+    TablePages, CURRENT_MODULE_ABI_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
 };
 
 pub const SNAPSHOT_VERSION: u8 = 0;
@@ -54,6 +55,46 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub(super) const fn empty(database_identity: Identity, replica_id: u64, tx_offset: TxOffset) -> Self {
+        Self {
+            magic: MAGIC,
+            version: SNAPSHOT_VERSION,
+            database_identity,
+            replica_id,
+            module_abi_version: CURRENT_MODULE_ABI_VERSION,
+            tx_offset,
+            blobs: Vec::new(),
+            tables: Vec::new(),
+        }
+    }
+
+    pub(super) fn set_capture(&mut self, captured: tiered::Snapshot) -> Result<(), SnapshotError> {
+        self.blobs = captured
+            .blobs
+            .into_iter()
+            .map(|blob| {
+                let uses = u32::try_from(blob.uses)
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "V0 blob reference count out of range"))?;
+
+                Ok(BlobEntry { hash: blob.hash, uses })
+            })
+            .collect::<io::Result<_>>()?;
+        self.tables = captured
+            .tables
+            .into_iter()
+            .map(|table| TableEntry {
+                table_id: table.id,
+                pages: table
+                    .pages
+                    .into_iter()
+                    .map(|page| page.map_or(ZERO_HASH_DENOTING_ABSENT_PAGE, |page| page.hash.into()))
+                    .collect(),
+            })
+            .collect();
+
+        Ok(())
+    }
+
     pub fn objects(&self) -> impl Iterator<Item = ObjectKey> {
         self.blobs.iter().map(|entry| ObjectKey::from(entry.hash)).chain(
             self.tables
@@ -87,6 +128,39 @@ impl Snapshot {
                 .sum::<usize>()
     }
 
+    pub(super) fn reconstruct_blobs(
+        &self,
+        repo: &(impl SnapshotObjectReader + ?Sized),
+        metrics: &mut SnapshotReadKindMetrics,
+    ) -> Result<BlobMap, SnapshotError> {
+        common::reconstruct_blob_store(
+            self.blobs.iter().map(|entry| (entry.hash, u64::from(entry.uses))),
+            repo,
+            metrics,
+        )
+    }
+
+    pub(super) fn reconstruct_tables(
+        &self,
+        repo: &(impl SnapshotObjectReader + ?Sized),
+        page_pool: &PagePool,
+        metrics: &mut SnapshotReadKindMetrics,
+    ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
+        // V0 encodes empty slots as the all-zero hash, so map absent pages to
+        // `None` here.
+        let slots = self.tables.iter().map(|table| {
+            (
+                table.table_id,
+                table
+                    .pages
+                    .iter()
+                    .map(|&hash| (hash != ZERO_HASH_DENOTING_ABSENT_PAGE).then_some(hash)),
+            )
+        });
+
+        common::reconstruct_tables(slots, repo, page_pool, metrics)
+    }
+
     pub(super) fn repo(&self, dir: &SnapshotDirPath) -> io::Result<SnapshotRepo> {
         SnapshotRepo::open(dir)
     }
@@ -115,7 +189,7 @@ impl SnapshotRepo {
         manifest: &Snapshot,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BlobMap, SnapshotError> {
-        common::reconstruct_blob_store(&manifest.blobs, self, metrics)
+        manifest.reconstruct_blobs(self, metrics)
     }
 
     pub fn reconstruct_tables(
@@ -124,15 +198,39 @@ impl SnapshotRepo {
         page_pool: &PagePool,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
-        common::reconstruct_tables(&manifest.tables, self, page_pool, metrics)
+        manifest.reconstruct_tables(self, page_pool, metrics)
     }
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
         self.inner.file_path(key.as_bytes())
     }
 
-    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
-        common::parent_repo(&self.root)
+    pub(super) fn verify_existing_object(&self, key: ObjectKey) -> io::Result<()> {
+        let mut reader = self.object_reader(key)?;
+
+        // Page addresses hash the decoded page. Blob addresses hash the raw blob bytes.
+        let matches_key = match key {
+            ObjectKey::Page(hash) => {
+                let mut bytes = Vec::new();
+                reader.read_to_end(&mut bytes)?;
+                PagePool::new(Some(size_of::<Page>()))
+                    .take_deserialize_from(&bytes)
+                    .is_ok_and(|page| page.content_hash().as_bytes() == hash.as_bytes())
+            }
+            ObjectKey::Blob(hash) => {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update_reader(reader)?.finalize().as_bytes() == hash.as_bytes()
+            }
+        };
+
+        if !matches_key {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} contains a different object", self.file_path(key).display()),
+            ));
+        }
+
+        Ok(())
     }
 
     pub(super) async fn untyped_object_reader(

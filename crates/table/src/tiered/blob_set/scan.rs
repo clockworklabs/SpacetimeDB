@@ -28,6 +28,10 @@ impl<'a> BlobScan<'a> {
         Self { entries }
     }
 
+    pub(crate) fn get(&self, hash: BlobHash) -> Option<ScannedBlob<'_>> {
+        ScannedBlob::from_entry(hash, self.entries.get(&BlobHashWrapper::from(hash))?)
+    }
+
     pub fn iter(&'a self) -> IterBlobScan<'a> {
         self.into_iter()
     }
@@ -47,6 +51,7 @@ impl<'a> IntoIterator for &'a BlobScan<'_> {
 pub struct ScannedBlob<'a> {
     pub hash: BlobHash,
     pub uses: NonZeroUsize,
+    pub(crate) size_bytes: u64,
     pub(crate) data: BlobData<'a>,
 }
 
@@ -64,11 +69,8 @@ pub struct IterBlobScan<'a> {
     iter: hash_map::Iter<'a, BlobHashWrapper, BlobEntry>,
 }
 
-impl<'a> Iterator for IterBlobScan<'a> {
-    type Item = ScannedBlob<'a>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (&hash, entry) = self.iter.by_ref().next()?;
+impl<'a> ScannedBlob<'a> {
+    fn from_entry(hash: BlobHash, entry: &'a BlobEntry) -> Option<Self> {
         let uses = NonZeroUsize::new(entry.uses())?;
         let data = match entry {
             BlobEntry::Resident { blob, backing, .. } => BlobData::Resident {
@@ -80,10 +82,20 @@ impl<'a> Iterator for IterBlobScan<'a> {
             },
         };
 
-        Some(ScannedBlob {
-            hash: hash.into(),
+        Some(Self {
+            hash,
             uses,
+            size_bytes: entry.size(),
             data,
         })
+    }
+}
+
+impl<'a> Iterator for IterBlobScan<'a> {
+    type Item = ScannedBlob<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter
+            .find_map(|(&hash, entry)| ScannedBlob::from_entry(hash.into(), entry))
     }
 }
