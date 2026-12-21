@@ -30,6 +30,7 @@ use crate::{
 
 pub type ObjectBytes = bytes::Bytes;
 
+#[derive(Clone)]
 pub struct Object {
     inner: ObjectInner,
 }
@@ -38,6 +39,7 @@ pub struct Object {
 ///
 /// It can only be created via the `From` impls of [Object], which makes the
 /// hash trustworthy.
+#[derive(Clone)]
 enum ObjectInner {
     Page { hash: PageHash, bytes: ObjectBytes },
     Blob { hash: BlobHashWrapper, bytes: ObjectBytes },
@@ -92,6 +94,10 @@ impl Object {
 
     pub fn into_kv(self) -> (ObjectKey, ObjectBytes) {
         self.inner.into_kv()
+    }
+
+    pub fn to_kv(&self) -> (ObjectKey, ObjectBytes) {
+        self.inner.to_kv()
     }
 
     pub fn as_bytes(&self) -> &ObjectBytes {

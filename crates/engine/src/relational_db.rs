@@ -333,7 +333,7 @@ impl RelationalDB {
 
         let start_time = std::time::Instant::now();
 
-        let snapshot_repo = Persistent::snapshots(&persistent).map(|worker| worker.snapshot_repo());
+        let snapshot_repo = Persistent::snapshots(&persistent).map(|(worker, _)| worker.snapshot_repo());
         let inner = Self::restore_from_snapshot_or_bootstrap(
             database_identity,
             snapshot_repo.as_deref(),
@@ -342,12 +342,12 @@ impl RelationalDB {
             table_storage,
         )?;
         // Sanity check because the snapshot worker could've been used before.
-        if let Some(snapshot_worker) = Persistent::snapshots(&persistent) {
+        if let Some((worker, origin)) = Persistent::snapshots(&persistent) {
             debug_assert!(
-                snapshot_worker.snapshot_repo().database_identity() == database_identity,
+                worker.snapshot_repo().database_identity() == database_identity,
                 "snapshot repo does not match database identity",
             );
-            snapshot_worker.set_state(inner.committed_state.clone());
+            worker.set_state(inner.committed_state.clone(), *origin);
         }
 
         apply_history(&inner, database_identity, history)?;
@@ -2144,6 +2144,7 @@ pub mod tests_utils {
     use spacetimedb_paths::server::ReplicaDir;
     use spacetimedb_paths::FromPathUnchecked;
     use spacetimedb_runtime::{TokioHandle, TokioRuntime, TokioRuntimeBuilder};
+    use spacetimedb_snapshot::SnapshotOrigin;
     use tempfile::TempDir;
 
     pub enum TestDBDir {
@@ -2317,7 +2318,15 @@ pub mod tests_utils {
                 persistent: Some(Persistent {
                     durability: local.clone(),
                     disk_size: disk_size_fn,
-                    snapshots,
+                    snapshots: snapshots.map(|worker| {
+                        (
+                            worker,
+                            SnapshotOrigin {
+                                replica: replica_id,
+                                epoch: local.epoch(),
+                            },
+                        )
+                    }),
                     runtime,
                 }),
                 table_storage: TieredStorageConfig::new_for_test(),
@@ -2447,7 +2456,15 @@ pub mod tests_utils {
             let persistence = Persistence::persistent(
                 local.clone(),
                 disk_size_fn,
-                snapshots,
+                snapshots.map(|worker| {
+                    (
+                        worker,
+                        SnapshotOrigin {
+                            replica: 0,
+                            epoch: local.epoch(),
+                        },
+                    )
+                }),
                 TieredStorageConfig::new_for_test(),
                 runtime,
             );
@@ -2482,8 +2499,13 @@ pub mod tests_utils {
             Arc::new(|_, _| i64::MAX)
         }
 
-        pub async fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>, DBError> {
-            Ok(self.inner.take_snapshot(repo).await?)
+        pub async fn take_snapshot(&self, repo: &SnapshotRepository) -> Result<Option<TxOffset>, DBError> {
+            let origin = SnapshotOrigin {
+                replica: repo.replica(),
+                epoch: self.durable.as_ref().map_or(0, |state| state.durability.epoch()),
+            };
+
+            Ok(self.inner.take_snapshot(repo, origin).await?)
         }
     }
 
@@ -4378,7 +4400,11 @@ mod tests {
 
         let (_, repo) = make_snapshot(dir.clone(), Identity::ZERO, 0, CompressType::zstd(), false);
 
-        stdb.take_snapshot(&repo).await?;
+        let origin = spacetimedb_snapshot::SnapshotOrigin {
+            replica: repo.replica(),
+            epoch: 0,
+        };
+        stdb.take_snapshot(&repo, origin).await?;
         let size = repo.size_on_disk()?;
         assert!(size.total_size > 0, "Snapshot size should be greater than 0");
 
