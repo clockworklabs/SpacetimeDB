@@ -127,8 +127,9 @@ export interface ProcedureCtx<S extends UntypedSchemaDef> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface TransactionCtx<S extends UntypedSchemaDef>
-  extends ReducerCtx<S> {}
+export interface TransactionCtx<
+  S extends UntypedSchemaDef,
+> extends ReducerCtx<S> {}
 
 function registerProcedure<
   S extends UntypedSchemaDef,
@@ -221,9 +222,9 @@ export function callProcedure(
   return retBuf.getBuffer();
 }
 
-export class ProcedureCtxImpl<S extends UntypedSchemaDef>
-  implements ProcedureCtx<S>
-{
+export class ProcedureCtxImpl<
+  S extends UntypedSchemaDef,
+> implements ProcedureCtx<S> {
   static name = 'ProcedureCtx';
   [Symbol.toStringTag] = 'ProcedureCtx';
 

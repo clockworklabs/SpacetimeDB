@@ -268,9 +268,9 @@ class AuthCtxImpl implements AuthCtx {
   }
 }
 
-export class ReducerCtxImpl<SchemaDef extends UntypedSchemaDef>
-  implements IReducerCtx<SchemaDef>
-{
+export class ReducerCtxImpl<
+  SchemaDef extends UntypedSchemaDef,
+> implements IReducerCtx<SchemaDef> {
   static name = 'ReducerCtx';
   [Symbol.toStringTag] = 'ReducerCtx';
 
@@ -878,9 +878,9 @@ class ModuleHooksImpl implements ModuleHooks {
 const BINARY_WRITER = new BinaryWriter(0);
 const BINARY_READER = new BinaryReader(new Uint8Array());
 
-class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
-  implements HandlerContext<S>
-{
+class HandlerContextImpl<
+  S extends UntypedSchemaDef = UntypedSchemaDef,
+> implements HandlerContext<S> {
   readonly env = environment as EnvironmentFor<S>;
   #identity: Identity | undefined;
   #senderJwt: Uint8Array;

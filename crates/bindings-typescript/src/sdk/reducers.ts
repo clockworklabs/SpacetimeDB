@@ -61,8 +61,10 @@ class Reducers<ReducersDef extends UntypedReducersDef> {
  */
 type ReducersToSchema<T extends readonly ReducerSchema<any, any, any>[]> = {
   reducers: {
-    /** @type {UntypedReducerDef} */
-    readonly [i in keyof T]: {
+    readonly [
+      /** @type {UntypedReducerDef} */
+      i in keyof T
+    ]: {
       name: T[i]['reducerName'];
       accessorName: T[i]['accessorName'];
       params: T[i]['params']['row'];
