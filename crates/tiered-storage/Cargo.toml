@@ -11,7 +11,9 @@ spacetimedb-paths.workspace = true
 spacetimedb-snapshot.workspace = true
 spacetimedb-table.workspace = true
 
+async-trait.workspace = true
 log.workspace = true
+tokio.workspace = true
 tempfile.workspace = true
 
 [lints]
