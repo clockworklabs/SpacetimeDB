@@ -268,12 +268,12 @@ class AuthCtxImpl implements AuthCtx {
   }
 }
 
-// Using a class expression rather than declaration keeps the class out of the
-// type namespace, so that `ReducerCtx` still refers to the interface.
-export const ReducerCtxImpl = class ReducerCtx<
+export class ReducerCtxImpl<
   SchemaDef extends UntypedSchemaDef,
-> implements IReducerCtx<SchemaDef>
-{
+> implements IReducerCtx<SchemaDef> {
+  static name = 'ReducerCtx';
+  [Symbol.toStringTag] = 'ReducerCtx';
+
   #identity: Identity | undefined;
   #senderAuth: AuthCtx | undefined;
   #uuidCounter: { value: number } | undefined;
@@ -285,7 +285,6 @@ export const ReducerCtxImpl = class ReducerCtx<
   db: DbView<SchemaDef>;
   readonly env = environment as EnvironmentFor<SchemaDef>;
   as: AliasViews<SchemaDef>;
-
   constructor(
     sender: Identity,
     timestamp: Timestamp,
@@ -409,7 +408,7 @@ export const ReducerCtxImpl = class ReducerCtx<
     const counter = (this.#uuidCounter ??= { value: 0 });
     return Uuid.fromCounterV7(counter, this.timestamp, bytes);
   }
-};
+}
 
 /**
  * Call into a user function `fn` - the backtrace from an exception thrown in
@@ -879,9 +878,9 @@ class ModuleHooksImpl implements ModuleHooks {
 const BINARY_WRITER = new BinaryWriter(0);
 const BINARY_READER = new BinaryReader(new Uint8Array());
 
-class HandlerContextImpl<S extends UntypedSchemaDef = UntypedSchemaDef>
-  implements HandlerContext<S>
-{
+class HandlerContextImpl<
+  S extends UntypedSchemaDef = UntypedSchemaDef,
+> implements HandlerContext<S> {
   readonly env = environment as EnvironmentFor<S>;
   #identity: Identity | undefined;
   #senderJwt: Uint8Array;

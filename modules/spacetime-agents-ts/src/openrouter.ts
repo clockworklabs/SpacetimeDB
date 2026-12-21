@@ -72,8 +72,7 @@ export type ChatError =
   | { kind: 'parse'; message: string; body: string };
 
 export type ChatResult =
-  | { ok: true; response: ChatResponse }
-  | { ok: false; error: ChatError };
+  { ok: true; response: ChatResponse } | { ok: false; error: ChatError };
 
 export interface Provider {
   name: string;

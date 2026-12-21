@@ -53,11 +53,11 @@ if (
 }
 const GOOGLE_OAUTH_ENABLED = Boolean(
   process.env.GOOGLE_CLIENT_ID?.trim() &&
-    process.env.GOOGLE_CLIENT_SECRET?.trim()
+  process.env.GOOGLE_CLIENT_SECRET?.trim()
 );
 const GITHUB_OAUTH_ENABLED = Boolean(
   process.env.GITHUB_CLIENT_ID?.trim() &&
-    process.env.GITHUB_CLIENT_SECRET?.trim()
+  process.env.GITHUB_CLIENT_SECRET?.trim()
 );
 const STDB_SERVER = process.env.STDB_SERVER ?? STDB_HTTP;
 const SPACETIME_BIN = 'spacetime';

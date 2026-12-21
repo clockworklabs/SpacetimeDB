@@ -18,7 +18,7 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "esbuild": "^0.24.0",
-    "typescript": "~5.6.2"
+    "typescript": "~6.0"
   },
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
