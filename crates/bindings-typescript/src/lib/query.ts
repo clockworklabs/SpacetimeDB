@@ -1007,6 +1007,14 @@ type HexSerializableLike = {
   toHexString: () => string;
 };
 
+type IdentityLike = {
+  __identity__: bigint;
+};
+
+type ConnectionIdLike = {
+  __connection_id__: bigint;
+};
+
 function isHexSerializableLike(value: unknown): value is HexSerializableLike {
   return (
     !!value &&
@@ -1031,7 +1039,22 @@ function isTimestampLike(value: unknown): value is TimestampLike {
 
 // Exported for tests.
 export function toComparableValue(value: any): any {
-  // Handle `ConnectionId` and `Identity`.
+  // Compare `Identity` and `ConnectionId` values as bigints instead of
+  // formatting them to hexadecimal strings on every comparison.
+  if (
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as IdentityLike).__identity__ === 'bigint'
+  ) {
+    return (value as IdentityLike).__identity__;
+  }
+  if (
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as ConnectionIdLike).__connection_id__ === 'bigint'
+  ) {
+    return (value as ConnectionIdLike).__connection_id__;
+  }
   if (isHexSerializableLike(value)) {
     return value.toHexString();
   }

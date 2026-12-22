@@ -45,10 +45,47 @@ export function deepEqual(obj1: unknown, obj2: unknown): boolean {
   return true;
 }
 
+const HEX_DIGITS = '0123456789abcdef';
+
+// Pre-rendered two-character hex representation for every byte value.
+const HEX_BYTE_STRINGS: readonly string[] = Array.from(
+  { length: 256 },
+  (_, byte) => HEX_DIGITS[byte >> 4] + HEX_DIGITS[byte & 0x0f]
+);
+
+// Lookup table mapping ASCII character codes to their nibble value, or -1 for
+// anything that is not a hexadecimal digit.
+const HEX_NIBBLE_VALUES = new Int8Array(128).fill(-1);
+for (let i = 0; i < 10; i++) {
+  HEX_NIBBLE_VALUES[0x30 + i] = i; // '0'..'9'
+}
+for (let i = 0; i < 6; i++) {
+  HEX_NIBBLE_VALUES[0x41 + i] = 10 + i; // 'A'..'F'
+  HEX_NIBBLE_VALUES[0x61 + i] = 10 + i; // 'a'..'f'
+}
+
+function hexNibbleAt(str: string, index: number): number {
+  const code = str.charCodeAt(index);
+  const value = code < HEX_NIBBLE_VALUES.length ? HEX_NIBBLE_VALUES[code] : -1;
+  if (value < 0) {
+    throw new Error(
+      `Invalid hex string: unexpected character ${JSON.stringify(str[index])} at index ${index}`
+    );
+  }
+  return value;
+}
+
+/**
+ * Format a little-endian byte array as a big-endian hexadecimal string.
+ *
+ * Does not mutate `array`.
+ */
 export function uint8ArrayToHexString(array: Uint8Array): string {
-  return Array.prototype.map
-    .call(array.reverse(), x => ('00' + x.toString(16)).slice(-2))
-    .join('');
+  let result = '';
+  for (let i = array.length - 1; i >= 0; i--) {
+    result += HEX_BYTE_STRINGS[array[i]];
+  }
+  return result;
 }
 
 export function uint8ArrayToU128(array: Uint8Array): bigint {
@@ -65,15 +102,36 @@ export function uint8ArrayToU256(array: Uint8Array): bigint {
   return new BinaryReader(array).readU256();
 }
 
+/**
+ * Parse a hexadecimal string (with an optional `0x` prefix) into a
+ * little-endian byte array.
+ *
+ * Throws if the string has an odd number of digits or contains any character
+ * that is not a hexadecimal digit.
+ */
 export function hexStringToUint8Array(str: string): Uint8Array {
-  if (str.startsWith('0x')) {
-    str = str.slice(2);
+  let offset = 0;
+  if (
+    str.length >= 2 &&
+    str.charCodeAt(0) === 0x30 &&
+    (str.charCodeAt(1) === 0x78 || str.charCodeAt(1) === 0x58)
+  ) {
+    offset = 2;
   }
-  const matches = str.match(/.{1,2}/g) || [];
-  const data = Uint8Array.from(
-    matches.map((byte: string) => parseInt(byte, 16))
-  );
-  return data.reverse();
+  const hexLength = str.length - offset;
+  if (hexLength % 2 !== 0) {
+    throw new Error(
+      `Invalid hex string: expected an even number of hex digits, got ${hexLength}`
+    );
+  }
+  const byteLength = hexLength / 2;
+  const data = new Uint8Array(byteLength);
+  for (let byteIndex = 0; byteIndex < byteLength; byteIndex++) {
+    const high = hexNibbleAt(str, offset + byteIndex * 2);
+    const low = hexNibbleAt(str, offset + byteIndex * 2 + 1);
+    data[byteLength - 1 - byteIndex] = (high << 4) | low;
+  }
+  return data;
 }
 
 export function hexStringToU128(str: string): bigint {
@@ -90,8 +148,18 @@ export function u128ToUint8Array(data: bigint): Uint8Array {
   return writer.getBuffer();
 }
 
+function bigintToHexString(data: bigint, byteLength: number): string {
+  const limit = 1n << BigInt(byteLength * 8);
+  if (data < 0n || data >= limit) {
+    throw new RangeError(
+      `Value ${data} is out of range for a ${byteLength}-byte unsigned integer`
+    );
+  }
+  return data.toString(16).padStart(byteLength * 2, '0');
+}
+
 export function u128ToHexString(data: bigint): string {
-  return uint8ArrayToHexString(u128ToUint8Array(data));
+  return bigintToHexString(data, 16);
 }
 
 export function u256ToUint8Array(data: bigint): Uint8Array {
@@ -101,7 +169,7 @@ export function u256ToUint8Array(data: bigint): Uint8Array {
 }
 
 export function u256ToHexString(data: bigint): string {
-  return uint8ArrayToHexString(u256ToUint8Array(data));
+  return bigintToHexString(data, 32);
 }
 
 /**
