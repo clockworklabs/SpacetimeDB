@@ -52,7 +52,7 @@ export class Identity {
    * Check if two identities are equal.
    */
   isEqual(other: Identity): boolean {
-    return this.toHexString() === other.toHexString();
+    return this.__identity__ === other.__identity__;
   }
 
   /**

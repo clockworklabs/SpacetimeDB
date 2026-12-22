@@ -68,7 +68,7 @@ export class ConnectionId {
    * Compare two connection IDs for equality.
    */
   isEqual(other: ConnectionId): boolean {
-    return this.__connection_id__ == other.__connection_id__;
+    return this.__connection_id__ === other.__connection_id__;
   }
 
   /**
