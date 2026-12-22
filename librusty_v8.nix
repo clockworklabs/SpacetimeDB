@@ -8,11 +8,10 @@
 # From https://github.com/msfjarvis/crane_rusty_v8/blob/4e076af4edb396d9d9398013d4393ec8da49c841/librusty_v8.nix
 # modified for our desired version
 {
-  rust,
   stdenv,
   fetchurl,
 }: let
-  arch = rust.toRustTarget stdenv.hostPlatform;
+  arch = stdenv.hostPlatform.rust.rustcTarget;
   fetch_librusty_v8 = args:
     fetchurl {
       name = "librusty_v8-${args.version}";
@@ -30,6 +29,6 @@ in
       # copy the detected sha256 from the error message in here, then re-run.
       aarch64-linux = "0000000000000000000000000000000000000000000000000000";
       x86_64-darwin = "0000000000000000000000000000000000000000000000000000";
-      aarch64-darwin = "sha256-yHa1eydVCrfYGgrZANbzgmmf25p7ui1VMas2A7BhG6k=";
+      aarch64-darwin = "sha256-pKVIREStS18Q3HvtFBI23Z2+q/IAbRRSDxm5NdTbQic=";
     };
   }
