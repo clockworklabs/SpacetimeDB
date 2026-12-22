@@ -1,0 +1,280 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELEXT * FROM player;
+  error: sql parser error: Expected an SQL statement, found: SELEXT at Line: 1, Column 1
+  reference: error: near "SELEXT": syntax error in SELEXT * FROM player at offset 0
+
+SELECT * FORM player;
+  error: sql parser error: Expected end of statement, found: FORM at Line: 1, Column 10
+  subscription: error: sql parser error: Expected end of statement, found: FORM at Line: 1, Column 10
+  reference: error: near "FORM": syntax error in SELECT * FORM player at offset 9
+
+SELECT * FROM player WERE id = 1;
+  error: sql parser error: Expected end of statement, found: id at Line: 1, Column 27
+  subscription: error: sql parser error: Expected end of statement, found: id at Line: 1, Column 27
+  reference: error: near "id": syntax error in SELECT * FROM player WERE id = 1 at offset 26
+
+SELECT * FROM player WHERE;
+  error: sql parser error: Expected an expression:, found: EOF
+  subscription: error: sql parser error: Expected an expression:, found: EOF
+  reference: error: incomplete input
+
+SELECT * FROM player WHERE id = ;
+  error: sql parser error: Expected an expression:, found: EOF
+  subscription: error: sql parser error: Expected an expression:, found: EOF
+  reference: error: incomplete input
+
+SELECT * FROM player WHERE id == 1;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE (id = 1;
+  error: sql parser error: Expected ), found: EOF
+  subscription: error: sql parser error: Expected ), found: EOF
+  reference: error: incomplete input
+
+SELECT * FROM player WHERE id = 1);
+  error: sql parser error: Expected end of statement, found: ) at Line: 1, Column 34
+  subscription: error: sql parser error: Expected end of statement, found: ) at Line: 1, Column 34
+  reference: error: near ")": syntax error in SELECT * FROM player WHERE id = 1) at offset 33
+
+SELECT FROM player;
+  error: A FROM clause is required
+  subscription: error: A FROM clause is required
+  reference: error: near "FROM": syntax error in SELECT FROM player at offset 7
+
+SELECT * FROM;
+  error: sql parser error: Expected identifier, found: EOF
+  subscription: error: sql parser error: Expected identifier, found: EOF
+  reference: error: incomplete input
+
+SELECT * player;
+  error: sql parser error: Expected end of statement, found: player at Line: 1, Column 10
+  subscription: error: sql parser error: Expected end of statement, found: player at Line: 1, Column 10
+  reference: error: near "player": syntax error in SELECT * player at offset 9
+
+SELECT id name FROM FROM player;
+  error: no such table: `FROM`. If the table exists, it may be marked private.
+  subscription: error: no such table: `FROM`. If the table exists, it may be marked private.
+  reference: error: near "FROM": syntax error in SELECT id name FROM FROM player at offset 20
+
+SELECT * FROM player WHERE name = 'ann;
+  error: sql parser error: Unterminated string literal at Line: 1, Column 35
+  subscription: error: sql parser error: Unterminated string literal at Line: 1, Column 35
+  reference: error: unrecognized token: "'ann" in SELECT * FROM player WHERE name = 'ann at offset 34
+
+SELECT * FROM player ORDER id;
+  error: sql parser error: Expected end of statement, found: ORDER at Line: 1, Column 22
+  subscription: error: sql parser error: Expected end of statement, found: ORDER at Line: 1, Column 22
+  reference: error: near "id": syntax error in SELECT * FROM player ORDER id at offset 27
+
+SELECT * FROM player GROUP BY level ORDER BY level GROUP BY level;
+  error: sql parser error: Expected end of statement, found: GROUP at Line: 1, Column 52
+  subscription: error: sql parser error: Expected end of statement, found: GROUP at Line: 1, Column 52
+  reference: error: near "GROUP": syntax error in SELECT * FROM player GROUP BY level ORDER BY level GROUP BY level at offset 51
+
+SELECT COUNT(*) AS n FROM player ORDER BY n GROUP BY level;
+  error: sql parser error: Expected end of statement, found: GROUP at Line: 1, Column 45
+  subscription: error: sql parser error: Expected end of statement, found: GROUP at Line: 1, Column 45
+  reference: error: near "GROUP": syntax error in SELECT COUNT(*) AS n FROM player ORDER BY n GROUP BY level at offset 44
+
+SELECT * FROM players;
+  error: no such table: `players`. If the table exists, it may be marked private.
+  subscription: error: no such table: `players`. If the table exists, it may be marked private.
+  reference: error: no such table: players
+
+SELECT * FROM Player;
+  error: no such table: `Player`. If the table exists, it may be marked private.
+  subscription: error: no such table: `Player`. If the table exists, it may be marked private.
+  reference: ok, 5 rows
+
+SELECT nmae FROM player;
+  error: `nmae` is not in scope
+  subscription: error: `nmae` is not in scope
+  reference: error: no such column: nmae in SELECT nmae FROM player at offset 7
+
+SELECT * FROM player WHERE nmae = 'ann';
+  error: `nmae` is not in scope
+  subscription: error: `nmae` is not in scope
+  reference: error: no such column: nmae in SELECT * FROM player WHERE nmae = 'ann' at offset 27
+
+SELECT * FROM player WHERE lvl = 5;
+  error: `lvl` is not in scope
+  subscription: error: `lvl` is not in scope
+  reference: error: no such column: lvl in SELECT * FROM player WHERE lvl = 5 at offset 27
+
+SELECT q.* FROM player p;
+  error: `q` is not in scope
+  subscription: error: `q` is not in scope
+  reference: error: no such table: q
+
+SELECT p.nope FROM player p;
+  error: `nope` is not in scope
+  subscription: error: `nope` is not in scope
+  reference: error: no such column: p.nope in SELECT p.nope FROM player p at offset 7
+
+SELECT * FROM player p JOIN item i ON p.id = i.owner WHERE p.id = 1;
+  error: `owner` is not in scope
+  subscription: error: `owner` is not in scope
+  reference: error: no such column: i.owner
+
+SELECT * FROM player WHERE item.id = 1;
+  error: `item` is not in scope
+  subscription: error: `item` is not in scope
+  reference: error: no such column: item.id in SELECT * FROM player WHERE item.id = 1 at offset 27
+
+SELECT nope(name) AS n FROM player;
+  error: Unsupported aggregate function: nope(name)
+  subscription: error: Unsupported aggregate function: nope(name)
+  reference: error: no such function: nope in SELECT nope(name) AS n FROM player at offset 7
+
+SELECT * FROM player WHERE lowr(name) = 'ann';
+  error: Unsupported expression: lowr(name)
+  subscription: error: Unsupported expression: lowr(name)
+  reference: error: no such function: lowr in SELECT * FROM player WHERE lowr(name) = 'ann' at offset 27
+
+SELECT * FROM player WHERE id = 'one';
+  error: The literal expression `one` cannot be parsed as type `U64`
+  subscription: error: The literal expression `one` cannot be parsed as type `U64`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE name = 1;
+  ok, 0 rows
+  columns: id, name, level, score, active
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 1.5;
+  error: The literal expression `1.5` cannot be parsed as type `U32`
+  subscription: error: The literal expression `1.5` cannot be parsed as type `U32`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE level = -1;
+  error: The literal expression `-1` cannot be parsed as type `U32`
+  subscription: error: The literal expression `-1` cannot be parsed as type `U32`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE level = 99999999999;
+  error: The literal expression `99999999999` cannot be parsed as type `U32`
+  subscription: error: The literal expression `99999999999` cannot be parsed as type `U32`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE active = 1;
+  error: The literal expression `1` cannot be parsed as type `Bool`
+  subscription: error: The literal expression `1` cannot be parsed as type `Bool`
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE active = 'yes';
+  error: The literal expression `yes` cannot be parsed as type `Bool`
+  subscription: error: The literal expression `yes` cannot be parsed as type `Bool`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE id = true;
+  error: Unexpected type: (expected) Bool != U64 (inferred)
+  subscription: error: Unexpected type: (expected) Bool != U64 (inferred)
+  reference: ok, 1 rows
+
+SELECT * FROM player WHERE name = level;
+  error: Unexpected type: (expected) U32 != String (inferred)
+  subscription: error: Unexpected type: (expected) U32 != String (inferred)
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE id;
+  error: Unexpected type: (expected) U64 != Bool (inferred)
+  subscription: error: Unexpected type: (expected) U64 != Bool (inferred)
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE name;
+  error: Unexpected type: (expected) String != Bool (inferred)
+  subscription: error: Unexpected type: (expected) String != Bool (inferred)
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE 'ann';
+  error: The literal expression `ann` cannot be parsed as type `Bool`
+  subscription: error: The literal expression `ann` cannot be parsed as type `Bool`
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE 1;
+  error: The literal expression `1` cannot be parsed as type `Bool`
+  subscription: error: The literal expression `1` cannot be parsed as type `Bool`
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE id = 1 AND name;
+  error: Unexpected type: (expected) String != Bool (inferred)
+  subscription: error: Unexpected type: (expected) String != Bool (inferred)
+  reference: ok, 0 rows
+
+SELECT p.* FROM player p JOIN item i ON p.name = i.id;
+  error: Unexpected type: (expected) U64 != String (inferred)
+  subscription: error: Unexpected type: (expected) U64 != String (inferred)
+  reference: ok, 0 rows
+
+SELECT p.* FROM player p JOIN item i ON p.id;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 25 rows
+
+SELECT id FROM player p JOIN item i ON p.id = i.owner_id;
+  error: Names must be qualified when using joins
+  subscription: error: Names must be qualified when using joins
+  reference: error: ambiguous column name: id in SELECT id FROM player p JOIN item i ON p.id = i.owner_id at offset 7
+
+SELECT * FROM player p JOIN player p ON p.id = p.id;
+  error: Duplicate name `p`
+  subscription: error: Duplicate name `p`
+  reference: error: ambiguous column name: main.p.id
+
+SELECT * FROM player WHERE COUNT(*) > 1;
+  error: Unsupported expression: COUNT(*)
+  subscription: error: Unsupported expression: COUNT(*)
+  reference: error: misuse of aggregate function COUNT() in SELECT * FROM player WHERE COUNT(*) > 1 at offset 27
+
+SELECT name, COUNT(*) AS n FROM player;
+  error: Unsupported projection expression: COUNT(*)
+  subscription: error: Unsupported projection expression: COUNT(*)
+  reference: ok, 1 rows
+
+SELECT * FROM player; SELECT * FROM item;
+  error: Multiple SQL statements are not supported
+  subscription: error: Multiple SQL statements are not supported
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE id = :sender;
+  error: Unexpected type: (expected) (__identity__: U256) != U64 (inferred)
+  subscription: error: Unexpected type: (expected) (__identity__: U256) != U64 (inferred)
+  reference: error: Wrong number of parameters passed to query. Got 0, needed 1
+
+SELECT * FROM player WHERE id = ?;
+  error: Unsupported literal expression: ?
+  subscription: error: Unsupported literal expression: ?
+  reference: error: Wrong number of parameters passed to query. Got 0, needed 1
+
+SELECT * FROM player WHERE id = $1;
+  error: Unsupported literal expression: $1
+  subscription: error: Unsupported literal expression: $1
+  reference: error: Wrong number of parameters passed to query. Got 0, needed 1
+
+CREATE TABLE t (id INTEGER);
+  error: Unsupported: CREATE TABLE t (id INTEGER)
+  reference: ok, 0 rows
+
+DROP TABLE player;
+  error: Unsupported: DROP TABLE player
+  reference: ok, 0 rows
+
+ALTER TABLE player ADD COLUMN x INTEGER;
+  error: Unsupported: ALTER TABLE player ADD COLUMN x INTEGER
+  reference: ok, 0 rows
+
+TRUNCATE player;
+  error: Unsupported: TRUNCATE player
+  reference: error: near "TRUNCATE": syntax error in TRUNCATE player at offset 0
+
+BEGIN;
+  error: Unsupported: BEGIN TRANSACTION
+  reference: error: cannot start a transaction within a transaction

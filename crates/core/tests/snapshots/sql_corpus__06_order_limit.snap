@@ -1,0 +1,144 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM player ORDER BY id;
+  error: Unsupported: SELECT * FROM player ORDER BY id
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY id ASC;
+  error: Unsupported: SELECT * FROM player ORDER BY id ASC
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id ASC
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY id DESC;
+  error: Unsupported: SELECT * FROM player ORDER BY id DESC
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id DESC
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY name, id;
+  error: Unsupported: SELECT * FROM player ORDER BY name, id
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY name, id
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY level DESC, id ASC;
+  error: Unsupported: SELECT * FROM player ORDER BY level DESC, id ASC
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY level DESC, id ASC
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY score, id;
+  error: Unsupported: SELECT * FROM player ORDER BY score, id
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY score, id
+  reference: ok, 5 rows
+
+SELECT id, name FROM player ORDER BY id;
+  error: Unsupported: SELECT id, name FROM player ORDER BY id
+  subscription: error: Unsupported: SELECT id, name FROM player ORDER BY id
+  reference: ok, 5 rows
+
+SELECT id, name FROM player ORDER BY name DESC, id DESC;
+  error: Unsupported: SELECT id, name FROM player ORDER BY name DESC, id DESC
+  subscription: error: Unsupported: SELECT id, name FROM player ORDER BY name DESC, id DESC
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE level > 1 ORDER BY id;
+  error: Unsupported: SELECT * FROM player WHERE level > 1 ORDER BY id
+  subscription: error: Unsupported: SELECT * FROM player WHERE level > 1 ORDER BY id
+  reference: ok, 4 rows
+
+SELECT * FROM item ORDER BY weight, id;
+  error: Unsupported: SELECT * FROM item ORDER BY weight, id
+  subscription: error: Unsupported: SELECT * FROM item ORDER BY weight, id
+  reference: ok, 5 rows
+
+SELECT i.* FROM player p JOIN item i ON p.id = i.owner_id ORDER BY i.id;
+  error: Unsupported: SELECT i.* FROM player AS p JOIN item AS i ON p.id = i.owner_id ORDER BY i.id
+  subscription: error: Unsupported: SELECT i.* FROM player AS p JOIN item AS i ON p.id = i.owner_id ORDER BY i.id
+  reference: ok, 4 rows
+
+SELECT id FROM player ORDER BY 1;
+  error: Unsupported: SELECT id FROM player ORDER BY 1
+  subscription: error: Unsupported: SELECT id FROM player ORDER BY 1
+  reference: ok, 5 rows
+
+SELECT id, level + 1 AS l FROM player ORDER BY l, id;
+  error: Unsupported: SELECT id, level + 1 AS l FROM player ORDER BY l, id
+  subscription: error: Unsupported: SELECT id, level + 1 AS l FROM player ORDER BY l, id
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY level + score, id;
+  error: Unsupported: SELECT * FROM player ORDER BY level + score, id
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY level + score, id
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY id NULLS FIRST;
+  error: Unsupported: SELECT * FROM player ORDER BY id NULLS FIRST
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id NULLS FIRST
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY id LIMIT 2;
+  error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 2
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 2
+  reference: ok, 2 rows
+
+SELECT * FROM player ORDER BY id DESC LIMIT 1;
+  error: Unsupported: SELECT * FROM player ORDER BY id DESC LIMIT 1
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id DESC LIMIT 1
+  reference: ok, 1 rows
+
+SELECT * FROM player ORDER BY id LIMIT 0;
+  error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 0
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 0
+  reference: ok, 0 rows
+
+SELECT * FROM player ORDER BY id LIMIT 100;
+  error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 100
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 100
+  reference: ok, 5 rows
+
+SELECT * FROM player ORDER BY id LIMIT 2 OFFSET 1;
+  error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 2 OFFSET 1
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id LIMIT 2 OFFSET 1
+  reference: ok, 2 rows
+
+SELECT * FROM player ORDER BY id OFFSET 3;
+  error: Unsupported: SELECT * FROM player ORDER BY id OFFSET 3
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id OFFSET 3
+  reference: error: near "OFFSET": syntax error in SELECT * FROM player ORDER BY id OFFSET 3 at offset 33
+
+SELECT * FROM player WHERE active = true ORDER BY id LIMIT 2;
+  error: Unsupported: SELECT * FROM player WHERE active = true ORDER BY id LIMIT 2
+  subscription: error: Unsupported: SELECT * FROM player WHERE active = true ORDER BY id LIMIT 2
+  reference: ok, 2 rows
+
+SELECT id FROM player ORDER BY id LIMIT 3;
+  error: Unsupported: SELECT id FROM player ORDER BY id LIMIT 3
+  subscription: error: Unsupported: SELECT id FROM player ORDER BY id LIMIT 3
+  reference: ok, 3 rows
+
+SELECT * FROM player ORDER BY id FETCH FIRST 2 ROWS ONLY;
+  error: Unsupported: SELECT * FROM player ORDER BY id FETCH FIRST 2 ROWS ONLY
+  subscription: error: Unsupported: SELECT * FROM player ORDER BY id FETCH FIRST 2 ROWS ONLY
+  reference: error: near "FETCH": syntax error in SELECT * FROM player ORDER BY id FETCH FIRST 2 ROWS ONLY at offset 33
+
+SELECT * FROM player LIMIT 1;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: error: Unsupported: SELECT * FROM player LIMIT 1
+  reference: not compared (LIMIT without ORDER BY returns an arbitrary row)
+
+SELECT * FROM player WHERE level = 5 LIMIT 1;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: error: Unsupported: SELECT * FROM player WHERE level = 5 LIMIT 1
+  reference: not compared (LIMIT without ORDER BY returns arbitrary rows)
+
+SELECT COUNT(*) AS n FROM player LIMIT 1;
+  ok, 1 rows
+  columns: n
+    5
+  subscription: error: Unsupported: SELECT COUNT(*) AS n FROM player LIMIT 1
+  reference: not compared (LIMIT without ORDER BY returns an arbitrary row)

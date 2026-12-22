@@ -1,0 +1,287 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT player.* FROM player JOIN item ON player.id = item.owner_id;
+  ok, 4 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT item.* FROM player JOIN item ON player.id = item.owner_id;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT p.* FROM player p JOIN item i ON p.id = i.owner_id;
+  ok, 4 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM player p JOIN item i ON p.id = i.owner_id;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM player p INNER JOIN item i ON p.id = i.owner_id;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM item i JOIN player p ON p.id = i.owner_id;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM item i JOIN player p ON i.owner_id = p.id;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM player p JOIN item i ON p.id = i.owner_id WHERE p.level = 5;
+  ok, 3 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT p.* FROM player p JOIN item i ON p.id = i.owner_id WHERE i.kind = 'potion';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+  subscription: ok
+  reference: agrees
+
+SELECT p.* FROM player p JOIN item i ON p.id = i.owner_id WHERE i.kind = 'potion' AND p.active = true;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM player p JOIN item i ON p.id = i.owner_id WHERE p.name = 'ann' OR i.qty > 4;
+  ok, 2 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+  subscription: ok
+  reference: agrees
+
+SELECT i.* FROM player p JOIN item i ON p.id = i.owner_id AND p.level = 5;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 3 rows
+
+SELECT p.name, i.kind FROM player p JOIN item i ON p.id = i.owner_id;
+  ok, 4 rows
+  columns: name, kind
+    'ann', 'potion'
+    'ann', 'sword'
+    'bob', 'potion'
+    'cy', 'shield'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT p.name AS owner, i.kind, i.qty FROM player p JOIN item i ON p.id = i.owner_id WHERE i.qty > 1;
+  ok, 2 rows
+  columns: owner, kind, qty
+    'ann', 'potion', 5
+    'bob', 'potion', 2
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT * FROM player p JOIN item i ON p.id = i.owner_id;
+  error: SELECT * is not supported for joins
+  subscription: error: SELECT * is not supported for joins
+  reference: ok, 4 rows
+
+SELECT p.*, i.* FROM player p JOIN item i ON p.id = i.owner_id;
+  error: Mixed wildcard projections are not supported
+  subscription: error: Mixed wildcard projections are not supported
+  reference: ok, 4 rows
+
+SELECT p.* FROM player p JOIN item i ON p.level = i.qty;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: error: Subscriptions require indexes on join columns
+  reference: agrees
+
+SELECT i.* FROM player p JOIN item i ON p.name = i.kind;
+  ok, 0 rows
+  columns: id, owner_id, kind, qty, weight
+  subscription: error: Subscriptions require indexes on join columns
+  reference: agrees
+
+SELECT name FROM player p JOIN item i ON p.id = i.owner_id;
+  error: Names must be qualified when using joins
+  subscription: error: Names must be qualified when using joins
+  reference: ok, 4 rows
+
+SELECT p.* FROM player p JOIN item i ON id = owner_id;
+  error: Names must be qualified when using joins
+  subscription: error: Names must be qualified when using joins
+  reference: error: ambiguous column name: id
+
+SELECT p.* FROM player p JOIN guild g;
+  ok, 10 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+    5, 'ann', 2, 75, 0
+  subscription: error: Subscriptions require indexes on join columns
+  reference: agrees
+
+SELECT p.* FROM player p CROSS JOIN guild g;
+  ok, 10 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+    5, 'ann', 2, 75, 0
+  subscription: error: Subscriptions require indexes on join columns
+  reference: agrees
+
+SELECT p.* FROM player p, guild g;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 10 rows
+
+SELECT p.* FROM player p, guild g WHERE p.id = 1;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 2 rows
+
+SELECT a.* FROM player a JOIN player b ON a.id = b.id;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT a.* FROM player a JOIN player b ON a.level = b.level WHERE b.name = 'cy';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT g.* FROM player p JOIN membership m ON p.id = m.player_id JOIN guild g ON g.id = m.guild_id;
+  ok, 3 rows
+  columns: id, name
+    100, 'red'
+    100, 'red'
+    101, 'blue'
+  subscription: error: Invalid number of tables in subscription: 3
+  reference: agrees
+
+SELECT p.* FROM player p JOIN membership m ON p.id = m.player_id JOIN guild g ON g.id = m.guild_id WHERE g.name = 'red';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+  subscription: error: Invalid number of tables in subscription: 3
+  reference: agrees
+
+SELECT p.name, g.name AS guild FROM player p JOIN membership m ON p.id = m.player_id JOIN guild g ON g.id = m.guild_id;
+  ok, 3 rows
+  columns: name, guild
+    'ann', 'red'
+    'bob', 'red'
+    'cy', 'blue'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT i.* FROM item i JOIN player p ON p.id = i.owner_id JOIN membership m ON p.id = m.player_id JOIN guild g ON g.id = m.guild_id WHERE g.name = 'red';
+  ok, 3 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+  subscription: error: Invalid number of tables in subscription: 4
+  reference: agrees
+
+SELECT p.* FROM player p LEFT JOIN item i ON p.id = i.owner_id;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 6 rows
+
+SELECT p.name, i.kind FROM player p LEFT JOIN item i ON p.id = i.owner_id;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 6 rows
+
+SELECT i.* FROM item i LEFT JOIN player p ON p.id = i.owner_id WHERE p.id IS NULL;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 1 rows
+
+SELECT p.* FROM player p JOIN item i ON p.id < i.owner_id;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 8 rows
+
+SELECT p.* FROM player p JOIN item i ON p.id = i.owner_id AND p.level = i.qty;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 1 rows
