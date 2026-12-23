@@ -293,7 +293,7 @@ fn summarize(reports: &[Report]) -> Summary<'_> {
     Summary { by_mode, categories }
 }
 
-fn payload(summary: &Summary, note: Option<String>, run_url: &str, run_label: &str) -> Value {
+fn payload(summary: &Summary, notes: &[String], run_url: &str, run_label: &str) -> Value {
     let total: u64 = summary.by_mode.values().map(|((_, total), _)| total).sum();
     let rates = if total == 0 {
         "No analysis reports were produced.".to_owned()
@@ -317,10 +317,7 @@ fn payload(summary: &Summary, note: Option<String>, run_url: &str, run_label: &s
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let rates = match note {
-        Some(note) => format!("{note}\n{rates}"),
-        None => rates,
-    };
+    let rates = [notes, &[rates]].concat().join("\n");
     let mut lines: Vec<_> = summary
         .categories
         .iter()
@@ -595,7 +592,12 @@ fn main() -> Result<()> {
     if !args.failed && reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
         return Ok(());
     }
-    let note = reruns.map(|(ran, planned)| {
+    let credits = args
+        .reports_dir
+        .join("out-of-credits.txt")
+        .exists()
+        .then(|| "⚠️ **OpenRouter ran out of credits**, so some models didn't finish.".to_owned());
+    let rerun = reruns.map(|(ran, planned)| {
         if args.failed {
             // A job that stopped early leaves its counts incomplete.
             "The run failed. The rates cover only results that reran.".to_owned()
@@ -603,10 +605,11 @@ fn main() -> Result<()> {
             format!("Reran {ran} of {planned} results; the rates cover only those.")
         }
     });
+    let notes: Vec<_> = credits.into_iter().chain(rerun).collect();
     let summary = summarize(&reports);
     fs::write(
         &args.output,
-        serde_json::to_vec(&payload(&summary, note, &args.run_url, &args.run_label))?,
+        serde_json::to_vec(&payload(&summary, &notes, &args.run_url, &args.run_label))?,
     )
     .with_context(|| format!("writing Discord payload {}", args.output.display()))?;
     fs::write(
@@ -642,7 +645,7 @@ mod tests {
             report_in("no_context", "rust", "20/37 (54.1%)", "", "Model limitation"),
         ];
         let summary = summarize(&reports);
-        let payload = payload(&summary, None, "https://example.com/run", "Weekly run");
+        let payload = payload(&summary, &[], "https://example.com/run", "Weekly run");
         let embed = &payload["embeds"][0];
         assert_eq!(
             embed["description"],
@@ -674,7 +677,7 @@ mod tests {
         ];
         let summary = summarize(&reports);
         assert_eq!(
-            payload(&summary, None, "", "")["embeds"][0]["description"],
+            payload(&summary, &[], "", "")["embeds"][0]["description"],
             "🟢 **Guidelines 100.0%** · C# 100.0% · Rust 100.0%\n\n- Eval problem (2): Capture build output\n- API/ergonomics problem (1): Rename Index\n- Infrastructure/provider problem (1): Incorrect sum-type syntax"
         );
         assert_eq!(
@@ -729,7 +732,7 @@ mod tests {
             })
             .collect();
         let reports = [report("csharp", "1/1", &actions, "")];
-        let description = payload(&summarize(&reports), None, "", "")["embeds"][0]["description"]
+        let description = payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -765,14 +768,14 @@ mod tests {
         // 2188/2304 is 94.97%, shown as 95.0%.
         let reports = [report("csharp", "2188/2304", "", "")];
         assert_eq!(
-            payload(&summarize(&reports), None, "", "")["embeds"][0]["description"],
+            payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"],
             "🟢 **Guidelines 95.0%** · C# 95.0%"
         );
         assert!(matches!(format_of(Path::new("a.html")), Ok(Format::Html)));
         assert!(format_of(Path::new("a.pdf")).is_err());
         let reports: [Report; 0] = [];
         assert_eq!(
-            payload(&summarize(&reports), None, "", "")["embeds"][0]["description"],
+            payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"],
             "No analysis reports were produced."
         );
     }

@@ -22,6 +22,7 @@ use xtask_llm_benchmark::bench::{bench_route_concurrency, task_slug};
 use xtask_llm_benchmark::context::constants::ALL_MODES;
 use xtask_llm_benchmark::context::{build_context, compute_processed_context_hash};
 use xtask_llm_benchmark::eval::Lang;
+use xtask_llm_benchmark::llm::clients::openrouter::is_out_of_credits;
 use xtask_llm_benchmark::llm::types::Vendor;
 use xtask_llm_benchmark::llm::{
     default_model_routes, make_provider_from_env, LlmProvider, ModelRoute, ReasoningEffort,
@@ -745,27 +746,30 @@ fn run_mode_benchmarks(
 
     let mut failures: Vec<String> = route_runs.iter().filter_map(|rr| rr.error.clone()).collect();
     failures.extend(status.err().map(|error| format!("{error:#}")));
+    let out_of_credits = failures.iter().any(|error| is_out_of_credits(error));
     let status = if failures.is_empty() {
         Ok(())
     } else {
         Err(anyhow::anyhow!(failures.join("\n")))
     };
     let all_outcomes: Vec<RunOutcome> = route_runs.into_iter().flat_map(|rr| rr.outcomes).collect();
-    write_rerun_counts(config, lang, mode, all_outcomes.len(), total)?;
+    if config.skip_unchanged {
+        let counts = serde_json::json!({"ran": all_outcomes.len(), "total": total});
+        write_report_file(&format!("rerun-{}-{mode}.json", lang.as_str()), &counts.to_string())?;
+    }
+    if out_of_credits {
+        write_report_file("out-of-credits.txt", "")?;
+    }
     Ok((all_outcomes, status))
 }
 
 /// Read by the llm-benchmark-summary CI command.
-fn write_rerun_counts(config: &RunConfig, lang: Lang, mode: &str, ran: usize, total: usize) -> Result<()> {
-    let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty() && config.skip_unchanged)
-    else {
+fn write_report_file(name: &str, contents: &str) -> Result<()> {
+    let Some(dir) = std::env::var_os("LLM_BENCHMARK_REPORT_DIR").filter(|dir| !dir.is_empty()) else {
         return Ok(());
     };
     fs::create_dir_all(&dir)?;
-    fs::write(
-        Path::new(&dir).join(format!("rerun-{}-{mode}.json", lang.as_str())),
-        serde_json::json!({"ran": ran, "total": total}).to_string(),
-    )?;
+    fs::write(Path::new(&dir).join(name), contents)?;
     Ok(())
 }
 

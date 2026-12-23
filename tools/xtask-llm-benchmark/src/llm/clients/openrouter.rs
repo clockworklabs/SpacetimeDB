@@ -11,10 +11,16 @@ use crate::llm::segmentation::{
 use crate::llm::types::{LlmOutput, ReasoningEffort, Vendor};
 
 const OPENROUTER_BASE: &str = "https://openrouter.ai/api/v1";
+const LOW_CREDITS: &str = "has insufficient remaining credits";
 
 /// Default context limit for OpenRouter models (conservative).
 /// Per-model overrides can be added to `openrouter_ctx_limit_tokens`.
 const DEFAULT_CTX_LIMIT: usize = 128_000;
+
+/// Whether a failed run's error text blames missing credits.
+pub fn is_out_of_credits(error: &str) -> bool {
+    error.contains("provider HTTP 402") || error.contains(LOW_CREDITS)
+}
 
 #[derive(Clone)]
 pub struct OpenRouterClient {
@@ -46,7 +52,7 @@ impl OpenRouterClient {
             && remaining <= min_credits
         {
             bail!(
-                "OpenRouter API key has insufficient remaining credits: {:.4} <= {:.4}",
+                "OpenRouter API key {LOW_CREDITS}: {:.4} <= {:.4}",
                 remaining,
                 min_credits
             );
@@ -64,7 +70,7 @@ impl OpenRouterClient {
             && account.remaining <= min_credits
         {
             bail!(
-                "OpenRouter account has insufficient remaining credits: {:.4} <= {:.4}",
+                "OpenRouter account {LOW_CREDITS}: {:.4} <= {:.4}",
                 account.remaining,
                 min_credits
             );
@@ -418,7 +424,21 @@ pub fn openrouter_ctx_limit_tokens(model: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_env_flag, parse_min_credits_threshold};
+    use super::{is_out_of_credits, parse_env_flag, parse_min_credits_threshold};
+    use crate::llm::clients::http::HttpResponseError;
+
+    #[test]
+    fn only_payment_errors_mean_out_of_credits() {
+        let error = |status| {
+            let body = String::new();
+            format!(
+                "{:#}",
+                anyhow::Error::from(HttpResponseError { status, body }).context("model m")
+            )
+        };
+        assert!(is_out_of_credits(&error(402)));
+        assert!(!is_out_of_credits(&error(429)));
+    }
 
     #[tokio::test]
     async fn response_errors_keep_diagnostics_and_never_become_generated_code() {

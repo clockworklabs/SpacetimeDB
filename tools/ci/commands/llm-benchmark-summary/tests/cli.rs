@@ -54,6 +54,14 @@ fn formats_downloaded_reports_and_reports_io_errors() {
         payload()["embeds"][0]["description"],
         "The run failed. The rates cover only results that reran.\nNo analysis reports were produced."
     );
+    let credits = reports.join("out-of-credits.txt");
+    fs::write(&credits, "").unwrap();
+    assert!(run_with(&attachment, &["--failed"]).status.success());
+    assert_eq!(
+        payload()["embeds"][0]["description"],
+        "⚠️ **OpenRouter ran out of credits**, so some models didn't finish.\nThe run failed. The rates cover only results that reran.\nNo analysis reports were produced."
+    );
+    fs::remove_file(&credits).unwrap();
     fs::write(&reruns, r#"{"ran":1,"total":4}"#).unwrap();
     assert!(run().status.success());
     assert_eq!(
