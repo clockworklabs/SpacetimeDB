@@ -564,7 +564,7 @@ impl TxDatastore for Locking {
     }
 
     fn table_id_from_name_tx(&self, tx: &Self::Tx, table_name: &str) -> Result<Option<TableId>> {
-        tx.table_id_from_name(table_name)
+        tx.table_id_from_name_or_alias(table_name)
     }
 
     fn table_name_from_id_tx<'a>(&'a self, tx: &'a Self::Tx, table_id: TableId) -> Result<Option<Cow<'a, str>>> {
@@ -5564,6 +5564,70 @@ pub(crate) mod tests {
             commit(&datastore, tx)?;
             assert_eq!(local_budget.usage().accounted_bytes, baseline_bytes);
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn table_id_from_name_tx_resolves_canonical_alias_and_renamed_tables() -> ResultTest<()> {
+        let datastore = get_datastore()?;
+        let assert_lookup = |cases: &[(&str, Option<TableId>)]| -> ResultTest<()> {
+            let read_tx = begin_tx(&datastore);
+            for &(name, expected) in cases {
+                assert_eq!(datastore.table_id_from_name_tx(&read_tx, name)?, expected);
+            }
+            let _ = datastore.release_tx(read_tx);
+
+            let mut_tx = begin_mut_tx(&datastore);
+            for &(name, expected) in cases {
+                assert_eq!(datastore.table_id_from_name_mut_tx(&mut_tx, name)?, expected);
+            }
+            commit(&datastore, mut_tx)?;
+            Ok(())
+        };
+
+        let mut tx = begin_mut_tx(&datastore);
+        let mut aliased = TableSchema::from_product_type([AlgebraicType::U64].into());
+        aliased.table_name = TableName::for_test("score_2");
+        aliased.alias = Some(NamespacedIdentifier::new(&RawNamespacedIdentifier::from("score2"))?);
+        let aliased_id = datastore.create_table_mut_tx(&mut tx, aliased)?;
+
+        let mut plain = TableSchema::from_product_type([AlgebraicType::U64].into());
+        plain.table_name = TableName::for_test("plain");
+        plain.alias = Some(NamespacedIdentifier::new(&RawNamespacedIdentifier::from("plain"))?);
+        let plain_id = datastore.create_table_mut_tx(&mut tx, plain)?;
+        commit(&datastore, tx)?;
+
+        assert_lookup(&[
+            ("score_2", Some(aliased_id)),
+            ("score2", Some(aliased_id)),
+            ("plain", Some(plain_id)),
+            ("missing", None),
+        ])?;
+
+        let mut tx = begin_mut_tx(&datastore);
+        datastore.alter_table_accessor_name_mut_tx(
+            &mut tx,
+            aliased_id,
+            NamespacedIdentifier::new(&RawNamespacedIdentifier::from("score2_new"))?,
+        )?;
+        commit(&datastore, tx)?;
+        assert_lookup(&[
+            ("score2", None),
+            ("score2_new", Some(aliased_id)),
+            ("score_2", Some(aliased_id)),
+        ])?;
+
+        let mut tx = begin_mut_tx(&datastore);
+        let dropped = NamespacePath::root().child(Identifier::new("dropped".into())?);
+        datastore.move_table_aside_mut_tx(&mut tx, aliased_id, &dropped)?;
+        commit(&datastore, tx)?;
+        assert_lookup(&[
+            ("dropped.score_2", Some(aliased_id)),
+            ("dropped.score2_new", Some(aliased_id)),
+            ("score_2", None),
+            ("score2_new", None),
+        ])?;
 
         Ok(())
     }

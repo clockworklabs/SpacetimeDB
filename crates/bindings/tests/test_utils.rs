@@ -13,6 +13,20 @@ pub struct TestUtilsUser {
     name: String,
 }
 
+#[table(accessor = test_utils_score2)]
+#[derive(Debug, PartialEq, Eq)]
+pub struct TestUtilsScore2 {
+    #[primary_key]
+    id: u64,
+}
+
+#[table(accessor = test_utils_named, name = "test_utils_custom_name")]
+#[derive(Debug, PartialEq, Eq)]
+pub struct TestUtilsNamed {
+    #[primary_key]
+    id: u64,
+}
+
 #[table(accessor = test_utils_event, public, event)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct TestUtilsEvent {
@@ -1174,4 +1188,48 @@ fn procedure_context_sleep_does_not_move_clock_back_after_hook() {
 
     assert_eq!(procedure.timestamp, later_time);
     assert_eq!(test.clock.now(), later_time);
+}
+
+#[test]
+fn table_with_digit_ending_accessor_is_accessible_outside_tx() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    test.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+        ctx.db.test_utils_score2().insert(TestUtilsScore2 { id: 1 });
+        assert_eq!(ctx.db.test_utils_score2().count(), 1);
+        Ok(())
+    })
+    .expect("transaction should commit");
+
+    assert_eq!(test.db.test_utils_score2().count(), 1);
+    assert_eq!(test.anonymous_view_context().db.test_utils_score2().count(), 1);
+    assert_eq!(
+        test.view_context(TestAuth::internal()).db.test_utils_score2().count(),
+        1
+    );
+    assert_eq!(test.db.test_utils_user().count(), 0);
+}
+
+#[test]
+fn table_with_explicit_name_is_accessible_outside_tx() {
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    test.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+        ctx.db.test_utils_named().insert(TestUtilsNamed { id: 1 });
+        assert_eq!(ctx.db.test_utils_named().count(), 1);
+        Ok(())
+    })
+    .expect("transaction should commit");
+
+    assert_eq!(test.db.test_utils_named().count(), 1);
+    assert_eq!(test.anonymous_view_context().db.test_utils_named().count(), 1);
+    assert_eq!(test.view_context(TestAuth::internal()).db.test_utils_named().count(), 1);
+    assert_eq!(
+        test.datastore().table_id("test_utils_named").unwrap(),
+        test.datastore().table_id("test_utils_custom_name").unwrap(),
+    );
+    assert!(test
+        .datastore()
+        .table_id("test_utils_missing")
+        .unwrap_err()
+        .to_string()
+        .contains("test_utils_missing"));
 }
