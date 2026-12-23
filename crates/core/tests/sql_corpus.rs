@@ -13,7 +13,8 @@
 //!
 //! The snapshots are a record of what SQL we support and how we report what we do not,
 //! so a change to SQL support shows up in review as a diff to them.
-//! `sql_corpus__summary.snap` holds the totals.
+//! `sql_corpus__summary.snap` holds the totals,
+//! and `sql_corpus__error_quality.snap` how helpful our error messages are on `09_errors.sql`.
 //! To see and accept new output, run:
 //!
 //! ```sh
@@ -36,6 +37,15 @@
 //! ```sql
 //! -- oracle: known-bug the column list is not checked against the table
 //! INSERT INTO guild (id, nope) VALUES (109, 'z');
+//! ```
+//!
+//! In `09_errors.sql`, each statement also says what a good error message for it must mention.
+//! A statement that needs several things named has one line for each:
+//!
+//! ```sql
+//! -- expect-error-mentions: String
+//! -- expect-error-mentions: U32
+//! SELECT * FROM player WHERE name = level;
 //! ```
 
 use std::fmt::Write as _;
@@ -680,17 +690,21 @@ struct Statement {
     skip_oracle: Option<String>,
     /// The bug that makes us disagree with the reference on this statement, if one is known.
     known_bug: Option<String>,
+    /// What a good error message for this statement must mention.
+    expect_mentions: Vec<String>,
 }
 
 /// Split a corpus file into statements.
 /// A statement ends at a line ending in `;`.
 /// A `--` line is a comment.
-/// `-- oracle: skip <reason>` and `-- oracle: known-bug <description>` apply to the next statement.
+/// `-- oracle: skip <reason>`, `-- oracle: known-bug <description>` and `-- expect-error-mentions: <text>`
+/// apply to the next statement.
 fn parse_corpus(text: &str) -> Vec<Statement> {
     let mut statements = vec![];
     let mut sql = String::new();
     let mut skip_oracle = None;
     let mut known_bug = None;
+    let mut expect_mentions = vec![];
     for line in text.lines() {
         let line = line.trim();
         if let Some(comment) = line.strip_prefix("--") {
@@ -699,6 +713,9 @@ fn parse_corpus(text: &str) -> Vec<Statement> {
             }
             if let Some(bug) = comment.trim().strip_prefix("oracle: known-bug") {
                 known_bug = Some(bug.trim().to_owned());
+            }
+            if let Some(mention) = comment.trim().strip_prefix("expect-error-mentions:") {
+                expect_mentions.push(mention.trim().to_owned());
             }
             continue;
         }
@@ -715,6 +732,7 @@ fn parse_corpus(text: &str) -> Vec<Statement> {
                     sql: std::mem::take(&mut sql),
                     skip_oracle: skip_oracle.take(),
                     known_bug: known_bug.take(),
+                    expect_mentions: std::mem::take(&mut expect_mentions),
                 });
             }
             None => sql.push_str(line),
@@ -789,6 +807,7 @@ fn run_corpus(name: &str, text: &str) -> (String, Tally) {
         sql,
         skip_oracle,
         known_bug,
+        ..
     } in parse_corpus(text)
     {
         tally.statements += 1;
@@ -1008,6 +1027,95 @@ fn summary() {
         writeln!(summary, "{}", line.trim_end()).unwrap();
     }
     insta::assert_snapshot!("summary", summary);
+}
+
+/// The error message without any copy of the statement it is about, in lower case.
+///
+/// Some errors print the whole statement back, which would mention everything in it without identifying anything,
+/// so only what a message says outside such a copy counts.
+fn without_echo(error: &str, sql: &str) -> String {
+    error.to_lowercase().replace(&sql.to_lowercase(), " ")
+}
+
+/// Does the message give a line, column or offset?
+fn says_where(message: &str) -> bool {
+    ["line", "column", "offset", "position"].iter().any(|word| {
+        message.match_indices(word).any(|(at, _)| {
+            message[at + word.len()..]
+                .trim_start_matches([':', ' '])
+                .starts_with(|c: char| c.is_ascii_digit())
+        })
+    })
+}
+
+/// Does the lower case `message` contain `text`, ignoring case?
+///
+/// A word is only found whole, so that `p` is not found in `unsupported`, nor `id` in `identifier`.
+/// An underscore ends a word, so that `identity` is found in `__identity__`.
+fn mentions(message: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    message.match_indices(&text).any(|(at, found)| {
+        let joined_before = is_word(message[..at].chars().next_back()) && is_word(found.chars().next());
+        let joined_after = is_word(message[at + found.len()..].chars().next()) && is_word(found.chars().next_back());
+        !joined_before && !joined_after
+    })
+}
+
+/// Printed above the list, so that the snapshot can be read on its own.
+const ERROR_QUALITY_LEGEND: &str = "\
+How helpful our error messages are, for the statements in tests/sql_corpus/09_errors.sql that we reject.
+where: the message gives a line, column or offset in the statement.
+cause: the message mentions what is wrong, as listed above the statement, other than by printing the statement back.
+";
+
+/// Statements in the list are cut off after this many characters.
+const STATEMENT_WIDTH: usize = 70;
+
+/// How many of our error messages say where the problem is, and what it is.
+#[test]
+fn error_quality() {
+    let ours = Ours::new(&fixture());
+    let (mut rejected, mut located, mut named) = (0, 0, 0);
+    let mut list = String::new();
+    for Statement {
+        sql, expect_mentions, ..
+    } in parse_corpus(include_str!("sql_corpus/09_errors.sql"))
+    {
+        assert!(
+            !expect_mentions.is_empty(),
+            "no `expect-error-mentions` for the statement: {sql}"
+        );
+        let Err(error) = ours.run(&sql) else {
+            continue;
+        };
+        let message = without_echo(&error, &sql);
+        let has_position = says_where(&message);
+        let names_cause = expect_mentions.iter().all(|text| mentions(&message, text));
+        rejected += 1;
+        located += has_position as usize;
+        named += names_cause as usize;
+
+        let yes_no = |yes: bool| if yes { "yes" } else { "no" };
+        let shown = match sql.char_indices().nth(STATEMENT_WIDTH) {
+            Some((end, _)) => format!("{}...", &sql[..end]),
+            None => sql,
+        };
+        writeln!(list, "{:>5}  {:>5}  {shown}", yes_no(has_position), yes_no(names_cause)).unwrap();
+    }
+
+    let mut report = format!("{ERROR_QUALITY_LEGEND}\n");
+    writeln!(report, "we reject:       {rejected:>2}").unwrap();
+    writeln!(
+        report,
+        "say where:       {located:>2}  {:>6}",
+        percent(located, rejected)
+    )
+    .unwrap();
+    writeln!(report, "name the cause:  {named:>2}  {:>6}", percent(named, rejected)).unwrap();
+    writeln!(report, "\nwhere  cause  statement").unwrap();
+    report.push_str(&list);
+    insta::assert_snapshot!("error_quality", report);
 }
 
 /// A corpus file is only run if it is listed in `corpus_tests!`.

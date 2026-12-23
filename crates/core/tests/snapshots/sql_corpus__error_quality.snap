@@ -1,0 +1,67 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: report
+---
+How helpful our error messages are, for the statements in tests/sql_corpus/09_errors.sql that we reject.
+where: the message gives a line, column or offset in the statement.
+cause: the message mentions what is wrong, as listed above the statement, other than by printing the statement back.
+
+we reject:       54
+say where:        9   (17%)
+name the cause:  40   (74%)
+
+where  cause  statement
+  yes    yes  SELEXT * FROM player
+  yes    yes  SELECT * FORM player
+  yes     no  SELECT * FROM player WERE id = 1
+   no     no  SELECT * FROM player WHERE
+   no     no  SELECT * FROM player WHERE id = 
+   no    yes  SELECT * FROM player WHERE (id = 1
+  yes    yes  SELECT * FROM player WHERE id = 1)
+   no     no  SELECT FROM player
+   no     no  SELECT * FROM
+  yes     no  SELECT * player
+   no    yes  SELECT id name FROM FROM player
+  yes    yes  SELECT * FROM player WHERE name = 'ann
+  yes     no  SELECT * FROM player ORDER id
+  yes    yes  SELECT * FROM player GROUP BY level ORDER BY level GROUP BY level
+  yes    yes  SELECT COUNT(*) AS n FROM player ORDER BY n GROUP BY level
+   no    yes  SELECT * FROM players
+   no    yes  SELECT * FROM Player
+   no    yes  SELECT nmae FROM player
+   no    yes  SELECT * FROM player WHERE nmae = 'ann'
+   no    yes  SELECT * FROM player WHERE lvl = 5
+   no    yes  SELECT q.* FROM player p
+   no    yes  SELECT p.nope FROM player p
+   no    yes  SELECT * FROM player p JOIN item i ON p.id = i.owner WHERE p.id = 1
+   no    yes  SELECT * FROM player WHERE item.id = 1
+   no    yes  SELECT nope(name) AS n FROM player
+   no    yes  SELECT * FROM player WHERE lowr(name) = 'ann'
+   no    yes  SELECT * FROM player WHERE id = 'one'
+   no    yes  SELECT * FROM player WHERE level = 1.5
+   no    yes  SELECT * FROM player WHERE level = -1
+   no    yes  SELECT * FROM player WHERE level = 99999999999
+   no    yes  SELECT * FROM player WHERE active = 1
+   no    yes  SELECT * FROM player WHERE active = 'yes'
+   no    yes  SELECT * FROM player WHERE id = true
+   no    yes  SELECT * FROM player WHERE name = level
+   no    yes  SELECT * FROM player WHERE id
+   no    yes  SELECT * FROM player WHERE name
+   no    yes  SELECT * FROM player WHERE 'ann'
+   no    yes  SELECT * FROM player WHERE 1
+   no    yes  SELECT * FROM player WHERE id = 1 AND name
+   no    yes  SELECT p.* FROM player p JOIN item i ON p.name = i.id
+   no     no  SELECT p.* FROM player p JOIN item i ON p.id
+   no     no  SELECT id FROM player p JOIN item i ON p.id = i.owner_id
+   no    yes  SELECT * FROM player p JOIN player p ON p.id = p.id
+   no    yes  SELECT * FROM player WHERE COUNT(*) > 1
+   no    yes  SELECT name, COUNT(*) AS n FROM player
+   no    yes  SELECT * FROM player; SELECT * FROM item
+   no    yes  SELECT * FROM player WHERE id = :sender
+   no    yes  SELECT * FROM player WHERE id = ?
+   no    yes  SELECT * FROM player WHERE id = $1
+   no     no  CREATE TABLE t (id INTEGER)
+   no     no  DROP TABLE player
+   no     no  ALTER TABLE player ADD COLUMN x INTEGER
+   no     no  TRUNCATE player
+   no     no  BEGIN
