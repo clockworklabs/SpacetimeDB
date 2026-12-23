@@ -1,7 +1,7 @@
 use std::{
     cmp,
     fmt::{self, Debug},
-    io::{self, Seek as _, SeekFrom},
+    io::{self, Seek as _, SeekFrom, Write as _},
     iter,
     ops::Range,
 };
@@ -9,6 +9,7 @@ use std::{
 use log::{debug, info};
 use pretty_assertions::assert_matches;
 use spacetimedb_fs_utils::compression::CompressionStats;
+use spacetimedb_paths::{server::CommitLogDir, FromPathUnchecked};
 
 use crate::{
     commitlog, payload,
@@ -179,10 +180,206 @@ fn first_commit_in_last_segment_corrupt() {
         last_segment.modify_bytes_at(segment::Header::LEN + 1.., |data| data.fill(0));
     }
 
+    let error = commitlog::committed_meta(&repo).err().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let message = error.to_string();
+    assert!(message.contains("first commit in the most recent segment is corrupt"));
+    assert!(message.contains("commit at byte position 10: checksum mismatch"));
     assert_matches!(
         commitlog::Generic::<_, [u8; 64]>::open(repo, options),
         Err(e) if e.kind() == io::ErrorKind::InvalidData,
     );
+}
+
+fn temp_repo() -> (tempfile::TempDir, repo::Fs) {
+    let root = tempfile::tempdir().unwrap();
+    let path = CommitLogDir::from_path_unchecked(root.path());
+    (root, repo::Fs::new(path, None).unwrap())
+}
+
+fn rotate_after_two_commits() -> Options {
+    Options {
+        max_segment_size: 180, // Rotate after two 90-byte commits.
+        offset_index_interval_bytes: std::num::NonZeroU64::new(90).unwrap(),
+        ..<_>::default()
+    }
+}
+
+#[test]
+fn reopen_zero_filled_first_commit() {
+    let options = rotate_after_two_commits();
+    for next in [0, 2] {
+        for padding in [22, 1, 21, 25, 26, 90, 4086, 8193] {
+            let (_root, repo) = temp_repo();
+            let open = || commitlog::Generic::<_, [u8; 64]>::open(&repo, options);
+            fill_log_with(&mut open().unwrap(), (0..next).map(|i| [i as u8; 64]));
+
+            // Model an extended file whose first commit never reached disk.
+            let end = segment::Header::LEN as u64 + padding;
+            {
+                let mut file = repo.open_segment_writer(next).unwrap();
+                assert_eq!(file.segment_len().unwrap(), segment::Header::LEN as u64);
+                file.seek(SeekFrom::Start(end - 1)).unwrap();
+                file.write_all(&[1]).unwrap();
+                file.sync_all().unwrap();
+            }
+            // Even a single non-zero byte at the end rules out empty padding.
+            let history = commitlog::committed_meta(&repo);
+            assert!(history.is_err_and(|e| e.kind() == io::ErrorKind::InvalidData));
+            assert_matches!(open(), Err(e) if e.kind() == io::ErrorKind::InvalidData);
+            {
+                let mut file = repo.open_segment_writer(next).unwrap();
+                file.seek(SeekFrom::Start(end - 1)).unwrap();
+                file.write_all(&[0]).unwrap();
+                file.sync_all().unwrap();
+            }
+
+            // Standalone opens history before it opens the writer.
+            let size = repo.open_segment_reader(next).unwrap().segment_len().unwrap();
+            let offsets = repo.existing_offsets().unwrap();
+            let meta = commitlog::committed_meta(&repo).expect("reading zero-filled tail");
+            assert_eq!(
+                meta.map(|m| m.metadata().tx_range.clone()),
+                (next > 0).then_some(0..next)
+            );
+            assert_eq!(repo.existing_offsets().unwrap(), offsets);
+            assert_eq!(repo.open_segment_reader(next).unwrap().segment_len().unwrap(), size);
+
+            let mut log = open().expect("could not resume after a zero-filled first commit");
+            assert_eq!(repo.existing_offsets().unwrap(), [0]);
+            assert_eq!(log.max_committed_offset(), next.checked_sub(1));
+            log.commit([(next, [next as u8; 64])]).unwrap();
+            log.flush().unwrap();
+            log.sync();
+            drop(log);
+
+            let log = open().unwrap();
+            let records = log.transactions_from(0, &payload::ArrayDecoder::<64>);
+            assert!(records
+                .map(Result::unwrap)
+                .map(|tx| (tx.offset, tx.txdata))
+                .eq((0..=next).map(|i| (i, [i as u8; 64]))));
+        }
+    }
+}
+
+#[test]
+fn reopen_zero_filled_first_commit_without_index_support() {
+    for log_format_version in [0, 1] {
+        let options = Options {
+            log_format_version,
+            ..<_>::default()
+        };
+        let repo = repo::Memory::unlimited();
+        let open = || commitlog::Generic::<_, [u8; 64]>::open(&repo, options);
+        let header = segment::Header {
+            log_format_version,
+            ..<_>::default()
+        };
+        repo.create_segment(0, header).unwrap().write_all(&[0; 90]).unwrap();
+        assert!(commitlog::committed_meta(&repo).unwrap().is_none());
+        assert_eq!(open().unwrap().max_committed_offset(), None);
+        assert_eq!(repo.open_segment_reader(0).unwrap().segment_len().unwrap(), 10);
+    }
+}
+
+#[test]
+fn zero_filled_first_commit_requires_valid_header() {
+    for pos in [8, 9, 0, 6, 7] {
+        let repo = repo::Memory::unlimited();
+        let mut file = repo.create_segment(0, segment::Header::default()).unwrap();
+        file.write_all(&[0; 90]).unwrap();
+        file.modify_byte_at(pos, |_| 2);
+        drop(file);
+        let history = commitlog::committed_meta(&repo);
+        assert!(history.is_err_and(|e| e.kind() == io::ErrorKind::InvalidData));
+        let log = commitlog::Generic::<_, [u8; 64]>::open(&repo, Options::default());
+        assert_matches!(log, Err(e) if e.kind() == io::ErrorKind::InvalidData);
+        assert_eq!(repo.open_segment_reader(0).unwrap().segment_len().unwrap(), 100);
+    }
+}
+
+#[test]
+fn empty_tail_after_damaged_commit() {
+    let (_root, repo) = temp_repo();
+    let options = Options {
+        max_segment_size: 180,
+        ..<_>::default()
+    };
+    let open = || commitlog::Generic::<_, [u8; 64]>::open(&repo, options);
+    fill_log_with(&mut open().unwrap(), [[1; 64], [2; 64]]);
+    assert_eq!(repo.existing_offsets().unwrap(), [0, 2]);
+    // Truncate the second checksum, leaving a valid prefix and a header-only tail.
+    repo.open_segment_writer(0).unwrap().set_len(189).unwrap();
+    let meta = commitlog::committed_meta(&repo).unwrap().unwrap();
+    assert_eq!(meta.metadata().tx_range, 0..1);
+    let log = open().unwrap();
+    assert_eq!(log.max_committed_offset(), Some(0));
+    log.fold_transactions_from(0, payload::ArrayDecoder::<64>).unwrap();
+}
+
+#[test]
+fn multiple_empty_segments_report_prefix() {
+    let (_root, repo) = temp_repo();
+    let mut log = commitlog::Generic::open(&repo, rotate_after_two_commits()).unwrap();
+    fill_log_with(&mut log, [[1u8; 64], [2; 64]]);
+    drop(log);
+    repo.create_segment(3, segment::Header::default()).unwrap();
+    assert_eq!(repo.existing_offsets().unwrap(), [0, 2, 3]);
+    let meta = commitlog::committed_meta(&repo).unwrap().unwrap();
+    assert_eq!(meta.metadata().tx_range, 0..2);
+    assert!(matches!(meta, commitlog::CommittedMeta::Prefix { .. }));
+}
+
+#[test]
+fn reject_zero_filled_previous_segment() {
+    let repo = repo::Memory::unlimited();
+    repo.create_segment(0, segment::Header::default())
+        .unwrap()
+        .write_all(&[0; 90])
+        .unwrap();
+    repo.create_segment(1, segment::Header::default()).unwrap();
+    let history = commitlog::committed_meta(&repo);
+    assert!(history.is_err_and(|e| e.kind() == io::ErrorKind::InvalidData));
+    let log = commitlog::Generic::<_, [u8; 64]>::open(&repo, Options::default());
+    assert_matches!(log, Err(e) if e.kind() == io::ErrorKind::InvalidData);
+    // A retry must not mistake the damaged segment for the newest one.
+    assert_eq!(repo.existing_offsets().unwrap(), [0, 1]);
+}
+
+#[test]
+fn reject_zero_filled_indexed_segment() {
+    let (root, repo) = temp_repo();
+    let options = rotate_after_two_commits();
+    let open = || commitlog::Generic::<_, [u8; 64]>::open(&repo, options);
+    fill_log_with(&mut open().unwrap(), [[1; 64]; 3]);
+    let entry = || repo.get_offset_index(2).unwrap().key_lookup(2).unwrap();
+    let header = segment::Header::LEN as u64;
+    assert_eq!(entry(), (2, header));
+    {
+        let file = repo.open_segment_writer(2).unwrap();
+        file.set_len(header).unwrap();
+        file.set_len(header + 90).unwrap();
+        file.sync_all().unwrap();
+    }
+
+    // Temporarily make the index impossible to open as a file, then retry.
+    let path = CommitLogDir::from_path_unchecked(root.path()).index(2);
+    let saved = path.0.with_extension("saved");
+    std::fs::rename(&path.0, &saved).unwrap();
+    std::fs::create_dir(&path.0).unwrap();
+    let kind = repo.get_offset_index(2).err().unwrap().kind();
+    assert!(commitlog::committed_meta(&repo).is_err_and(|e| e.kind() == kind));
+    assert_matches!(open(), Err(e) if e.kind() == kind);
+    std::fs::remove_dir(&path.0).unwrap();
+    std::fs::rename(saved, path.0).unwrap();
+
+    assert_matches!(open(), Err(e) if e.kind() == io::ErrorKind::InvalidData);
+    let history = commitlog::committed_meta(&repo);
+    assert!(history.is_err_and(|e| e.kind() == io::ErrorKind::InvalidData));
+    assert_eq!(repo.existing_offsets().unwrap(), [0, 2]);
+    assert_eq!(repo.open_segment_reader(2).unwrap().segment_len().unwrap(), header + 90);
+    assert_eq!(entry(), (2, header));
 }
 
 fn open_log<T>(repo: ShortMem) -> commitlog::Generic<ShortMem, T> {
