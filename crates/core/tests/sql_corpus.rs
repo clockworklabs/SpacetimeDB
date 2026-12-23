@@ -47,6 +47,15 @@
 //! -- expect-error-mentions: U32
 //! SELECT * FROM player WHERE name = level;
 //! ```
+//!
+//! A corpus file can bring tables of its own, which only its statements see, on top of the shared fixture.
+//! They are given as SQL, which can run over several lines:
+//!
+//! ```sql
+//! -- fixture: CREATE TABLE t1(a INTEGER PRIMARY KEY, x VARCHAR(30));
+//! -- fixture: INSERT INTO t1 VALUES (1,'one'),
+//! -- fixture: (2,'two');
+//! ```
 
 use std::fmt::Write as _;
 use std::fs;
@@ -437,6 +446,93 @@ fn cookbook_fixture() -> Vec<FixtureTable> {
     ]
 }
 
+/// The tables that a corpus file brings with it, in its `-- fixture:` lines.
+///
+/// SQLite reads the SQL, and the tables are then built from what it holds, so both databases get the same data.
+/// An `INTEGER` column is an `i32` and a `VARCHAR` one is a string.
+/// Our fixture has single-column indexes only, so an index on several columns becomes one on the first of them.
+fn fixture_in(text: &str) -> Vec<FixtureTable> {
+    let sql = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("-- fixture:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(&sql).unwrap();
+
+    // Every row of a query, converted with `read`.
+    fn all<T>(conn: &rusqlite::Connection, sql: &str, read: impl Fn(&rusqlite::Row) -> rusqlite::Result<T>) -> Vec<T> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |row| read(row)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    all(
+        &conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid",
+        |row| row.get::<_, String>(0),
+    )
+    .into_iter()
+    .map(|name| {
+        // The rest of the fixture is made of literals, so names are `&'static str`.
+        let name: &'static str = name.leak();
+        let info = all(
+            &conn,
+            &format!("SELECT name, type, pk FROM pragma_table_info('{name}')"),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            },
+        );
+        let unique = (0..)
+            .zip(&info)
+            .filter(|(_, (_, _, pk))| *pk)
+            .map(|(i, _)| i)
+            .collect::<Vec<u16>>();
+        let mut indexes = all(
+            &conn,
+            &format!(
+                "SELECT col.cid FROM pragma_index_list('{name}') AS idx, pragma_index_info(idx.name) AS col \
+                 WHERE col.seqno = 0"
+            ),
+            |row| row.get::<_, u16>(0),
+        );
+        indexes.extend(&unique);
+        indexes.sort();
+        indexes.dedup();
+        let rows = all(&conn, &format!("SELECT * FROM {name}"), |row| {
+            (0..info.len())
+                .map(|i| {
+                    Ok(match row.get(i)? {
+                        SqliteValue::Integer(v) => AlgebraicValue::I32(v.try_into().unwrap()),
+                        SqliteValue::Text(v) => AlgebraicValue::String(v.into()),
+                        v => panic!("a value in {name} that the fixture cannot hold: {v:?}"),
+                    })
+                })
+                .collect::<rusqlite::Result<ProductValue>>()
+        });
+        let columns = info
+            .into_iter()
+            .map(|(column, ty, _)| match ty.as_str() {
+                "INTEGER" => (&*column.leak(), AlgebraicType::I32),
+                ty if ty.starts_with("VARCHAR") => (&*column.leak(), AlgebraicType::String),
+                ty => panic!("a column type in {name} that the fixture cannot hold: {ty}"),
+            })
+            .collect();
+        FixtureTable {
+            name,
+            columns,
+            indexes,
+            unique,
+            rows,
+        }
+    })
+    .collect()
+}
+
 /// SpacetimeDB, loaded with the fixture.
 struct Ours {
     db: TestDB,
@@ -797,7 +893,7 @@ impl Tally {
 
 /// Run one corpus file, returning the text of its snapshot and its tally.
 fn run_corpus(name: &str, text: &str) -> (String, Tally) {
-    let tables = fixture();
+    let tables = fixture().into_iter().chain(fixture_in(text)).collect::<Vec<_>>();
     let ours = Ours::new(&tables);
     let reference = Reference::new(&tables);
     let mut tally = Tally::default();
@@ -989,6 +1085,7 @@ corpus_tests! {
     dml => "08_dml",
     errors => "09_errors",
     cookbook => "10_cookbook",
+    sqllogictest => "11_sqllogictest",
 }
 
 /// How complete our SQL support is, measured against the corpus.
