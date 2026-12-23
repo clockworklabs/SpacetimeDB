@@ -19,7 +19,9 @@ const DEFAULT_CTX_LIMIT: usize = 128_000;
 
 /// Whether a failed run's error text blames missing credits.
 pub fn is_out_of_credits(error: &str) -> bool {
-    error.contains("provider HTTP 402") || error.contains(LOW_CREDITS)
+    ["provider HTTP 402", "code=402)", LOW_CREDITS]
+        .iter()
+        .any(|text| error.contains(text))
 }
 
 #[derive(Clone)]
@@ -437,6 +439,7 @@ mod tests {
             )
         };
         assert!(is_out_of_credits(&error(402)));
+        assert!(is_out_of_credits("upstream error (provider=x, code=402)"));
         assert!(!is_out_of_credits(&error(429)));
     }
 

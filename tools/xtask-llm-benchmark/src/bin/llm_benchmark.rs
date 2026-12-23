@@ -758,7 +758,7 @@ fn run_mode_benchmarks(
         write_report_file(&format!("rerun-{}-{mode}.json", lang.as_str()), &counts.to_string())?;
     }
     if out_of_credits {
-        write_report_file("out-of-credits.txt", "")?;
+        write_report_file("out-of-credits.txt", "OpenRouter ran out of credits\n")?;
     }
     Ok((all_outcomes, status))
 }
