@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::task;
 
-use crate::bench::analysis::TaskFailure;
+use crate::bench::analysis::Failure;
 use crate::bench::fingerprint::same_call;
 use crate::bench::publishers::{DotnetPublisher, PublishedDatabase, SpacetimeRustPublisher, TypeScriptPublisher};
 use crate::bench::records::BatchRecord;
@@ -887,7 +887,7 @@ async fn maybe_generate_analysis(cfg: &BenchRunContext<'_>, outcomes: &[RunOutco
 }
 
 /// Every task the model currently fails, not just this batch's.
-async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<TaskFailure>> {
+async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) -> Result<Vec<Failure>> {
     let Some(api) = cfg.api_client.clone() else {
         return Ok(merge_failures(outcomes, Vec::new()));
     };
@@ -897,7 +897,7 @@ async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) ->
     let carried = stored
         .into_iter()
         .filter_map(|row| {
-            serde_json::from_value::<TaskFailure>(row)
+            serde_json::from_value::<Failure>(row)
                 .map_err(|error| eprintln!("[warn] skipping an unreadable stored failure: {error}"))
                 .ok()
         })
@@ -905,11 +905,11 @@ async fn current_failures(cfg: &BenchRunContext<'_>, outcomes: &[RunOutcome]) ->
     Ok(merge_failures(outcomes, carried))
 }
 
-fn merge_failures(outcomes: &[RunOutcome], mut carried: Vec<TaskFailure>) -> Vec<TaskFailure> {
+fn merge_failures(outcomes: &[RunOutcome], mut carried: Vec<Failure>) -> Vec<Failure> {
     let ran: HashSet<&str> = outcomes.iter().map(|outcome| outcome.task.as_str()).collect();
     carried.retain(|failure| !ran.contains(failure.task.as_str()));
     carried.sort_by(|a, b| a.task.cmp(&b.task));
-    let mut failures: Vec<TaskFailure> = outcomes.iter().filter_map(TaskFailure::from_outcome).collect();
+    let mut failures: Vec<Failure> = outcomes.iter().filter_map(Failure::from_outcome).collect();
     failures.extend(carried);
     failures
 }
@@ -1865,7 +1865,7 @@ mod build_cleanup_tests {
             }))
             .unwrap()
         };
-        let stored = |task: &str| -> TaskFailure {
+        let stored = |task: &str| -> Failure {
             serde_json::from_value(json!({
                 "taskId": task, "passedTests": 0, "totalTests": 1, "llmOutput": "old",
                 "scorerDetails": {"schema": {"pass": false, "partial": 0.0, "notes": {"error": "x"}}},
@@ -1878,7 +1878,7 @@ mod build_cleanup_tests {
         );
         let tasks: Vec<_> = merged
             .iter()
-            .map(|f| (f.task.as_str(), f.llm_output.as_str()))
+            .map(|f| (f.task.as_str(), f.output.as_deref().unwrap()))
             .collect();
         assert_eq!(tasks, [("t_009", "new"), ("t_003", "old"), ("t_005", "old")]);
     }

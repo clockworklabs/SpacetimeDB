@@ -753,6 +753,15 @@ impl MutTxId {
         }
     }
 
+    /// Record that a view reads the rows of `table_id` whose column `col` is `value`, so that the view
+    /// is re-evaluated only when such a row changes.
+    pub fn record_column_eq(&mut self, op: &FuncCallType, table_id: TableId, col: ColId, value: AlgebraicValue) {
+        if let FuncCallType::View(view) = op {
+            self.read_sets
+                .insert_index_scan(table_id, col.into(), value, view.clone());
+        }
+    }
+
     /// Replace the committed read set for `call` with the read set recorded in this transaction.
     ///
     /// This is transaction-local state. If the transaction rolls back, the committed read set is
@@ -1663,18 +1672,9 @@ impl MutTxId {
         self.drop_st_table_accessor(&old_name)?;
         self.insert_st_table_accessor(&new_name, new_alias.as_ref())?;
 
-        let column_accessors = self
-            .iter_by_col_eq(
-                ST_COLUMN_ACCESSOR_ID,
-                StColumnAccessorFields::TableName,
-                &old_name.as_ref().into(),
-            )?
-            .map(|row| StColumnAccessorRow::try_from(row?))
-            .collect::<Result<Vec<_>>>()?;
         self.drop_st_column_accessor(&old_name)?;
-        for row in column_accessors {
-            assert_eq!(row.table_name, old_name);
-            self.insert_st_column_accessor(&new_name, &row.col_name, Some(&row.accessor_name))?;
+        for column in schema.columns() {
+            self.insert_st_column_accessor(&new_name, &column.col_name, column.alias.as_ref())?;
         }
 
         self.update_st_table_row(table_id, |st| st.table_name = new_name.clone())?;
@@ -3946,6 +3946,56 @@ impl MutTxId {
         .next()
         .and_then(Result::ok)
         .map(|row| row.pointer())
+    }
+
+    /// The offset this transaction will have if it commits and consumes one.
+    ///
+    /// No other transaction can commit while this one holds the write lock, so the offset can't change.
+    pub fn next_tx_offset(&self) -> u64 {
+        self.committed_state_write_lock.next_tx_offset
+    }
+
+    /// The `st_file_storage` totals as of this transaction: zeros if there's no row yet.
+    pub fn file_storage(&self) -> Result<crate::system_tables::StFileStorageRow> {
+        Ok(self.file_storage_row()?.map(|(_, row)| row).unwrap_or_default())
+    }
+
+    /// Replaces the `st_file_storage` totals with `update` applied to them.
+    ///
+    /// Every change to `st_file` must come with one of these in the same transaction.
+    pub fn update_file_storage(
+        &mut self,
+        update: impl FnOnce(crate::system_tables::StFileStorageRow) -> crate::system_tables::StFileStorageRow,
+    ) -> Result<()> {
+        use crate::system_tables::ST_FILE_STORAGE_ID;
+
+        let (pointer, current) = match self.file_storage_row()? {
+            Some((pointer, row)) => (Some(pointer), row),
+            None => (None, Default::default()),
+        };
+        let updated = update(current);
+        if updated == current {
+            return Ok(());
+        }
+        if let Some(pointer) = pointer {
+            let deleted = self.delete(ST_FILE_STORAGE_ID, pointer)?;
+            assert!(deleted, "the `st_file_storage` row just read must exist");
+        }
+        self.insert_via_serialize_bsatn(ST_FILE_STORAGE_ID, &updated)?;
+        Ok(())
+    }
+
+    fn file_storage_row(&self) -> Result<Option<(RowPointer, crate::system_tables::StFileStorageRow)>> {
+        use crate::system_tables::{StFileStorageRow, ST_FILE_STORAGE_ID};
+
+        let mut rows = self.iter(ST_FILE_STORAGE_ID)?;
+        let Some(row) = rows.next().transpose()? else {
+            return Ok(None);
+        };
+        let pointer = row.pointer();
+        let totals = StFileStorageRow::try_from(row)?;
+        assert!(rows.next().is_none(), "`st_file_storage` holds a single row");
+        Ok(Some((pointer, totals)))
     }
 
     pub fn insert_via_serialize_bsatn<'a, T: Serialize>(

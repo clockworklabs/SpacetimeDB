@@ -298,6 +298,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                     check_function_names_are_unique(reducers, procedures, views)?;
                 // Attach lifecycles to their respective reducers
                 attach_lifecycles_to_reducers(&mut reducers, lifecycles)?;
+                check_file_lifecycle_signatures(&reducers, &typespace)?;
 
                 // Attach schedules to their respective tables
                 attach_schedules_to_tables(&mut tables, schedules)?;
@@ -1208,6 +1209,70 @@ fn attach_lifecycles_to_reducers(
     }
 
     Ok(())
+}
+
+/// The host calls the `allow_file_upload` reducer with one `UploadRequest`, and the `allow_file_delete`
+/// reducer with one `FileId`, so each must take exactly that.
+///
+/// Compares the shapes of the types, ignoring names, which case conversion may have changed.
+pub(crate) fn check_file_lifecycle_signatures(
+    reducers: &IndexMap<Identifier, ReducerDef>,
+    typespace: &Typespace,
+) -> Result<()> {
+    use spacetimedb_lib::{FileId, SpacetimeType, UploadRequest};
+    let check = |lifecycle: Lifecycle,
+                 expected_name: &'static str,
+                 make_type: fn(&mut spacetimedb_lib::ModuleDefBuilder) -> AlgebraicType| {
+        let Some(reducer) = reducers.values().find(|reducer| reducer.lifecycle == Some(lifecycle)) else {
+            return Ok(());
+        };
+        let mut builder = spacetimedb_lib::ModuleDefBuilder::default();
+        let expected = make_type(&mut builder);
+        let expected = builder.typespace().with_type(&expected).resolve_refs();
+        let actual = match &reducer.params.elements[..] {
+            [param] => Some(typespace.with_type(&param.algebraic_type).resolve_refs()),
+            _ => None,
+        };
+        match (expected, actual) {
+            (Ok(expected), Some(Ok(actual))) if same_shape(&expected, &actual) => Ok(()),
+            _ => Err(ValidationError::FileLifecycleSignature {
+                lifecycle,
+                reducer: reducer.name.clone().into(),
+                expected: expected_name,
+            }
+            .into()),
+        }
+    };
+    (
+        check(Lifecycle::AllowFileUpload, "UploadRequest", |b| {
+            UploadRequest::make_type(b)
+        }),
+        check(Lifecycle::AllowFileDelete, "FileId", FileId::make_type),
+    )
+        .combine_errors()?;
+    Ok(())
+}
+
+/// Whether two resolved types have the same structure, ignoring field and variant names.
+fn same_shape(a: &AlgebraicType, b: &AlgebraicType) -> bool {
+    match (a, b) {
+        (AlgebraicType::Product(a), AlgebraicType::Product(b)) => {
+            a.elements.len() == b.elements.len()
+                && a.elements
+                    .iter()
+                    .zip(b.elements.iter())
+                    .all(|(a, b)| same_shape(&a.algebraic_type, &b.algebraic_type))
+        }
+        (AlgebraicType::Sum(a), AlgebraicType::Sum(b)) => {
+            a.variants.len() == b.variants.len()
+                && a.variants
+                    .iter()
+                    .zip(b.variants.iter())
+                    .all(|(a, b)| same_shape(&a.algebraic_type, &b.algebraic_type))
+        }
+        (AlgebraicType::Array(a), AlgebraicType::Array(b)) => same_shape(&a.elem_ty, &b.elem_ty),
+        (a, b) => a == b,
+    }
 }
 
 fn attach_schedules_to_tables(
@@ -2703,6 +2768,61 @@ mod tests {
             &def[..] == "Bananas" &&
             column == &44.into()
         });
+    }
+
+    #[test]
+    fn allow_file_upload_takes_one_upload_request() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let upload_request = builder.add_type::<spacetimedb_lib::UploadRequest>();
+        builder.add_lifecycle_reducer(
+            Lifecycle::AllowFileUpload,
+            "check_upload",
+            ProductType::from([("upload", upload_request)]),
+        );
+        let def: ModuleDef = builder.finish().try_into().expect("a valid allow_file_upload reducer");
+        let (_, reducer) = def
+            .lifecycle_reducer(Lifecycle::AllowFileUpload)
+            .expect("it is registered");
+        assert_eq!(&*reducer.name, "check_upload");
+    }
+
+    #[test]
+    fn allow_file_upload_with_the_wrong_parameters_is_rejected() {
+        for params in [ProductType::unit(), ProductType::from([("size", AlgebraicType::U64)])] {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder.add_lifecycle_reducer(Lifecycle::AllowFileUpload, "check_upload", params);
+            let result: Result<ModuleDef> = builder.finish().try_into();
+            expect_error_matching!(result, ValidationError::FileLifecycleSignature { reducer, .. } => {
+                &reducer[..] == "check_upload"
+            });
+        }
+    }
+
+    #[test]
+    fn allow_file_delete_takes_one_file_id() {
+        let mut builder = RawModuleDefV10Builder::new();
+        builder.add_lifecycle_reducer(
+            Lifecycle::AllowFileDelete,
+            "check_delete",
+            ProductType::from([("file", AlgebraicType::file_id())]),
+        );
+        let def: ModuleDef = builder.finish().try_into().expect("a valid allow_file_delete reducer");
+        let (_, reducer) = def
+            .lifecycle_reducer(Lifecycle::AllowFileDelete)
+            .expect("it is registered");
+        assert_eq!(&*reducer.name, "check_delete");
+    }
+
+    #[test]
+    fn allow_file_delete_with_the_wrong_parameters_is_rejected() {
+        for params in [ProductType::unit(), ProductType::from([("file", AlgebraicType::U128)])] {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder.add_lifecycle_reducer(Lifecycle::AllowFileDelete, "check_delete", params);
+            let result: Result<ModuleDef> = builder.finish().try_into();
+            expect_error_matching!(result, ValidationError::FileLifecycleSignature { reducer, lifecycle, .. } => {
+                &reducer[..] == "check_delete" && lifecycle == &Lifecycle::AllowFileDelete
+            });
+        }
     }
 
     #[test]
