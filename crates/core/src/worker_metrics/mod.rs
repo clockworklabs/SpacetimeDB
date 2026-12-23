@@ -342,6 +342,16 @@ metrics_group!(
         #[labels(node_id: str)]
         pub jemalloc_resident_bytes: IntGaugeVec,
 
+        #[name = spacetime_worker_memory_maps]
+        #[help = "Number of memory mappings held by this process (Linux only)"]
+        #[labels(node_id: str)]
+        pub memory_maps: IntGaugeVec,
+
+        #[name = spacetime_worker_memory_maps_limit]
+        #[help = "Maximum number of memory mappings per process, from vm.max_map_count (Linux only)"]
+        #[labels(node_id: str)]
+        pub memory_maps_limit: IntGaugeVec,
+
         #[name = page_pool_resident_bytes]
         #[help = "Total memory used by the page pool"]
         #[labels(node_id: str)]
@@ -776,6 +786,9 @@ use tikv_jemalloc_ctl::{epoch, stats};
 #[cfg(not(target_env = "msvc"))]
 static SPAWN_JEMALLOC_GUARD: Once = Once::new();
 pub fn spawn_jemalloc_stats(_node_id: String) {
+    #[cfg(target_os = "linux")]
+    spawn_memory_map_stats(_node_id.clone());
+
     #[cfg(not(target_env = "msvc"))]
     SPAWN_JEMALLOC_GUARD.call_once(|| {
         spawn(async move {
@@ -799,6 +812,67 @@ pub fn spawn_jemalloc_stats(_node_id: String) {
             }
         });
     });
+}
+
+/// How often to count this process's memory mappings.
+///
+/// Longer than the other intervals because the kernel has to format every mapping as text,
+/// and a busy node holds tens of thousands of them.
+#[cfg(target_os = "linux")]
+const MEMORY_MAP_STATS_INTERVAL: Duration = Duration::from_secs(60);
+
+#[cfg(target_os = "linux")]
+static SPAWN_MEMORY_MAP_GUARD: Once = Once::new();
+
+/// Report how close this process is to `vm.max_map_count`.
+///
+/// At that limit `munmap` can fail, and V8 responds to a failed `munmap` by aborting the process.
+#[cfg(target_os = "linux")]
+fn spawn_memory_map_stats(node_id: String) {
+    SPAWN_MEMORY_MAP_GUARD.call_once(|| {
+        spawn(async move {
+            let maps = WORKER_METRICS.memory_maps.with_label_values(&node_id);
+            let limit = WORKER_METRICS.memory_maps_limit.with_label_values(&node_id);
+
+            loop {
+                match tokio::task::spawn_blocking(read_memory_map_stats).await {
+                    Ok(Ok((count, max))) => {
+                        maps.set(count);
+                        limit.set(max);
+                    }
+                    Ok(Err(e)) => log::warn!("failed to read memory map stats: {e}"),
+                    Err(e) => log::warn!("memory map stats task failed: {e}"),
+                }
+                sleep(MEMORY_MAP_STATS_INTERVAL).await;
+            }
+        });
+    });
+}
+
+/// Returns the number of memory mappings this process holds, and the most it may hold.
+#[cfg(target_os = "linux")]
+fn read_memory_map_stats() -> std::io::Result<(i64, i64)> {
+    let limit = std::fs::read_to_string("/proc/sys/vm/max_map_count")?
+        .trim()
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let count = count_lines(std::fs::File::open("/proc/self/maps")?)?;
+    Ok((count, limit))
+}
+
+/// Counts lines without holding the whole input in memory.
+#[cfg(target_os = "linux")]
+fn count_lines(mut reader: impl std::io::Read) -> std::io::Result<i64> {
+    let mut buf = [0; 16 * 1024];
+    let mut lines = 0;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => return Ok(lines),
+            Ok(n) => lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as i64,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 static SPAWN_PAGE_POOL_GUARD: Once = Once::new();
@@ -992,6 +1066,28 @@ pub fn spawn_tokio_stats(node_id: String, rt_id: String, rt: tokio::runtime::Han
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn memory_map_stats_count_this_process() {
+        let (before, limit) = read_memory_map_stats().unwrap();
+        assert!(before > 0 && before < limit, "{before} mappings, limit {limit}");
+
+        // Pages with alternating permissions can't be merged into one mapping.
+        const PAGES: usize = 1000;
+        let page = 64 * 1024;
+        let len = std::num::NonZeroUsize::new(PAGES * page).unwrap();
+        use nix::sys::mman::{mmap_anonymous, mprotect, munmap, MapFlags, ProtFlags};
+        let base = unsafe { mmap_anonymous(None, len, ProtFlags::PROT_READ, MapFlags::MAP_PRIVATE) }.unwrap();
+        for i in (0..PAGES).step_by(2) {
+            unsafe { mprotect(base.byte_add(i * page), page, ProtFlags::PROT_NONE) }.unwrap();
+        }
+        let (after, _) = read_memory_map_stats().unwrap();
+        unsafe { munmap(base, len.get()) }.unwrap();
+
+        // Other tests may map or unmap memory at the same time, so allow some slack.
+        assert!(after - before > 900, "{before} mappings before, {after} after");
+    }
 
     #[test]
     fn client_disconnect_cause_labels_are_unique() {
