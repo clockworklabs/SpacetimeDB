@@ -12,17 +12,35 @@ use std::sync::LazyLock;
 const MAX_CODE_CHARS: usize = 8_000;
 const MAX_REASON_CHARS: usize = 5_000;
 
-/// A failed task as the analysis sees it.
+/// A failed task as the analysis sees it, from this run or from the website.
+#[derive(serde::Deserialize)]
 pub struct Failure {
+    #[serde(rename = "taskId")]
     pub task: String,
+    #[serde(rename = "passedTests")]
     pub passed: u32,
+    #[serde(rename = "totalTests")]
     pub total: u32,
-    pub scorers: HashMap<String, ScoreDetails>,
+    #[serde(rename = "scorerDetails")]
+    pub scorers: Option<HashMap<String, ScoreDetails>>,
+    #[serde(rename = "llmOutput")]
     pub output: Option<String>,
 }
 
+impl Failure {
+    pub fn from_outcome(outcome: &RunOutcome) -> Option<Self> {
+        (outcome.passed_tests < outcome.total_tests && outcome.llm_output.is_some()).then(|| Self {
+            task: outcome.task.clone(),
+            passed: outcome.passed_tests,
+            total: outcome.total_tests,
+            scorers: outcome.scorer_details.clone(),
+            output: outcome.llm_output.clone(),
+        })
+    }
+}
+
 pub async fn run_analysis(
-    outcomes: &[RunOutcome],
+    failures: &[Failure],
     lang: &str,
     mode: &str,
     model_name: &str,
@@ -30,23 +48,11 @@ pub async fn run_analysis(
     bench_root: &Path,
     llm: &dyn LlmProvider,
 ) -> Result<Option<String>> {
-    let failures: Vec<Failure> = outcomes
-        .iter()
-        .filter(|o| o.passed_tests < o.total_tests && o.llm_output.is_some())
-        .map(|o| Failure {
-            task: o.task.clone(),
-            passed: o.passed_tests,
-            total: o.total_tests,
-            scorers: o.scorer_details.clone().unwrap_or_default(),
-            output: o.llm_output.clone(),
-        })
-        .collect();
-
     if failures.is_empty() {
         return Ok(None);
     }
 
-    let prompt = build_prompt(lang, mode, model_name, Some(context), bench_root, &failures);
+    let prompt = build_prompt(lang, mode, model_name, Some(context), bench_root, failures);
 
     let route = analysis_route()?;
 
@@ -202,7 +208,7 @@ pub fn build_prompt(
             prompt.push_str(&format!("Existing module to update:\n```{lang}\n{setup}\n```\n"));
         }
 
-        let reasons = extract_reasons(&f.scorers);
+        let reasons = f.scorers.as_ref().map(extract_reasons).unwrap_or_default();
         if !reasons.is_empty() {
             prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
         }
@@ -430,6 +436,7 @@ mod tests {
 
     fn outcome(task: &str, passed_tests: u32, total_tests: u32) -> RunOutcome {
         RunOutcome {
+            fingerprint: None,
             hash: String::new(),
             task: task.to_string(),
             lang: "typescript".to_string(),
@@ -498,7 +505,7 @@ mod tests {
             task: "t_001".to_string(),
             passed: 0,
             total: 1,
-            scorers: HashMap::default(),
+            scorers: None,
             output: None,
         };
         let context = "Use transactions for procedure writes.\n".repeat(2_000);

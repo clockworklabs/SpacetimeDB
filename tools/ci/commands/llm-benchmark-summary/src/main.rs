@@ -27,6 +27,9 @@ struct Cli {
     /// Details of the problems on our side, as .html, .md or .txt by extension; empty when there are none.
     #[arg(long)]
     attachment: PathBuf,
+    /// The benchmark job failed, so write the post even when nothing reran.
+    #[arg(long)]
+    failed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -211,7 +214,8 @@ fn parse_report(text: &str) -> Report {
     report
 }
 
-fn load_reports(directory: &Path) -> Result<Vec<Report>> {
+/// Adds up the rerun counts; `reruns` stays `None` when the run did not skip unchanged results.
+fn load_reports(directory: &Path, reruns: &mut Option<Counts>) -> Result<Vec<Report>> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -224,10 +228,16 @@ fn load_reports(directory: &Path) -> Result<Vec<Report>> {
         let path = entry.path();
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            reports.extend(load_reports(&path)?);
+            reports.extend(load_reports(&path, reruns)?);
         } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "md") {
             let text = fs::read_to_string(&path).with_context(|| format!("reading report {}", path.display()))?;
             reports.push(parse_report(&text));
+        } else if entry.file_name().to_string_lossy().starts_with("rerun-") {
+            let file: Value = serde_json::from_slice(&fs::read(&path)?)
+                .with_context(|| format!("reading rerun counts {}", path.display()))?;
+            let sum = reruns.get_or_insert((0, 0));
+            sum.0 += file["ran"].as_u64().unwrap_or(0);
+            sum.1 += file["total"].as_u64().unwrap_or(0);
         }
     }
     Ok(reports)
@@ -283,7 +293,7 @@ fn summarize(reports: &[Report]) -> Summary<'_> {
     Summary { by_mode, categories }
 }
 
-fn payload(summary: &Summary, run_url: &str, run_label: &str) -> Value {
+fn payload(summary: &Summary, notes: &[String], run_url: &str, run_label: &str) -> Value {
     let total: u64 = summary.by_mode.values().map(|((_, total), _)| total).sum();
     let rates = if total == 0 {
         "No analysis reports were produced.".to_owned()
@@ -307,6 +317,7 @@ fn payload(summary: &Summary, run_url: &str, run_label: &str) -> Value {
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let rates = [notes, &[rates]].concat().join("\n");
     let mut lines: Vec<_> = summary
         .categories
         .iter()
@@ -576,11 +587,29 @@ fn format_of(path: &Path) -> Result<Format> {
 fn main() -> Result<()> {
     let args = Cli::parse();
     let format = format_of(&args.attachment)?;
-    let reports = load_reports(&args.reports_dir)?;
+    let mut reruns = None;
+    let reports = load_reports(&args.reports_dir, &mut reruns)?;
+    if !args.failed && reports.is_empty() && reruns.is_some_and(|(ran, _)| ran == 0) {
+        return Ok(());
+    }
+    let credits = args
+        .reports_dir
+        .join("out-of-credits.txt")
+        .exists()
+        .then(|| "⚠️ **OpenRouter ran out of credits**, so some models didn't finish.".to_owned());
+    let rerun = reruns.map(|(ran, planned)| {
+        if args.failed {
+            // A job that stopped early leaves its counts incomplete.
+            "The run failed. The rates cover only results that reran.".to_owned()
+        } else {
+            format!("Reran {ran} of {planned} results; the rates cover only those.")
+        }
+    });
+    let notes: Vec<_> = credits.into_iter().chain(rerun).collect();
     let summary = summarize(&reports);
     fs::write(
         &args.output,
-        serde_json::to_vec(&payload(&summary, &args.run_url, &args.run_label))?,
+        serde_json::to_vec(&payload(&summary, &notes, &args.run_url, &args.run_label))?,
     )
     .with_context(|| format!("writing Discord payload {}", args.output.display()))?;
     fs::write(
@@ -616,7 +645,7 @@ mod tests {
             report_in("no_context", "rust", "20/37 (54.1%)", "", "Model limitation"),
         ];
         let summary = summarize(&reports);
-        let payload = payload(&summary, "https://example.com/run", "Weekly run");
+        let payload = payload(&summary, &[], "https://example.com/run", "Weekly run");
         let embed = &payload["embeds"][0];
         assert_eq!(
             embed["description"],
@@ -648,7 +677,7 @@ mod tests {
         ];
         let summary = summarize(&reports);
         assert_eq!(
-            payload(&summary, "", "")["embeds"][0]["description"],
+            payload(&summary, &[], "", "")["embeds"][0]["description"],
             "🟢 **Guidelines 100.0%** · C# 100.0% · Rust 100.0%\n\n- Eval problem (2): Capture build output\n- API/ergonomics problem (1): Rename Index\n- Infrastructure/provider problem (1): Incorrect sum-type syntax"
         );
         assert_eq!(
@@ -703,7 +732,7 @@ mod tests {
             })
             .collect();
         let reports = [report("csharp", "1/1", &actions, "")];
-        let description = payload(&summarize(&reports), "", "")["embeds"][0]["description"]
+        let description = payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -739,15 +768,30 @@ mod tests {
         // 2188/2304 is 94.97%, shown as 95.0%.
         let reports = [report("csharp", "2188/2304", "", "")];
         assert_eq!(
-            payload(&summarize(&reports), "", "")["embeds"][0]["description"],
+            payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"],
             "🟢 **Guidelines 95.0%** · C# 95.0%"
         );
         assert!(matches!(format_of(Path::new("a.html")), Ok(Format::Html)));
         assert!(format_of(Path::new("a.pdf")).is_err());
         let reports: [Report; 0] = [];
         assert_eq!(
-            payload(&summarize(&reports), "", "")["embeds"][0]["description"],
+            payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"],
             "No analysis reports were produced."
         );
+    }
+
+    #[test]
+    fn rerun_counts_add_up_across_folders() {
+        let dir = std::env::temp_dir().join(format!("llm-summary-reruns-{}", std::process::id()));
+        let nested = dir.join("llm-benchmark-reports-rust");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(dir.join("rerun-csharp-guidelines.json"), r#"{"ran":2,"total":10}"#).unwrap();
+        fs::write(nested.join("rerun-rust-guidelines.json"), r#"{"ran":0,"total":10}"#).unwrap();
+        fs::write(nested.join("rust-guidelines-model.md"), "not counts").unwrap();
+        let mut counts = None;
+        let reports = load_reports(&dir, &mut counts);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(reports.unwrap().len(), 1);
+        assert_eq!(counts, Some((2, 20)));
     }
 }
