@@ -243,6 +243,42 @@ public partial class ReconnectTests
     }
 
     private static SubscribeBatch Batch(Connection conn) => conn.Socket.Sent.OfType<ClientMessage.SubscribeBatch>().Single().SubscribeBatch_;
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PingTimeoutClosesAConnectionThatOnlyStopsSending(bool automatic)
+    {
+        using var conn = Create(automatic, configure: builder => builder
+            .WithPingInterval(TimeSpan.FromMilliseconds(5))
+            .WithPingTimeout(TimeSpan.FromMilliseconds(50)));
+        Establish(conn);
+        var handle = Subscribe(conn);
+
+        // The server's messages keep arriving, but no Ping is ever answered.
+        Pump(conn, () =>
+        {
+            conn.Socket.Receive(new ServerMessage.TransactionUpdate(new()));
+            return conn.Events.Count > 0;
+        });
+
+        var (kind, error, next) = Assert.Single(conn.Events);
+        Assert.Equal("disconnect", kind);
+        Assert.Contains("no Pong", error!.Message);
+        Assert.Equal(automatic, next != null);
+        Assert.Equal(0, handle.Applied);
+    }
+
+    [Fact]
+    public void UnansweredPingsNeverCloseTheConnectionByDefault()
+    {
+        using var conn = Create(automatic: false, configure: builder => builder.WithPingInterval(TimeSpan.FromMilliseconds(5)));
+        Establish(conn);
+        // Far more unanswered Pings than the timeout above needs, but no timeout was set.
+        Pump(conn, () => conn.Socket.Pings.Count > 40);
+        Assert.Empty(conn.Events);
+        Assert.True(conn.IsActive);
+    }
+
     [Fact]
     public void ReusesIdentitySessionAndHandlesWithNewConnectionIds()
     {

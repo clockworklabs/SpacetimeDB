@@ -726,7 +726,7 @@ The TypeScript SDK applies the ping timeout in every environment, including Node
 </TabItem>
 <TabItem value="csharp" label="C#">
 
-The ping timeout applies to Unity WebGL players only. Change it with `.WithPingTimeout(TimeSpan)`, which every build accepts and all but WebGL players ignore. Other builds don't detect a silently failed network, so watch `PongWait` if your app needs to notice one.
+Unity WebGL players apply the ping timeout by default. Other builds apply it only if you set one with `.WithPingTimeout(TimeSpan)`. Pongs queue behind other data from the server, so allow for the time your largest subscription takes to download on a slow connection.
 
 </TabItem>
 <TabItem value="rust" label="Rust">
