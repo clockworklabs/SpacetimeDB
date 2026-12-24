@@ -1,0 +1,688 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT CASE WHEN a<b-3 THEN 111 WHEN a<=b THEN 222 WHEN a<b+3 THEN 333 ELSE 444 END, a+b*2+c*3+d*4+e*5 FROM select1_t1 WHERE c BETWEEN b-2 AND d+2 AND d>e ORDER BY 1,2;
+  error: Unsupported: SELECT CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, a + b * 2 + c * 3 + d * 4 + e * 5 FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 AND d > e ORDER BY 1, 2
+  subscription: error: Unsupported: SELECT CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, a + b * 2 + c * 3 + d * 4 + e * 5 FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 AND d > e ORDER BY 1, 2
+  reference: ok, 15 rows
+
+SELECT a+b*2+c*3, a+b*2 FROM select1_t1 WHERE a>b AND d NOT BETWEEN 110 AND 150 ORDER BY 2,1;
+  error: Unsupported: SELECT a + b * 2 + c * 3, a + b * 2 FROM select1_t1 WHERE a > b AND d NOT BETWEEN 110 AND 150 ORDER BY 2, 1
+  subscription: error: Unsupported: SELECT a + b * 2 + c * 3, a + b * 2 FROM select1_t1 WHERE a > b AND d NOT BETWEEN 110 AND 150 ORDER BY 2, 1
+  reference: ok, 17 rows
+
+SELECT c, a+b*2, e FROM select1_t1 WHERE e+d BETWEEN a+b-10 AND c+130 OR d NOT BETWEEN 110 AND 150 ORDER BY 1,2,3;
+  error: Unsupported: SELECT c, a + b * 2, e FROM select1_t1 WHERE e + d BETWEEN a + b - 10 AND c + 130 OR d NOT BETWEEN 110 AND 150 ORDER BY 1, 2, 3
+  subscription: error: Unsupported: SELECT c, a + b * 2, e FROM select1_t1 WHERE e + d BETWEEN a + b - 10 AND c + 130 OR d NOT BETWEEN 110 AND 150 ORDER BY 1, 2, 3
+  reference: ok, 26 rows
+
+SELECT a-b, a+b*2+c*3 FROM select1_t1 WHERE (a>b-2 AND a<b+2) OR d NOT BETWEEN 110 AND 150 OR d>e ORDER BY 1,2;
+  error: Unsupported: SELECT a - b, a + b * 2 + c * 3 FROM select1_t1 WHERE (a > b - 2 AND a < b + 2) OR d NOT BETWEEN 110 AND 150 OR d > e ORDER BY 1, 2
+  subscription: error: Unsupported: SELECT a - b, a + b * 2 + c * 3 FROM select1_t1 WHERE (a > b - 2 AND a < b + 2) OR d NOT BETWEEN 110 AND 150 OR d > e ORDER BY 1, 2
+  reference: ok, 29 rows
+
+SELECT c FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 ORDER BY 1;
+  error: Unsupported: SELECT c FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 ORDER BY 1
+  subscription: error: Unsupported: SELECT c FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 ORDER BY 1
+  reference: ok, 22 rows
+
+SELECT b-c, e, c-d, a-b FROM select1_t1 WHERE b>c OR c BETWEEN b-2 AND d+2 OR d NOT BETWEEN 110 AND 150 ORDER BY 4,1,2,3;
+  error: Unsupported: SELECT b - c, e, c - d, a - b FROM select1_t1 WHERE b > c OR c BETWEEN b - 2 AND d + 2 OR d NOT BETWEEN 110 AND 150 ORDER BY 4, 1, 2, 3
+  subscription: error: Unsupported: SELECT b - c, e, c - d, a - b FROM select1_t1 WHERE b > c OR c BETWEEN b - 2 AND d + 2 OR d NOT BETWEEN 110 AND 150 ORDER BY 4, 1, 2, 3
+  reference: ok, 29 rows
+
+SELECT CASE WHEN a<b-3 THEN 111 WHEN a<=b THEN 222 WHEN a<b+3 THEN 333 ELSE 444 END, a+b*2+c*3+d*4+e*5, CASE a+1 WHEN b THEN 111 WHEN c THEN 222 WHEN d THEN 333  WHEN e THEN 444 ELSE 555 END, (a+b+c+d+e)/5, c-d FROM select1_t1 ORDER BY 2,4,5,1,3;
+  error: Unsupported: SELECT CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, a + b * 2 + c * 3 + d * 4 + e * 5, CASE a + 1 WHEN b THEN 111 WHEN c THEN 222 WHEN d THEN 333 WHEN e THEN 444 ELSE 555 END, (a + b + c + d + e) / 5, c - d FROM select1_t1 ORDER BY 2, 4, 5, 1, 3
+  subscription: error: Unsupported: SELECT CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, a + b * 2 + c * 3 + d * 4 + e * 5, CASE a + 1 WHEN b THEN 111 WHEN c THEN 222 WHEN d THEN 333 WHEN e THEN 444 ELSE 555 END, (a + b + c + d + e) / 5, c - d FROM select1_t1 ORDER BY 2, 4, 5, 1, 3
+  reference: ok, 30 rows
+
+SELECT e, a+b*2+c*3+d*4, (a+b+c+d+e)/5 FROM select1_t1 ORDER BY 2,3,1;
+  error: Unsupported: SELECT e, a + b * 2 + c * 3 + d * 4, (a + b + c + d + e) / 5 FROM select1_t1 ORDER BY 2, 3, 1
+  subscription: error: Unsupported: SELECT e, a + b * 2 + c * 3 + d * 4, (a + b + c + d + e) / 5 FROM select1_t1 ORDER BY 2, 3, 1
+  reference: ok, 30 rows
+
+SELECT b, CASE WHEN a<b-3 THEN 111 WHEN a<=b THEN 222 WHEN a<b+3 THEN 333 ELSE 444 END, d FROM select1_t1 ORDER BY 3,2,1;
+  error: Unsupported: SELECT b, CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, d FROM select1_t1 ORDER BY 3, 2, 1
+  subscription: error: Unsupported: SELECT b, CASE WHEN a < b - 3 THEN 111 WHEN a <= b THEN 222 WHEN a < b + 3 THEN 333 ELSE 444 END, d FROM select1_t1 ORDER BY 3, 2, 1
+  reference: ok, 30 rows
+
+SELECT abs(b-c) FROM select1_t1 ORDER BY 1;
+  error: Unsupported: SELECT abs(b - c) FROM select1_t1 ORDER BY 1
+  subscription: error: Unsupported: SELECT abs(b - c) FROM select1_t1 ORDER BY 1
+  reference: ok, 30 rows
+
+SELECT b-c, a+b*2, b FROM select1_t1 ORDER BY 2,3,1;
+  error: Unsupported: SELECT b - c, a + b * 2, b FROM select1_t1 ORDER BY 2, 3, 1
+  subscription: error: Unsupported: SELECT b - c, a + b * 2, b FROM select1_t1 ORDER BY 2, 3, 1
+  reference: ok, 30 rows
+
+SELECT a+b*2+c*3+d*4 FROM select1_t1 ORDER BY 1;
+  error: Unsupported: SELECT a + b * 2 + c * 3 + d * 4 FROM select1_t1 ORDER BY 1
+  subscription: error: Unsupported: SELECT a + b * 2 + c * 3 + d * 4 FROM select1_t1 ORDER BY 1
+  reference: ok, 30 rows
+
+SELECT a+b*2, a FROM select1_t1 WHERE c BETWEEN b-2 AND d+2 OR (e>c OR e<d) OR (e>a AND e<b) ORDER BY 2,1;
+  error: Unsupported: SELECT a + b * 2, a FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 OR (e > c OR e < d) OR (e > a AND e < b) ORDER BY 2, 1
+  subscription: error: Unsupported: SELECT a + b * 2, a FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 OR (e > c OR e < d) OR (e > a AND e < b) ORDER BY 2, 1
+  reference: ok, 29 rows
+
+SELECT abs(a), a+b*2+c*3+d*4+e*5 FROM select1_t1 WHERE e+d BETWEEN a+b-10 AND c+130 OR b>c ORDER BY 2,1;
+  error: Unsupported: SELECT abs(a), a + b * 2 + c * 3 + d * 4 + e * 5 FROM select1_t1 WHERE e + d BETWEEN a + b - 10 AND c + 130 OR b > c ORDER BY 2, 1
+  subscription: error: Unsupported: SELECT abs(a), a + b * 2 + c * 3 + d * 4 + e * 5 FROM select1_t1 WHERE e + d BETWEEN a + b - 10 AND c + 130 OR b > c ORDER BY 2, 1
+  reference: ok, 18 rows
+
+SELECT (a+b+c+d+e)/5, b-c, a FROM select1_t1 ORDER BY 3,1,2;
+  error: Unsupported: SELECT (a + b + c + d + e) / 5, b - c, a FROM select1_t1 ORDER BY 3, 1, 2
+  subscription: error: Unsupported: SELECT (a + b + c + d + e) / 5, b - c, a FROM select1_t1 ORDER BY 3, 1, 2
+  reference: ok, 30 rows
+
+SELECT b, a-b, a+b*2+c*3+d*4+e*5, a+b*2+c*3, c, c-d FROM select1_t1 WHERE (c<=d-2 OR c>=d+2) ORDER BY 5,3,4,6,1,2;
+  error: Unsupported: SELECT b, a - b, a + b * 2 + c * 3 + d * 4 + e * 5, a + b * 2 + c * 3, c, c - d FROM select1_t1 WHERE (c <= d - 2 OR c >= d + 2) ORDER BY 5, 3, 4, 6, 1, 2
+  subscription: error: Unsupported: SELECT b, a - b, a + b * 2 + c * 3 + d * 4 + e * 5, a + b * 2 + c * 3, c, c - d FROM select1_t1 WHERE (c <= d - 2 OR c >= d + 2) ORDER BY 5, 3, 4, 6, 1, 2
+  reference: ok, 15 rows
+
+SELECT e, d-e, a+b*2+c*3 FROM select1_t1 ORDER BY 2,3,1;
+  error: Unsupported: SELECT e, d - e, a + b * 2 + c * 3 FROM select1_t1 ORDER BY 2, 3, 1
+  subscription: error: Unsupported: SELECT e, d - e, a + b * 2 + c * 3 FROM select1_t1 ORDER BY 2, 3, 1
+  reference: ok, 30 rows
+
+SELECT c-d, a-b, b FROM select1_t1 WHERE c BETWEEN b-2 AND d+2 ORDER BY 3,1,2;
+  error: Unsupported: SELECT c - d, a - b, b FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 ORDER BY 3, 1, 2
+  subscription: error: Unsupported: SELECT c - d, a - b, b FROM select1_t1 WHERE c BETWEEN b - 2 AND d + 2 ORDER BY 3, 1, 2
+  reference: ok, 22 rows
+
+SELECT a-b, a+b*2 FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 OR (c<=d-2 OR c>=d+2) OR a>b ORDER BY 1,2;
+  error: Unsupported: SELECT a - b, a + b * 2 FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 OR (c <= d - 2 OR c >= d + 2) OR a > b ORDER BY 1, 2
+  subscription: error: Unsupported: SELECT a - b, a + b * 2 FROM select1_t1 WHERE d NOT BETWEEN 110 AND 150 OR (c <= d - 2 OR c >= d + 2) OR a > b ORDER BY 1, 2
+  reference: ok, 26 rows
+
+SELECT a+b*2+c*3+d*4+e*5, a-b, b, a+b*2+c*3+d*4, a+b*2+c*3, d-e, abs(b-c) FROM select1_t1 WHERE b>c AND a>b AND c>d ORDER BY 4,2,1,7,5,6,3;
+  error: Unsupported: SELECT a + b * 2 + c * 3 + d * 4 + e * 5, a - b, b, a + b * 2 + c * 3 + d * 4, a + b * 2 + c * 3, d - e, abs(b - c) FROM select1_t1 WHERE b > c AND a > b AND c > d ORDER BY 4, 2, 1, 7, 5, 6, 3
+  subscription: error: Unsupported: SELECT a + b * 2 + c * 3 + d * 4 + e * 5, a - b, b, a + b * 2 + c * 3 + d * 4, a + b * 2 + c * 3, d - e, abs(b - c) FROM select1_t1 WHERE b > c AND a > b AND c > d ORDER BY 4, 2, 1, 7, 5, 6, 3
+  reference: ok, 0 rows
+
+SELECT d4 FROM select4_t4 WHERE (e4=480) OR e4 in (296,554,381,835,719,273,38) UNION SELECT a1 FROM select4_t1 WHERE e1 in (56,855,468,96,72,683,158,763,298) OR b1 in (570,879,781,584,447,914,726);
+  error: Unsupported: SELECT d4 FROM select4_t4 WHERE (e4 = 480) OR e4 IN (296, 554, 381, 835, 719, 273, 38) UNION SELECT a1 FROM select4_t1 WHERE e1 IN (56, 855, 468, 96, 72, 683, 158, 763, 298) OR b1 IN (570, 879, 781, 584, 447, 914, 726)
+  subscription: error: Unsupported set operation: SELECT d4 FROM select4_t4 WHERE (e4 = 480) OR e4 IN (296, 554, 381, 835, 719, 273, 38) UNION SELECT a1 FROM select4_t1 WHERE e1 IN (56, 855, 468, 96, 72, 683, 158, 763, 298) OR b1 IN (570, 879, 781, 584, 447, 914, 726)
+  reference: ok, 27 rows
+
+SELECT a7 FROM select4_t7 WHERE (e7=506 OR 906=c7) UNION SELECT b1 FROM select4_t1 WHERE (d1=922 OR d1=4 OR b1=779) OR c1 in (814,48,296) UNION SELECT a5 FROM select4_t5 WHERE (924=c5 AND 851=a5 AND 732=e5 AND b5=338);
+  error: Unsupported: SELECT a7 FROM select4_t7 WHERE (e7 = 506 OR 906 = c7) UNION SELECT b1 FROM select4_t1 WHERE (d1 = 922 OR d1 = 4 OR b1 = 779) OR c1 IN (814, 48, 296) UNION SELECT a5 FROM select4_t5 WHERE (924 = c5 AND 851 = a5 AND 732 = e5 AND b5 = 338)
+  subscription: error: Unsupported set operation: SELECT a7 FROM select4_t7 WHERE (e7 = 506 OR 906 = c7) UNION SELECT b1 FROM select4_t1 WHERE (d1 = 922 OR d1 = 4 OR b1 = 779) OR c1 IN (814, 48, 296) UNION SELECT a5 FROM select4_t5 WHERE (924 = c5 AND 851 = a5 AND 732 = e5 AND b5 = 338)
+  reference: ok, 9 rows
+
+SELECT c6 FROM select4_t6 WHERE (430=c6 OR d6=488) UNION SELECT a2 FROM select4_t2 WHERE (251=c2 AND 749=d2 AND 714=b2) OR (894=c2) OR (707=e2) UNION ALL SELECT e3 FROM select4_t3 WHERE (995=a3 AND 833=e3 AND 508=d3) OR (c3=272);
+  error: Unsupported: SELECT c6 FROM select4_t6 WHERE (430 = c6 OR d6 = 488) UNION SELECT a2 FROM select4_t2 WHERE (251 = c2 AND 749 = d2 AND 714 = b2) OR (894 = c2) OR (707 = e2) UNION ALL SELECT e3 FROM select4_t3 WHERE (995 = a3 AND 833 = e3 AND 508 = d3) OR (c3 = 272)
+  subscription: error: Unsupported set operation: SELECT c6 FROM select4_t6 WHERE (430 = c6 OR d6 = 488) UNION SELECT a2 FROM select4_t2 WHERE (251 = c2 AND 749 = d2 AND 714 = b2) OR (894 = c2) OR (707 = e2) UNION ALL SELECT e3 FROM select4_t3 WHERE (995 = a3 AND 833 = e3 AND 508 = d3) OR (c3 = 272)
+  reference: ok, 7 rows
+
+SELECT c2 FROM select4_t2 WHERE (944=a2) OR (141=c2 OR b2=278 OR c2=344) OR c2 in (512,511,509,312,292,722,220,65,996,107,193,551,251,830) UNION SELECT c6 FROM select4_t6 WHERE a6 in (740,211,251,359,821) OR (699=b6 OR e6=754) OR (c6=752 AND 550=e6);
+  error: Unsupported: SELECT c2 FROM select4_t2 WHERE (944 = a2) OR (141 = c2 OR b2 = 278 OR c2 = 344) OR c2 IN (512, 511, 509, 312, 292, 722, 220, 65, 996, 107, 193, 551, 251, 830) UNION SELECT c6 FROM select4_t6 WHERE a6 IN (740, 211, 251, 359, 821) OR (699 = b6 OR e6 = 754) OR (c6 = 752 AND 550 = e6)
+  subscription: error: Unsupported set operation: SELECT c2 FROM select4_t2 WHERE (944 = a2) OR (141 = c2 OR b2 = 278 OR c2 = 344) OR c2 IN (512, 511, 509, 312, 292, 722, 220, 65, 996, 107, 193, 551, 251, 830) UNION SELECT c6 FROM select4_t6 WHERE a6 IN (740, 211, 251, 359, 821) OR (699 = b6 OR e6 = 754) OR (c6 = 752 AND 550 = e6)
+  reference: ok, 25 rows
+
+SELECT b1 FROM select4_t1 WHERE (d1=310 OR 276=a1) OR a1 in (170,579,996,767,864,337,936,591,395,314,173,604,20) OR (32=b1 AND d1=793) UNION SELECT a2 FROM select4_t2 WHERE (442=a2 OR d2=215) OR (337=c2) OR (b2=634);
+  error: Unsupported: SELECT b1 FROM select4_t1 WHERE (d1 = 310 OR 276 = a1) OR a1 IN (170, 579, 996, 767, 864, 337, 936, 591, 395, 314, 173, 604, 20) OR (32 = b1 AND d1 = 793) UNION SELECT a2 FROM select4_t2 WHERE (442 = a2 OR d2 = 215) OR (337 = c2) OR (b2 = 634)
+  subscription: error: Unsupported set operation: SELECT b1 FROM select4_t1 WHERE (d1 = 310 OR 276 = a1) OR a1 IN (170, 579, 996, 767, 864, 337, 936, 591, 395, 314, 173, 604, 20) OR (32 = b1 AND d1 = 793) UNION SELECT a2 FROM select4_t2 WHERE (442 = a2 OR d2 = 215) OR (337 = c2) OR (b2 = 634)
+  reference: ok, 20 rows
+
+SELECT d6 FROM select4_t6 WHERE (c6=45 AND 73=d6 AND 474=a6 AND e6=617) OR e6 in (969,283,634,668,395,91,31,211,847,329) OR e6 in (14,95,550,595,523,329,798,100) UNION ALL SELECT e8 FROM select4_t8 WHERE (d8=511) OR c8 in (260,404,544,187,998,461) OR (756=d8 AND e8=933);
+  error: Unsupported: SELECT d6 FROM select4_t6 WHERE (c6 = 45 AND 73 = d6 AND 474 = a6 AND e6 = 617) OR e6 IN (969, 283, 634, 668, 395, 91, 31, 211, 847, 329) OR e6 IN (14, 95, 550, 595, 523, 329, 798, 100) UNION ALL SELECT e8 FROM select4_t8 WHERE (d8 = 511) OR c8 IN (260, 404, 544, 187, 998, 461) OR (756 = d8 AND e8 = 933)
+  subscription: error: Unsupported set operation: SELECT d6 FROM select4_t6 WHERE (c6 = 45 AND 73 = d6 AND 474 = a6 AND e6 = 617) OR e6 IN (969, 283, 634, 668, 395, 91, 31, 211, 847, 329) OR e6 IN (14, 95, 550, 595, 523, 329, 798, 100) UNION ALL SELECT e8 FROM select4_t8 WHERE (d8 = 511) OR c8 IN (260, 404, 544, 187, 998, 461) OR (756 = d8 AND e8 = 933)
+  reference: ok, 29 rows
+
+SELECT e9 FROM select4_t9 WHERE a9 in (694,41,149,450,739,215) OR (187=c9) UNION SELECT b3 FROM select4_t3 WHERE e3 in (254,774,896,464,136,975,844,321,593,972,193) UNION SELECT d5 FROM select4_t5 WHERE (c5=44 AND 193=b5) OR (598=c5 AND a5=757 AND d5=521) OR (601=c5 AND b5=56);
+  error: Unsupported: SELECT e9 FROM select4_t9 WHERE a9 IN (694, 41, 149, 450, 739, 215) OR (187 = c9) UNION SELECT b3 FROM select4_t3 WHERE e3 IN (254, 774, 896, 464, 136, 975, 844, 321, 593, 972, 193) UNION SELECT d5 FROM select4_t5 WHERE (c5 = 44 AND 193 = b5) OR (598 = c5 AND a5 = 757 AND d5 = 521) OR (601 = c5 AND b5 = 56)
+  subscription: error: Unsupported set operation: SELECT e9 FROM select4_t9 WHERE a9 IN (694, 41, 149, 450, 739, 215) OR (187 = c9) UNION SELECT b3 FROM select4_t3 WHERE e3 IN (254, 774, 896, 464, 136, 975, 844, 321, 593, 972, 193) UNION SELECT d5 FROM select4_t5 WHERE (c5 = 44 AND 193 = b5) OR (598 = c5 AND a5 = 757 AND d5 = 521) OR (601 = c5 AND b5 = 56)
+  reference: ok, 22 rows
+
+SELECT d3+805+a3, d1+426, d2 FROM select4_t2, select4_t1, select4_t3 WHERE 395=a1 AND 913=a3 AND c2 in (283,810,823,582,233,878,411);
+  error: Unsupported projection expression: d3 + 805 + a3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 7 rows
+
+SELECT d1*631, a4+637+a1, a8, x6, c2, e3 FROM select4_t6, select4_t8, select4_t2, select4_t3, select4_t4, select4_t1 WHERE e8 in (548,632,981,646,63,487,859) AND a2 in (651,814,709,445,863) AND d6 in (729,729,924,807,458,956) AND (a3=490 OR a3=697) AND (114=b4 OR b4=802) AND a1=553;
+  error: Unsupported projection expression: d1 * 631
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1260 rows
+
+SELECT b9*644+c9, x8, x5, a1*796, x3, e4*628 FROM select4_t9, select4_t1, select4_t4, select4_t3, select4_t5, select4_t8 WHERE e8=320 AND c5=c9 AND b4=901 AND a1 in (864,544,637,553,451,640) AND 337=a3 AND a9 in (847,757,919,953);
+  error: Unsupported projection expression: b9 * 644 + c9
+  subscription: error: Implicit joins are not supported
+  reference: ok, 7 rows
+
+SELECT e5, b2*474 FROM select4_t5, select4_t2 WHERE 147=c5 AND 428=e2;
+  error: Unsupported projection expression: b2 * 474
+  subscription: error: Implicit joins are not supported
+  reference: ok, 6 rows
+
+SELECT c5, e8*970, x7 FROM select4_t7, select4_t8, select4_t5 WHERE c5=668 AND (310=e8 OR 63=e8 OR 22=e8) AND e7 in (103,595,988,92,979,234);
+  error: Unsupported projection expression: e8 * 970
+  subscription: error: Implicit joins are not supported
+  reference: ok, 18 rows
+
+SELECT b1+611+d1, c8, a6+c2, e4, d2, x9, e5+d6 FROM select4_t1, select4_t9, select4_t8, select4_t4, select4_t5, select4_t2, select4_t6 WHERE (362=d2 OR 931=d2 OR d2=488 OR d2=723) AND (618=d9 OR d9=720) AND 608=b4 AND 175=e8 AND c5 in (625,222,747) AND d6 in (2,901,161,929,393,711,151) AND 109=a1;
+  error: Unsupported projection expression: b1 + 611 + d1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 240 rows
+
+SELECT d4, b7, x8, c6*47 FROM select4_t6, select4_t7, select4_t8, select4_t4 WHERE d6=185 AND e7 in (248,254,638,290,689,27,841) AND 476=e8 AND (b4=735 OR 721=b4);
+  error: Unsupported projection expression: c6 * 47
+  subscription: error: Implicit joins are not supported
+  reference: ok, 21 rows
+
+SELECT e9*614+b2, x5, x2, a8, d6 FROM select4_t5, select4_t6, select4_t9, select4_t2, select4_t8 WHERE e8 in (904,442,381,792,204,635) AND b9 in (426,524,549,15,864,525,936) AND d6 in (21,337,942) AND a2 in (789,315,796,522,910,56,769,637) AND 443=c5;
+  error: Unsupported projection expression: e9 * 614 + b2
+  subscription: error: Implicit joins are not supported
+  reference: ok, 2304 rows
+
+SELECT a5+276+d3, a3+728, x7 FROM select4_t7, select4_t3, select4_t5 WHERE e7 in (826,782,595,561,372) AND a3=d7 AND c5 in (734,924,733,579,384);
+  error: Unsupported projection expression: a5 + 276 + d3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 12 rows
+
+SELECT b4, x6 FROM select4_t6, select4_t4 WHERE 855=d6 AND b4 in (986,644,901);
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 3 rows
+
+SELECT e6+b3, e8, e3+c3, c7+986+c7, c5*40+b3 FROM select4_t8, select4_t3, select4_t6, select4_t7, select4_t5 WHERE 186=e8 AND d6=942 AND c5 in (844,734,18,27,598,941) AND 262=a3 AND e7 in (508,291,122,841,860);
+  error: Unsupported projection expression: e6 + b3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 45 rows
+
+SELECT d2, c5, b1*285+d5 FROM select4_t1, select4_t2, select4_t5 WHERE 963=a1 AND c5 in (313,485,721,934,756,805) AND c2 in (193,274,830,466,810);
+  error: Unsupported projection expression: b1 * 285 + d5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 35 rows
+
+SELECT b9, b2+766, e8, x4, d1*77, c7+c9 FROM select4_t9, select4_t2, select4_t4, select4_t8, select4_t1, select4_t7 WHERE a1=866 AND b4 in (289,243,480,76,261,765) AND e7=31 AND 893=e8 AND b9 in (936,74,880,525,211,26,900,152) AND a2=966;
+  error: Unsupported projection expression: b2 + 766
+  subscription: error: Implicit joins are not supported
+  reference: ok, 112 rows
+
+SELECT x6, a1*716, d8 FROM select4_t1, select4_t8, select4_t6 WHERE d6=a8 AND a1 in (810,147,461,536,674,231,607,738) AND 617=e8;
+  error: Unsupported projection expression: a1 * 716
+  subscription: error: Implicit joins are not supported
+  reference: ok, 9 rows
+
+SELECT b9, e7, e6+e5, d5+c9, x2 FROM select4_t5, select4_t6, select4_t9, select4_t7, select4_t2 WHERE e7 in (31,456,782,455,945,688,120,455) AND d9=b7 AND d6 in (667,36,223) AND 628=b2 AND c5 in (915,922,924,196,734,37,601,820);
+  error: Unsupported projection expression: e6 + e5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 54 rows
+
+SELECT c5, a7+841+d7, x3, a6*156 FROM select4_t7, select4_t5, select4_t3, select4_t6 WHERE a3 in (822,335,513,594,181) AND 455=e7 AND c5 in (927,689,37,293,384) AND d6 in (931,750,428);
+  error: Unsupported projection expression: a7 + 841 + d7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 150 rows
+
+SELECT a1+381, b6*441, a3*360+a6, a2 FROM select4_t2, select4_t6, select4_t3, select4_t1 WHERE a1=e6 AND d6 in (197,855,192,467,453,469,147,901) AND a3 in (275,499,380,776) AND d2 in (137,931,836,844,723,892);
+  error: Unsupported projection expression: a1 + 381
+  subscription: error: Implicit joins are not supported
+  reference: ok, 35 rows
+
+SELECT x2, e5+917+c2, d9, e7+e9 FROM select4_t5, select4_t7, select4_t9, select4_t2 WHERE (156=e7 OR 945=e7 OR 439=e7) AND d2 in (772,405,525,847,249) AND (c5=570 OR 44=c5) AND e9 in (844,486,388,239,263,127);
+  error: Unsupported projection expression: e5 + 917 + c2
+  subscription: error: Implicit joins are not supported
+  reference: ok, 280 rows
+
+SELECT c3*431, a8+d6, c9+294, e6, a4+902 FROM select4_t6, select4_t4, select4_t9, select4_t8, select4_t3 WHERE b4 in (941,919,2) AND e8 in (421,487,310,729) AND d6 in (186,993,463,192,458,901,446) AND (429=a3 OR a3=262 OR 548=a3 OR 720=a3) AND a9=962;
+  error: Unsupported projection expression: c3 * 431
+  subscription: error: Implicit joins are not supported
+  reference: ok, 336 rows
+
+SELECT b3, a7+753, c2, x5 FROM select4_t5, select4_t2, select4_t7, select4_t3 WHERE (a3=863 OR 364=a3 OR 651=a3 OR 376=a3) AND c5=b7 AND e7 in (689,282,144,290,979,815) AND a2=863;
+  error: Unsupported projection expression: a7 + 753
+  subscription: error: Implicit joins are not supported
+  reference: ok, 20 rows
+
+SELECT a8+b6, d3, c6, d9+243+d8 FROM select4_t8, select4_t3, select4_t6, select4_t9 WHERE a9 in (757,567,335,485,69,14,463) AND 617=e8 AND (a3=457 OR 181=a3 OR 16=a3 OR 186=a3) AND 560=d6;
+  error: Unsupported projection expression: a8 + b6
+  subscription: error: Implicit joins are not supported
+  reference: ok, 28 rows
+
+SELECT c6+d6, c9, d7, x8 FROM select4_t6, select4_t8, select4_t9, select4_t7 WHERE (e8=487 OR e8=392 OR e8=463 OR 203=e8) AND (e7=428 OR 851=e7 OR e7=7) AND c9 in (402,349,240,526,187) AND (956=d6 OR 647=d6 OR 667=d6 OR 664=d6);
+  error: Unsupported projection expression: c6 + d6
+  subscription: error: Implicit joins are not supported
+  reference: ok, 360 rows
+
+SELECT b6+903, c8+598 FROM select4_t8, select4_t6 WHERE d6 in (197,734,493,846,613,974,500) AND e8=488;
+  error: Unsupported projection expression: b6 + 903
+  subscription: error: Implicit joins are not supported
+  reference: ok, 10 rows
+
+SELECT a7, e1, d3+966+e1 FROM select4_t3, select4_t7, select4_t1 WHERE a1 in (862,521,88,380,477) AND 296=a3 AND e7=156;
+  error: Unsupported projection expression: d3 + 966 + e1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 10 rows
+
+SELECT b4*625, e7+299+a4 FROM select4_t4, select4_t7 WHERE b4 in (593,323,551,986) AND e7 in (553,428,782,156,280,7,508);
+  error: Unsupported projection expression: b4 * 625
+  subscription: error: Implicit joins are not supported
+  reference: ok, 36 rows
+
+SELECT a1, a9*493+c1, b6 FROM select4_t9, select4_t6, select4_t1 WHERE c9 in (923,273,469,90) AND a1=145 AND d6 in (321,581,376,192,393,767);
+  error: Unsupported projection expression: a9 * 493 + c1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 24 rows
+
+SELECT b2+237, e4, e1+720, e5 FROM select4_t2, select4_t1, select4_t4, select4_t5 WHERE c5 in (844,805,31,18,697,140) AND b4 in (907,733,498,589,917,748,33,925) AND (879=a1 OR 963=a1) AND b2=818;
+  error: Unsupported projection expression: b2 + 237
+  subscription: error: Implicit joins are not supported
+  reference: ok, 224 rows
+
+SELECT x1, d5+c5, d4*271, x9, c6*41+a1 FROM select4_t9, select4_t6, select4_t5, select4_t1, select4_t4 WHERE c5 in (934,598,585) AND d6 in (161,852,223,581,269,931,60) AND d9=b6 AND a1 in (825,864,268,382,544,4,20) AND b4 in (708,261,901,331,627,826,86,907);
+  error: Unsupported projection expression: d5 + c5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 864 rows
+
+SELECT d5*80+d5, a1*190+b5, c7*53+e5, d9*375, b8+c7 FROM select4_t5, select4_t7, select4_t1, select4_t8, select4_t9 WHERE 761=e8 AND a1=395 AND e7=455 AND c5=734 AND b9=a8;
+  error: Unsupported projection expression: d5 * 80 + d5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 4 rows
+
+SELECT x8, e9+a3, a5+103+b9, c2*940+d2, c6, d3, c1*714+a6 FROM select4_t5, select4_t2, select4_t9, select4_t8, select4_t6, select4_t1, select4_t3 WHERE (a3=255 OR a3=306 OR 181=a3 OR a3=105) AND a1 in (461,963,451,931) AND c5=d3 AND b2=220 AND (355=d6 OR 767=d6) AND (833=e8 OR 488=e8) AND b9 in (759,410,19,525,456,19,827,2);
+  error: Unsupported projection expression: e9 + a3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 128 rows
+
+SELECT c3, e7+d2, a6+d4, d4, b1, a2+944, c8+a2, x5 FROM select4_t7, select4_t2, select4_t5, select4_t3, select4_t8, select4_t4, select4_t6, select4_t1 WHERE b4=721 AND e7=903 AND e8 in (221,485,149,933) AND 727=a3 AND c5 in (894,545,437,799,855,989,941) AND a1 in (637,931,194,736,918,640,972) AND d2=260 AND d6=d5;
+  error: Unsupported projection expression: e7 + d2
+  subscription: error: Implicit joins are not supported
+  reference: ok, 160 rows
+
+SELECT d2+e2, b5*972, b9*130+e5 FROM select4_t9, select4_t2, select4_t5 WHERE c2 in (466,24,575,141,312) AND 158=c5 AND 19=e9;
+  error: Unsupported projection expression: d2 + e2
+  subscription: error: Implicit joins are not supported
+  reference: ok, 12 rows
+
+SELECT x7, b4+e7, b9*486 FROM select4_t7, select4_t4, select4_t9 WHERE b4=765 AND d9=668 AND 455=e7;
+  error: Unsupported projection expression: b4 + e7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 4 rows
+
+SELECT e1*573, a4+579+c1, b9*592, e6 FROM select4_t9, select4_t6, select4_t1, select4_t4 WHERE a1 in (276,445,746,767,637,674,88) AND (907=a9 OR 776=a9 OR a9=457 OR a9=776) AND b4 in (434,379,829,535) AND 488=d6;
+  error: Unsupported projection expression: e1 * 573
+  subscription: error: Implicit joins are not supported
+  reference: ok, 96 rows
+
+SELECT x9, d2, b7+998, a8 FROM select4_t7, select4_t2, select4_t9, select4_t8 WHERE e8 in (273,411,442,233,296) AND (e7=154 OR 887=e7) AND c9=347 AND b2=b7;
+  error: Unsupported projection expression: b7 + 998
+  subscription: error: Implicit joins are not supported
+  reference: ok, 5 rows
+
+SELECT d7, d2+406, b4, x3, x6, e9, x8, e1+467 FROM select4_t2, select4_t6, select4_t4, select4_t1, select4_t7, select4_t3, select4_t9, select4_t8 WHERE b4=e6 AND (283=a2 OR a2=898) AND d6=b9 AND (e8=273 OR 635=e8) AND e9 in (944,954,672,799,19,944,383) AND a3 in (364,282,41,129,5,393,865) AND 562=e7 AND a1 in (477,821,380,294,879,109,330);
+  error: Unsupported projection expression: d2 + 406
+  subscription: error: Implicit joins are not supported
+  reference: ok, 256 rows
+
+SELECT a1*461, b8*628, d6, c2 FROM select4_t2, select4_t6, select4_t8, select4_t1 WHERE a1=189 AND e8=46 AND c2 in (925,878,179,282,746,692) AND 590=d6;
+  error: Unsupported projection expression: a1 * 461
+  subscription: error: Implicit joins are not supported
+  reference: ok, 6 rows
+
+SELECT x4, x6, b3 FROM select4_t4, select4_t3, select4_t6 WHERE d6 in (405,271,846,885,647,66) AND 5=a3 AND b4=407;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 6 rows
+
+SELECT c1, x6, x8, x9, x5 FROM select4_t5, select4_t6, select4_t8, select4_t9, select4_t1 WHERE d6=e1 AND a1=4 AND e8 in (904,221,223,46,682,600,579,632) AND e9=860 AND c5=855;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 22 rows
+
+SELECT b1+408, d2+c1, c7, b4, e3 FROM select4_t2, select4_t4, select4_t1, select4_t7, select4_t3 WHERE b4 in (2,660,319,379,434,982,941,634) AND (b2=585 OR b2=35 OR 519=b2 OR 376=b2) AND 439=e7 AND a1 in (825,330,280,866,678,732) AND a3=d4;
+  error: Unsupported projection expression: b1 + 408
+  subscription: error: Implicit joins are not supported
+  reference: ok, 70 rows
+
+SELECT x8, a3, b7*840+e8, x4, d1+a4, c9+34 FROM select4_t3, select4_t4, select4_t9, select4_t1, select4_t8, select4_t7 WHERE b4 in (901,58,829,407,765,323) AND e8=495 AND 827=e7 AND a3 in (776,729,70) AND a1 in (52,382,109,544,898) AND 353=e9;
+  error: Unsupported projection expression: b7 * 840 + e8
+  subscription: error: Implicit joins are not supported
+  reference: ok, 252 rows
+
+SELECT a8, c2, a4*696 FROM select4_t2, select4_t4, select4_t8 WHERE 586=e8 AND b4=551 AND e2 in (938,505,706,131,940);
+  error: Unsupported projection expression: a4 * 696
+  subscription: error: Implicit joins are not supported
+  reference: ok, 5 rows
+
+SELECT b3+658+e8, c8+278+d8, e2+437+e8, x1 FROM select4_t3, select4_t2, select4_t8, select4_t1 WHERE a1 in (847,538,604,433) AND (c2=268 OR c2=830 OR c2=746 OR c2=823) AND 620=e8 AND a3 in (98,262,16,70,364,818,548,145);
+  error: Unsupported projection expression: b3 + 658 + e8
+  subscription: error: Implicit joins are not supported
+  reference: ok, 144 rows
+
+SELECT e1, x8, d9, c6, x2 FROM select4_t6, select4_t2, select4_t9, select4_t1, select4_t8 WHERE e2=b6 AND a9 in (172,764,549,78,435,511,429) AND e8 in (646,349,620,305,846) AND d6 in (2,60,453,674) AND a1 in (544,538,643);
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 210 rows
+
+SELECT a2*101+b7, e7+d2, b4 FROM select4_t7, select4_t2, select4_t4 WHERE b4=e7 AND e7=b4 AND 93=a2;
+  error: Unsupported projection expression: a2 * 101 + b7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 15 rows
+
+SELECT b1*566, b9+328, a8 FROM select4_t9, select4_t8, select4_t1 WHERE e8=981 AND (a1=754 OR 330=a1 OR 505=a1) AND e9 in (750,860,968,307,704,445,713,486);
+  error: Unsupported projection expression: b1 * 566
+  subscription: error: Implicit joins are not supported
+  reference: ok, 36 rows
+
+SELECT e6+e3, x9, b4, a3+a7, b1+c4, x2, d7, c5*484+d3 FROM select4_t9, select4_t3, select4_t6, select4_t7, select4_t2, select4_t1, select4_t5, select4_t4 WHERE c9=c1 AND 443=c5 AND e7 in (827,605,120,127,144,508,215) AND 614=a3 AND d2 in (892,772,86,547,621,537,873,46) AND 194=a1 AND d6 in (807,578,797) AND b4 in (33,323,907,579);
+  error: Unsupported projection expression: e6 + e3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1728 rows
+
+SELECT e8, a6+332, d7+931 FROM select4_t7, select4_t6, select4_t8 WHERE d6 in (674,993,271,667,446) AND e7=624 AND e8 in (947,233,548);
+  error: Unsupported projection expression: a6 + 332
+  subscription: error: Implicit joins are not supported
+  reference: ok, 15 rows
+
+SELECT d5+30+b5, e7, d2*977, c4+11, b6 FROM select4_t5, select4_t4, select4_t7, select4_t6, select4_t2 WHERE b4 in (271,938,387,323,765,68,903,606) AND (e7=280 OR e7=884 OR 215=e7) AND (235=a2 OR 9=a2) AND (d6=734 OR d6=500) AND 915=c5;
+  error: Unsupported projection expression: d5 + 30 + b5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 108 rows
+
+SELECT x7, e2+d7, e1*593 FROM select4_t2, select4_t1, select4_t7 WHERE a1 in (299,499,732) AND e7=6 AND d2=b1;
+  error: Unsupported projection expression: e2 + d7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT b2*686+b2, e7+841, x1 FROM select4_t7, select4_t2, select4_t1 WHERE d2 in (598,19,854,838) AND a1=a7 AND e7=955;
+  error: Unsupported projection expression: b2 * 686 + b2
+  subscription: error: Implicit joins are not supported
+  reference: ok, 5 rows
+
+SELECT e9, e4+990, x6, x8, d7+a6 FROM select4_t6, select4_t9, select4_t4, select4_t7, select4_t8 WHERE d9=d6 AND d6 in (590,790,852,60) AND e8=46 AND b4 in (907,802,644,826,476,357,184,924) AND (e7=689 OR e7=508 OR e7=884);
+  error: Unsupported projection expression: e4 + 990
+  subscription: error: Implicit joins are not supported
+  reference: ok, 24 rows
+
+SELECT a5, d3, x7, a8 FROM select4_t8, select4_t3, select4_t7, select4_t5 WHERE (e7=862 OR e7=344 OR 976=e7 OR 462=e7) AND a3 in (803,751,594,614,829,129,378,306) AND e8 in (806,310,411,7,736,440,56,455) AND c5=18;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 896 rows
+
+SELECT a3, x4, b7, c1+e3, a9+578+a7 FROM select4_t4, select4_t9, select4_t1, select4_t3, select4_t7 WHERE b9 in (178,821,848,832) AND a3 in (42,244,197,218,913) AND e7 in (27,562,508,983,587,561,288) AND a1=d4 AND (175=b4 OR b4=33 OR 434=b4 OR 660=b4);
+  error: Unsupported projection expression: c1 + e3
+  subscription: error: Implicit joins are not supported
+  reference: ok, 336 rows
+
+SELECT a9, c8+c6, x6, b5+896+e6, b3 FROM select4_t3, select4_t6, select4_t9, select4_t5, select4_t8 WHERE e9=251 AND e8 in (809,233,175,488,411) AND c5 in (155,37,101,649,140,514) AND a3=c8 AND d6 in (924,147,991,797,197,734);
+  error: Unsupported projection expression: c8 + c6
+  subscription: error: Implicit joins are not supported
+  reference: ok, 42 rows
+
+SELECT e8, e6+952, d4, c2, a5, b9 FROM select4_t5, select4_t6, select4_t4, select4_t2, select4_t9, select4_t8 WHERE a9 in (297,891,962,41) AND e8 in (792,495,980,578,919,305) AND c5 in (155,485,147,12,747) AND (843=d2 OR 555=d2) AND b4 in (86,94,532,387,498,68,627,319) AND d6 in (689,674,66,186,321,286);
+  error: Unsupported projection expression: e6 + 952
+  subscription: error: Implicit joins are not supported
+  reference: ok, 13824 rows
+
+SELECT e1+c1, e9+772, e7 FROM select4_t7, select4_t9, select4_t1 WHERE (294=a1 OR 492=a1 OR 161=a1 OR 825=a1) AND 161=d9 AND e7 in (904,562,462,144,976,301,503,970);
+  error: Unsupported projection expression: e1 + c1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 88 rows
+
+SELECT c6+756, x3, e5 FROM select4_t6, select4_t3, select4_t5 WHERE a3=341 AND d6=561 AND 3=c5;
+  error: Unsupported projection expression: c6 + 756
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT a7+c7, b9+a5, b1+a9, b5, d6 FROM select4_t6, select4_t5, select4_t9, select4_t7, select4_t1 WHERE 13=b9 AND d6 in (970,72,473,600,463,974) AND (210=c5 OR c5=941 OR 844=c5) AND 508=e7 AND a1 in (866,61,492,609,810,829,544);
+  error: Unsupported projection expression: a7 + c7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 224 rows
+
+SELECT c5, x3, c6+765, x1, a9+d3, c4, x2, a7*520+a5 FROM select4_t6, select4_t3, select4_t1, select4_t5, select4_t9, select4_t4, select4_t2, select4_t7 WHERE a3 in (720,34,429,335,615,644) AND b4 in (721,589,826) AND d6 in (473,337,590,197) AND 854=e9 AND c5 in (130,579,672,797,514,734) AND 584=a1 AND e7 in (201,562,455) AND 812=b2;
+  error: Unsupported projection expression: c6 + 765
+  subscription: error: Implicit joins are not supported
+  reference: ok, 7680 rows
+
+SELECT b5+d5, a4, a8 FROM select4_t5, select4_t8, select4_t4 WHERE c5=299 AND e8 in (56,586,881) AND 608=b4;
+  error: Unsupported projection expression: b5 + d5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 3 rows
+
+SELECT b8+b8, d4 FROM select4_t4, select4_t8 WHERE 802=b4 AND e8=463;
+  error: Unsupported projection expression: b8 + b8
+  subscription: error: Implicit joins are not supported
+  reference: ok, 2 rows
+
+SELECT c3+c7, e7+307, e6, d4+700+a8, b8+454, d5+733, a2 FROM select4_t6, select4_t5, select4_t4, select4_t3, select4_t7, select4_t2, select4_t8 WHERE c2 in (988,244,24,819,251,83,450,575) AND e8 in (512,56,548,179,617,806) AND (553=e7 OR 156=e7 OR e7=201 OR e7=971) AND d6=469 AND b4 in (137,323,901,76) AND 162=a3 AND c5 in (579,18,734,437);
+  error: Unsupported projection expression: c3 + c7
+  subscription: error: Implicit joins are not supported
+  reference: ok, 5760 rows
+
+SELECT a4, e7 FROM select4_t7, select4_t4 WHERE e7 in (587,462,422,356) AND b4 in (357,295,261,442);
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 24 rows
+
+SELECT a5, d8+463+d5, x4 FROM select4_t5, select4_t4, select4_t8 WHERE 2=b4 AND (e8=881 OR e8=476) AND c5=818;
+  error: Unsupported projection expression: d8 + 463 + d5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 2 rows
+
+SELECT e8+518+c1, a5+902, b4+b8, x1, c6*290+c4, x3 FROM select4_t1, select4_t8, select4_t4, select4_t5, select4_t6, select4_t3 WHERE 797=c5 AND b4=139 AND e8=e1 AND a1 in (776,61,821,477,864,538,337) AND (696=a3 OR 275=a3) AND d6 in (822,223,469,36,750,185,667);
+  error: Unsupported projection expression: e8 + 518 + c1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 56 rows
+
+SELECT b6+b1, d1+88, x9, d7 FROM select4_t9, select4_t7, select4_t6, select4_t1 WHERE d6=321 AND d9 in (495,389,681,347,142,258) AND a1 in (754,283,363,880,963) AND e7 in (462,887,301,860,988);
+  error: Unsupported projection expression: b6 + b1
+  subscription: error: Implicit joins are not supported
+  reference: ok, 245 rows
+
+SELECT x9, b1+e9, e5 FROM select4_t1, select4_t9, select4_t5 WHERE (c5=599 OR 544=c5 OR c5=147 OR 293=c5) AND b9=912 AND a1=c5;
+  error: Unsupported projection expression: b1 + e9
+  subscription: error: Implicit joins are not supported
+  reference: ok, 3 rows
+
+SELECT c5+e8, d4+393, x9, b3, a8+e3, c6 FROM select4_t9, select4_t4, select4_t3, select4_t6, select4_t8, select4_t5 WHERE c5 in (86,158,351,689,818) AND (d6=2 OR d6=196 OR d6=424 OR 185=d6) AND a3 in (971,245,265) AND e8 in (586,578,333) AND b9 in (171,688,456,880) AND b4 in (442,538,23,587,288,76,660,802);
+  error: Unsupported projection expression: c5 + e8
+  subscription: error: Implicit joins are not supported
+  reference: ok, 9000 rows
+
+SELECT c9+a9, e6 FROM select4_t9, select4_t6 WHERE (931=d6 OR 72=d6 OR d6=911 OR 613=d6) AND (548=a9 OR a9=251 OR a9=712 OR a9=776);
+  error: Unsupported projection expression: c9 + a9
+  subscription: error: Implicit joins are not supported
+  reference: ok, 16 rows
+
+SELECT d9, c4, b1 FROM select4_t9, select4_t4, select4_t1 WHERE b4=551 AND (258=a9 OR a9=474) AND a1=314;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 2 rows
+
+SELECT x8, d1+332 FROM select4_t8, select4_t1 WHERE a1 in (604,552,591,380,640,505,213,637) AND (e8=242 OR 944=e8 OR 22=e8);
+  error: Unsupported projection expression: d1 + 332
+  subscription: error: Implicit joins are not supported
+  reference: ok, 27 rows
+
+SELECT d3+c5, x5, c2+88, c4+309, d1 FROM select4_t3, select4_t1, select4_t5, select4_t2, select4_t4 WHERE (941=b4 OR b4=469) AND c5 in (299,27,924,152,936) AND b2 in (35,177,714,21,812,846,217) AND (500=a3 OR a3=697 OR 457=a3 OR a3=992) AND a1=e5;
+  error: Unsupported projection expression: d3 + c5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 70 rows
+
+SELECT d8+606, b7, c2+418 FROM select4_t2, select4_t8, select4_t7 WHERE (736=e8 OR e8=881 OR 349=e8) AND e7 in (976,844,782) AND e2 in (40,554,783);
+  error: Unsupported projection expression: d8 + 606
+  subscription: error: Implicit joins are not supported
+  reference: ok, 45 rows
+
+SELECT b2, c8*582, e4, b7+731, a3*232, a5+748 FROM select4_t4, select4_t3, select4_t8, select4_t5, select4_t2, select4_t7 WHERE e8 in (431,421,579,617,242) AND e7=98 AND b2 in (864,966,932,846) AND c5=936 AND b4=551 AND a3 in (396,353,995,135,777,303,234);
+  error: Unsupported projection expression: c8 * 582
+  subscription: error: Implicit joins are not supported
+  reference: ok, 196 rows
+
+SELECT b9*198+b6, e4+15, x7, e6, b2*714, x3, x5 FROM select4_t6, select4_t5, select4_t4, select4_t7, select4_t2, select4_t3, select4_t9 WHERE 669=a2 AND 664=d6 AND (b4=986 OR 294=b4 OR b4=498 OR 961=b4) AND c5 in (72,147,545,585,844,924) AND (e7=815 OR 862=e7 OR 272=e7 OR 976=e7) AND c9 in (95,87,151,98,526) AND a3 in (720,829,98,892);
+  error: Unsupported projection expression: b9 * 198 + b6
+  subscription: error: Implicit joins are not supported
+  reference: ok, 3920 rows
+
+SELECT e2, c5+766, e1, d9, d4+913+d2, x3 FROM select4_t1, select4_t5, select4_t2, select4_t3, select4_t4, select4_t9 WHERE a3 in (335,608,992,282,576,818,347,952) AND b9 in (289,171,549,759,211,804,827) AND c5 in (27,844,668,729,187,625,545,697) AND d2 in (836,284,306,256,263,8,772,476) AND a1 in (604,707,746,445,767,337,76) AND b4=e3;
+  error: Unsupported projection expression: c5 + 766
+  subscription: error: Implicit joins are not supported
+  reference: ok, 12096 rows
+
+SELECT d5, c9+e5, e1*535+b9 FROM select4_t1, select4_t9, select4_t5 WHERE c9 in (151,323,696,923,767,180) AND c5 in (86,130,797,978,210,147,649) AND a1=294;
+  error: Unsupported projection expression: c9 + e5
+  subscription: error: Implicit joins are not supported
+  reference: ok, 54 rows
+
+SELECT x2, e8 FROM select4_t8, select4_t2 WHERE e2=151 AND 761=e8;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x49,x11,x27,x47,x17 FROM select5_t11,select5_t49,select5_t47,select5_t17,select5_t27 WHERE a27=b49 AND b11=a49 AND a47=9 AND a11=b17 AND a47=b27;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x15,x53,x55,x62,x43,x20,x8 FROM select5_t15,select5_t55,select5_t8,select5_t43,select5_t62,select5_t20,select5_t53 WHERE b43=a20 AND a43=b55 AND a8=b20 AND b15=a55 AND a62=b8 AND b62=a53 AND a53=2;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x20,x19,x35,x44,x31,x62,x57,x6,x30 FROM select5_t57,select5_t19,select5_t6,select5_t44,select5_t30,select5_t35,select5_t31,select5_t62,select5_t20 WHERE a6=b30 AND b19=a44 AND b57=a62 AND a44=10 AND a19=b62 AND b20=a57 AND a30=b35 AND a20=b6 AND b31=a35;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x32,x34,x57,x11,x52,x51,x12,x47,x20,x38,x36 FROM select5_t20,select5_t34,select5_t12,select5_t47,select5_t51,select5_t11,select5_t36,select5_t38,select5_t52,select5_t57,select5_t32 WHERE a11=b32 AND a12=b38 AND a51=b57 AND b11=a57 AND a52=b47 AND b36=a38 AND b51=a36 AND a34=b52 AND a34=3 AND a47=b12 AND b20=a32;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x41,x48,x16,x12,x26,x57,x14,x59,x20,x8,x51,x34,x25 FROM select5_t51,select5_t14,select5_t57,select5_t16,select5_t26,select5_t59,select5_t41,select5_t25,select5_t34,select5_t48,select5_t12,select5_t20,select5_t8 WHERE a26=b16 AND b34=a59 AND b51=a34 AND a57=b12 AND a20=6 AND a12=b14 AND b8=a20 AND a8=b48 AND a16=b57 AND a51=b25 AND a41=b26 AND a48=b59 AND a25=b41;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x13,x62,x20,x41,x11,x1,x37,x61,x54,x6,x27,x34,x45,x4,x60 FROM select5_t13,select5_t11,select5_t27,select5_t54,select5_t4,select5_t41,select5_t62,select5_t20,select5_t1,select5_t37,select5_t45,select5_t6,select5_t60,select5_t61,select5_t34 WHERE a45=b37 AND a27=b61 AND b41=a62 AND b20=a61 AND a11=b4 AND b45=a60 AND a6=b60 AND b1=a13 AND b13=a54 AND a4=b27 AND a54=4 AND b6=a41 AND b34=a1 AND a37=b11 AND a34=b62;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x3,x9,x54,x39,x7,x5,x21,x46,x51,x64,x4,x59,x41,x38,x14,x11,x29 FROM select5_t38,select5_t11,select5_t46,select5_t29,select5_t59,select5_t5,select5_t21,select5_t54,select5_t4,select5_t64,select5_t41,select5_t3,select5_t7,select5_t14,select5_t51,select5_t39,select5_t9 WHERE a9=b29 AND a51=b38 AND a11=b21 AND a7=b41 AND a54=10 AND b59=a46 AND b4=a21 AND b14=a64 AND a5=b7 AND b3=a59 AND a14=b9 AND b64=a4 AND b11=a38 AND b51=a3 AND b39=a54 AND a39=b46 AND a29=b5;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x47,x36,x39,x20,x37,x8,x13,x40,x62,x35,x5,x24,x46,x45,x57,x31,x38,x25,x34 FROM select5_t45,select5_t24,select5_t8,select5_t36,select5_t35,select5_t31,select5_t20,select5_t13,select5_t47,select5_t39,select5_t46,select5_t25,select5_t57,select5_t37,select5_t5,select5_t34,select5_t38,select5_t40,select5_t62 WHERE b47=a39 AND a47=b25 AND b46=a57 AND b57=a37 AND b37=a34 AND a38=b39 AND b35=a25 AND a46=b36 AND b31=a8 AND a40=6 AND a35=b62 AND b5=a20 AND a31=b34 AND a45=b20 AND b38=a13 AND a62=b45 AND b13=a36 AND a40=b24 AND b8=a24;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x55,x47,x16,x20,x5,x13,x60,x8,x37,x43,x27,x33,x45,x30,x57,x25,x10,x61,x48,x12,x56 FROM select5_t55,select5_t27,select5_t37,select5_t60,select5_t48,select5_t20,select5_t10,select5_t16,select5_t13,select5_t30,select5_t45,select5_t8,select5_t12,select5_t57,select5_t43,select5_t33,select5_t25,select5_t47,select5_t56,select5_t5,select5_t61 WHERE a13=b30 AND b60=a55 AND a33=4 AND a45=b37 AND a43=b47 AND b56=a37 AND a20=b10 AND b20=a60 AND b5=a56 AND a16=b13 AND b45=a47 AND a61=b27 AND a25=b57 AND b16=a33 AND a12=b61 AND b43=a57 AND b48=a10 AND a5=b8 AND b12=a30 AND b55=a8 AND a27=b25;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x35,x47,x17,x27,x14,x38,x11,x21,x28,x22,x3,x54,x19,x44,x55,x30,x29,x31,x8,x7,x24,x4,x32 FROM select5_t35,select5_t19,select5_t4,select5_t21,select5_t28,select5_t27,select5_t11,select5_t3,select5_t54,select5_t47,select5_t24,select5_t7,select5_t32,select5_t29,select5_t55,select5_t14,select5_t17,select5_t31,select5_t30,select5_t44,select5_t8,select5_t22,select5_t38 WHERE a3=b7 AND b29=a27 AND a11=b30 AND b24=a21 AND a55=b35 AND a14=9 AND a24=b3 AND b31=a44 AND a38=b8 AND a8=b32 AND a28=b17 AND a29=b38 AND b55=a31 AND b11=a35 AND a4=b21 AND b54=a7 AND a30=b22 AND a19=b4 AND a14=b47 AND a47=b44 AND b19=a32 AND a54=b28 AND b27=a22;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x63,x9,x33,x45,x56,x18,x32,x8,x39,x43,x31,x48,x58,x5,x51,x30,x17,x19,x62,x26,x4,x49,x25,x1,x40 FROM select5_t49,select5_t33,select5_t39,select5_t48,select5_t56,select5_t9,select5_t5,select5_t40,select5_t51,select5_t45,select5_t4,select5_t32,select5_t58,select5_t25,select5_t8,select5_t30,select5_t1,select5_t43,select5_t19,select5_t17,select5_t63,select5_t18,select5_t31,select5_t62,select5_t26 WHERE b40=a39 AND a1=b63 AND a18=b30 AND b5=a19 AND a49=b18 AND a43=b31 AND b1=a56 AND b25=a32 AND b17=a45 AND a58=b8 AND a48=b33 AND a26=b51 AND a17=b26 AND a5=b4 AND a43=10 AND b48=a8 AND a63=b58 AND b45=a62 AND b62=a31 AND b49=a9 AND b19=a33 AND b39=a30 AND b56=a25 AND b32=a51 AND b9=a4;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x34,x10,x12,x16,x27,x64,x50,x54,x62,x23,x22,x53,x52,x5,x19,x6,x14,x4,x18,x3,x28,x60,x56,x58,x7,x46 FROM select5_t64,select5_t16,select5_t28,select5_t34,select5_t58,select5_t3,select5_t4,select5_t7,select5_t62,select5_t22,select5_t19,select5_t14,select5_t10,select5_t12,select5_t60,select5_t18,select5_t6,select5_t46,select5_t52,select5_t50,select5_t27,select5_t56,select5_t23,select5_t53,select5_t54,select5_t5 WHERE b7=a52 AND a34=b22 AND b53=a23 AND b58=a56 AND b3=a16 AND a14=b6 AND a64=b62 AND a46=b10 AND b60=a28 AND a60=b12 AND b27=a12 AND a58=b54 AND a7=b46 AND a50=b34 AND a10=b14 AND a54=b4 AND a16=1 AND b50=a19 AND b52=a62 AND a4=b19 AND a53=b56 AND a27=b64 AND a6=b18 AND a22=b28 AND a18=b5 AND b23=a3;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x13,x3,x11,x6,x61,x10,x29,x28,x1,x4,x47,x30,x19,x48,x50,x12,x16,x57,x22,x39,x36,x20,x31,x15,x55,x21,x64,x38 FROM select5_t15,select5_t16,select5_t19,select5_t30,select5_t64,select5_t50,select5_t11,select5_t10,select5_t20,select5_t39,select5_t38,select5_t61,select5_t4,select5_t21,select5_t31,select5_t36,select5_t6,select5_t22,select5_t48,select5_t1,select5_t28,select5_t13,select5_t57,select5_t47,select5_t12,select5_t29,select5_t55,select5_t3 WHERE a29=b30 AND a47=b21 AND a38=b61 AND a30=b50 AND a48=b39 AND b4=a61 AND b15=a50 AND b48=a55 AND a36=b6 AND a3=b20 AND b64=a39 AND a6=b16 AND a57=b10 AND a11=b1 AND a31=b13 AND b57=a12 AND a64=b47 AND a22=1 AND b12=a4 AND a10=b29 AND b38=a16 AND a28=b3 AND b11=a20 AND a21=b31 AND b28=a15 AND b55=a22 AND a13=b36 AND a1=b19;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x44,x61,x33,x64,x45,x48,x14,x53,x12,x22,x51,x16,x31,x43,x11,x9,x7,x55,x32,x23,x62,x52,x37,x3,x19,x59,x5,x49,x20,x29 FROM select5_t20,select5_t19,select5_t44,select5_t3,select5_t32,select5_t16,select5_t29,select5_t23,select5_t61,select5_t64,select5_t55,select5_t48,select5_t31,select5_t59,select5_t52,select5_t62,select5_t11,select5_t22,select5_t45,select5_t37,select5_t33,select5_t9,select5_t7,select5_t14,select5_t43,select5_t51,select5_t53,select5_t49,select5_t5,select5_t12 WHERE a29=b3 AND b9=a33 AND a55=b5 AND a23=b31 AND a62=b52 AND a29=5 AND b16=a44 AND a43=b19 AND b22=a3 AND b59=a11 AND b7=a32 AND b45=a59 AND b44=a9 AND b37=a31 AND b48=a64 AND a52=b33 AND b20=a12 AND b32=a16 AND a14=b61 AND b43=a7 AND b51=a5 AND a22=b12 AND a61=b53 AND b23=a48 AND b11=a51 AND b55=a19 AND a37=b14 AND a49=b64 AND b49=a20 AND b62=a53;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x23,x57,x9,x18,x6,x42,x34,x21,x43,x27,x48,x38,x35,x4,x19,x30,x54,x64,x50,x17,x37,x10,x11,x29,x8,x22,x20,x32,x46,x12,x14,x61 FROM select5_t19,select5_t12,select5_t17,select5_t64,select5_t37,select5_t57,select5_t32,select5_t35,select5_t11,select5_t43,select5_t8,select5_t6,select5_t29,select5_t30,select5_t21,select5_t27,select5_t61,select5_t42,select5_t34,select5_t20,select5_t54,select5_t14,select5_t18,select5_t9,select5_t50,select5_t10,select5_t48,select5_t38,select5_t4,select5_t46,select5_t22,select5_t23 WHERE b43=a29 AND a64=b12 AND b9=a17 AND a19=b20 AND a22=b6 AND a14=b27 AND b42=a30 AND a42=b14 AND b21=a27 AND a50=b38 AND a46=b30 AND a6=b10 AND a10=b37 AND a35=b17 AND a34=4 AND b57=a32 AND a54=b29 AND b23=a4 AND b19=a8 AND a38=b46 AND b22=a23 AND b48=a12 AND b18=a37 AND a9=b32 AND b8=a18 AND a34=b4 AND a21=b64 AND a48=b35 AND b11=a57 AND b50=a43 AND a61=b54 AND a20=b61;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x13,x23,x6,x39,x22,x40,x16,x2,x27,x25,x9,x8,x56,x60,x11,x48,x28,x42,x7,x19,x5,x55,x20,x44,x18,x51,x36,x34,x38,x52,x64,x14,x3,x37 FROM select5_t22,select5_t34,select5_t39,select5_t37,select5_t44,select5_t56,select5_t48,select5_t42,select5_t16,select5_t38,select5_t55,select5_t51,select5_t14,select5_t19,select5_t40,select5_t52,select5_t7,select5_t60,select5_t3,select5_t9,select5_t27,select5_t5,select5_t6,select5_t2,select5_t18,select5_t8,select5_t64,select5_t20,select5_t36,select5_t25,select5_t23,select5_t13,select5_t11,select5_t28 WHERE a18=b44 AND a11=b2 AND a34=b28 AND b40=a2 AND b25=a38 AND b5=a40 AND a16=b27 AND a7=b6 AND b60=a20 AND a13=b48 AND a9=b51 AND a55=b3 AND a64=b13 AND a8=b14 AND a44=b7 AND b39=a56 AND a39=b52 AND a60=b38 AND a52=b23 AND a48=b8 AND a28=b20 AND b37=a6 AND a37=b34 AND a51=b19 AND a14=b56 AND a5=b9 AND b16=a25 AND a42=b36 AND b55=a27 AND a11=4 AND a3=b22 AND b42=a23 AND b18=a19 AND b64=a22;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x43,x31,x10,x8,x24,x13,x17,x53,x38,x52,x25,x2,x16,x47,x33,x18,x45,x57,x9,x3,x49,x46,x15,x55,x44,x34,x35,x56,x7,x4,x20,x36,x27,x42,x14,x1 FROM select5_t15,select5_t56,select5_t18,select5_t14,select5_t43,select5_t4,select5_t1,select5_t25,select5_t31,select5_t49,select5_t27,select5_t33,select5_t52,select5_t17,select5_t20,select5_t42,select5_t55,select5_t34,select5_t8,select5_t9,select5_t7,select5_t46,select5_t53,select5_t38,select5_t3,select5_t13,select5_t45,select5_t16,select5_t24,select5_t10,select5_t47,select5_t2,select5_t35,select5_t36,select5_t57,select5_t44 WHERE b57=a9 AND b53=a31 AND b52=a1 AND a47=b46 AND b16=a52 AND a7=b38 AND b2=a56 AND b17=a42 AND b55=a33 AND a57=b7 AND b24=a4 AND a17=b25 AND a27=b49 AND b35=a14 AND a13=b34 AND b31=a55 AND a15=b47 AND a46=b18 AND b27=a2 AND a36=b1 AND b13=a43 AND b42=a44 AND b14=a25 AND a49=b20 AND a36=4 AND b3=a34 AND b9=a3 AND a35=b8 AND a45=b4 AND b44=a10 AND a24=b56 AND a18=b10 AND b15=a53 AND b43=a16 AND a8=b45 AND b33=a38;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x1,x26,x3,x38,x50,x59,x44,x8,x52,x63,x35,x20,x49,x42,x2,x22,x29,x5,x11,x19,x27,x43,x4,x40,x9,x34,x18,x39,x56,x13,x54,x51,x23,x41,x28,x57,x48,x46 FROM select5_t23,select5_t59,select5_t49,select5_t38,select5_t52,select5_t34,select5_t43,select5_t9,select5_t13,select5_t5,select5_t28,select5_t39,select5_t63,select5_t20,select5_t57,select5_t3,select5_t44,select5_t29,select5_t22,select5_t41,select5_t18,select5_t4,select5_t51,select5_t48,select5_t54,select5_t1,select5_t40,select5_t2,select5_t46,select5_t27,select5_t11,select5_t56,select5_t19,select5_t26,select5_t50,select5_t42,select5_t35,select5_t8 WHERE a29=b11 AND b13=a38 AND b38=a2 AND b27=a46 AND a28=b52 AND a42=b34 AND a27=b2 AND a1=b46 AND a56=b51 AND a49=b29 AND b26=a44 AND b63=a20 AND b28=a5 AND a43=b3 AND a57=b22 AND a19=b42 AND b44=a39 AND b9=a8 AND b48=a40 AND a11=b18 AND a9=b40 AND a52=b19 AND b54=a3 AND a63=b23 AND a43=4 AND a50=b39 AND b56=a13 AND a35=b57 AND a26=b59 AND b35=a48 AND a54=b8 AND b4=a18 AND a59=b20 AND a23=b41 AND a22=b5 AND a4=b1 AND a34=b50 AND a41=b49;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x7,x12,x42,x26,x4,x19,x57,x32,x36,x48,x39,x34,x44,x17,x3,x49,x8,x46,x2,x31,x9,x56,x6,x29,x40,x51,x37,x55,x22,x16,x58,x27,x45,x18,x5,x53,x15,x47,x10,x30 FROM select5_t16,select5_t44,select5_t6,select5_t49,select5_t32,select5_t51,select5_t27,select5_t29,select5_t19,select5_t58,select5_t45,select5_t12,select5_t36,select5_t10,select5_t47,select5_t8,select5_t34,select5_t7,select5_t39,select5_t37,select5_t40,select5_t4,select5_t9,select5_t31,select5_t46,select5_t2,select5_t3,select5_t26,select5_t56,select5_t53,select5_t17,select5_t42,select5_t22,select5_t55,select5_t48,select5_t57,select5_t30,select5_t15,select5_t18,select5_t5 WHERE b45=a26 AND a55=b56 AND b8=a16 AND b10=a7 AND b34=a46 AND b19=a18 AND b26=a51 AND b7=a39 AND a12=b48 AND b46=a2 AND b5=a10 AND b16=a48 AND b12=a30 AND a34=b47 AND b22=a31 AND a27=b53 AND b44=a29 AND a40=b3 AND a47=b30 AND a58=b27 AND a8=b58 AND a42=b17 AND a32=b39 AND b4=a22 AND a37=b40 AND b2=a36 AND b55=a19 AND b36=a9 AND a17=b37 AND b49=a57 AND b42=a5 AND a53=b57 AND a56=b6 AND a31=9 AND a4=b51 AND b29=a3 AND b15=a44 AND b32=a45 AND b9=a15 AND a49=b18;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x21,x34,x50,x64,x36,x57,x2,x9,x41,x63,x33,x53,x37,x20,x35,x30,x44,x52,x13,x12,x14,x3,x28,x62,x43,x1,x5,x26,x51,x40,x42,x7,x10,x6,x29,x46,x55,x38,x18,x32,x15,x27 FROM select5_t12,select5_t7,select5_t52,select5_t37,select5_t6,select5_t14,select5_t51,select5_t18,select5_t33,select5_t28,select5_t13,select5_t43,select5_t3,select5_t2,select5_t42,select5_t34,select5_t53,select5_t63,select5_t21,select5_t44,select5_t9,select5_t27,select5_t35,select5_t38,select5_t20,select5_t1,select5_t26,select5_t62,select5_t46,select5_t55,select5_t41,select5_t57,select5_t64,select5_t50,select5_t40,select5_t5,select5_t10,select5_t15,select5_t36,select5_t29,select5_t32,select5_t30 WHERE a53=b46 AND b7=a51 AND b53=a20 AND b40=a18 AND a26=b27 AND a1=b55 AND a7=b2 AND a9=b28 AND a29=b36 AND a35=b5 AND a6=b30 AND b3=a41 AND b29=a3 AND a40=b52 AND a34=b37 AND b43=a10 AND b50=a57 AND a42=5 AND b26=a30 AND a15=b62 AND b14=a27 AND a46=b35 AND b41=a37 AND a43=b44 AND b32=a14 AND b63=a33 AND b20=a44 AND a21=b33 AND a63=b6 AND a52=b51 AND b57=a64 AND b21=a2 AND a32=b64 AND a50=b10 AND b12=a55 AND b13=a42 AND a12=b18 AND b15=a36 AND a13=b38 AND b34=a28 AND a5=b9 AND a38=b1;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x62,x38,x47,x43,x58,x50,x26,x55,x45,x25,x44,x6,x46,x23,x39,x35,x2,x18,x28,x15,x8,x29,x20,x37,x40,x49,x31,x5,x41,x17,x32,x13,x21,x1,x12,x61,x54,x30,x33,x51,x4,x60,x16,x14 FROM select5_t35,select5_t32,select5_t62,select5_t18,select5_t51,select5_t50,select5_t29,select5_t39,select5_t14,select5_t17,select5_t60,select5_t30,select5_t15,select5_t43,select5_t2,select5_t55,select5_t31,select5_t8,select5_t16,select5_t37,select5_t33,select5_t46,select5_t61,select5_t58,select5_t26,select5_t5,select5_t6,select5_t44,select5_t38,select5_t12,select5_t47,select5_t1,select5_t23,select5_t25,select5_t41,select5_t4,select5_t21,select5_t45,select5_t40,select5_t54,select5_t13,select5_t49,select5_t20,select5_t28 WHERE a29=b12 AND b23=a37 AND a33=b31 AND b38=a46 AND b25=a21 AND b46=a51 AND b5=a15 AND b58=a50 AND b1=a62 AND a30=b54 AND b33=a54 AND a41=b45 AND a6=b16 AND b15=a13 AND b17=a31 AND b20=a45 AND a55=b44 AND a32=b21 AND b50=a17 AND a20=b37 AND b41=a14 AND b6=a25 AND b30=a39 AND b28=a26 AND a35=9 AND b40=a5 AND a8=b61 AND a58=b4 AND a2=b29 AND b39=a61 AND b8=a35 AND a47=b49 AND a23=b2 AND b60=a49 AND b13=a28 AND a44=b26 AND a12=b18 AND a16=b14 AND a43=b55 AND b62=a18 AND a38=b43 AND a1=b47 AND b51=a4 AND a40=b32;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x39,x46,x23,x21,x2,x64,x59,x32,x22,x62,x17,x60,x5,x41,x58,x44,x27,x54,x13,x4,x12,x24,x36,x9,x14,x45,x53,x50,x33,x63,x28,x38,x7,x10,x30,x1,x61,x31,x29,x48,x15,x42,x37,x34,x3,x26 FROM select5_t22,select5_t13,select5_t2,select5_t41,select5_t42,select5_t23,select5_t61,select5_t50,select5_t30,select5_t62,select5_t17,select5_t59,select5_t37,select5_t7,select5_t63,select5_t64,select5_t36,select5_t4,select5_t60,select5_t15,select5_t21,select5_t27,select5_t33,select5_t3,select5_t24,select5_t32,select5_t34,select5_t44,select5_t46,select5_t9,select5_t14,select5_t53,select5_t39,select5_t26,select5_t38,select5_t12,select5_t48,select5_t10,select5_t1,select5_t5,select5_t31,select5_t45,select5_t54,select5_t29,select5_t58,select5_t28 WHERE b58=a53 AND b53=a24 AND b27=a63 AND b28=a15 AND a4=b34 AND a14=b48 AND a54=b61 AND a44=b37 AND b17=a12 AND a5=b23 AND b44=a17 AND a3=b50 AND b54=a1 AND a39=b14 AND b29=a46 AND b45=a30 AND a13=b62 AND b59=a23 AND a2=b12 AND b32=a37 AND b1=a34 AND a59=b3 AND b26=a22 AND b21=a27 AND a26=b39 AND a36=b15 AND a21=b60 AND b22=a64 AND b33=a7 AND b31=a42 AND b5=a41 AND a45=b38 AND b7=a58 AND a9=b63 AND b30=a33 AND a28=b24 AND b13=a29 AND b46=a61 AND a32=b36 AND a50=b10 AND a2=4 AND a60=b4 AND a48=b41 AND b9=a38 AND a31=b64 AND b42=a62;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x33,x8,x47,x30,x17,x39,x37,x9,x1,x7,x12,x29,x27,x50,x22,x44,x45,x31,x16,x15,x18,x62,x60,x6,x36,x11,x42,x58,x52,x56,x46,x49,x57,x21,x55,x19,x20,x2,x64,x10,x3,x43,x13,x25,x24,x4,x51,x41 FROM select5_t45,select5_t18,select5_t47,select5_t58,select5_t24,select5_t49,select5_t12,select5_t29,select5_t7,select5_t43,select5_t33,select5_t10,select5_t21,select5_t1,select5_t36,select5_t60,select5_t44,select5_t15,select5_t52,select5_t20,select5_t62,select5_t17,select5_t42,select5_t57,select5_t11,select5_t3,select5_t37,select5_t30,select5_t8,select5_t55,select5_t19,select5_t16,select5_t22,select5_t41,select5_t27,select5_t51,select5_t13,select5_t6,select5_t25,select5_t46,select5_t56,select5_t4,select5_t2,select5_t50,select5_t9,select5_t64,select5_t39,select5_t31 WHERE a31=b39 AND a30=b41 AND a60=b31 AND b58=a52 AND a22=b57 AND a8=b36 AND a11=b62 AND b24=a51 AND b19=a7 AND b55=a47 AND a58=b3 AND a64=b50 AND a3=b56 AND a27=9 AND a46=b33 AND a13=b46 AND a29=b9 AND b37=a20 AND b18=a43 AND a4=b22 AND a56=b29 AND a18=b13 AND b6=a39 AND b15=a50 AND b44=a1 AND a36=b49 AND a45=b8 AND b45=a10 AND a2=b43 AND b4=a24 AND a25=b42 AND b51=a16 AND b21=a33 AND a17=b60 AND b17=a44 AND a15=b47 AND a62=b16 AND b52=a6 AND a37=b10 AND a57=b30 AND a27=b1 AND a41=b64 AND b20=a42 AND a55=b2 AND b25=a12 AND a49=b7 AND a9=b11 AND b12=a21;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x1,x43,x21,x24,x55,x31,x7,x29,x50,x27,x19,x37,x23,x58,x8,x53,x10,x36,x35,x64,x49,x59,x40,x11,x47,x60,x42,x30,x5,x34,x15,x38,x3,x26,x20,x52,x51,x9,x48,x16,x61,x63,x25,x28,x18,x12,x62,x6,x46 FROM select5_t19,select5_t46,select5_t64,select5_t6,select5_t35,select5_t16,select5_t53,select5_t36,select5_t1,select5_t61,select5_t31,select5_t9,select5_t40,select5_t37,select5_t18,select5_t62,select5_t27,select5_t49,select5_t60,select5_t51,select5_t10,select5_t59,select5_t29,select5_t3,select5_t34,select5_t48,select5_t52,select5_t15,select5_t12,select5_t50,select5_t25,select5_t30,select5_t38,select5_t23,select5_t11,select5_t24,select5_t8,select5_t63,select5_t55,select5_t43,select5_t47,select5_t58,select5_t21,select5_t20,select5_t42,select5_t28,select5_t5,select5_t7,select5_t26 WHERE b50=a49 AND b15=a29 AND b48=a46 AND a60=b59 AND a26=b46 AND b5=a43 AND a20=b60 AND b24=a8 AND b42=a55 AND a25=b1 AND a50=b31 AND a35=b16 AND a47=b6 AND a34=b18 AND a1=b36 AND b25=a63 AND a11=b49 AND a10=b43 AND a27=b20 AND a31=b61 AND b47=a38 AND a36=b19 AND b27=a52 AND b37=a23 AND a53=b58 AND b40=a18 AND a37=b7 AND a62=b52 AND b9=a21 AND b23=a58 AND b62=a7 AND a48=b35 AND b26=a6 AND a59=b21 AND b10=a24 AND b11=a19 AND a28=b55 AND a5=b63 AND a38=3 AND b8=a16 AND b12=a61 AND a30=b28 AND a9=b29 AND b51=a64 AND a15=b3 AND b30=a51 AND a42=b53 AND b34=a12 AND a40=b64;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x45,x13,x44,x4,x11,x33,x50,x63,x20,x43,x18,x57,x7,x32,x25,x40,x21,x5,x29,x6,x8,x27,x24,x22,x9,x61,x30,x56,x41,x16,x34,x53,x62,x12,x54,x60,x35,x28,x17,x59,x23,x46,x47,x39,x2,x26,x37,x19,x42,x36,x51 FROM select5_t34,select5_t8,select5_t11,select5_t33,select5_t39,select5_t26,select5_t24,select5_t60,select5_t6,select5_t25,select5_t16,select5_t4,select5_t51,select5_t18,select5_t54,select5_t13,select5_t43,select5_t35,select5_t47,select5_t59,select5_t61,select5_t27,select5_t41,select5_t44,select5_t28,select5_t50,select5_t20,select5_t36,select5_t32,select5_t19,select5_t2,select5_t46,select5_t57,select5_t40,select5_t9,select5_t22,select5_t63,select5_t5,select5_t45,select5_t17,select5_t29,select5_t62,select5_t53,select5_t7,select5_t23,select5_t56,select5_t42,select5_t21,select5_t37,select5_t30,select5_t12 WHERE a63=b35 AND a34=b4 AND b27=a47 AND b11=a26 AND b34=a60 AND b16=a39 AND b6=a30 AND a7=b8 AND b25=a54 AND b63=a46 AND b32=a36 AND b50=a42 AND b22=a45 AND b37=a21 AND a57=b60 AND a29=b42 AND a19=b7 AND b61=a50 AND a13=b28 AND a12=b54 AND a40=b43 AND a37=b46 AND a56=b41 AND a18=b53 AND a32=b2 AND a6=b26 AND b24=a8 AND a12=10 AND b9=a17 AND b59=a44 AND b18=a22 AND b23=a53 AND b17=a61 AND b57=a51 AND b21=a27 AND b29=a25 AND a4=b19 AND a41=b39 AND b62=a28 AND b36=a5 AND a43=b13 AND a23=b20 AND a11=b5 AND b44=a20 AND b40=a16 AND b51=a2 AND a9=b30 AND a62=b47 AND b33=a59 AND a24=b45 AND b56=a33;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x47,x40,x16,x34,x58,x56,x22,x18,x25,x63,x23,x35,x24,x49,x9,x10,x37,x15,x38,x45,x30,x1,x27,x29,x2,x36,x54,x44,x50,x17,x31,x43,x55,x28,x61,x6,x8,x21,x64,x33,x7,x41,x51,x52,x53,x11,x14,x59,x19,x57,x4,x39,x48 FROM select5_t40,select5_t63,select5_t35,select5_t7,select5_t1,select5_t39,select5_t47,select5_t2,select5_t4,select5_t59,select5_t17,select5_t19,select5_t41,select5_t61,select5_t48,select5_t23,select5_t36,select5_t18,select5_t49,select5_t37,select5_t44,select5_t27,select5_t29,select5_t58,select5_t10,select5_t14,select5_t55,select5_t53,select5_t45,select5_t50,select5_t9,select5_t25,select5_t64,select5_t6,select5_t52,select5_t30,select5_t56,select5_t28,select5_t31,select5_t51,select5_t24,select5_t57,select5_t43,select5_t34,select5_t22,select5_t38,select5_t15,select5_t8,select5_t21,select5_t54,select5_t11,select5_t16,select5_t33 WHERE b14=a61 AND a63=b16 AND a44=b2 AND a21=b64 AND b45=a48 AND a28=b7 AND a24=b47 AND a25=6 AND a17=b56 AND a19=b37 AND a27=b31 AND b35=a14 AND b51=a43 AND b49=a47 AND b44=a41 AND b40=a4 AND b30=a52 AND b28=a2 AND b17=a22 AND a57=b27 AND b39=a40 AND a39=b34 AND a10=b43 AND b33=a59 AND b57=a38 AND b53=a31 AND a7=b4 AND a34=b19 AND b11=a45 AND a54=b23 AND b41=a51 AND a30=b54 AND a55=b58 AND b55=a9 AND a16=b24 AND a23=b59 AND b29=a6 AND b8=a49 AND a33=b21 AND a37=b36 AND a35=b15 AND a8=b1 AND b10=a58 AND a11=b22 AND b63=a56 AND b18=a29 AND b9=a53 AND a64=b48 AND b52=a15 AND b61=a36 AND a50=b38 AND a18=b50 AND b6=a25;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x31,x14,x3,x11,x41,x50,x2,x55,x33,x64,x46,x56,x17,x45,x61,x21,x4,x23,x36,x38,x13,x57,x43,x51,x63,x5,x25,x26,x53,x9,x58,x37,x10,x54,x28,x8,x30,x19,x29,x27,x52,x6,x35,x22,x62,x34,x15,x12,x44,x47,x20,x24,x42,x1,x60 FROM select5_t31,select5_t11,select5_t1,select5_t55,select5_t14,select5_t45,select5_t50,select5_t58,select5_t13,select5_t27,select5_t41,select5_t33,select5_t43,select5_t44,select5_t61,select5_t53,select5_t24,select5_t26,select5_t5,select5_t57,select5_t19,select5_t64,select5_t15,select5_t46,select5_t63,select5_t34,select5_t62,select5_t2,select5_t60,select5_t29,select5_t9,select5_t4,select5_t17,select5_t35,select5_t28,select5_t6,select5_t38,select5_t3,select5_t23,select5_t20,select5_t37,select5_t51,select5_t10,select5_t8,select5_t12,select5_t36,select5_t21,select5_t25,select5_t52,select5_t56,select5_t47,select5_t42,select5_t54,select5_t22,select5_t30 WHERE a60=b42 AND a35=b61 AND b20=a43 AND b24=a11 AND a58=b31 AND b51=a34 AND b3=a54 AND b5=a24 AND b17=a19 AND b29=a50 AND a12=b13 AND b54=a42 AND a2=b56 AND a51=b23 AND a31=b25 AND b27=a36 AND a4=b41 AND b11=a55 AND a17=b50 AND a47=b19 AND a56=b43 AND b53=a15 AND a8=b62 AND a9=b58 AND a14=b63 AND b37=a23 AND a30=b28 AND b6=a63 AND b57=a10 AND a25=b21 AND b9=a22 AND b26=a57 AND b12=a28 AND b4=a33 AND b1=a64 AND a45=b30 AND b55=a53 AND b33=a61 AND b14=a20 AND a44=3 AND b38=a21 AND b10=a5 AND a6=b22 AND b2=a37 AND b35=a44 AND a52=b34 AND a41=b36 AND b52=a1 AND a3=b8 AND a13=b47 AND a62=b64 AND a26=b46 AND b15=a38 AND a27=b45 AND a29=b60;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x2,x21,x34,x22,x53,x15,x51,x25,x54,x23,x4,x44,x26,x43,x14,x60,x40,x46,x62,x27,x19,x7,x39,x18,x45,x38,x49,x33,x35,x1,x31,x63,x12,x20,x10,x11,x3,x8,x58,x5,x24,x64,x59,x13,x41,x52,x30,x42,x36,x55,x57,x61,x56,x48,x6,x29,x50 FROM select5_t55,select5_t41,select5_t42,select5_t49,select5_t35,select5_t24,select5_t15,select5_t44,select5_t4,select5_t27,select5_t60,select5_t21,select5_t20,select5_t57,select5_t10,select5_t26,select5_t51,select5_t11,select5_t5,select5_t38,select5_t39,select5_t19,select5_t29,select5_t54,select5_t64,select5_t61,select5_t43,select5_t1,select5_t56,select5_t12,select5_t63,select5_t8,select5_t50,select5_t52,select5_t7,select5_t45,select5_t36,select5_t58,select5_t40,select5_t30,select5_t22,select5_t23,select5_t31,select5_t2,select5_t18,select5_t34,select5_t25,select5_t59,select5_t14,select5_t6,select5_t48,select5_t13,select5_t62,select5_t33,select5_t53,select5_t46,select5_t3 WHERE b38=a63 AND b3=a55 AND b30=a54 AND b31=a18 AND a24=b1 AND b52=a44 AND a52=b24 AND b33=a38 AND a34=b18 AND a39=b44 AND a5=b23 AND a49=b26 AND a1=b56 AND a57=b22 AND b51=a58 AND a29=b58 AND b36=a59 AND a2=b39 AND b6=a7 AND a15=b4 AND b49=a11 AND b29=a23 AND a21=b7 AND a60=b45 AND a41=b57 AND b12=a14 AND b60=a26 AND b2=a33 AND a25=b11 AND b61=a46 AND a61=b21 AND b25=a43 AND b20=a48 AND b46=a12 AND b43=a53 AND a64=2 AND a35=b10 AND a6=b40 AND b59=a64 AND a56=b19 AND a36=b15 AND b35=a19 AND a13=b27 AND a10=b5 AND b14=a3 AND a51=b53 AND b41=a8 AND b54=a20 AND b48=a62 AND b42=a22 AND a50=b13 AND b50=a4 AND b8=a30 AND b63=a27 AND a40=b62 AND a45=b34 AND a31=b55;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x64,x7,x36,x33,x8,x58,x5,x4,x38,x48,x25,x46,x44,x30,x6,x16,x47,x56,x54,x41,x43,x3,x60,x13,x22,x9,x59,x18,x19,x34,x50,x28,x53,x26,x27,x23,x63,x40,x20,x12,x11,x42,x10,x32,x49,x39,x51,x37,x1,x29,x62,x15,x52,x17,x61,x55,x57,x14,x2 FROM select5_t13,select5_t6,select5_t47,select5_t61,select5_t29,select5_t27,select5_t41,select5_t40,select5_t32,select5_t19,select5_t5,select5_t33,select5_t34,select5_t57,select5_t62,select5_t22,select5_t20,select5_t8,select5_t16,select5_t50,select5_t64,select5_t46,select5_t43,select5_t2,select5_t15,select5_t37,select5_t26,select5_t60,select5_t38,select5_t55,select5_t54,select5_t3,select5_t11,select5_t9,select5_t18,select5_t39,select5_t59,select5_t14,select5_t48,select5_t30,select5_t7,select5_t17,select5_t1,select5_t42,select5_t49,select5_t36,select5_t52,select5_t12,select5_t28,select5_t53,select5_t10,select5_t25,select5_t4,select5_t44,select5_t56,select5_t51,select5_t63,select5_t23,select5_t58 WHERE b51=a12 AND b18=a44 AND a52=b38 AND a23=b10 AND b4=a3 AND b6=a36 AND b16=a20 AND a49=b48 AND a13=b49 AND b2=a64 AND a29=b61 AND b28=a33 AND a9=b13 AND a22=b55 AND b17=a10 AND b60=a6 AND b7=a47 AND a4=b53 AND a48=b3 AND a8=b63 AND a42=b58 AND b33=a27 AND a61=b12 AND a28=b15 AND a30=b47 AND a38=b64 AND a32=b30 AND a54=b40 AND a25=b52 AND b29=a37 AND b42=a50 AND a11=2 AND b20=a57 AND b44=a43 AND b41=a7 AND a17=b39 AND a56=b8 AND a62=b14 AND a2=b59 AND a41=b36 AND a39=b54 AND a5=b34 AND b46=a63 AND a19=b26 AND b43=a46 AND a15=b22 AND b32=a53 AND a58=b57 AND b27=a1 AND b5=a18 AND b25=a40 AND a60=b62 AND a26=b50 AND a14=b23 AND b1=a34 AND b19=a55 AND a51=b56 AND b37=a11 AND a16=b9;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x26,x15,x30,x33,x5,x42,x4,x40,x52,x53,x58,x55,x64,x21,x35,x54,x61,x24,x19,x2,x59,x34,x1,x8,x16,x41,x57,x49,x11,x38,x12,x56,x17,x29,x37,x32,x18,x44,x27,x39,x48,x45,x47,x20,x50,x3,x62,x7,x13,x36,x46,x6,x23,x25,x60,x9,x22,x14,x10,x43,x63 FROM select5_t41,select5_t62,select5_t47,select5_t33,select5_t20,select5_t11,select5_t23,select5_t63,select5_t26,select5_t34,select5_t22,select5_t64,select5_t24,select5_t13,select5_t49,select5_t46,select5_t16,select5_t56,select5_t12,select5_t42,select5_t61,select5_t32,select5_t44,select5_t30,select5_t2,select5_t17,select5_t27,select5_t53,select5_t29,select5_t57,select5_t10,select5_t58,select5_t7,select5_t3,select5_t9,select5_t48,select5_t19,select5_t55,select5_t59,select5_t35,select5_t18,select5_t37,select5_t14,select5_t25,select5_t8,select5_t43,select5_t39,select5_t38,select5_t54,select5_t60,select5_t15,select5_t21,select5_t52,select5_t40,select5_t36,select5_t50,select5_t45,select5_t5,select5_t1,select5_t4,select5_t6 WHERE a33=b48 AND a47=b2 AND a61=b50 AND a52=b40 AND b56=a45 AND b60=a23 AND a13=b41 AND b9=a62 AND b6=a18 AND b55=a42 AND a55=b63 AND b61=a22 AND a36=b42 AND a15=b45 AND b4=a14 AND b29=a21 AND b52=a27 AND a64=b12 AND b23=a29 AND b22=a2 AND b15=a24 AND b8=a10 AND b39=a37 AND b5=a58 AND a26=b30 AND b21=a34 AND a53=b46 AND b27=a25 AND a8=b43 AND a6=b62 AND b57=a59 AND b58=a41 AND a48=b25 AND b38=a49 AND a46=b19 AND a20=b3 AND a39=b1 AND a43=b16 AND b34=a12 AND b53=a57 AND a38=b20 AND a50=b11 AND a9=b14 AND b49=a60 AND a40=b64 AND b47=a7 AND b44=a35 AND a30=b59 AND a26=1 AND b10=a3 AND b35=a54 AND a63=b37 AND a19=b36 AND a5=b24 AND b7=a44 AND b33=a11 AND b13=a17 AND b32=a1 AND b54=a4 AND a16=b17 AND a32=b18;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows
+
+SELECT x41,x10,x14,x56,x42,x57,x6,x4,x13,x8,x54,x33,x16,x17,x47,x23,x52,x25,x36,x28,x1,x9,x53,x64,x11,x34,x39,x7,x51,x30,x5,x46,x38,x2,x48,x50,x27,x49,x15,x31,x26,x62,x44,x37,x55,x59,x22,x40,x12,x3,x35,x63,x21,x61,x43,x60,x24,x29,x20,x58,x19,x32,x45 FROM select5_t22,select5_t24,select5_t39,select5_t64,select5_t52,select5_t62,select5_t35,select5_t10,select5_t55,select5_t6,select5_t40,select5_t12,select5_t8,select5_t5,select5_t2,select5_t29,select5_t37,select5_t54,select5_t56,select5_t32,select5_t41,select5_t25,select5_t51,select5_t63,select5_t19,select5_t49,select5_t53,select5_t23,select5_t9,select5_t31,select5_t7,select5_t11,select5_t28,select5_t26,select5_t48,select5_t45,select5_t15,select5_t43,select5_t36,select5_t57,select5_t20,select5_t4,select5_t44,select5_t38,select5_t50,select5_t60,select5_t16,select5_t13,select5_t42,select5_t61,select5_t34,select5_t47,select5_t3,select5_t33,select5_t59,select5_t27,select5_t30,select5_t46,select5_t1,select5_t58,select5_t17,select5_t21,select5_t14 WHERE a22=b54 AND b14=a55 AND a15=b49 AND a11=b37 AND b42=a5 AND a56=b55 AND a12=b30 AND a42=b31 AND b2=a48 AND b43=a57 AND a26=b3 AND b33=a51 AND b5=a59 AND b17=a41 AND a50=b36 AND a64=b1 AND b34=a30 AND a32=3 AND a37=b22 AND b38=a31 AND a47=b21 AND b64=a27 AND b63=a46 AND a1=b13 AND b20=a28 AND b23=a35 AND b24=a2 AND a20=b15 AND a54=b46 AND a34=b52 AND a3=b61 AND a14=b50 AND b26=a60 AND b4=a7 AND b27=a44 AND b45=a43 AND b12=a13 AND a40=b57 AND a45=b47 AND a49=b44 AND b28=a8 AND b7=a53 AND a29=b35 AND a58=b40 AND a10=b9 AND a33=b8 AND a38=b10 AND b60=a16 AND a25=b11 AND b48=a6 AND a36=b6 AND b51=a21 AND b16=a4 AND a32=b41 AND b39=a61 AND a62=b29 AND a63=b58 AND a52=b19 AND b59=a39 AND a24=b25 AND a17=b56 AND a23=b53 AND a19=b62;
+  error: Implicit joins are not supported
+  subscription: error: Implicit joins are not supported
+  reference: ok, 1 rows

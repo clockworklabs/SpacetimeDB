@@ -138,6 +138,10 @@ spacetimedb-engine = { path = "../engine", features = ["test"] }
 # Also as dev-dependencies for use in _this_ crate's tests.
 proptest.workspace = true
 pretty_assertions.workspace = true
+# Snapshots for the SQL corpus in `tests/sql_corpus.rs`.
+insta.workspace = true
+# The reference database for the SQL corpus in `tests/sql_corpus.rs`.
+rusqlite.workspace = true
 jsonwebtoken.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

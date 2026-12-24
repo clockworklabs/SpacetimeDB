@@ -1,0 +1,212 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+INSERT INTO guild (id, name) VALUES (102, 'green');
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM guild;
+  ok, 3 rows
+  columns: id, name
+    100, 'red'
+    101, 'blue'
+    102, 'green'
+  subscription: ok
+  reference: agrees
+
+INSERT INTO guild VALUES (103, 'gold');
+  error: The number of fields (0) in the INSERT does not match the number of columns (2) of the table `guild`
+  reference: ok, 0 rows
+
+INSERT INTO guild (name, id) VALUES ('grey', 104);
+  error: Unexpected type: (expected) String != U64 (inferred)
+  reference: ok, 0 rows
+
+SELECT * FROM guild;
+  ok, 3 rows
+  columns: id, name
+    100, 'red'
+    101, 'blue'
+    102, 'green'
+  subscription: ok
+  reference: agrees
+
+INSERT INTO guild (id, name) VALUES (105, 'a'), (106, 'b');
+  ok, 0 rows
+  reference: agrees
+
+INSERT INTO guild (id) VALUES (107);
+  error: The number of fields (1) in the INSERT does not match the number of columns (2) of the table `guild`
+  reference: ok, 0 rows
+
+INSERT INTO guild (id, name) VALUES (108);
+  error: Inserting a row with 1 values into `guild` which has 2 fields
+  reference: error: 1 values for 2 columns
+
+INSERT INTO guild (id, name) VALUES ('x', 'y');
+  error: Unexpected type: (expected) String != U64 (inferred)
+  reference: ok, 0 rows
+
+INSERT INTO guild (id, name) VALUES (-1, 'negative');
+  error: The literal expression `-1` cannot be parsed as type `U64`
+  reference: ok, 0 rows
+
+INSERT INTO guild (id, nope) VALUES (109, 'z');
+  ok, 0 rows
+  reference: DISAGREES, error: table guild has no column named nope
+  known bug: INSERT checks only the length of the column list, so names are ignored and values are taken in table order
+
+INSERT INTO guild (id, id) VALUES (110, 111);
+  ok, 0 rows
+  reference: DISAGREES, 0 rows
+  known bug: INSERT checks only the length of the column list, so a column can be listed twice
+
+INSERT INTO guild VALUES (112);
+  error: The number of fields (0) in the INSERT does not match the number of columns (2) of the table `guild`
+  reference: error: table guild has 2 columns but 1 values were supplied
+
+INSERT INTO guild VALUES ('x', 'y');
+  error: The number of fields (0) in the INSERT does not match the number of columns (2) of the table `guild`
+  reference: ok, 0 rows
+
+INSERT INTO guild VALUES (113, 'm'), (114, 'n');
+  error: The number of fields (0) in the INSERT does not match the number of columns (2) of the table `guild`
+  reference: ok, 0 rows
+
+INSERT INTO nope (id) VALUES (1);
+  error: no such table: `nope`. If the table exists, it may be marked private.
+  reference: error: no such table: nope
+
+INSERT INTO membership (player_id, guild_id) VALUES (4, 101);
+  ok, 0 rows
+  reference: agrees
+
+INSERT INTO item (id, owner_id, kind, qty, weight) VALUES (15, 4, 'bow', 1, 1.5);
+  ok, 0 rows
+  reference: agrees
+
+INSERT INTO guild (id, name) SELECT id, name FROM player;
+  error: Unsupported INSERT expression: SELECT id, name FROM player
+  reference: ok, 0 rows
+
+SELECT * FROM guild;
+  ok, 7 rows
+  columns: id, name
+    100, 'red'
+    101, 'blue'
+    102, 'green'
+    105, 'a'
+    106, 'b'
+    109, 'z'
+    110, '111'
+  subscription: ok
+  reference: agrees
+
+UPDATE player SET level = 6 WHERE id = 1;
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM player WHERE id = 1;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 6, 120, 1
+  subscription: ok
+  reference: agrees
+
+UPDATE player SET level = 4, score = 1 WHERE name = 'bob';
+  ok, 0 rows
+  reference: agrees
+
+UPDATE player SET active = false WHERE level > 4;
+  ok, 0 rows
+  reference: agrees
+
+UPDATE player SET name = 'zed' WHERE id = 99;
+  ok, 0 rows
+  reference: agrees
+
+UPDATE player SET score = 0;
+  ok, 0 rows
+  reference: agrees
+
+UPDATE player SET level = level + 1 WHERE id = 2;
+  error: Unsupported column/variable assignment expression: level + 1
+  reference: ok, 0 rows
+
+UPDATE player SET level = 'high' WHERE id = 2;
+  error: Unexpected type: (expected) String != U32 (inferred)
+  reference: ok, 0 rows
+
+UPDATE player SET nope = 1 WHERE id = 2;
+  error: `player` does not have a field `nope`
+  reference: error: no such column: nope
+
+UPDATE player SET name = 'dan' WHERE id = 4 AND active = true;
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM player;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 6, 0, 0
+    2, 'bob', 4, 0, 1
+    3, 'cy', 5, 0, 0
+    4, 'dan', 1, 0, 1
+    5, 'ann', 2, 0, 0
+  subscription: ok
+  reference: agrees
+
+DELETE FROM item WHERE id = 14;
+  ok, 0 rows
+  reference: agrees
+
+DELETE FROM item WHERE kind = 'potion' AND qty < 5;
+  ok, 0 rows
+  reference: agrees
+
+DELETE FROM item WHERE id = 999;
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM item;
+  ok, 4 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    11, 1, 'potion', 5, 0.25
+    13, 3, 'shield', 1, 6.0
+    15, 4, 'bow', 1, 1.5
+  subscription: ok
+  reference: agrees
+
+DELETE FROM membership WHERE guild_id = 100 OR player_id = 3;
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM membership;
+  ok, 1 rows
+  columns: player_id, guild_id
+    4, 101
+  subscription: ok
+  reference: agrees
+
+DELETE FROM guild WHERE nope = 1;
+  error: `nope` is not in scope
+  reference: error: no such column: nope in DELETE FROM guild WHERE nope = 1 at offset 24
+
+DELETE FROM guild;
+  ok, 0 rows
+  reference: agrees
+
+SELECT * FROM guild;
+  ok, 0 rows
+  columns: id, name
+  subscription: ok
+  reference: agrees
+
+SELECT COUNT(*) AS n FROM guild;
+  ok, 1 rows
+  columns: n
+    0
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees

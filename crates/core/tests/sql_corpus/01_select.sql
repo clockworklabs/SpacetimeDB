@@ -1,0 +1,24 @@
+-- Projections and whole-table reads.
+SELECT * FROM player;
+SELECT player.* FROM player;
+SELECT p.* FROM player p;
+SELECT p.* FROM player AS p;
+SELECT id FROM player;
+SELECT id, name FROM player;
+SELECT name, id FROM player;
+SELECT p.id, p.name FROM player p;
+SELECT id AS player_id FROM player;
+SELECT id player_id FROM player;
+SELECT name AS n, level AS l FROM player;
+SELECT *, id FROM player;
+SELECT id, * FROM player;
+SELECT id, id FROM player;
+SELECT 1 FROM player;
+SELECT 'x' FROM player;
+SELECT 1;
+SELECT 1 + 1;
+SELECT name FROM player WHERE id = 1;
+SELECT weight FROM item;
+SELECT DISTINCT name FROM player;
+SELECT DISTINCT level FROM player;
+SELECT ALL name FROM player;

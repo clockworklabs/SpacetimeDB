@@ -1,0 +1,226 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM web_request;
+  ok, 2 rows
+  columns: id, uri
+    1, 'https://example.com/a'
+    2, 'https://example.com/b'
+  subscription: ok
+  reference: agrees
+
+SELECT web_request.* FROM web_request JOIN known_identity WHERE known_identity.identity = :sender;
+  ok, 2 rows
+  columns: id, uri
+    1, 'https://example.com/a'
+    2, 'https://example.com/b'
+  subscription: error: Subscriptions require indexes on join columns
+  reference: not compared (the reference has no :sender)
+
+INSERT INTO agent (identity) VALUES (0x0000000000000000000000000000000000000000000000000000000000000007);
+  ok, 0 rows
+  reference: not compared (the reference reads the hex literal as the number 7)
+
+SELECT * FROM agent;
+  ok, 2 rows
+  columns: identity
+    '0x0000000000000000000000000000000000000000000000000000000000000001'
+    '0x0000000000000000000000000000000000000000000000000000000000000007'
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM chess_move WHERE match_id = 1;
+  ok, 3 rows
+  columns: id, match_id, move_index, algebraic_notation
+    1, 1, 1, 'e5'
+    2, 1, 0, 'e4'
+    4, 1, 2, 'Nf3'
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM comment WHERE match_id = 1;
+  ok, 2 rows
+  columns: id, match_id, text, posted_at
+    1, 1, 'a classic opening', '2026-01-05T10:00:01+00:00'
+    2, 1, 'and the reply', '2026-01-05T10:00:09+00:00'
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM chess_move WHERE match_id = 1 ORDER BY move_index;
+  error: Unsupported: SELECT * FROM chess_move WHERE match_id = 1 ORDER BY move_index
+  subscription: error: Unsupported: SELECT * FROM chess_move WHERE match_id = 1 ORDER BY move_index
+  reference: ok, 3 rows
+
+SELECT * FROM comment WHERE match_id = 1 ORDER BY posted_at DESC;
+  error: Unsupported: SELECT * FROM comment WHERE match_id = 1 ORDER BY posted_at DESC
+  subscription: error: Unsupported: SELECT * FROM comment WHERE match_id = 1 ORDER BY posted_at DESC
+  reference: ok, 2 rows
+
+select * from gym_user;
+  ok, 4 rows
+  columns: identity, name, service, is_admin
+    '0x0000000000000000000000000000000000000000000000000000000000000000', 'kris', NULL, 1
+    '0x0000000000000000000000000000000000000000000000000000000000000001', 'ana', 'yoga', 0
+    '0x0000000000000000000000000000000000000000000000000000000000000002', 'ben', 'spin', 0
+    '0x0000000000000000000000000000000000000000000000000000000000000003', 'cal', NULL, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM gym_user WHERE identity = :sender;
+  ok, 1 rows
+  columns: identity, name, service, is_admin
+    '0x0000000000000000000000000000000000000000000000000000000000000000', 'kris', NULL, 1
+  subscription: ok
+  reference: not compared (the reference has no :sender)
+
+SELECT * FROM gym_user WHERE service IS NOT NULL;
+  error: Unsupported expression: service IS NOT NULL
+  subscription: error: Unsupported expression: service IS NOT NULL
+  reference: ok, 2 rows
+
+SELECT * FROM gym_user WHERE service IS NOT NULL ORDER BY name;
+  error: Unsupported: SELECT * FROM gym_user WHERE service IS NOT NULL ORDER BY name
+  subscription: error: Unsupported: SELECT * FROM gym_user WHERE service IS NOT NULL ORDER BY name
+  reference: ok, 2 rows
+
+SELECT * FROM appointment WHERE client = :sender AND starts_at >= '2026-01-05T00:00:00+00:00' AND starts_at < '2026-01-12T00:00:00+00:00';
+  ok, 1 rows
+  columns: id, client, provider, starts_at
+    1, '0x0000000000000000000000000000000000000000000000000000000000000000', '0x0000000000000000000000000000000000000000000000000000000000000001', '2026-01-05T09:00:00+00:00'
+  subscription: ok
+  reference: not compared (the reference has no :sender)
+
+SELECT * FROM appointment WHERE starts_at >= '2026-01-05T00:00:00+00:00' AND starts_at < '2026-01-12T00:00:00+00:00';
+  ok, 2 rows
+  columns: id, client, provider, starts_at
+    1, '0x0000000000000000000000000000000000000000000000000000000000000000', '0x0000000000000000000000000000000000000000000000000000000000000001', '2026-01-05T09:00:00+00:00'
+    2, '0x0000000000000000000000000000000000000000000000000000000000000003', '0x0000000000000000000000000000000000000000000000000000000000000001', '2026-01-07T18:30:00+00:00'
+  subscription: ok
+  reference: agrees
+
+SELECT a.id, a.client, a.provider, a.starts_at, c.name AS client_name, p.name AS provider_name, p.service FROM appointment a LEFT JOIN gym_user c ON c.identity = a.client LEFT JOIN gym_user p ON p.identity = a.provider WHERE a.client = :sender OR a.provider = :sender;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: not compared (the reference has no :sender)
+
+SELECT a.id, a.client, a.provider, a.starts_at, c.name AS client_name, p.name AS provider_name, p.service FROM appointment a LEFT JOIN gym_user c ON c.identity = a.client LEFT JOIN gym_user p ON p.identity = a.provider;
+  error: Non-inner joins are not supported
+  subscription: error: Non-inner joins are not supported
+  reference: ok, 5 rows
+
+SELECT * FROM appointment ORDER BY starts_at;
+  error: Unsupported: SELECT * FROM appointment ORDER BY starts_at
+  subscription: error: Unsupported: SELECT * FROM appointment ORDER BY starts_at
+  reference: ok, 5 rows
+
+SELECT date_trunc('week', starts_at) AS week_start, COUNT(*) AS sessions FROM appointment WHERE EXISTS (SELECT 1 FROM gym_user WHERE identity = :sender AND is_admin = true) GROUP BY date_trunc('week', starts_at);
+  error: Unsupported: SELECT date_trunc('week', starts_at) AS week_start, COUNT(*) AS sessions FROM appointment WHERE EXISTS (SELECT 1 FROM gym_user WHERE identity = :sender AND is_admin = true) GROUP BY date_trunc('week', starts_at)
+  subscription: error: Unsupported SELECT: SELECT date_trunc('week', starts_at) AS week_start, COUNT(*) AS sessions FROM appointment WHERE EXISTS (SELECT 1 FROM gym_user WHERE identity = :sender AND is_admin = true) GROUP BY date_trunc('week', starts_at)
+  reference: not compared (the reference has no :sender and no date_trunc)
+
+DELETE FROM settings WHERE id = 0;
+  ok, 0 rows
+  reference: agrees
+
+INSERT INTO settings (id, wikipedia_contact) VALUES (0, 'someone@example.com');
+  ok, 0 rows
+  reference: agrees
+
+SELECT wikipedia_contact FROM settings;
+  ok, 1 rows
+  columns: wikipedia_contact
+    'someone@example.com'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT * FROM edit WHERE live = true;
+  ok, 8 rows
+  columns: rc_id, page_id, user_name, is_bot, old_len, new_len, edited_at, live, in_argument
+    1, 7, 'ada', 0, 100, 160, '2026-01-05T12:00:00+00:00', 1, 1
+    2, 7, 'bo', 0, 160, 100, '2026-01-05T12:01:00+00:00', 1, 1
+    3, 7, 'ada', 0, 100, 160, '2026-01-05T12:02:00+00:00', 1, 1
+    4, 7, 'bo', 0, 160, 100, '2026-01-05T12:03:00+00:00', 1, 1
+    5, 7, 'fixbot', 1, 100, 101, '2026-01-05T12:04:00+00:00', 1, 1
+    6, 8, 'cy', 0, 2000, 2500, '2026-01-05T12:05:00+00:00', 1, 0
+    7, 8, 'ada', 0, 2500, 2400, '2026-01-05T12:06:00+00:00', 1, 0
+    8, 9, 'cy', 0, 0, 300, '2026-01-05T12:07:00+00:00', 1, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM edit WHERE page_id = 7;
+  ok, 5 rows
+  columns: rc_id, page_id, user_name, is_bot, old_len, new_len, edited_at, live, in_argument
+    1, 7, 'ada', 0, 100, 160, '2026-01-05T12:00:00+00:00', 1, 1
+    2, 7, 'bo', 0, 160, 100, '2026-01-05T12:01:00+00:00', 1, 1
+    3, 7, 'ada', 0, 100, 160, '2026-01-05T12:02:00+00:00', 1, 1
+    4, 7, 'bo', 0, 160, 100, '2026-01-05T12:03:00+00:00', 1, 1
+    5, 7, 'fixbot', 1, 100, 101, '2026-01-05T12:04:00+00:00', 1, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM article_preview WHERE page_id = 7;
+  ok, 1 rows
+  columns: page_id, title, description
+    7, 'Pluto', 'dwarf planet'
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM edit WHERE in_argument = true;
+  ok, 5 rows
+  columns: rc_id, page_id, user_name, is_bot, old_len, new_len, edited_at, live, in_argument
+    1, 7, 'ada', 0, 100, 160, '2026-01-05T12:00:00+00:00', 1, 1
+    2, 7, 'bo', 0, 160, 100, '2026-01-05T12:01:00+00:00', 1, 1
+    3, 7, 'ada', 0, 100, 160, '2026-01-05T12:02:00+00:00', 1, 1
+    4, 7, 'bo', 0, 160, 100, '2026-01-05T12:03:00+00:00', 1, 1
+    5, 7, 'fixbot', 1, 100, 101, '2026-01-05T12:04:00+00:00', 1, 1
+  subscription: ok
+  reference: agrees
+
+SELECT article_preview.* FROM edit JOIN article_preview ON edit.page_id = article_preview.page_id WHERE edit.live = true;
+  ok, 7 rows
+  columns: page_id, title, description
+    7, 'Pluto', 'dwarf planet'
+    7, 'Pluto', 'dwarf planet'
+    7, 'Pluto', 'dwarf planet'
+    7, 'Pluto', 'dwarf planet'
+    7, 'Pluto', 'dwarf planet'
+    8, 'Tea', NULL
+    8, 'Tea', NULL
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM article_preview WHERE page_id IN (SELECT page_id FROM edit WHERE live = true);
+  error: Unsupported expression: page_id IN (SELECT page_id FROM edit WHERE live = true)
+  subscription: error: Unsupported expression: page_id IN (SELECT page_id FROM edit WHERE live = true)
+  reference: ok, 2 rows
+
+SELECT * FROM edit WHERE live = true ORDER BY edited_at, rc_id;
+  error: Unsupported: SELECT * FROM edit WHERE live = true ORDER BY edited_at, rc_id
+  subscription: error: Unsupported: SELECT * FROM edit WHERE live = true ORDER BY edited_at, rc_id
+  reference: ok, 8 rows
+
+SELECT SUM(new_len - old_len) FROM edit WHERE page_id = 7;
+  error: Aggregate expressions must have column aliases
+  subscription: error: Aggregate expressions must have column aliases
+  reference: ok, 1 rows
+
+SELECT page_id, COUNT(*) AS edits FROM edit WHERE live = true AND is_bot = false GROUP BY page_id ORDER BY edits DESC, page_id LIMIT 2;
+  error: Unsupported: SELECT page_id, COUNT(*) AS edits FROM edit WHERE live = true AND is_bot = false GROUP BY page_id ORDER BY edits DESC, page_id LIMIT 2
+  subscription: error: Unsupported: SELECT page_id, COUNT(*) AS edits FROM edit WHERE live = true AND is_bot = false GROUP BY page_id ORDER BY edits DESC, page_id LIMIT 2
+  reference: ok, 2 rows
+
+SELECT page_id, user_name, COUNT(*) AS reverts FROM edit WHERE in_argument = true AND is_bot = false GROUP BY page_id, user_name HAVING COUNT(*) >= 2 ORDER BY page_id, reverts DESC, user_name;
+  error: Unsupported: SELECT page_id, user_name, COUNT(*) AS reverts FROM edit WHERE in_argument = true AND is_bot = false GROUP BY page_id, user_name HAVING COUNT(*) >= 2 ORDER BY page_id, reverts DESC, user_name
+  subscription: error: Unsupported: SELECT page_id, user_name, COUNT(*) AS reverts FROM edit WHERE in_argument = true AND is_bot = false GROUP BY page_id, user_name HAVING COUNT(*) >= 2 ORDER BY page_id, reverts DESC, user_name
+  reference: ok, 2 rows
+
+SELECT * FROM entity_position WHERE transform.position.x <= (0 + 10) AND transform.position.x >= (0 - 10) AND transform.position.z <= (0 + 10) AND transform.position.z >= (0 - 10);
+  error: Unsupported binary operator: +
+  subscription: error: Unsupported binary operator: +
+  reference: not compared (the reference has no nested columns)
+
+SELECT * FROM entity_position WHERE transform.position.x > (0 + 10) OR transform.position.x < (0 - 10) OR transform.position.z > (0 + 10) OR transform.position.z < (0 - 10);
+  error: Unsupported binary operator: +
+  subscription: error: Unsupported binary operator: +
+  reference: not compared (the reference has no nested columns)
