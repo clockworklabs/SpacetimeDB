@@ -15,7 +15,7 @@ use crate::{
     error::{self, source_chain},
     index::IndexError,
     payload::Decoder,
-    repo::{self, Repo, SegmentLen as _, TxOffsetIndex},
+    repo::{self, Repo, TxOffsetIndex},
     segment::{self, FileLike, Transaction, Writer},
     Commit, Encode, Options, DEFAULT_LOG_FORMAT_VERSION,
 };
@@ -67,6 +67,13 @@ impl<R: Repo, T> Generic<R, T> {
                 info!("repo {}: resuming last segment: {}", repo, last);
                 match repo::resume_segment_writer(&repo, opts, last)? {
                     repo::ResumedSegment::Empty => {
+                        // Removing the tail would make a zeroed predecessor look like
+                        // an interrupted first write, even on a later retry.
+                        if let Some(&prev) = tail.last() {
+                            let mut reader = repo.open_segment_reader(prev)?;
+                            let version = DEFAULT_LOG_FORMAT_VERSION;
+                            repo::segment_is_empty(&repo, prev, &mut reader, version)?;
+                        }
                         repo.remove_segment(last)?;
                         continue;
                     }
@@ -383,8 +390,7 @@ struct MostRecentNonEmptySegment<R> {
     segment_reader: R,
 }
 
-/// Open the most recent segment in `repo` that is larger than
-/// [segment::Header::LEN].
+/// Open the most recent non-empty segment in `repo`.
 ///
 /// Note that there should be at most one empty segment in the log. We may,
 /// however, want to be lenient on this read-only path, so the number of
@@ -402,7 +408,7 @@ fn open_newest_non_empty_segment<R: Repo>(repo: R) -> io::Result<Option<MostRece
         };
         segment_offset = last;
         segment_reader = repo.open_segment_reader(segment_offset)?;
-        if segment_reader.segment_len()? > segment::Header::LEN as u64 {
+        if !repo::segment_is_empty(&repo, last, &mut segment_reader, DEFAULT_LOG_FORMAT_VERSION)? {
             break;
         } else {
             empty_segments += 1;
@@ -462,14 +468,12 @@ impl CommittedMeta {
         };
         let offset_index = repo.get_offset_index(segment_offset).ok();
         match segment::Metadata::extract(segment_offset, &mut segment_reader, offset_index.as_ref()) {
+            Ok(metadata) if metadata.tx_range.is_empty() => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("repo {repo}: no valid commits in segment {segment_offset}"),
+            )),
             // Segment is intact.
-            Ok(metadata) if empty_segments <= 1 => {
-                assert!(
-                    !metadata.tx_range.is_empty(),
-                    "segment was promised to be non-empty but contains zero transactions"
-                );
-                Ok(Some(CommittedMeta::Complete { metadata }))
-            }
+            Ok(metadata) if empty_segments <= 1 => Ok(Some(CommittedMeta::Complete { metadata })),
             // Segment is good, but there are too many empty segments.
             Ok(metadata) => Ok(Some(CommittedMeta::Prefix {
                 metadata,
