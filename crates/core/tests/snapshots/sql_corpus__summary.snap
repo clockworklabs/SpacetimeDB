@@ -23,5 +23,6 @@ file                  SQLite runs      we run  we can subscribe to  known bugs
 09_errors                      23    2   (9%)      2 of  20  (10%)           0
 10_cookbook                    26   15  (58%)     11 of  23  (48%)           0
 11_sqllogictest               137    0   (0%)      0 of 137   (0%)           0
+12_quoted_names                 7    6  (86%)      2 of   5  (40%)           2
 
-total                         415  125  (30%)     76 of 382  (20%)           2
+total                         422  131  (31%)     78 of 387  (20%)           4

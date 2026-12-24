@@ -1086,6 +1086,7 @@ corpus_tests! {
     errors => "09_errors",
     cookbook => "10_cookbook",
     sqllogictest => "11_sqllogictest",
+    quoted_names => "12_quoted_names",
 }
 
 /// How complete our SQL support is, measured against the corpus.
