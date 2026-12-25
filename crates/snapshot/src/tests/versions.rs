@@ -203,6 +203,26 @@ fn assert_restored(root: &SnapshotsPath, offset: TxOffset, bytes: &[u8], row: u6
 }
 
 #[test]
+fn local_v1_capture_reuses_pages_and_blobs() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let manifest = capture(&root, Version::V1, OFFSET, b"unchanged", 123)?;
+    let parent = manifest.into_parent_repo(&root.snapshot_dir(OFFSET))?;
+    let dir = root.snapshot_dir(OFFSET + 1);
+    dir.create()?;
+    let mut child = Snapshot::V1(v1::Snapshot::new(v0_manifest(OFFSET + 1))).into_writable(&dir)?;
+    let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
+    let mut tables = [new_table(TABLE, &storage)];
+    tables[0].insert(storage.blobs(), &product![123_u64])?;
+    storage.blobs().insert(EvictionPolicy::Disk, b"unchanged").unwrap();
+    let mut count = CountCreated::default();
+    child.write_objects(Some(&parent), tables.iter_mut(), storage.blobs().scan(), &mut count)?;
+    assert_eq!(count.objects_hardlinked, 2);
+    assert_eq!(count.objects_written, 0);
+    Ok(())
+}
+
+#[test]
 fn v1_writes_separate_page_and_blob_namespaces() -> anyhow::Result<()> {
     let temp = tempdir()?;
     let root = SnapshotsPath::from_path_unchecked(temp.path());
