@@ -467,6 +467,10 @@ pub enum TableNotEmptyError {
 
 // Public API:
 impl Table {
+
+    pub fn is_tiered(&self) -> bool {
+        !matches!(self.eviction_policy, EvictionPolicy::Never)
+    }
     /// Exempt a newly constructed system table from the memory limit.
     /// Its allocations still contribute to budget usage.
     pub fn with_memory_limit_exemption(mut self) -> Self {

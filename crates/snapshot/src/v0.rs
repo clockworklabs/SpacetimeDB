@@ -17,8 +17,7 @@ use spacetimedb_table::{
 };
 
 use crate::{
-    common, remote::ObjectProvider, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages,
+    BlobEntry, IndexEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics, TableEntry, TablePages, common, remote::ObjectProvider,
 };
 
 pub const SNAPSHOT_VERSION: u8 = 0;
@@ -52,6 +51,8 @@ pub struct Snapshot {
     /// It's necessary to store the table ID rather than relying on order
     /// because table IDs may be sparse (and will be, once we reserve a bunch of system table ids).
     pub(crate) tables: Vec<TableEntry>,
+
+    pub(crate) indexes: Vec<IndexEntry>,
 }
 
 impl Snapshot {
@@ -78,6 +79,7 @@ impl Snapshot {
     ) -> Result<(), SnapshotError> {
         let on_blob_write = |entry| self.blobs.push(entry);
         let on_table_write = |entry| self.tables.push(entry);
+        let on_index_write = |entry| self.indexes.push(entry);
 
         let parent = parent.map(|repo| &repo.inner);
         common::write_blobs(&repo.inner, parent, on_blob_write, counter, blobs)?;

@@ -1,10 +1,5 @@
 use std::{
-    collections::BTreeMap,
-    ffi::OsStr,
-    fs::{self, File},
-    io::{self, Write as _},
-    num::NonZeroUsize,
-    time::Instant,
+    collections::BTreeMap, ffi::OsStr, fs::{self, File}, io::{self, Write as _}, marker::PhantomData, num::NonZeroUsize, time::Instant,
 };
 
 use spacetimedb_durability::TxOffset;
@@ -19,18 +14,14 @@ use spacetimedb_paths::{
     FromPathUnchecked as _,
 };
 use spacetimedb_primitives::TableId;
+use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
-    blob_store::BlobHash,
-    page::Page,
-    page_pool::PagePool,
-    table::Table,
-    tiered::{BlobMap, BlobScan},
+    blob_store::BlobHash, indexes::RowPointer, page::Page, page_pool::PagePool, table::Table, table_index::{IndexPageHash, TableIndex}, tiered::{BlobMap, BlobScan},
 };
 use tempfile::NamedTempFile;
 
 use crate::{
-    v0, v1, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages, MAGIC, SNAPSHOT_DIR_EXT, ZERO_HASH_DENOTING_ABSENT_PAGE,
+    BlobEntry, FileOrDirPath, MAGIC, ObjectType, ParentRepo, SNAPSHOT_DIR_EXT, Snapshot, SnapshotError, SnapshotReadKindMetrics, TableEntry, TablePages, ZERO_HASH_DENOTING_ABSENT_PAGE, v0, v1,
 };
 
 pub(crate) fn read_from_file(path: &SnapshotFilePath) -> Result<(blake3::Hash, Snapshot, CompressType), SnapshotError> {
@@ -314,6 +305,73 @@ pub(crate) fn write_tables<'a>(
             table_id: table.schema.table_id,
             pages,
         });
+    }
+
+    Ok(())
+}
+
+
+
+#[derive(Debug, Serialize, Deserialize)]
+struct IndexKey {
+    key: Box<[u8]>,
+    row: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PointerMapKey {
+    row_hash: u64,
+    row: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Child<PhysicalKey> {
+    first_key: PhysicalKey,
+    page: IndexPageHash,
+}
+
+#[derive(Debug)]
+enum RunPage<PhysicalKey> {
+    Leaf(PageItems<PhysicalKey>),
+    Directory(PageItems<Child<PhysicalKey>>),
+}
+
+impl RunPage {
+
+    fn new(index: TableIndex) -> Self {
+    
+
+        todo!()
+    }
+}
+
+#[derive(Debug)]
+struct PageItems<Item> {
+    offsets: Box<[u32]>,
+    bytes: Box<[u8]>,
+    _phantom: PhantomData<Item>
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PageItemsEncoded {
+    offsets: Box<[u32]>,
+    bytes: Box<[u8]>,
+}
+
+pub(crate) fn write_indexes<'a>(
+    repo: &DirTrie,
+    tables: impl Iterator<Item = &'a mut Table>
+    ) -> Result<(), SnapshotError> {
+
+    for table in tables.filter(|t| t.is_tiered()) {
+        let indexes = &mut table.indexes;
+        for (index_id, index) in indexes {
+            if index.unmodified_run().is_none() {
+                let page = RunPage::new(index);
+
+            }
+        }
+
     }
 
     Ok(())

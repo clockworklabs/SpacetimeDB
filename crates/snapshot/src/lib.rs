@@ -37,8 +37,9 @@ use spacetimedb_lib::ser::Serializer;
 use spacetimedb_lib::Identity;
 use spacetimedb_paths::server::{ArchivedSnapshotDirPath, SnapshotDirPath, SnapshotFilePath, SnapshotsPath};
 use spacetimedb_paths::FromPathUnchecked;
-use spacetimedb_primitives::TableId;
+use spacetimedb_primitives::{IndexId, TableId};
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
+use spacetimedb_table::table_index::IndexPageHash;
 use spacetimedb_table::tiered::{
     BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
 };
@@ -285,6 +286,14 @@ impl TableEntry {
         self.pages()
             .filter(|hash| blake3::Hash::from(*hash) != ZERO_HASH_DENOTING_ABSENT_PAGE)
     }
+}
+
+
+#[derive(Clone, Serialize, Deserialize)]
+struct IndexEntry {
+    table_id: TableId,
+    index_id: IndexId,
+    pages: IndexPageHash,
 }
 
 /// A non-durable snapshot created via [SnapshotRepository::create_snapshot].
@@ -1021,6 +1030,7 @@ impl SnapshotRepository {
             tx_offset,
             blobs: vec![],
             tables: vec![],
+            indexes: vec![],
         };
 
         match CURRENT_SNAPSHOT_VERSION {

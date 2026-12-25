@@ -1979,6 +1979,8 @@ pub enum PointOrRange<'a> {
     Unsupported,
 }
 
+pub type IndexPageHash = blake3::Hash;
+
 /// An index on a set of [`ColId`]s of a table.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TableIndex {
@@ -1993,6 +1995,7 @@ pub struct TableIndex {
     /// these columns are the ones that this index indexes.
     /// Projecting the `ty` to `self.indexed_columns` yields the index's type `self.key_type`.
     indexed_columns: ColList,
+    unmodified_run: Option<IndexPageHash>,
 }
 
 impl MemoryUsage for TableIndex {
@@ -2001,14 +2004,19 @@ impl MemoryUsage for TableIndex {
             idx,
             key_type,
             indexed_columns,
+            unmodified_run: _,
         } = self;
         idx.heap_usage() + key_type.heap_usage() + indexed_columns.heap_usage()
     }
 }
 
-static_assert_size!(TableIndex, 96);
+static_assert_size!(TableIndex, 136);
 
 impl TableIndex {
+
+    pub fn unmodified_run(&self) -> Option<&IndexPageHash> {
+        self.unmodified_run.as_ref()
+    }
     /// Returns a new possibly unique index, with `index_id` for a choice of indexing algorithm.
     pub fn new(
         row_type: &ProductType,
@@ -2022,6 +2030,7 @@ impl TableIndex {
             idx: typed_index,
             key_type,
             indexed_columns,
+            unmodified_run: None,
         })
     }
 
@@ -2031,10 +2040,12 @@ impl TableIndex {
         let key_type = self.key_type.clone();
         let idx = self.idx.clone_structure();
         let indexed_columns = self.indexed_columns.clone();
+        let unmodified_run = self.unmodified_run;
         Self {
             idx,
             key_type,
             indexed_columns,
+            unmodified_run,
         }
     }
 
