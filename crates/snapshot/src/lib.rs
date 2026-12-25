@@ -1392,7 +1392,7 @@ impl SnapshotRepository {
                 log::error!("Failed to compress object file {path:?}: {err}");
             })?;
         }
-        File::open(snapshot.root())?.sync_all()?;
+        FileOrDirPath::Dir(snapshot.root()).sync_all()?;
 
         // Compress the snapshot file last,
         // which marks the whole snapshot as compressed.
@@ -1401,7 +1401,7 @@ impl SnapshotRepository {
         compress(&old, &snapshot_file_path.0, None, None).inspect_err(|err| {
             log::error!("Failed to compress snapshot file {snapshot_file_path:?}: {err}");
         })?;
-        File::open(&snapshot_dir.0)?.sync_all()?;
+        FileOrDirPath::Dir(&snapshot_dir.0).sync_all()?;
 
         log::info!("Compressed snapshot {snapshot_dir:?} of replica {replica_id}: {compress_type:?}",);
         Ok(stats)
