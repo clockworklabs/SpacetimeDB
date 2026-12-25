@@ -151,6 +151,22 @@ fn compression() {
         .map(Result::unwrap)
         .enumerate()
         .all(|(i, x)| x.offset == i as u64 && x.txdata == payloads[i]));
+
+    // Reopen a mixed log, retry compression, and verify the entire sequence,
+    // including the still-writable head, rather than just a matching prefix.
+    drop(clog);
+    let path = CommitLogDir::from_path_unchecked(root.path());
+    let reopened = Commitlog::<[u8; 256]>::open(path, Options::default(), None).unwrap();
+    reopened.compress_segments(segments_to_compress).unwrap();
+    let head = *reopened.existing_segment_offsets().unwrap().last().unwrap();
+    let err = reopened.compress_segments(&[head]).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+
+    let rows = reopened
+        .transactions(&payload::ArrayDecoder)
+        .map(Result::unwrap)
+        .map(|tx| (tx.offset, tx.txdata));
+    assert!(rows.eq((0_u64..).zip(payloads)));
 }
 
 /// When restoring an archived commitlog, all segments are compressed and should
