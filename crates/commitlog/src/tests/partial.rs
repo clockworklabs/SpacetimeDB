@@ -199,8 +199,6 @@ fn open_log_with_options<T>(repo: ShortMem, options: Options) -> commitlog::Gene
     commitlog::Generic::open(repo, options).unwrap()
 }
 
-const ENOSPC: i32 = 28;
-
 /// Wrapper around [`mem::Segment`] which causes a partial [`io::Write::write`]
 /// if and when the size of the underlying buffer exceeds a max length.
 #[derive(Debug)]
@@ -248,7 +246,7 @@ impl io::Write for ShortSegment {
             let max = cmp::min(1, (self.max_len - pos) as usize);
             let n = self.inner.write(&buf[..max])?;
             debug!("partial write {}/{}", n, buf.len());
-            return Err(io::Error::from_raw_os_error(ENOSPC));
+            return Err(io::ErrorKind::StorageFull.into());
         }
         self.inner.write(buf)
     }
