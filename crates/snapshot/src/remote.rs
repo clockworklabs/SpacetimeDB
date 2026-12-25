@@ -722,6 +722,8 @@ where
                 .await
                 .unwrap()
                 .map_err(|e| e.error)?;
+            // As in FileOrDirPath::Dir, only the file needs syncing on Windows.
+            #[cfg(not(target_os = "windows"))]
             fs::File::open(dir).await?.sync_all().await?;
         }
 
