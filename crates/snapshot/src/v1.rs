@@ -73,7 +73,7 @@ impl Snapshot {
             &repo.pages,
             parent.map(|repo| match repo {
                 ParentRepo::V0(repo) => &repo.inner,
-                ParentRepo::V1(repo) => &repo.blobs,
+                ParentRepo::V1(repo) => &repo.pages,
             }),
             |entry| self.0.tables.push(entry),
             counter,
