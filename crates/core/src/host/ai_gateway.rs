@@ -16,12 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const RESERVED_HOST: &str = "ai.spacetime.internal";
 
-const ROUTES: [(&str, &str); 4] = [
-    ("POST", "/v1/chat/completions"),
-    ("POST", "/v1/embeddings"),
-    ("GET", "/v1/models"),
-    ("GET", "/v1/embeddings/models"),
-];
+const PATHS: [&str; 2] = ["/v1/chat/completions", "/v1/embeddings"];
 
 /// Keeps AI tokens apart from login tokens, which are signed with the same key.
 const ISSUER: &str = "spacetimedb-ai-v1";
@@ -152,8 +147,8 @@ pub async fn send(
     if uri.scheme_str() != Some("https")
         || uri.authority().is_none_or(|authority| authority != RESERVED_HOST)
         || uri.query().is_some()
-        || !ROUTES.contains(&(method.as_str(), path))
-        || (method == http::Method::GET && !body.is_empty())
+        || method != http::Method::POST
+        || !PATHS.contains(&path)
     {
         return error_response(404, "invalid_request", "Unsupported AI gateway method or URL.");
     }
@@ -292,17 +287,14 @@ mod tests {
         ] {
             assert_eq!(post(&gateway, url, "").await.0, 404, "{url}");
         }
-        let models = "https://ai.spacetime.internal/v1/models";
-        assert_eq!(call(&gateway, http::Method::GET, models, "{}").await.0, 404);
+        let chat = "https://ai.spacetime.internal/v1/chat/completions";
+        assert_eq!(call(&gateway, http::Method::GET, chat, "").await.0, 404);
         assert!(requests.try_recv().is_err());
 
         let reply = post(&gateway, "https://AI.spacetime.internal/v1/chat/completions", "{}").await;
         assert_eq!(reply, (402, "refused".into()));
         let (uri, token, body) = requests.try_recv()?;
         assert_eq!((uri.as_str(), body.as_str()), ("/ai/v1/chat/completions", "{}"));
-
-        call(&gateway, http::Method::GET, models, "").await;
-        assert_eq!(requests.try_recv()?.0, "/ai/v1/models");
 
         let mut validation = jsonwebtoken::Validation::new(Algorithm::ES256);
         validation.set_issuer(&["spacetimedb-ai-v1"]);
@@ -324,7 +316,7 @@ mod tests {
     #[test]
     fn only_the_reserved_host_is_reserved() {
         for (uri, reserved) in [
-            ("https://ai.spacetime.internal/v1/models", true),
+            ("https://ai.spacetime.internal/v1/embeddings", true),
             ("http://AI.Spacetime.Internal.:9/x", true),
             ("https://ai.spacetime.internal.example.com/", false),
             ("https://example.com/ai.spacetime.internal", false),
