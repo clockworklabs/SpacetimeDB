@@ -12,7 +12,7 @@ export type ChatRequest = {
   tools?: Tool[];
   tool_choice?: 'auto' | 'none' | 'required' | { name: string };
   response_format?: JsonValue;
-  /** Any other field the provider accepts. Overrides the fields above. */
+  /** Other fields to send. Overrides the fields above. */
   extra?: JsonObject;
 };
 
@@ -32,7 +32,7 @@ export type Tool = {
 export type ToolCall = {
   id: string;
   name: string;
-  /** JSON text, exactly as the model wrote it. */
+  /** JSON text. */
   arguments: string;
 };
 
@@ -43,10 +43,8 @@ export type ChatReply = {
   usage: {
     prompt_tokens: number;
     completion_tokens: number;
-    /** The energy the call was charged, in TeV. */
     energy_tev: number;
   };
-  /** The provider's whole reply. */
   body: JsonValue;
 };
 
@@ -62,7 +60,6 @@ export type EmbedReply = {
   body: JsonValue;
 };
 
-/** A refused or failed call. */
 export class AiError extends Error {
   constructor(
     /**
@@ -79,7 +76,7 @@ export class AiError extends Error {
   }
 }
 
-/** Throws {@link AiError} if the call is refused or fails. */
+/** Throws {@link AiError}. */
 export interface Ai {
   chat(req: ChatRequest): ChatReply;
   embed(req: EmbedRequest): EmbedReply;

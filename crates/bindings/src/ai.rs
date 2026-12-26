@@ -1,14 +1,10 @@
-//! Model calls from procedures. The host sends them to the Spacetime AI gateway.
-
 use crate::http::{HttpClient, Request};
 
 pub use serde_json::json;
 pub use serde_json::Value as Json;
 pub type JsonObject = serde_json::Map<String, Json>;
 
-/// Model calls. Access it through the `ai` field of the [`ProcedureContext`](crate::ProcedureContext).
-///
-/// Like `ctx.http`, it can't be used inside a transaction.
+/// Can't be used inside a transaction.
 #[non_exhaustive]
 pub struct Ai {
     pub(crate) http: HttpClient,
@@ -52,7 +48,7 @@ pub struct ChatRequest {
     pub tools: Option<Vec<Tool>>,
     pub tool_choice: Option<ToolChoice>,
     pub response_format: Option<Json>,
-    /// Any other field the provider accepts. Overrides the fields above.
+    /// Other fields to send. Overrides the fields above.
     pub extra: Option<JsonObject>,
 }
 
@@ -67,7 +63,7 @@ pub enum Role {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
     Text(String),
-    /// A list of content parts, such as images.
+    /// Images and other parts.
     Parts(Vec<Json>),
 }
 
@@ -97,7 +93,7 @@ impl ChatMessage {
     pub fn assistant(text: impl Into<String>) -> Self {
         Self::text(Role::Assistant, text)
     }
-    /// The assistant turn of a reply, including its tool calls, to send back with the tool results.
+    /// Send this back with the tool results.
     pub fn from_reply(reply: &ChatReply) -> Self {
         Self {
             role: Role::Assistant,
@@ -106,7 +102,6 @@ impl ChatMessage {
             tool_call_id: None,
         }
     }
-    /// The result of a tool call.
     pub fn tool_result(tool_call_id: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
             tool_call_id: Some(tool_call_id.into()),
@@ -119,7 +114,7 @@ impl ChatMessage {
 pub struct Tool {
     pub name: String,
     pub description: Option<String>,
-    /// A JSON Schema for the arguments.
+    /// JSON Schema.
     pub parameters: Json,
 }
 
@@ -127,7 +122,7 @@ pub struct Tool {
 pub struct ToolCall {
     pub id: String,
     pub name: String,
-    /// JSON text, exactly as the model wrote it.
+    /// JSON text.
     pub arguments: String,
 }
 
@@ -136,7 +131,6 @@ pub enum ToolChoice {
     Auto,
     None,
     Required,
-    /// Call this tool.
     Name(String),
 }
 
@@ -146,7 +140,6 @@ pub struct ChatReply {
     pub tool_calls: Vec<ToolCall>,
     pub finish_reason: String,
     pub usage: ChatUsage,
-    /// The provider's whole reply.
     pub body: Json,
 }
 
@@ -154,7 +147,6 @@ pub struct ChatReply {
 pub struct ChatUsage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
-    /// The energy the call was charged, in TeV.
     pub energy_tev: f64,
 }
 
@@ -176,11 +168,9 @@ pub struct EmbedReply {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EmbedUsage {
     pub prompt_tokens: u64,
-    /// The energy the call was charged, in TeV.
     pub energy_tev: f64,
 }
 
-/// A refused or failed call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiError {
     /// `not_enabled`, `insufficient_quota`, `rate_limit_exceeded`, `invalid_request`, `timeout`
@@ -204,7 +194,6 @@ fn upstream_error(message: impl Into<String>) -> AiError {
     }
 }
 
-/// Leaves out the fields that weren't set, then adds `extra`.
 fn finish_body(mut body: Json, extra: &Option<JsonObject>) -> Json {
     let fields = body.as_object_mut().expect("the body is an object");
     fields.retain(|_, value| !value.is_null());

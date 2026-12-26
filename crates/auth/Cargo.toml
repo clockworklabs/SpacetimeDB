@@ -7,7 +7,6 @@ license-file = "LICENSE"
 description = "Auth helpers for SpacetimeDB"
 
 [features]
-# Creates and reads key files.
 server-keys = ["dep:p256", "dep:rand08", "dep:spacetimedb-paths"]
 
 [dependencies]

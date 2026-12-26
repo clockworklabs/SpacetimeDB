@@ -13,7 +13,6 @@
 
 namespace SpacetimeDB {
 
-/// A JSON value. Objects keep their keys in insertion order.
 class Json {
 public:
     Json() = default;
@@ -39,8 +38,7 @@ public:
         return json;
     }
 
-    /// Returns nullopt if the text isn't valid JSON, is nested more than 32 levels deep, or has a number too
-    /// large for a double.
+    /// Nullopt if the text is invalid or nested more than 32 levels deep.
     static std::optional<Json> parse(std::string_view text) {
         Parser parser{text};
         auto value = parser.value();
@@ -58,12 +56,9 @@ public:
         return type_ == Type::Number ? std::optional(number_) : std::nullopt;
     }
 
-    /// The items of an array. Empty for any other value.
     const std::vector<Json>& items() const { return items_; }
-    /// The members of an object. Empty for any other value.
     const std::vector<std::pair<std::string, Json>>& members() const { return members_; }
 
-    /// Null if this isn't an object or has no such member.
     const Json& operator[](std::string_view key) const {
         static const Json null;
         for (const auto& [name, value] : members_) {
@@ -72,7 +67,6 @@ public:
         return null;
     }
 
-    /// Adds or replaces a member of an object.
     void set(std::string key, Json value) {
         for (auto& [name, existing] : members_) {
             if (name == key) {
@@ -233,7 +227,6 @@ private:
             return Json(parsed);
         }
 
-        /// Parses the rest of a string after its opening quote.
         std::optional<std::string> string() {
             std::string out;
             while (pos < text.size()) {
@@ -266,7 +259,6 @@ private:
             return std::nullopt;
         }
 
-        /// Parses a `\u` escape after the `\u`, and its second half if it's a surrogate pair.
         /// A surrogate without its pair becomes U+FFFD.
         std::optional<uint32_t> code_point() {
             auto high = hex4();

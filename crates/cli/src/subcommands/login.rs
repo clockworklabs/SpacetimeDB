@@ -93,14 +93,12 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     Ok(())
 }
 
-/// Lets servers started from this machine bill `ctx.ai` calls to the signed-in account.
 async fn register_server_key(config: &Config, host: &Url, token: &str) -> anyhow::Result<()> {
     let Some(dir) = &config.server_key_dir else {
         return Ok(());
     };
     let keys = EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key())?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    // Proves this machine holds the key.
     let proof = EncodingKey::from_ec_pem(&keys.private_key_bytes)?.sign(&serde_json::json!({
         "iss": "spacetimedb-ai-key-v1",
         "account": decode_claims(token)?.subject,

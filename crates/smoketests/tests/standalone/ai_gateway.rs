@@ -2,7 +2,6 @@ use axum::http::Uri;
 use spacetimedb_smoketests::{require_local_server, workspace_root, Smoketest};
 use std::sync::mpsc;
 
-/// A module's AI call reaches the address in `[ai-gateway]`, and the reply comes back.
 #[test]
 fn test_ai_call_goes_to_the_configured_gateway() {
     require_local_server!();

@@ -1211,7 +1211,6 @@ impl InstanceEnv {
         let (request, timeout) = convert_http_request(request).map_err(http_error)?;
 
         if ai_gateway::names_reserved_host(&request.uri) {
-            // A module's top-level code runs outside any call, for example while it's being published.
             if !self.environment_call_active {
                 return Err(NodesError::HttpError(
                     "AI calls can't be made from top-level module code".into(),

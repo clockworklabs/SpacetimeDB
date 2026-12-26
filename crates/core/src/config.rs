@@ -237,7 +237,7 @@ impl Default for ModuleHttpConfig {
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct AiGatewayConfig {
-    /// Where the host sends `ctx.ai` calls, including the `/v1` prefix.
+    /// Includes the `/v1` prefix.
     pub base_url: String,
 }
 

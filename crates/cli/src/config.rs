@@ -132,7 +132,7 @@ pub struct RawConfig {
 pub struct Config {
     home: RawConfig,
     home_path: CliTomlPath,
-    /// Where `spacetime start` keeps the key it signs with. Logging in registers it for `ctx.ai`.
+    /// The folder of the key `spacetime start` signs with.
     pub server_key_dir: Option<ConfigDir>,
     /// The TOML document that was parsed to create `home`.
     ///

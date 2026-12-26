@@ -14,7 +14,6 @@
 namespace SpacetimeDB {
 namespace ai {
 
-/// A refused or failed call.
 struct AiError {
     /// `not_enabled`, `insufficient_quota`, `rate_limit_exceeded`, `invalid_request`, `timeout`
     /// or `upstream_error`.
@@ -28,14 +27,13 @@ using AiResult = Result<T, AiError>;
 struct ToolCall {
     std::string id{};
     std::string name{};
-    /// JSON text, exactly as the model wrote it.
+    /// JSON text.
     std::string arguments{};
 };
 
 struct ChatUsage {
     uint64_t prompt_tokens = 0;
     uint64_t completion_tokens = 0;
-    /// The energy the call was charged, in TeV.
     double energy_tev = 0;
 };
 
@@ -44,7 +42,6 @@ struct ChatReply {
     std::vector<ToolCall> tool_calls{};
     std::string finish_reason{};
     ChatUsage usage;
-    /// The provider's whole reply.
     Json body{};
 };
 
@@ -52,9 +49,8 @@ enum class Role { System, User, Assistant, Tool };
 
 struct ChatMessage {
     Role role = Role::User;
-    /// Nullopt for an assistant message that only calls tools.
     std::optional<std::string> content{};
-    /// A list of content parts, such as images. Sent instead of `content` when set.
+    /// Images and other parts. Sent instead of `content`.
     std::optional<Json> parts{};
     std::vector<ToolCall> tool_calls{};
     std::optional<std::string> tool_call_id{};
@@ -62,7 +58,7 @@ struct ChatMessage {
     static ChatMessage system(std::string text) { return {.role = Role::System, .content = std::move(text)}; }
     static ChatMessage user(std::string text) { return {.role = Role::User, .content = std::move(text)}; }
     static ChatMessage assistant(std::string text) { return {.role = Role::Assistant, .content = std::move(text)}; }
-    /// The assistant turn of a reply, including its tool calls, to send back with the tool results.
+    /// Send this back with the tool results.
     static ChatMessage from_reply(const ChatReply& reply) {
         return {.role = Role::Assistant, .content = reply.text, .tool_calls = reply.tool_calls};
     }
@@ -74,11 +70,10 @@ struct ChatMessage {
 struct Tool {
     std::string name{};
     std::optional<std::string> description{};
-    /// A JSON Schema for the arguments.
+    /// JSON Schema.
     Json parameters{};
 };
 
-/// `auto`, `none`, `required`, or the name of one tool to call.
 struct ToolChoice {
     std::string value{};
     bool is_name = false;
@@ -99,7 +94,7 @@ struct ChatRequest {
     std::optional<std::vector<Tool>> tools{};
     std::optional<ToolChoice> tool_choice{};
     std::optional<Json> response_format{};
-    /// A JSON object with any other field the provider accepts. Overrides the fields above.
+    /// Other fields to send. Overrides the fields above.
     std::optional<Json> extra{};
 };
 
@@ -246,7 +241,6 @@ inline AiResult<Json> parse_response(const HttpResponse& response) {
 
 }  // namespace detail
 
-/// Model calls. Access it through `ctx.ai`.
 class Ai {
 public:
     AiResult<ChatReply> chat(const ChatRequest& request) {

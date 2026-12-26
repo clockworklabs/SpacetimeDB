@@ -5,7 +5,6 @@ use spacetimedb_paths::cli::{PrivKeyPath, PubKeyPath};
 use std::io;
 use std::path::Path;
 
-/// The key pair a server signs tokens with, in PEM format.
 pub struct EcKeyPair {
     pub public_key_bytes: Vec<u8>,
     pub private_key_bytes: Vec<u8>,
@@ -26,13 +25,12 @@ impl EcKeyPair {
         Ok(())
     }
 
-    /// The public key, derived from the private key, so whatever else the public key file holds is never sent.
+    /// Derived from the private key, because the public key file may hold something else.
     pub fn public_key_pem(&self) -> anyhow::Result<String> {
         let key = SecretKey::from_pkcs8_pem(std::str::from_utf8(&self.private_key_bytes)?)?;
         Ok(key.public_key().to_public_key_pem(LineEnding::LF)?)
     }
 
-    /// Creates the files if neither exists. Fails if only one does.
     pub fn get_or_create(public_key_path: &PubKeyPath, private_key_path: &PrivKeyPath) -> anyhow::Result<Self> {
         let public_key = read(public_key_path.as_ref())?;
         let private_key = read(private_key_path.as_ref())?;
@@ -75,13 +73,11 @@ mod tests {
         assert_eq!(get()?.private_key_bytes, created.private_key_bytes);
         assert_eq!(created.public_key_pem()?.as_bytes(), created.public_key_bytes);
 
-        // A private key in the public key file is not sent.
         std::fs::write(dir.jwt_pub_key(), &created.private_key_bytes)?;
         assert!(!get()?.public_key_pem()?.contains("PRIVATE"));
 
         std::fs::remove_file(dir.jwt_priv_key())?;
         assert!(get().is_err());
-        // A directory can't be read as a key file.
         std::fs::create_dir(dir.jwt_priv_key())?;
         std::fs::remove_file(dir.jwt_pub_key())?;
         assert!(get().is_err());

@@ -1,7 +1,5 @@
-//! Sends a module's requests for `https://ai.spacetime.internal/v1/...` to the AI gateway, signed by the host.
-//!
-//! The module always gets an HTTP response, never an `HttpError`.
-//! Refusals and failures use OpenAI's error format, the same as the gateway's own.
+//! Signs a module's AI requests and sends them to the gateway.
+//! Failures come back as HTTP responses, never as an `HttpError`.
 
 use crate::auth::JwtKeys;
 use crate::config::AiGatewayConfig;
@@ -25,7 +23,7 @@ const ROUTES: [(&str, &str); 4] = [
     ("GET", "/v1/embeddings/models"),
 ];
 
-/// Login tokens are signed with the same key. An AI token has no subject, so it is never accepted as a login.
+/// Keeps AI tokens apart from login tokens, which are signed with the same key.
 const ISSUER: &str = "spacetimedb-ai-v1";
 
 const TOKEN_LIFETIME_SECS: u64 = 60;
@@ -51,11 +49,10 @@ impl fmt::Debug for AiGateway {
 struct Claims {
     iss: &'static str,
     db: String,
-    /// The gateway refuses a self-hosted database whose owner didn't register the server's key.
     owner: String,
     iat: u64,
     exp: u64,
-    /// When the host stops waiting for the reply, in Unix milliseconds.
+    /// Unix milliseconds.
     deadline_ms: u64,
     req: String,
     jti: String,
@@ -103,14 +100,13 @@ impl AiGateway {
     }
 }
 
-/// The first 16 hex digits of the BLAKE3 hash of the public key in DER form.
-/// The gateway computes the same ID.
+/// Must match the gateway's `keyId`.
 fn key_id(public_pem: &[u8]) -> anyhow::Result<String> {
     let der = PKey::public_key_from_pem(public_pem)?.public_key_to_der()?;
     Ok(blake3::hash(&der).to_hex()[..16].to_owned())
 }
 
-/// Ties a token to one request. The gateway computes the same hash.
+/// Must match the gateway's `requestHash`.
 fn request_hash(method: &str, path: &str, body: &[u8]) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(format!("{method}\n{path}\n").as_bytes());
@@ -118,8 +114,7 @@ fn request_hash(method: &str, path: &str, body: &[u8]) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
-/// Matches any scheme, port or case, so a malformed request for the gateway is refused
-/// instead of going out as ordinary HTTP.
+/// Any scheme, port or case, so a malformed gateway request never goes out as ordinary HTTP.
 pub fn names_reserved_host(uri: &http::Uri) -> bool {
     uri.host().is_some_and(|host| {
         host.strip_suffix('.')
@@ -257,7 +252,6 @@ mod tests {
         (response.code, String::from_utf8(body.into()).unwrap())
     }
 
-    /// The gateway's tests check the same values.
     #[test]
     fn key_id_and_request_hash_match_the_gateway() -> anyhow::Result<()> {
         let pem = "-----BEGIN PUBLIC KEY-----\n\

@@ -19,10 +19,9 @@ public sealed class ChatMessage
 {
     public required ChatRole Role { get; init; }
 
-    /// <summary>Null for an assistant message that only calls tools.</summary>
     public string? Content { get; init; }
 
-    /// <summary>A list of content parts, such as images. Sent instead of <see cref="Content"/> when set.</summary>
+    /// <summary>Images and other parts. Sent instead of <see cref="Content"/>.</summary>
     public JsonArray? Parts { get; init; }
 
     public List<ToolCall> ToolCalls { get; init; } = [];
@@ -36,7 +35,7 @@ public sealed class ChatMessage
     public static ChatMessage Assistant(string text) =>
         new() { Role = ChatRole.Assistant, Content = text };
 
-    /// <summary>The assistant turn of a reply, including its tool calls, to send back with the tool results.</summary>
+    /// <summary>Send this back with the tool results.</summary>
     public static ChatMessage FromReply(ChatReply reply) =>
         new()
         {
@@ -45,7 +44,6 @@ public sealed class ChatMessage
             ToolCalls = [.. reply.ToolCalls],
         };
 
-    /// <summary>The result of a tool call.</summary>
     public static ChatMessage ToolResult(string toolCallId, string text) =>
         new()
         {
@@ -60,14 +58,13 @@ public sealed class Tool
     public required string Name { get; init; }
     public string? Description { get; init; }
 
-    /// <summary>A JSON Schema for the arguments.</summary>
+    /// <summary>JSON Schema.</summary>
     public required JsonObject Parameters { get; init; }
 }
 
-/// <remarks><c>Arguments</c> is JSON text, exactly as the model wrote it.</remarks>
+/// <remarks><c>Arguments</c> is JSON text.</remarks>
 public sealed record ToolCall(string Id, string Name, string Arguments);
 
-/// <summary><c>auto</c>, <c>none</c>, <c>required</c>, or the name of one tool to call.</summary>
 public readonly record struct ToolChoice(string Value, bool IsName)
 {
     public static readonly ToolChoice Auto = new("auto", false);
@@ -89,11 +86,10 @@ public sealed class ChatRequest
     public ToolChoice? ToolChoice { get; init; }
     public JsonNode? ResponseFormat { get; init; }
 
-    /// <summary>Any other field the provider accepts. Overrides the fields above.</summary>
+    /// <summary>Other fields to send. Overrides the fields above.</summary>
     public JsonObject? Extra { get; init; }
 }
 
-/// <remarks><c>EnergyTev</c> is the energy the call was charged, in TeV.</remarks>
 public readonly record struct ChatUsage(
     ulong PromptTokens,
     ulong CompletionTokens,
@@ -107,7 +103,6 @@ public sealed class ChatReply
     public string FinishReason { get; init; } = "";
     public ChatUsage Usage { get; init; }
 
-    /// <summary>The provider's whole reply.</summary>
     public JsonNode? Body { get; init; }
 }
 
@@ -119,7 +114,6 @@ public sealed class EmbedRequest
     public JsonObject? Extra { get; init; }
 }
 
-/// <remarks><c>EnergyTev</c> is the energy the call was charged, in TeV.</remarks>
 public readonly record struct EmbedUsage(ulong PromptTokens, double EnergyTev);
 
 public sealed class EmbedReply
@@ -130,7 +124,7 @@ public sealed class EmbedReply
 }
 
 /// <summary>
-/// A refused or failed call. <c>Code</c> is <c>not_enabled</c>, <c>insufficient_quota</c>,
+/// <c>Code</c> is <c>not_enabled</c>, <c>insufficient_quota</c>,
 /// <c>rate_limit_exceeded</c>, <c>invalid_request</c>, <c>timeout</c> or <c>upstream_error</c>.
 /// </summary>
 public sealed class AiError(string code, string message) : Exception(message)
@@ -140,7 +134,6 @@ public sealed class AiError(string code, string message) : Exception(message)
     public override string ToString() => $"{Code}: {Message}";
 }
 
-/// <summary>Model calls. Access it through <c>ProcedureContext.Ai</c>.</summary>
 [Experimental("STDB_UNSTABLE")]
 public sealed class Ai
 {
@@ -272,7 +265,6 @@ public sealed class Ai
     private static JsonArray Strings(List<string> items) =>
         new([.. items.Select(item => JsonValue.Create(item))]);
 
-    /// <summary>Leaves out the fields that weren't set, then adds <paramref name="extra"/>.</summary>
     private static JsonObject Finish(JsonObject body, JsonObject? extra = null)
     {
         foreach (var (name, value) in body.ToList())

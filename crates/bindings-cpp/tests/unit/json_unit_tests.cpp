@@ -31,7 +31,6 @@ TEST_CASE(json_unicode_escapes_become_utf8) {
     ASSERT_EQ(std::string("\xC3\xA9"), text_of(R"("\u00e9")"));
     ASSERT_EQ(std::string("\xE2\x82\xAC"), text_of(R"("\u20AC")"));
     ASSERT_EQ(std::string("\xF0\x9F\x98\x80"), text_of(R"("\ud83d\ude00")"));
-    // A surrogate without its pair.
     ASSERT_EQ(std::string("\xEF\xBF\xBDx"), text_of(R"("\ud83dx")"));
     ASSERT_EQ(std::string("\xEF\xBF\xBD"), text_of(R"("\ude00")"));
     ASSERT_EQ(std::string("\xEF\xBF\xBD" "A"), text_of(R"("\ud83dA")"));
