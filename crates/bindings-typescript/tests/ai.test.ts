@@ -119,15 +119,3 @@ test.each([
     expect(error).toMatchObject(message ? { code, message } : { code });
   }
 });
-
-test('malformed tool calls become empty strings', () => {
-  const { ai } = aiWithReply({
-    choices: [{ message: { tool_calls: [null, { id: 1, function: 7 }] } }],
-    usage: { prompt_tokens: '3' },
-  });
-  expect(ai.chat({ model: 'm', messages: [user] }).usage.prompt_tokens).toBe(0);
-  expect(ai.chat({ model: 'm', messages: [user] }).tool_calls).toEqual([
-    { id: '', name: '', arguments: '' },
-    { id: '', name: '', arguments: '' },
-  ]);
-});

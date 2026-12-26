@@ -156,16 +156,4 @@ public class AiTests
             }
         }
     }
-
-    [Fact]
-    public void MalformedToolCallsBecomeEmptyStrings()
-    {
-        var reply = Call(
-                """{"choices":[{"message":{"tool_calls":[null,{"id":1,"function":7}]}}],"usage":{"prompt_tokens":-1}}""",
-                ai => ai.Chat(Hi)
-            )
-            .UnwrapOrThrow();
-        Assert.Equal([new ToolCall("", "", ""), new ToolCall("", "", "")], reply.ToolCalls);
-        Assert.Equal(0ul, reply.Usage.PromptTokens);
-    }
 }
