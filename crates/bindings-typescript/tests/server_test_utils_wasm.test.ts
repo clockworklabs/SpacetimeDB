@@ -353,6 +353,30 @@ describe('server test-utils real wasm runtime', () => {
     expect(test.db.item.count()).toBe(0n);
   });
 
+  it('supports prefix scans on multi-column indexes', () => {
+    const { spacetime, moduleExports } = makeMultiColumnIndexModule();
+    const test = createModuleTestHarness(spacetime, moduleExports);
+    const rows = [
+      { a: 1, b: 'x', n: 1 },
+      { a: 1, b: 'x', n: 2 },
+      { a: 1, b: 'y', n: 3 },
+      { a: 2, b: 'x', n: 4 },
+    ];
+    for (const row of rows) test.db.entry.insert(row);
+
+    const index = test.db.entry.by_a_b_n;
+    expect([...index.filter(1)]).toEqual(rows.slice(0, 3));
+    expect([...index.filter([1, 'x'])]).toEqual(rows.slice(0, 2));
+    test.withReducerTx(TestAuth.internal(), ctx => {
+      expect([...ctx.db.entry.by_a_b_n.filter([1, 'x'])]).toEqual(
+        rows.slice(0, 2)
+      );
+    });
+
+    expect(index.delete([1, 'x'])).toBe(2);
+    expect([...test.db.entry.iter()]).toEqual(rows.slice(2));
+  });
+
   it('resolves case-converted module names through the wasm datastore', () => {
     const { spacetime, moduleExports, addAuditEntry } =
       makeCaseConversionModule();
@@ -477,6 +501,30 @@ function makeTableHandleModule() {
     }
   );
   const spacetime = schema({ item });
+
+  return { spacetime, moduleExports: {} };
+}
+
+function makeMultiColumnIndexModule() {
+  const entry = table(
+    {
+      name: 'entry',
+      public: true,
+      indexes: [
+        {
+          accessor: 'by_a_b_n',
+          algorithm: 'btree',
+          columns: ['a', 'b', 'n'],
+        },
+      ],
+    },
+    {
+      a: t.u32(),
+      b: t.string(),
+      n: t.u32(),
+    }
+  );
+  const spacetime = schema({ entry });
 
   return { spacetime, moduleExports: {} };
 }

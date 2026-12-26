@@ -321,13 +321,12 @@ function splitRangeBuffer(
   if (prefixLen < 0) {
     throw new Error('invalid index range buffer lengths');
   }
+  const rstart = buffer.subarray(prefixLen, prefixLen + rstartLen);
   return {
     prefix: buffer.subarray(0, prefixLen),
-    rstart: buffer.subarray(prefixLen, prefixLen + rstartLen),
-    rend: buffer.subarray(
-      prefixLen + rstartLen,
-      prefixLen + rstartLen + rendLen
-    ),
+    rstart,
+    // As in the host ABI, `rendLen === 0` means the end bound equals `rstart`.
+    rend: rendLen === 0 ? rstart : buffer.subarray(prefixLen + rstartLen),
   };
 }
 
