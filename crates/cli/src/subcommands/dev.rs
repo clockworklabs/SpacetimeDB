@@ -1250,7 +1250,7 @@ fn with_dotnet_version_for_dev(
 }
 
 async fn select_database(config: &Config, server: &str, token: &str) -> Result<String, anyhow::Error> {
-    let identity = crate::util::decode_identity(token)?;
+    let identity = crate::util::decode_identity(&token.to_string())?;
 
     let spinner = ProgressBar::new_spinner();
     spinner.set_style(
@@ -1895,9 +1895,8 @@ mod tests {
     #[tokio::test]
     async fn test_root_dependencies_run_before_build_unless_skipped() {
         let temp = TempDir::new().unwrap();
-        let mut config = Config::new_with_localhost(spacetimedb_paths::cli::CliTomlPath::from_path_unchecked(
-            temp.path().join("cli.toml"),
-        ));
+        let config_dir = spacetimedb_paths::cli::ConfigDir::from_path_unchecked(temp.path());
+        let mut config = Config::new_with_localhost(config_dir.cli_toml(), config_dir);
         // Language detection only needs the sender manifest; no compiler is invoked.
         fs::write(temp.path().join("Cargo.toml"), "").unwrap();
         let mut spacetime_config: SpacetimeConfig = serde_json::from_value(json!({

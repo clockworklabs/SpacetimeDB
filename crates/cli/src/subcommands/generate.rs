@@ -1850,11 +1850,14 @@ mod tests {
     #[tokio::test]
     async fn test_unrealcpp_requires_uproject_dir_and_unreal_module_name() {
         use crate::config::Config;
-        use spacetimedb_paths::cli::CliTomlPath;
+        use spacetimedb_paths::cli::{CliTomlPath, ConfigDir};
         use spacetimedb_paths::FromPathUnchecked;
 
         let cmd = cli();
-        let config = Config::new_with_localhost(CliTomlPath::from_path_unchecked("/tmp/test-config.toml"));
+        let config = Config::new_with_localhost(
+            CliTomlPath::from_path_unchecked("/tmp/test-config.toml"),
+            ConfigDir::from_path_unchecked("/tmp"),
+        );
 
         // Test missing --uproject-dir (use alias --module-name for backwards compat)
         let matches =

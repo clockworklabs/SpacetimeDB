@@ -51,10 +51,10 @@ Changing this setting requires restarting the server.
 
 ```toml
 [ai-gateway]
-base-url = "https://spacetimedb.com/ai/v1"
+base-url = "https://spacetimedb.com/ai"
 ```
 
-The address that receives the AI calls modules make with `ctx.ai`. Calls are billed to the account that ran `spacetime login` on the server's machine, and work only for databases that account owns.
+The address that receives the AI calls modules make with `ctx.ai`. Calls are billed to the account that ran `spacetime login` on the server's machine, and work only for databases that account owns. The server must use the key in the CLI's config directory, which it does unless you set other key paths.
 
 ### `logs`
 

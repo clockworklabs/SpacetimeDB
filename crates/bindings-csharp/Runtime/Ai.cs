@@ -215,17 +215,19 @@ public sealed class Ai
             },
             ["response_format"] = request.ResponseFormat?.DeepClone(),
         };
-        return Finish(body, request.Extra);
+        return WithExtra(WithoutNulls(body), request.Extra);
     }
 
     private static JsonObject EmbedBody(EmbedRequest request) =>
-        Finish(
-            new()
-            {
-                ["model"] = request.Model,
-                ["input"] = Strings(request.Input),
-                ["dimensions"] = request.Dimensions,
-            },
+        WithExtra(
+            WithoutNulls(
+                new()
+                {
+                    ["model"] = request.Model,
+                    ["input"] = Strings(request.Input),
+                    ["dimensions"] = request.Dimensions,
+                }
+            ),
             request.Extra
         );
 
@@ -258,22 +260,27 @@ public sealed class Ai
     }
 
     private static JsonObject Function(JsonObject function) =>
-        new() { ["type"] = "function", ["function"] = Finish(function) };
+        new() { ["type"] = "function", ["function"] = WithoutNulls(function) };
 
     private static JsonArray Array(IEnumerable<JsonObject> items) => new([.. items]);
 
     private static JsonArray Strings(List<string> items) =>
         new([.. items.Select(item => JsonValue.Create(item))]);
 
-    private static JsonObject Finish(JsonObject body, JsonObject? extra = null)
+    private static JsonObject WithoutNulls(JsonObject json)
     {
-        foreach (var (name, value) in body.ToList())
+        foreach (var (name, value) in json.ToList())
         {
             if (value is null)
             {
-                body.Remove(name);
+                json.Remove(name);
             }
         }
+        return json;
+    }
+
+    private static JsonObject WithExtra(JsonObject body, JsonObject? extra)
+    {
         foreach (var (name, value) in extra ?? [])
         {
             body[name] = value?.DeepClone();

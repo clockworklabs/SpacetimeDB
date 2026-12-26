@@ -1210,27 +1210,8 @@ impl InstanceEnv {
         // See comments on and in `convert_http_request` for justification that there's no sensitive info in this error.
         let (request, timeout) = convert_http_request(request).map_err(http_error)?;
 
-        if ai_gateway::names_reserved_host(&request.uri) {
-            if !self.environment_call_active {
-                return Err(NodesError::HttpError(
-                    "AI calls can't be made from top-level module code".into(),
-                ));
-            }
-            let response_fut = tokio::spawn(ai_gateway::send(
-                self.replica_ctx.ai_gateway.clone(),
-                self.replica_ctx.database.clone(),
-                request,
-                body,
-                timeout.unwrap_or(HTTP_MAX_TIMEOUT).min(HTTP_MAX_TIMEOUT),
-            ))
-            .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
-            let procedures_running = self.replica_ctx.procedures_running.clone();
-            return Ok(Either::Left(async move {
-                procedures_running
-                    .run_until_cancelled(response_fut)
-                    .await
-                    .ok_or(NodesError::ShuttingDown)
-            }));
+        if ai_gateway::is_ai_call(&request.uri) {
+            return Ok(Either::Left(self.ai_request(request, body, timeout)?));
         }
 
         let request = http::Request::from_parts(request, body);
@@ -1334,6 +1315,28 @@ impl InstanceEnv {
 
             Ok((response, body))
         }))
+    }
+
+    fn ai_request(
+        &self,
+        request: http::request::Parts,
+        body: bytes::Bytes,
+        timeout: Option<Duration>,
+    ) -> Result<impl Future<Output = Result<(st_http::Response, bytes::Bytes), NodesError>> + use<>, NodesError> {
+        let Some(gateway) = self.replica_ctx.ai_gateway.clone() else {
+            return Err(NodesError::HttpError("this server has no AI Gateway".into()));
+        };
+        // Long replies can take minutes, so there is no shorter default.
+        let timeout = timeout.unwrap_or(HTTP_MAX_TIMEOUT).min(HTTP_MAX_TIMEOUT);
+        let response_fut = tokio::spawn(gateway.call(self.replica_ctx.database.clone(), request, body, timeout))
+            .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
+        let procedures_running = self.replica_ctx.procedures_running.clone();
+        Ok(async move {
+            procedures_running
+                .run_until_cancelled(response_fut)
+                .await
+                .ok_or(NodesError::ShuttingDown)
+        })
     }
 }
 
@@ -1847,33 +1850,6 @@ pub(super) mod test {
         env.start_mutable_tx()?;
         env.file_create(&file(usize::MAX), None)?;
         env.abort_mutable_tx()?;
-        Ok(())
-    }
-
-    #[test]
-    fn ai_calls_need_a_running_function() -> Result<()> {
-        let (mut env, runtime) = instance_env(relational_db()?)?;
-        let request = || st_http::Request {
-            method: st_http::Method::Post,
-            headers: Vec::<(Option<Box<str>>, Box<[u8]>)>::new().into_iter().collect(),
-            timeout: None,
-            uri: "https://ai.spacetime.internal/v1/embeddings".into(),
-            version: st_http::Version::Http11,
-        };
-        let _guard = runtime.enter();
-        assert!(matches!(
-            env.http_request(request(), bytes::Bytes::new()).map(drop),
-            Err(NodesError::HttpError(_))
-        ));
-
-        env.start_funcall(
-            NamespacedIdentifier::from(spacetimedb_schema::identifier::Identifier::new("procedure".into())?),
-            Timestamp::now(),
-            FuncCallType::Procedure,
-        );
-        let call = env.http_request(request(), bytes::Bytes::new())?;
-        let (response, _) = runtime.block_on(call)?;
-        assert_eq!(response.code, 401, "this server has no AI gateway");
         Ok(())
     }
 

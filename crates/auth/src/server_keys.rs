@@ -1,10 +1,11 @@
 use anyhow::Context as _;
-use p256::pkcs8::{DecodePrivateKey as _, EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
+use p256::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
 use p256::SecretKey;
 use spacetimedb_paths::cli::{PrivKeyPath, PubKeyPath};
 use std::io;
 use std::path::Path;
 
+/// An EC key pair in PEM format.
 pub struct EcKeyPair {
     pub public_key_bytes: Vec<u8>,
     pub private_key_bytes: Vec<u8>,
@@ -25,16 +26,15 @@ impl EcKeyPair {
         Ok(())
     }
 
-    /// Derived from the private key, because the public key file may hold something else.
-    pub fn public_key_pem(&self) -> anyhow::Result<String> {
-        let key = SecretKey::from_pkcs8_pem(std::str::from_utf8(&self.private_key_bytes)?)?;
-        Ok(key.public_key().to_public_key_pem(LineEnding::LF)?)
-    }
-
+    /// Reads the pair, or creates it if neither file exists.
     pub fn get_or_create(public_key_path: &PubKeyPath, private_key_path: &PrivKeyPath) -> anyhow::Result<Self> {
-        let public_key = read(public_key_path.as_ref())?;
-        let private_key = read(private_key_path.as_ref())?;
-        match (public_key, private_key) {
+        // Only a missing file counts as missing, so that a key we can't read is never replaced.
+        let read = |path: &Path| match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err).with_context(|| format!("Unable to read {}", path.display())),
+        };
+        match (read(public_key_path.as_ref())?, read(private_key_path.as_ref())?) {
             (Some(public_key_bytes), Some(private_key_bytes)) => Ok(Self {
                 public_key_bytes,
                 private_key_bytes,
@@ -44,17 +44,9 @@ impl EcKeyPair {
                 keys.write_to_files(public_key_path, private_key_path)?;
                 Ok(keys)
             }
-            (None, Some(_)) => anyhow::bail!("missing public key {}", public_key_path.display()),
-            (Some(_), None) => anyhow::bail!("missing private key {}", private_key_path.display()),
+            (None, Some(_)) => anyhow::bail!("Unable to read public key for JWT token verification"),
+            (Some(_), None) => anyhow::bail!("Unable to read private key for JWT token signing"),
         }
-    }
-}
-
-fn read(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
-    match std::fs::read(path) {
-        Ok(key) => Ok(Some(key)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err).with_context(|| format!("could not read {}", path.display())),
     }
 }
 
@@ -64,23 +56,20 @@ mod tests {
     use spacetimedb_paths::{cli::ConfigDir, FromPathUnchecked};
 
     #[test]
-    fn keeps_an_existing_pair_and_never_replaces_half_of_one() -> anyhow::Result<()> {
+    fn never_replaces_an_existing_key() -> anyhow::Result<()> {
         let tmp = tempfile::tempdir()?;
         let dir = ConfigDir::from_path_unchecked(tmp.path());
         let get = || EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key());
 
         let created = get()?;
         assert_eq!(get()?.private_key_bytes, created.private_key_bytes);
-        assert_eq!(created.public_key_pem()?.as_bytes(), created.public_key_bytes);
-
-        std::fs::write(dir.jwt_pub_key(), &created.private_key_bytes)?;
-        assert!(!get()?.public_key_pem()?.contains("PRIVATE"));
-
         std::fs::remove_file(dir.jwt_priv_key())?;
         assert!(get().is_err());
-        std::fs::create_dir(dir.jwt_priv_key())?;
         std::fs::remove_file(dir.jwt_pub_key())?;
+        // Can't be read as a file.
+        std::fs::create_dir(dir.jwt_pub_key())?;
         assert!(get().is_err());
+        assert!(dir.jwt_priv_key().read().is_err());
         Ok(())
     }
 }

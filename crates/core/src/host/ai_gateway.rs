@@ -1,36 +1,34 @@
-//! Signs a module's AI requests and sends them to the gateway.
-//! Failures come back as HTTP responses, never as an `HttpError`.
+//! Forwards the AI calls of modules to the gateway, signed so that it knows which database is calling.
 
 use crate::auth::JwtKeys;
 use crate::config::AiGatewayConfig;
 use crate::messages::control_db::Database;
 use anyhow::Context as _;
 use bytes::Bytes;
-use jsonwebtoken::{Algorithm, Header};
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use openssl::pkey::PKey;
 use spacetimedb_datastore::db_metrics::DB_METRICS;
 use spacetimedb_lib::http as st_http;
+use spacetimedb_sats::uuid::Uuid;
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const RESERVED_HOST: &str = "ai.spacetime.internal";
-
+/// The module libraries send AI calls to this host.
+const HOST: &str = "ai.spacetime.internal";
 const PATHS: [&str; 2] = ["/v1/chat/completions", "/v1/embeddings"];
 
 /// Keeps AI tokens apart from login tokens, which are signed with the same key.
 const ISSUER: &str = "spacetimedb-ai-v1";
-
 const TOKEN_LIFETIME_SECS: u64 = 60;
 
 pub struct AiGateway {
     base_url: String,
-    key: jsonwebtoken::EncodingKey,
+    signing_key: EncodingKey,
     key_id: String,
     client: reqwest::Client,
 }
 
-/// Leaves out the signing key.
 impl fmt::Debug for AiGateway {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AiGateway")
@@ -41,33 +39,28 @@ impl fmt::Debug for AiGateway {
 }
 
 #[derive(serde::Serialize)]
-struct Claims {
+struct Claims<'a> {
     iss: &'static str,
-    db: String,
-    owner: String,
     iat: u64,
     exp: u64,
-    /// Unix milliseconds.
-    deadline_ms: u64,
-    req: String,
     jti: String,
+    database: String,
+    owner: String,
+    path: &'a str,
+    body_hash: String,
+}
+
+pub fn is_ai_call(uri: &http::Uri) -> bool {
+    uri.host() == Some(HOST)
 }
 
 impl AiGateway {
     pub fn new(config: &AiGatewayConfig, keys: &JwtKeys) -> anyhow::Result<Arc<Self>> {
-        let base_url = config.base_url.trim_end_matches('/').to_owned();
-        let url = reqwest::Url::parse(&base_url).with_context(|| format!("[ai-gateway] base-url {base_url:?}"))?;
-        anyhow::ensure!(
-            matches!(url.scheme(), "http" | "https")
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.query().is_none()
-                && url.fragment().is_none(),
-            "[ai-gateway] base-url {base_url:?} must be an http:// or https:// URL with no login, query or fragment"
-        );
+        reqwest::Url::parse(&config.base_url)
+            .with_context(|| format!("[ai-gateway] base-url {:?} is not a URL", config.base_url))?;
         Ok(Arc::new(Self {
-            base_url,
-            key: keys.private.clone(),
+            base_url: config.base_url.trim_end_matches('/').to_owned(),
+            signing_key: keys.private.clone(),
             key_id: key_id(&keys.public_pem)?,
             client: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -75,140 +68,105 @@ impl AiGateway {
         }))
     }
 
-    fn sign(&self, database: &Database, timeout: Duration, req: String) -> anyhow::Result<String> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
-        let mut jti = [0; 16];
-        openssl::rand::rand_bytes(&mut jti)?;
+    /// Failures come back as error replies in the gateway's format, for the module libraries to read.
+    pub async fn call(
+        self: Arc<Self>,
+        database: Database,
+        request: http::request::Parts,
+        body: Bytes,
+        timeout: Duration,
+    ) -> (st_http::Response, Bytes) {
+        let path = request.uri.path();
+        if request.method != http::Method::POST || !PATHS.contains(&path) {
+            return error_reply(404, "invalid_request", "The AI Gateway has no such method or path.");
+        }
+
+        let database_identity = database.database_identity;
+        match self.forward(&database, path, body, timeout).await {
+            Ok((response, body)) => {
+                DB_METRICS
+                    .procedure_http_response_size_bytes
+                    .with_label_values(&database_identity)
+                    .inc_by((response.size_in_bytes() + body.len()) as _);
+                (response, body)
+            }
+            Err(err) => {
+                log::warn!("AI call from {database_identity} failed: {err:#}");
+                if err.downcast_ref().is_some_and(reqwest::Error::is_timeout) {
+                    DB_METRICS
+                        .procedure_num_timeout_http_requests
+                        .with_label_values(&database_identity)
+                        .inc();
+                    error_reply(408, "timeout", "The AI call took too long.")
+                } else {
+                    DB_METRICS
+                        .procedure_num_failed_http_requests
+                        .with_label_values(&database_identity)
+                        .inc();
+                    error_reply(502, "upstream_error", "The server could not reach the AI Gateway.")
+                }
+            }
+        }
+    }
+
+    async fn forward(
+        &self,
+        database: &Database,
+        path: &str,
+        body: Bytes,
+        timeout: Duration,
+    ) -> anyhow::Result<(st_http::Response, Bytes)> {
+        let reply = self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .bearer_auth(self.sign(database, path, &body)?)
+            .body(body)
+            .timeout(timeout)
+            .send()
+            .await?;
+        Ok((json_response(reply.status().as_u16()), reply.bytes().await?))
+    }
+
+    fn sign(&self, database: &Database, path: &str, body: &[u8]) -> anyhow::Result<String> {
+        let mut random = [0; 16];
+        openssl::rand::rand_bytes(&mut random)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let claims = Claims {
             iss: ISSUER,
-            db: database.database_identity.to_hex().to_string(),
+            iat: now,
+            exp: now + TOKEN_LIFETIME_SECS,
+            jti: Uuid::from_random_bytes_v4(random).to_string(),
+            database: database.database_identity.to_hex().to_string(),
             owner: database.owner_identity.to_hex().to_string(),
-            iat: now.as_secs(),
-            exp: now.as_secs() + TOKEN_LIFETIME_SECS,
-            deadline_ms: (now + timeout).as_millis() as u64,
-            req,
-            jti: format!("{:032x}", u128::from_be_bytes(jti)),
+            path,
+            body_hash: blake3::hash(body).to_hex().to_string(),
         };
-        let mut header = Header::new(Algorithm::ES256);
-        header.kid = Some(self.key_id.clone());
-        Ok(jsonwebtoken::encode(&header, &claims, &self.key)?)
+        let header = Header {
+            kid: Some(self.key_id.clone()),
+            ..Header::new(Algorithm::ES256)
+        };
+        Ok(jsonwebtoken::encode(&header, &claims, &self.signing_key)?)
     }
 }
 
-/// Must match the gateway's `keyId`.
+/// Must match `keyId` in the website's `ai-gateway/server-tokens.ts`.
 fn key_id(public_pem: &[u8]) -> anyhow::Result<String> {
     let der = PKey::public_key_from_pem(public_pem)?.public_key_to_der()?;
     Ok(blake3::hash(&der).to_hex()[..16].to_owned())
 }
 
-/// Must match the gateway's `requestHash`.
-fn request_hash(method: &str, path: &str, body: &[u8]) -> String {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(format!("{method}\n{path}\n").as_bytes());
-    hasher.update(body);
-    hasher.finalize().to_hex().to_string()
+fn error_reply(status: u16, code: &str, message: &str) -> (st_http::Response, Bytes) {
+    let body = serde_json::json!({ "error": { "code": code, "message": message } });
+    (json_response(status), body.to_string().into())
 }
 
-/// Any scheme, port or case, so a malformed gateway request never goes out as ordinary HTTP.
-pub fn names_reserved_host(uri: &http::Uri) -> bool {
-    uri.host().is_some_and(|host| {
-        host.strip_suffix('.')
-            .unwrap_or(host)
-            .eq_ignore_ascii_case(RESERVED_HOST)
-    })
-}
-
-fn error_response(status: u16, code: &str, message: &str) -> (st_http::Response, Bytes) {
-    let body = serde_json::json!({ "error": { "code": code, "message": message } }).to_string();
-    let headers = [(Some("content-type".into()), b"application/json".as_slice().into())];
-    (response(status, headers.into_iter().collect()), body.into())
-}
-
-fn response(code: u16, headers: st_http::Headers) -> st_http::Response {
+fn json_response(code: u16) -> st_http::Response {
+    let content_type = (Some("content-type".into()), b"application/json".as_slice().into());
     st_http::Response {
-        headers,
+        headers: [content_type].into_iter().collect(),
         version: st_http::Version::Http11,
         code,
-    }
-}
-
-pub async fn send(
-    gateway: Option<Arc<AiGateway>>,
-    database: Database,
-    request: http::request::Parts,
-    body: Bytes,
-    timeout: Duration,
-) -> (st_http::Response, Bytes) {
-    let Some(gateway) = gateway else {
-        return error_response(401, "not_enabled", "This server has no AI gateway.");
-    };
-    let (method, uri) = (request.method, request.uri);
-    let path = uri.path();
-    if uri.scheme_str() != Some("https")
-        || uri.authority().is_none_or(|authority| authority != RESERVED_HOST)
-        || uri.query().is_some()
-        || method != http::Method::POST
-        || !PATHS.contains(&path)
-    {
-        return error_response(404, "invalid_request", "Unsupported AI gateway method or URL.");
-    }
-
-    let token = match gateway.sign(&database, timeout, request_hash(method.as_str(), path, &body)) {
-        Ok(token) => token,
-        Err(err) => {
-            log::error!("AI gateway: can't sign for {}: {err:#}", database.database_identity);
-            return error_response(500, "upstream_error", "The host could not sign the request.");
-        }
-    };
-    let url = format!("{}{}", gateway.base_url, &path["/v1".len()..]);
-    let reply = async {
-        let reply = gateway
-            .client
-            .request(method, url)
-            .header("content-type", "application/json")
-            .bearer_auth(token)
-            .body(body)
-            .timeout(timeout)
-            .send()
-            .await?;
-        let status = reply.status().as_u16();
-        let content_type = reply.headers().get("content-type");
-        let headers = content_type
-            .map(|value| (Some("content-type".into()), value.as_bytes().into()))
-            .into_iter()
-            .collect();
-        Ok::<_, reqwest::Error>((response(status, headers), reply.bytes().await?))
-    };
-
-    let database = database.database_identity;
-    match reply.await {
-        Ok((response, body)) => {
-            DB_METRICS
-                .procedure_http_response_size_bytes
-                .with_label_values(&database)
-                .inc_by((response.size_in_bytes() + body.len()) as _);
-            (response, body)
-        }
-        Err(err) => {
-            let timed_out = err.is_timeout();
-            log::warn!(
-                "AI gateway: request for {database} failed: {:#}",
-                anyhow::Error::from(err)
-            );
-            if timed_out {
-                DB_METRICS
-                    .procedure_num_timeout_http_requests
-                    .with_label_values(&database)
-                    .inc();
-                error_response(408, "timeout", "The AI call took too long.")
-            } else {
-                DB_METRICS
-                    .procedure_num_failed_http_requests
-                    .with_label_values(&database)
-                    .inc();
-                error_response(502, "upstream_error", "The host could not reach the AI gateway.")
-            }
-        }
     }
 }
 
@@ -231,38 +189,40 @@ mod tests {
         }
     }
 
-    async fn post(gateway: &Arc<AiGateway>, url: &str, body: &str) -> (u16, String) {
-        call(gateway, http::Method::POST, url, body).await
+    fn gateway(base_url: String, keys: &JwtKeys) -> anyhow::Result<Arc<AiGateway>> {
+        AiGateway::new(&AiGatewayConfig { base_url }, keys)
     }
 
-    async fn call(gateway: &Arc<AiGateway>, method: http::Method, url: &str, body: &str) -> (u16, String) {
-        let (request, ()) = http::Request::builder()
+    async fn call(gateway: &Arc<AiGateway>, method: http::Method, path: &str) -> (u16, String) {
+        let request = http::Request::builder()
             .method(method)
-            .uri(url)
+            .uri(format!("https://{HOST}{path}"))
             .body(())
-            .unwrap()
-            .into_parts();
-        let body = Bytes::from(body.to_owned());
-        let (response, body) = send(Some(gateway.clone()), database(), request, body, Duration::from_secs(5)).await;
+            .unwrap();
+        let (response, body) = gateway
+            .clone()
+            .call(
+                database(),
+                request.into_parts().0,
+                "{}".into(),
+                Duration::from_millis(500),
+            )
+            .await;
         (response.code, String::from_utf8(body.into()).unwrap())
     }
 
     #[test]
-    fn key_id_and_request_hash_match_the_gateway() -> anyhow::Result<()> {
+    fn key_id_matches_the_gateway() -> anyhow::Result<()> {
         let pem = "-----BEGIN PUBLIC KEY-----\n\
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEP2MC008J2RpFMGa/bvqy85qDpch0\n\
             emt0bKAebod69kcZyqM3EJh7fSwcT0GKGMSNgdkpuEHIxmz9ukZ14wVjQg==\n\
             -----END PUBLIC KEY-----\n";
         assert_eq!(key_id(pem.as_bytes())?, "a5d47f70eab2383e");
-        assert_eq!(
-            request_hash("POST", "/v1/chat/completions", br#"{"model":"a/b"}"#),
-            "749b4b0306604b2309321c20d82d9e59a04cdf28757f57e857bb72c177487c17"
-        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn signs_and_forwards_only_valid_requests() -> anyhow::Result<()> {
+    async fn signs_and_forwards_ai_calls_only() -> anyhow::Result<()> {
         let (requests_tx, mut requests) = mpsc::unbounded_channel();
         let app = axum::Router::new().fallback(move |headers: http::HeaderMap, uri: http::Uri, body: String| {
             let token = headers["authorization"].to_str().unwrap()["Bearer ".len()..].to_owned();
@@ -270,42 +230,28 @@ mod tests {
             async { (http::StatusCode::PAYMENT_REQUIRED, "refused") }
         });
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-        let config = AiGatewayConfig {
-            base_url: format!("http://{}/ai/v1/", listener.local_addr()?),
-        };
-        tokio::spawn(async move { axum::serve(listener, app).await });
         let keys = JwtKeys::generate()?;
-        let gateway = AiGateway::new(&config, &keys)?;
+        let gateway = gateway(format!("http://{}/ai/", listener.local_addr()?), &keys)?;
+        tokio::spawn(async move { axum::serve(listener, app).await });
 
-        for url in [
-            "http://ai.spacetime.internal/v1/chat/completions",
-            "https://user@ai.spacetime.internal/v1/chat/completions",
-            "https://ai.spacetime.internal:8443/v1/chat/completions",
-            "https://ai.spacetime.internal/v1/chat/completions?x=1",
-            "https://ai.spacetime.internal/v1/models",
-            "https://ai.spacetime.internal/v1/../keys",
-        ] {
-            assert_eq!(post(&gateway, url, "").await.0, 404, "{url}");
-        }
-        let chat = "https://ai.spacetime.internal/v1/chat/completions";
-        assert_eq!(call(&gateway, http::Method::GET, chat, "").await.0, 404);
+        assert_eq!(call(&gateway, http::Method::POST, "/v1/keys").await.0, 404);
+        assert_eq!(call(&gateway, http::Method::GET, "/v1/embeddings").await.0, 404);
         assert!(requests.try_recv().is_err());
 
-        let reply = post(&gateway, "https://AI.spacetime.internal/v1/chat/completions", "{}").await;
+        let reply = call(&gateway, http::Method::POST, "/v1/chat/completions").await;
         assert_eq!(reply, (402, "refused".into()));
         let (uri, token, body) = requests.try_recv()?;
         assert_eq!((uri.as_str(), body.as_str()), ("/ai/v1/chat/completions", "{}"));
 
         let mut validation = jsonwebtoken::Validation::new(Algorithm::ES256);
-        validation.set_issuer(&["spacetimedb-ai-v1"]);
+        validation.set_issuer(&[ISSUER]);
         let token_data = jsonwebtoken::decode::<serde_json::Value>(&token, &keys.public, &validation)?;
         assert_eq!(token_data.header.kid, Some(key_id(&keys.public_pem)?));
         let claims = token_data.claims;
-        let after_issue = claims["deadline_ms"].as_u64().unwrap() - claims["iat"].as_u64().unwrap() * 1000;
-        assert!((5000..6000).contains(&after_issue), "the deadline is the 5 s timeout");
-        assert_eq!(claims["db"], database().database_identity.to_hex().to_string());
+        assert_eq!(claims["database"], database().database_identity.to_hex().to_string());
         assert_eq!(claims["owner"], database().owner_identity.to_hex().to_string());
-        assert_eq!(claims["req"], request_hash("POST", "/v1/chat/completions", b"{}"));
+        assert_eq!(claims["path"], "/v1/chat/completions");
+        assert_eq!(claims["body_hash"], blake3::hash(b"{}").to_hex().to_string());
         assert!(
             keys.public.validate_token(&token).await.is_err(),
             "an AI token is not a login"
@@ -313,42 +259,17 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn only_the_reserved_host_is_reserved() {
-        for (uri, reserved) in [
-            ("https://ai.spacetime.internal/v1/embeddings", true),
-            ("http://AI.Spacetime.Internal.:9/x", true),
-            ("https://ai.spacetime.internal.example.com/", false),
-            ("https://example.com/ai.spacetime.internal", false),
-        ] {
-            assert_eq!(names_reserved_host(&uri.parse().unwrap()), reserved, "{uri}");
-        }
-    }
-
-    #[test]
-    fn base_url_must_be_plain() -> anyhow::Result<()> {
-        let keys = JwtKeys::generate()?;
-        for base_url in [
-            "ftp://a/v1",
-            "https://user:pw@a/v1",
-            "https://a/v1?key=x",
-            "https://a/v1#x",
-        ] {
-            let config = AiGatewayConfig {
-                base_url: base_url.into(),
-            };
-            assert!(AiGateway::new(&config, &keys).is_err(), "{base_url}");
-        }
-        Ok(())
-    }
-
     #[tokio::test]
-    async fn an_unreachable_gateway_is_an_upstream_error() -> anyhow::Result<()> {
-        let config = AiGatewayConfig {
-            base_url: "http://127.0.0.1:1".into(),
-        };
-        let gateway = AiGateway::new(&config, &JwtKeys::generate()?)?;
-        let (status, body) = post(&gateway, "https://ai.spacetime.internal/v1/embeddings", "{}").await;
+    async fn an_unreachable_or_slow_gateway_is_an_error_reply() -> anyhow::Result<()> {
+        let keys = JwtKeys::generate()?;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let slow = gateway(format!("http://{}", listener.local_addr()?), &keys)?;
+        let (status, body) = call(&slow, http::Method::POST, "/v1/embeddings").await;
+        assert_eq!(status, 408);
+        assert!(body.contains("timeout"), "{body}");
+
+        let unreachable = gateway("no-such-scheme://x".into(), &keys)?;
+        let (status, body) = call(&unreachable, http::Method::POST, "/v1/embeddings").await;
         assert_eq!(status, 502);
         assert!(body.contains("upstream_error"), "{body}");
         Ok(())

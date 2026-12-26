@@ -194,10 +194,16 @@ fn upstream_error(message: impl Into<String>) -> AiError {
     }
 }
 
-fn finish_body(mut body: Json, extra: &Option<JsonObject>) -> Json {
-    let fields = body.as_object_mut().expect("the body is an object");
+fn without_nulls(mut object: Json) -> Json {
+    let fields = object.as_object_mut().expect("callers pass an object");
     fields.retain(|_, value| !value.is_null());
-    fields.extend(extra.clone().unwrap_or_default());
+    object
+}
+
+fn with_extra(mut body: Json, extra: &Option<JsonObject>) -> Json {
+    for (name, value) in extra.iter().flatten() {
+        body[name] = value.clone();
+    }
     body
 }
 
@@ -205,7 +211,7 @@ fn chat_body(req: &ChatRequest) -> Json {
     let tools = req.tools.as_ref().map(|tools| {
         let tools = tools.iter().map(|tool| {
             let function = json!({ "name": tool.name, "description": tool.description, "parameters": tool.parameters });
-            json!({ "type": "function", "function": finish_body(function, &None) })
+            json!({ "type": "function", "function": without_nulls(function) })
         });
         tools.collect::<Vec<_>>()
     });
@@ -226,7 +232,7 @@ fn chat_body(req: &ChatRequest) -> Json {
         "tool_choice": tool_choice,
         "response_format": req.response_format,
     });
-    finish_body(body, &req.extra)
+    with_extra(without_nulls(body), &req.extra)
 }
 
 fn message_json(message: &ChatMessage) -> Json {
@@ -261,7 +267,7 @@ fn message_json(message: &ChatMessage) -> Json {
 
 fn embed_body(req: &EmbedRequest) -> Json {
     let body = json!({ "model": req.model, "input": req.input, "dimensions": req.dimensions });
-    finish_body(body, &req.extra)
+    with_extra(without_nulls(body), &req.extra)
 }
 
 fn string(json: &Json) -> String {

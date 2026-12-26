@@ -68,7 +68,6 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 toml_edit.workspace = true
 url.workspace = true
-uuid = { workspace = true, features = ["v4"] }
 walkdir.workspace = true
 wasmbin.workspace = true
 webbrowser.workspace = true

@@ -237,14 +237,13 @@ impl Default for ModuleHttpConfig {
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct AiGatewayConfig {
-    /// Includes the `/v1` prefix.
     pub base_url: String,
 }
 
 impl Default for AiGatewayConfig {
     fn default() -> Self {
         Self {
-            base_url: "https://spacetimedb.com/ai/v1".into(),
+            base_url: "https://spacetimedb.com/ai".into(),
         }
     }
 }

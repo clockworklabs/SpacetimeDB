@@ -99,7 +99,7 @@ pub fn invoke_cli(paths: &SpacetimePaths, args: &[&str]) {
     }
 
     // Default: run in-process CLI (fast/path-friendly for tests).
-    let config = Config::new_with_localhost(paths.cli_config_dir.cli_toml());
+    let config = Config::new_with_localhost(paths.cli_config_dir.cli_toml(), paths.cli_config_dir.clone());
     RUNTIME
         .block_on(async {
             if cmd == "generate" {

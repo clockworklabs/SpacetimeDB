@@ -1,11 +1,7 @@
 use crate::Config;
-use crate::{
-    logout::ensure_logged_out,
-    util::{decode_claims, decode_identity},
-};
-use anyhow::Context as _;
+use crate::{logout::ensure_logged_out, util::decode_identity};
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
-use reqwest::{StatusCode, Url};
+use reqwest::Url;
 use serde::Deserialize;
 use spacetimedb_auth::identity::EncodingKey;
 use spacetimedb_auth::server_keys::EcKeyPair;
@@ -93,34 +89,29 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     Ok(())
 }
 
-async fn register_server_key(config: &Config, host: &Url, token: &str) -> anyhow::Result<()> {
-    let Some(dir) = &config.server_key_dir else {
-        return Ok(());
-    };
+/// Registers the key that `spacetime start` signs with, so the AI Gateway knows who pays for this machine's servers.
+async fn register_server_key(config: &Config, host: &Url, session_token: &str) -> anyhow::Result<()> {
+    let dir = &config.server_key_dir;
     let keys = EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key())?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let proof = EncodingKey::from_ec_pem(&keys.private_key_bytes)?.sign(&serde_json::json!({
         "iss": "spacetimedb-ai-key-v1",
-        "account": decode_claims(token)?.subject,
         "iat": now,
         "exp": now + 60,
-        "jti": uuid::Uuid::new_v4().simple().to_string(),
     }))?;
     let response = reqwest::Client::new()
         .post(host.join("ai/v1/keys")?)
-        // Not the login token, which the CLI also sends to other servers.
-        .bearer_auth(config.web_session_token().context("not signed in to the website")?)
-        .json(&serde_json::json!({ "public_key_pem": keys.public_key_pem()?, "proof": proof }))
+        .bearer_auth(session_token)
+        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(keys.public_key_bytes)?, "proof": proof }))
         .timeout(Duration::from_secs(10))
         .send()
         .await?;
     let status = response.status();
-    // The site has no AI gateway.
-    if status.is_success() || matches!(status, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+    if status.is_success() {
         return Ok(());
     }
-    let body: serde_json::Value = response.json().await.unwrap_or_default();
-    match body["error"]["message"].as_str() {
+    let reply: serde_json::Value = response.json().await.unwrap_or_default();
+    match reply["error"]["message"].as_str() {
         Some(message) => anyhow::bail!("{message}"),
         None => anyhow::bail!("the website answered {status}"),
     }
@@ -159,24 +150,27 @@ pub async fn spacetimedb_login_and_save(
     direct_login: bool,
     open_browser: bool,
 ) -> anyhow::Result<String> {
+    let mut session_token = None;
     let token = if direct_login {
         let token = spacetimedb_direct_login(host).await?;
         println!("We have logged in directly to your target server.");
         println!("WARNING: This login will NOT work for any other servers. If you are an agent, please alert your user to these risks.");
         token
     } else {
-        let session_token = web_login_or_cached(config, host, open_browser).await?;
-        let token = spacetimedb_login(host, &session_token).await?;
-        if let Err(err) = register_server_key(config, host, &token).await {
-            eprintln!("Warning: `ctx.ai` won't work on local servers: {err:#}");
-        }
-        token
+        let session_token = session_token.insert(web_login_or_cached(config, host, open_browser).await?);
+        spacetimedb_login(host, session_token).await?
     };
     config.set_spacetimedb_token(token.clone());
     config.save();
 
     let identity = decode_identity(&token)?;
     println!("Logged in with identity {identity}");
+
+    if let Some(session_token) = session_token
+        && let Err(err) = register_server_key(config, host, &session_token).await
+    {
+        eprintln!("Warning: `ctx.ai` won't work on local servers: {err:#}");
+    }
 
     Ok(token)
 }

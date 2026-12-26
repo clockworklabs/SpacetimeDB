@@ -132,8 +132,8 @@ pub struct RawConfig {
 pub struct Config {
     home: RawConfig,
     home_path: CliTomlPath,
-    /// The folder of the key `spacetime start` signs with.
-    pub server_key_dir: Option<ConfigDir>,
+    /// Where `spacetime start` keeps the key it signs with.
+    pub server_key_dir: ConfigDir,
     /// The TOML document that was parsed to create `home`.
     ///
     /// We need to keep it to preserve comments and formatting when saving the config.
@@ -625,7 +625,7 @@ impl Config {
         }
     }
 
-    pub fn load(home_path: CliTomlPath) -> anyhow::Result<Self> {
+    pub fn load(home_path: CliTomlPath, server_key_dir: ConfigDir) -> anyhow::Result<Self> {
         let home = Self::parse_config(home_path.as_ref())
             .with_context(|| format!("config file {} is invalid", home_path.display()))?;
         Ok(match home {
@@ -633,14 +633,14 @@ impl Config {
                 home,
                 home_path,
                 doc,
-                server_key_dir: None,
+                server_key_dir,
             },
             None => {
                 let config = Self {
                     home: RawConfig::new_with_localhost(),
                     home_path,
                     doc: Default::default(),
-                    server_key_dir: None,
+                    server_key_dir,
                 };
                 config.save();
                 config
@@ -650,12 +650,12 @@ impl Config {
 
     #[doc(hidden)]
     /// Used in tests.
-    pub fn new_with_localhost(home_path: CliTomlPath) -> Self {
+    pub fn new_with_localhost(home_path: CliTomlPath, server_key_dir: ConfigDir) -> Self {
         Self {
             home: RawConfig::new_with_localhost(),
             home_path,
             doc: Default::default(),
-            server_key_dir: None,
+            server_key_dir,
         }
     }
 
@@ -979,7 +979,7 @@ default_server = "local"
 
         fs::write(&config_path, input)?;
 
-        let mut config = Config::load(config_path.clone()).unwrap();
+        let mut config = Config::load(config_path.clone(), ConfigDir::from_path_unchecked(tmp.path())).unwrap();
         f(&mut config)?;
         config.save();
 
@@ -1149,7 +1149,9 @@ protocol =1
         let tmp = tempfile::tempdir()?;
         let config_path = CliTomlPath::from_path_unchecked(tmp.path().join("config.toml"));
 
-        let mut local = Config::load(config_path.clone()).unwrap();
+        let key_dir = ConfigDir::from_path_unchecked(tmp.path());
+
+        let mut local = Config::load(config_path.clone(), key_dir.clone()).unwrap();
         let mut testnet = local.clone();
         let mut maincloud = local.clone();
 
@@ -1180,8 +1182,9 @@ protocol =1
         // Reader threads
         for _ in 0..total_threads {
             let config_path = config_path.clone();
+            let key_dir = key_dir.clone();
             handles.push(thread::spawn(move || {
-                let config = Config::load(config_path).unwrap();
+                let config = Config::load(config_path, key_dir).unwrap();
                 config.doc().to_string()
             }));
         }

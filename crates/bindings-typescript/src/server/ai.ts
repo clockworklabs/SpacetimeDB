@@ -119,7 +119,7 @@ export function makeAi(http: HttpClient): Ai {
         body: JSON.stringify(body),
       });
     } catch (e) {
-      // Other host errors, such as a call inside a transaction, are the module's own.
+      // Anything else is a mistake in the module, such as a call inside a transaction.
       if (!(e instanceof errors.HttpError)) throw e;
       throw new AiError('upstream_error', e.message);
     }
@@ -130,10 +130,9 @@ export function makeAi(http: HttpClient): Ai {
       reply = undefined;
     }
     if (response.ok) return reply;
-    const { code, message } = reply?.error ?? {};
     throw new AiError(
-      typeof code === 'string' ? code : 'upstream_error',
-      typeof message === 'string' ? message : 'The AI call failed.'
+      string(reply?.error?.code) || 'upstream_error',
+      string(reply?.error?.message) || 'The AI call failed.'
     );
   }
 

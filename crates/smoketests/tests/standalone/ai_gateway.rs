@@ -19,7 +19,7 @@ fn test_ai_call_goes_to_the_configured_gateway() {
 
     let data_dir = tempfile::tempdir().unwrap();
     let default_config = std::fs::read_to_string(workspace_root().join("crates/standalone/config.toml")).unwrap();
-    let config = format!("{default_config}\n[ai-gateway]\nbase-url = \"http://{address}/ai/v1\"\n");
+    let config = format!("{default_config}\n[ai-gateway]\nbase-url = \"http://{address}/ai\"\n");
     std::fs::write(data_dir.path().join("config.toml"), config).unwrap();
     let test = Smoketest::builder()
         .data_dir_fixture(data_dir.path(), "")
