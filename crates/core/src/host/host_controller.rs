@@ -1,3 +1,4 @@
+use super::ai_gateway::AiGateway;
 use super::idc_actor::{self, IdcActor, IdcActorStarter, IdcConfig};
 use super::module_host::{
     DurableOffset, EventStatus, InitDatabaseResult, ModuleHost, ModuleInfo, NoSuchModule, UpdateEnvironmentResult,
@@ -236,6 +237,7 @@ pub(crate) struct HostRuntimes {
     wasmtime: WasmtimeRuntime,
     v8: V8Runtime,
     module_http: ModuleHttpConfig,
+    ai_gateway: Option<Arc<AiGateway>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -243,11 +245,17 @@ pub struct HostRuntimeConfig {
     pub wasm: WasmConfig,
     pub v8: V8Config,
     pub module_http: ModuleHttpConfig,
+    pub ai_gateway: Option<Arc<AiGateway>>,
 }
 
 impl HostRuntimeConfig {
-    pub fn new(wasm: WasmConfig, v8: V8Config, module_http: ModuleHttpConfig) -> Self {
-        Self { wasm, v8, module_http }
+    pub fn new(wasm: WasmConfig, v8: V8Config, module_http: ModuleHttpConfig, ai_gateway: Arc<AiGateway>) -> Self {
+        Self {
+            wasm,
+            v8,
+            module_http,
+            ai_gateway: Some(ai_gateway),
+        }
     }
 }
 
@@ -255,11 +263,11 @@ impl HostRuntimes {
     fn new(data_dir: Option<&ServerDataDir>, config: HostRuntimeConfig) -> Arc<Self> {
         let wasmtime = WasmtimeRuntime::new(data_dir, config.wasm);
         let v8 = V8Runtime::new(config.v8);
-        let module_http = config.module_http;
         Arc::new(Self {
             wasmtime,
             v8,
-            module_http,
+            module_http: config.module_http,
+            ai_gateway: config.ai_gateway,
         })
     }
 }
@@ -1008,7 +1016,7 @@ async fn make_replica_ctx(
     relational_db: Arc<RelationalDB>,
     bsatn_rlb_pool: BsatnRowListBuilderPool,
     memory_observer: Arc<dyn MemoryObserver>,
-    module_http: ModuleHttpConfig,
+    runtimes: &HostRuntimes,
 ) -> anyhow::Result<ReplicaContext> {
     let logger = match module_logs {
         Some(path) => asyncify(move || Arc::new(DatabaseLogger::open_today(path))).await,
@@ -1044,7 +1052,8 @@ async fn make_replica_ctx(
         logger,
         subscriptions,
         module_instance_memory_tracker,
-        module_http,
+        module_http: runtimes.module_http,
+        ai_gateway: runtimes.ai_gateway.clone(),
         procedures_running: Default::default(),
     })
 }
@@ -1150,7 +1159,7 @@ impl<F: Fn() + Send + Sync + 'static> ModuleLauncher<F> {
             self.relational_db,
             self.bsatn_rlb_pool,
             self.memory_observer,
-            self.runtimes.module_http.clone(),
+            &self.runtimes,
         )
         .await
         .map(Arc::new)?;

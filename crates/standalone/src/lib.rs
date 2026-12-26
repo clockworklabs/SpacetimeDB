@@ -10,13 +10,16 @@ use async_trait::async_trait;
 use clap::{ArgMatches, Command};
 use http::StatusCode;
 use spacetimedb::client::ClientActorIndex;
-use spacetimedb::config::{CertificateAuthority, MetadataFile, ModuleHttpConfig, V8Config, WasmConfig};
+use spacetimedb::config::{
+    AiGatewayConfig, CertificateAuthority, MetadataFile, ModuleHttpConfig, V8Config, WasmConfig,
+};
 use spacetimedb::db;
 use spacetimedb::db::persistence::{DurabilityConfig, FileStoreConfig, LocalPersistenceProvider};
 use spacetimedb::energy::{EnergyBalance, EnergyQuanta, NullEnergyMonitor};
 use spacetimedb::host::module_host::UpdateEnvironmentResult;
 use spacetimedb::host::{
-    DiskStorage, HostController, HostRuntimeConfig, IdcConfig, MigratePlanResult, UpdateDatabaseResult,
+    ai_gateway::AiGateway, DiskStorage, HostController, HostRuntimeConfig, IdcConfig, MigratePlanResult,
+    UpdateDatabaseResult,
 };
 use spacetimedb::identity::{AuthCtx, Identity};
 use spacetimedb::messages::control_db::{Database, HostType, Node, Replica};
@@ -71,6 +74,7 @@ pub struct StandaloneOptions {
     pub file_store: FileStoreConfig,
     pub websocket: WebSocketOptions,
     pub module_http: ModuleHttpConfig,
+    pub ai_gateway: AiGatewayConfig,
     pub wasm: WasmConfig,
     pub v8: V8Config,
 }
@@ -112,10 +116,12 @@ impl StandaloneEnv {
                 .with_table_storage(open_table_storage)
                 .with_file_store_config(config.file_store),
         );
+        let jwt_keys = certs.get_or_create_keys()?;
+        let ai_gateway = AiGateway::new(&config.ai_gateway, &jwt_keys)?;
         let host_controller = HostController::new(
             data_dir,
             config.db_config,
-            HostRuntimeConfig::new(config.wasm, config.v8, config.module_http),
+            HostRuntimeConfig::new(config.wasm, config.v8, config.module_http, ai_gateway),
             program_store.clone(),
             energy_monitor,
             Arc::new(()),
@@ -125,7 +131,6 @@ impl StandaloneEnv {
         )
         .with_initial_environment_source(Arc::new(control_db.clone()));
         let client_actor_index = ClientActorIndex::new();
-        let jwt_keys = certs.get_or_create_keys()?;
 
         let auth_env = auth::default_auth_environment(jwt_keys, LOCALHOST.into());
 
@@ -778,6 +783,7 @@ mod tests {
             file_store: FileStoreConfig::default(),
             websocket: WebSocketOptions::default(),
             module_http: ModuleHttpConfig::default(),
+            ai_gateway: AiGatewayConfig::default(),
             wasm: WasmConfig::default(),
             v8: V8Config::default(),
         };

@@ -4,6 +4,7 @@ use super::database_logger::DatabaseLogger;
 use crate::config::ModuleHttpConfig;
 use crate::db::relational_db::RelationalDB;
 use crate::error::DBError;
+use crate::host::ai_gateway::AiGateway;
 use crate::messages::control_db::Database;
 use crate::resource::ModuleInstanceMemoryTracker;
 use crate::subscription::module_subscription_actor::ModuleSubscriptions;
@@ -23,6 +24,7 @@ pub struct ReplicaContext {
     pub subscriptions: ModuleSubscriptions,
     pub module_instance_memory_tracker: ModuleInstanceMemoryTracker,
     pub module_http: ModuleHttpConfig,
+    pub ai_gateway: Option<Arc<AiGateway>>,
     pub procedures_running: CancellationToken,
 }
 

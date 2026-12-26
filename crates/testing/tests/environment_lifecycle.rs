@@ -61,6 +61,7 @@ fn real_module_reopen_and_environment_only_publication_preserve_values() -> anyh
             file_store: Default::default(),
             websocket: WebSocketOptions::default(),
             module_http: ModuleHttpConfig::default(),
+            ai_gateway: Default::default(),
             wasm: WasmConfig::default(),
             v8: V8Config::default(),
         };

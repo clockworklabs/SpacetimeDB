@@ -1,6 +1,5 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 use std::{fmt, io};
 
@@ -9,8 +8,6 @@ use serde::Deserialize;
 use spacetimedb_lib::ConnectionId;
 use spacetimedb_paths::cli::{ConfigDir, PrivKeyPath, PubKeyPath};
 use spacetimedb_paths::server::{ConfigToml, MetadataTomlPath};
-
-use crate::host::ai_gateway::AiGateway;
 
 /// Parse a TOML file at the given path, returning `None` if the file does not exist.
 ///
@@ -224,22 +221,16 @@ pub struct LogConfig {
 }
 
 /// Controls outbound HTTP requests initiated by database modules.
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct ModuleHttpConfig {
     /// Whether modules may issue outbound HTTP requests.
     pub enabled: bool,
-    /// Built at startup from `[ai-gateway]` and the server's key.
-    #[serde(skip)]
-    pub ai_gateway: Option<Arc<AiGateway>>,
 }
 
 impl Default for ModuleHttpConfig {
     fn default() -> Self {
-        Self {
-            enabled: true,
-            ai_gateway: None,
-        }
+        Self { enabled: true }
     }
 }
 

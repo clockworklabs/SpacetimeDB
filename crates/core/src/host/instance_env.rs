@@ -1218,7 +1218,7 @@ impl InstanceEnv {
                 ));
             }
             let response_fut = tokio::spawn(ai_gateway::send(
-                self.replica_ctx.module_http.ai_gateway.clone(),
+                self.replica_ctx.ai_gateway.clone(),
                 self.replica_ctx.database.clone(),
                 request,
                 body,
@@ -1720,6 +1720,7 @@ pub(super) mod test {
                 subscriptions: subs,
                 module_instance_memory_tracker: ModuleInstanceMemoryTracker::new(Identity::ZERO, Arc::new(())),
                 module_http,
+                ai_gateway: None,
                 procedures_running: Default::default(),
             },
             runtime,
@@ -1946,13 +1947,7 @@ pub(super) mod test {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
         let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
-        let (replica_context, _runtime) = replica_ctx(
-            db,
-            crate::config::ModuleHttpConfig {
-                enabled: false,
-                ..Default::default()
-            },
-        )?;
+        let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
         let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
         let request = st_http::Request {
             method: st_http::Method::Get,
