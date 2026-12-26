@@ -27,6 +27,12 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:SpacetimeDB.Internal.IndexBase`1.InsertRow(System.Byte[])</Target>
+    <Left>lib/net10.0/SpacetimeDB.Runtime.dll</Left>
+    <Right>runtimes/wasi-wasm/lib/net10.0/SpacetimeDB.Runtime.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:SpacetimeDB.Internal.IndexBase`1.ScanPoint(System.Byte[])</Target>
     <Left>lib/net10.0/SpacetimeDB.Runtime.dll</Left>
     <Right>runtimes/wasi-wasm/lib/net10.0/SpacetimeDB.Runtime.dll</Right>
