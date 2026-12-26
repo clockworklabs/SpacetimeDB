@@ -48,6 +48,18 @@
 //! SELECT * FROM player WHERE name = level;
 //! ```
 //!
+//! A statement there can also say where the mistake is, as a line and column counted from 1.
+//! The message must then give that place to count as saying where.
+//! Statements keep their line breaks, so that the line is checked as well as the column:
+//!
+//! ```sql
+//! -- expect-error-mentions: nmae
+//! -- expect-error-at: 3:7
+//! SELECT *
+//! FROM player
+//! WHERE nmae = 'ann';
+//! ```
+//!
 //! A corpus file can bring tables of its own, which only its statements see, on top of the shared fixture.
 //! They are given as SQL, which can run over several lines:
 //!
@@ -788,10 +800,18 @@ struct Statement {
     known_bug: Option<String>,
     /// What a good error message for this statement must mention.
     expect_mentions: Vec<String>,
+    /// The line and column, counted from 1, that an error message for the statement must give.
+    expect_at: Option<(usize, usize)>,
+}
+
+/// A statement on one line, as it is printed in a snapshot.
+fn on_one_line(sql: &str) -> String {
+    sql.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Split a corpus file into statements.
 /// A statement ends at a line ending in `;`.
+/// It keeps its line breaks and indentation, so that a position in an error message can be checked.
 /// A `--` line is a comment.
 /// `-- oracle: skip <reason>`, `-- oracle: known-bug <description>` and `-- expect-error-mentions: <text>`
 /// apply to the next statement.
@@ -801,9 +821,10 @@ fn parse_corpus(text: &str) -> Vec<Statement> {
     let mut skip_oracle = None;
     let mut known_bug = None;
     let mut expect_mentions = vec![];
+    let mut expect_at = None;
     for line in text.lines() {
-        let line = line.trim();
-        if let Some(comment) = line.strip_prefix("--") {
+        let line = line.trim_end();
+        if let Some(comment) = line.trim_start().strip_prefix("--") {
             if let Some(reason) = comment.trim().strip_prefix("oracle: skip") {
                 skip_oracle = Some(reason.trim().to_owned());
             }
@@ -813,13 +834,17 @@ fn parse_corpus(text: &str) -> Vec<Statement> {
             if let Some(mention) = comment.trim().strip_prefix("expect-error-mentions:") {
                 expect_mentions.push(mention.trim().to_owned());
             }
+            if let Some(at) = comment.trim().strip_prefix("expect-error-at:") {
+                let (line, column) = at.trim().split_once(':').expect("expect-error-at: <line>:<column>");
+                expect_at = Some((line.parse().unwrap(), column.parse().unwrap()));
+            }
             continue;
         }
         if line.is_empty() {
             continue;
         }
         if !sql.is_empty() {
-            sql.push(' ');
+            sql.push('\n');
         }
         match line.strip_suffix(';') {
             Some(last) => {
@@ -829,6 +854,7 @@ fn parse_corpus(text: &str) -> Vec<Statement> {
                     skip_oracle: skip_oracle.take(),
                     known_bug: known_bug.take(),
                     expect_mentions: std::mem::take(&mut expect_mentions),
+                    expect_at: expect_at.take(),
                 });
             }
             None => sql.push_str(line),
@@ -914,7 +940,7 @@ fn run_corpus(name: &str, text: &str) -> (String, Tally) {
         // Keep the reference's writes only when we made the same ones.
         let ref_result = reference.run(&sql, our_result.is_ok());
 
-        writeln!(out, "{sql};").unwrap();
+        writeln!(out, "{};", on_one_line(&sql)).unwrap();
         match &our_result {
             Ok((head, rows)) => {
                 let rows = comparable(&sql, rows.iter().map(|row| text_row(row)).collect());
@@ -1146,6 +1172,15 @@ fn says_where(message: &str) -> bool {
     })
 }
 
+/// The first number that follows `word` in `message`, as in `Line: 2` or `Column 13`.
+fn number_after(message: &str, word: &str) -> Option<usize> {
+    message.match_indices(word).find_map(|(at, _)| {
+        let rest = message[at + word.len()..].trim_start_matches([':', ' ']);
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        rest[..digits].parse().ok()
+    })
+}
+
 /// Does the lower case `message` contain `text`, ignoring case?
 ///
 /// A word is only found whole, so that `p` is not found in `unsupported`, nor `id` in `identifier`.
@@ -1164,6 +1199,7 @@ fn mentions(message: &str, text: &str) -> bool {
 const ERROR_QUALITY_LEGEND: &str = "\
 How helpful our error messages are, for the statements in tests/sql_corpus/09_errors.sql that we reject.
 where: the message gives a line, column or offset in the statement.
+       Where the file states the place (`expect-error-at`), the message must give that line and column.
 cause: the message mentions what is wrong, as listed above the statement, other than by printing the statement back.
 ";
 
@@ -1177,7 +1213,10 @@ fn error_quality() {
     let (mut rejected, mut located, mut named) = (0, 0, 0);
     let mut list = String::new();
     for Statement {
-        sql, expect_mentions, ..
+        sql,
+        expect_mentions,
+        expect_at,
+        ..
     } in parse_corpus(include_str!("sql_corpus/09_errors.sql"))
     {
         assert!(
@@ -1188,13 +1227,19 @@ fn error_quality() {
             continue;
         };
         let message = without_echo(&error, &sql);
-        let has_position = says_where(&message);
+        let has_position = match expect_at {
+            Some((line, column)) => {
+                number_after(&message, "line") == Some(line) && number_after(&message, "column") == Some(column)
+            }
+            None => says_where(&message),
+        };
         let names_cause = expect_mentions.iter().all(|text| mentions(&message, text));
         rejected += 1;
         located += has_position as usize;
         named += names_cause as usize;
 
         let yes_no = |yes: bool| if yes { "yes" } else { "no" };
+        let sql = on_one_line(&sql);
         let shown = match sql.char_indices().nth(STATEMENT_WIDTH) {
             Some((end, _)) => format!("{}...", &sql[..end]),
             None => sql,

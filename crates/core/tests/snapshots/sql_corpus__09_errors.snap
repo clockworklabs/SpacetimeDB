@@ -7,9 +7,10 @@ SELEXT * FROM player;
   reference: error: near "SELEXT": syntax error in SELEXT * FROM player at offset 0
 
 SELECT * FORM player;
-  error: sql parser error: Expected end of statement, found: FORM at Line: 1, Column 10
-  subscription: error: sql parser error: Expected end of statement, found: FORM at Line: 1, Column 10
-  reference: error: near "FORM": syntax error in SELECT * FORM player at offset 9
+  error: sql parser error: Expected end of statement, found: FORM at Line: 2, Column 1
+  subscription: error: sql parser error: Expected end of statement, found: FORM at Line: 2, Column 1
+  reference: error: near "FORM": syntax error in SELECT *
+    FORM player at offset 9
 
 SELECT * FROM player WERE id = 1;
   error: sql parser error: Expected end of statement, found: id at Line: 1, Column 27
@@ -21,7 +22,7 @@ SELECT * FROM player WHERE;
   subscription: error: sql parser error: Expected an expression:, found: EOF
   reference: error: incomplete input
 
-SELECT * FROM player WHERE id = ;
+SELECT * FROM player WHERE id =;
   error: sql parser error: Expected an expression:, found: EOF
   subscription: error: sql parser error: Expected an expression:, found: EOF
   reference: error: incomplete input
@@ -39,9 +40,11 @@ SELECT * FROM player WHERE (id = 1;
   reference: error: incomplete input
 
 SELECT * FROM player WHERE id = 1);
-  error: sql parser error: Expected end of statement, found: ) at Line: 1, Column 34
-  subscription: error: sql parser error: Expected end of statement, found: ) at Line: 1, Column 34
-  reference: error: near ")": syntax error in SELECT * FROM player WHERE id = 1) at offset 33
+  error: sql parser error: Expected end of statement, found: ) at Line: 3, Column 13
+  subscription: error: sql parser error: Expected end of statement, found: ) at Line: 3, Column 13
+  reference: error: near ")": syntax error in SELECT *
+    FROM player
+    WHERE id = 1) at offset 33
 
 SELECT FROM player;
   error: A FROM clause is required
@@ -96,12 +99,16 @@ SELECT * FROM Player;
 SELECT nmae FROM player;
   error: `nmae` is not in scope
   subscription: error: `nmae` is not in scope
-  reference: error: no such column: nmae in SELECT nmae FROM player at offset 7
+  reference: error: no such column: nmae in SELECT
+      nmae
+    FROM player at offset 9
 
 SELECT * FROM player WHERE nmae = 'ann';
   error: `nmae` is not in scope
   subscription: error: `nmae` is not in scope
-  reference: error: no such column: nmae in SELECT * FROM player WHERE nmae = 'ann' at offset 27
+  reference: error: no such column: nmae in SELECT *
+    FROM player
+    WHERE nmae = 'ann' at offset 27
 
 SELECT * FROM player WHERE lvl = 5;
   error: `lvl` is not in scope
@@ -136,7 +143,9 @@ SELECT nope(name) AS n FROM player;
 SELECT * FROM player WHERE lowr(name) = 'ann';
   error: Unsupported expression: lowr(name)
   subscription: error: Unsupported expression: lowr(name)
-  reference: error: no such function: lowr in SELECT * FROM player WHERE lowr(name) = 'ann' at offset 27
+  reference: error: no such function: lowr in SELECT *
+    FROM player
+    WHERE lowr(name) = 'ann' at offset 27
 
 SELECT * FROM player WHERE id = 'one';
   error: The literal expression `one` cannot be parsed as type `U64`

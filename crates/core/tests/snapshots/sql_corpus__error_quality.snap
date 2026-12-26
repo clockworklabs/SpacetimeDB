@@ -4,6 +4,7 @@ expression: report
 ---
 How helpful our error messages are, for the statements in tests/sql_corpus/09_errors.sql that we reject.
 where: the message gives a line, column or offset in the statement.
+       Where the file states the place (`expect-error-at`), the message must give that line and column.
 cause: the message mentions what is wrong, as listed above the statement, other than by printing the statement back.
 
 we reject:       54
@@ -15,7 +16,7 @@ where  cause  statement
   yes    yes  SELECT * FORM player
   yes     no  SELECT * FROM player WERE id = 1
    no     no  SELECT * FROM player WHERE
-   no     no  SELECT * FROM player WHERE id = 
+   no     no  SELECT * FROM player WHERE id =
    no    yes  SELECT * FROM player WHERE (id = 1
   yes    yes  SELECT * FROM player WHERE id = 1)
    no     no  SELECT FROM player

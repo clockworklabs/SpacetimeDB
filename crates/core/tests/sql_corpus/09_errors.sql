@@ -1,15 +1,22 @@
 -- Each `expect-error-mentions` line is something a good error message for the statement below it must say.
 -- It describes what is wrong with the statement, not what we say today. See `error_quality` in sql_corpus.rs.
+-- Some statements are written over several lines, and each of those has an `expect-error-at` line:
+-- the line and column of the mistake, counted from 1 at the start of the statement.
 
 -- Misspelled keywords and broken syntax.
 -- expect-error-mentions: SELEXT
 SELEXT * FROM player;
 -- expect-error-mentions: FORM
-SELECT * FORM player;
+-- expect-error-at: 2:1
+SELECT *
+FORM player;
 -- expect-error-mentions: WERE
 SELECT * FROM player WERE id = 1;
 -- expect-error-mentions: WHERE
-SELECT * FROM player WHERE;
+-- expect-error-at: 3:6
+SELECT *
+FROM player
+WHERE;
 -- expect-error-mentions: =
 SELECT * FROM player WHERE id = ;
 -- expect-error-mentions: ==
@@ -17,7 +24,10 @@ SELECT * FROM player WHERE id == 1;
 -- expect-error-mentions: )
 SELECT * FROM player WHERE (id = 1;
 -- expect-error-mentions: )
-SELECT * FROM player WHERE id = 1);
+-- expect-error-at: 3:13
+SELECT *
+FROM player
+WHERE id = 1);
 -- expect-error-mentions: SELECT
 SELECT FROM player;
 -- expect-error-mentions: FROM
@@ -37,13 +47,21 @@ SELECT COUNT(*) AS n FROM player ORDER BY n GROUP BY level;
 
 -- Names that do not exist.
 -- expect-error-mentions: players
-SELECT * FROM players;
+-- expect-error-at: 2:6
+SELECT *
+FROM players;
 -- expect-error-mentions: Player
 SELECT * FROM Player;
 -- expect-error-mentions: nmae
-SELECT nmae FROM player;
+-- expect-error-at: 2:3
+SELECT
+  nmae
+FROM player;
 -- expect-error-mentions: nmae
-SELECT * FROM player WHERE nmae = 'ann';
+-- expect-error-at: 3:7
+SELECT *
+FROM player
+WHERE nmae = 'ann';
 -- expect-error-mentions: lvl
 SELECT * FROM player WHERE lvl = 5;
 -- expect-error-mentions: q
@@ -57,7 +75,10 @@ SELECT * FROM player WHERE item.id = 1;
 -- expect-error-mentions: nope
 SELECT nope(name) AS n FROM player;
 -- expect-error-mentions: lowr
-SELECT * FROM player WHERE lowr(name) = 'ann';
+-- expect-error-at: 3:7
+SELECT *
+FROM player
+WHERE lowr(name) = 'ann';
 
 -- Types that do not match.
 -- expect-error-mentions: one
@@ -101,7 +122,11 @@ SELECT * FROM player WHERE 'ann';
 SELECT * FROM player WHERE 1;
 -- expect-error-mentions: String
 -- expect-error-mentions: Bool
-SELECT * FROM player WHERE id = 1 AND name;
+-- expect-error-at: 4:7
+SELECT *
+FROM player
+WHERE id = 1
+  AND name;
 -- expect-error-mentions: String
 -- expect-error-mentions: U64
 SELECT p.* FROM player p JOIN item i ON p.name = i.id;
@@ -126,7 +151,10 @@ SELECT * FROM player WHERE id = :sender;
 -- expect-error-mentions: ?
 SELECT * FROM player WHERE id = ?;
 -- expect-error-mentions: $1
-SELECT * FROM player WHERE id = $1;
+-- expect-error-at: 3:12
+SELECT *
+FROM player
+WHERE id = $1;
 
 -- Statements that are not queries.
 -- expect-error-mentions: CREATE
