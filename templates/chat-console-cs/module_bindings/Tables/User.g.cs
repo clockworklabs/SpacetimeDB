@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class UserHandle : RemoteTableHandle<EventContext, User>
+        public sealed class UserHandle : RemoteTableHandle<EventContext, User, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "user";
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(User row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in User row) => row.Identity;
 
                 public IdentityUniqueIndex(UserHandle table) : base(table) { }
 
@@ -33,7 +33,7 @@ namespace SpacetimeDB.Types
                 Identity = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Identity;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in User row) => row.Identity;
         }
 
         public readonly UserHandle User;

@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class ActionBatchHandle : RemoteTableHandle<EventContext, ActionBatch>
+        public sealed class ActionBatchHandle : RemoteTableHandle<EventContext, ActionBatch, uint>
         {
             public override string RemoteTableName => "action_batch";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(ActionBatch row) => row.Id;
+                protected override uint GetKey(in ActionBatch row) => row.Id;
 
                 public IdUniqueIndex(ActionBatchHandle table) : base(table) { }
 
@@ -33,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(ActionBatch row) => row.Id;
+            protected override uint GetPrimaryKey(in ActionBatch row) => row.Id;
         }
 
         public readonly ActionBatchHandle ActionBatch;

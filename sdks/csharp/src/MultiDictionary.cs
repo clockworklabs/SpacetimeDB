@@ -201,11 +201,54 @@ namespace SpacetimeDB
         }
 
         /// <summary>
-        /// Iterate the rows that will be removed when `delta` is applied.
+        /// Reads the values of a delta and receives what <see cref="Apply{TDeltaValue, TTarget}"/> changed.
         /// </summary>
-        /// <param name="delta"></param>
-        /// <returns></returns>
+        public interface IApplyTarget<TDeltaValue>
+        {
+            /// <summary>The value that a value of the delta stands for, by reference so that a struct isn't copied.</summary>
+            ref readonly TValue Resolve(in TDeltaValue value);
+            void Inserted(in TKey key, in TValue value);
+            void Updated(in TKey key, in TValue oldValue, in TValue newValue);
+            void Removed(in TKey key, in TValue value);
+        }
+
+        /// <summary>
+        /// For a delta that holds the values themselves: collects the changes into lists.
+        /// </summary>
+        private readonly struct ListTarget : IApplyTarget<TValue>
+        {
+            private readonly List<KeyValuePair<TKey, TValue>> wasInserted;
+            private readonly List<(TKey Key, TValue OldValue, TValue NewValue)> wasUpdated;
+            private readonly List<KeyValuePair<TKey, TValue>> wasRemoved;
+
+            public ListTarget(List<KeyValuePair<TKey, TValue>> wasInserted, List<(TKey Key, TValue OldValue, TValue NewValue)> wasUpdated, List<KeyValuePair<TKey, TValue>> wasRemoved)
+            {
+                this.wasInserted = wasInserted;
+                this.wasUpdated = wasUpdated;
+                this.wasRemoved = wasRemoved;
+            }
+
+            public ref readonly TValue Resolve(in TValue value) => ref value;
+            public void Inserted(in TKey key, in TValue value) => wasInserted.Add(new(key, value));
+            public void Updated(in TKey key, in TValue oldValue, in TValue newValue) => wasUpdated.Add((key, oldValue, newValue));
+            public void Removed(in TKey key, in TValue value) => wasRemoved.Add(new(key, value));
+        }
+
+        /// <summary>
+        /// The rows that will be removed when `delta` is applied.
+        /// </summary>
         public readonly IEnumerable<KeyValuePair<TKey, TValue>> WillRemove(MultiDictionaryDelta<TKey, TValue> delta)
+        {
+            var willRemove = new List<KeyValuePair<TKey, TValue>>();
+            WillRemove(delta, new ListTarget(null!, null!, willRemove));
+            return willRemove;
+        }
+
+        /// <summary>
+        /// Report the rows that will be removed when `delta` is applied to <c>target.Removed</c>.
+        /// </summary>
+        public readonly void WillRemove<TDeltaValue, TTarget>(MultiDictionaryDelta<TKey, TDeltaValue> delta, TTarget target)
+            where TTarget : struct, IApplyTarget<TDeltaValue>
         {
             foreach (var their in delta.Entries)
             {
@@ -225,7 +268,7 @@ namespace SpacetimeDB
                     var resultMultiplicity = (int)mine.Multiplicity + theirNonValueChange.Delta;
                     if (resultMultiplicity <= 0) // if < 0, we have a problem, but that's caught in Apply.
                     {
-                        yield return new KeyValuePair<TKey, TValue>(their.Key, theirNonValueChange.Value);
+                        target.Removed(their.Key, in target.Resolve(in theirNonValueChange.Value));
                     }
                 }
                 else
@@ -242,85 +285,91 @@ namespace SpacetimeDB
         /// <param name="wasInserted">Will be populated with inserted KVPs.</param>
         /// <param name="wasUpdated">Will be populated with updated KVPs.</param>
         /// <param name="wasRemoved">Will be populated with removed KVPs.</param>
-        public readonly void Apply(MultiDictionaryDelta<TKey, TValue> delta, List<KeyValuePair<TKey, TValue>> wasInserted, List<(TKey Key, TValue OldValue, TValue NewValue)> wasUpdated, List<KeyValuePair<TKey, TValue>> wasRemoved)
+        public readonly void Apply(MultiDictionaryDelta<TKey, TValue> delta, List<KeyValuePair<TKey, TValue>> wasInserted, List<(TKey Key, TValue OldValue, TValue NewValue)> wasUpdated, List<KeyValuePair<TKey, TValue>> wasRemoved) =>
+            Apply(delta, new ListTarget(wasInserted, wasUpdated, wasRemoved));
+
+        /// <summary>
+        /// Apply a collection of changes to a multidictionary, and report what changed to <paramref name="target"/>.
+        /// </summary>
+        public readonly void Apply<TDeltaValue, TTarget>(MultiDictionaryDelta<TKey, TDeltaValue> delta, TTarget target)
+            where TTarget : struct, IApplyTarget<TDeltaValue>
         {
+            // Each case does as few lookups in RawDict as it can: TryAdd for a new key, Remove for a deleted one.
             foreach (var (key, their) in delta.Entries)
             {
-                if (RawDict.TryGetValue(key, out var my))
+                if (their.IsValueChange)
                 {
-                    if (their.IsValueChange)
-                    {
-                        // Their update expects to change the value associated with this key.
-
-                        var (before, after) = their.ValueChange;
-                        Debug.Assert(ValueComparer.Equals(my.Value, before.Value));
-                        var reducedMultiplicity = (int)my.Multiplicity + before.Delta;
-                        if (reducedMultiplicity != 0)
-                        {
-                            PseudoThrow($"Attempted to apply {their} to {my}, but this resulted in a multiplicity of {reducedMultiplicity}, failing to correctly remove the row before applying the update");
-                        }
-                        RawDict[key] = (after.Value, (uint)after.Delta);
-
-                        wasUpdated.Add((key, my.Value, after.Value));
-                    }
-                    else
-                    { // !their.IsValueChange
-                        // Their update does not expect to change the value associated with this key.
-                        // However, it may remove the key-value pair entirely.
-
-                        var theirDelta = their.NonValueChange;
-                        Debug.Assert(ValueComparer.Equals(my.Value, theirDelta.Value));
-                        var newMultiplicity = (int)my.Multiplicity + theirDelta.Delta;
-                        if (newMultiplicity > 0)
-                        {
-                            // Update the count, NOT dispatching an update event.
-
-                            // It sort of matters if we use my.Value or their.Value here:
-                            // They may satisfy `Equals` but not actually have equal pointers.
-                            // We'd prefer to keep pointers stable if they don't need to change.
-                            // So even though my.Value and theirValue are "equal", prefer using my.Value.
-                            RawDict[key] = (my.Value, (uint)newMultiplicity);
-                        }
-                        else // if (newMultiplicity <= 0)
-                        {
-                            // This is a removal.
-                            if (newMultiplicity < 0)
-                            {
-                                PseudoThrow($"Internal error: Removing row with key {key} {-theirDelta.Delta} times, but it is only present {my.Multiplicity} times.");
-                            }
-                            RawDict.Remove(key);
-                            wasRemoved.Add(new(key, theirDelta.Value));
-                        }
-                    }
-                }
-                else
-                {
-                    // Key is not present in map.
-                    if (their.IsValueChange)
+                    // Their update expects to change the value associated with this key.
+                    if (!RawDict.TryGetValue(key, out var my))
                     {
                         PseudoThrow($"Internal error: Can't perform a value change on a nonexistent key {key} (change: {their}).");
+                        continue;
+                    }
+
+                    var (before, after) = their.ValueChange;
+                    Debug.Assert(ValueComparer.Equals(my.Value, target.Resolve(in before.Value)));
+                    var reducedMultiplicity = (int)my.Multiplicity + before.Delta;
+                    if (reducedMultiplicity != 0)
+                    {
+                        PseudoThrow($"Attempted to apply {their} to {my}, but this resulted in a multiplicity of {reducedMultiplicity}, failing to correctly remove the row before applying the update");
+                    }
+                    ref readonly var newValue = ref target.Resolve(in after.Value);
+                    RawDict[key] = (newValue, (uint)after.Delta);
+
+                    target.Updated(in key, in my.Value, in newValue);
+                    continue;
+                }
+
+                // Their update does not expect to change the value associated with this key.
+                // However, it may add the key-value pair, or remove it entirely.
+                var theirDelta = their.NonValueChange;
+                if (theirDelta.Delta > 0)
+                {
+                    ref readonly var value = ref target.Resolve(in theirDelta.Value);
+                    if (RawDict.TryAdd(key, (value, (uint)theirDelta.Delta)))
+                    {
+                        target.Inserted(in key, in value);
                     }
                     else
                     {
-                        var theirDelta = their.NonValueChange;
+                        // Already present: update the count, NOT dispatching an update event.
 
-                        if (theirDelta.Delta == 0)
-                        {
-                            // Hmm.
-                            // This is not actually a problem.
-                            // Do nothing.
-                        }
-                        else if (theirDelta.Delta < 0)
-                        {
-                            PseudoThrow($"Internal error: Can't remove nonexistent key {theirDelta.Value}");
-                        }
-                        else
-                        {
-                            RawDict[key] = (theirDelta.Value, (uint)theirDelta.Delta);
-                            wasInserted.Add(new(key, theirDelta.Value));
-                        }
+                        // It sort of matters if we use my.Value or their.Value here:
+                        // They may satisfy `Equals` but not actually have equal pointers.
+                        // We'd prefer to keep pointers stable if they don't need to change.
+                        // So even though my.Value and theirValue are "equal", prefer using my.Value.
+                        var my = RawDict[key];
+                        Debug.Assert(ValueComparer.Equals(my.Value, value));
+                        RawDict[key] = (my.Value, my.Multiplicity + (uint)theirDelta.Delta);
                     }
                 }
+                else if (theirDelta.Delta < 0)
+                {
+                    if (!RawDict.Remove(key, out var my))
+                    {
+                        PseudoThrow($"Internal error: Can't remove nonexistent key {theirDelta.Value}");
+                        continue;
+                    }
+
+                    ref readonly var value = ref target.Resolve(in theirDelta.Value);
+                    Debug.Assert(ValueComparer.Equals(my.Value, value));
+                    var newMultiplicity = (int)my.Multiplicity + theirDelta.Delta;
+                    if (newMultiplicity > 0)
+                    {
+                        // Some copies remain: put the entry back, keeping my.Value (see above).
+                        RawDict.Add(key, (my.Value, (uint)newMultiplicity));
+                    }
+                    else
+                    {
+                        // This is a removal.
+                        if (newMultiplicity < 0)
+                        {
+                            PseudoThrow($"Internal error: Removing row with key {key} {-theirDelta.Delta} times, but it is only present {my.Multiplicity} times.");
+                        }
+                        target.Removed(in key, in value);
+                    }
+                }
+                // A delta of 0 changes nothing.
             }
         }
 
@@ -682,6 +731,16 @@ namespace SpacetimeDB
         }
 
         /// <summary>
+        /// The number of keys with changes.
+        /// </summary>
+        public readonly int Count => RawDict.Count;
+
+        /// <summary>
+        /// Make room for <paramref name="capacity"/> keys without resizing.
+        /// </summary>
+        public readonly void EnsureCapacity(int capacity) => RawDict.EnsureCapacity(capacity);
+
+        /// <summary>
         /// Remove a key from the dictionary.
         /// </summary>
         /// <param name="key"></param>
@@ -738,6 +797,197 @@ namespace SpacetimeDB
             {
                 return RawDict;
             }
+        }
+    }
+
+    /// <summary>
+    /// A set that may hold several copies of each value: the cache of a table without a primary key.
+    /// A <see cref="MultiDictionary{TKey, TValue}"/> keyed by the row itself would store each row twice, as key and as value.
+    ///
+    /// You MUST use the <c>MultiSet(IEqualityComparer&lt;T&gt; comparer)</c> constructor:
+    /// it is a struct for performance reasons, but the default constructor creates an invalid state.
+    /// </summary>
+    internal readonly struct MultiSet<T>
+        where T : notnull
+    {
+        // Each value, with its number of copies (always > 0).
+        readonly Dictionary<T, uint> RawDict;
+
+        public MultiSet(IEqualityComparer<T> comparer)
+        {
+            RawDict = new(comparer);
+        }
+
+        /// <summary>
+        /// Return the count WITHOUT multiplicities.
+        /// </summary>
+        public uint CountDistinct => (uint)RawDict.Count;
+
+        /// <summary>
+        /// The number of copies of a value.
+        /// </summary>
+        public uint Multiplicity(T value) => RawDict.TryGetValue(value, out var multiplicity) ? multiplicity : 0;
+
+        public IEnumerable<T> Values => RawDict.Keys;
+
+        /// <summary>
+        /// Each value, with its number of copies.
+        /// </summary>
+        public IEnumerable<KeyValuePair<T, uint>> Entries => RawDict;
+
+        /// <summary>
+        /// Add the values that will be removed when `delta` is applied to <paramref name="willRemove"/>.
+        /// </summary>
+        public void WillRemove(MultiSetDelta<T> delta, RefList<T> willRemove)
+        {
+            foreach (var (value, change) in delta.Entries)
+            {
+                if (change >= 0)
+                {
+                    // Adds can't result in removals.
+                    continue;
+                }
+                if (RawDict.TryGetValue(value, out var multiplicity))
+                {
+                    if (multiplicity + change <= 0) // if < 0, we have a problem, but that's caught in Apply.
+                    {
+                        willRemove.Add(value);
+                    }
+                }
+                else
+                {
+                    Log.Warn($"Want to remove row {value}, but it doesn't exist!");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Apply a collection of changes to the multiset.
+        /// </summary>
+        /// <param name="delta">The changes to apply.</param>
+        /// <param name="wasInserted">Will be populated with the values that weren't present before.</param>
+        /// <param name="wasRemoved">Will be populated with the values that are no longer present.</param>
+        public void Apply(MultiSetDelta<T> delta, RefList<T> wasInserted, RefList<T> wasRemoved)
+        {
+            // Each case does as few lookups in RawDict as it can: TryAdd for a new value, Remove for a deleted one.
+            foreach (var (value, change) in delta.Entries)
+            {
+                if (change > 0)
+                {
+                    if (RawDict.TryAdd(value, (uint)change))
+                    {
+                        wasInserted.Add(value);
+                    }
+                    else
+                    {
+                        // Setting an existing key keeps the stored key, so a cached class row keeps its identity.
+                        RawDict[value] += (uint)change;
+                    }
+                }
+                else if (change < 0)
+                {
+                    if (!RawDict.Remove(value, out var multiplicity))
+                    {
+                        PseudoThrow($"Internal error: Can't remove nonexistent row {value}");
+                        continue;
+                    }
+                    var newMultiplicity = multiplicity + change;
+                    if (newMultiplicity > 0)
+                    {
+                        // Some copies remain: put the value back. (A cached class row is replaced by an equal one.)
+                        RawDict.Add(value, (uint)newMultiplicity);
+                    }
+                    else
+                    {
+                        if (newMultiplicity < 0)
+                        {
+                            PseudoThrow($"Internal error: Removing row {value} {-change} times, but it is only present {multiplicity} times.");
+                        }
+                        wasRemoved.Add(value);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Raise a debug assertion failure in debug mode, otherwise just warn and keep going.
+        /// </summary>
+        private static void PseudoThrow(string message)
+        {
+            Log.Warn(message);
+            Debug.Assert(false, message);
+        }
+
+        public override string ToString()
+        {
+            StringBuilder result = new();
+            result.Append("SpacetimeDB.MultiSet { ");
+            foreach (var (value, multiplicity) in RawDict)
+            {
+                result.Append($"{value} x {multiplicity}, ");
+            }
+            result.Append("}");
+            return result.ToString();
+        }
+    }
+
+    /// <summary>
+    /// A bulk change to a <see cref="MultiSet{T}"/>: the net change in the number of copies of each value.
+    /// As with <see cref="MultiDictionaryDelta{TKey, TValue}"/>, the order of Add and Remove calls doesn't matter.
+    ///
+    /// You MUST use the <c>MultiSetDelta(IEqualityComparer&lt;T&gt; comparer)</c> constructor:
+    /// it is a struct for performance reasons, but the default constructor creates an invalid state.
+    /// </summary>
+    internal readonly struct MultiSetDelta<T>
+        where T : notnull
+    {
+        readonly Dictionary<T, long> RawDict;
+
+        public MultiSetDelta(IEqualityComparer<T> comparer)
+        {
+            RawDict = new(comparer);
+        }
+
+        public void Add(in T value) => Change(in value, +1);
+
+        public void Remove(in T value) => Change(in value, -1);
+
+        /// <summary>
+        /// The number of values with changes.
+        /// </summary>
+        public int Count => RawDict.Count;
+
+        /// <summary>
+        /// Make room for <paramref name="capacity"/> values without resizing.
+        /// </summary>
+        public void EnsureCapacity(int capacity) => RawDict.EnsureCapacity(capacity);
+
+        /// <summary>
+        /// Remove every change. Keeps the capacity.
+        /// </summary>
+        public void Clear() => RawDict.Clear();
+
+        private void Change(in T value, long by)
+        {
+            RawDict.TryGetValue(value, out var change);
+            RawDict[value] = change + by;
+        }
+
+        /// <summary>
+        /// Each value, with the net change in its number of copies.
+        /// </summary>
+        public IEnumerable<KeyValuePair<T, long>> Entries => RawDict;
+
+        public override string ToString()
+        {
+            StringBuilder result = new();
+            result.Append("SpacetimeDB.MultiSetDelta { ");
+            foreach (var (value, change) in RawDict)
+            {
+                result.Append($"{value} x ({change}), ");
+            }
+            result.Append("}");
+            return result.ToString();
         }
     }
 }

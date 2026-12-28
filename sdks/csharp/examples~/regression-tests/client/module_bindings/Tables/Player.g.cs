@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player>
+        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player, ulong>
         {
             public override string RemoteTableName => "player";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Player row) => row.Id;
+                protected override ulong GetKey(in Player row) => row.Id;
 
                 public IdUniqueIndex(PlayerHandle table) : base(table) { }
 
@@ -30,7 +30,7 @@ namespace SpacetimeDB.Types
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Player row) => row.Identity;
 
                 public IdentityUniqueIndex(PlayerHandle table) : base(table) { }
 
@@ -45,7 +45,7 @@ namespace SpacetimeDB.Types
                 Identity = new(this);
             }
 
-            protected override object GetPrimaryKey(Player row) => row.Id;
+            protected override ulong GetPrimaryKey(in Player row) => row.Id;
         }
 
         public readonly PlayerHandle Player;

@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@Branch.@Leaf
 {
     public sealed partial class RemoteTables
     {
-        public sealed class RefUserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, RefUser>
+        public sealed class RefUserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, RefUser, int>
         {
             public override string RemoteTableName => "branch_data.nested_data.ref_user";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName(new string[] { "branch_data", "nested_data" }, "ref_user");
@@ -21,7 +21,7 @@ namespace SpacetimeDB.Types.@Branch.@Leaf
 
             public sealed class IdUniqueIndex : UniqueIndexBase<int>
             {
-                protected override int GetKey(RefUser row) => row.Id;
+                protected override int GetKey(in RefUser row) => row.Id;
 
                 public IdUniqueIndex(RefUserHandle table) : base(table) { }
 
@@ -35,7 +35,7 @@ namespace SpacetimeDB.Types.@Branch.@Leaf
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(RefUser row) => row.Id;
+            protected override int GetPrimaryKey(in RefUser row) => row.Id;
         }
 
         public readonly RefUserHandle RefUser;

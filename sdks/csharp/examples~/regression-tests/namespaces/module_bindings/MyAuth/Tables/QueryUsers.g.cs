@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@MyAuth
 {
     public sealed partial class RemoteTables
     {
-        public sealed class QueryUsersHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
+        public sealed class QueryUsersHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User, uint>
         {
             public override string RemoteTableName => "auth_data.query_users";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("auth_data", "query_users");
@@ -21,7 +21,7 @@ namespace SpacetimeDB.Types.@MyAuth
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(User row) => row.Id;
+                protected override uint GetKey(in User row) => row.Id;
 
                 public IdUniqueIndex(QueryUsersHandle table) : base(table) { }
 
@@ -35,7 +35,7 @@ namespace SpacetimeDB.Types.@MyAuth
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Id;
+            protected override uint GetPrimaryKey(in User row) => row.Id;
         }
 
         public readonly QueryUsersHandle QueryUsers;

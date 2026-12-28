@@ -2247,13 +2247,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class AvatarHandle : RemoteTableHandle<EventContext, Avatar>
+        public sealed class AvatarHandle : RemoteTableHandle<EventContext, Avatar, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "avatar";
 
             public sealed class OwnerUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Avatar row) => row.Owner;
+                protected override SpacetimeDB.Identity GetKey(in Avatar row) => row.Owner;
 
                 public OwnerUniqueIndex(AvatarHandle table) : base(table) { }
 
@@ -2267,7 +2267,7 @@ namespace SpacetimeDB
                 Owner = new(this);
             }
 
-            protected override object GetPrimaryKey(Avatar row) => row.Owner;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Avatar row) => row.Owner;
         }
 
         public readonly AvatarHandle Avatar;
@@ -2312,13 +2312,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class GiftHandle : RemoteTableHandle<EventContext, Gift>
+        public sealed class GiftHandle : RemoteTableHandle<EventContext, Gift, ulong>
         {
             public override string RemoteTableName => "gift";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Gift row) => row.Id;
+                protected override ulong GetKey(in Gift row) => row.Id;
 
                 public IdUniqueIndex(GiftHandle table) : base(table) { }
 
@@ -2329,7 +2329,7 @@ namespace SpacetimeDB
 
             public sealed class RecipientIndex : BTreeIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Gift row) => row.Recipient;
+                protected override SpacetimeDB.Identity GetKey(in Gift row) => row.Recipient;
 
                 public RecipientIndex(GiftHandle table) : base(table) { }
             }
@@ -2342,7 +2342,7 @@ namespace SpacetimeDB
                 Recipient = new(this);
             }
 
-            protected override object GetPrimaryKey(Gift row) => row.Id;
+            protected override ulong GetPrimaryKey(in Gift row) => row.Id;
         }
 
         public readonly GiftHandle Gift;
@@ -2393,13 +2393,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class IdcOutboxHandle : RemoteTableHandle<EventContext, IdcOutbox>
+        public sealed class IdcOutboxHandle : RemoteTableHandle<EventContext, IdcOutbox, ulong>
         {
             public override string RemoteTableName => "idc_outbox";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(IdcOutbox row) => row.Id;
+                protected override ulong GetKey(in IdcOutbox row) => row.Id;
 
                 public IdUniqueIndex(IdcOutboxHandle table) : base(table) { }
 
@@ -2410,7 +2410,7 @@ namespace SpacetimeDB
 
             public sealed class ByTagIndex : BTreeIndexBase<string>
             {
-                protected override string GetKey(IdcOutbox row) => row.Tag;
+                protected override string GetKey(in IdcOutbox row) => row.Tag;
 
                 public ByTagIndex(IdcOutboxHandle table) : base(table) { }
             }
@@ -2423,7 +2423,7 @@ namespace SpacetimeDB
                 ByTag = new(this);
             }
 
-            protected override object GetPrimaryKey(IdcOutbox row) => row.Id;
+            protected override ulong GetPrimaryKey(in IdcOutbox row) => row.Id;
         }
 
         public readonly IdcOutboxHandle IdcOutbox;
@@ -2474,13 +2474,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class LoggedOutPlayerHandle : RemoteTableHandle<EventContext, Player>
+        public sealed class LoggedOutPlayerHandle : RemoteTableHandle<EventContext, Player, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "logged_out_player";
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Player row) => row.Identity;
 
                 public IdentityUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
 
@@ -2491,7 +2491,7 @@ namespace SpacetimeDB
 
             public sealed class NameUniqueIndex : UniqueIndexBase<string>
             {
-                protected override string GetKey(Player row) => row.Name;
+                protected override string GetKey(in Player row) => row.Name;
 
                 public NameUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
 
@@ -2502,7 +2502,7 @@ namespace SpacetimeDB
 
             public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Player row) => row.PlayerId;
+                protected override ulong GetKey(in Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
 
@@ -2518,7 +2518,7 @@ namespace SpacetimeDB
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(Player row) => row.Identity;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Player row) => row.Identity;
         }
 
         public readonly LoggedOutPlayerHandle LoggedOutPlayer;
@@ -2671,13 +2671,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class PersonHandle : RemoteTableHandle<EventContext, Person>
+        public sealed class PersonHandle : RemoteTableHandle<EventContext, Person, uint>
         {
             public override string RemoteTableName => "person";
 
             public sealed class AgeIndex : BTreeIndexBase<byte>
             {
-                protected override byte GetKey(Person row) => row.Age;
+                protected override byte GetKey(in Person row) => row.Age;
 
                 public AgeIndex(PersonHandle table) : base(table) { }
             }
@@ -2686,7 +2686,7 @@ namespace SpacetimeDB
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(Person row) => row.Id;
+                protected override uint GetKey(in Person row) => row.Id;
 
                 public IdUniqueIndex(PersonHandle table) : base(table) { }
 
@@ -2701,7 +2701,7 @@ namespace SpacetimeDB
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(Person row) => row.Id;
+            protected override uint GetPrimaryKey(in Person row) => row.Id;
         }
 
         public readonly PersonHandle Person;
@@ -2750,13 +2750,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player>
+        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "player";
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Player row) => row.Identity;
 
                 public IdentityUniqueIndex(PlayerHandle table) : base(table) { }
 
@@ -2767,7 +2767,7 @@ namespace SpacetimeDB
 
             public sealed class NameUniqueIndex : UniqueIndexBase<string>
             {
-                protected override string GetKey(Player row) => row.Name;
+                protected override string GetKey(in Player row) => row.Name;
 
                 public NameUniqueIndex(PlayerHandle table) : base(table) { }
 
@@ -2778,7 +2778,7 @@ namespace SpacetimeDB
 
             public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Player row) => row.PlayerId;
+                protected override ulong GetKey(in Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(PlayerHandle table) : base(table) { }
 
@@ -2794,7 +2794,7 @@ namespace SpacetimeDB
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(Player row) => row.Identity;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Player row) => row.Identity;
         }
 
         public readonly PlayerHandle Player;

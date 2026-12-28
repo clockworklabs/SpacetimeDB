@@ -900,15 +900,24 @@ impl Lang for CsharpScope<'_> {
             let table_type = type_ref_name(module, table.product_type_ref);
             let context = self.root_type("EventContext");
 
-            let base_class = if table.is_event {
-                "RemoteEventTableHandle"
-            } else {
-                "RemoteTableHandle"
+            let product_type: &ProductTypeDef = module.typespace_for_generate()[table.product_type_ref]
+                .as_product()
+                .unwrap();
+            // The cache keys rows by their primary key. Tables without one, and event tables, use base
+            // classes without a key type.
+            let primary_key = schema.pk().map(|pk| {
+                let (_, ty) = &product_type.elements[pk.col_pos.idx()];
+                (
+                    pk.col_name.deref().to_case(Case::Pascal),
+                    ty_fmt(module, ty).to_string(),
+                )
+            });
+            let base_class = match &primary_key {
+                _ if table.is_event => format!("RemoteEventTableHandle<{context}, {table_type}>"),
+                Some((_, key_type)) => format!("RemoteTableHandle<{context}, {table_type}, {key_type}>"),
+                None => format!("RemoteTableHandle<{context}, {table_type}>"),
             };
-            writeln!(
-                output,
-                "public sealed class {csharp_table_class_name} : {base_class}<{context}, {table_type}>"
-            );
+            writeln!(output, "public sealed class {csharp_table_class_name} : {base_class}");
             indented_block(output, |output| {
                 writeln!(
                     output,
@@ -929,10 +938,6 @@ impl Lang for CsharpScope<'_> {
                 writeln!(output);
 
                 // If this is a table, we want to generate event accessor and indexes
-                let product_type: &ProductTypeDef = module.typespace_for_generate()[table.product_type_ref]
-                    .as_product()
-                    .unwrap();
-
                 let mut index_names = Vec::new();
 
                 let emit_unique_index = |output: &mut CodeIndenter<String>,
@@ -955,7 +960,7 @@ impl Lang for CsharpScope<'_> {
                     indented_block(output, |output| {
                         writeln!(
                                 output,
-                                "protected override {csharp_field_type} GetKey({table_type} row) => row.{csharp_field_name_pascal};"
+                                "protected override {csharp_field_type} GetKey(in {table_type} row) => row.{csharp_field_name_pascal};"
                             );
                         writeln!(output);
                         writeln!(
@@ -1023,7 +1028,7 @@ impl Lang for CsharpScope<'_> {
                             indented_block(output, |output| {
                                 writeln!(
                                     output,
-                                    "protected override {key_type} GetKey({table_type} row) => {row_to_key};"
+                                    "protected override {key_type} GetKey(in {table_type} row) => {row_to_key};"
                                 );
                                 writeln!(output);
                                 writeln!(
@@ -1051,7 +1056,7 @@ impl Lang for CsharpScope<'_> {
                     indented_block(output, |output| {
                         writeln!(
                             output,
-                            "protected override {key_type} GetKey({table_type} row) => {row_to_key};"
+                            "protected override {key_type} GetKey(in {table_type} row) => {row_to_key};"
                         );
                         writeln!(output);
                         writeln!(
@@ -1088,12 +1093,11 @@ impl Lang for CsharpScope<'_> {
                     }
                 });
 
-                if let Some(primary_col_index) = schema.pk() {
+                if let Some((col_name, key_type)) = primary_key.as_ref().filter(|_| !table.is_event) {
                     writeln!(output);
                     writeln!(
                         output,
-                        "protected override object GetPrimaryKey({table_type} row) => row.{col_name_pascal_case};",
-                        col_name_pascal_case = primary_col_index.col_name.deref().to_case(Case::Pascal)
+                        "protected override {key_type} GetPrimaryKey(in {table_type} row) => row.{col_name};"
                     );
                 }
             });

@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class RetryLogHandle : RemoteTableHandle<EventContext, RetryLog>
+        public sealed class RetryLogHandle : RemoteTableHandle<EventContext, RetryLog, uint>
         {
             public override string RemoteTableName => "retry_log";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(RetryLog row) => row.Id;
+                protected override uint GetKey(in RetryLog row) => row.Id;
 
                 public IdUniqueIndex(RetryLogHandle table) : base(table) { }
 
@@ -33,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(RetryLog row) => row.Id;
+            protected override uint GetPrimaryKey(in RetryLog row) => row.Id;
         }
 
         public readonly RetryLogHandle RetryLog;

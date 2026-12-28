@@ -19,7 +19,7 @@ namespace SpacetimeDB.Types
 
             public sealed class ByPlayerAndLevelIndex : BTreeIndexBase<(uint PlayerId, uint Level)>
             {
-                protected override (uint PlayerId, uint Level) GetKey(Score row) => (row.PlayerId, row.Level);
+                protected override (uint PlayerId, uint Level) GetKey(in Score row) => (row.PlayerId, row.Level);
 
                 public ByPlayerAndLevelIndex(ScoreHandle table) : base(table) { }
             }

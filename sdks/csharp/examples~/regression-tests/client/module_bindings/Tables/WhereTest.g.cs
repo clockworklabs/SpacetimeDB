@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class WhereTestHandle : RemoteTableHandle<EventContext, WhereTest>
+        public sealed class WhereTestHandle : RemoteTableHandle<EventContext, WhereTest, uint>
         {
             public override string RemoteTableName => "where_test";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(WhereTest row) => row.Id;
+                protected override uint GetKey(in WhereTest row) => row.Id;
 
                 public IdUniqueIndex(WhereTestHandle table) : base(table) { }
 
@@ -30,7 +30,7 @@ namespace SpacetimeDB.Types
 
             public sealed class ValueIndex : BTreeIndexBase<uint>
             {
-                protected override uint GetKey(WhereTest row) => row.Value;
+                protected override uint GetKey(in WhereTest row) => row.Value;
 
                 public ValueIndex(WhereTestHandle table) : base(table) { }
             }
@@ -43,7 +43,7 @@ namespace SpacetimeDB.Types
                 Value = new(this);
             }
 
-            protected override object GetPrimaryKey(WhereTest row) => row.Id;
+            protected override uint GetPrimaryKey(in WhereTest row) => row.Id;
         }
 
         public readonly WhereTestHandle WhereTest;

@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class NullableVecHandle : RemoteTableHandle<EventContext, NullableVec>
+        public sealed class NullableVecHandle : RemoteTableHandle<EventContext, NullableVec, uint>
         {
             public override string RemoteTableName => "nullable_vec";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(NullableVec row) => row.Id;
+                protected override uint GetKey(in NullableVec row) => row.Id;
 
                 public IdUniqueIndex(NullableVecHandle table) : base(table) { }
 
@@ -33,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(NullableVec row) => row.Id;
+            protected override uint GetPrimaryKey(in NullableVec row) => row.Id;
         }
 
         public readonly NullableVecHandle NullableVec;

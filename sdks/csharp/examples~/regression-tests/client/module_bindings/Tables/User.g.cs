@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class UserHandle : RemoteTableHandle<EventContext, User>
+        public sealed class UserHandle : RemoteTableHandle<EventContext, User, SpacetimeDB.Uuid>
         {
             public override string RemoteTableName => "user";
 
             public sealed class AgeIndex : BTreeIndexBase<byte>
             {
-                protected override byte GetKey(User row) => row.Age;
+                protected override byte GetKey(in User row) => row.Age;
 
                 public AgeIndex(UserHandle table) : base(table) { }
             }
@@ -28,7 +28,7 @@ namespace SpacetimeDB.Types
 
             public sealed class IdUniqueIndex : UniqueIndexBase<SpacetimeDB.Uuid>
             {
-                protected override SpacetimeDB.Uuid GetKey(User row) => row.Id;
+                protected override SpacetimeDB.Uuid GetKey(in User row) => row.Id;
 
                 public IdUniqueIndex(UserHandle table) : base(table) { }
 
@@ -39,7 +39,7 @@ namespace SpacetimeDB.Types
 
             public sealed class IsAdminIndex : BTreeIndexBase<bool>
             {
-                protected override bool GetKey(User row) => row.IsAdmin;
+                protected override bool GetKey(in User row) => row.IsAdmin;
 
                 public IsAdminIndex(UserHandle table) : base(table) { }
             }
@@ -48,7 +48,7 @@ namespace SpacetimeDB.Types
 
             public sealed class NameIndex : BTreeIndexBase<string>
             {
-                protected override string GetKey(User row) => row.Name;
+                protected override string GetKey(in User row) => row.Name;
 
                 public NameIndex(UserHandle table) : base(table) { }
             }
@@ -63,7 +63,7 @@ namespace SpacetimeDB.Types
                 Name = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Id;
+            protected override SpacetimeDB.Uuid GetPrimaryKey(in User row) => row.Id;
         }
 
         public readonly UserHandle User;

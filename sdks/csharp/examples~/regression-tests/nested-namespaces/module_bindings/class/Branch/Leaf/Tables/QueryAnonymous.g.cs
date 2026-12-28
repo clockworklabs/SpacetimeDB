@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@class.@Branch.@Leaf
 {
     public sealed partial class RemoteTables
     {
-        public sealed class QueryAnonymousHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
+        public sealed class QueryAnonymousHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User, int>
         {
             public override string RemoteTableName => "outer_data.branch_data.nested_data.query_anonymous";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName(new string[] { "outer_data", "branch_data", "nested_data" }, "query_anonymous");
@@ -21,7 +21,7 @@ namespace SpacetimeDB.Types.@class.@Branch.@Leaf
 
             public sealed class IdUniqueIndex : UniqueIndexBase<int>
             {
-                protected override int GetKey(User row) => row.Id;
+                protected override int GetKey(in User row) => row.Id;
 
                 public IdUniqueIndex(QueryAnonymousHandle table) : base(table) { }
 
@@ -35,7 +35,7 @@ namespace SpacetimeDB.Types.@class.@Branch.@Leaf
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Id;
+            protected override int GetPrimaryKey(in User row) => row.Id;
         }
 
         public readonly QueryAnonymousHandle QueryAnonymous;

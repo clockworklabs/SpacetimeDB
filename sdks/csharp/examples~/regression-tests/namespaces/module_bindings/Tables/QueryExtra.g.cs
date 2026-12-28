@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class QueryExtraHandle : RemoteTableHandle<EventContext, ExtraRow>
+        public sealed class QueryExtraHandle : RemoteTableHandle<EventContext, ExtraRow, uint>
         {
             public override string RemoteTableName => "query_extra";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(ExtraRow row) => row.Id;
+                protected override uint GetKey(in ExtraRow row) => row.Id;
 
                 public IdUniqueIndex(QueryExtraHandle table) : base(table) { }
 
@@ -33,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(ExtraRow row) => row.Id;
+            protected override uint GetPrimaryKey(in ExtraRow row) => row.Id;
         }
 
         public readonly QueryExtraHandle QueryExtra;

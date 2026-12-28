@@ -13,13 +13,13 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class ExampleDataHandle : RemoteTableHandle<EventContext, ExampleData>
+        public sealed class ExampleDataHandle : RemoteTableHandle<EventContext, ExampleData, uint>
         {
             public override string RemoteTableName => "example_data";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(ExampleData row) => row.Id;
+                protected override uint GetKey(in ExampleData row) => row.Id;
 
                 public IdUniqueIndex(ExampleDataHandle table) : base(table) { }
 
@@ -30,7 +30,7 @@ namespace SpacetimeDB.Types
 
             public sealed class IndexedIndex : BTreeIndexBase<uint>
             {
-                protected override uint GetKey(ExampleData row) => row.Indexed;
+                protected override uint GetKey(in ExampleData row) => row.Indexed;
 
                 public IndexedIndex(ExampleDataHandle table) : base(table) { }
             }
@@ -43,7 +43,7 @@ namespace SpacetimeDB.Types
                 Indexed = new(this);
             }
 
-            protected override object GetPrimaryKey(ExampleData row) => row.Id;
+            protected override uint GetPrimaryKey(in ExampleData row) => row.Id;
         }
 
         public readonly ExampleDataHandle ExampleData;
