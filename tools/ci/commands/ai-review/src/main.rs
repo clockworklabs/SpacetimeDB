@@ -423,13 +423,18 @@ fn review_body(review: &Value, meta: &Value, findings: &[Value], general: &[&Val
     let head = meta["head"].as_str().unwrap_or_default();
 
     let mut text = String::new();
-    writeln!(text, "{MARKER}\n### AI review (trial)\n")?;
+    // The model is named in the heading, and read from the model file, so the
+    // review says what wrote it even after the model is swapped.
+    writeln!(
+        text,
+        "{MARKER}\n### AI review by `{}` (trial)\n",
+        meta["model"].as_str().unwrap_or_default()
+    )?;
     writeln!(text, "**Result:** {result}, {nits} NIT{}", plural(nits))?;
     writeln!(
         text,
-        "**Review tier:** {} · **Model:** `{}` · **Commit:** `{}`\n",
+        "**Review tier:** {} · **Commit:** `{}`\n",
         tier_label(meta["tier"].as_str().unwrap_or_default()),
-        meta["model"].as_str().unwrap_or_default(),
         head.get(..10).unwrap_or(head),
     )?;
     writeln!(text, "{}", summary.trim())?;
