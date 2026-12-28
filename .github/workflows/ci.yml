@@ -2258,6 +2258,13 @@ jobs:
         working-directory: sdks/csharp
         run: dotnet test -warnaserror --no-restore tests~/tests.csproj
 
+      # Generated types are classes by default; check the struct versions too.
+      - name: Run C# SDK tests with struct types
+        working-directory: sdks/csharp
+        env:
+          DefineConstants: SPACETIME_STRUCT_TYPES
+        run: dotnet test -warnaserror --no-restore tests~/tests.csproj
+
       - name: Verify C# formatting
         working-directory: sdks/csharp
         run: dotnet format --no-restore --verify-no-changes SpacetimeDB.ClientSDK.sln
@@ -2308,6 +2315,8 @@ jobs:
       - name: Run regression tests
         run: |
           bash sdks/csharp/tools~/run-regression-tests.sh
+          # Again with struct types
+          DefineConstants=SPACETIME_STRUCT_TYPES bash sdks/csharp/tools~/run-regression-tests.sh
           # Restore global.json symlinks (we replaced them with files to work around .NET 10 SDK bug)
           # server is 5 levels deep from root, republishing dirs are 6 levels deep
           if [ -f sdks/csharp/examples~/regression-tests/server/global.json ] && [ ! -L sdks/csharp/examples~/regression-tests/server/global.json ]; then
