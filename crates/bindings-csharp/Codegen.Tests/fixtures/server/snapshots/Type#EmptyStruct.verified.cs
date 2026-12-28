@@ -62,22 +62,8 @@ partial struct EmptyStruct : System.IEquatable<EmptyStruct>, SpacetimeDB.BSATN.I
         return that is EmptyStruct t && Equals(t);
     }
 
-    public static bool operator ==(EmptyStruct this_, EmptyStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(EmptyStruct this_, EmptyStruct that) => this_.Equals(that);
 
-    public static bool operator !=(EmptyStruct this_, EmptyStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(EmptyStruct this_, EmptyStruct that) => !this_.Equals(that);
 #nullable restore
 } // EmptyStruct

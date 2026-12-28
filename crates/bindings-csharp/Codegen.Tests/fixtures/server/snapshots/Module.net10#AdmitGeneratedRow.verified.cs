@@ -117,22 +117,10 @@ partial struct AdmitGeneratedRow
         return that is AdmitGeneratedRow t && Equals(t);
     }
 
-    public static bool operator ==(AdmitGeneratedRow this_, AdmitGeneratedRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(AdmitGeneratedRow this_, AdmitGeneratedRow that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(AdmitGeneratedRow this_, AdmitGeneratedRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(AdmitGeneratedRow this_, AdmitGeneratedRow that) =>
+        !this_.Equals(that);
 #nullable restore
 } // AdmitGeneratedRow

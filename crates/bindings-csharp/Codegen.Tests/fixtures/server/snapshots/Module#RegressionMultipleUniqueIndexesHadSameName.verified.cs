@@ -93,25 +93,11 @@ partial struct RegressionMultipleUniqueIndexesHadSameName
     public static bool operator ==(
         RegressionMultipleUniqueIndexesHadSameName this_,
         RegressionMultipleUniqueIndexesHadSameName that
-    )
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    ) => this_.Equals(that);
 
     public static bool operator !=(
         RegressionMultipleUniqueIndexesHadSameName this_,
         RegressionMultipleUniqueIndexesHadSameName that
-    )
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    ) => !this_.Equals(that);
 #nullable restore
 } // RegressionMultipleUniqueIndexesHadSameName

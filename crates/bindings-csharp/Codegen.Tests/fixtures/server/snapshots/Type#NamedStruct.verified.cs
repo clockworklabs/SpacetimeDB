@@ -79,22 +79,8 @@ partial struct NamedStruct : System.IEquatable<NamedStruct>, SpacetimeDB.BSATN.I
         return that is NamedStruct t && Equals(t);
     }
 
-    public static bool operator ==(NamedStruct this_, NamedStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(NamedStruct this_, NamedStruct that) => this_.Equals(that);
 
-    public static bool operator !=(NamedStruct this_, NamedStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(NamedStruct this_, NamedStruct that) => !this_.Equals(that);
 #nullable restore
 } // NamedStruct

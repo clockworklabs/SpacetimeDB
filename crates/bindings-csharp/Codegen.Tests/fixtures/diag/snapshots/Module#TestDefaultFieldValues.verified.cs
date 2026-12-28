@@ -217,22 +217,10 @@ partial struct TestDefaultFieldValues
         return that is TestDefaultFieldValues t && Equals(t);
     }
 
-    public static bool operator ==(TestDefaultFieldValues this_, TestDefaultFieldValues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestDefaultFieldValues this_, TestDefaultFieldValues that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestDefaultFieldValues this_, TestDefaultFieldValues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestDefaultFieldValues this_, TestDefaultFieldValues that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestDefaultFieldValues

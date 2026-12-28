@@ -820,6 +820,29 @@ public abstract record BaseTypeDeclaration<M>
             var fullNameMaybeRef = $"{FullName}{(Scope.IsStruct ? "" : "?")}";
             static string DeclEqualsName(MemberDeclaration decl) => $"___eq{decl.Name}";
 
+            // A struct can't be null, and casting it to `object` for a null check would box it.
+            var operators = Scope.IsStruct
+                ? $$"""
+                    public static bool operator == ({{FullName}} this_, {{FullName}} that) => this_.Equals(that);
+
+                    public static bool operator != ({{FullName}} this_, {{FullName}} that) => !this_.Equals(that);
+                """
+                : $$"""
+                    public static bool operator == ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
+                        if (((object?)this_) == null || ((object?)that) == null) {
+                            return object.Equals(this_, that);
+                        }
+                        return this_.Equals(that);
+                    }
+
+                    public static bool operator != ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
+                        if (((object?)this_) == null || ((object?)that) == null) {
+                            return !object.Equals(this_, that);
+                        }
+                        return !this_.Equals(that);
+                    }
+                """;
+
             extensions.Contents.Append(
                 $$"""
 
@@ -839,19 +862,7 @@ public abstract record BaseTypeDeclaration<M>
                     return that is {{FullName}} t && Equals(t);
                 }
 
-                public static bool operator == ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
-                    if (((object?)this_) == null || ((object?)that) == null) {
-                        return object.Equals(this_, that);
-                    }
-                    return this_.Equals(that);
-                }
-
-                public static bool operator != ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
-                    if (((object?)this_) == null || ((object?)that) == null) {
-                        return !object.Equals(this_, that);
-                    }
-                    return !this_.Equals(that);
-                }
+            {{operators}}
             #nullable restore
             """
             );

@@ -90,22 +90,10 @@ partial struct TestUniqueNotEquatable
         return that is TestUniqueNotEquatable t && Equals(t);
     }
 
-    public static bool operator ==(TestUniqueNotEquatable this_, TestUniqueNotEquatable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestUniqueNotEquatable this_, TestUniqueNotEquatable that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestUniqueNotEquatable this_, TestUniqueNotEquatable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestUniqueNotEquatable this_, TestUniqueNotEquatable that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestUniqueNotEquatable

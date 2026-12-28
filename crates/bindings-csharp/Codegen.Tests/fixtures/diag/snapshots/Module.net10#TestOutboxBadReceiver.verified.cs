@@ -86,22 +86,10 @@ partial struct TestOutboxBadReceiver
         return that is TestOutboxBadReceiver t && Equals(t);
     }
 
-    public static bool operator ==(TestOutboxBadReceiver this_, TestOutboxBadReceiver that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestOutboxBadReceiver this_, TestOutboxBadReceiver that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestOutboxBadReceiver this_, TestOutboxBadReceiver that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestOutboxBadReceiver this_, TestOutboxBadReceiver that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestOutboxBadReceiver

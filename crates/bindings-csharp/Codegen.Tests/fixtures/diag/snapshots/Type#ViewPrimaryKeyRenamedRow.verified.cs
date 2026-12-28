@@ -80,22 +80,10 @@ partial struct ViewPrimaryKeyRenamedRow
         return that is ViewPrimaryKeyRenamedRow t && Equals(t);
     }
 
-    public static bool operator ==(ViewPrimaryKeyRenamedRow this_, ViewPrimaryKeyRenamedRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(ViewPrimaryKeyRenamedRow this_, ViewPrimaryKeyRenamedRow that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(ViewPrimaryKeyRenamedRow this_, ViewPrimaryKeyRenamedRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(ViewPrimaryKeyRenamedRow this_, ViewPrimaryKeyRenamedRow that) =>
+        !this_.Equals(that);
 #nullable restore
 } // ViewPrimaryKeyRenamedRow

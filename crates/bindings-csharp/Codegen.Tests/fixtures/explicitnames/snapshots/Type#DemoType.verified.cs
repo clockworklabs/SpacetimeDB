@@ -76,22 +76,8 @@ partial struct DemoType : System.IEquatable<DemoType>, SpacetimeDB.BSATN.IStruct
         return that is DemoType t && Equals(t);
     }
 
-    public static bool operator ==(DemoType this_, DemoType that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(DemoType this_, DemoType that) => this_.Equals(that);
 
-    public static bool operator !=(DemoType this_, DemoType that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(DemoType this_, DemoType that) => !this_.Equals(that);
 #nullable restore
 } // DemoType

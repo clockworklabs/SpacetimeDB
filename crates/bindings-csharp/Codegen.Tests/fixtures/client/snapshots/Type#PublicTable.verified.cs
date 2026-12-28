@@ -336,22 +336,8 @@ partial struct PublicTable : System.IEquatable<PublicTable>, SpacetimeDB.BSATN.I
         return that is PublicTable t && Equals(t);
     }
 
-    public static bool operator ==(PublicTable this_, PublicTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(PublicTable this_, PublicTable that) => this_.Equals(that);
 
-    public static bool operator !=(PublicTable this_, PublicTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(PublicTable this_, PublicTable that) => !this_.Equals(that);
 #nullable restore
 } // PublicTable

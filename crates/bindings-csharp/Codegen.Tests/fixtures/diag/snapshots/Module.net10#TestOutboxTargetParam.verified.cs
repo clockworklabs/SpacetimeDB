@@ -66,22 +66,10 @@ partial struct TestOutboxTargetParam
         return that is TestOutboxTargetParam t && Equals(t);
     }
 
-    public static bool operator ==(TestOutboxTargetParam this_, TestOutboxTargetParam that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestOutboxTargetParam this_, TestOutboxTargetParam that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestOutboxTargetParam this_, TestOutboxTargetParam that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestOutboxTargetParam this_, TestOutboxTargetParam that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestOutboxTargetParam

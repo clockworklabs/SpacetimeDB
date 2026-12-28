@@ -76,22 +76,8 @@ partial struct Player : System.IEquatable<Player>, SpacetimeDB.BSATN.IStructural
         return that is Player t && Equals(t);
     }
 
-    public static bool operator ==(Player this_, Player that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(Player this_, Player that) => this_.Equals(that);
 
-    public static bool operator !=(Player this_, Player that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(Player this_, Player that) => !this_.Equals(that);
 #nullable restore
 } // Player

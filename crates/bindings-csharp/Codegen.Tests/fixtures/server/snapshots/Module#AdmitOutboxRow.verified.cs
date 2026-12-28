@@ -117,22 +117,9 @@ partial struct AdmitOutboxRow
         return that is AdmitOutboxRow t && Equals(t);
     }
 
-    public static bool operator ==(AdmitOutboxRow this_, AdmitOutboxRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(AdmitOutboxRow this_, AdmitOutboxRow that) => this_.Equals(that);
 
-    public static bool operator !=(AdmitOutboxRow this_, AdmitOutboxRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(AdmitOutboxRow this_, AdmitOutboxRow that) =>
+        !this_.Equals(that);
 #nullable restore
 } // AdmitOutboxRow

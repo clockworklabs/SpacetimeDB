@@ -92,22 +92,10 @@ partial struct BTreeMultiColumn
         return that is BTreeMultiColumn t && Equals(t);
     }
 
-    public static bool operator ==(BTreeMultiColumn this_, BTreeMultiColumn that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(BTreeMultiColumn this_, BTreeMultiColumn that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(BTreeMultiColumn this_, BTreeMultiColumn that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(BTreeMultiColumn this_, BTreeMultiColumn that) =>
+        !this_.Equals(that);
 #nullable restore
 } // BTreeMultiColumn

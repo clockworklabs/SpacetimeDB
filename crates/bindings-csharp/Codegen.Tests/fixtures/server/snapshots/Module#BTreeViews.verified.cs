@@ -95,22 +95,8 @@ partial struct BTreeViews : System.IEquatable<BTreeViews>, SpacetimeDB.BSATN.ISt
         return that is BTreeViews t && Equals(t);
     }
 
-    public static bool operator ==(BTreeViews this_, BTreeViews that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(BTreeViews this_, BTreeViews that) => this_.Equals(that);
 
-    public static bool operator !=(BTreeViews this_, BTreeViews that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(BTreeViews this_, BTreeViews that) => !this_.Equals(that);
 #nullable restore
 } // BTreeViews

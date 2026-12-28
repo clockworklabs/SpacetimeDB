@@ -76,22 +76,8 @@ partial struct MyStruct : System.IEquatable<MyStruct>, SpacetimeDB.BSATN.IStruct
         return that is MyStruct t && Equals(t);
     }
 
-    public static bool operator ==(MyStruct this_, MyStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(MyStruct this_, MyStruct that) => this_.Equals(that);
 
-    public static bool operator !=(MyStruct this_, MyStruct that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(MyStruct this_, MyStruct that) => !this_.Equals(that);
 #nullable restore
 } // MyStruct
