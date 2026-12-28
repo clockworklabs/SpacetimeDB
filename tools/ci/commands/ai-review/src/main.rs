@@ -90,10 +90,23 @@ fn prepare() -> Result<()> {
     remove_stale(&out)?;
 
     // Written straight to disk, because a diff is not always valid UTF-8.
-    cmd!("git", "-C", &pr, "diff", "--unified=5", &range)
-        .stdout_path(out.join("diff.patch"))
-        .run()
-        .context("failed to write the diff")?;
+    // `--text` and the two `--no-` flags, because the pull request's own
+    // `.gitattributes` could otherwise mark a file as binary or route it
+    // through a filter, and so hide its changes from the reviewer.
+    cmd!(
+        "git",
+        "-C",
+        &pr,
+        "diff",
+        "--text",
+        "--no-textconv",
+        "--no-ext-diff",
+        "--unified=5",
+        &range
+    )
+    .stdout_path(out.join("diff.patch"))
+    .run()
+    .context("failed to write the diff")?;
     cmd!("git", "-C", &pr, "diff", "--name-status", &range)
         .stdout_path(out.join("files.txt"))
         .run()?;
