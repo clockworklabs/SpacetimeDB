@@ -180,25 +180,54 @@ fn remove_stale(out: &Path) -> Result<()> {
 // Review
 // =============================================================================
 
+/// `text` as a TOML basic string. Paths with characters that would need
+/// escaping are refused, which is simpler to get right than escaping them.
+fn toml_string(text: &str) -> Result<String> {
+    ensure!(
+        !text.chars().any(|c| c == '"' || c == '\\' || c.is_control()),
+        "cannot write {text:?} into the sandbox configuration"
+    );
+    Ok(format!("\"{text}\""))
+}
+
 fn review() -> Result<()> {
     let out = out_dir()?;
     let model = fs::read_to_string(out.join("model.txt")).context("run `prepare` first")?;
     let output = out.join("review.json");
     remove_stale(&out)?;
 
-    // Read-only: the model may read the pull request, and may not change
-    // files, reach the network or run what it reads. The workflow gives this
-    // step no GitHub token; the removals cover running it by hand.
-    //
-    // The sandbox does not stop the model reading other files on this machine,
-    // and the transcript shows whatever it read. This repository's job logs
-    // are public, so the transcript goes to a private file and never to the log.
+    // The model's commands run under a Codex permission profile defined here:
+    // read-only, no network, and no access to this user's home directory apart
+    // from the three directories a review needs. Without the `deny`, a
+    // read-only sandbox can still read every file this user can, including the
+    // Codex login, and a pull request could talk the model into repeating it.
+    let home = required_env("HOME")?;
+    let trusted = env::current_dir()?;
+    let pr = required_env("PR_DIR")?;
+    let mut rules = vec![format!("{} = \"deny\"", toml_string(&home)?)];
+    if let Ok(codex_home) = env::var("CODEX_HOME") {
+        rules.push(format!("{} = \"deny\"", toml_string(&codex_home)?));
+    }
+    for readable in [trusted.as_path(), Path::new(&pr), out.as_path()] {
+        let readable = readable.to_str().context("a review directory is not valid UTF-8")?;
+        rules.push(format!("{} = \"read\"", toml_string(readable)?));
+    }
+    let filesystem = format!("permissions.review.filesystem={{ {} }}", rules.join(", "));
+
+    // The transcript shows whatever the model read. This repository's job logs
+    // are public, so it goes to a private file and never to the log.
     let transcript = out.join("transcript.log");
     let run = cmd!(
         "codex",
         "exec",
-        "--sandbox",
-        "read-only",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "default_permissions=\"review\"",
+        "-c",
+        "permissions.review.extends=\":read-only\"",
+        "-c",
+        &filesystem,
         "--model",
         model.trim(),
         "--output-schema",
