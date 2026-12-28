@@ -2,7 +2,10 @@ use crate::util::{
     is_reducer_invokable, iter_constraints, iter_indexes, iter_procedures, iter_reducers, iter_table_names_and_types,
     iter_tables, iter_types, iter_views, print_auto_generated_version_comment,
 };
-use crate::{CodegenOptions, OutputFile};
+use crate::{CodegenOptions, DroppedSchema, MigrationFiles, OutputFile};
+
+mod migration;
+pub use migration::SCHEMA_PATH as MIGRATION_SCHEMA_PATH;
 
 use super::util::{collect_case, dependency_scoped_type_name, print_auto_generated_file_comment, type_ref_name};
 
@@ -287,6 +290,10 @@ impl Lang for TypeScript {
             filename: procedure_module_name(&procedure.accessor_name) + ".ts",
             code: output.into_inner(),
         }
+    }
+
+    fn generate_migration(&self, dropped: &DroppedSchema) -> anyhow::Result<MigrationFiles> {
+        Ok(migration::generate_migration(dropped, self.import_extension.suffix()))
     }
 
     fn generate_global_files(&self, module: &ModuleDef, options: &CodegenOptions) -> Vec<OutputFile> {

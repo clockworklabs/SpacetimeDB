@@ -310,7 +310,11 @@ impl CompiledModule {
             None,
         )
         .expect("Module compilation failed");
-        Self::from_artifact(name, host_type.parse().unwrap(), path)
+        let host_type = match host_type {
+            spacetimedb_cli::HostType::Wasm => HostType::Wasm,
+            spacetimedb_cli::HostType::Js => HostType::Js,
+        };
+        Self::from_artifact(name, host_type, path)
     }
 
     pub fn path(&self) -> &Path {

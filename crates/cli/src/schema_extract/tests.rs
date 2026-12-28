@@ -117,7 +117,7 @@ async fn local_inspection_passes_exact_bytes_host_and_requires_success() {
     let result = inspect_with(
         extractor,
         b"exact-artifact".to_vec(),
-        "Js".into(),
+        HostType::Js,
         Duration::from_secs(5),
     )
     .await
@@ -126,7 +126,7 @@ async fn local_inspection_passes_exact_bytes_host_and_requires_success() {
     drop(dir);
     let (_dir, extractor) = inspector(&format!("printf '%s' '{}'; exit 9", json.replace('\'', "'\\''")));
     assert!(
-        inspect_with(extractor, b"anything".to_vec(), "Wasm".into(), Duration::from_secs(5))
+        inspect_with(extractor, b"anything".to_vec(), HostType::Wasm, Duration::from_secs(5))
             .await
             .is_err()
     );
@@ -146,7 +146,7 @@ async fn synchronous_generate_adapter_uses_same_exact_byte_protocol_inside_a_run
         "[ \"$1\" = extract-schema ] && [ \"$3\" = --host-type ] && [ \"$4\" = wasm ] || exit 2\n[ \"$({cat} \"$2\")\" = generate-exact ] || exit 3\nprintf '%s' '{}'", json.replace('\'', "'\\''"),
         cat = tool("cat"),
     ));
-    let module = inspect_blocking(extractor, b"generate-exact".to_vec(), "Wasm".into()).unwrap();
+    let module = inspect_blocking(extractor, b"generate-exact".to_vec(), HostType::Wasm).unwrap();
     assert_eq!(module.environment(), &schema());
 }
 
@@ -164,7 +164,7 @@ async fn invalid_and_oversize_inspector_output_never_becomes_diagnostics() {
         ),
     ] {
         let (_dir, extractor) = inspector(&script);
-        let error = inspect_with(extractor, b"input".to_vec(), "Wasm".into(), Duration::from_secs(5))
+        let error = inspect_with(extractor, b"input".to_vec(), HostType::Wasm, Duration::from_secs(5))
             .await
             .unwrap_err();
         let error = format!("{error:#}");
@@ -183,7 +183,7 @@ async fn timeout_and_caller_drop_produce_positive_wait_receipts() {
         let operation = tokio::spawn(inspect_observed(
             extractor,
             b"input".to_vec(),
-            "Wasm".into(),
+            HostType::Wasm,
             if cancel {
                 Duration::from_secs(30)
             } else {

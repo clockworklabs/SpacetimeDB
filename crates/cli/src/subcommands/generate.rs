@@ -22,8 +22,8 @@ use crate::spacetime_config::{
 use crate::tasks::csharp::dotnet_format;
 use crate::tasks::rust::rustfmt;
 use crate::util::{detect_module_language, ModuleLanguage, YesOrNo};
-use crate::Config;
 use crate::{build, common_args};
+use crate::{Config, HostType};
 use clap::builder::PossibleValue;
 use convert_case::{Case, Casing};
 
@@ -780,22 +780,19 @@ pub async fn run_prepared_generate_configs(
             };
             module.try_into()?
         } else {
-            let path = if let Some(path) = &run.wasm_file {
+            let (path, host_type) = if let Some(path) = &run.wasm_file {
                 println!("Skipping build. Instead we are inspecting {}", path.display());
-                path.clone()
+                (path.clone(), HostType::Wasm)
             } else if let Some(path) = &run.js_file {
                 println!("Skipping build. Instead we are inspecting {}", path.display());
-                path.clone()
+                (path.clone(), HostType::Js)
             } else {
-                let (path, _) =
-                    build::exec_with_argstring(&run.project_path, &run.build_options, false, run.dotnet_version)
-                        .await?;
-                path
+                build::exec_with_argstring(&run.project_path, &run.build_options, false, run.dotnet_version).await?
             };
             let spinner = indicatif::ProgressBar::new_spinner();
             spinner.enable_steady_tick(std::time::Duration::from_millis(60));
             spinner.set_message(format!("Extracting schema from {}...", path.display()));
-            extract_descriptions(&path).context("could not extract schema")?
+            extract_descriptions(&path, host_type).context("could not extract schema")?
         };
 
         let mut paths = BTreeSet::new();
@@ -1109,9 +1106,9 @@ impl Language {
     }
 }
 
-pub type ExtractDescriptions = fn(&Path) -> anyhow::Result<ModuleDef>;
-pub fn extract_descriptions(wasm_file: &Path) -> anyhow::Result<ModuleDef> {
-    crate::schema_extract::from_path(wasm_file)
+pub type ExtractDescriptions = fn(&Path, HostType) -> anyhow::Result<ModuleDef>;
+pub fn extract_descriptions(wasm_file: &Path, host_type: HostType) -> anyhow::Result<ModuleDef> {
+    crate::schema_extract::from_path(wasm_file, host_type)
 }
 
 #[cfg(test)]
@@ -1564,7 +1561,7 @@ mod tests {
 
             let result = run_prepared_generate_configs(
                 runs,
-                |path| {
+                |path, _host_type| {
                     assert!(path.is_absolute());
                     assert_eq!(path.file_name().unwrap(), "receiver.wasm");
                     Ok(spacetimedb_lib::db::raw_def::v10::RawModuleDefV10::default()

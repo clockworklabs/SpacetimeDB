@@ -12,6 +12,8 @@ use std::{
 };
 use tokio::io::AsyncReadExt;
 
+use crate::HostType;
+
 fn extractor_path() -> anyhow::Result<PathBuf> {
     std::env::var_os("SPACETIMEDB_SCHEMA_EXTRACTOR")
         .map(PathBuf::from)
@@ -22,17 +24,12 @@ fn extractor_path() -> anyhow::Result<PathBuf> {
 /// Keep generate's synchronous injectable function API. Its small dedicated
 /// runtime works both inside and outside a caller's Tokio runtime; process
 /// ownership and validation are identical to publish's async path.
-pub(crate) fn from_path(path: &Path) -> anyhow::Result<ModuleDef> {
+pub(crate) fn from_path(path: &Path, host_type: HostType) -> anyhow::Result<ModuleDef> {
     let bytes = read_program(path)?;
-    let host_type = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("wasm") => "Wasm",
-        Some("js") => "Js",
-        _ => anyhow::bail!("Cannot determine module type from file extension"),
-    };
-    inspect_blocking(extractor_path()?, bytes, host_type.into())
+    inspect_blocking(extractor_path()?, bytes, host_type)
 }
 
-fn inspect_blocking(extractor: PathBuf, bytes: Vec<u8>, host_type: String) -> anyhow::Result<ModuleDef> {
+fn inspect_blocking(extractor: PathBuf, bytes: Vec<u8>, host_type: HostType) -> anyhow::Result<ModuleDef> {
     std::thread::spawn(move || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -85,15 +82,15 @@ fn inspector_diagnostics((stderr, truncated): &(Vec<u8>, bool)) -> String {
 /// Inspect exactly the artifact bytes that will be uploaded. The private copy
 /// prevents path replacement between inspection and upload, including --bin-path.
 /// This invokes only local extraction, never a server or a saved CLI context.
-pub(crate) async fn inspect(program: &[u8], host_type: &str) -> anyhow::Result<ModuleDef> {
+pub(crate) async fn inspect(program: &[u8], host_type: HostType) -> anyhow::Result<ModuleDef> {
     let extractor = extractor_path()?;
-    inspect_with(extractor, program.to_vec(), host_type.to_owned(), INSPECT_TIMEOUT).await
+    inspect_with(extractor, program.to_vec(), host_type, INSPECT_TIMEOUT).await
 }
 
 pub(crate) async fn inspect_with(
     extractor: PathBuf,
     program: Vec<u8>,
-    host_type: String,
+    host_type: HostType,
     deadline: Duration,
 ) -> anyhow::Result<ModuleDef> {
     inspect_observed(extractor, program, host_type, deadline, Observation::default()).await
@@ -134,7 +131,7 @@ fn configure_inspector_environment(command: &mut tokio::process::Command) {
 async fn inspect_observed(
     extractor: PathBuf,
     program: Vec<u8>,
-    host_type: String,
+    host_type: HostType,
     deadline: Duration,
     mut observation: Observation,
 ) -> anyhow::Result<ModuleDef> {
@@ -153,7 +150,7 @@ async fn inspect_observed(
                 .arg("extract-schema")
                 .arg(&module)
                 .arg("--host-type")
-                .arg(host_type.to_ascii_lowercase())
+                .arg(host_type.as_str().to_ascii_lowercase())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

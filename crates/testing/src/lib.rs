@@ -115,15 +115,17 @@ pub fn invoke_cli(paths: &SpacetimePaths, args: &[&str]) {
 
 // spacetime generate would usually shell out to spacetimedb-standalone,
 // but that won't work in a testing environment
-fn extract_descriptions(wasm_file: &std::path::Path) -> anyhow::Result<ModuleDef> {
+fn extract_descriptions(
+    wasm_file: &std::path::Path,
+    host_type: spacetimedb_cli::HostType,
+) -> anyhow::Result<ModuleDef> {
     tokio::task::block_in_place(|| {
         let program_bytes = std::fs::read(wasm_file)?;
         tokio::runtime::Handle::current().block_on(spacetimedb::host::extract_schema(
             program_bytes.into(),
-            match wasm_file.extension().unwrap().to_str().unwrap() {
-                "wasm" => HostType::Wasm,
-                "js" => HostType::Js,
-                _ => unreachable!(),
+            match host_type {
+                spacetimedb_cli::HostType::Wasm => HostType::Wasm,
+                spacetimedb_cli::HostType::Js => HostType::Js,
             },
         ))
     })

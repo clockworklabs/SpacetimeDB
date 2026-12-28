@@ -12,7 +12,8 @@ use super::super::{
     util::make_uint8array,
     JsInstanceEnv,
 };
-use super::{call_call_view, call_call_view_anon, get_registered_hooks, HookFunctions};
+use super::hooks::get_registered_hooks;
+use super::{call_call_view, call_call_view_anon, HookFunctions};
 use crate::database_logger::{LogLevel, Record};
 use crate::error::NodesError;
 use crate::host::instance_env::InstanceEnv;

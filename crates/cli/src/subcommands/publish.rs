@@ -25,7 +25,7 @@ use crate::spacetime_config::{
 };
 use crate::util::{add_auth_header_opt, get_auth_header, strip_verbatim_prefix, AuthHeader, ResponseExt};
 use crate::util::{decode_identity, YesOrNo};
-use crate::{build, common_args};
+use crate::{build, common_args, HostType};
 
 /// Individual prompts that `--yes` can suppress. `All` is a shorthand for every category below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -655,10 +655,10 @@ async fn execute_publish_configs<'a>(
         // Optionally build the program.
         let (path_to_program, host_type) = if let Some(path) = wasm_file {
             println!("(WASM) Skipping build. Instead we are publishing {}", path.display());
-            (path.clone(), "Wasm")
+            (path.clone(), HostType::Wasm)
         } else if let Some(path) = js_file {
             println!("(JS) Skipping build. Instead we are publishing {}", path.display());
-            (path.clone(), "Js")
+            (path.clone(), HostType::Js)
         } else {
             build::exec_with_argstring(
                 path_to_project
@@ -752,7 +752,7 @@ async fn execute_publish_configs<'a>(
         builder = add_auth_header_opt(builder, &auth_header);
 
         // Set the host type.
-        builder = builder.query(&[("host_type", host_type)]);
+        builder = builder.query(&[("host_type", host_type.as_str())]);
 
         let mut request = builder.body(program_bytes).build()?;
         request
@@ -891,7 +891,7 @@ async fn apply_pre_publish_if_needed(
     base_url: &str,
     name_or_identity: &str,
     domain: &String,
-    host_type: &str,
+    host_type: HostType,
     program_bytes: &[u8],
     auth_header: &AuthHeader,
     clear_database: ClearMode,
@@ -959,7 +959,7 @@ async fn call_pre_publish(
     client: &reqwest::Client,
     database_host: &str,
     domain: &String,
-    host_type: &str,
+    host_type: HostType,
     program_bytes: &[u8],
     auth_header: &AuthHeader,
 ) -> Result<Option<PrePublishResult>, anyhow::Error> {
@@ -967,7 +967,7 @@ async fn call_pre_publish(
     let style: PrettyPrintStyle = pretty_print_style_from_env();
     builder = builder
         .query(&[("pretty_print_style", style)])
-        .query(&[("host_type", host_type)]);
+        .query(&[("host_type", host_type.as_str())]);
 
     builder = add_auth_header_opt(builder, auth_header);
 

@@ -13,7 +13,8 @@ mod hooks;
 mod v1;
 mod v2;
 
-pub(super) use self::hooks::{get_registered_hooks, set_registered_hooks, HookFunctions, ModuleHookKey};
+pub(super) use self::hooks::{HookFunctions, ModuleHookKey};
+pub(super) use self::v2::call_call_migration;
 
 /// The return type of a module -> host syscall.
 pub(super) type FnRet<'scope> = ExcResult<Local<'scope, v8::Value>>;
@@ -131,7 +132,7 @@ pub(super) fn get_hooks<'scope>(
     scope
         .get_current_context()
         .set_embedder_data(hooks::RECV_SLOT_INDEX, v8::undefined(scope).into());
-    if let Some(hooks) = get_registered_hooks(scope) {
+    if let Some(hooks) = hooks::get_registered_hooks(scope) {
         return Ok(Some(hooks));
     }
 

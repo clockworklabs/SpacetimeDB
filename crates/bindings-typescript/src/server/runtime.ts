@@ -78,6 +78,7 @@ import { makeRandom, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
 import { hostBackend, type DatastoreBackend } from './backend.ts';
 import { HttpRequest, HttpResponse } from '../lib/autogen/types.ts';
+import { MigrationContextImpl } from './migration.ts';
 
 const { freeze } = Object;
 
@@ -873,6 +874,13 @@ class ModuleHooksImpl implements ModuleHooks {
     );
     HttpResponse.serialize(responseBuf, responseMetadata);
     return [responseBuf.getBuffer(), responseBody];
+  }
+
+  __call_migration__(id: u32): void {
+    const moduleCtx = this.#schema;
+    const [fn, dropped] = moduleCtx.migrations[id];
+    const ctx = new MigrationContextImpl(this.#dbView, dropped);
+    callUserFunction(fn, ctx);
   }
 }
 
