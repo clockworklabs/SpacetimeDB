@@ -5,7 +5,7 @@ use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::traits::{IsolationLevel, TxData};
 use spacetimedb_engine::error::{DBError, DatastoreError, IndexError};
 use spacetimedb_engine::persistence::{DiskSizeFn, Durability as EngineDurability, Persistence};
-use spacetimedb_engine::relational_db::{MutTx, RelationalDB};
+use spacetimedb_engine::relational_db::{MutTx, OwnerIdentity, RelationalDB};
 use spacetimedb_lib::{Identity, RawModuleDef};
 use spacetimedb_primitives::TableId;
 use spacetimedb_runtime::sim::{Rng, Runtime as SimRuntime};
@@ -60,7 +60,17 @@ impl EngineTarget {
     fn open_db(commitlog: &InMemoryCommitlog, runtime_handle: Handle) -> anyhow::Result<RelationalDB> {
         let history = commitlog.open_handle()?;
         let persistence = Self::persistence(history.clone(), runtime_handle);
-        let (db, connected_clients) = RelationalDB::open(Identity::ZERO, Identity::ZERO, history, persistence, None)?;
+        let (db, connected_clients) = RelationalDB::open(
+            Identity::ZERO,
+            // The identity is always `ZERO` under DST so owner and publisher
+            // are always equal.
+            // TODO: If and when DST exercises ownership transfer, we need to
+            // decide what to do here.
+            OwnerIdentity::new(Identity::ZERO),
+            history,
+            persistence,
+            None,
+        )?;
         anyhow::ensure!(connected_clients.is_empty(), "replay produced connected clients");
         Ok(db)
     }

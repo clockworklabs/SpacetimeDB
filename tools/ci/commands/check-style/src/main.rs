@@ -48,8 +48,10 @@ struct Cli {}
 // =============================================================================
 
 /// Review tiers, ordered so that a dependency on a lower tier compares less.
+/// Vibe is the lowest, because it gets the least review.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Tier {
+    Vibe,
     Core,
     Deep,
 }
@@ -57,27 +59,40 @@ enum Tier {
 impl Tier {
     fn name(self) -> &'static str {
         match self {
+            Tier::Vibe => "vibe",
             Tier::Core => "core",
             Tier::Deep => "deep",
         }
     }
 }
 
-/// The tier of `dir`, a path relative to the repository root: Deep if `dir` or
-/// a directory above it has a `.deep` marker, and Core otherwise.
+/// The tier of `dir`, a path relative to the repository root. It comes from
+/// the nearest `.deep` or `.vibe` marker in `dir` or a directory above it, and
+/// is Core if there is none.
 fn tier_of(dir: &Path) -> Tier {
     assert!(
         dir.is_relative(),
         "tier_of takes a path relative to the repository root"
     );
-    if dir.ancestors().any(|ancestor| is_marker(&ancestor.join(".deep"))) {
-        Tier::Deep
-    } else {
-        Tier::Core
+    for ancestor in dir.ancestors() {
+        let deep = is_marker(&ancestor.join(".deep"));
+        let vibe = is_marker(&ancestor.join(".vibe"));
+        assert!(
+            !(deep && vibe),
+            "{} has both a .deep and a .vibe marker",
+            ancestor.display()
+        );
+        if deep {
+            return Tier::Deep;
+        }
+        if vibe {
+            return Tier::Vibe;
+        }
     }
+    Tier::Core
 }
 
-/// Markers are symlinks to the style doc. `symlink_metadata` rather than
+/// Markers are symlinks to a style doc. `symlink_metadata` rather than
 /// `exists`, because a link broken by moving a crate to a different depth is
 /// still a marker, and must not silently turn the crate into Core.
 fn is_marker(path: &Path) -> bool {
@@ -735,7 +750,9 @@ fn main() -> Result<()> {
     println!("no_std        Whether the crate root declares `#![no_std]`. Principle 4.");
 
     println!();
-    println!("Dependencies of Deep crates on Core crates (AGENTS.md: a Deep crate must not depend on a Core crate):");
+    println!(
+        "Dependencies on a crate in a lower tier (AGENTS.md: a crate must not depend on a crate in a lower tier):"
+    );
     let mut violations = 0;
     for package in &packages {
         for dependency in package.dependencies.iter().filter(|dependency| !dependency.dev) {

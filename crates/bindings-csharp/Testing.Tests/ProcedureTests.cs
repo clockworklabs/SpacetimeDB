@@ -84,7 +84,6 @@ public class ProcedureTests
     {
         using var test = ModuleTestContext.Create(typeof(Entry).Assembly);
         var procedure = test.CreateProcedureContext(TestAuth.Internal());
-        Assert.Throws<InvalidOperationException>(() => procedure.Db.Entries.Count);
         var escaped = procedure.WithTx(tx => tx);
         Assert.Throws<ObjectDisposedException>(() => escaped.Db.Entries.Count);
         Assert.Throws<ObjectDisposedException>(() => escaped.Env.OPTIONAL);

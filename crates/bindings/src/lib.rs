@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 #[cfg(feature = "unstable")]
 mod client_visibility_filter;
+pub mod files;
 pub mod http;
 pub mod log_stopwatch;
 mod logger;
@@ -36,6 +37,7 @@ use rand08::RngCore;
 pub use rng::StdbRng;
 pub use sats::SpacetimeType;
 #[doc(hidden)]
+pub use spacetimedb_bindings_macro::__MigrationTypeHelper;
 pub use spacetimedb_bindings_macro::__TableHelper;
 pub use spacetimedb_bindings_sys as sys;
 pub use spacetimedb_lib;
@@ -49,6 +51,7 @@ pub use spacetimedb_lib::ConnectionId;
 #[cfg(feature = "unstable")]
 use crate::http::HandlerContext;
 use crate::http::HttpClient;
+pub use files::{FileError, FileId, FileMetadata, FileRef, FileUrl, UploadRequest};
 pub use spacetimedb_lib::FilterableValue;
 pub use spacetimedb_lib::Identity;
 pub use spacetimedb_lib::ScheduleAt;
