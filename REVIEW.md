@@ -1,0 +1,25 @@
+# Review guidelines
+
+These are the rules the automated AI reviewer applies to every pull request. The team's pull request policy describes the review tiers, and `AGENTS.md` describes how a path's tier is set.
+
+## What blocks a merge
+
+Request changes only for these:
+
+- A bug: the change does something other than what it says, or breaks behavior that worked.
+- A security hole.
+- Data loss or corruption, including on-disk formats and migrations.
+- A broken invariant, including one that a removed or loosened assertion used to check.
+- A deleted or weakened test, unless the pull request description says so and explains why.
+
+## Everything else is a NIT
+
+Naming, structure, missing comments, possible simplifications and anything else worth saying are NITs. A NIT does not block a merge, and the author may resolve it after reading it.
+
+## Tiers
+
+- Vibe: check that the change does what it says and stays inside Vibe directories.
+- Core: review the code as written above.
+- Deep: also check the change against `docs/DEEP_DATABASE_STYLE.md`, and treat a removed or weakened assertion as blocking.
+
+A change to a `.deep` or `.vibe` marker always needs a human reviewer.

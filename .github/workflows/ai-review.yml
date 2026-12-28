@@ -1,0 +1,83 @@
+name: AI Review
+
+# The automated AI review that the pull request policy asks for. During the
+# trial it only comments: it does not approve, request changes or block a merge.
+#
+# SECURITY: this workflow uses pull_request_target, so this file and everything
+# under .github/ai-review are taken from the base branch and a pull request
+# cannot change how it is reviewed. The pull request's code is checked out as
+# data in a second directory. It is read by the model in a read-only sandbox and
+# is NEVER built or executed here. Do not add a step that runs anything from `pr/`.
+#
+# The job runs on a dedicated self-hosted runner that holds a Codex login, so it
+# is limited to pull requests from branches of this repository, which only
+# people with write access can push. It never runs for forks.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: AI Review
+    if: >-
+      vars.AI_REVIEW_ENABLED == 'true' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, spacetimedb-ai-reviewer]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      TRUSTED_DIR: ${{ github.workspace }}/trusted
+      PR_DIR: ${{ github.workspace }}/pr
+      OUT_DIR: ${{ runner.temp }}/ai-review
+    steps:
+      - name: Check out the base branch (trusted)
+        uses: actions/checkout@v4
+        with:
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the pull request (untrusted, read as data)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Prepare the review
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          rm -rf "$OUT_DIR" && mkdir -p "$OUT_DIR"
+          node "$TRUSTED_DIR/.github/ai-review/review.mjs" prepare
+
+      # No GitHub token is in this step's environment.
+      - name: Review
+        run: |
+          codex exec \
+            --cd "$TRUSTED_DIR" \
+            --sandbox read-only \
+            --model "$(cat "$OUT_DIR/model.txt")" \
+            --output-schema "$TRUSTED_DIR/.github/ai-review/schema.json" \
+            -o "$OUT_DIR/review.json" \
+            - < "$OUT_DIR/prompt.md"
+
+      - name: Post the review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node "$TRUSTED_DIR/.github/ai-review/review.mjs" report
