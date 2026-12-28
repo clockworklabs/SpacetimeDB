@@ -57,6 +57,17 @@ fn required_env(name: &str) -> Result<String> {
     }
 }
 
+/// Where the three commands hand their files to each other: `OUT_DIR`, or a
+/// directory under the runner's temporary directory, which Actions empties
+/// between jobs. The workflow cannot set this itself, because the `runner`
+/// context is not available in a job's `env`.
+fn out_dir() -> Result<PathBuf> {
+    match env::var("OUT_DIR") {
+        Ok(dir) if !dir.is_empty() => Ok(PathBuf::from(dir)),
+        _ => Ok(PathBuf::from(required_env("RUNNER_TEMP")?).join("ai-review")),
+    }
+}
+
 fn tier_label(tier: &str) -> &'static str {
     match tier {
         "deep" => "Deep",
@@ -71,7 +82,7 @@ fn tier_label(tier: &str) -> &'static str {
 
 fn prepare() -> Result<()> {
     let pr = required_env("PR_DIR")?;
-    let out = PathBuf::from(required_env("OUT_DIR")?);
+    let out = out_dir()?;
     let base = required_env("BASE_SHA")?;
     let head = required_env("HEAD_SHA")?;
     let range = format!("{base}...{head}");
@@ -86,7 +97,10 @@ fn prepare() -> Result<()> {
     cmd!("git", "-C", &pr, "diff", "--name-status", &range)
         .stdout_path(out.join("files.txt"))
         .run()?;
-    let names = cmd!("git", "-C", &pr, "diff", "--name-only", "-z", &range).read()?;
+    // Without rename detection, so that a moved file counts at both its old and
+    // its new path: moving a file out of a Deep directory is still a Deep
+    // change, and renaming a marker is still a change to a marker.
+    let names = cmd!("git", "-C", &pr, "diff", "--no-renames", "--name-only", "-z", &range).read()?;
     let files: Vec<&str> = names.split('\0').filter(|name| !name.is_empty()).collect();
 
     // The markers are read from this checkout, which is the base branch, so a
@@ -167,7 +181,7 @@ fn remove_stale(out: &Path) -> Result<()> {
 // =============================================================================
 
 fn review() -> Result<()> {
-    let out = PathBuf::from(required_env("OUT_DIR")?);
+    let out = out_dir()?;
     let model = fs::read_to_string(out.join("model.txt")).context("run `prepare` first")?;
     let output = out.join("review.json");
     remove_stale(&out)?;
@@ -175,7 +189,12 @@ fn review() -> Result<()> {
     // Read-only: the model may read the pull request, and may not change
     // files, reach the network or run what it reads. The workflow gives this
     // step no GitHub token; the removals cover running it by hand.
-    cmd!(
+    //
+    // The sandbox does not stop the model reading other files on this machine,
+    // and the transcript shows whatever it read. This repository's job logs
+    // are public, so the transcript goes to a private file and never to the log.
+    let transcript = out.join("transcript.log");
+    let run = cmd!(
         "codex",
         "exec",
         "--sandbox",
@@ -189,10 +208,28 @@ fn review() -> Result<()> {
         "-"
     )
     .stdin_path(out.join("prompt.md"))
+    .stdout_path(&transcript)
+    .stderr_to_stdout()
     .env_remove("GITHUB_TOKEN")
     .env_remove("GH_TOKEN")
+    .unchecked()
     .run()
-    .context("the model run failed")?;
+    .context("failed to start codex")?;
+
+    let transcript_text = String::from_utf8_lossy(&fs::read(&transcript)?).into_owned();
+    if local_secrets()
+        .iter()
+        .any(|secret| transcript_text.contains(secret.as_str()))
+    {
+        remove_stale(&out)?;
+        fs::remove_file(&transcript)?;
+        bail!("the model read a credential stored on this runner; the review was discarded");
+    }
+    ensure!(
+        run.status.success(),
+        "the model run failed; its transcript is on the runner at {}",
+        transcript.display()
+    );
     ensure!(output.exists(), "the model wrote no review");
     Ok(())
 }
@@ -315,7 +352,7 @@ fn contains_secret(text: &str, local: &[String]) -> bool {
 }
 
 fn report() -> Result<()> {
-    let out = PathBuf::from(required_env("OUT_DIR")?);
+    let out = out_dir()?;
     let meta: Value = serde_json::from_str(&fs::read_to_string(out.join("meta.json"))?)?;
     let review: Value = serde_json::from_str(&fs::read_to_string(out.join("review.json"))?)
         .context("the model's output is not JSON")?;

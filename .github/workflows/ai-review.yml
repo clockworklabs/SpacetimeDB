@@ -37,7 +37,6 @@ jobs:
       pull-requests: write
     env:
       PR_DIR: ${{ github.workspace }}/pr
-      OUT_DIR: ${{ runner.temp }}/ai-review
       # Outside the workspace, so that checkout's clean step keeps the build cache.
       CARGO_TARGET_DIR: ${{ github.workspace }}/../ai-review-target
     steps:
