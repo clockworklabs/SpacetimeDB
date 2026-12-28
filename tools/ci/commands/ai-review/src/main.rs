@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_macros)]
 
-//! `cargo ci ai-review`: the harness around the automated AI reviewer.
+//! `cargo ci other-workflows ai-review`: the harness around the automated AI reviewer.
 //!
 //! `.github/workflows/ai-review.yml` runs this from a checkout of the base
 //! branch, so a pull request cannot change how it is reviewed:
@@ -208,8 +208,9 @@ fn review() -> Result<()> {
         "-"
     )
     .stdin_path(out.join("prompt.md"))
-    .stdout_path(&transcript)
+    // In this order both streams go to the file: stderr joins stdout first.
     .stderr_to_stdout()
+    .stdout_path(&transcript)
     .env_remove("GITHUB_TOKEN")
     .env_remove("GH_TOKEN")
     .unchecked()
@@ -370,6 +371,18 @@ fn report() -> Result<()> {
     let repo = required_env("GITHUB_REPOSITORY")?;
     let number = required_env("PR_NUMBER")?;
     ensure!(number.chars().all(|c| c.is_ascii_digit()), "PR_NUMBER must be a number");
+
+    // A rerun of an old job must not replace the review of a newer commit.
+    let current = cmd!("gh", "api", format!("repos/{repo}/pulls/{number}"), "--jq", ".head.sha")
+        .read()
+        .context("failed to read the pull request's head")?;
+    if meta["head"].as_str() != Some(current.trim()) {
+        println!(
+            "the pull request has moved on to {}; not posting this review",
+            current.trim()
+        );
+        return Ok(());
+    }
     let comment_path = out.join("comment.md");
     fs::write(&comment_path, &text)?;
     let body = format!("body=@{}", comment_path.display());

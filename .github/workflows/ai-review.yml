@@ -62,16 +62,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: cargo ci ai-review prepare
+        run: cargo ci other-workflows ai-review prepare
 
       # No GitHub token is in this step's environment.
       - name: Review
         working-directory: trusted
-        run: cargo ci ai-review review
+        run: cargo ci other-workflows ai-review review
 
       - name: Post the review
         working-directory: trusted
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: cargo ci ai-review report
+        run: cargo ci other-workflows ai-review report
