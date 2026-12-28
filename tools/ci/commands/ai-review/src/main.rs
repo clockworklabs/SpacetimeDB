@@ -196,19 +196,26 @@ fn review() -> Result<()> {
     let output = out.join("review.json");
     remove_stale(&out)?;
 
-    // The model's commands run under a Codex permission profile defined here:
-    // read-only, no network, and no access to this user's home directory apart
-    // from the three directories a review needs. Without the `deny`, a
-    // read-only sandbox can still read every file this user can, including the
-    // Codex login, and a pull request could talk the model into repeating it.
+    // The model's commands run under a Codex permission profile defined here.
+    // It grants reads of the three directories a review needs and of the paths
+    // common tools need to run, and nothing else: no writes, no network, and no
+    // other file this user can read. The plain read-only sandbox can read the
+    // whole filesystem, including the Codex login, and a pull request could
+    // talk the model into repeating what it read.
     let home = required_env("HOME")?;
     let trusted = env::current_dir()?;
     let pr = required_env("PR_DIR")?;
-    let mut rules = vec![format!("{} = \"deny\"", toml_string(&home)?)];
+    let mut rules = vec![
+        "\":minimal\" = \"read\"".to_owned(),
+        format!("{} = \"deny\"", toml_string(&home)?),
+    ];
     if let Ok(codex_home) = env::var("CODEX_HOME") {
         rules.push(format!("{} = \"deny\"", toml_string(&codex_home)?));
     }
-    for readable in [trusted.as_path(), Path::new(&pr), out.as_path()] {
+    // Where git, ripgrep and the developer tools live on the macOS runner.
+    let tools = ["/opt/homebrew", "/Library/Developer"].map(Path::new);
+    let inputs = [trusted.as_path(), Path::new(&pr), out.as_path()];
+    for readable in tools.into_iter().filter(|dir| dir.exists()).chain(inputs) {
         let readable = readable.to_str().context("a review directory is not valid UTF-8")?;
         rules.push(format!("{} = \"read\"", toml_string(readable)?));
     }
@@ -224,8 +231,6 @@ fn review() -> Result<()> {
         "approval_policy=\"never\"",
         "-c",
         "default_permissions=\"review\"",
-        "-c",
-        "permissions.review.extends=\":read-only\"",
         "-c",
         &filesystem,
         "--model",
