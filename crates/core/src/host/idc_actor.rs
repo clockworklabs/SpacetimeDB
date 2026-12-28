@@ -937,7 +937,7 @@ mod tests {
     fn open_test_db_with_persistence(persistence: Persistence) -> Arc<RelationalDB> {
         let (db, _) = RelationalDB::open(
             Identity::ZERO,
-            Identity::ZERO,
+            Identity::ZERO.into(),
             spacetimedb_durability::EmptyHistory::new(),
             persistence,
             None,

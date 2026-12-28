@@ -167,7 +167,7 @@ public partial struct Membership { public ulong GroupId; public Identity UserId;
 
 Prefer a multi-column index over filtering by one column and looping.
 
-A declared single-column B-tree index on a `[Unique]` or `[PrimaryKey]` column is that column's unique index, not a second non-unique index. Its declared `Accessor` is the only accessor and supports `Find`/`Update`/`Delete`, not `Filter`. For example, declaring `Accessor = "ById"` on the `Id` primary-key column changes calls from `.Id.Find(id)` to `.ById.Find(id)`. Remove the redundant index attribute to retain the column-named accessor. Do not change an unconstrained column's `Filter` calls to `Find`.
+A declared single-column B-tree index on a `[Unique]` or `[PrimaryKey]` column is that column's unique index, not a second non-unique index. Its declared `Accessor` is the only accessor and supports `Find`, `TryFind`, `Contains`, `Update`, and `Delete`, not `Filter`. Use `TryFind(key, out var row)` to read a row only on success, or `Contains(key)` to check existence. For example, declaring `Accessor = "ById"` on the `Id` primary-key column changes calls from `.Id.Find(id)` to `.ById.Find(id)`. Remove the redundant index attribute to retain the column-named accessor. Do not change an unconstrained column's `Filter` calls to `Find`.
 
 ## Reducers
 

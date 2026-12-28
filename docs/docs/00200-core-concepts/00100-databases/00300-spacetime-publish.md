@@ -92,7 +92,7 @@ If the migration plan is supported but breaks existing clients, approve it with:
 spacetime publish --break-clients <DATABASE_NAME>
 ```
 
-⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema. `--break-clients` does not bypass migration restrictions or implement a data transformation. For unsupported automatic changes, use [incremental migrations](./00500-migrations/00300-incremental-migrations.md) or, with compatible development builds, the [Rust manual migration API](./00500-migrations/00200-automatic-migrations.md#manual-migrations-in-rust-development-builds).
+⚠️ **Warning:** This will break existing clients that haven't been updated to match your new schema. `--break-clients` does not bypass migration restrictions or implement a data transformation. For unsupported automatic changes, use [incremental migrations](./00500-migrations/00300-incremental-migrations.md) or, the [Rust manual migration API](./00500-migrations/00250-manual-migrations.md).
 
 If this publish is a major upgrade from 1.x to 2.0, read [1.x to 2.0 Upgrade Notes](../../00250-how-to/00600-migrating-to-2.0.md) first.
 

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use thiserror::Error;
 
@@ -10,6 +10,16 @@ pub enum Error {
 
     #[error("Connection lost before the result was received; the operation may have executed")]
     UnknownResult,
+
+    #[error("Connection has not been established yet")]
+    NotYetConnected,
+
+    /// The connection stopped answering Pings, so the SDK treated it as lost.
+    ///
+    /// Only the `browser` build detects this:
+    /// native builds rely on the WebSocket's own idle check instead.
+    #[error("Connection unresponsive: no Pong for {waited:?}")]
+    ConnectionUnresponsive { waited: Duration },
 
     #[error("Failed to connect: {source}")]
     FailedToConnect {

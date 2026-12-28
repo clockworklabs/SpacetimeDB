@@ -24,9 +24,9 @@ public interface IProcedure
 public interface IProcedureContext
 {
     /// <summary>
-    /// Gets the identity of the current procedure caller.
+    /// Gets the identity of this database.
     /// </summary>
-    /// <returns>The identity of the caller.</returns>
+    /// <returns>The identity of this database.</returns>
     public static Identity GetIdentity()
     {
 #if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
@@ -34,8 +34,7 @@ public interface IProcedureContext
             "Static procedure identity lookup is unavailable in managed module tests. Use the fixture's DatabaseIdentity or the context's Sender."
         );
 #else
-        FFI.identity(out var identity);
-        return identity;
+        return IReducerContext.GetDatabaseIdentity();
 #endif
     }
 }

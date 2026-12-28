@@ -168,6 +168,10 @@ Use explicit queries for every table on that connection, not subscribe-all, whic
 
 A server message that cannot be decoded or applied ends the connection without automatic retry: errors go to `onConnectError` before establishment or `onDisconnect` afterwards. Synchronous exceptions thrown by user callbacks are logged without preventing other callbacks from running. TypeScript SDKs containing the row-boundary decoding fix (#6091) can read rows with appended table columns using older generated bindings; removing, reordering, or changing existing column types is not. Regenerate bindings to access added columns.
 
+## Connection Metrics
+
+Read `networkStats` on the connection for latency in milliseconds. It is `undefined` before the first reply. With `withPingInterval(0)`, periodic pings stop, but an explicit `ping()` still updates the stats.
+
 ## Automatic Reconnect and Token Refresh
 
 The React provider's connection manager enables automatic reconnect; the explicit `.withAutomaticReconnect()` above also shows the setting to use for direct connections. Without it, a direct connection does not recover automatically. For direct connections, initial failures are not retried. After an established connection drops, retries use exponential backoff and jitter from `minDelayMs` (default 1 s) up to `maxDelayMs` (default 30 s), until `disconnect()` or a terminal failure. Tune these with `.withAutomaticReconnect({ minDelayMs, maxDelayMs })`; values below the 500 ms and 1 s floors are raised with a warning, so that retrying clients cannot overwhelm the database. While mounted, the React provider also preserves its separate connection-manager retries: it builds a replacement connection after an initial or terminal failure that the core connection will not retry. It respects an explicit `disconnect()`.
@@ -184,7 +188,10 @@ Calls made while disconnected fail immediately. Pending reducer and procedure pr
 
 ## Gotchas
 
-- **`useTable` rows are `readonly`.** Copy before sorting/mutating, or it fails to type-check:
+- **Subscription rows have no presentation order.** A server view's array order does not
+  define client cache iteration order. `useTable` rows are `readonly`: copy before
+  sorting/mutating, or it fails to type-check:
   `const [rows] = useTable(tables.message); const sorted = [...rows].sort(...)`.
-- **bigint in JSX.** ids/counts from `t.u64()`/`t.i64()` columns are `bigint`, which React
-  cannot render. Wrap it: `{Number(row.id)}` or `{String(count)}`.
+- **bigint in JSX.** ids/counts from `t.u64()`/`t.i64()` columns are `bigint`, which React 18
+  cannot render. Wrap it: `{String(row.id)}`. `Number(...)` loses precision above
+  `Number.MAX_SAFE_INTEGER`.
