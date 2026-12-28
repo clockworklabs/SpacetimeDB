@@ -596,6 +596,7 @@ public partial class ReconnectTests
             table.PreApply(context, update);
             table.Apply(context, update);
             table.PostApply(context);
+            table.ReleaseParsedTableUpdate(update);
         }
 
         var first = (RemoteTableHandleBase<Context, Row>.ParsedTableUpdate)table.MakeParsedTableUpdate();
@@ -614,6 +615,52 @@ public partial class ReconnectTests
         second.Delete(new Row { Id = 0 });
         ApplyUpdate(second);
         Assert.Equal(rows - 1, conn.Db.Keyed.Count);
+    }
+
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("rejected")]
+    public void UpdatesOfDroppedMessagesAreGivenBack(string how)
+    {
+        using var conn = Create();
+        Establish(conn);
+        IRemoteTableHandle table = conn.Db.Keyed;
+        var handle = Subscribe(conn);
+        // The next message for the table is parsed into this update.
+        var update = table.MakeParsedTableUpdate();
+        table.ReleaseParsedTableUpdate(update);
+
+        var rows = Query("keyed", new Row { Id = 1 });
+        if (how == "disconnect")
+        {
+            var sent = conn.Socket.Sent.OfType<ClientMessage.Subscribe>().Last().Subscribe_;
+            conn.Socket.Receive(new ServerMessage.SubscribeApplied(new(sent.RequestId, handle.Id, rows)));
+        }
+        else
+        {
+            // A replay batch nobody asked for.
+            conn.Socket.Receive(new ServerMessage.SubscribeBatchApplied(new(123, new() { new(handle.Id, new SubscribeSetOutcome.Applied(rows)) })));
+        }
+        var timer = Stopwatch.StartNew();
+        while (!conn.HasMessageToApply && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(1);
+        }
+        Assert.True(conn.HasMessageToApply);
+
+        if (how == "disconnect")
+        {
+            // Empties the apply queue.
+            conn.Disconnect();
+        }
+        else
+        {
+            // Fails the connection without applying the rows.
+            conn.FrameTick();
+        }
+
+        Assert.Equal(0, conn.Db.Keyed.Count);
+        Assert.Same(update, table.MakeParsedTableUpdate());
     }
 
     [Theory]

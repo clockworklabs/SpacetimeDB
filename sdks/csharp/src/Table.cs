@@ -82,6 +82,12 @@ namespace SpacetimeDB
         /// This is when row callbacks (besides OnBeforeDelete) actually happen.
         /// </summary>
         internal void PostApply(IEventContext context);
+
+        /// <summary>
+        /// Give back a parsed table update from <see cref="MakeParsedTableUpdate"/> once it's no longer used:
+        /// after <see cref="PostApply"/>, or without applying it when its message is dropped.
+        /// </summary>
+        internal void ReleaseParsedTableUpdate(IParsedTableUpdate parsedTableUpdate);
     }
 
     interface IParsedTableUpdate
@@ -413,8 +419,6 @@ namespace SpacetimeDB
 
         public abstract int Count { get; }
 
-        public abstract IEnumerable<Row> Iter();
-
         public Task<Row[]> RemoteQuery(string query) =>
             conn.RemoteQuery<Row>($"SELECT {RemoteSqlTableName}.* FROM {RemoteSqlTableName} {query}");
 
@@ -498,13 +502,6 @@ namespace SpacetimeDB
                 throw new Exception($"While table `{RemoteTableName}` was applying:\n{deltaString} \nto:\n{entriesString}", e);
             }
 
-            // The update's rows have been copied out, so it can be reused for the next update.
-            if (delta.ReservedRows <= MaxReusedUpdateRows)
-            {
-                delta.Clear();
-                Volatile.Write(ref spareUpdate, delta);
-            }
-
             if (IsEventTable)
             {
                 // Event tables keep no rows, so their indices stay empty.
@@ -558,6 +555,17 @@ namespace SpacetimeDB
             wasInserted.Clear();
             wasUpdated.Clear();
             wasRemoved.Clear();
+        }
+
+        void IRemoteTableHandle.ReleaseParsedTableUpdate(IParsedTableUpdate parsedTableUpdate)
+        {
+            // Keep the update for the next update of this table, unless it's large.
+            var update = (ParsedTableUpdate)parsedTableUpdate;
+            if (update.ReservedRows <= MaxReusedUpdateRows)
+            {
+                update.Clear();
+                Volatile.Write(ref spareUpdate, update);
+            }
         }
 
         protected class CustomRowEventHandler
@@ -764,7 +772,7 @@ namespace SpacetimeDB
 
         public override int Count => (int)Entries.CountDistinct;
 
-        public override IEnumerable<Row> Iter() => Entries.Values;
+        public IEnumerable<Row> Iter() => Entries.Values;
 
         private protected override ParsedTableUpdate NewParsedTableUpdate() => new KeyedTableUpdate(this);
 
@@ -828,7 +836,7 @@ namespace SpacetimeDB
 
         public override int Count => (int)Entries.CountDistinct;
 
-        public override IEnumerable<Row> Iter() => Entries.Values;
+        public IEnumerable<Row> Iter() => Entries.Values;
 
         private protected override ParsedTableUpdate NewParsedTableUpdate() => new KeylessTableUpdate();
 
@@ -885,7 +893,7 @@ namespace SpacetimeDB
 
         public override int Count => 0;
 
-        public override IEnumerable<Row> Iter() => Array.Empty<Row>();
+        public IEnumerable<Row> Iter() => Array.Empty<Row>();
 
         private protected override ParsedTableUpdate NewParsedTableUpdate() => new EventTableUpdate();
 

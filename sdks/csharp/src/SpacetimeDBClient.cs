@@ -493,9 +493,8 @@ namespace SpacetimeDB
                 }
             }
 
-            ParsedDatabaseUpdate ParseSubscribeRows(QueryRows queryRows, ParsedDatabaseUpdate? target = null)
+            void ParseSubscribeRows(QueryRows queryRows, ParsedDatabaseUpdate dbOps)
             {
-                var dbOps = target ?? ParsedDatabaseUpdate.New();
                 foreach (var tableRows in queryRows.Tables)
                 {
                     var table = Db.GetTable(tableRows.Table);
@@ -506,12 +505,10 @@ namespace SpacetimeDB
                     }
                     table.ParseInsertOnly(tableRows.Rows, dbOps);
                 }
-                return dbOps;
             }
 
-            ParsedDatabaseUpdate ParseUnsubscribeRows(QueryRows queryRows)
+            void ParseUnsubscribeRows(QueryRows queryRows, ParsedDatabaseUpdate dbOps)
             {
-                var dbOps = ParsedDatabaseUpdate.New();
                 foreach (var tableRows in queryRows.Tables)
                 {
                     var table = Db.GetTable(tableRows.Table);
@@ -522,12 +519,10 @@ namespace SpacetimeDB
                     }
                     table.ParseDeleteOnly(tableRows.Rows, dbOps);
                 }
-                return dbOps;
             }
 
-            ParsedDatabaseUpdate ParseTransactionUpdate(TransactionUpdate update)
+            void ParseTransactionUpdate(TransactionUpdate update, ParsedDatabaseUpdate dbOps)
             {
-                var dbOps = ParsedDatabaseUpdate.New();
                 foreach (var set in update.QuerySets)
                 {
                     foreach (var (table, tableUpdate) in GetTables(set.Tables))
@@ -535,7 +530,6 @@ namespace SpacetimeDB
                         table.Parse(tableUpdate, dbOps);
                     }
                 }
-                return dbOps;
             }
 
             string DecodeReducerError(List<byte> bytes)
@@ -587,7 +581,15 @@ namespace SpacetimeDB
                     }
                     if (parsedMessage is ParsedMessage parsed)
                     {
-                        _applyQueue.Add(parsed, _parseCancellationToken);
+                        try
+                        {
+                            _applyQueue.Add(parsed, _parseCancellationToken);
+                        }
+                        catch
+                        {
+                            parsed.dbOps.Release();
+                            throw;
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -616,7 +618,6 @@ namespace SpacetimeDB
             // Returns null for a message that has nothing to apply on the main thread.
             ParsedMessage? ParseMessage(UnparsedMessage unparsed)
             {
-                var dbOps = ParsedDatabaseUpdate.New();
                 var message = CompressionHelpers.DecompressDecodeMessage(unparsed.bytes);
                 if (message is ServerMessage.Pong(var pong))
                 {
@@ -631,14 +632,32 @@ namespace SpacetimeDB
                 var parseStart = DateTime.UtcNow;
 
                 Status? reducerStatus = null;
+                var dbOps = ParsedDatabaseUpdate.New();
+                try
+                {
+                    ParseMessageRows(message, unparsed, dbOps, ref reducerStatus);
+                }
+                catch
+                {
+                    dbOps.Release();
+                    throw;
+                }
 
+                stats.ParseMessageTracker.InsertRequest(parseStart, trackerMetadata);
+                var applyTracker = stats.ApplyMessageQueueTracker.StartTrackingRequest(trackerMetadata);
+
+                return new ParsedMessage { generation = unparsed.generation, reducerStatus = reducerStatus, message = message, dbOps = dbOps, receiveTimestamp = unparsed.timestamp, applyQueueTrackerId = applyTracker };
+            }
+
+            void ParseMessageRows(ServerMessage message, UnparsedMessage unparsed, ParsedDatabaseUpdate dbOps, ref Status? reducerStatus)
+            {
                 switch (message)
                 {
                     case ServerMessage.InitialConnection:
                         break;
                     case ServerMessage.SubscribeApplied(var subscribeApplied):
                         stats.SubscriptionRequestTracker.FinishTrackingRequest(subscribeApplied.RequestId, unparsed.timestamp);
-                        dbOps = ParseSubscribeRows(subscribeApplied.Rows);
+                        ParseSubscribeRows(subscribeApplied.Rows, dbOps);
                         break;
                     case ServerMessage.SubscribeBatchApplied(var batch):
                         stats.SubscriptionRequestTracker.FinishTrackingRequest(batch.RequestId, unparsed.timestamp);
@@ -654,7 +673,7 @@ namespace SpacetimeDB
                         stats.SubscriptionRequestTracker.FinishTrackingRequest(unsubscribeApplied.RequestId, unparsed.timestamp);
                         if (unsubscribeApplied.Rows != null)
                         {
-                            dbOps = ParseUnsubscribeRows(unsubscribeApplied.Rows);
+                            ParseUnsubscribeRows(unsubscribeApplied.Rows, dbOps);
                         }
                         break;
                     case ServerMessage.SubscriptionError(var subscriptionError):
@@ -664,7 +683,7 @@ namespace SpacetimeDB
                         }
                         break;
                     case ServerMessage.TransactionUpdate(var transactionUpdate):
-                        dbOps = ParseTransactionUpdate(transactionUpdate);
+                        ParseTransactionUpdate(transactionUpdate, dbOps);
                         break;
                     case ServerMessage.OneOffQueryResult(var resp):
                         // Queries do not mutate the client cache and must complete without FrameTick.
@@ -692,7 +711,7 @@ namespace SpacetimeDB
 
                         if (reducerResult.Result is ReducerOutcome.Ok(var ok))
                         {
-                            dbOps = ParseTransactionUpdate(ok.TransactionUpdate);
+                            ParseTransactionUpdate(ok.TransactionUpdate, dbOps);
                         }
 
                         break;
@@ -706,11 +725,6 @@ namespace SpacetimeDB
                     default:
                         throw new InvalidOperationException();
                 }
-
-                stats.ParseMessageTracker.InsertRequest(parseStart, trackerMetadata);
-                var applyTracker = stats.ApplyMessageQueueTracker.StartTrackingRequest(trackerMetadata);
-
-                return new ParsedMessage { generation = unparsed.generation, reducerStatus = reducerStatus, message = message, dbOps = dbOps, receiveTimestamp = unparsed.timestamp, applyQueueTrackerId = applyTracker };
             }
         }
 
@@ -1053,7 +1067,10 @@ namespace SpacetimeDB
             webSocket?.Abort();
             _parseCancellationTokenSource.Cancel();
             while (_parseQueue.TryTake(out _)) { }
-            while (_applyQueue.TryTake(out _)) { }
+            while (_applyQueue.TryTake(out var dropped))
+            {
+                dropped.dbOps.Release();
+            }
             FailPendingOperations(automaticReconnect ? new UnknownResultException() : new OperationCanceledException("Connection closed."));
 #if UNITY_5_3_OR_NEWER
             SpacetimeDBNetworkManager._instance?.RemoveConnection(this);
@@ -1104,7 +1121,15 @@ namespace SpacetimeDB
             if (sets.Count == 0)
             {
                 stats.SubscriptionRequestTracker.FinishTrackingRequest(replayRequestId.Value);
-                ApplyReplayBatch(new SubscribeBatchApplied(replayRequestId.Value, new()), ParsedDatabaseUpdate.New());
+                var update = ParsedDatabaseUpdate.New();
+                try
+                {
+                    ApplyReplayBatch(new SubscribeBatchApplied(replayRequestId.Value, new()), update);
+                }
+                finally
+                {
+                    update.Release();
+                }
                 return;
             }
             webSocket!.Send(new ClientMessage.SubscribeBatch(new SubscribeBatch(replayRequestId.Value, sets)));
@@ -1508,7 +1533,14 @@ namespace SpacetimeDB
             webSocket?.Update();
             while (_applyQueue.TryTake(out var parsedMessage))
             {
-                ApplyMessage(parsedMessage);
+                try
+                {
+                    ApplyMessage(parsedMessage);
+                }
+                finally
+                {
+                    parsedMessage.dbOps.Release();
+                }
             }
             TickPings();
             TickReconnect();
@@ -1719,6 +1751,23 @@ namespace SpacetimeDB
             }
 
             return delta;
+        }
+
+        /// <summary>
+        /// Give each table update back to its table. Call this once the update has been applied,
+        /// or when it's dropped without being applied. Releasing twice does nothing.
+        /// </summary>
+        public void Release()
+        {
+            if (Updates == null)
+            {
+                return;
+            }
+            foreach (var (table, update) in Updates)
+            {
+                table.ReleaseParsedTableUpdate(update);
+            }
+            Updates.Clear();
         }
     }
 

@@ -136,7 +136,9 @@ public class TableApplyBenchmarks
         Apply(users, renameUsersBack);
     }
 
-    /// <summary>Does what the connection does with one table's update: parse it, then apply it in three phases.</summary>
+    /// <summary>
+    /// Does what the connection does with one table's update: parse it, apply it in three phases, then give it back.
+    /// </summary>
     private void Apply(IRemoteTableHandle table, TableUpdate update)
     {
         var parsed = ParsedDatabaseUpdate.New();
@@ -145,6 +147,7 @@ public class TableApplyBenchmarks
         table.PreApply(context, tableUpdate);
         table.Apply(context, tableUpdate);
         table.PostApply(context);
+        parsed.Release();
     }
 
     private static Identity MakeIdentity(int i)
