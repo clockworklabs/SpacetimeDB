@@ -6,8 +6,12 @@
 //! branch, so a pull request cannot change how it is reviewed:
 //!
 //! - `prepare` writes the prompt, the diff and the pull request's review tier.
-//! - The model then runs in a read-only sandbox and writes its findings.
+//! - `review` runs the model in a read-only sandbox, which writes its findings.
 //! - `report` posts those findings as one pull request comment.
+//!
+//! They are separate commands so that the workflow can run them as separate
+//! steps: only `report` is given a GitHub token, so the token does not exist
+//! on the machine while the model is reading the pull request.
 //!
 //! Everything the model reads from the pull request is untrusted, so `report`
 //! treats the model's output as data and refuses to post anything that looks
@@ -40,6 +44,8 @@ struct Cli {
 enum Command {
     /// Write the prompt, the diff and the pull request's review tier to OUT_DIR.
     Prepare,
+    /// Run the model on the prepared prompt, and write its findings to OUT_DIR.
+    Review,
     /// Post the model's findings in OUT_DIR as one pull request comment.
     Report,
 }
@@ -69,6 +75,8 @@ fn prepare() -> Result<()> {
     let base = required_env("BASE_SHA")?;
     let head = required_env("HEAD_SHA")?;
     let range = format!("{base}...{head}");
+    fs::create_dir_all(&out)?;
+    remove_stale(&out)?;
 
     // Written straight to disk, because a diff is not always valid UTF-8.
     cmd!("git", "-C", &pr, "diff", "--unified=5", &range)
@@ -139,6 +147,53 @@ fn prepare() -> Result<()> {
     fs::write(out.join("prompt.md"), prompt)?;
 
     println!("tier={} files={} model={model}", tier.name(), files.len());
+    Ok(())
+}
+
+/// Removes what an earlier run left in `out`, so that an old review can never
+/// be posted as the review of this run.
+fn remove_stale(out: &Path) -> Result<()> {
+    for name in ["review.json", "comment.md"] {
+        let path = out.join(name);
+        if path.exists() {
+            fs::remove_file(&path).with_context(|| format!("failed to remove {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+// =============================================================================
+// Review
+// =============================================================================
+
+fn review() -> Result<()> {
+    let out = PathBuf::from(required_env("OUT_DIR")?);
+    let model = fs::read_to_string(out.join("model.txt")).context("run `prepare` first")?;
+    let output = out.join("review.json");
+    remove_stale(&out)?;
+
+    // Read-only: the model may read the pull request, and may not change
+    // files, reach the network or run what it reads. The workflow gives this
+    // step no GitHub token; the removals cover running it by hand.
+    cmd!(
+        "codex",
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--model",
+        model.trim(),
+        "--output-schema",
+        ".github/ai-review/schema.json",
+        "-o",
+        &output,
+        "-"
+    )
+    .stdin_path(out.join("prompt.md"))
+    .env_remove("GITHUB_TOKEN")
+    .env_remove("GH_TOKEN")
+    .run()
+    .context("the model run failed")?;
+    ensure!(output.exists(), "the model wrote no review");
     Ok(())
 }
 
@@ -311,6 +366,7 @@ fn main() -> Result<()> {
     ensure_repo_root()?;
     match cli.command {
         Command::Prepare => prepare(),
+        Command::Review => review(),
         Command::Report => report(),
     }
 }
