@@ -69,10 +69,6 @@ const COMMANDS: &[Command] = &[
         package: "ci-agents-claude-sync",
     },
     Command {
-        path: &["approvals-sync"],
-        package: "ci-approvals-sync",
-    },
-    Command {
         path: &["check-style"],
         package: "ci-check-style",
     },
