@@ -224,32 +224,51 @@ fn review() -> Result<()> {
     // The transcript shows whatever the model read. This repository's job logs
     // are public, so it goes to a private file and never to the log.
     let transcript = out.join("transcript.log");
-    let run = cmd!(
-        "codex",
+    // The sandbox covers the model's shell commands, not the other tools a
+    // Codex login comes with. Web search, connected apps, plugins and browser
+    // control all reach outside this machine, so they are switched off: a pull
+    // request must not be able to make the reviewer look anything up, or act
+    // on anything, beyond the checkouts.
+    let mut args: Vec<String> = [
         "exec",
         "-c",
         "approval_policy=\"never\"",
         "-c",
-        "default_permissions=\"review\"",
-        "-c",
-        &filesystem,
-        "--model",
-        model.trim(),
-        "--output-schema",
-        ".github/ai-review/schema.json",
-        "-o",
-        &output,
-        "-"
-    )
-    .stdin_path(out.join("prompt.md"))
-    // In this order both streams go to the file: stderr joins stdout first.
-    .stderr_to_stdout()
-    .stdout_path(&transcript)
-    .env_remove("GITHUB_TOKEN")
-    .env_remove("GH_TOKEN")
-    .unchecked()
-    .run()
-    .context("failed to start codex")?;
+        "web_search=\"disabled\"",
+    ]
+    .map(str::to_owned)
+    .into();
+    for feature in [
+        "apps",
+        "plugins",
+        "remote_plugin",
+        "browser_use",
+        "browser_use_external",
+        "in_app_browser",
+        "computer_use",
+        "image_generation",
+    ] {
+        args.extend(["--disable".to_owned(), feature.to_owned()]);
+    }
+    args.extend(["-c".to_owned(), "default_permissions=\"review\"".to_owned()]);
+    args.extend(["-c".to_owned(), filesystem]);
+    args.extend(["--model".to_owned(), model.trim().to_owned()]);
+    args.extend(["--output-schema".to_owned(), ".github/ai-review/schema.json".to_owned()]);
+    args.extend([
+        "-o".to_owned(),
+        output.to_str().context("OUT_DIR is not valid UTF-8")?.to_owned(),
+    ]);
+    args.push("-".to_owned());
+    let run = duct::cmd("codex", args)
+        .stdin_path(out.join("prompt.md"))
+        // In this order both streams go to the file: stderr joins stdout first.
+        .stderr_to_stdout()
+        .stdout_path(&transcript)
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_TOKEN")
+        .unchecked()
+        .run()
+        .context("failed to start codex")?;
 
     let transcript_text = String::from_utf8_lossy(&fs::read(&transcript)?).into_owned();
     if local_secrets()
