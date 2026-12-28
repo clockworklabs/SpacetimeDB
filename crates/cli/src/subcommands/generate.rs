@@ -485,6 +485,7 @@ fn prepare_generate_run_configs<'a>(
     generate_configs: Vec<CommandConfig<'a>>,
     _using_config: bool,
     config_dir: Option<&Path>,
+    from_module_def: bool,
 ) -> anyhow::Result<Vec<GenerateRunConfig>> {
     let mut runs = Vec::with_capacity(generate_configs.len());
 
@@ -537,7 +538,8 @@ fn prepare_generate_run_configs<'a>(
         }
 
         // Validate module source path for source-based generation.
-        if wasm_file.is_none() && js_file.is_none() && !project_path.is_dir() {
+        // `--module-def` supplies the schema directly, so it needs no module source.
+        if !from_module_def && wasm_file.is_none() && js_file.is_none() && !project_path.is_dir() {
             anyhow::bail!(
                 "Could not find module source at '{}'. \
                  If this is not correct, pass --module-path or add module-path in spacetime.json. \
@@ -992,10 +994,10 @@ pub async fn exec_ex(
     };
 
     let config_dir = loaded_config_ref.map(|lc| lc.config_dir.as_path());
-    let run_configs = prepare_generate_run_configs(generate_configs, using_config, config_dir)?;
     let json_module = args
         .get_many::<PathBuf>("json_module")
         .map(|vals| vals.cloned().collect::<Vec<_>>());
+    let run_configs = prepare_generate_run_configs(generate_configs, using_config, config_dir, json_module.is_some())?;
     let force = args.get_flag("force");
     let namespace_from_cli = args.value_source("namespace") == Some(ValueSource::CommandLine);
     let classes_only = args.get_flag("classes_only");
@@ -1035,7 +1037,7 @@ pub async fn exec_from_entries(
         })
         .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
-    let run_configs = prepare_generate_run_configs(generate_configs, true, config_dir)?;
+    let run_configs = prepare_generate_run_configs(generate_configs, true, config_dir, false)?;
     run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false, false).await
 }
 
@@ -1515,7 +1517,7 @@ mod tests {
         );
 
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], false, None).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], false, None, false).unwrap();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].out_dir, PathBuf::from("src/module_bindings"));
     }
@@ -1528,7 +1530,7 @@ mod tests {
             .clone()
             .get_matches_from(vec!["generate", "--lang", "rust", "--bin-path", "dummy.wasm"]);
         let command_config = CommandConfig::new(&schema, HashMap::new(), &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], false, None).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], false, None, false).unwrap();
         assert_eq!(runs[0].project_path, PathBuf::from("spacetimedb"));
     }
 
@@ -1562,7 +1564,7 @@ mod tests {
             }))
             .unwrap();
             let configs = get_filtered_generate_configs(&config, &cmd, &schema, &matches).unwrap();
-            let runs = prepare_generate_run_configs(configs, true, Some(temp.path())).unwrap();
+            let runs = prepare_generate_run_configs(configs, true, Some(temp.path()), false).unwrap();
             assert_eq!(runs.len(), 1);
             let run = &runs[0];
             assert_eq!(run.bindings, BindingKind::Module);
@@ -1631,7 +1633,7 @@ mod tests {
                 "bindings",
             ]);
             let config = CommandConfig::new(&schema, HashMap::new(), &args).unwrap();
-            let runs = prepare_generate_run_configs(vec![config], false, None).unwrap();
+            let runs = prepare_generate_run_configs(vec![config], false, None, false).unwrap();
             assert_eq!(language_cli_name(runs[0].lang), language);
             assert_eq!(runs[0].dependency_name, None);
             assert_eq!(runs[0].wasm_file, Some(PathBuf::from("receiver.wasm")));
@@ -1658,7 +1660,7 @@ mod tests {
                 .chain(extra),
             );
             let config = CommandConfig::new(&schema, HashMap::new(), &args).unwrap();
-            prepare_generate_run_configs(vec![config], false, None).unwrap()[0]
+            prepare_generate_run_configs(vec![config], false, None, false).unwrap()[0]
                 .namespace
                 .clone()
         };
@@ -1688,7 +1690,7 @@ mod tests {
             }))
             .unwrap();
             let configs = get_filtered_generate_configs(&config, &cmd, &schema, &matches).unwrap();
-            prepare_generate_run_configs(configs, true, Some(temp.path())).map(|runs| runs[0].namespace.clone())
+            prepare_generate_run_configs(configs, true, Some(temp.path()), false).map(|runs| runs[0].namespace.clone())
         };
         assert_eq!(prepare("Sender.csproj", None).unwrap(), "RemoteBindings.GameWorld");
         assert_eq!(prepare("Sender.csproj", Some("Gw.Bindings")).unwrap(), "Gw.Bindings");
@@ -1719,7 +1721,7 @@ mod tests {
         .unwrap();
 
         let command_config = CommandConfig::new(&schema, HashMap::new(), &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], true, Some(config_dir.path())).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], true, Some(config_dir.path()), false).unwrap();
 
         assert_eq!(runs[0].project_path, module_dir);
         assert_eq!(runs[0].out_dir, config_dir.path().join("src/module_bindings"));
@@ -1748,7 +1750,7 @@ mod tests {
         );
 
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], true, Some(config_dir.path())).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], true, Some(config_dir.path()), false).unwrap();
 
         assert_eq!(runs[0].out_dir, PathBuf::from("src/module_bindings"));
     }
@@ -1767,7 +1769,7 @@ mod tests {
             serde_json::Value::String(module_dir.display().to_string()),
         );
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], false, None).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], false, None, false).unwrap();
         assert_eq!(runs[0].out_dir, PathBuf::from("src/module_bindings"));
     }
 
@@ -1785,7 +1787,7 @@ mod tests {
             serde_json::Value::String(module_dir.display().to_string()),
         );
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], false, None).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], false, None, false).unwrap();
         assert_eq!(runs[0].out_dir, PathBuf::from("module_bindings"));
     }
 
@@ -1804,7 +1806,7 @@ mod tests {
             serde_json::Value::String(module_dir.display().to_string()),
         );
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], true, Some(temp.path())).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], true, Some(temp.path()), false).unwrap();
         assert_eq!(runs[0].lang, Language::TypeScript);
         assert_eq!(runs[0].out_dir, temp.path().join("src/module_bindings"));
     }
@@ -1824,7 +1826,7 @@ mod tests {
             serde_json::Value::String(module_dir.display().to_string()),
         );
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let runs = prepare_generate_run_configs(vec![command_config], true, Some(temp.path())).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], true, Some(temp.path()), false).unwrap();
         assert_eq!(runs[0].lang, Language::Csharp);
         assert_eq!(runs[0].out_dir, temp.path().join("module_bindings"));
     }
@@ -1835,11 +1837,23 @@ mod tests {
         let schema = build_generate_config_schema(&cmd).unwrap();
         let matches = cmd.clone().get_matches_from(vec!["generate"]);
         let command_config = CommandConfig::new(&schema, HashMap::new(), &matches).unwrap();
-        let err = prepare_generate_run_configs(vec![command_config], false, None).unwrap_err();
+        let err = prepare_generate_run_configs(vec![command_config], false, None, false).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("Could not find module source at 'spacetimedb'"));
         assert!(msg.contains("--module-path"));
         assert!(msg.contains("spacetime.json"));
+    }
+
+    #[test]
+    fn test_module_def_does_not_need_module_source() {
+        let cmd = cli();
+        let schema = build_generate_config_schema(&cmd).unwrap();
+        let matches = cmd
+            .clone()
+            .get_matches_from(vec!["generate", "--lang", "csharp", "--module-def"]);
+        let command_config = CommandConfig::new(&schema, HashMap::new(), &matches).unwrap();
+        let runs = prepare_generate_run_configs(vec![command_config], false, None, true).unwrap();
+        assert_eq!(runs[0].lang, Language::Csharp);
     }
 
     #[test]
@@ -1856,7 +1870,7 @@ mod tests {
             serde_json::Value::String(module_dir.display().to_string()),
         );
         let command_config = CommandConfig::new(&schema, cfg, &matches).unwrap();
-        let err = prepare_generate_run_configs(vec![command_config], true, Some(temp.path())).unwrap_err();
+        let err = prepare_generate_run_configs(vec![command_config], true, Some(temp.path()), false).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("Could not auto-detect client language"));
         assert!(msg.contains("--lang"));
