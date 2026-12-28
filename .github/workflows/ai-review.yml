@@ -17,9 +17,6 @@ name: AI Review
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
-  # TEMPORARY, to try the workflow on its own pull request before it is on master. Remove before merging.
-  pull_request:
-    types: [synchronize]
 
 permissions: {}
 
