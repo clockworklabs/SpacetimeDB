@@ -16,6 +16,15 @@ Request changes only for these:
 
 Naming, structure, missing comments, possible simplifications and anything else worth saying are NITs. A NIT does not block a merge, and the author may resolve it after reading it.
 
+## What to leave out
+
+- Problems that were already there before this pull request.
+- Style that a formatter or linter owns.
+- Praise.
+- Anything you are not confident is a real problem. Leave it out, or make it a NIT.
+
+Say a NIT once, briefly, and do not repeat it for every occurrence.
+
 ## Tiers
 
 - Vibe: check that the change does what it says and stays inside Vibe directories.
