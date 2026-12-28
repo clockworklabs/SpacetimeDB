@@ -19,4 +19,4 @@ The review guidelines below decide what is `blocking` and what is a `nit`. Set `
 ## Output
 
 - `summary`: two or three sentences on what the pull request does and your overall judgement.
-- `findings`: one entry per finding. `file` is the path relative to the repository root, or an empty string for a finding about the pull request as a whole. `line` is a line number in the new version of the file, or 0 when there is no single line.
+- `findings`: one entry per finding. `file` is the path relative to the repository root, or an empty string for a finding about the pull request as a whole. `line` is a line number in the new version of the file, or 0 when there is no single line. Point at a line the pull request adds or changes wherever you can, because the finding is posted as a comment on that line.

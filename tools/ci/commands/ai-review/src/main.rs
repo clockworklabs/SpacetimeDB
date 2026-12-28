@@ -7,7 +7,8 @@
 //!
 //! - `prepare` writes the prompt, the diff and the pull request's review tier.
 //! - `review` runs the model in a read-only sandbox, which writes its findings.
-//! - `report` posts those findings as one pull request comment.
+//! - `report` posts those findings as a pull request review, with a thread on
+//!   the line of each finding, the way a person's review would.
 //!
 //! They are separate commands so that the workflow can run them as separate
 //! steps: only `report` is given a GitHub token, so the token does not exist
@@ -23,6 +24,7 @@ use ci_common::review_tier::{tier_of, Tier};
 use clap::{Parser, Subcommand};
 use duct::cmd;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::env;
 use std::fmt::Write;
 use std::fs;
@@ -46,7 +48,7 @@ enum Command {
     Prepare,
     /// Run the model on the prepared prompt, and write its findings to OUT_DIR.
     Review,
-    /// Post the model's findings in OUT_DIR as one pull request comment.
+    /// Post the model's findings in OUT_DIR as a pull request review.
     Report,
 }
 
@@ -116,6 +118,23 @@ fn prepare() -> Result<()> {
     let names = cmd!("git", "-C", &pr, "diff", "--no-renames", "--name-only", "-z", &range).read()?;
     let files: Vec<&str> = names.split('\0').filter(|name| !name.is_empty()).collect();
 
+    // GitHub's own diff has three lines of context, and it accepts a review
+    // comment only on a line inside one of that diff's hunks.
+    let hunks = cmd!(
+        "git",
+        "-C",
+        &pr,
+        "diff",
+        "--text",
+        "--no-textconv",
+        "--no-ext-diff",
+        "--unified=3",
+        &range
+    )
+    .stdout_capture()
+    .run()?;
+    let commentable = commentable_lines(&String::from_utf8_lossy(&hunks.stdout));
+
     // The markers are read from this checkout, which is the base branch, so a
     // pull request cannot lower its own tier by adding one. A pull request
     // takes the highest tier among the files it changes.
@@ -145,6 +164,7 @@ fn prepare() -> Result<()> {
         "touches_marker": touches_marker,
         "model": model,
         "head": head,
+        "commentable": commentable,
     });
     fs::write(out.join("meta.json"), meta.to_string())?;
     fs::write(out.join("model.txt"), &model)?;
@@ -177,10 +197,40 @@ fn prepare() -> Result<()> {
     Ok(())
 }
 
+/// For each file, the ranges of new-side line numbers that are inside a hunk
+/// of `diff`.
+fn commentable_lines(diff: &str) -> BTreeMap<String, Vec<[u64; 2]>> {
+    let mut files: BTreeMap<String, Vec<[u64; 2]>> = BTreeMap::new();
+    let mut current = None;
+    let mut previous = "";
+    for line in diff.lines() {
+        if let (Some(path), true) = (line.strip_prefix("+++ "), previous.starts_with("--- ")) {
+            // `/dev/null` for a deleted file, or a quoted path for a name with
+            // unusual characters. Neither gets inline comments.
+            current = path.strip_prefix("b/").map(str::to_owned);
+        } else if let (Some(hunk), Some(path)) = (line.strip_prefix("@@ "), &current) {
+            // `@@ -old,count +new,count @@`, where a count of 1 may be left out.
+            let new = hunk
+                .split(' ')
+                .find_map(|part| part.strip_prefix('+'))
+                .unwrap_or_default();
+            let (start, count) = new.split_once(',').unwrap_or((new, "1"));
+            match (start.parse::<u64>(), count.parse::<u64>()) {
+                (Ok(start), Ok(count)) if count > 0 => {
+                    files.entry(path.clone()).or_default().push([start, start + count - 1]);
+                }
+                _ => {}
+            }
+        }
+        previous = line;
+    }
+    files
+}
+
 /// Removes what an earlier run left in `out`, so that an old review can never
 /// be posted as the review of this run.
 fn remove_stale(out: &Path) -> Result<()> {
-    for name in ["review.json", "comment.md"] {
+    for name in ["review.json", "review-payload.json"] {
         let path = out.join(name);
         if path.exists() {
             fs::remove_file(&path).with_context(|| format!("failed to remove {}", path.display()))?;
@@ -305,40 +355,67 @@ fn review() -> Result<()> {
 // Report
 // =============================================================================
 
-fn render_finding(text: &mut String, finding: &Value) -> Result<()> {
-    let title = finding["title"].as_str().context("a finding has no title")?;
-    let body = finding["body"].as_str().context("a finding has no body")?;
-    let file = finding["file"].as_str().unwrap_or_default();
-    let line = finding["line"].as_i64().unwrap_or(0);
-    write!(text, "- **{}**", title.trim())?;
-    if !file.is_empty() && line > 0 {
-        write!(text, " (`{file}:{line}`)")?;
-    } else if !file.is_empty() {
-        write!(text, " (`{file}`)")?;
-    }
-    writeln!(text, "\n  {}", body.trim().replace('\n', "\n  "))?;
-    Ok(())
+const THREADS_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { \
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
+    reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } \
+    nodes { id isResolved comments(first: 1) { nodes { author { login } body } } } } } } }";
+const RESOLVE_MUTATION: &str =
+    "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }";
+
+fn is_blocking(finding: &Value) -> bool {
+    finding["severity"] == "blocking"
 }
 
-fn render(review: &Value, meta: &Value) -> Result<String> {
-    let findings = review["findings"]
-        .as_array()
-        .context("the review has no findings array")?;
-    let summary = review["summary"].as_str().context("the review has no summary")?;
-    let is_blocking = |finding: &&Value| finding["severity"] == "blocking";
-    let blocking: Vec<&Value> = findings.iter().filter(is_blocking).collect();
-    let nits: Vec<&Value> = findings.iter().filter(|finding| !is_blocking(finding)).collect();
+/// Is this finding on a line that GitHub will accept a review comment on?
+fn is_commentable(finding: &Value, meta: &Value) -> bool {
+    let (Some(file), Some(line)) = (finding["file"].as_str(), finding["line"].as_u64()) else {
+        return false;
+    };
+    meta["commentable"][file].as_array().is_some_and(|ranges| {
+        ranges.iter().any(|range| {
+            range[0].as_u64().is_some_and(|start| start <= line) && range[1].as_u64().is_some_and(|end| line <= end)
+        })
+    })
+}
 
+fn title_and_body(finding: &Value) -> Result<(&str, &str)> {
+    let title = finding["title"].as_str().context("a finding has no title")?;
+    let body = finding["body"].as_str().context("a finding has no body")?;
+    Ok((title.trim(), body.trim()))
+}
+
+/// The comment that starts a finding's thread on its line.
+fn thread_body(finding: &Value) -> Result<String> {
+    let (title, body) = title_and_body(finding)?;
+    let (label, note) = if is_blocking(finding) {
+        (
+            "Blocking",
+            "The reviewer resolves this thread once a later review no longer finds the problem.",
+        )
+    } else {
+        ("NIT", "The author may resolve this thread after reading it.")
+    };
+    Ok(format!(
+        "{MARKER}\n**{label}: {title}**\n\n{body}\n\n<sub>{note}</sub>\n"
+    ))
+}
+
+/// The body of the review: the summary, and the findings that have no line in
+/// the diff to attach a thread to.
+fn review_body(review: &Value, meta: &Value, findings: &[Value], general: &[&Value]) -> Result<String> {
+    let summary = review["summary"].as_str().context("the review has no summary")?;
+    let blocking = findings.iter().filter(|finding| is_blocking(finding)).count();
+    let nits = findings.len() - blocking;
     let plural = |count: usize| if count == 1 { "" } else { "s" };
-    let result = match blocking.len() {
+    let result = match blocking {
         0 => "no blocking findings".to_owned(),
         count => format!("{count} blocking finding{}", plural(count)),
     };
     let head = meta["head"].as_str().unwrap_or_default();
 
     let mut text = String::new();
-    writeln!(text, "{MARKER}\n### AI review (trial, advisory only)\n")?;
-    writeln!(text, "**Result:** {result}, {} NIT{}", nits.len(), plural(nits.len()))?;
+    writeln!(text, "{MARKER}\n### AI review (trial)\n")?;
+    writeln!(text, "**Result:** {result}, {nits} NIT{}", plural(nits))?;
     writeln!(
         text,
         "**Review tier:** {} · **Model:** `{}` · **Commit:** `{}`\n",
@@ -353,18 +430,24 @@ fn render(review: &Value, meta: &Value) -> Result<String> {
             "\nThis pull request changes a review tier marker, so it needs a human reviewer whatever its tier."
         )?;
     }
-    for (heading, group) in [("Blocking", &blocking), ("NITs", &nits)] {
-        if !group.is_empty() {
-            writeln!(text, "\n#### {heading}\n")?;
-            for finding in group {
-                render_finding(&mut text, finding)?;
-            }
+    if !general.is_empty() {
+        writeln!(text, "\n#### Findings that are not on a changed line\n")?;
+        for finding in general {
+            let (title, body) = title_and_body(finding)?;
+            let label = if is_blocking(finding) { "Blocking" } else { "NIT" };
+            let file = finding["file"].as_str().unwrap_or_default();
+            let place = match (file.is_empty(), finding["line"].as_u64().unwrap_or(0)) {
+                (true, _) => String::new(),
+                (false, 0) => format!(" (`{file}`)"),
+                (false, line) => format!(" (`{file}:{line}`)"),
+            };
+            writeln!(text, "- **{label}: {title}**{place}\n  {}", body.replace('\n', "\n  "))?;
         }
     }
     write!(
         text,
-        "\n<sub>This review is a trial. It does not approve or block the pull request, \
-         and it replaces itself on each push.</sub>\n"
+        "\n<sub>This review is a trial. It comments, and does not approve or request changes. \
+         Each push gets a new review, and the threads of the one before it are resolved.</sub>\n"
     )?;
 
     if text.chars().count() > MAX_COMMENT_CHARS {
@@ -418,28 +501,89 @@ fn contains_secret(text: &str, local: &[String]) -> bool {
         || local.iter().any(|secret| text.contains(secret.as_str()))
 }
 
+/// The unresolved threads that earlier runs of this reviewer started.
+fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
+    let (owner, name) = repo.split_once('/').context("GITHUB_REPOSITORY is not owner/name")?;
+    let ours = format!(
+        ".data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) \
+         | select(.comments.nodes[0].author.login == \"github-actions\" \
+         and (.comments.nodes[0].body | startswith(\"{MARKER}\"))) | .id"
+    );
+    let ids = cmd!(
+        "gh",
+        "api",
+        "graphql",
+        "--paginate",
+        "-f",
+        format!("query={THREADS_QUERY}"),
+        "-f",
+        format!("owner={owner}"),
+        "-f",
+        format!("name={name}"),
+        "-F",
+        format!("number={number}"),
+        "--jq",
+        &ours
+    )
+    .read()
+    .context("failed to list the pull request's review threads")?;
+    Ok(ids.lines().map(str::to_owned).collect())
+}
+
 fn report() -> Result<()> {
     let out = out_dir()?;
     let meta: Value = serde_json::from_str(&fs::read_to_string(out.join("meta.json"))?)?;
     let review: Value = serde_json::from_str(&fs::read_to_string(out.join("review.json"))?)
         .context("the model's output is not JSON")?;
-    let text = render(&review, &meta)?;
+    let findings = review["findings"]
+        .as_array()
+        .context("the review has no findings array")?;
+
+    // A finding on a line of the diff starts a thread there, as a person's
+    // review comment would. GitHub rejects a comment on any other line, so the
+    // rest go in the body of the review.
+    let (inline, general): (Vec<&Value>, Vec<&Value>) =
+        findings.iter().partition(|finding| is_commentable(finding, &meta));
+    let body = review_body(&review, &meta, findings, &general)?;
+    let mut comments = Vec::new();
+    for finding in &inline {
+        comments.push(json!({
+            "path": finding["file"],
+            "line": finding["line"],
+            "side": "RIGHT",
+            "body": thread_body(finding)?,
+        }));
+    }
+
+    let everything = comments
+        .iter()
+        .filter_map(|comment| comment["body"].as_str())
+        .fold(body.clone(), |all, text| all + "\n" + text);
     ensure!(
-        !contains_secret(&text, &local_secrets()),
+        !contains_secret(&everything, &local_secrets()),
         "the review output looks like it contains a credential; nothing was posted"
     );
 
     if env::var_os("AI_REVIEW_DRY_RUN").is_some() {
-        print!("{text}");
+        print!("{body}");
+        for comment in &comments {
+            println!(
+                "\n--- thread on {}:{}",
+                comment["path"].as_str().unwrap_or_default(),
+                comment["line"]
+            );
+            print!("{}", comment["body"].as_str().unwrap_or_default());
+        }
         return Ok(());
     }
 
     let repo = required_env("GITHUB_REPOSITORY")?;
     let number = required_env("PR_NUMBER")?;
     ensure!(number.chars().all(|c| c.is_ascii_digit()), "PR_NUMBER must be a number");
+    let pull = format!("repos/{repo}/pulls/{number}");
 
     // A rerun of an old job must not replace the review of a newer commit.
-    let current = cmd!("gh", "api", format!("repos/{repo}/pulls/{number}"), "--jq", ".head.sha")
+    let current = cmd!("gh", "api", &pull, "--jq", ".head.sha")
         .read()
         .context("failed to read the pull request's head")?;
     if meta["head"].as_str() != Some(current.trim()) {
@@ -449,31 +593,51 @@ fn report() -> Result<()> {
         );
         return Ok(());
     }
-    let comment_path = out.join("comment.md");
-    fs::write(&comment_path, &text)?;
-    let body = format!("body=@{}", comment_path.display());
 
-    // One comment per pull request: update ours if it is there, else add it.
-    let ours =
-        format!(".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"{MARKER}\"))) | .id");
-    let comments = format!("repos/{repo}/issues/{number}/comments");
-    let existing = cmd!("gh", "api", "--paginate", &comments, "--jq", &ours)
-        .read()
-        .context("failed to list the pull request's comments")?;
-    match existing.lines().next() {
-        Some(id) => {
-            let comment = format!("repos/{repo}/issues/comments/{id}");
-            cmd!("gh", "api", "--method", "PATCH", &comment, "-F", &body)
-                .stdout_null()
-                .run()?;
-        }
-        None => {
-            cmd!("gh", "api", "--method", "POST", &comments, "-F", &body)
-                .stdout_null()
-                .run()?;
-        }
+    // `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`: during the trial the
+    // review does not count for or against merging. Its threads still have to
+    // be resolved, as any reviewer's do.
+    let earlier = open_threads(&repo, &number)?;
+    let payload = json!({ "commit_id": meta["head"], "event": "COMMENT", "body": body, "comments": comments });
+    let payload_path = out.join("review-payload.json");
+    fs::write(&payload_path, payload.to_string())?;
+    cmd!(
+        "gh",
+        "api",
+        "--method",
+        "POST",
+        format!("{pull}/reviews"),
+        "--input",
+        &payload_path
+    )
+    .stdout_null()
+    .run()
+    .context("failed to post the review")?;
+
+    // This review restates whatever is still wrong, so the threads of the
+    // reviews before it have served their purpose.
+    let mut resolved = 0;
+    for id in &earlier {
+        let done = cmd!(
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            format!("query={RESOLVE_MUTATION}"),
+            "-f",
+            format!("id={id}")
+        )
+        .stdout_null()
+        .unchecked()
+        .run()?;
+        resolved += usize::from(done.status.success());
     }
-    println!("posted the review");
+    println!(
+        "posted the review: {} threads, {} findings in the body, {resolved} of {} earlier threads resolved",
+        comments.len(),
+        general.len(),
+        earlier.len()
+    );
     Ok(())
 }
 

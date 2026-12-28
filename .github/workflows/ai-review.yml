@@ -1,7 +1,8 @@
 name: AI Review
 
-# The automated AI review that the pull request policy asks for. During the
-# trial it only comments: it does not approve, request changes or block a merge.
+# The automated AI review that the pull request policy asks for. It posts a
+# review with a thread on the line of each finding. During the trial that
+# review only comments: it does not approve or request changes.
 #
 # SECURITY: this workflow uses pull_request_target, so this file and everything
 # under .github/ai-review are taken from the base branch and a pull request
