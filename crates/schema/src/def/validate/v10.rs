@@ -298,6 +298,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
                     check_function_names_are_unique(reducers, procedures, views)?;
                 // Attach lifecycles to their respective reducers
                 attach_lifecycles_to_reducers(&mut reducers, lifecycles)?;
+                check_file_lifecycle_signatures(&reducers, &typespace)?;
 
                 // Attach schedules to their respective tables
                 attach_schedules_to_tables(&mut tables, schedules)?;
@@ -339,6 +340,44 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
 
     let typespace_for_generate = typespace_for_generate.finish();
 
+    let migrations = def
+        .migrations()
+        .into_iter()
+        .flatten()
+        .cloned()
+        .map(|migration| {
+            let RawMigrationDefV10 {
+                schema_hash,
+                name,
+                dropped,
+            } = migration;
+            let submodule_validation = dropped
+                .sections
+                .iter()
+                .all(|section| {
+                    matches!(
+                        section,
+                        RawModuleDefV10Section::Tables(_)
+                            | RawModuleDefV10Section::Types(_)
+                            | RawModuleDefV10Section::Typespace(_)
+                            | RawModuleDefV10Section::ExplicitNames(_)
+                            | RawModuleDefV10Section::CaseConversionPolicy(_)
+                            | RawModuleDefV10Section::TableCachePolicies(_)
+                    )
+                })
+                .then_some(())
+                .ok_or_else(|| ValidationError::InvalidMigrationSubmodule { schema_hash }.into());
+            let name = identifier(name);
+            let (name, (), dropped) = (name, submodule_validation, validate(dropped)).combine_errors()?;
+            let migration_def = MigrationDef {
+                name,
+                namespace: NamespacePath::root(),
+                dropped,
+            };
+            Ok((schema_hash, migration_def))
+        })
+        .collect_all_errors()?;
+
     let mut module_def = ModuleDef {
         // Set by `apply_namespace` below.
         path: NamespacePath::root(),
@@ -359,6 +398,7 @@ pub fn validate(def: RawModuleDefV10) -> Result<ModuleDef> {
         raw_module_def_version: RawModuleDefVersion::V10,
         submodules,
         environment,
+        migrations,
     };
 
     // Submodules were validated in isolation, so their defs carry root-relative names.
@@ -417,7 +457,7 @@ fn validate_submodules(
     let mut accessors = std::collections::HashSet::with_capacity(submodules.len());
 
     for submodule in submodules {
-        let source = RawIdentifier::from(submodule.namespace.clone());
+        let source = RawIdentifier::new(&submodule.namespace);
         let accessor = match Identifier::new(source.clone()) {
             Ok(accessor) => accessor,
             Err(error) => {
@@ -464,14 +504,14 @@ fn validate_submodules(
                 Ok(mut def) => {
                     if !def.environment().is_empty() {
                         errors.push(ValidationError::EnvironmentInSubmodule {
-                            namespace: submodule.namespace.clone(),
+                            namespace: namespace.to_string(),
                         });
                     }
                     for (lifecycle, opt_id) in def.lifecycle_reducers_map() {
                         if opt_id.is_some() {
                             errors.push(ValidationError::LifecycleInSubmodule {
                                 lifecycle,
-                                namespace: submodule.namespace.clone(),
+                                namespace: namespace.to_string(),
                             });
                         }
                     }
@@ -1171,6 +1211,70 @@ fn attach_lifecycles_to_reducers(
     Ok(())
 }
 
+/// The host calls the `allow_file_upload` reducer with one `UploadRequest`, and the `allow_file_delete`
+/// reducer with one `FileId`, so each must take exactly that.
+///
+/// Compares the shapes of the types, ignoring names, which case conversion may have changed.
+pub(crate) fn check_file_lifecycle_signatures(
+    reducers: &IndexMap<Identifier, ReducerDef>,
+    typespace: &Typespace,
+) -> Result<()> {
+    use spacetimedb_lib::{FileId, SpacetimeType, UploadRequest};
+    let check = |lifecycle: Lifecycle,
+                 expected_name: &'static str,
+                 make_type: fn(&mut spacetimedb_lib::ModuleDefBuilder) -> AlgebraicType| {
+        let Some(reducer) = reducers.values().find(|reducer| reducer.lifecycle == Some(lifecycle)) else {
+            return Ok(());
+        };
+        let mut builder = spacetimedb_lib::ModuleDefBuilder::default();
+        let expected = make_type(&mut builder);
+        let expected = builder.typespace().with_type(&expected).resolve_refs();
+        let actual = match &reducer.params.elements[..] {
+            [param] => Some(typespace.with_type(&param.algebraic_type).resolve_refs()),
+            _ => None,
+        };
+        match (expected, actual) {
+            (Ok(expected), Some(Ok(actual))) if same_shape(&expected, &actual) => Ok(()),
+            _ => Err(ValidationError::FileLifecycleSignature {
+                lifecycle,
+                reducer: reducer.name.clone().into(),
+                expected: expected_name,
+            }
+            .into()),
+        }
+    };
+    (
+        check(Lifecycle::AllowFileUpload, "UploadRequest", |b| {
+            UploadRequest::make_type(b)
+        }),
+        check(Lifecycle::AllowFileDelete, "FileId", FileId::make_type),
+    )
+        .combine_errors()?;
+    Ok(())
+}
+
+/// Whether two resolved types have the same structure, ignoring field and variant names.
+fn same_shape(a: &AlgebraicType, b: &AlgebraicType) -> bool {
+    match (a, b) {
+        (AlgebraicType::Product(a), AlgebraicType::Product(b)) => {
+            a.elements.len() == b.elements.len()
+                && a.elements
+                    .iter()
+                    .zip(b.elements.iter())
+                    .all(|(a, b)| same_shape(&a.algebraic_type, &b.algebraic_type))
+        }
+        (AlgebraicType::Sum(a), AlgebraicType::Sum(b)) => {
+            a.variants.len() == b.variants.len()
+                && a.variants
+                    .iter()
+                    .zip(b.variants.iter())
+                    .all(|(a, b)| same_shape(&a.algebraic_type, &b.algebraic_type))
+        }
+        (AlgebraicType::Array(a), AlgebraicType::Array(b)) => same_shape(&a.elem_ty, &b.elem_ty),
+        (a, b) => a == b,
+    }
+}
+
 fn attach_schedules_to_tables(
     tables: &mut HashMap<Identifier, TableDef>,
     schedules: Vec<(ScheduleDef, Identifier)>,
@@ -1527,8 +1631,8 @@ mod tests {
     use itertools::Itertools;
     use spacetimedb_data_structures::expect_error_matching;
     use spacetimedb_lib::db::raw_def::v10::{
-        CaseConversionPolicy, ExplicitNames, MethodOrAny, RawModuleDefV10, RawModuleDefV10Builder,
-        RawModuleDefV10Section, RawSubmoduleV10,
+        CaseConversionPolicy, ExplicitNames, MethodOrAny, RawMigrationDefV10, RawModuleDefV10, RawModuleDefV10Builder,
+        RawModuleDefV10Section, RawSubmoduleV10, TableCachePolicy,
     };
     use spacetimedb_lib::db::raw_def::v9::{btree, direct, hash};
     use spacetimedb_lib::db::raw_def::*;
@@ -2334,6 +2438,64 @@ mod tests {
         );
     }
 
+    /// A migration's `dropped` def declares its tables like the module does, cache policy included.
+    #[test]
+    fn migration_dropped_def_may_declare_cache_policies() {
+        let tables = || {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder
+                .build_table_with_new_type("t", ProductType::from([("id", AlgebraicType::U64)]), true)
+                .finish();
+            builder.add_table_cache_policy("t", TableCachePolicy::RequiredOnDisk);
+            builder
+        };
+        let mut builder = tables();
+        builder.add_migration(RawMigrationDefV10 {
+            schema_hash: hash_bytes(b"old schema"),
+            name: "migrate".into(),
+            dropped: tables().finish(),
+        });
+        let def: ModuleDef = builder.finish().try_into().expect("migration should validate");
+        assert_eq!(def.migrations_map().len(), 1);
+    }
+
+    /// Converting a module back to its raw def gives each migration's `dropped` def
+    /// a case conversion policy section, which must still validate.
+    #[test]
+    fn migration_round_trips_through_raw_def() {
+        fn tables() -> RawModuleDefV10Builder {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder
+                .build_table_with_new_type("t", ProductType::from([("id", AlgebraicType::U64)]), true)
+                .finish();
+            builder
+        }
+        let mut builder = tables();
+        builder.add_migration(RawMigrationDefV10 {
+            schema_hash: hash_bytes(b"old schema"),
+            name: "migrate".into(),
+            dropped: tables().finish(),
+        });
+        let def: ModuleDef = builder.finish().try_into().expect("migration should validate");
+
+        let raw: RawModuleDefV10 = def.into();
+        let migrations = raw
+            .sections
+            .iter()
+            .find_map(|section| match section {
+                RawModuleDefV10Section::Migrations(migrations) => Some(migrations),
+                _ => None,
+            })
+            .expect("raw def should have the migration");
+        assert!(migrations[0]
+            .dropped
+            .sections
+            .iter()
+            .any(|section| matches!(section, RawModuleDefV10Section::CaseConversionPolicy(_))));
+        let def: ModuleDef = raw.try_into().expect("round-tripped migration should validate");
+        assert_eq!(def.migrations_map().len(), 1);
+    }
+
     #[test]
     fn invalid_submodule_namespace() {
         let raw = RawModuleDefV10 {
@@ -2606,6 +2768,61 @@ mod tests {
             &def[..] == "Bananas" &&
             column == &44.into()
         });
+    }
+
+    #[test]
+    fn allow_file_upload_takes_one_upload_request() {
+        let mut builder = RawModuleDefV10Builder::new();
+        let upload_request = builder.add_type::<spacetimedb_lib::UploadRequest>();
+        builder.add_lifecycle_reducer(
+            Lifecycle::AllowFileUpload,
+            "check_upload",
+            ProductType::from([("upload", upload_request)]),
+        );
+        let def: ModuleDef = builder.finish().try_into().expect("a valid allow_file_upload reducer");
+        let (_, reducer) = def
+            .lifecycle_reducer(Lifecycle::AllowFileUpload)
+            .expect("it is registered");
+        assert_eq!(&*reducer.name, "check_upload");
+    }
+
+    #[test]
+    fn allow_file_upload_with_the_wrong_parameters_is_rejected() {
+        for params in [ProductType::unit(), ProductType::from([("size", AlgebraicType::U64)])] {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder.add_lifecycle_reducer(Lifecycle::AllowFileUpload, "check_upload", params);
+            let result: Result<ModuleDef> = builder.finish().try_into();
+            expect_error_matching!(result, ValidationError::FileLifecycleSignature { reducer, .. } => {
+                &reducer[..] == "check_upload"
+            });
+        }
+    }
+
+    #[test]
+    fn allow_file_delete_takes_one_file_id() {
+        let mut builder = RawModuleDefV10Builder::new();
+        builder.add_lifecycle_reducer(
+            Lifecycle::AllowFileDelete,
+            "check_delete",
+            ProductType::from([("file", AlgebraicType::file_id())]),
+        );
+        let def: ModuleDef = builder.finish().try_into().expect("a valid allow_file_delete reducer");
+        let (_, reducer) = def
+            .lifecycle_reducer(Lifecycle::AllowFileDelete)
+            .expect("it is registered");
+        assert_eq!(&*reducer.name, "check_delete");
+    }
+
+    #[test]
+    fn allow_file_delete_with_the_wrong_parameters_is_rejected() {
+        for params in [ProductType::unit(), ProductType::from([("file", AlgebraicType::U128)])] {
+            let mut builder = RawModuleDefV10Builder::new();
+            builder.add_lifecycle_reducer(Lifecycle::AllowFileDelete, "check_delete", params);
+            let result: Result<ModuleDef> = builder.finish().try_into();
+            expect_error_matching!(result, ValidationError::FileLifecycleSignature { reducer, lifecycle, .. } => {
+                &reducer[..] == "check_delete" && lifecycle == &Lifecycle::AllowFileDelete
+            });
+        }
     }
 
     #[test]
@@ -3858,7 +4075,7 @@ mod cache_policy_tests {
         ] {
             let raw = table(policy);
             assert_eq!(
-                raw.table_cache_policies().count(),
+                raw.clone().table_cache_policies().count(),
                 usize::from(policy != TableCachePolicy::RequiredInMemory)
             );
             let def: ModuleDef = raw.try_into().unwrap();

@@ -28,6 +28,8 @@ pub enum ClientMessage {
     CallProcedure(CallProcedure),
     /// Add multiple sets of subscribed queries in one atomic step.
     SubscribeBatch(SubscribeBatch),
+    /// Measure the connection's round-trip time and sample the server's clock.
+    Ping(Ping),
 }
 
 /// Sent by client to register a subscription to a new query set
@@ -134,7 +136,7 @@ pub struct SubscribeSet {
 ///
 /// Unlike subscriptions registered by [`Subscribe`], this query will not receive real-time updates.
 ///
-/// The server will respond with a [`OneOffQueryResponse`] message containing the same `request_id`
+/// The server will respond with a [`OneOffQueryResult`] message containing the same `request_id`
 /// and the status of the query, either the matching rows or an error message.
 #[derive(SpacetimeType)]
 #[sats(crate = spacetimedb_lib)]
@@ -148,7 +150,7 @@ pub struct OneOffQuery {
 
 /// Sent by the client to invoke a reducer, a transactional non-side-effecting database function.
 ///
-/// After the reducer runs, the server will respond with a [`CallReducerResult`] message containing the same `request_id`
+/// After the reducer runs, the server will respond with a [`ReducerResult`] message containing the same `request_id`
 /// and the status of the run, either the return value and [`TransactionUpdate`] or an error.
 #[derive(SpacetimeType)]
 #[sats(crate = spacetimedb_lib)]
@@ -164,7 +166,7 @@ pub struct CallReducer {
 
     /// The arguments to the reducer.
     ///
-    /// A BSATN-encoded [`ProductValue`] which meets the reducer's argument schema.
+    /// A BSATN-encoded [`ProductValue`](spacetimedb_sats::ProductValue) which meets the reducer's argument schema.
     pub args: Bytes,
 }
 
@@ -183,7 +185,7 @@ impl_deserialize!([] CallReducerFlags, de => match de.deserialize_u8()? {
 
 /// Sent by the client to invoke a procedure, a non-transactional side-effecting database function.
 ///
-/// After the procedure runs, the server will respond with a [`CallProcedureResult`] message containing the same `request_id`
+/// After the procedure runs, the server will respond with a [`ProcedureResult`] message containing the same `request_id`
 /// and the status of the run, either the return value or an error.
 #[derive(SpacetimeType)]
 #[sats(crate = spacetimedb_lib)]
@@ -199,8 +201,34 @@ pub struct CallProcedure {
 
     /// The arguments to the procedure.
     ///
-    /// A BSATN-encoded [`ProductValue`] which meets the procedure's argument schema.
+    /// A BSATN-encoded [`ProductValue`](spacetimedb_sats::ProductValue) which meets the procedure's argument schema.
     pub args: Bytes,
+}
+
+/// Sent by the client to measure round-trip time and sample the server's clock.
+///
+/// The server responds with a [`Pong`] which echoes `client_send_time`,
+/// and adds when the server received the `Ping` and how long it held it before replying.
+///
+/// The server answers a `Ping` as soon as it is read from the socket,
+/// ahead of any earlier client messages which are still being processed,
+/// so the measurement excludes e.g. query evaluation for a preceding [`Subscribe`].
+/// This holds even when the `Ping` is batched with other messages in one v3 payload.
+///
+/// Its [`Pong`] may therefore arrive before the responses to earlier messages,
+/// including those batched ahead of it in the same payload.
+/// A `Ping` is a latency probe, not a barrier:
+/// a `Pong` says nothing about whether earlier messages have been processed.
+#[derive(SpacetimeType, Clone, Copy, Debug)]
+#[sats(crate = spacetimedb_lib)]
+pub struct Ping {
+    /// An identifier for a client request.
+    pub request_id: u32,
+    /// A client-chosen value which the server echoes verbatim in its [`Pong`].
+    ///
+    /// Typically the time at which the client sent this `Ping`, read from a monotonic clock
+    /// in whatever unit the client finds convenient. The server assigns no meaning to it.
+    pub client_send_time: u64,
 }
 
 /// Messages sent by the server to the client in response to requests or database events.
@@ -233,6 +261,8 @@ pub enum ServerMessage {
     ProcedureResult(ProcedureResult),
     /// Sent in response to a [`SubscribeBatch`] message, containing a result per query set.
     SubscribeBatchApplied(SubscribeBatchApplied),
+    /// Sent in response to a [`Ping`] message, containing the server's receive time.
+    Pong(Pong),
 }
 
 #[derive(SpacetimeType, Debug)]
@@ -268,7 +298,7 @@ pub struct QueryRows {
 
 /// Matching rows resident in a table at the time a query ran,
 /// used in contexts where we're not sending insert/delete deltas,
-/// like the [`QueryRows`] of a [`SubscribeApplied`], and [`OneOffQueryResponse`].
+/// like the [`QueryRows`] of a [`SubscribeApplied`], and [`OneOffQueryResult`].
 #[derive(SpacetimeType, Debug)]
 #[sats(crate = spacetimedb_lib)]
 pub struct SingleTableRows {
@@ -436,7 +466,7 @@ pub struct EventTableRows {
 #[derive(SpacetimeType, Debug)]
 #[sats(crate = spacetimedb_lib)]
 pub struct OneOffQueryResult {
-    /// The request_id of the corresponding `SubscribeSingle` message.
+    /// The request_id of the corresponding [`OneOffQuery`] message.
     pub request_id: u32,
     /// The matching rows for this query, or an error message if computation failed.
     ///
@@ -449,7 +479,7 @@ pub struct OneOffQueryResult {
 #[derive(SpacetimeType, Debug)]
 #[sats(crate = spacetimedb_lib)]
 pub struct ReducerResult {
-    /// The request_id of the corresponding `SubscribeSingle` message.
+    /// The request_id of the corresponding [`CallReducer`] message.
     pub request_id: u32,
     /// The time when the reducer started.
     ///
@@ -503,13 +533,13 @@ pub struct ProcedureResult {
     ///
     /// Contains the return value if successful, or the error message if not.
     pub status: ProcedureStatus,
-    /// The time when the reducer started.
+    /// The time when the procedure started.
     ///
     /// Note that [`Timestamp`] serializes as `i64` nanoseconds since the Unix epoch.
     pub timestamp: Timestamp,
     /// The time the procedure took to run.
     pub total_host_execution_duration: TimeDuration,
-    /// The same same client-provided identifier as in the original [`ProcedureCall`] request.
+    /// The same client-provided identifier as in the original [`CallProcedure`] request.
     ///
     /// Clients use this to correlate the response with the original request.
     pub request_id: u32,
@@ -528,4 +558,23 @@ pub enum ProcedureStatus {
     Returned(Bytes),
     /// The call failed in the host, e.g. due to a type error or unknown procedure name.
     InternalError(Box<str>),
+}
+
+/// Response to a [`Ping`].
+///
+/// A client can compute the round-trip time as the time elapsed since `client_send_time`,
+/// less `server_hold_duration`.
+#[derive(SpacetimeType, Debug)]
+#[sats(crate = spacetimedb_lib)]
+pub struct Pong {
+    /// The request_id of the corresponding [`Ping`] message.
+    pub request_id: u32,
+    /// The `client_send_time` of the corresponding [`Ping`], echoed verbatim.
+    pub client_send_time: u64,
+    /// When the server read the [`Ping`] from the socket.
+    ///
+    /// This is on the same clock as the timestamps reducers observe.
+    pub server_receive_time: Timestamp,
+    /// How long the server held the [`Ping`] between reading it and replying.
+    pub server_hold_duration: TimeDuration,
 }

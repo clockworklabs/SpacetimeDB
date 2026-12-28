@@ -13,7 +13,7 @@ proptest! {
         // Failure returns no owner and publishes neither bytes nor a permit.
         local.fail_writes.store(true, Ordering::Relaxed);
         prop_assert!(storage
-            .write(object(&bytes))
+            .write(object(&bytes), DiskRetention::Required)
             .is_err());
         prop_assert!(!storage.contains(key));
         prop_assert!(local.stat(key).unwrap().is_none());
@@ -26,7 +26,7 @@ proptest! {
         // Retrying establishes a fresh backing lifetime.
         local.fail_writes.store(false, Ordering::Relaxed);
         let reference = storage
-            .write(object(&bytes))
+            .write(object(&bytes), DiskRetention::Evictable)
             .unwrap();
         prop_assert!(storage.contains(key));
         drop(reference);
@@ -45,7 +45,7 @@ proptest! {
         let storage = TieredStorage::new_for_test();
         let object_to_write = object(&bytes);
         let first = storage
-            .write(object_to_write)
+            .write(object_to_write, DiskRetention::Evictable)
             .unwrap();
         let key = first.key();
         let owners = (0..owner_count)
@@ -54,7 +54,7 @@ proptest! {
                     first.clone()
                 } else {
                     storage
-                        .write(object(&bytes))
+                        .write(object(&bytes), DiskRetention::Evictable)
                         .unwrap()
                 }
             })
@@ -84,7 +84,7 @@ proptest! {
         let storage = storage(local.clone(), Arc::default(), ByteBudget::unlimited());
         let object_to_write = object(&bytes);
         let owner = storage
-            .write(object_to_write)
+            .write(object_to_write, DiskRetention::Required)
             .unwrap();
         let key = owner.key();
 
@@ -100,7 +100,7 @@ proptest! {
 
         // A new owner cancels pending deletion until it releases the object again.
         let revived = storage
-            .write(object(&bytes))
+            .write(object(&bytes), DiskRetention::Evictable)
             .unwrap();
         local.fail_remove.store(false, Ordering::Relaxed);
         prop_assert_eq!(storage.reclaim().unwrap(), 0);
@@ -112,10 +112,45 @@ proptest! {
     }
 }
 
+proptest! {
+    #[test]
+    fn failed_removal_requeues_the_entire_batch(
+        bytes in proptest::collection::vec(any::<u8>(), 1..128),
+    ) {
+        let local = Arc::new(TestStore::default());
+        let storage = storage(local.clone(), Arc::default(), ByteBudget::unlimited());
+
+        // Different lengths guarantee two distinct objects in the same batch.
+        let mut other_bytes = bytes.clone();
+        other_bytes.push(0);
+        let first = storage.write(object(&bytes), DiskRetention::Required).unwrap();
+        let second = storage.write(object(&other_bytes), DiskRetention::Required).unwrap();
+        let keys = [first.key(), second.key()];
+        let expected_bytes = (bytes.len() + other_bytes.len()) as u64;
+        drop((first, second));
+
+        // The failed candidate and the unprocessed candidate both need a retry.
+        local.fail_remove.store(true, Ordering::Relaxed);
+        prop_assert!(storage.reclaim().is_err());
+        prop_assert!(storage.reclaim_pending());
+        prop_assert_eq!(storage.local.budget.usage().accounted_bytes, expected_bytes);
+
+        // Retry directly, without a new owner release signaling more work.
+        local.fail_remove.store(false, Ordering::Relaxed);
+        prop_assert_eq!(storage.reclaim().unwrap(), expected_bytes);
+        prop_assert!(!storage.reclaim_pending());
+        prop_assert!(storage.catalog.read().is_empty());
+        prop_assert_eq!(storage.local.budget.usage().accounted_bytes, 0);
+        for key in keys {
+            prop_assert!(local.stat(key).unwrap().is_none());
+        }
+    }
+}
+
 #[test]
 fn busy_slots_are_retried_after_unlock() {
     let storage = Arc::new(TieredStorage::new_for_test());
-    let owner = storage.write(object(b"aaaa")).unwrap();
+    let owner = storage.write(object(b"aaaa"), DiskRetention::Required).unwrap();
     let key = owner.key();
     let slot = storage.catalog.read().get(&key).unwrap().clone();
     drop(owner);
@@ -127,7 +162,7 @@ fn busy_slots_are_retried_after_unlock() {
     let collector = thread::spawn(move || sender.send(collecting.reclaim()).unwrap());
     assert_eq!(receiver.recv_timeout(TIMEOUT).unwrap().unwrap(), 0);
     collector.join().unwrap();
-    assert!(storage.should_reclaim.load(Ordering::Acquire));
+    assert!(storage.reclaim_pending());
     assert!(Arc::ptr_eq(storage.catalog.read().get(&key).unwrap(), &slot));
     drop(state);
 
@@ -147,7 +182,7 @@ fn full_disk_reclaims_unreferenced_objects() {
     })
     .unwrap();
     let storage = storage(Arc::default(), Arc::default(), budget);
-    let owner = storage.write(object(b"aaaa")).unwrap();
+    let owner = storage.write(object(b"aaaa"), DiskRetention::Required).unwrap();
     let old_key = owner.key();
     drop(owner);
 
@@ -155,7 +190,9 @@ fn full_disk_reclaims_unreferenced_objects() {
     let (sender, receiver) = mpsc::sync_channel(1);
     let writing = storage.clone();
     let writer = thread::spawn(move || {
-        sender.send(writing.write(object(b"bbbb"))).unwrap();
+        sender
+            .send(writing.write(object(b"bbbb"), DiskRetention::Required))
+            .unwrap();
     });
     let owner = receiver.recv_timeout(TIMEOUT).unwrap().unwrap();
     writer.join().unwrap();

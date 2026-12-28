@@ -42,6 +42,26 @@ pub struct TestUtilsOutbox {
 #[reducer(on_result(test_utils_outbox))]
 pub fn on_test_utils_outbox_result(_ctx: &ReducerContext, _row: TestUtilsOutbox, _result: Result<(), String>) {}
 
+#[table(accessor = test_utils_timer, scheduled(fire_test_utils_timer))]
+pub struct TestUtilsTimer {
+    #[primary_key]
+    #[auto_inc]
+    scheduled_id: u64,
+    scheduled_at: spacetimedb::ScheduleAt,
+    #[index(btree)]
+    label: u64,
+}
+
+#[reducer]
+pub fn fire_test_utils_timer(ctx: &ReducerContext, timer: TestUtilsTimer) {
+    ctx.db.test_utils_timer().scheduled_id().delete(timer.scheduled_id);
+}
+
+#[spacetimedb::env]
+pub struct TestUtilsEnv {
+    pub FORK_VALUE: Option<String>,
+}
+
 fn query_test_utils_users_by_name(from: spacetimedb::QueryBuilder, name: &str) -> impl Query<TestUtilsUser> {
     from.test_utils_user()
         .r#where(|user| user.name.eq(name.to_owned()))
@@ -140,6 +160,169 @@ fn test_context_supports_basic_table_insert_and_iter() {
             name: "Ada".to_owned(),
         }]
     );
+}
+
+#[test]
+fn fork_copies_rows_indexes_and_sequence_progress() {
+    let source = spacetimedb::test_utils::TestContext::new().unwrap();
+    let insert_timer = |test: &spacetimedb::test_utils::TestContext, label| {
+        test.db.test_utils_timer().insert(TestUtilsTimer {
+            scheduled_id: 0,
+            scheduled_at: spacetimedb::ScheduleAt::Time(Timestamp::UNIX_EPOCH),
+            label,
+        })
+    };
+    let scheduled = insert_timer(&source, 23);
+    let deleted = insert_timer(&source, 24);
+    assert!(source.db.test_utils_timer().scheduled_id().delete(deleted.scheduled_id));
+    let large_text = "large row value".repeat(1024);
+    source.db.test_utils_user().insert(TestUtilsUser {
+        id: 9,
+        name: large_text.clone(),
+    });
+
+    let fork = source.fork().unwrap();
+    let sibling = source.fork().unwrap();
+    assert!(source.db.test_utils_user().id().delete(9));
+    assert_eq!(fork.db.test_utils_user().id().find(9).unwrap().name, large_text);
+
+    let timer = fork.db.test_utils_timer().label().filter(23u64..25).next().unwrap();
+    assert_eq!(timer.scheduled_id, scheduled.scheduled_id);
+    fork.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+        fire_test_utils_timer(ctx, timer);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fork.db.test_utils_timer().label().filter(23u64).count(), 0);
+    assert_eq!(sibling.db.test_utils_timer().label().filter(23u64).count(), 1);
+    assert_eq!(source.db.test_utils_timer().label().filter(23u64).count(), 1);
+
+    let fork_id = insert_timer(&fork, 25).scheduled_id;
+    assert!(fork_id > deleted.scheduled_id);
+    assert!(insert_timer(&fork, 26).scheduled_id > fork_id);
+    assert_eq!(insert_timer(&source, 27).scheduled_id, fork_id);
+    assert_eq!(insert_timer(&sibling, 28).scheduled_id, fork_id);
+    assert_eq!(
+        fork.db.test_utils_timer().scheduled_id().find(fork_id).unwrap().label,
+        25
+    );
+    assert_eq!(
+        source.db.test_utils_timer().scheduled_id().find(fork_id).unwrap().label,
+        27
+    );
+}
+
+#[test]
+fn template_forks_isolate_rows_clock_and_environment_across_threads() {
+    let mut source = spacetimedb::test_utils::TestContext::new().unwrap();
+    source.identity = spacetimedb::Identity::from_byte_array([7; 32]);
+    let timestamp = Timestamp::from_micros_since_unix_epoch(42);
+    source.clock.set(timestamp);
+    source.set_env("FORK_VALUE", "original").unwrap();
+    let template = source.template().unwrap();
+    source.db.test_utils_user().insert(TestUtilsUser {
+        id: 1,
+        name: "source only".into(),
+    });
+    source.clock.set(Timestamp::UNIX_EPOCH);
+    source.set_env("FORK_VALUE", "source").unwrap();
+
+    std::thread::scope(|scope| {
+        for value in ["first", "second"] {
+            let template = &template;
+            scope.spawn(move || {
+                let fork = template.fork().unwrap();
+                let view = fork.anonymous_view_context();
+                let users = fork.db.test_utils_user();
+                assert_eq!(users.count(), 0);
+                users.insert(TestUtilsUser {
+                    id: 1,
+                    name: value.into(),
+                });
+                assert_eq!(users.count(), 1);
+                assert_eq!(view.env.FORK_VALUE().as_deref(), Some("original"));
+                assert_eq!(fork.clock.now(), timestamp);
+                fork.set_env("FORK_VALUE", value).unwrap();
+                assert_eq!(view.env.FORK_VALUE().as_deref(), Some(value));
+                fork.with_reducer_tx::<_, ()>(TestAuth::internal(), |ctx| {
+                    assert_eq!(ctx.sender(), spacetimedb::Identity::from_byte_array([7; 32]));
+                    assert_eq!(ctx.timestamp, timestamp);
+                    Ok(())
+                })
+                .unwrap();
+                fork.clock.set(Timestamp::UNIX_EPOCH);
+            });
+        }
+    });
+    assert_eq!(source.clock.now(), Timestamp::UNIX_EPOCH);
+    assert_eq!(
+        source.anonymous_view_context().env.FORK_VALUE().as_deref(),
+        Some("source")
+    );
+    let fork = template.fork().unwrap();
+    assert_eq!(fork.clock.now(), timestamp);
+    assert_eq!(fork.db.test_utils_user().count(), 0);
+}
+
+#[cfg(feature = "rand08")]
+#[test]
+fn fork_resumes_current_rng_position_independently() {
+    let source = spacetimedb::test_utils::TestContext::new().unwrap();
+    let draw = |test: &spacetimedb::test_utils::TestContext| {
+        test.with_reducer_tx::<u64, ()>(TestAuth::internal(), |ctx| Ok(ctx.random()))
+            .unwrap()
+    };
+    source.rng.set_seed(117);
+    let first = draw(&source);
+    let fork = source.fork().unwrap();
+    let sibling = source.fork().unwrap();
+    let next = draw(&source);
+    assert_ne!(next, first);
+    assert_eq!(draw(&fork), next);
+    fork.rng.clear_seed();
+    draw(&fork);
+    assert_eq!(source.rng.seed(), Some(117));
+    assert_eq!(draw(&sibling), next);
+    assert_eq!(draw(&sibling), draw(&source));
+}
+
+#[test]
+fn fork_refuses_an_open_mutable_transaction() {
+    let test = spacetimedb::test_utils::TestContext::new().unwrap();
+    test.with_reducer_tx::<_, ()>(TestAuth::internal(), |_| {
+        assert!(test.fork().is_err());
+        Ok(())
+    })
+    .unwrap();
+    assert!(test.fork().is_ok());
+}
+
+#[cfg(feature = "unstable")]
+#[test]
+fn procedure_after_commit_hooks_run_against_the_fork() {
+    let source = spacetimedb::test_utils::TestContext::new().unwrap();
+    let fork = source.fork().unwrap();
+    let hooks = spacetimedb::test_utils::ProcedureTestHooks::new().after_tx_commit(|test| {
+        assert_eq!(test.db.test_utils_user().count(), 1);
+        test.db.test_utils_user().insert(TestUtilsUser {
+            id: 2,
+            name: "after commit".into(),
+        });
+        Ok(())
+    });
+    fork.procedure_context_builder(TestAuth::internal())
+        .hooks(hooks)
+        .build()
+        .try_with_tx::<_, ()>(|tx| {
+            tx.db.test_utils_user().insert(TestUtilsUser {
+                id: 1,
+                name: "committed".into(),
+            });
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(fork.db.test_utils_user().count(), 2);
+    assert_eq!(source.db.test_utils_user().count(), 0);
 }
 
 #[test]

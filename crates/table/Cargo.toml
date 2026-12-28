@@ -23,6 +23,9 @@ name = "page_manager"
 harness = false
 
 [features]
+# Expose table construction helpers used by the test datastore.
+test = []
+
 # Allows using `Arbitrary` impls defined in this crate.
 proptest = ["dep:proptest", "dep:proptest-derive", "spacetimedb-sats/proptest"]
 

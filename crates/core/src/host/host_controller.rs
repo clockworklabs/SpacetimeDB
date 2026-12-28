@@ -46,6 +46,7 @@ use spacetimedb_datastore::system_tables::ModuleKind;
 use spacetimedb_datastore::traits::{IsolationLevel, Program};
 use spacetimedb_durability::{self as durability};
 use spacetimedb_engine::persistence::Persistence;
+use spacetimedb_engine::relational_db::OwnerIdentity;
 use spacetimedb_lib::{identity::AuthCtx, AlgebraicValue, Identity, Timestamp};
 use spacetimedb_paths::server::{ModuleLogsDir, ServerDataDir};
 use spacetimedb_runtime::AbortHandle;
@@ -226,6 +227,9 @@ pub struct HostController {
     idc_config: OnceCell<IdcConfig>,
     /// HTTP connection pool shared by all IDC actors managed by this controller.
     idc_client: reqwest::Client,
+    /// Callback to determine whether a database's control plane supplied owner
+    /// must match its persisted publisher.
+    owner_must_match_publisher: Arc<dyn Fn(&db::persistence::Database) -> bool + Send + Sync>,
 }
 
 pub(crate) struct HostRuntimes {
@@ -394,12 +398,23 @@ impl HostController {
             db_cores,
             idc_config: OnceCell::new(),
             idc_client: idc_actor::http_client(),
+            owner_must_match_publisher: Arc::new(|_| true),
         }
     }
 
     /// Install the initial environment source before this controller is shared.
     pub fn with_initial_environment_source(mut self, source: Arc<dyn InitialEnvironmentSource>) -> Self {
         self.initial_environment_source = Some(source);
+        self
+    }
+
+    /// Install a callback that decides which databases require that their owner
+    /// equals the persistent publisher.
+    pub fn with_publisher_check(
+        mut self,
+        owner_must_match_publisher: Arc<dyn Fn(&db::persistence::Database) -> bool + Send + Sync>,
+    ) -> Self {
+        self.owner_must_match_publisher = owner_must_match_publisher;
         self
     }
 
@@ -1184,7 +1199,12 @@ fn repair_stale_view_backing_tables_on_launch(launched: &LaunchedModule) -> anyh
 
     let auth_ctx = AuthCtx::for_current(info.owner_identity);
     stdb.with_auto_commit(Workload::Internal, |tx| -> anyhow::Result<()> {
-        match db::update::update_database(stdb.as_ref(), tx, auth_ctx, plan, system_logger)? {
+        let db::update::UpdateStep::Done(result) =
+            db::update::update_database(stdb.as_ref(), tx, auth_ctx, plan, system_logger)?
+        else {
+            unreachable!("this plan never has a manual component")
+        };
+        match result {
             db::update::UpdateResult::Success | db::update::UpdateResult::RequiresClientDisconnect => Ok(()),
             db::update::UpdateResult::EvaluateSubscribedViews => {
                 bail!("startup view backing table repair unexpectedly requested view evaluation")
@@ -1276,6 +1296,7 @@ impl Host {
             persistence,
             bsatn_rlb_pool,
             memory_observer,
+            owner_must_match_publisher,
             ..
         } = host_controller;
         let replica_dir = data_dir.replica(replica_id);
@@ -1296,10 +1317,12 @@ impl Host {
                 move || u64::try_from(epoch.elapsed().as_nanos()).unwrap_or(u64::MAX),
             ))
         };
+        let owner_identity = OwnerIdentity::new(database.owner_identity)
+            .with_publisher_check((owner_must_match_publisher)(&persistence_db));
         let (db, connected_clients) = match config.storage {
             db::Storage::Memory => RelationalDB::open(
                 database.database_identity,
-                database.owner_identity,
+                owner_identity,
                 EmptyHistory::new(),
                 {
                     let mut persistence = persistence.ephemeral(&persistence_db, replica_id).await?;
@@ -1322,7 +1345,6 @@ impl Host {
                 // blocking I/O. `asyncify` to avoid blocking the async worker.
                 let (db, clients) = asyncify({
                     let database_identity = database.database_identity;
-                    let owner_identity = database.owner_identity;
                     move || {
                         RelationalDB::open(
                             database_identity,
@@ -1387,6 +1409,7 @@ impl Host {
         let mut bootstrap_completion = Some(BootstrapCompletion::durable(bootstrap_generation));
 
         let relational_db = Arc::new(db);
+        spacetimedb_engine::files::spawn_file_maintenance(relational_db.clone(), runtime.clone());
         let (program, launched) = match HostType::from(program.kind) {
             HostType::Js => {
                 ModuleLauncher {
@@ -1572,13 +1595,15 @@ impl Host {
         core: AllocatedJobCore,
         bsatn_rlb_pool: BsatnRowListBuilderPool,
     ) -> anyhow::Result<(Program, LaunchedModule)> {
-        let (db, _connected_clients) = RelationalDB::open(
+        let (mut db, _connected_clients) = RelationalDB::open(
             database.database_identity,
-            database.owner_identity,
+            // The database is empty, so the publisher check is irrelevant.
+            OwnerIdentity::new(database.owner_identity),
             EmptyHistory::new(),
             Persistence::for_module_check(page_pool),
             None,
         )?;
+        db.enable_unpersisted_files(spacetimedb_runtime::Handle::tokio_current());
         let memory_observer: Arc<dyn MemoryObserver> = Arc::new(());
 
         ModuleLauncher {
@@ -1897,6 +1922,12 @@ where
     let _ = DATA_SIZE_METRICS.data_size_blob_store_num_blobs.remove_label_values(db);
     let _ = DATA_SIZE_METRICS
         .data_size_blob_store_bytes_used_by_blobs
+        .remove_label_values(db);
+    let _ = DATA_SIZE_METRICS
+        .data_size_file_storage_num_files
+        .remove_label_values(db);
+    let _ = DATA_SIZE_METRICS
+        .data_size_file_storage_bytes_used_by_files
         .remove_label_values(db);
 
     WasmMemoryBytesMetric::remove_all_metric_label_values_for_database(db);
