@@ -88,6 +88,15 @@ fn prepare() -> Result<()> {
     let base = required_env("BASE_SHA")?;
     let head = required_env("HEAD_SHA")?;
     let range = format!("{base}...{head}");
+
+    // The workflow only starts for branches of this repository, which takes
+    // write access to push. This is the same check again, so that loosening
+    // the workflow's condition is not enough to point the reviewer at a fork:
+    // a fork's pull request is written by someone we have not chosen to trust.
+    ensure!(
+        required_env("HEAD_REPO")? == required_env("GITHUB_REPOSITORY")?,
+        "the AI review does not run for pull requests from forks"
+    );
     fs::create_dir_all(&out)?;
     remove_stale(&out)?;
 
@@ -598,21 +607,35 @@ fn report() -> Result<()> {
     // review does not count for or against merging. Its threads still have to
     // be resolved, as any reviewer's do.
     let earlier = open_threads(&repo, &number)?;
-    let payload = json!({ "commit_id": meta["head"], "event": "COMMENT", "body": body, "comments": comments });
-    let payload_path = out.join("review-payload.json");
-    fs::write(&payload_path, payload.to_string())?;
-    cmd!(
-        "gh",
-        "api",
-        "--method",
-        "POST",
-        format!("{pull}/reviews"),
-        "--input",
-        &payload_path
-    )
-    .stdout_null()
-    .run()
-    .context("failed to post the review")?;
+    let post = |body: &str, comments: &[Value]| -> Result<bool> {
+        let payload = json!({ "commit_id": meta["head"], "event": "COMMENT", "body": body, "comments": comments });
+        let payload_path = out.join("review-payload.json");
+        fs::write(&payload_path, payload.to_string())?;
+        let posted = cmd!(
+            "gh",
+            "api",
+            "--method",
+            "POST",
+            format!("{pull}/reviews"),
+            "--input",
+            &payload_path
+        )
+        .stdout_null()
+        .unchecked()
+        .run()?;
+        Ok(posted.status.success())
+    };
+    if !post(&body, &comments)? {
+        // GitHub rejects the whole review if it does not show one of the lines
+        // commented on, for example in a file it treats as binary. The
+        // findings matter more than where they appear, so post them all in
+        // the body instead.
+        ensure!(!comments.is_empty(), "failed to post the review");
+        let all: Vec<&Value> = findings.iter().collect();
+        let body = review_body(&review, &meta, findings, &all)?;
+        ensure!(post(&body, &[])?, "failed to post the review");
+        comments.clear();
+    }
 
     // This review restates whatever is still wrong, so the threads of the
     // reviews before it have served their purpose.
@@ -635,7 +658,7 @@ fn report() -> Result<()> {
     println!(
         "posted the review: {} threads, {} findings in the body, {resolved} of {} earlier threads resolved",
         comments.len(),
-        general.len(),
+        findings.len() - comments.len(),
         earlier.len()
     );
     Ok(())
