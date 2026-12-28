@@ -36,9 +36,10 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      TRUSTED_DIR: ${{ github.workspace }}/trusted
       PR_DIR: ${{ github.workspace }}/pr
       OUT_DIR: ${{ runner.temp }}/ai-review
+      # Outside the workspace, so that checkout's clean step keeps the build cache.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../ai-review-target
     steps:
       - name: Check out the base branch (trusted)
         uses: actions/checkout@v4
@@ -56,6 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Prepare the review
+        working-directory: trusted
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -63,21 +65,22 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           rm -rf "$OUT_DIR" && mkdir -p "$OUT_DIR"
-          node "$TRUSTED_DIR/.github/ai-review/review.mjs" prepare
+          cargo ci ai-review prepare
 
       # No GitHub token is in this step's environment.
       - name: Review
+        working-directory: trusted
         run: |
           codex exec \
-            --cd "$TRUSTED_DIR" \
             --sandbox read-only \
             --model "$(cat "$OUT_DIR/model.txt")" \
-            --output-schema "$TRUSTED_DIR/.github/ai-review/schema.json" \
+            --output-schema .github/ai-review/schema.json \
             -o "$OUT_DIR/review.json" \
             - < "$OUT_DIR/prompt.md"
 
       - name: Post the review
+        working-directory: trusted
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node "$TRUSTED_DIR/.github/ai-review/review.mjs" report
+        run: cargo ci ai-review report

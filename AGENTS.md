@@ -15,6 +15,10 @@ A path's review tier comes from the nearest `.deep` or `.vibe` marker in its dir
 
 These markers are provisional, and CI does not check any of this yet.
 
+# Scripts and CI tooling
+
+Write repository tooling and CI logic in Rust, as a `cargo ci` command in its own crate under `tools/ci/commands`. Do not add Bash or Python scripts: `cargo ci other-workflows new-script-check` rejects new ones. Do not reach for another scripting language to get around that. Keep each command's dependencies few, because every one adds to its compile time.
+
 # Writing PRs
 
 Use the [write-pull-requests skill](.agents/skills/write-pull-requests/SKILL.md) when preparing commits for a PR and when drafting or editing its GitHub description.
