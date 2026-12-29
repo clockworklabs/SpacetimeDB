@@ -12,9 +12,8 @@ use core::fmt;
 use spacetimedb_data_structures::map::IntMap;
 use spacetimedb_primitives::errno;
 use spacetimedb_sats::Serialize;
-use std::cell::Cell;
 use std::num::NonZero;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use v8::{tc_scope, Exception, HandleScope, Local, PinScope, PinnedRef, StackFrame, StackTrace, TryCatch, Value};
 
 /// The result of trying to convert a [`Value`] in scope `'scope` to some type `T`.
@@ -142,32 +141,27 @@ pub type SysCallResult<T> = Result<T, SysCallError>;
 /// A flag set in [`throw_nodes_error`].
 /// The flag should be checked in every module -> host ABI.
 /// If the flag is set, the call is prevented.
+///
+/// The execution watchdog sets it from another thread.
 #[derive(Default, Clone)]
-pub(super) struct TerminationFlag(Rc<TerminationFlagInner>);
-
-#[derive(Default)]
-struct TerminationFlagInner {
-    flag: Cell<bool>,
-    reason: Cell<Option<anyhow::Error>>,
-}
+pub(super) struct TerminationFlag(Arc<Mutex<Option<anyhow::Error>>>);
 
 impl TerminationFlag {
+    fn lock(&self) -> MutexGuard<'_, Option<anyhow::Error>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Set the terminate-execution flag due to the given host error.
     pub(super) fn set(&self, err: anyhow::Error) {
-        let already_set = self.0.flag.replace(true);
-        if !already_set {
-            self.0.reason.set(Some(err));
-        }
+        self.lock().get_or_insert(err);
     }
 
     pub(super) fn is_set(&self) -> bool {
-        self.0.flag.get()
+        self.lock().is_some()
     }
 
     pub(super) fn clear(&self) -> Option<anyhow::Error> {
-        let flag = self.0.flag.take();
-        let reason = self.0.reason.take();
-        flag.then_some(()).and(reason)
+        self.lock().take()
     }
 }
 
@@ -181,6 +175,7 @@ pub(super) fn terminate_execution<'scope>(
 }
 
 /// A handle to terminate execution of a v8 isolate.
+#[derive(Clone)]
 pub(super) struct RemoteTerminator {
     pub(super) flag: TerminationFlag,
     pub(super) handle: v8::IsolateHandle,

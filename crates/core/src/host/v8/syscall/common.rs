@@ -1,5 +1,5 @@
 use super::super::{
-    call_recv_fun,
+    budget, call_recv_fun,
     de::deserialize_js,
     de::scratch_buf,
     env_on_isolate,
@@ -680,12 +680,15 @@ pub fn procedure_http_request<'scope>(
         Bytes::copy_from_slice(bytes.get_contents(&mut []))
     };
 
+    // Waiting on the network is not compute.
+    let paused = budget::pause_watchdog(scope);
     let env = get_env(scope)?;
 
     let fut = env.instance_env.http_request(request, request_body)?;
 
     let rt = tokio::runtime::Handle::current();
     let (response, response_body) = rt.block_on(fut)?;
+    drop(paused);
 
     let response = bsatn::to_vec(&response).expect("failed to serialize `HttpResponse`");
     let response = make_uint8array(scope, response);
@@ -705,6 +708,8 @@ pub fn procedure_start_mut_tx(
     scope: &mut PinScope<'_, '_>,
     _args: FunctionCallbackArguments<'_>,
 ) -> SysCallResult<u64> {
+    // Waiting for the transaction lock is not compute.
+    let _paused = budget::pause_watchdog(scope);
     let env = get_env(scope)?;
 
     let timestamp = env.instance_env.start_mutable_tx()?;
@@ -739,8 +744,11 @@ pub fn procedure_commit_mut_tx(
 
     // The commit and view refresh are synchronous. All transaction guards have
     // been released before parking this dedicated procedure worker thread.
+    // Waiting for durability is not compute.
+    let paused = budget::pause_watchdog(scope);
     let confirmation = get_env(scope)?.instance_env.procedure_confirmation();
     let result = tokio::runtime::Handle::current().block_on(confirmation);
+    drop(paused);
     if let Err(err) = result {
         // An ordinary exception would be caught by withTx and replay its writes.
         get_env(scope)?.instance_env.take_procedure_tx_offset();

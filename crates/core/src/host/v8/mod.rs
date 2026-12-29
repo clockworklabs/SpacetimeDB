@@ -87,6 +87,7 @@ use crate::host::wasm_common::module_host_actor::{
     ViewOp, WasmInstance,
 };
 use crate::host::wasm_common::{RowIters, TimingSpanSet};
+use crate::host::wasmtime::EPOCH_TICKS_PER_SECOND;
 use crate::host::{
     InitDatabaseResult, ModuleHost, ReducerCallError, ReducerCallResult, ReducerCallResultWithTxOffset, Scheduler,
 };
@@ -1846,6 +1847,16 @@ where
                         heap_policy.heap_limit_bytes,
                         near_heap_limit_callback,
                         |scope| {
+                            // Top-level module code runs here, outside `common_call`,
+                            // so it needs its own time limit.
+                            let _watchdog = budget::start_watchdog(
+                                scope,
+                                &terminator,
+                                EPOCH_TICKS_PER_SECOND,
+                                budget::cb_log_long_running,
+                                FunctionBudget::DEFAULT_BUDGET,
+                            );
+
                             catch_exception(scope, |scope| Ok(builtins::evaluate_builtins(scope)?))?;
 
                             // Protect compilation, evaluation, and schema extraction,
@@ -2211,12 +2222,20 @@ where
         // are released when the reducer/view/procedure returns.
         v8::scope!(let scope, scope);
 
-        // TODO(v8): Start the budget timeout and long-running logger.
         let env = env_on_isolate_unwrap(scope);
 
         // Start the timer.
         // We'd like this tightly around `call`.
         env.start_funcall(op.name().clone(), op.timestamp(), op.call_type());
+
+        // Start the budget timeout and long-running logger.
+        let watchdog = budget::start_watchdog(
+            scope,
+            &terminator,
+            EPOCH_TICKS_PER_SECOND,
+            budget::cb_log_long_running,
+            budget,
+        );
 
         // Wrap the call in `TryCatch`.
         //
@@ -2225,7 +2244,10 @@ where
         // opened by the caller before entering `common_call`.
         v8::tc_scope!(let scope, scope);
 
-        let call_result = call(scope, inst.hooks, op).map_err(|mut e| {
+        let call_result = call(scope, inst.hooks, op);
+        // Stop the watchdog before clearing termination state below.
+        drop(watchdog);
+        let call_result = call_result.map_err(|mut e| {
             if let ErrorOrException::Exception(_) = e {
                 // If we're terminating execution, don't try to check `instanceof`.
                 if scope.can_continue()
