@@ -93,7 +93,8 @@ public sealed class ChatRequest
 public readonly record struct ChatUsage(
     ulong PromptTokens,
     ulong CompletionTokens,
-    double EnergyTev
+    double EnergyTev,
+    bool BillingPending = false
 );
 
 public sealed class ChatReply
@@ -114,7 +115,7 @@ public sealed class EmbedRequest
     public JsonObject? Extra { get; init; }
 }
 
-public readonly record struct EmbedUsage(ulong PromptTokens, double EnergyTev);
+public readonly record struct EmbedUsage(ulong PromptTokens, double EnergyTev, bool BillingPending = false);
 
 public sealed class EmbedReply
 {
@@ -357,7 +358,8 @@ public sealed class Ai
             Usage = new(
                 Tokens(body, "prompt_tokens"),
                 Tokens(body, "completion_tokens"),
-                Usage(body, "energy_tev")
+                Usage(body, "energy_tev"),
+                BillingPending(body)
             ),
             Body = body,
         };
@@ -376,7 +378,7 @@ public sealed class Ai
             [
                 .. embeddings.Select(vector => vector!.Select(x => x!.GetValue<float>()).ToArray()),
             ],
-            Usage = new(Tokens(body, "prompt_tokens"), Usage(body, "energy_tev")),
+            Usage = new(Tokens(body, "prompt_tokens"), Usage(body, "energy_tev"), BillingPending(body)),
             Body = body,
         };
     }
@@ -391,6 +393,9 @@ public sealed class Ai
 
     private static ulong Tokens(JsonNode? body, string name) =>
         Usage(body, name) is var count and > 0 and < 1e18 ? (ulong)count : 0;
+
+    private static bool BillingPending(JsonNode? body) =>
+        body?["usage"] is JsonObject usage && usage["billing_pending"]?.GetValueKind() is JsonValueKind.True;
 
     private static double Usage(JsonNode? body, string name) =>
         body?["usage"] is JsonObject usage && IsNumber(usage[name])

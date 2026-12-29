@@ -1,9 +1,12 @@
-use crate::http::{HttpClient, Request, Timeout};
+use crate::http::{HttpClient, Request, StreamingBody, Timeout};
 use std::time::Duration;
 
 pub use serde_json::json;
 pub use serde_json::Value as Json;
 pub type JsonObject = serde_json::Map<String, Json>;
+
+mod stream;
+pub use stream::ChatStream;
 
 /// Can't be used inside a transaction.
 #[non_exhaustive]
@@ -36,7 +39,41 @@ impl Ai {
         parse_embed_reply(self.post("embeddings", embed_body(req))?)
     }
 
-    fn post(&self, path: &str, body: Json) -> Result<Json, AiError> {
+    /// Reads text as it arrives. The stream owns the response so you can commit between reads.
+    pub fn chat_stream(&self, req: &ChatRequest) -> Result<ChatStream, AiError> {
+        let mut body = chat_body(req);
+        body["stream"] = true.into();
+        let request = self.request("chat/completions", body)?;
+        let response = self
+            .http
+            .send_streaming(request)
+            .map_err(|err| upstream_error(err.to_string()))?;
+        let status = response.status();
+        let json = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"));
+        let body = response.into_body();
+        let direct = self.openrouter_key.is_some();
+        if !status.is_success() || json {
+            let mut bytes = Vec::new();
+            for chunk in body {
+                bytes.extend_from_slice(&chunk.map_err(|err| upstream_error(err.to_string()))?);
+            }
+            let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+            return Err(reply_error(&reply["error"], status.as_u16(), direct));
+        }
+        Ok(ChatStream {
+            body: Some(body),
+            direct,
+            pending: Vec::new(),
+            reply: ChatReply::default(),
+        })
+    }
+
+    fn request(&self, path: &str, body: Json) -> Result<Request<String>, AiError> {
         let request = match &self.openrouter_key {
             None => Request::post(format!("https://ai.spacetime.internal/v1/{path}")),
             Some(key) => Request::post(format!("https://openrouter.ai/api/v1/{path}"))
@@ -45,10 +82,14 @@ impl Ai {
                 // The longest that `ctx.http` allows.
                 .extension(Timeout(Duration::from_secs(180).into())),
         };
-        let request = request.body(body.to_string()).map_err(|err| AiError {
+        request.body(body.to_string()).map_err(|err| AiError {
             code: "invalid_request".into(),
             message: err.to_string(),
-        })?;
+        })
+    }
+
+    fn post(&self, path: &str, body: Json) -> Result<Json, AiError> {
+        let request = self.request(path, body)?;
         let response = self.http.send(request).map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
         let reply: Json = serde_json::from_slice(&response.into_body().into_bytes()).unwrap_or_default();
@@ -56,16 +97,18 @@ impl Ai {
         if status.is_success() && error.is_null() {
             return Ok(reply);
         }
-        let message = error["message"].as_str().unwrap_or("The AI call failed.");
-        if self.openrouter_key.is_some() {
-            // OpenRouter can report an error in a 200 reply. Its code is then the real status.
-            let status = error["code"].as_u64().unwrap_or(status.as_u16().into());
-            return Err(openrouter_error(status, message));
-        }
-        Err(AiError {
-            code: error["code"].as_str().unwrap_or("upstream_error").into(),
-            message: message.into(),
-        })
+        Err(reply_error(error, status.as_u16(), self.openrouter_key.is_some()))
+    }
+}
+
+fn reply_error(error: &Json, status: u16, direct: bool) -> AiError {
+    let message = error["message"].as_str().unwrap_or("The AI call failed.");
+    if direct {
+        return openrouter_error(error["code"].as_u64().unwrap_or(status.into()), message);
+    }
+    AiError {
+        code: error["code"].as_str().unwrap_or("upstream_error").into(),
+        message: message.into(),
     }
 }
 
@@ -166,7 +209,7 @@ pub enum ToolChoice {
     Name(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ChatReply {
     pub text: Option<String>,
     pub tool_calls: Vec<ToolCall>,
@@ -180,6 +223,8 @@ pub struct ChatUsage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub energy_tev: f64,
+    /// The gateway may debit the account later.
+    pub billing_pending: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -201,6 +246,8 @@ pub struct EmbedReply {
 pub struct EmbedUsage {
     pub prompt_tokens: u64,
     pub energy_tev: f64,
+    /// The gateway may debit the account later.
+    pub billing_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -321,6 +368,15 @@ fn string(json: &Json) -> String {
     json.as_str().unwrap_or_default().to_owned()
 }
 
+fn chat_usage(usage: &Json) -> ChatUsage {
+    ChatUsage {
+        prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
+        completion_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
+        energy_tev: usage["energy_tev"].as_f64().unwrap_or(0.0),
+        billing_pending: usage["billing_pending"] == true,
+    }
+}
+
 fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     let choice = &body["choices"][0];
     let message = &choice["message"];
@@ -339,11 +395,7 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
             })
             .collect(),
         finish_reason: string(&choice["finish_reason"]),
-        usage: ChatUsage {
-            prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
-            completion_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
-            energy_tev: usage["energy_tev"].as_f64().unwrap_or(0.0),
-        },
+        usage: chat_usage(usage),
         body,
     })
 }
@@ -363,6 +415,7 @@ fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
         usage: EmbedUsage {
             prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
             energy_tev: usage["energy_tev"].as_f64().unwrap_or(0.0),
+            billing_pending: usage["billing_pending"] == true,
         },
         body,
     })

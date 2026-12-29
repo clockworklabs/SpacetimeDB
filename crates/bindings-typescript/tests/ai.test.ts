@@ -4,7 +4,7 @@ vi.mock('../src/server/runtime', () => ({ sys: {} }));
 
 import { AiError, makeAi } from '../src/server/ai';
 import type { HttpClient } from '../src/server/http_internal';
-import { SyncResponse } from '../src/server/http_shared';
+import { SyncResponse, Headers } from '../src/server/http_shared';
 
 const user = { role: 'user', content: 'hi' } as const;
 
@@ -14,7 +14,7 @@ function aiWithReply(reply: unknown, status = 200) {
     () => new SyncResponse(body, { status })
   );
   const sent = () => JSON.parse(fetch.mock.lastCall![1]!.body as string);
-  return { ai: makeAi({ fetch }), fetch, sent };
+  return { ai: makeAi({ fetch, fetchStreaming: vi.fn() }), fetch, sent };
 }
 
 test('chat sends only the fields given', () => {
@@ -159,3 +159,97 @@ test.each([
     expect(error).toMatchObject({ code, message: `OpenRouter: ${message}` });
   }
 );
+
+function streamAi(input: string, contentType = 'text/event-stream') {
+  const close = vi.fn();
+  const fetchStreaming = vi.fn(() => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: new Headers({ 'content-type': contentType }),
+    close,
+    *[Symbol.iterator]() {
+      try {
+        for (const byte of new TextEncoder().encode(input))
+          yield Uint8Array.of(byte);
+      } finally {
+        close();
+      }
+    },
+  }));
+  return {
+    ai: makeAi({ fetch: vi.fn(), fetchStreaming }),
+    fetchStreaming,
+    close,
+  };
+}
+
+test('chatStream decodes split characters and assembles tool calls and usage', () => {
+  const { ai, close, fetchStreaming } = streamAi(
+    [
+      ': ping',
+      'data: {"choices":[{"delta":{"content":"🌍"}}]}',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"test","arguments":"{"}}]}}]}',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}',
+      'data: {"choices":[],"usage":{"billing_pending":true}}',
+      'data: [DONE]',
+      '',
+    ].join('\r\n\r\n')
+  );
+  const stream = ai.chatStream({ model: 'a/b', messages: [user] });
+  expect(stream[Symbol.iterator]().next().value).toBe('🌍');
+  expect(close).not.toHaveBeenCalled();
+  expect(stream.reply()).toMatchObject({
+    text: '🌍',
+    tool_calls: [{ id: 'a', name: 'test', arguments: '{}' }],
+    finish_reason: 'tool_calls',
+    usage: { billing_pending: true },
+  });
+  expect(close).toHaveBeenCalledOnce();
+  expect(fetchStreaming).toHaveBeenCalledWith(
+    'https://ai.spacetime.internal/v1/chat/completions',
+    expect.objectContaining({ body: expect.stringContaining('"stream":true') })
+  );
+});
+
+test('a finish reason without [DONE] leaves the stream incomplete', () => {
+  const { ai } = streamAi('data: {"choices":[{"finish_reason":"stop"}]}\n\n');
+  expect(() =>
+    ai.chatStream({ model: 'a/b', messages: [user] }).reply()
+  ).toThrow('Incomplete');
+});
+
+test('direct streams use the developer key and release the body on break', () => {
+  const { ai, close, fetchStreaming } = streamAi(
+    'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'
+  );
+  const stream = ai
+    .openrouter('mine')
+    .chatStream({ model: 'a/b', messages: [user] });
+  for (const text of stream) {
+    expect(text).toBe('hi');
+    break;
+  }
+  expect(close).toHaveBeenCalledOnce();
+  expect(fetchStreaming).toHaveBeenCalledWith(
+    'https://openrouter.ai/api/v1/chat/completions',
+    expect.objectContaining({
+      headers: expect.objectContaining({ authorization: 'Bearer mine' }),
+    })
+  );
+});
+
+test('chatStream preserves a JSON error returned with HTTP 200', () => {
+  const { ai } = streamAi(
+    '{"error":{"code":429,"message":"slow down"}}',
+    'Application/JSON; charset=utf-8'
+  );
+  expect(() =>
+    ai.openrouter('mine').chatStream({ model: 'a/b', messages: [user] })
+  ).toThrow(
+    expect.objectContaining({
+      code: 'rate_limit_exceeded',
+      message: 'OpenRouter: slow down',
+    })
+  );
+});

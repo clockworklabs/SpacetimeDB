@@ -58,6 +58,21 @@ public class AiTests
     }
 
     [Fact]
+    public void BillingCanFinishAfterTheReply()
+    {
+        var chat = Call(
+            """{"choices":[{"message":{"content":"hi"}}],"usage":{"billing_pending":true}}""",
+            ai => ai.Chat(Hi)
+        ).UnwrapOrThrow();
+        var embed = Call(
+            """{"data":[{"embedding":[1]}],"usage":{"billing_pending":true}}""",
+            ai => ai.Embed(new() { Model = "e/m", Input = ["a"] })
+        ).UnwrapOrThrow();
+        Assert.True(chat.Usage.BillingPending);
+        Assert.True(embed.Usage.BillingPending);
+    }
+
+    [Fact]
     public void ChatCarriesEveryField()
     {
         var request = new ChatRequest

@@ -1,7 +1,11 @@
 import type { JsonObject, JsonValue } from '../lib/reducers.ts';
 import { TimeDuration } from '../lib/time_duration.ts';
 import { errors } from './errors.ts';
-import type { HttpClient } from './http_internal.ts';
+import type {
+  FetchStreaming,
+  HttpClient,
+  StreamingResponse,
+} from './http_internal.ts';
 
 export type ChatRequest = {
   model: string;
@@ -45,6 +49,7 @@ export type ChatReply = {
     prompt_tokens: number;
     completion_tokens: number;
     energy_tev: number;
+    billing_pending?: boolean;
   };
   body: JsonValue;
 };
@@ -57,7 +62,11 @@ export type EmbedRequest = {
 };
 export type EmbedReply = {
   embeddings: number[][];
-  usage: { prompt_tokens: number; energy_tev: number };
+  usage: {
+    prompt_tokens: number;
+    energy_tev: number;
+    billing_pending?: boolean;
+  };
   body: JsonValue;
 };
 
@@ -137,22 +146,35 @@ function openrouterErrorCode(status: number): string {
   }
 }
 
-export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
-  function post(path: string, body: object): any {
+export function makeAi(
+  http: HttpClient & { fetchStreaming?: FetchStreaming },
+  openrouterKey?: string
+): Ai {
+  function request(
+    path: string,
+    body: object
+  ): Parameters<HttpClient['fetch']> {
     const request = { method: 'POST', body: JSON.stringify(body) };
+    if (openrouterKey === undefined) {
+      return [`https://ai.spacetime.internal/v1/${path}`, request] as const;
+    }
+    return [
+      `https://openrouter.ai/api/v1/${path}`,
+      {
+        ...request,
+        headers: {
+          authorization: `Bearer ${openrouterKey}`,
+          'content-type': 'application/json',
+        },
+        timeout: OPENROUTER_TIMEOUT,
+      },
+    ] as const;
+  }
+
+  function post(path: string, body: object): any {
     let response;
     try {
-      response =
-        openrouterKey === undefined
-          ? http.fetch(`https://ai.spacetime.internal/v1/${path}`, request)
-          : http.fetch(`https://openrouter.ai/api/v1/${path}`, {
-              ...request,
-              headers: {
-                authorization: `Bearer ${openrouterKey}`,
-                'content-type': 'application/json',
-              },
-              timeout: OPENROUTER_TIMEOUT,
-            });
+      response = http.fetch(...request(path, body));
     } catch (e) {
       // Anything else is a mistake in the module, such as a call inside a transaction.
       if (!(e instanceof errors.HttpError)) throw e;
@@ -166,43 +188,34 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
     }
     const error = reply?.error;
     if (response.ok && !error) return reply;
-    const message = string(error?.message) || 'The AI call failed.';
-    if (openrouterKey !== undefined) {
-      // OpenRouter can report an error in a 200 reply. Its code is then the real status.
-      const status = number(error?.code) || response.status;
-      throw new AiError(openrouterErrorCode(status), `OpenRouter: ${message}`);
-    }
-    throw new AiError(string(error?.code) || 'upstream_error', message);
+    throw replyError(error, response.status, openrouterKey !== undefined);
   }
 
   return Object.freeze({
     chat(req: ChatRequest): ChatReply {
       const body = post('chat/completions', chatBody(req));
-      const choice = body?.choices?.[0];
-      if (typeof choice?.message !== 'object' || choice.message === null) {
+      return chatReply(body);
+    },
+    chatStream(req: ChatRequest): ChatStream {
+      if (!http.fetchStreaming)
         throw new AiError(
-          'upstream_error',
-          'The provider returned no message.'
+          'invalid_request',
+          "Import 'spacetimedb/server/streaming' to use chatStream."
         );
+      const args = request('chat/completions', {
+        ...chatBody(req),
+        stream: true,
+      });
+      try {
+        return readChat(
+          http.fetchStreaming(...args),
+          openrouterKey !== undefined
+        );
+      } catch (err) {
+        if (err instanceof errors.HttpError)
+          throw new AiError('upstream_error', err.message);
+        throw err;
       }
-      const { content, tool_calls } = choice.message;
-      return {
-        text: typeof content === 'string' ? content : null,
-        tool_calls: (Array.isArray(tool_calls) ? tool_calls : []).map(
-          (call: any) => ({
-            id: string(call?.id),
-            name: string(call?.function?.name),
-            arguments: string(call?.function?.arguments),
-          })
-        ),
-        finish_reason: string(choice.finish_reason),
-        usage: {
-          prompt_tokens: number(body.usage?.prompt_tokens),
-          completion_tokens: number(body.usage?.completion_tokens),
-          energy_tev: number(body.usage?.energy_tev),
-        },
-        body,
-      };
     },
     embed({ extra, ...fields }: EmbedRequest): EmbedReply {
       const body = post('embeddings', { ...fields, ...extra });
@@ -223,6 +236,9 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
         usage: {
           prompt_tokens: number(body.usage?.prompt_tokens),
           energy_tev: number(body.usage?.energy_tev),
+          ...(body.usage?.billing_pending === true && {
+            billing_pending: true,
+          }),
         },
         body,
       };
@@ -230,4 +246,153 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
     // An unset key must not send the call to the gateway, which charges energy.
     openrouter: (apiKey: string) => makeAi(http, apiKey ?? ''),
   });
+}
+
+function replyError(error: any, status: number, direct: boolean) {
+  const message = string(error?.message) || 'The AI call failed.';
+  if (direct) {
+    return new AiError(
+      openrouterErrorCode(number(error?.code) || status),
+      'OpenRouter: ' + message
+    );
+  }
+  return new AiError(string(error?.code) || 'upstream_error', message);
+}
+
+function chatReply(body: any): ChatReply {
+  const choice = body?.choices?.[0];
+  if (typeof choice?.message !== 'object' || choice.message === null) {
+    throw new AiError('upstream_error', 'The provider returned no message.');
+  }
+  const { content, tool_calls } = choice.message;
+  return {
+    text: typeof content === 'string' ? content : null,
+    tool_calls: (Array.isArray(tool_calls) ? tool_calls : []).map(
+      (call: any) => ({
+        id: string(call?.id),
+        name: string(call?.function?.name),
+        arguments: string(call?.function?.arguments),
+      })
+    ),
+    finish_reason: string(choice.finish_reason),
+    usage: chatUsage(body.usage),
+    body,
+  };
+}
+
+export interface ChatStream extends Iterable<string> {
+  /** Read the rest of the stream and return the assembled reply. */
+  reply(): ChatReply;
+  close(): void;
+}
+
+function readChat(response: StreamingResponse, direct: boolean): ChatStream {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const type = response.headers
+    .get('content-type')
+    ?.split(';', 1)[0]
+    .trim()
+    .toLowerCase();
+  if (!response.ok || type === 'application/json') {
+    let body = '';
+    for (const chunk of response)
+      body += decoder.decode(chunk, { stream: true });
+    let error;
+    try {
+      error = JSON.parse(body + decoder.decode())?.error;
+    } catch {
+      // A proxy may return an HTML error page.
+    }
+    throw replyError(error, response.status, direct);
+  }
+
+  let reply: ChatReply | undefined;
+  function* read() {
+    let pending = '';
+    let text: string | null = null;
+    let reason = '';
+    const tools: ToolCall[] = [];
+    let usage;
+    let last;
+    try {
+      for (const bytes of response) {
+        const events = (
+          pending + decoder.decode(bytes, { stream: true })
+        ).split(/\r?\n\r?\n/);
+        pending = events.pop()!;
+        for (const event of events) {
+          const data = event
+            .split(/\r?\n/)
+            .filter(line => line.startsWith('data:'))
+            .map(line => line.slice(5).trimStart())
+            .join('\n');
+          if (!data) continue;
+          if (data === '[DONE]') {
+            if (!reason)
+              throw new AiError('upstream_error', 'Incomplete chat stream.');
+            reply = {
+              text,
+              finish_reason: reason,
+              tool_calls: tools,
+              usage: chatUsage(usage),
+              body: last,
+            };
+            return;
+          }
+          last = JSON.parse(data);
+          const choice = last.choices?.[0];
+          if (last.error || choice?.finish_reason === 'error') {
+            throw replyError(last.error, 502, direct);
+          }
+          if (last.usage) usage = last.usage;
+          reason = string(choice?.finish_reason) || reason;
+          const delta = choice?.delta;
+          for (const part of delta?.tool_calls ?? []) {
+            const index = part.index;
+            if (!Number.isInteger(index) || index < 0 || index > tools.length) {
+              throw new AiError('upstream_error', 'Invalid tool call index.');
+            }
+            const call = (tools[index] ??= { id: '', name: '', arguments: '' });
+            call.id += string(part.id);
+            call.name += string(part.function?.name);
+            call.arguments += string(part.function?.arguments);
+          }
+          const content = string(delta?.content);
+          if (content) {
+            text = (text ?? '') + content;
+            yield content;
+          }
+        }
+      }
+      throw new AiError('upstream_error', 'Incomplete chat stream.');
+    } catch (error) {
+      if (error instanceof AiError) throw error;
+      throw new AiError('upstream_error', 'The chat stream failed.');
+    }
+  }
+  const iterator = read();
+  return {
+    [Symbol.iterator]: () => iterator,
+    close() {
+      iterator.return();
+      response.close();
+    },
+    reply() {
+      while (!iterator.next().done) {
+        /* drain */
+      }
+      if (!reply)
+        throw new AiError('upstream_error', 'Incomplete chat stream.');
+      return reply;
+    },
+  };
+}
+
+function chatUsage(usage: any): ChatReply['usage'] {
+  return {
+    prompt_tokens: number(usage?.prompt_tokens),
+    completion_tokens: number(usage?.completion_tokens),
+    energy_tev: number(usage?.energy_tev),
+    ...(usage?.billing_pending === true && { billing_pending: true }),
+  };
 }

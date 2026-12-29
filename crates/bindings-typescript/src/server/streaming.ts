@@ -1,3 +1,4 @@
+import type { ChatRequest, ChatStream } from './ai.ts';
 import * as stream from 'spacetime:sys@2.3';
 import {
   decodeResponse,
@@ -10,6 +11,12 @@ declare module './http_internal.ts' {
   interface HttpClient {
     /** Read chunks outside transactions with one timeout for the entire response. */
     readonly fetchStreaming: import('./http_internal.ts').FetchStreaming;
+  }
+}
+
+declare module './ai.ts' {
+  interface Ai {
+    chatStream(request: ChatRequest): ChatStream;
   }
 }
 

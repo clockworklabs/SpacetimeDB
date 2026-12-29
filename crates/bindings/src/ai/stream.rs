@@ -1,0 +1,111 @@
+use super::{chat_usage, reply_error, upstream_error, AiError, ChatReply, Json, StreamingBody, ToolCall};
+
+/// A single pass over the text of a chat completion.
+pub struct ChatStream {
+    pub(super) body: Option<StreamingBody>,
+    pub(super) direct: bool,
+    pub(super) pending: Vec<u8>,
+    pub(super) reply: ChatReply,
+}
+
+impl ChatStream {
+    /// Read the remaining events and return the assembled reply with the last event in `body`.
+    pub fn reply(mut self) -> Result<ChatReply, AiError> {
+        for text in &mut self {
+            text?;
+        }
+        if self.reply.finish_reason.is_empty() {
+            return Err(upstream_error("Incomplete chat stream."));
+        }
+        Ok(self.reply)
+    }
+
+    fn read_text(&mut self) -> Result<Option<String>, AiError> {
+        let Some(body) = &mut self.body else { return Ok(None) };
+        loop {
+            let Some(end) = self.pending.windows(2).position(|pair| pair == b"\n\n") else {
+                let chunk = body
+                    .next()
+                    .ok_or_else(|| upstream_error("Incomplete chat stream."))?
+                    .map_err(|err| upstream_error(err.to_string()))?;
+                self.pending.extend(chunk.iter().copied().filter(|&b| b != b'\r'));
+                continue;
+            };
+            let event = std::str::from_utf8(&self.pending[..end]).map_err(|err| upstream_error(err.to_string()))?;
+            let data = event
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:").map(str::trim_start))
+                .collect::<Vec<_>>()
+                .join("\n");
+            self.pending.drain(..end + 2);
+            if data.is_empty() {
+                continue;
+            }
+            if data == "[DONE]" {
+                if self.reply.finish_reason.is_empty() {
+                    return Err(upstream_error("Incomplete chat stream."));
+                }
+                return Ok(None);
+            }
+            let chunk: Json = serde_json::from_str(&data).map_err(|err| upstream_error(err.to_string()))?;
+            let choice = &chunk["choices"][0];
+            if !chunk["error"].is_null() || choice["finish_reason"] == "error" {
+                return Err(reply_error(&chunk["error"], 502, self.direct));
+            }
+            if let Some(reason) = choice["finish_reason"].as_str() {
+                self.reply.finish_reason = reason.to_owned();
+            }
+            if chunk["usage"].is_object() {
+                self.reply.usage = chat_usage(&chunk["usage"]);
+            }
+            let delta = &choice["delta"];
+            for part in delta["tool_calls"].as_array().into_iter().flatten() {
+                let index = part["index"]
+                    .as_u64()
+                    .and_then(|i| usize::try_from(i).ok())
+                    .ok_or_else(|| upstream_error("Missing tool call index."))?;
+                if index == self.reply.tool_calls.len() {
+                    self.reply.tool_calls.push(ToolCall {
+                        id: String::new(),
+                        name: String::new(),
+                        arguments: String::new(),
+                    });
+                }
+                let call = self
+                    .reply
+                    .tool_calls
+                    .get_mut(index)
+                    .ok_or_else(|| upstream_error("Invalid tool call index."))?;
+                call.id.push_str(part["id"].as_str().unwrap_or_default());
+                call.name
+                    .push_str(part["function"]["name"].as_str().unwrap_or_default());
+                call.arguments
+                    .push_str(part["function"]["arguments"].as_str().unwrap_or_default());
+            }
+            let text = delta["content"]
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned);
+            self.reply.body = chunk;
+            if let Some(text) = text {
+                self.reply.text.get_or_insert_default().push_str(&text);
+                return Ok(Some(text));
+            }
+        }
+    }
+}
+
+impl Iterator for ChatStream {
+    type Item = Result<String, AiError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let result = self.read_text();
+        if !matches!(result, Ok(Some(_))) {
+            self.body = None;
+            if result.is_err() {
+                self.reply.finish_reason.clear();
+            }
+        }
+        result.transpose()
+    }
+}

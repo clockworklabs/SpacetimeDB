@@ -48,6 +48,7 @@ public:
     }
 
     bool is_object() const { return type_ == Type::Object; }
+    bool is_true() const { return type_ == Type::Bool && bool_; }
     bool is_array() const { return type_ == Type::Array; }
     std::optional<std::string> as_string() const {
         return type_ == Type::String ? std::optional(string_) : std::nullopt;

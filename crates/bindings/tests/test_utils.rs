@@ -1253,3 +1253,64 @@ fn procedure_context_sleep_does_not_move_clock_back_after_hook() {
     assert_eq!(procedure.timestamp, later_time);
     assert_eq!(test.clock.now(), later_time);
 }
+
+#[cfg(feature = "unstable")]
+#[test]
+fn ai_chat_stream_assembles_deltas_and_rejects_truncation() {
+    use spacetimedb::ai::ChatRequest;
+    use spacetimedb::http::{Body, Response};
+    let test = spacetimedb::test_utils::TestContext::new().unwrap();
+    let chat = |suffix: &'static str| {
+        let procedure = test.procedure_context_builder(TestAuth::internal()).http(move |_, request| {
+            assert_eq!(request.uri(), "https://ai.spacetime.internal/v1/chat/completions");
+            let events = [
+                ": ping",
+                r#"data: {"choices":[{"delta":{"content":"hi"}}]}"#,
+                r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"get","arguments":"{"}}]}}]}"#,
+                r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}"#,
+                r#"data: {"choices":[],"usage":{"billing_pending":true}}"#,
+                suffix, "",
+            ].join("\r\n\r\n");
+            Ok(Response::builder().body(Body::from(events)).unwrap())
+        }).build();
+        procedure.ai.chat_stream(&ChatRequest::default()).unwrap()
+    };
+    let mut stream = chat("data: [DONE]");
+    assert_eq!(stream.next().unwrap().unwrap(), "hi");
+    let reply = stream.reply().unwrap();
+    assert_eq!(reply.text.as_deref(), Some("hi"));
+    assert_eq!(reply.tool_calls[0].arguments, "{}");
+    assert_eq!(reply.tool_calls[0].name, "get");
+    assert!(reply.usage.billing_pending);
+    assert_eq!(chat("").reply().unwrap_err().code, "upstream_error");
+    assert_eq!(
+        chat(r#"data: {"error":{"code":"timeout"}}"#).reply().unwrap_err().code,
+        "timeout"
+    );
+}
+
+#[cfg(feature = "unstable")]
+#[test]
+fn ai_chat_stream_preserves_json_errors_with_http_200() {
+    use spacetimedb::ai::ChatRequest;
+    use spacetimedb::http::{Body, Response};
+    let test = spacetimedb::test_utils::TestContext::new().unwrap();
+    let procedure = test
+        .procedure_context_builder(TestAuth::internal())
+        .http(|_, _| {
+            Ok(Response::builder()
+                .status(200)
+                .header("content-type", "Application/JSON; charset=utf-8")
+                .body(Body::from(r#"{"error":{"code":429,"message":"slow down"}}"#))
+                .unwrap())
+        })
+        .build();
+    let err = procedure
+        .ai
+        .openrouter("mine")
+        .chat_stream(&ChatRequest::default())
+        .err()
+        .unwrap();
+    assert_eq!(err.code, "rate_limit_exceeded");
+    assert_eq!(err.message, "OpenRouter: slow down");
+}

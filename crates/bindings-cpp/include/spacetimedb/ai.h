@@ -35,6 +35,7 @@ struct ChatUsage {
     uint64_t prompt_tokens = 0;
     uint64_t completion_tokens = 0;
     double energy_tev = 0;
+    bool billing_pending = false;
 };
 
 struct ChatReply {
@@ -108,6 +109,7 @@ struct EmbedRequest {
 struct EmbedUsage {
     uint64_t prompt_tokens = 0;
     double energy_tev = 0;
+    bool billing_pending = false;
 };
 
 struct EmbedReply {
@@ -202,7 +204,7 @@ inline AiResult<ChatReply> parse_chat_reply(Json body) {
         .text = message["content"].as_string(),
         .finish_reason = choices[0]["finish_reason"].as_string().value_or(""),
         .usage = {token_count(body, "prompt_tokens"), token_count(body, "completion_tokens"),
-                  usage(body, "energy_tev")},
+                  usage(body, "energy_tev"), body["usage"]["billing_pending"].is_true()},
     };
     for (const auto& call : message["tool_calls"].items()) {
         reply.tool_calls.push_back({call["id"].as_string().value_or(""),
@@ -216,7 +218,7 @@ inline AiResult<ChatReply> parse_chat_reply(Json body) {
 inline AiResult<EmbedReply> parse_embed_reply(Json body) {
     auto error = AiResult<EmbedReply>::err(upstream_error("The provider returned no embeddings."));
     if (!body["data"].is_array()) return error;
-    EmbedReply reply{.usage = {token_count(body, "prompt_tokens"), usage(body, "energy_tev")}};
+    EmbedReply reply{.usage = {token_count(body, "prompt_tokens"), usage(body, "energy_tev"), body["usage"]["billing_pending"].is_true()}};
     for (const auto& item : body["data"].items()) {
         if (!item["embedding"].is_array()) return error;
         std::vector<float> embedding;

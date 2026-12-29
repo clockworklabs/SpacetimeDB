@@ -52,6 +52,7 @@ export type {
   Ai,
   ChatMessage,
   ChatReply,
+  ChatStream,
   ChatRequest,
   EmbedReply,
   EmbedRequest,

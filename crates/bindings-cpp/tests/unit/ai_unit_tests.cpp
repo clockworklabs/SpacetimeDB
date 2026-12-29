@@ -62,6 +62,14 @@ TEST_CASE(ai_embeddings_must_be_numbers) {
     }
 }
 
+TEST_CASE(ai_billing_can_finish_after_the_reply) {
+    auto chat = ai::detail::parse_chat_reply(
+        json(R"({"choices":[{"message":{"content":"hi"}}],"usage":{"billing_pending":true}})")).unwrap();
+    auto embed = ai::detail::parse_embed_reply(
+        json(R"({"data":[{"embedding":[1]}],"usage":{"billing_pending":true}})")).unwrap();
+    ASSERT_TRUE(chat.usage.billing_pending && embed.usage.billing_pending);
+}
+
 TEST_CASE(ai_errors_keep_their_code) {
     auto error = [](uint16_t status, const char* body) {
         HttpResponse response{status, HttpVersion::Http11, {}, HttpBody::from_string(body)};
