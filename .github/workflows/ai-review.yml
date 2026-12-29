@@ -7,8 +7,11 @@ name: AI Review
 # SECURITY: this workflow uses pull_request_target, so this file and everything
 # under .github/ai-review are taken from the base branch and a pull request
 # cannot change how it is reviewed. The pull request's code is checked out as
-# data in a second directory. It is read by the model in a read-only sandbox and
-# is NEVER built or executed here. Do not add a step that runs anything from `pr/`.
+# data in a second directory. No step here builds or runs it: do not add one
+# that runs anything from `pr/`. The model reads it through shell commands, and
+# the prompt tells it to run nothing from the pull request, but the boundary is
+# the sandbox those commands run in: it cannot write, has no network, and
+# cannot read the runner's home directory or the Codex login.
 #
 # The job runs on a dedicated self-hosted runner that holds a Codex login, so it
 # is limited to pull requests from branches of this repository, which only
@@ -91,6 +94,9 @@ jobs:
       - name: Post the review
         working-directory: trusted
         env:
+          # Both names, because `gh` prefers `GH_TOKEN` and the runner's own
+          # environment must not be able to supply a different identity.
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           REVIEWER_LOGIN: ${{ steps.app-token.outputs.app-slug }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

@@ -216,7 +216,10 @@ fn commentable_lines(diff: &str) -> BTreeMap<String, Vec<[u64; 2]>> {
         if let (Some(path), true) = (line.strip_prefix("+++ "), previous.starts_with("--- ")) {
             // `/dev/null` for a deleted file, or a quoted path for a name with
             // unusual characters. Neither gets inline comments.
-            current = path.strip_prefix("b/").map(str::to_owned);
+            // Git ends the name with a tab when it contains a space.
+            current = path
+                .strip_prefix("b/")
+                .map(|path| path.strip_suffix('\t').unwrap_or(path).to_owned());
         } else if let (Some(hunk), Some(path)) = (line.strip_prefix("@@ "), &current) {
             // `@@ -old,count +new,count @@`, where a count of 1 may be left out.
             let new = hunk
@@ -301,8 +304,21 @@ fn review() -> Result<()> {
     // control all reach outside this machine, so they are switched off: a pull
     // request must not be able to make the reviewer look anything up, or act
     // on anything, beyond the checkouts.
+    //
+    // Codex also starts every MCP server in the user's config file, outside
+    // the sandbox, and gives the model's commands the whole environment. So
+    // the run ignores that file and any execpolicy rules, which could let a
+    // command out of the sandbox, and passes on only the core variables such
+    // as `PATH`. The one setting the config file is needed for, where the
+    // login is stored, is given here instead.
     let mut args: Vec<String> = [
         "exec",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c",
+        "cli_auth_credentials_store=\"file\"",
+        "-c",
+        "shell_environment_policy.inherit=\"core\"",
         "-c",
         "approval_policy=\"never\"",
         "-c",
@@ -580,12 +596,16 @@ fn report() -> Result<()> {
         }));
     }
 
+    // Everything that can reach GitHub is checked: the body, each thread and
+    // the path each thread is posted on.
+    let secrets = local_secrets();
     let everything = comments
         .iter()
-        .filter_map(|comment| comment["body"].as_str())
+        .flat_map(|comment| [comment["path"].as_str(), comment["body"].as_str()])
+        .flatten()
         .fold(body.clone(), |all, text| all + "\n" + text);
     ensure!(
-        !contains_secret(&everything, &local_secrets()),
+        !contains_secret(&everything, &secrets),
         "the review output looks like it contains a credential; nothing was posted"
     );
 
@@ -649,6 +669,10 @@ fn report() -> Result<()> {
         ensure!(!comments.is_empty(), "failed to post the review");
         let all: Vec<&Value> = findings.iter().collect();
         let body = review_body(&review, &meta, findings, &all)?;
+        ensure!(
+            !contains_secret(&body, &secrets),
+            "the review output looks like it contains a credential; nothing was posted"
+        );
         ensure!(post(&body, &[])?, "failed to post the review");
         comments.clear();
     }
