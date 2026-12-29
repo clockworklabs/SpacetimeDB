@@ -516,11 +516,22 @@ fn contains_secret(text: &str, local: &[String]) -> bool {
 }
 
 /// The unresolved threads that earlier runs of this reviewer started.
+///
+/// The reviewer posts as whichever identity owns its token: the GitHub App
+/// named in `REVIEWER_LOGIN`, or the workflow's built-in token without one.
 fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
     let (owner, name) = repo.split_once('/').context("GITHUB_REPOSITORY is not owner/name")?;
+    let login = env::var("REVIEWER_LOGIN")
+        .ok()
+        .filter(|login| !login.is_empty())
+        .unwrap_or_else(|| "github-actions".to_owned());
+    ensure!(
+        login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+        "REVIEWER_LOGIN is not a GitHub login"
+    );
     let ours = format!(
         ".data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) \
-         | select(.comments.nodes[0].author.login == \"github-actions\" \
+         | select(.comments.nodes[0].author.login == \"{login}\" \
          and (.comments.nodes[0].body | startswith(\"{MARKER}\"))) | .id"
     );
     let ids = cmd!(

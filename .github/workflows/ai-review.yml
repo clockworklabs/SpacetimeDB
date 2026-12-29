@@ -13,16 +13,17 @@ name: AI Review
 # The job runs on a dedicated self-hosted runner that holds a Codex login, so it
 # is limited to pull requests from branches of this repository, which only
 # people with write access can push. It never runs for forks.
+#
+# The review is posted by the reviewer's own GitHub App. The App's key is a
+# secret of the `ai-reviewer` environment, which only `master` may use, so the
+# job is limited to pull requests into `master`.
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+    # `edited` is for a pull request that is retargeted to `master`.
+    types: [opened, reopened, synchronize, ready_for_review, edited]
 
 permissions: {}
-
-concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   review:
@@ -30,12 +31,19 @@ jobs:
     if: >-
       vars.AI_REVIEW_ENABLED == 'true' &&
       !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: [self-hosted, spacetimedb-ai-reviewer]
+    environment: ai-reviewer
     timeout-minutes: 30
+    # On the job, not the workflow, so that an event the `if` above skips, such
+    # as an edit to the description, does not cancel a review that is running.
+    concurrency:
+      group: ai-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
-      pull-requests: write
     env:
       PR_DIR: ${{ github.workspace }}/pr
       # Outside the workspace, so that checkout's clean step keeps the build cache.
@@ -71,9 +79,19 @@ jobs:
         working-directory: trusted
         run: cargo ci other-workflows ai-review review
 
+      # The App's key is first used here, after the model has finished.
+      - name: Get the reviewer App's token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
       - name: Post the review
         working-directory: trusted
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          REVIEWER_LOGIN: ${{ steps.app-token.outputs.app-slug }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: cargo ci other-workflows ai-review report
