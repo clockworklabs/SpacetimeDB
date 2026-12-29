@@ -3,8 +3,8 @@
 A path's review tier comes from the nearest `.deep` or `.vibe` marker in its directory or above it. Each marker is a symlink to its tier's doc: `docs/DEEP_DATABASE_STYLE.md` or `docs/VIBE_DATABASE_STYLE.md`. From highest to lowest, the tiers are Deep, Core and Vibe.
 
 - `.deep`: Deep. The deep core (datastore and indexes, commitlog, snapshots, durability) and the crates it builds on. This code follows the style doc or is moving toward it. Read the doc in full before your first edit here, and follow it.
-- No marker: Core. A person reviews every line, so keep diffs small and focused.
-- `.vibe`: Vibe. Code that the database, the SDKs and the CLI do not depend on, such as the LLM benchmark tools. An AI may write PRs here in full, and a person gives them a cursory review before approval.
+- No marker: Core. A person reviews every line as well as the AI reviewer, so keep diffs small and focused.
+- `.vibe`: Vibe. Code that the database, the SDKs and the CLI do not depend on, such as the LLM benchmark tools. An AI may write PRs here in full, and the AI reviewer's approval is enough to merge them.
 
 `git ls-files '*/.deep' '*/.vibe'` lists every marker.
 
@@ -13,7 +13,21 @@ A path's review tier comes from the nearest `.deep` or `.vibe` marker in its dir
 - A crate must not depend on a crate in a lower tier (dev-dependencies are exempt). Some Deep crates already depend on Core crates; do not add more.
 - Do not add, remove, move or edit a marker unless asked.
 
-These markers are provisional, and CI does not check any of this yet.
+## Who reviews a PR
+
+The automated AI reviewer reviews every PR, whatever its tier, and may approve or request changes on any of them. The tier decides what else a PR needs before it merges:
+
+| PR's tier | AI review | Human review |
+|---|---|---|
+| Vibe | Required. Its approval is enough to merge. | Not required. The author takes on the reviewer's responsibility, which includes acting on the AI review's notes. |
+| Core | Required. | Required, from one person other than the author. |
+| Deep | Required. | Required, from one person other than the author. It covers the design, the code, the documentation and any change to tests, simulation or assertions. |
+
+- In Core and Deep the AI reviewer's approval counts as the AI review only. It never stands in for the human review.
+- A PR that adds, removes, moves or edits a marker needs a human review, whatever its tier.
+- `REVIEW.md` says what the AI reviewer treats as blocking.
+
+The AI reviewer is on trial. For now it only comments, so a person still approves every PR, and CI does not enforce the tiers yet.
 
 # Scripts and CI tooling
 

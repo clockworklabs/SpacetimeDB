@@ -27,8 +27,10 @@ Say a NIT once, briefly, and do not repeat it for every occurrence.
 
 ## Tiers
 
-- Vibe: check that the change does what it says and stays inside Vibe directories.
-- Core: review the code as written above.
-- Deep: also check the change against `docs/DEEP_DATABASE_STYLE.md`, and treat a removed or weakened assertion as blocking.
+You review every pull request, whatever its tier, and you may pass or request changes in any tier. The tier decides what your review counts for and what else to check:
 
-A change to a `.deep` or `.vibe` marker always needs a human reviewer.
+- Vibe: your review is the only one required, so your approval is enough to merge. Check that the change does what it says and stays inside Vibe directories.
+- Core: a person other than the author reviews as well. Review the code as written above. Do not hold back a finding because a person will also look.
+- Deep: a person other than the author reviews as well. Also check the change against `docs/DEEP_DATABASE_STYLE.md`, and treat a removed or weakened assertion as blocking.
+
+Your approval never replaces the human review that Core and Deep need. A change to a `.deep` or `.vibe` marker always needs a human reviewer, whatever its tier.
