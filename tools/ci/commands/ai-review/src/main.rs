@@ -32,6 +32,9 @@ use std::path::{Path, PathBuf};
 
 /// The first line of the comment, which is how `report` finds it again.
 const MARKER: &str = "<!-- ai-review -->";
+/// A file `prepare` leaves in the output directory when the pull request has
+/// moved past the commit this job is for. The later steps then do nothing.
+const SUPERSEDED: &str = "superseded";
 /// GitHub rejects a comment body over 65536 characters.
 const MAX_COMMENT_CHARS: usize = 60_000;
 
@@ -99,6 +102,22 @@ fn prepare() -> Result<()> {
     );
     fs::create_dir_all(&out)?;
     remove_stale(&out)?;
+    let superseded = out.join(SUPERSEDED);
+    if superseded.exists() {
+        fs::remove_file(&superseded)?;
+    }
+
+    // A job that waited behind another one, or a rerun of an old one, can be
+    // for a commit that the pull request has moved past. Reviewing it would
+    // spend a model run on a review that `report` then declines to post.
+    if let Ok(number) = env::var("PR_NUMBER") {
+        let current = current_head(&required_env("GITHUB_REPOSITORY")?, &number)?;
+        if current != head {
+            println!("the pull request has moved on to {current}; skipping this review");
+            fs::write(&superseded, "")?;
+            return Ok(());
+        }
+    }
 
     // Written straight to disk, because a diff is not always valid UTF-8.
     // `--text` and the two `--no-` flags, because the pull request's own
@@ -241,6 +260,15 @@ fn commentable_lines(diff: &str) -> BTreeMap<String, Vec<[u64; 2]>> {
 
 /// Removes what an earlier run left in `out`, so that an old review can never
 /// be posted as the review of this run.
+/// The pull request's head commit as GitHub has it now.
+fn current_head(repo: &str, number: &str) -> Result<String> {
+    ensure!(number.chars().all(|c| c.is_ascii_digit()), "PR_NUMBER must be a number");
+    let head = cmd!("gh", "api", format!("repos/{repo}/pulls/{number}"), "--jq", ".head.sha")
+        .read()
+        .context("failed to read the pull request's head")?;
+    Ok(head.trim().to_owned())
+}
+
 fn remove_stale(out: &Path) -> Result<()> {
     for name in ["review.json", "review-payload.json"] {
         let path = out.join(name);
@@ -267,6 +295,10 @@ fn toml_string(text: &str) -> Result<String> {
 
 fn review() -> Result<()> {
     let out = out_dir()?;
+    if out.join(SUPERSEDED).exists() {
+        println!("the pull request has moved on; nothing to review");
+        return Ok(());
+    }
     let model = fs::read_to_string(out.join("model.txt")).context("run `prepare` first")?;
     let output = out.join("review.json");
     remove_stale(&out)?;
@@ -573,6 +605,10 @@ fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
 
 fn report() -> Result<()> {
     let out = out_dir()?;
+    if out.join(SUPERSEDED).exists() {
+        println!("the pull request has moved on; nothing to post");
+        return Ok(());
+    }
     let meta: Value = serde_json::from_str(&fs::read_to_string(out.join("meta.json"))?)?;
     let review: Value = serde_json::from_str(&fs::read_to_string(out.join("review.json"))?)
         .context("the model's output is not JSON")?;
@@ -624,18 +660,13 @@ fn report() -> Result<()> {
 
     let repo = required_env("GITHUB_REPOSITORY")?;
     let number = required_env("PR_NUMBER")?;
-    ensure!(number.chars().all(|c| c.is_ascii_digit()), "PR_NUMBER must be a number");
     let pull = format!("repos/{repo}/pulls/{number}");
 
-    // A rerun of an old job must not replace the review of a newer commit.
-    let current = cmd!("gh", "api", &pull, "--jq", ".head.sha")
-        .read()
-        .context("failed to read the pull request's head")?;
-    if meta["head"].as_str() != Some(current.trim()) {
-        println!(
-            "the pull request has moved on to {}; not posting this review",
-            current.trim()
-        );
+    // The pull request may have moved on while the model ran. A review of an
+    // old commit must not replace the review of a newer one.
+    let current = current_head(&repo, &number)?;
+    if meta["head"].as_str() != Some(current.as_str()) {
+        println!("the pull request has moved on to {current}; not posting this review");
         return Ok(());
     }
 

@@ -42,11 +42,15 @@ jobs:
     timeout-minutes: 30
     # On the job, not the workflow, so that an event the `if` above skips, such
     # as an edit to the description, does not cancel a review that is running.
+    # Per commit, so that a rerun of an old job cannot cancel the review of a
+    # newer commit. A job for a commit that the pull request has moved past
+    # stops in `prepare`, before the model runs.
     concurrency:
-      group: ai-review-${{ github.event.pull_request.number }}
+      group: ai-review-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     permissions:
       contents: read
+      pull-requests: read
     env:
       PR_DIR: ${{ github.workspace }}/pr
       # Outside the workspace, so that checkout's clean step keeps the build cache.
@@ -75,6 +79,9 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          # Read-only, to ask whether this is still the pull request's head.
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: cargo ci other-workflows ai-review prepare
 
       # No GitHub token is in this step's environment.

@@ -4,13 +4,24 @@ These are the rules the automated AI reviewer applies to every pull request. The
 
 ## What blocks a merge
 
-Request changes only for these:
+Request changes only for a problem that this pull request introduces and that you can demonstrate. A blocking finding must state the trigger and the result: the input, state or sequence of steps that sets it off, and what then goes wrong. If you cannot state both, the finding is a NIT.
 
-- A bug: the change does something other than what it says, or breaks behavior that worked.
-- A security hole.
+Only these block:
+
+- A bug: on that trigger, the change does something other than what it says, or breaks behavior that worked.
+- A security hole: a named party, such as a client, a module author or a pull request author, can read, change or run something they should not, using only what this change allows. Say who and how.
 - Data loss or corruption, including on-disk formats and migrations.
 - A broken invariant, including one that a removed or loosened assertion used to check.
 - A deleted or weakened test, unless the pull request description says so and explains why.
+
+These do not block. Report them as NITs if they are worth saying:
+
+- Hardening and defence in depth: a second safeguard for a failure that needs something else to go wrong first, such as a misconfigured machine or a setting someone might add later.
+- A failure that takes an unusual action by a maintainer to set off, and that running the job again or pushing again puts right.
+- A comment, description or document that says more than the code does, when the code itself is sound.
+- A risk you can describe but cannot connect to a concrete trigger in this change.
+
+When you are unsure whether a finding meets this bar, it is a NIT. A wrong block costs the team more than a problem reported as a NIT, because the author reads every NIT.
 
 ## Everything else is a NIT
 
