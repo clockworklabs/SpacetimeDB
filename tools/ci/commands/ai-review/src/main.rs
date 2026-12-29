@@ -395,6 +395,15 @@ fn verify(out: &Path, model: &str, output: &Path) -> Result<()> {
         }
     }
 
+    // The first pass wrote its summary before the second pass ran, so it may
+    // still describe a lowered finding as a reason not to merge.
+    if lowered > 0 {
+        review["summary"] = json!(format!(
+            "{} (Written before a second pass lowered {lowered} of the blocking findings to NITs.)",
+            review["summary"].as_str().unwrap_or_default().trim()
+        ));
+    }
+
     // The verdict follows from the findings that are left, whatever the first
     // pass set it to.
     let blocking = review["findings"]
