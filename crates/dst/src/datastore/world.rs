@@ -5,13 +5,16 @@ use anyhow::Context as _;
 
 use spacetimedb_commitlog::SizeOnDisk;
 use spacetimedb_datastore::execution_context::Workload;
-use spacetimedb_datastore::traits::TxData;
+use spacetimedb_datastore::traits::{IsolationLevel, TxData};
 use spacetimedb_engine::error::DBError;
 use spacetimedb_engine::persistence::{DiskSizeFn, Durability as EngineDurability, Persistence};
 use spacetimedb_engine::relational_db::{MutTx, OwnerIdentity, RelationalDB};
+use spacetimedb_engine::update::{update_database, UpdateLogger, UpdateStep};
+use spacetimedb_lib::identity::AuthCtx;
 use spacetimedb_lib::{Identity, RawModuleDef};
 use spacetimedb_primitives::TableId;
 use spacetimedb_runtime::Handle;
+use spacetimedb_schema::auto_migrate::ponder_auto_migrate;
 use spacetimedb_schema::def::ModuleDef;
 use spacetimedb_schema::schema::{Schema, TableSchema};
 use spacetimedb_table::tiered::TieredStorageConfig;
@@ -162,7 +165,54 @@ impl Datastore {
                 format!("table {table}: {}", row_difference(&actual, &expected))
             })?;
         }
-        Ok(())
+        self.check_cache_policies("replay restores cache policies")
+    }
+
+    /// Move to `new`, which differs from the current plan only in cache
+    /// policies, the way a module update does: `update_database` in a
+    /// transaction of its own, rolled back if it fails, then committed.
+    ///
+    /// Returns the commit's data; the caller adopts `new` only on success.
+    pub(super) fn migrate(&self, new: &SchemaPlan) -> anyhow::Result<Arc<TxData>> {
+        assert!(self.tx.is_none(), "a migration runs in a transaction of its own");
+        let old_def = module_def(&self.schema)?;
+        let new_def = module_def(new)?;
+        let plan = ponder_auto_migrate(&old_def, &new_def).context("plan cache policy migration")?;
+        let db = self.db();
+        let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        let auth = AuthCtx::for_current(Identity::ZERO);
+        match update_database(db, &mut tx, auth, plan, &NoUpdateLog) {
+            Ok(UpdateStep::Done(_)) => {}
+            Ok(UpdateStep::RunManual(_)) => {
+                let _ = db.rollback_mut_tx(tx);
+                anyhow::bail!("a cache policy change planned a manual migration");
+            }
+            Err(err) => {
+                let _ = db.rollback_mut_tx(tx);
+                return Err(err);
+            }
+        }
+        let Some((_tx_offset, tx_data, _tx_metrics, _reducer)) = db.commit_tx(tx)? else {
+            anyhow::bail!("migration commit produced no transaction data");
+        };
+        Ok(tx_data)
+    }
+
+    /// The datastore's cache policy for every table matches the plan.
+    pub(super) fn check_cache_policies(&self, name: &'static str) -> anyhow::Result<()> {
+        let db = self.db();
+        let tx = db.begin_tx(Workload::Internal);
+        let actual: anyhow::Result<Vec<_>> = self
+            .table_ids
+            .values()
+            .map(|table_id| Ok(db.schema_for_table(&tx, *table_id)?.cache_policy))
+            .collect();
+        let _ = db.release_tx(tx);
+        let actual = actual?;
+        let expected: Vec<_> = self.schema.tables().map(|(_, table)| table.cache_policy).collect();
+        assert_always(actual == expected, name, || {
+            format!("datastore {actual:?}, plan {expected:?}")
+        })
     }
 
     /// Committed row counts, then every table's committed rows.
@@ -303,10 +353,20 @@ fn persistence(handle: InMemoryCommitlogHandle, runtime: Handle, table_storage: 
     Persistence::persistent(durability, disk_size, None, table_storage, runtime)
 }
 
-fn install_schema(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<()> {
+/// Module updates log progress for the database owner; DST has no one to tell.
+struct NoUpdateLog;
+
+impl UpdateLogger for NoUpdateLog {
+    fn info(&self, _: &str) {}
+}
+
+fn module_def(schema: &SchemaPlan) -> anyhow::Result<ModuleDef> {
     let raw_module_def = RawModuleDef::V10(to_raw_def(schema));
-    let module_def =
-        ModuleDef::try_from(raw_module_def).map_err(|e| anyhow::anyhow!("schema validation failed: {e}"))?;
+    ModuleDef::try_from(raw_module_def).map_err(|e| anyhow::anyhow!("schema validation failed: {e}"))
+}
+
+fn install_schema(db: &RelationalDB, schema: &SchemaPlan) -> anyhow::Result<()> {
+    let module_def = module_def(schema)?;
 
     db.with_auto_commit(Workload::Internal, |tx| -> Result<(), DBError> {
         for table_def in module_def.tables() {

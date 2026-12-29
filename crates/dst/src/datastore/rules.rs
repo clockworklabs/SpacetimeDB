@@ -9,7 +9,7 @@ use super::world::{row_difference, Datastore, OpenTx};
 use super::{is_storage_limit, normalize_rows, row_to_bytes, InsertOutcome, Row};
 
 use crate::harness::{always_enabled, assert_always, assert_sometimes, Choices, Rule};
-use crate::schema::{TableName, TablePlan, TypePlan};
+use crate::schema::{SchemaPlan, TableCachePolicy, TableName, TablePlan, TypePlan};
 
 /// Base weights come from the previous harness: outside a transaction, 99
 /// begin to 1 replay; inside one, 50 insert, 20 delete, 29 commit, 1 replay.
@@ -68,6 +68,21 @@ pub(super) const RULES: &[Rule<Datastore>] = &[
         when: always_enabled,
         run: scan,
     },
+    // A module update that changes a table's cache policy moves its pages
+    // and blobs between tiers' rules on commit.
+    Rule {
+        name: "migrate_cache_policy",
+        weight: 2,
+        required: false,
+        when: not_in_tx,
+        run: migrate_cache_policy,
+    },
+];
+
+const CACHE_POLICIES: [TableCachePolicy; 3] = [
+    TableCachePolicy::RequiredInMemory,
+    TableCachePolicy::RequiredOnDisk,
+    TableCachePolicy::NoRequirement,
 ];
 
 fn in_tx(world: &Datastore) -> bool {
@@ -216,6 +231,54 @@ fn commit(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
     );
     assert_always(actual == expected, "commit delta matches model", || {
         format!("datastore {actual:?}, model {expected:?}")
+    })
+}
+
+/// Change one table's cache policy through a module update, then check the
+/// datastore reports the plan's policies and kept every row.
+fn migrate_cache_policy(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
+    let index = choices.below("migrate.table", world.schema.table_count() as u64) as usize;
+    let table = world.schema.table_at(index).clone();
+    let old_policy = world.schema.table(&table).cache_policy;
+    // Tables with hash indexes must stay in memory; the plan rejects the rest.
+    let candidates: Vec<(TableCachePolicy, SchemaPlan)> = CACHE_POLICIES
+        .into_iter()
+        .filter(|policy| *policy != old_policy)
+        .filter_map(|policy| Some((policy, world.schema.with_cache_policy(&table, policy).ok()?)))
+        .collect();
+    assert_sometimes(candidates.is_empty(), "cache policy migration has no allowed policy");
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    // `below` returns less than the candidate count, a `usize`.
+    let pick = choices.below("migrate.policy", candidates.len() as u64) as usize;
+    let (new_policy, new_schema) = candidates.into_iter().nth(pick).expect("`pick` is below the count");
+
+    let result = world.migrate(&new_schema);
+    // Moving a table into a tier that is already full of required data fails.
+    let hit_limit = matches!(&result, Err(err) if is_storage_limit(err.as_ref()));
+    assert_sometimes(hit_limit, "cache policy migration hits a storage limit");
+    match result {
+        Ok(tx_data) => {
+            let delta = world.commit_delta(&tx_data);
+            assert_always(delta.tables.is_empty(), "cache policy migration changes no rows", || {
+                format!("table {table} {old_policy:?} -> {new_policy:?}: {delta:?}")
+            })?;
+            world.schema = new_schema;
+        }
+        Err(_) if hit_limit => {}
+        Err(err) => return Err(err.context(format!("migrate {table} {old_policy:?} -> {new_policy:?}"))),
+    }
+    world.check_cache_policies("datastore cache policies match the plan")?;
+    let rows = world.committed_rows(&table);
+    let hit_limit = matches!(&rows, Err(err) if is_storage_limit(err.as_ref()));
+    if hit_limit {
+        return Ok(());
+    }
+    let actual = rows?;
+    let expected = normalize_rows(world.model.committed_rows(&table));
+    assert_always(actual == expected, "cache policy migration keeps rows", || {
+        format!("table {table}: {}", row_difference(&actual, &expected))
     })
 }
 

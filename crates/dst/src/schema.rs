@@ -144,6 +144,16 @@ impl SchemaPlan {
             .map(|(name, _)| name)
     }
 
+    /// This plan with `table` moved to `policy`, if the table's indexes allow it.
+    pub fn with_cache_policy(&self, table: &TableName, policy: TableCachePolicy) -> Result<Self, PlanError> {
+        let mut tables = self.tables.clone();
+        tables
+            .get_mut(table)
+            .expect("table names come from this plan")
+            .cache_policy = policy;
+        Self::new(tables)
+    }
+
     /// Check every schema rule. [`SchemaPlan::new`] calls this, so a plan
     /// that exists is valid; call it again after editing a plan's tables.
     pub fn validate(&self) -> Result<(), PlanError> {
