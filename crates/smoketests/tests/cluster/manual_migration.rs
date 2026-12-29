@@ -26,6 +26,10 @@ public static partial class MIGRATION_CLASS
 {
     public static void Migrate(MigrationContext ctx)
     {
+        if (ctx.Dropped.Score.Id.Find(1) is not { Points: 10 })
+        {
+            throw new System.InvalidOperationException("the old row wasn't found through its `Id` index");
+        }
         foreach (var old in ctx.Dropped.Score.Iter())
         {
             ctx.Db.Score.Insert(new Score { Id = old.Id, Points = old.Points * 1_000_000_000_000UL });

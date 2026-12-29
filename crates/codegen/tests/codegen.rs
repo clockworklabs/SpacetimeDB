@@ -327,22 +327,74 @@ fn test_codegen_rust_migration() {
     insta::assert_snapshot!("codegen_rust_migration_migrate", unhash(&files.migrate.code));
 }
 
-/// `spacetime migrate generate` rebuilds the database's schema from the JSON of the server's
-/// `RawModuleDefV10`, and the migration it generates only runs if that rebuilt schema
-/// has the same hash as the server's own.
-#[test]
-fn migration_hash_survives_schema_endpoint_round_trip() {
+/// Rebuilds a schema the way `spacetime migrate generate` does: from the JSON of a `RawModuleDefV10`
+/// sent by the server's `schema?version=10` endpoint.
+fn round_trip_schema(raw: &spacetimedb_lib::db::raw_def::v10::RawModuleDefV10) -> ModuleDef {
     use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
     use spacetimedb_lib::de::serde::DeserializeWrapper;
     use spacetimedb_lib::sats::serde::SerdeWrapper;
 
-    let old = compiled_module();
-    // What the server's `schema?version=10` endpoint sends.
-    let json = serde_json::to_string(&SerdeWrapper(RawModuleDefV10::from(old.clone()))).unwrap();
-    // What the CLI does with it.
+    let json = serde_json::to_string(&SerdeWrapper(raw)).unwrap();
     let DeserializeWrapper::<RawModuleDefV10>(raw) = serde_json::from_str(&json).unwrap();
-    let rebuilt: ModuleDef = raw.try_into().unwrap();
-    assert_eq!(hash_value(&rebuilt), hash_value(old));
+    raw.try_into().unwrap()
+}
+
+/// The migration `spacetime migrate generate` writes only runs if the schema it rebuilt from the
+/// server's has the same hash as the server's own. That holds for the raw def the module was
+/// validated from, which the CLI asks for with `accessor_names=true`, and for the converted
+/// `ModuleDef` that servers without that parameter send.
+#[test]
+fn migration_hash_survives_schema_endpoint_round_trip() {
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
+
+    for old in [compiled_module(), compiled_typescript_module()] {
+        let kept = old
+            .raw_def_v10()
+            .expect("a V10 module keeps the raw def it was validated from");
+        assert_eq!(hash_value(round_trip_schema(kept)), hash_value(old));
+        let converted = RawModuleDefV10::from(old.clone());
+        assert_eq!(hash_value(round_trip_schema(&converted)), hash_value(old));
+    }
+}
+
+/// The raw def the CLI asks for keeps the accessors of every table, column and index, so a
+/// migration declares the old tables with the names the module gave them.
+#[test]
+fn schema_endpoint_round_trip_keeps_accessor_names() {
+    // TypeScript's accessors are camelCase and its canonical names snake_case.
+    let old = compiled_typescript_module();
+    assert!(
+        old.tables()
+            .flat_map(|table| &table.columns)
+            .any(|column| column.accessor_name != column.name),
+        "the module should have a column whose accessor differs from its canonical name"
+    );
+
+    let rebuilt = round_trip_schema(old.raw_def_v10().unwrap());
+    for table in old.tables() {
+        let rebuilt_table = rebuilt.table(&table.name).unwrap();
+        assert_eq!(rebuilt_table.accessor_name, table.accessor_name);
+        let accessors = |table: &spacetimedb_schema::def::TableDef| {
+            table
+                .columns
+                .iter()
+                .map(|c| c.accessor_name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            accessors(rebuilt_table),
+            accessors(table),
+            "columns of `{}`",
+            table.name
+        );
+        for (name, index) in &table.indexes {
+            assert_eq!(
+                rebuilt_table.indexes[name].accessor_name, index.accessor_name,
+                "index `{name}` of `{}`",
+                table.name
+            );
+        }
+    }
 }
 
 /// Only a changed table has a new version to copy rows into, so the example in `migrate` uses one,
