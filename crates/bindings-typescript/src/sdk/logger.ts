@@ -156,5 +156,12 @@ export const stdbLogger = (
   if (!shouldLog(level)) {
     return;
   }
-  globalLogger(level, resolveLazy(message), ...args.map(resolveLazy));
+  const resolvedMessage = resolveLazy(message);
+  const resolvedArgs = args.map(resolveLazy);
+  try {
+    globalLogger(level, resolvedMessage, ...resolvedArgs);
+  } catch {
+    // A throwing custom logger must not break the SDK or lose the log.
+    consoleLogger(level, resolvedMessage, ...resolvedArgs);
+  }
 };

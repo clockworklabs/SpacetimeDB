@@ -86,6 +86,23 @@ describe('logger', () => {
     expect(lazyMessage).not.toHaveBeenCalled();
   });
 
+  test('a throwing logger falls back to consoleLogger', () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const lazyMessage = vi.fn(() => 'lazy message');
+
+    setGlobalLogger(() => {
+      throw new Error('logger failed');
+    });
+
+    expect(() => stdbLogger('error', lazyMessage)).not.toThrow();
+    expect(lazyMessage).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining('ERROR%c lazy message'),
+      expect.any(String),
+      expect.any(String)
+    );
+  });
+
   test('consoleLogger restores the default output', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
