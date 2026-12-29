@@ -113,6 +113,9 @@
     <WasmImport Include="spacetime_10.5!datastore_clear" />
 
     <WasmImport Include="spacetime_10.6!env_get" />
+    <WasmImport Include="spacetime_10.8!procedure_http_stream_open" />
+    <WasmImport Include="spacetime_10.8!procedure_http_stream_read" />
+    <WasmImport Include="spacetime_10.8!procedure_http_stream_close" />
 
     <CustomLinkerArg Include="-DSPACETIMEDB_WASM_AOT" />
   </ItemGroup>

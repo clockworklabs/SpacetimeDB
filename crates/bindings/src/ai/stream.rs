@@ -23,7 +23,11 @@ impl ChatStream {
     fn read_text(&mut self) -> Result<Option<String>, AiError> {
         let Some(body) = &mut self.body else { return Ok(None) };
         loop {
-            let Some(end) = self.pending.windows(2).position(|pair| pair == b"\n\n") else {
+            let end = self.pending.windows(2).position(|pair| pair == b"\n\n");
+            if end.unwrap_or(self.pending.len()) > 1024 * 1024 {
+                return Err(upstream_error("Chat event too large."));
+            }
+            let Some(end) = end else {
                 let chunk = body
                     .next()
                     .ok_or_else(|| upstream_error("Incomplete chat stream."))?
@@ -51,6 +55,17 @@ impl ChatStream {
             let choice = &chunk["choices"][0];
             if !chunk["error"].is_null() || choice["finish_reason"] == "error" {
                 return Err(reply_error(&chunk["error"], 502, self.direct));
+            }
+            let choices = chunk["choices"]
+                .as_array()
+                .ok_or_else(|| upstream_error("Missing chat choices."))?;
+            if choices.len() > 1
+                || (!choices.is_empty() && !choice.is_object())
+                || choice.get("index").is_some_and(|i| i.as_f64() != Some(0.0))
+                || (!choice["finish_reason"].is_null()
+                    && choice["finish_reason"].as_str().is_none_or(|s| s.trim().is_empty()))
+            {
+                return Err(upstream_error("Invalid chat choice."));
             }
             if let Some(reason) = choice["finish_reason"].as_str() {
                 self.reply.finish_reason = reason.to_owned();

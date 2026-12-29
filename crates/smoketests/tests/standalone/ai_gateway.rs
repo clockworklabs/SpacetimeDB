@@ -1,4 +1,4 @@
-use axum::http::Uri;
+use axum::http::{header, Uri};
 use spacetimedb_smoketests::{require_local_server, workspace_root, Smoketest};
 use std::sync::mpsc;
 
@@ -8,8 +8,25 @@ fn test_ai_call_goes_to_the_configured_gateway() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (requests_tx, requests) = mpsc::channel();
     let gateway = axum::Router::new().fallback(move |uri: Uri, body: String| {
-        requests_tx.send((uri.to_string(), body)).unwrap();
-        async { r#"{"choices":[{"message":{"content":"hello"}}]}"# }
+        let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let streaming = request["stream"] == true;
+        requests_tx.send((uri.to_string(), request)).unwrap();
+        async move {
+            if streaming {
+                let events = concat!(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\" second\",\"tool_calls\":[",
+                    "{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                    "data: {\"choices\":[],\"usage\":{\"energy_tev\":10}}\n\ndata: [DONE]\n\n"
+                );
+                ([(header::CONTENT_TYPE, "text/event-stream")], events)
+            } else {
+                (
+                    [(header::CONTENT_TYPE, "application/json")],
+                    r#"{"choices":[{"message":{"content":"hello"}}]}"#,
+                )
+            }
+        }
     });
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
@@ -30,5 +47,15 @@ fn test_ai_call_goes_to_the_configured_gateway() {
     assert!(String::from_utf8_lossy(&reply.stdout).contains("hello"), "{reply:?}");
     let (uri, body) = requests.try_recv().unwrap();
     assert_eq!(uri, "/ai/v1/chat/completions");
-    assert!(body.contains("fake/model"), "{body}");
+    assert_eq!(body["model"], "fake/model");
+
+    // The procedure checks both text fragments, the tool arguments, and the final charge.
+    let reply = test.call_output("complete", &[]);
+    assert!(
+        String::from_utf8_lossy(&reply.stdout).contains("tool_calls"),
+        "{reply:?}"
+    );
+    let (uri, body) = requests.try_recv().unwrap();
+    assert_eq!(uri, "/ai/v1/chat/completions");
+    assert_eq!(body["stream"], true);
 }

@@ -33,6 +33,96 @@ public class AiTests
         return call(procedure.Ai);
     }
 
+    [Fact]
+    public void ChatStreamCases()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "chat-stream.json");
+        foreach (var test in JsonNode.Parse(File.ReadAllText(file))!.AsArray())
+        {
+            var events =
+                ": ping\r\n\r\n"
+                + string.Concat(test!["events"]!.AsArray().Select(e => $"data: {e}\r\n\r\n"));
+            using var chat = Call(events, ai => ai.ChatStream(Hi)).UnwrapOrThrow();
+            Assert.True(sent!["stream"]!.GetValue<bool>());
+            if (test["error"] is { } error)
+            {
+                Assert.Equal(error.ToString(), chat.Reply().Match<string?>(_ => null, e => e.Code));
+                continue;
+            }
+            if (test["text"] is { } text)
+            {
+                Assert.Equal("Hi 🌍", chat.ReadNext().UnwrapOrThrow());
+                var reply = chat.Reply().UnwrapOrThrow();
+                Assert.Equal(text.ToString(), reply.Text);
+                Assert.Equal(new ToolCall("a", "get", "{}"), Assert.Single(reply.ToolCalls));
+                Assert.Equal(2, reply.Usage.EnergyTev);
+            }
+            else
+                Assert.True(chat.Reply().UnwrapOrThrow().Usage.BillingPending);
+        }
+    }
+
+    [Fact]
+    public void SplitUtf8AndEarlyDispose()
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"🌍\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n"
+        );
+        var offset = 0;
+        var closed = 0;
+        using var stream = new ChatStream(
+            new HttpStream(default, () => [bytes[offset++]], () => closed++),
+            false
+        );
+        Assert.Equal("🌍", stream.ReadNext().UnwrapOrThrow());
+        Assert.True(offset < bytes.Length);
+        stream.Dispose();
+        stream.Dispose();
+        Assert.Equal(1, closed);
+        Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Fact]
+    public void DirectStreamReportsJsonErrors()
+    {
+        var http = new HttpClient(_ => new HttpResponse(
+            200,
+            HttpVersion.Http11,
+            [new HttpHeader("content-type", "Application/JSON; charset=utf-8")],
+            HttpBody.FromString("""{"error":{"code":429,"message":"slow down"}}""")
+        ));
+        var result = new Ai(http).OpenRouter("mine").ChatStream(Hi);
+        Assert.Equal("rate_limit_exceeded", result.Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Fact]
+    public void ClosedChatCannotFinish()
+    {
+        using var stream = Call(
+                "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                ai => ai.ChatStream(Hi)
+            )
+            .UnwrapOrThrow();
+        stream.Dispose();
+        Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Theory]
+    [InlineData("{\"stream\":true}")]
+    [InlineData("{\"n\":2}")]
+    public void InvalidOptionsFailBeforeSending(string extra)
+    {
+        var request = new ChatRequest
+        {
+            Model = "a/b",
+            Messages = [],
+            Extra = JsonNode.Parse(extra)!.AsObject(),
+        };
+        var result = Call("{}", ai => ai.Chat(request));
+        Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
+        Assert.Null(sent);
+    }
+
     private void AssertSent(string expected) =>
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), sent), sent?.ToJsonString());
 
@@ -61,13 +151,15 @@ public class AiTests
     public void BillingCanFinishAfterTheReply()
     {
         var chat = Call(
-            """{"choices":[{"message":{"content":"hi"}}],"usage":{"billing_pending":true}}""",
-            ai => ai.Chat(Hi)
-        ).UnwrapOrThrow();
+                """{"choices":[{"message":{"content":"hi"}}],"usage":{"billing_pending":true}}""",
+                ai => ai.Chat(Hi)
+            )
+            .UnwrapOrThrow();
         var embed = Call(
-            """{"data":[{"embedding":[1]}],"usage":{"billing_pending":true}}""",
-            ai => ai.Embed(new() { Model = "e/m", Input = ["a"] })
-        ).UnwrapOrThrow();
+                """{"data":[{"embedding":[1]}],"usage":{"billing_pending":true}}""",
+                ai => ai.Embed(new() { Model = "e/m", Input = ["a"] })
+            )
+            .UnwrapOrThrow();
         Assert.True(chat.Usage.BillingPending);
         Assert.True(embed.Usage.BillingPending);
     }

@@ -1,3 +1,4 @@
+import fixtures from '../../bindings/tests/chat-stream.json';
 import { expect, test, vi } from 'vitest';
 
 vi.mock('../src/server/runtime', () => ({ sys: {} }));
@@ -231,6 +232,7 @@ test('direct streams use the developer key and release the body on break', () =>
     break;
   }
   expect(close).toHaveBeenCalledOnce();
+  expect(() => stream.reply()).toThrow('Incomplete');
   expect(fetchStreaming).toHaveBeenCalledWith(
     'https://openrouter.ai/api/v1/chat/completions',
     expect.objectContaining({
@@ -252,4 +254,35 @@ test('chatStream preserves a JSON error returned with HTTP 200', () => {
       message: 'OpenRouter: slow down',
     })
   );
+});
+
+test.each<Record<string, number | boolean>>([{ stream: true }, { n: 2 }])(
+  'rejects conflicting options before sending chat (%j)',
+  extra => {
+    const { ai, fetch } = aiWithReply({});
+    expect(() => ai.chat({ model: 'm', messages: [], extra })).toThrow(AiError);
+    expect(fetch).not.toHaveBeenCalled();
+  }
+);
+test.each(fixtures)('chat stream fixture %#', fixture => {
+  const { ai, close } = streamAi(
+    ': ping\r\n\r\n' +
+      fixture.events.map(x => 'data: ' + x + '\r\n\r\n').join('')
+  );
+  const stream = ai.chatStream({ model: 'm', messages: [] });
+  if (fixture.error) {
+    expect(() => stream.reply()).toThrow(
+      expect.objectContaining({ code: fixture.error })
+    );
+  } else {
+    const reply = stream.reply();
+    if (fixture.text) {
+      expect(reply.text).toBe(fixture.text);
+      expect(reply.tool_calls).toEqual([
+        { id: 'a', name: 'get', arguments: '{}' },
+      ]);
+      expect(reply.usage.energy_tev).toBe(fixture.energy);
+    } else expect(reply.usage.billing_pending).toBe(true);
+  }
+  expect(close).toHaveBeenCalledOnce();
 });

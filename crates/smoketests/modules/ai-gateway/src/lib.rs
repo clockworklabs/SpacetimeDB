@@ -45,3 +45,22 @@ pub fn stream(ctx: &mut ProcedureContext) {
         tx.db.writes().insert(Write { marker: "old".into() });
     });
 }
+
+#[procedure]
+pub fn complete(ctx: &mut ProcedureContext) -> String {
+    let mut chat = ctx
+        .ai
+        .chat_stream(&ChatRequest {
+            model: "fake/model".into(),
+            messages: vec![ChatMessage::user("hi")],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(chat.next().unwrap().unwrap(), "first");
+    let reply = chat.reply().unwrap();
+    assert_eq!(reply.text.as_deref(), Some("first second"));
+    assert_eq!(reply.tool_calls[0].arguments, "{}");
+    assert_eq!(reply.usage.energy_tev, 10.0);
+    assert!(!reply.usage.billing_pending);
+    reply.finish_reason
+}

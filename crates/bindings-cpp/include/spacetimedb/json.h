@@ -47,6 +47,7 @@ public:
         return value;
     }
 
+    bool is_null() const { return type_ == Type::Null; }
     bool is_object() const { return type_ == Type::Object; }
     bool is_true() const { return type_ == Type::Bool && bool_; }
     bool is_array() const { return type_ == Type::Array; }

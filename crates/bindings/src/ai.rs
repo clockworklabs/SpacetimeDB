@@ -32,6 +32,7 @@ impl Ai {
     }
 
     pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
+        check_options(req)?;
         parse_chat_reply(self.post("chat/completions", chat_body(req))?)
     }
 
@@ -41,6 +42,7 @@ impl Ai {
 
     /// Reads text as it arrives. The stream owns the response so you can commit between reads.
     pub fn chat_stream(&self, req: &ChatRequest) -> Result<ChatStream, AiError> {
+        check_options(req)?;
         let mut body = chat_body(req);
         body["stream"] = true.into();
         let request = self.request("chat/completions", body)?;
@@ -61,6 +63,9 @@ impl Ai {
             let mut bytes = Vec::new();
             for chunk in body {
                 bytes.extend_from_slice(&chunk.map_err(|err| upstream_error(err.to_string()))?);
+                if bytes.len() > 1024 * 1024 {
+                    return Err(upstream_error("Response too large."));
+                }
             }
             let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
             return Err(reply_error(&reply["error"], status.as_u16(), direct));
@@ -299,6 +304,18 @@ fn with_extra(mut body: Json, extra: &Option<JsonObject>) -> Json {
         body[name] = value.clone();
     }
     body
+}
+
+fn check_options(req: &ChatRequest) -> Result<(), AiError> {
+    if let Some(extra) = &req.extra {
+        if extra.contains_key("stream") || extra.get("n").is_some_and(|n| !n.is_null() && n.as_f64() != Some(1.0)) {
+            return Err(AiError {
+                code: "invalid_request".into(),
+                message: "Use chat_stream for streaming and request one choice.".into(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn chat_body(req: &ChatRequest) -> Json {

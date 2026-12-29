@@ -118,6 +118,32 @@ internal static partial class FFI
 #endif
     ;
 
+    const string StdbNamespace10_8 =
+#if NET10_0_OR_GREATER
+        "spacetime_10.8"
+#else
+        "bindings"
+#endif
+    ;
+
+    [WasmImportLinkage]
+    [LibraryImport(StdbNamespace10_8)]
+    public static partial Errno procedure_http_stream_open(
+        ReadOnlySpan<byte> request,
+        int request_len,
+        ReadOnlySpan<byte> body,
+        int body_len,
+        out BytesSourcePair result
+    );
+
+    [WasmImportLinkage]
+    [LibraryImport(StdbNamespace10_8)]
+    public static partial Errno procedure_http_stream_read(uint id, out BytesSource chunk);
+
+    [WasmImportLinkage]
+    [LibraryImport(StdbNamespace10_8)]
+    public static partial void procedure_http_stream_close(uint id);
+
     [WasmImportLinkage]
     [LibraryImport(StdbNamespace10_6)]
     public static unsafe partial CheckedStatus env_get(

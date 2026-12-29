@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <utility>
 #include <string>
 #include <vector>
 #include <optional>
@@ -190,6 +191,30 @@ struct HttpResponse {
     HttpBody body;
 };
 
+class HttpStream {
+    uint32_t id_ = 0;
+
+public:
+    HttpResponse response{};
+    HttpStream() = default;
+    HttpStream(HttpResponse head, uint32_t id) : id_(id), response(std::move(head)) {}
+    HttpStream(HttpStream&& other) noexcept
+        : id_(std::exchange(other.id_, 0)), response(std::move(other.response)) {}
+    HttpStream& operator=(HttpStream&& other) noexcept {
+        if (this != &other) {
+            close();
+            id_ = std::exchange(other.id_, 0);
+            response = std::move(other.response);
+        }
+        return *this;
+    }
+    ~HttpStream() { close(); }
+
+    void close();
+    // An empty chunk marks the end of the response.
+    Outcome<std::vector<uint8_t>> read();
+};
+
 /**
  * @brief HTTP client for making outbound HTTP requests via the host
  *
@@ -298,13 +323,8 @@ public:
      * }
      * @endcode
      */
-    Outcome<HttpResponse> send(const HttpRequest& request) {
-        // Implemented in http_client_impl.h to avoid circular dependencies
-        return SendImpl(request);
-    }
-
-private:
-    Outcome<HttpResponse> SendImpl(const HttpRequest& request);
+    Outcome<HttpResponse> send(const HttpRequest& request);
+    Outcome<HttpStream> send_streaming(const HttpRequest& request);
 };
 
 } // namespace SpacetimeDB

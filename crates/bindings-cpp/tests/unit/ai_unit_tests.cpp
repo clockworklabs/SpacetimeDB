@@ -1,4 +1,5 @@
 #include "test_harness.h"
+#include <fstream>
 
 #include "spacetimedb/ai.h"
 
@@ -112,4 +113,116 @@ TEST_CASE(ai_openrouter_errors_have_our_codes) {
     ASSERT_EQ(std::string("OpenRouter: no"), refused.message);
     ASSERT_EQ(std::string("rate_limit_exceeded"), error(200, R"({"error":{"code":429,"message":"x"}})").code);
     ASSERT_EQ(std::string("timeout"), error(504, "<html>").code);
+}
+
+namespace {
+std::string events;
+size_t offset;
+int opens;
+int closes;
+bool split;
+bool json_response;
+}
+
+extern "C" Status procedure_http_stream_open(const uint8_t*, size_t, const uint8_t* body, size_t len, BytesSource out[2]) {
+    ASSERT_TRUE(json(std::string_view(reinterpret_cast<const char*>(body), len))["stream"].is_true());
+    ++opens;
+    offset = 0;
+    out[0] = BytesSource{1};
+    out[1] = BytesSource{42};
+    return Status{0};
+}
+
+extern "C" Status procedure_http_stream_read(uint32_t id, BytesSource* out) {
+    ASSERT_EQ(42u, id);
+    *out = BytesSource{offset < events.size() ? 2u : 0u};
+    return Status{0};
+}
+
+extern "C" void procedure_http_stream_close(uint32_t id) {
+    ASSERT_EQ(42u, id);
+    ++closes;
+}
+
+std::vector<uint8_t> SpacetimeDB::Internal::ConsumeBytes(BytesSource source) {
+    if (source.inner == 1) {
+        wire::HttpResponse head{};
+        head.code = 200;
+        if (json_response) {
+            std::string type = "Application/JSON; charset=utf-8";
+            head.headers.entries.push_back({"content-type", {type.begin(), type.end()}});
+        }
+        bsatn::Writer writer;
+        bsatn::serialize(writer, head);
+        return writer.take_buffer();
+    }
+    ASSERT_EQ(2u, source.inner);
+    auto start = offset;
+    offset = split ? offset + 1 : events.size();
+    return {events.begin() + start, events.begin() + offset};
+}
+
+TEST_CASE(ai_stream_cases) {
+    std::ifstream file("/chat-stream.json");
+    ASSERT_TRUE(file.good());
+    auto fixtures = json(std::string(std::istreambuf_iterator<char>(file), {}));
+    Ai ai;
+    for (bool split_bytes : {false, true}) {
+        split = split_bytes;
+        for (const auto& test : fixtures.items()) {
+            events = ": ping\r\n\r\n";
+            for (const auto& event : test["events"].items()) events += "data: " + event.as_string().value() + "\r\n\r\n";
+            auto opened = ai.chat_stream({});
+            ASSERT_TRUE(opened.is_ok());
+            auto stream = std::move(opened.unwrap());
+            if (test["text"].as_string()) {
+                auto fragment = stream.next();
+                ASSERT_EQ(std::string("Hi 🌍"), fragment.unwrap().value());
+                if (split) ASSERT_TRUE(offset < events.size());
+            }
+            auto answer = stream.reply();
+            if (auto error = test["error"].as_string()) {
+                ASSERT_TRUE(answer.is_err());
+                ASSERT_EQ(*error, answer.unwrap_err().code);
+            } else if (auto text = test["text"].as_string()) {
+                const auto& reply = answer.unwrap();
+                ASSERT_EQ(*text, reply.text.value());
+                ASSERT_EQ(std::string("{}"), reply.tool_calls.at(0).arguments);
+                ASSERT_EQ(2.0, reply.usage.energy_tev);
+            } else {
+                ASSERT_TRUE(answer.unwrap().usage.billing_pending);
+            }
+        }
+    }
+}
+
+TEST_CASE(ai_stream_closes_once) {
+    static_assert(!std::is_copy_constructible_v<ChatStream>);
+    auto before = closes;
+    {
+        auto opened = Ai{}.chat_stream({});
+        auto stream = std::move(opened.unwrap());
+        stream.close();
+        ASSERT_TRUE(stream.reply().is_err());
+    }
+    ASSERT_EQ(before + 1, closes);
+}
+
+TEST_CASE(ai_invalid_options_fail_before_sending) {
+    auto before = opens;
+    for (auto extra : {json(R"({"stream":true})"), json(R"({"n":2})")}) {
+        ChatRequest request{.extra = extra};
+        auto result = Ai{}.chat_stream(request);
+        ASSERT_EQ(std::string("invalid_request"), result.unwrap_err().code);
+    }
+    ASSERT_EQ(before, opens);
+}
+
+TEST_CASE(ai_direct_stream_reports_json_errors) {
+    events = R"({"error":{"code":429,"message":"slow down"}})";
+    json_response = true;
+    auto result = Ai{}.openrouter("mine").chat_stream({});
+    json_response = false;
+    ASSERT_TRUE(result.is_err());
+    ASSERT_EQ(std::string("rate_limit_exceeded"), result.unwrap_err().code);
 }

@@ -99,7 +99,7 @@ const OPENROUTER_TIMEOUT = TimeDuration.fromMillis(180_000);
 
 function chatBody(req: ChatRequest) {
   const { extra, messages, tools, tool_choice, ...fields } = req;
-  return {
+  const body: Record<string, unknown> = {
     ...fields,
     messages: messages.map(({ tool_calls, ...message }) => ({
       ...message,
@@ -119,6 +119,13 @@ function chatBody(req: ChatRequest) {
         : tool_choice,
     ...extra,
   };
+  if ('stream' in body || (body.n != null && body.n !== 1)) {
+    throw new AiError(
+      'invalid_request',
+      'Use chatStream for streaming and request one choice.'
+    );
+  }
+  return body;
 }
 
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -283,6 +290,7 @@ function chatReply(body: any): ChatReply {
 export interface ChatStream extends Iterable<string> {
   /** Read the rest of the stream and return the assembled reply. */
   reply(): ChatReply;
+  /** A loop break also closes the response. The gateway can still charge for a completed call. */
   close(): void;
 }
 
@@ -295,8 +303,11 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
     .toLowerCase();
   if (!response.ok || type === 'application/json') {
     let body = '';
-    for (const chunk of response)
+    for (const chunk of response) {
       body += decoder.decode(chunk, { stream: true });
+      if (body.length > 1024 * 1024)
+        throw new AiError('upstream_error', 'Response too large.');
+    }
     let error;
     try {
       error = JSON.parse(body + decoder.decode())?.error;
@@ -320,6 +331,11 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
           pending + decoder.decode(bytes, { stream: true })
         ).split(/\r?\n\r?\n/);
         pending = events.pop()!;
+        if (
+          pending.length > 1024 * 1024 ||
+          events.some(event => event.length > 1024 * 1024)
+        )
+          throw new AiError('upstream_error', 'Chat event too large.');
         for (const event of events) {
           const data = event
             .split(/\r?\n/)
@@ -344,6 +360,16 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
           if (last.error || choice?.finish_reason === 'error') {
             throw replyError(last.error, 502, direct);
           }
+          if (
+            !Array.isArray(last.choices) ||
+            last.choices.length > 1 ||
+            (last.choices.length &&
+              (!choice ||
+                (choice.index !== undefined && choice.index !== 0))) ||
+            (choice?.finish_reason != null &&
+              !string(choice.finish_reason).trim())
+          )
+            throw new AiError('upstream_error', 'Invalid chat choice.');
           if (last.usage) usage = last.usage;
           reason = string(choice?.finish_reason) || reason;
           const delta = choice?.delta;

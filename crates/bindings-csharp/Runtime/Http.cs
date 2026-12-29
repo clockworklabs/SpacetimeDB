@@ -324,24 +324,7 @@ public sealed class HttpClient
             if (Validate(request, out var timeout) is { } error)
                 return Result<HttpResponse, HttpError>.Err(error);
 
-            var requestWire = new HttpRequestWire
-            {
-                Method = ToWireMethod(request.Method),
-                Headers = new HttpHeadersWire
-                {
-                    Entries = [.. request.Headers.Select(ToWireHeader)],
-                },
-                Timeout = timeout is null
-                    ? null
-                    : new HttpTimeoutWire { Timeout = (TimeDuration)timeout.Value },
-                Uri = request.Uri,
-                Version = ToWireVersion(request.Version),
-            };
-
-            var requestBytes = IStructuralReadWrite.ToBytes(
-                new HttpRequestWire.BSATN(),
-                requestWire
-            );
+            var requestBytes = EncodeRequest(request, timeout);
             var bodyBytes = request.Body.ToBytes();
 
             var status = FFI.procedure_http_request(
@@ -395,6 +378,81 @@ public sealed class HttpClient
 #endif
     }
 
+    [SuppressMessage(
+        "Performance",
+        "CA1822",
+        Justification = "Managed tests use the instance responder."
+    )]
+    internal HttpStream OpenStream(HttpRequest request)
+    {
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+        var response = Send(request).UnwrapOrElse(error => throw error);
+        var bytes = response.Body.Bytes;
+        return new(
+            response,
+            () =>
+            {
+                var chunk = bytes;
+                bytes = null;
+                return chunk;
+            },
+            () => { }
+        );
+#else
+        if (Validate(request, out var timeout) is { } error)
+            throw error;
+        var wire = EncodeRequest(request, timeout);
+        var body = request.Body.Bytes;
+        var status = FFI.procedure_http_stream_open(
+            wire,
+            wire.Length,
+            body,
+            body.Length,
+            out var pair
+        );
+        CheckStreamStatus(status, pair.A);
+        var id = pair.B.Handle;
+        try
+        {
+            using var metadata = pair.A.Consume(ref responseWireBuffer);
+            var (code, version, headers) = FromWireResponse(
+                FromBytes(new HttpResponseWire.BSATN(), metadata)
+            );
+            return new(
+                new(code, version, headers, HttpBody.Empty),
+                () =>
+                {
+                    var status = FFI.procedure_http_stream_read(id, out var source);
+                    CheckStreamStatus(status, source);
+                    if (source == BytesSource.INVALID)
+                        return null;
+                    using var chunk = source.Consume(ref responseBodyBuffer);
+                    return chunk.ToArray();
+                },
+                () => FFI.procedure_http_stream_close(id)
+            );
+        }
+        catch
+        {
+            FFI.procedure_http_stream_close(id);
+            throw;
+        }
+#endif
+    }
+
+#if !NET10_0_OR_GREATER || SPACETIMEDB_WASM_RUNTIME
+    private static void CheckStreamStatus(Errno status, BytesSource source)
+    {
+        if (status == Errno.HTTP_ERROR)
+        {
+            using var bytes = source.Consume(ref errorWireBuffer);
+            throw new HttpError(FromBytes(new SpacetimeDB.BSATN.String(), bytes));
+        }
+        if (status != Errno.OK)
+            throw new HttpError(FFI.ErrnoHelpers.ToException(status).Message);
+    }
+#endif
+
     // Checks a request before it is sent, in both WASM and managed test builds. The timeout
     // is clamped to 180 seconds; the host clamps too, but doing it here keeps C# behavior
     // aligned with the Rust docs.
@@ -420,6 +478,22 @@ public sealed class HttpClient
     }
 
 #if !NET10_0_OR_GREATER || SPACETIMEDB_WASM_RUNTIME
+    private static byte[] EncodeRequest(HttpRequest request, TimeSpan? timeout)
+    {
+        var requestWire = new HttpRequestWire
+        {
+            Method = ToWireMethod(request.Method),
+            Headers = new HttpHeadersWire { Entries = [.. request.Headers.Select(ToWireHeader)] },
+            Timeout = timeout is null
+                ? null
+                : new HttpTimeoutWire { Timeout = (TimeDuration)timeout.Value },
+            Uri = request.Uri,
+            Version = ToWireVersion(request.Version),
+        };
+
+        return IStructuralReadWrite.ToBytes(new HttpRequestWire.BSATN(), requestWire);
+    }
+
     private static T FromBytes<T>(IReadWrite<T> rw, MemoryStream ms)
     {
         using var reader = new BinaryReader(ms);
@@ -536,4 +610,21 @@ public sealed class HttpClient
         return (responseWire.Code, version, headers);
     }
 #endif
+}
+
+internal sealed class HttpStream(HttpResponse response, Func<byte[]?> read, Action close)
+    : IDisposable
+{
+    internal HttpResponse Response { get; } = response;
+    private bool closed;
+
+    internal byte[]? Read() => closed ? null : read();
+
+    public void Dispose()
+    {
+        if (closed)
+            return;
+        closed = true;
+        close();
+    }
 }

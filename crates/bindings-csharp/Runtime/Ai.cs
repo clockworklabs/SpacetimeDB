@@ -115,7 +115,11 @@ public sealed class EmbedRequest
     public JsonObject? Extra { get; init; }
 }
 
-public readonly record struct EmbedUsage(ulong PromptTokens, double EnergyTev, bool BillingPending = false);
+public readonly record struct EmbedUsage(
+    ulong PromptTokens,
+    double EnergyTev,
+    bool BillingPending = false
+);
 
 public sealed class EmbedReply
 {
@@ -137,7 +141,7 @@ public sealed class AiError(string code, string message) : Exception(message)
 }
 
 [Experimental("STDB_UNSTABLE")]
-public sealed class Ai
+public sealed partial class Ai
 {
     /// <summary>The longest that <c>ctx.Http</c> allows.</summary>
     private static readonly TimeSpan OpenRouterTimeout = TimeSpan.FromSeconds(180);
@@ -161,7 +165,7 @@ public sealed class Ai
     public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
         Call(() => ParseEmbedReply(Post("embeddings", EmbedBody(request))));
 
-    private static Result<T, AiError> Call<T>(Func<T> call)
+    internal static Result<T, AiError> Call<T>(Func<T> call)
     {
         try
         {
@@ -171,12 +175,16 @@ public sealed class Ai
         {
             return error;
         }
+        catch (HttpError error)
+        {
+            return UpstreamError(error.Message);
+        }
     }
 
-    private JsonNode? Post(string path, JsonObject body)
+    private HttpRequest Request(string path, JsonObject body)
     {
         var content = HttpBody.FromString(body.ToJsonString());
-        var request = openRouterKey is null
+        return openRouterKey is null
             ? new HttpRequest
             {
                 Uri = $"https://ai.spacetime.internal/v1/{path}",
@@ -195,7 +203,12 @@ public sealed class Ai
                 Body = content,
                 Timeout = OpenRouterTimeout,
             };
-        var response = http.Send(request).UnwrapOrElse(error => throw UpstreamError(error.Message));
+    }
+
+    private JsonNode? Post(string path, JsonObject body)
+    {
+        var response = http.Send(Request(path, body))
+            .UnwrapOrElse(error => throw UpstreamError(error.Message));
         JsonNode? reply = null;
         try
         {
@@ -207,16 +220,19 @@ public sealed class Ai
         {
             return reply;
         }
+        throw ReplyError(error, response.StatusCode, openRouterKey is not null);
+    }
+
+    internal static AiError ReplyError(JsonObject? error, ushort statusCode, bool direct)
+    {
         var message = StringOf(error?["message"]) ?? "The AI call failed.";
-        if (openRouterKey is not null)
+        if (direct)
         {
             // OpenRouter can report an error in a 200 reply. Its code is then the real status.
-            var status = IsNumber(error?["code"])
-                ? error!["code"]!.GetValue<double>()
-                : response.StatusCode;
-            throw new AiError(OpenRouterErrorCode(status), $"OpenRouter: {message}");
+            var status = IsNumber(error?["code"]) ? error!["code"]!.GetValue<double>() : statusCode;
+            return new AiError(OpenRouterErrorCode(status), $"OpenRouter: {message}");
         }
-        throw new AiError(StringOf(error?["code"]) ?? "upstream_error", message);
+        return new AiError(StringOf(error?["code"]) ?? "upstream_error", message);
     }
 
     private static string OpenRouterErrorCode(double status) =>
@@ -232,6 +248,15 @@ public sealed class Ai
 
     private static JsonObject ChatBody(ChatRequest request)
     {
+        var extra = request.Extra;
+        if (
+            extra?.ContainsKey("stream") == true
+            || (extra?["n"] is { } n && !JsonNode.DeepEquals(n, JsonValue.Create(1)))
+        )
+            throw new AiError(
+                "invalid_request",
+                "Use ChatStream for streaming and request one choice."
+            );
         var tools = request.Tools?.Select(tool =>
             Function(
                 new()
@@ -355,15 +380,18 @@ public sealed class Ai
                 }),
             ],
             FinishReason = StringOf(choice["finish_reason"]) ?? "",
-            Usage = new(
-                Tokens(body, "prompt_tokens"),
-                Tokens(body, "completion_tokens"),
-                Usage(body, "energy_tev"),
-                BillingPending(body)
-            ),
+            Usage = ChatUsageOf(body),
             Body = body,
         };
     }
+
+    internal static ChatUsage ChatUsageOf(JsonNode? body) =>
+        new(
+            Tokens(body, "prompt_tokens"),
+            Tokens(body, "completion_tokens"),
+            Usage(body, "energy_tev"),
+            BillingPending(body)
+        );
 
     private static EmbedReply ParseEmbedReply(JsonNode? body)
     {
@@ -378,7 +406,11 @@ public sealed class Ai
             [
                 .. embeddings.Select(vector => vector!.Select(x => x!.GetValue<float>()).ToArray()),
             ],
-            Usage = new(Tokens(body, "prompt_tokens"), Usage(body, "energy_tev"), BillingPending(body)),
+            Usage = new(
+                Tokens(body, "prompt_tokens"),
+                Usage(body, "energy_tev"),
+                BillingPending(body)
+            ),
             Body = body,
         };
     }
@@ -388,19 +420,20 @@ public sealed class Ai
 
     private static bool IsNumber(JsonNode? node) => node?.GetValueKind() is JsonValueKind.Number;
 
-    private static string? StringOf(JsonNode? node) =>
+    internal static string? StringOf(JsonNode? node) =>
         node?.GetValueKind() is JsonValueKind.String ? node.GetValue<string>() : null;
 
     private static ulong Tokens(JsonNode? body, string name) =>
         Usage(body, name) is var count and > 0 and < 1e18 ? (ulong)count : 0;
 
     private static bool BillingPending(JsonNode? body) =>
-        body?["usage"] is JsonObject usage && usage["billing_pending"]?.GetValueKind() is JsonValueKind.True;
+        body?["usage"] is JsonObject usage
+        && usage["billing_pending"]?.GetValueKind() is JsonValueKind.True;
 
     private static double Usage(JsonNode? body, string name) =>
         body?["usage"] is JsonObject usage && IsNumber(usage[name])
             ? usage[name]!.GetValue<double>()
             : 0;
 
-    private static AiError UpstreamError(string message) => new("upstream_error", message);
+    internal static AiError UpstreamError(string message) => new("upstream_error", message);
 }

@@ -15,6 +15,7 @@
     <ProjectReference Include="../Codegen/Codegen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <CompilerVisibleProperty Include="IsTestProject" />
     <Compile Remove="Module/**/*.cs" />
+    <None Include="../../bindings/tests/chat-stream.json" Link="chat-stream.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(NativeTestLibrary)' != ''">
     <None Include="$(NativeTestLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

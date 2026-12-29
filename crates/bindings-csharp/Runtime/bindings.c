@@ -135,6 +135,14 @@ IMPORT(Status, datastore_clear,
        (table_id, count));
 #undef SPACETIME_MODULE_VERSION
 
+#define SPACETIME_MODULE_VERSION "spacetime_10.8"
+IMPORT(uint16_t, procedure_http_stream_open,
+       (const uint8_t* request, uint32_t request_len, const uint8_t* body, uint32_t body_len, BytesSource* out),
+       (request, request_len, body, body_len, out));
+IMPORT(uint16_t, procedure_http_stream_read, (uint32_t id, BytesSource* chunk), (id, chunk));
+IMPORT(void, procedure_http_stream_close, (uint32_t id), (id));
+#undef SPACETIME_MODULE_VERSION
+
 #define SPACETIME_MODULE_VERSION "spacetime_10.6"
 IMPORT(Status, env_get, (const uint8_t* key, uint32_t key_len, BytesSource* source), (key, key_len, source));
 #undef SPACETIME_MODULE_VERSION

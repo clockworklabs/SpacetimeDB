@@ -1314,3 +1314,46 @@ fn ai_chat_stream_preserves_json_errors_with_http_200() {
     assert_eq!(err.code, "rate_limit_exceeded");
     assert_eq!(err.message, "OpenRouter: slow down");
 }
+
+#[cfg(feature = "unstable")]
+#[test]
+fn shared_chat_stream_cases() {
+    use spacetimedb::ai::{ChatRequest, Json};
+    use spacetimedb::http::{Body, Response};
+    let test = spacetimedb::test_utils::TestContext::new().unwrap();
+    let cases: Vec<Json> = serde_json::from_str(include_str!("chat-stream.json")).unwrap();
+    for case in cases {
+        let mut events = String::from(": ping\r\n\r\n");
+        for event in case["events"].as_array().unwrap() {
+            events.push_str(&format!("data: {}\r\n\r\n", event.as_str().unwrap()));
+        }
+        let ctx = test
+            .procedure_context_builder(TestAuth::internal())
+            .http(move |_, _| Ok(Response::builder().body(Body::from(events.clone())).unwrap()))
+            .build();
+        let reply = ctx.ai.chat_stream(&ChatRequest::default()).unwrap().reply();
+        if let Some(error) = case["error"].as_str() {
+            assert_eq!(reply.err().unwrap().code, error);
+        } else {
+            let reply = reply.unwrap();
+            if let Some(text) = case["text"].as_str() {
+                assert_eq!(reply.text.as_deref(), Some(text));
+                assert_eq!(reply.tool_calls[0].arguments, "{}");
+                assert_eq!(reply.usage.energy_tev, 2.0);
+            } else {
+                assert!(reply.usage.billing_pending);
+            }
+        }
+    }
+    let ctx = test
+        .procedure_context_builder(TestAuth::internal())
+        .http(|_, _| panic!("unexpected request"))
+        .build();
+    for extra in [serde_json::json!({"stream":true}), serde_json::json!({"n":2})] {
+        let req = ChatRequest {
+            extra: extra.as_object().cloned(),
+            ..Default::default()
+        };
+        assert_eq!(ctx.ai.chat(&req).err().unwrap().code, "invalid_request");
+    }
+}

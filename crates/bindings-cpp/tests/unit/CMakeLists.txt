@@ -31,6 +31,7 @@ else()
 endif()
 
 target_link_options(bindings_cpp_unit_tests PRIVATE
+    "SHELL:--embed-file \"${CMAKE_CURRENT_SOURCE_DIR}/../../../bindings/tests/chat-stream.json@/chat-stream.json\""
     "SHELL:-sWASM=1"
     "SHELL:-sENVIRONMENT=node"
     "SHELL:-sEXIT_RUNTIME=1"

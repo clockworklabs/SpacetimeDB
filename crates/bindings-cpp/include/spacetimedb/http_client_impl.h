@@ -11,66 +11,74 @@
 
 namespace SpacetimeDB {
 
-inline Outcome<HttpResponse> HttpClient::SendImpl(const HttpRequest& request) {
-    // Convert user-facing request to wire format
-    wire::HttpRequest wire_request = convert::to_wire(request);
-    
-    // Serialize wire request to BSATN
+inline std::string http_error(Status status, BytesSource source) {
+    if (status.inner == 21) {
+        auto bytes = Internal::ConsumeBytes(source);
+        bsatn::Reader reader(bytes.data(), bytes.size());
+        return bsatn::deserialize<std::string>(reader);
+    }
+    if (status.inner == 17) {
+        return "HTTP requests are blocked inside transactions. Call HTTP before with_tx() or try_with_tx().";
+    }
+    return "HTTP request failed with status code: " + std::to_string(status.inner);
+}
+
+template <typename Response>
+inline Outcome<Response> open_http(const HttpRequest& request) {
     bsatn::Writer writer;
-    bsatn::serialize(writer, wire_request);
-    std::vector<uint8_t> request_bytes = writer.take_buffer();
-    
-    // Prepare body bytes
-    const std::vector<uint8_t>& body_bytes = request.body.bytes;
-    
+    bsatn::serialize(writer, convert::to_wire(request));
+    auto request_bytes = writer.take_buffer();
+    const auto& body_bytes = request.body.bytes;
+
     // The host ABI requires a non-null, in-bounds body pointer even when body_len == 0.
     static const uint8_t empty_sentinel = 0;
     const uint8_t* body_ptr = body_bytes.empty() ? &empty_sentinel : body_bytes.data();
     
     BytesSource out[2] = {BytesSource{0}, BytesSource{0}};
-    Status status = procedure_http_request(
+    constexpr auto open = std::is_same_v<Response, HttpStream> ? procedure_http_stream_open : procedure_http_request;
+    Status status = open(
         request_bytes.data(), request_bytes.size(),
         body_ptr, body_bytes.size(),
         out
     );
     
-    // Check for errors
-    if (status.inner != 0) {
-        // HTTP_ERROR (21) means the HTTP call failed - error message is in out[0]
-        if (status.inner == 21) {
-            // Read error message from out[0]
-            std::vector<uint8_t> error_bytes = Internal::ConsumeBytes(out[0]);
-           
-            // Decode BSATN string
-            bsatn::Reader reader(error_bytes.data(), error_bytes.size());
-            std::string error_message = bsatn::deserialize<std::string>(reader);
-            
-            return Err<HttpResponse>(std::move(error_message));
-        }
-        
-        // Other errors (WOULD_BLOCK_TRANSACTION, etc.)
-        if (status.inner == 17) {
-            return Err<HttpResponse>("HTTP requests are blocked inside transactions. Call HTTP before with_tx() or try_with_tx().");
-        }
-        
-        return Err<HttpResponse>("HTTP request failed with status code: " + std::to_string(status.inner));
+    if (status.inner != 0) return Err<Response>(http_error(status, out[0]));
+    auto bytes = Internal::ConsumeBytes(out[0]);
+    bsatn::Reader reader(bytes.data(), bytes.size());
+    auto response = convert::from_wire(bsatn::deserialize<wire::HttpResponse>(reader));
+    if constexpr (std::is_same_v<Response, HttpStream>) {
+        return Ok(HttpStream(std::move(response), out[1].inner));
+    } else {
+        response.body = HttpBody{Internal::ConsumeBytes(out[1])};
+        return Ok(std::move(response));
     }
-    
-    // Success - decode response from out[0] and body from out[1]
-    std::vector<uint8_t> response_bytes = Internal::ConsumeBytes(out[0]);
-    std::vector<uint8_t> response_body_bytes = Internal::ConsumeBytes(out[1]);
-    
-    // Decode wire response
-    bsatn::Reader response_reader(response_bytes.data(), response_bytes.size());
-    wire::HttpResponse wire_response = bsatn::deserialize<wire::HttpResponse>(response_reader);
-    
-    // Convert wire response to user-facing type
-    HttpResponse response = convert::from_wire(wire_response);
-    
-    // Set the body
-    response.body = HttpBody{std::move(response_body_bytes)};
-    
-    return Ok(std::move(response));
+}
+
+inline Outcome<HttpResponse> HttpClient::send(const HttpRequest& request) {
+    return open_http<HttpResponse>(request);
+}
+
+inline Outcome<HttpStream> HttpClient::send_streaming(const HttpRequest& request) {
+    return open_http<HttpStream>(request);
+}
+
+inline void HttpStream::close() {
+    if (id_) procedure_http_stream_close(std::exchange(id_, 0));
+}
+
+inline Outcome<std::vector<uint8_t>> HttpStream::read() {
+    if (!id_) return Ok(std::vector<uint8_t>{});
+    BytesSource source{};
+    auto status = procedure_http_stream_read(id_, &source);
+    if (status.inner != 0) {
+        close();
+        return Err<std::vector<uint8_t>>(http_error(status, source));
+    }
+    if (!source.inner) {
+        id_ = 0;
+        return Ok(std::vector<uint8_t>{});
+    }
+    return Ok(Internal::ConsumeBytes(source));
 }
 
 } // namespace SpacetimeDB

@@ -42,6 +42,9 @@
 #define STDB_IMPORT_10_6(name) \
     __attribute__((import_module("spacetime_10.6"), import_name(#name))) extern
 
+#define STDB_IMPORT_10_8(name) \
+    __attribute__((import_module("spacetime_10.8"), import_name(#name))) extern
+
 // Import opaque types into global namespace for C compatibility
 using SpacetimeDB::Status;
 using SpacetimeDB::TableId;
@@ -195,6 +198,16 @@ Status procedure_http_request(
     const uint8_t* request_ptr, size_t request_len,
     const uint8_t* body_ptr, size_t body_len,
     BytesSource out[2]);
+
+STDB_IMPORT_10_8(procedure_http_stream_open)
+Status procedure_http_stream_open(
+    const uint8_t* request_ptr, size_t request_len,
+    const uint8_t* body_ptr, size_t body_len,
+    BytesSource out[2]);
+STDB_IMPORT_10_8(procedure_http_stream_read)
+Status procedure_http_stream_read(uint32_t id, BytesSource* out);
+STDB_IMPORT_10_8(procedure_http_stream_close)
+void procedure_http_stream_close(uint32_t id);
 
 } // extern "C"
 
