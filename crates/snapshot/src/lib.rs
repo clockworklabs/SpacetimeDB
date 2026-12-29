@@ -246,7 +246,7 @@ pub const MAGIC: [u8; 4] = *b"txyz";
 ///
 /// Read support for a new version must always be release prior to enabling
 /// writes by incrementing this number.
-pub const CURRENT_SNAPSHOT_VERSION: u8 = v1::SNAPSHOT_VERSION;
+pub const CURRENT_SNAPSHOT_VERSION: u8 = v2::SNAPSHOT_VERSION;
 
 /// ABI version of the module from which this snapshot was created, as [MAJOR, MINOR].
 pub const CURRENT_MODULE_ABI_VERSION: [u16; 2] = [7, 0];
