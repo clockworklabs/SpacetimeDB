@@ -111,6 +111,9 @@ fn scan(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let hit_limit = matches!(&read, Err(err) if is_storage_limit(err.as_ref()));
     assert_sometimes(hit_limit, "scan hits a storage limit");
     if hit_limit {
+        if world.tx.is_some() {
+            roll_back(world);
+        }
         return Ok(());
     }
     let (actual, expected) = read?;
@@ -141,12 +144,16 @@ fn insert(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let hit_limit = matches!(&result, Err(err) if is_storage_limit(err));
     assert_sometimes(hit_limit, "insert hits a storage limit");
     let actual = match result {
-        Ok((_, inserted, _)) => InsertOutcome::Accepted(inserted.to_product_value()),
+        Ok((_, inserted, _)) => Some(InsertOutcome::Accepted(inserted.to_product_value())),
         // Generated rows can hit unique constraints on purpose; the model decides if that was right.
-        Err(err) if is_unique_constraint_violation(&err) => InsertOutcome::UniqueConstraintViolation,
-        // The row must leave no trace; later scans and commits check that.
-        Err(_) if hit_limit => return Ok(()),
+        Err(err) if is_unique_constraint_violation(&err) => Some(InsertOutcome::UniqueConstraintViolation),
+        Err(_) if hit_limit => None,
         Err(err) => return Err(err.into()),
+    };
+    let Some(actual) = actual else {
+        // Later scans and replays check the rolled-back row left no trace.
+        roll_back(world);
+        return Ok(());
     };
     // The model sees the row the datastore returned, so sequence values are real.
     let model_row = match &actual {
@@ -210,6 +217,16 @@ fn commit(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
     assert_always(actual == expected, "commit delta matches model", || {
         format!("datastore {actual:?}, model {expected:?}")
     })
+}
+
+/// Roll back the open transaction after a storage-limit error, as production
+/// does: neither module host gives a storage-limit error an errno, so the
+/// reducer traps and its transaction rolls back. Carrying on would use a
+/// transaction that an operation failed halfway through. Dropping the overlay
+/// leaves the model's committed state as it was.
+fn roll_back(world: &mut Datastore) {
+    let open = world.tx.take().expect("callers roll back only an open transaction");
+    let _ = world.db().rollback_mut_tx(open.tx);
 }
 
 fn replay(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
