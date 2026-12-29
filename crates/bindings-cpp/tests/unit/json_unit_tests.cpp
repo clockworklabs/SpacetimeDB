@@ -36,7 +36,15 @@ TEST_CASE(json_unicode_escapes_become_utf8) {
     ASSERT_EQ(std::string("\xEF\xBF\xBD" "A"), text_of(R"("\ud83dA")"));
 }
 
+TEST_CASE(json_number_syntax) {
+    ASSERT_EQ(std::string("[-125,0.01]"), round_trip("[-1.25E+2,1e-2]"));
+    for (const char* bad : {"+1", "01", "-01", ".1", "-.1", "1.", "1.e3", "1e", "1e+"}) {
+        ASSERT_TRUE(!Json::parse(bad));
+    }
+}
+
 TEST_CASE(json_refuses_bad_text) {
+    ASSERT_TRUE(!Json::parse("\"raw\nnewline\""));
     for (const char* bad : {"", "{", "[", "]", "[1,]", R"({"a":})", R"({"a" 1})", "{a:1}", R"({"a":1,})", "\"open",
                             R"("\q")", R"("\u12")", R"("\ud83d\uZZZZ")", "tru", "1 2", "[1] x", "-", "1.2.3", "--1"}) {
         ASSERT_TRUE(!Json::parse(bad));

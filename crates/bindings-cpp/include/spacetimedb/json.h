@@ -216,14 +216,25 @@ private:
             return array;
         }
 
+        bool eat_digits() {
+            const size_t start = pos;
+            while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+            return pos != start;
+        }
+
         std::optional<Json> number() {
-            size_t end = text.find_first_not_of("0123456789+-.eE", pos);
-            std::string digits(text.substr(pos, end == std::string_view::npos ? end : end - pos));
-            if (digits.empty()) return std::nullopt;
+            const size_t start = pos;
+            eat("-");
+            if (!eat("0") && !eat_digits()) return std::nullopt;
+            if (eat(".") && !eat_digits()) return std::nullopt;
+            if (eat("e") || eat("E")) {
+                if (!eat("+")) eat("-");
+                if (!eat_digits()) return std::nullopt;
+            }
+            std::string digits(text.substr(start, pos - start));
             char* parsed_end = nullptr;
             double parsed = std::strtod(digits.c_str(), &parsed_end);
             if (parsed_end != digits.c_str() + digits.size() || !std::isfinite(parsed)) return std::nullopt;
-            pos += digits.size();
             return Json(parsed);
         }
 
@@ -232,6 +243,7 @@ private:
             while (pos < text.size()) {
                 char c = text[pos++];
                 if (c == '"') return out;
+                if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
                 if (c != '\\') {
                     out += c;
                     continue;
