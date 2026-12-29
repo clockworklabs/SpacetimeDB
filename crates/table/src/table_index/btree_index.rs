@@ -246,6 +246,12 @@ impl<K: Ord + KeySize> BTreeIndex<K> {
 
         Ok(result)
     }
+
+    pub(super) fn iter_with_keys(&self) -> impl Iterator<Item = (&K, RowPointer)> {
+        self.map.iter().flat_map(|(key, entry)| {
+            entry.iter().map(move |ptr| (key, ptr))
+        })
+    }
 }
 
 /// An iterator over values in a [`BTreeIndex`] where the keys are in a certain range.

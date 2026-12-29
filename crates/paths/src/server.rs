@@ -285,6 +285,12 @@ impl SnapshotObjectsPath {
     pub fn blobs(&self) -> SnapshotBlobsPath {
         SnapshotBlobsPath(self.0.join("blobs"))
     }
+
+    pub fn indexes(&self) -> SnapshotBlobsPath {
+        SnapshotBlobsPath(self.0.join("indexes"))
+    }
+
+
 }
 path_type! {
     /// The pages directory within a [SnapshotObjectsPath]

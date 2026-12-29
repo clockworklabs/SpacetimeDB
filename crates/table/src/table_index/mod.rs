@@ -1959,6 +1959,49 @@ impl TypedIndex {
         let old = core::mem::replace(self, dummy);
         *self = old.into_non_unique();
     }
+
+    /// Returns an iterator over every `(key, row pointer)` pair in the index.
+    ///
+    /// Only non-unique btree indices are supported so far.
+    fn iter_with_keys(&self) -> Box<dyn Iterator<Item = (TypedIndexKey<'_>, RowPointer)> + '_> {
+        /// Pairs each key of `index` with its row pointers, converting keys with `to_key`.
+        fn with_keys<'a, K: KeySize + Ord>(
+            index: &'a BTreeIndex<K>,
+            to_key: fn(&'a K) -> TypedIndexKey<'a>,
+        ) -> Box<dyn Iterator<Item = (TypedIndexKey<'a>, RowPointer)> + 'a> {
+            Box::new(index.iter_with_keys().map(move |(k, ptr)| (to_key(k), ptr)))
+        }
+
+        use TypedIndexKey as K;
+        match self {
+            // All the non-unique btree index types.
+            Self::BTreeBool(index) => with_keys(index, |k| K::Bool(*k)),
+            Self::BTreeU8(index) => with_keys(index, |k| K::U8(*k)),
+            Self::BTreeSumTag(index) => with_keys(index, |k| K::SumTag(*k)),
+            Self::BTreeI8(index) => with_keys(index, |k| K::I8(*k)),
+            Self::BTreeU16(index) => with_keys(index, |k| K::U16(*k)),
+            Self::BTreeI16(index) => with_keys(index, |k| K::I16(*k)),
+            Self::BTreeU32(index) => with_keys(index, |k| K::U32(*k)),
+            Self::BTreeI32(index) => with_keys(index, |k| K::I32(*k)),
+            Self::BTreeU64(index) => with_keys(index, |k| K::U64(*k)),
+            Self::BTreeI64(index) => with_keys(index, |k| K::I64(*k)),
+            Self::BTreeU128(index) => with_keys(index, |k| K::U128(*k)),
+            Self::BTreeI128(index) => with_keys(index, |k| K::I128(*k)),
+            Self::BTreeU256(index) => with_keys(index, |k| K::U256(*k)),
+            Self::BTreeI256(index) => with_keys(index, |k| K::I256(*k)),
+            Self::BTreeF32(index) => with_keys(index, |k| K::F32(*k)),
+            Self::BTreeF64(index) => with_keys(index, |k| K::F64(*k)),
+            Self::BTreeString(index) => with_keys(index, |k| K::String(BowStr::Borrowed(k))),
+            Self::BTreeAV(index) => with_keys(index, |k| K::AV(CowAV::Borrowed(k))),
+            Self::BTreeBytesKey8(index) => with_keys(index, |k| K::BytesKey8B(*k)),
+            Self::BTreeBytesKey16(index) => with_keys(index, |k| K::BytesKey16(*k)),
+            Self::BTreeBytesKey32(index) => with_keys(index, |k| K::BytesKey32(*k)),
+            Self::BTreeBytesKey64(index) => with_keys(index, |k| K::BytesKey64(*k)),
+            Self::BTreeBytesKey128(index) => with_keys(index, |k| K::BytesKey128(*k)),
+
+            _ => todo!("`iter_with_keys` for unique, hash and direct indices"),
+        }
+    }
 }
 
 /// A key into a [`TableIndex`].
@@ -1979,6 +2022,8 @@ pub enum PointOrRange<'a> {
     Unsupported,
 }
 
+pub type IndexPageHash = blake3::Hash;
+
 /// An index on a set of [`ColId`]s of a table.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TableIndex {
@@ -1993,6 +2038,7 @@ pub struct TableIndex {
     /// these columns are the ones that this index indexes.
     /// Projecting the `ty` to `self.indexed_columns` yields the index's type `self.key_type`.
     indexed_columns: ColList,
+    unmodified_run: Option<IndexPageHash>,
 }
 
 impl MemoryUsage for TableIndex {
@@ -2001,14 +2047,19 @@ impl MemoryUsage for TableIndex {
             idx,
             key_type,
             indexed_columns,
+            unmodified_run: _,
         } = self;
         idx.heap_usage() + key_type.heap_usage() + indexed_columns.heap_usage()
     }
 }
 
-static_assert_size!(TableIndex, 96);
+static_assert_size!(TableIndex, 136);
 
 impl TableIndex {
+
+    pub fn unmodified_run(&self) -> Option<&IndexPageHash> {
+        self.unmodified_run.as_ref()
+    }
     /// Returns a new possibly unique index, with `index_id` for a choice of indexing algorithm.
     pub fn new(
         row_type: &ProductType,
@@ -2022,6 +2073,7 @@ impl TableIndex {
             idx: typed_index,
             key_type,
             indexed_columns,
+            unmodified_run: None,
         })
     }
 
@@ -2031,10 +2083,12 @@ impl TableIndex {
         let key_type = self.key_type.clone();
         let idx = self.idx.clone_structure();
         let indexed_columns = self.indexed_columns.clone();
+        let unmodified_run = self.unmodified_run;
         Self {
             idx,
             key_type,
             indexed_columns,
+            unmodified_run,
         }
     }
 
@@ -2566,6 +2620,12 @@ impl TableIndex {
         TableIndexIter { iter: self.idx.iter() }
     }
 
+    /// Returns an iterator over every `(key, row pointer)` pair in the index.
+    pub fn iter_with_keys(&self) -> impl Iterator<Item = (TypedIndexKey<'_>, RowPointer)> {
+        self.idx.iter_with_keys()
+    }
+
+
     /// Returns an iterator over the [TableIndex],
     /// that yields all the `RowPointer`s,
     /// that fall within the specified `range`,
@@ -2772,6 +2832,8 @@ impl TableIndex {
         self.idx.num_key_bytes()
     }
 }
+
+
 
 #[cfg(test)]
 mod test {

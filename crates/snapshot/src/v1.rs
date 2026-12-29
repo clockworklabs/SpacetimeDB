@@ -135,6 +135,7 @@ pub struct SnapshotRepo {
     root: SnapshotDirPath,
     pages: DirTrie,
     blobs: DirTrie,
+    indexes: DirTrie,
 }
 
 impl SnapshotRepo {
@@ -142,11 +143,13 @@ impl SnapshotRepo {
         let objects = dir.objects();
         let pages = DirTrie::open(objects.pages().0)?;
         let blobs = DirTrie::open(objects.blobs().0)?;
+        let indexes = DirTrie::open(objects.indexes().0)?;
 
         Ok(Self {
             root: dir.clone(),
             pages,
             blobs,
+            indexes,
         })
     }
 
