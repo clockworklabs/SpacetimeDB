@@ -64,8 +64,8 @@ TEST_CASE(ai_embeddings_must_be_numbers) {
 
 TEST_CASE(ai_errors_keep_their_code) {
     auto error = [](uint16_t status, const char* body) {
-        return ai::detail::parse_response(HttpResponse{status, HttpVersion::Http11, {}, HttpBody::from_string(body)})
-            .unwrap_err();
+        HttpResponse response{status, HttpVersion::Http11, {}, HttpBody::from_string(body)};
+        return ai::detail::parse_response(response, false).unwrap_err();
     };
     AiError refused = error(402, R"({"error":{"code":"insufficient_quota","message":"over the cap"}})");
     ASSERT_EQ(std::string("insufficient_quota"), refused.code);
@@ -76,4 +76,32 @@ TEST_CASE(ai_errors_keep_their_code) {
     auto negative = ai::detail::parse_chat_reply(
         json(R"({"choices":[{"message":{}}],"usage":{"prompt_tokens":-1,"completion_tokens":1e300}})")).unwrap();
     ASSERT_TRUE(negative.usage.prompt_tokens == 0 && negative.usage.completion_tokens == 0);
+}
+
+TEST_CASE(ai_own_key_goes_to_openrouter) {
+    HttpRequest gateway = ai::detail::make_request("embeddings", Json(), std::nullopt);
+    ASSERT_EQ(std::string("https://ai.spacetime.internal/v1/embeddings"), gateway.uri);
+    ASSERT_TRUE(gateway.headers.empty());
+
+    // An empty key must not send the call to the gateway, which charges energy.
+    for (const std::string key : {"my-key", ""}) {
+        HttpRequest request = ai::detail::make_request("embeddings", Json(), key);
+        ASSERT_EQ(std::string("https://openrouter.ai/api/v1/embeddings"), request.uri);
+        const auto& authorization = request.headers.at(0);
+        ASSERT_EQ(std::string("authorization"), authorization.name);
+        ASSERT_EQ("Bearer " + key, std::string(authorization.value.begin(), authorization.value.end()));
+        ASSERT_TRUE(request.timeout.has_value());
+    }
+}
+
+TEST_CASE(ai_openrouter_errors_have_our_codes) {
+    auto error = [](uint16_t status, const char* body) {
+        HttpResponse response{status, HttpVersion::Http11, {}, HttpBody::from_string(body)};
+        return ai::detail::parse_response(response, true).unwrap_err();
+    };
+    AiError refused = error(401, R"({"error":{"code":401,"message":"no"}})");
+    ASSERT_EQ(std::string("invalid_key"), refused.code);
+    ASSERT_EQ(std::string("OpenRouter: no"), refused.message);
+    ASSERT_EQ(std::string("rate_limit_exceeded"), error(200, R"({"error":{"code":429,"message":"x"}})").code);
+    ASSERT_EQ(std::string("timeout"), error(504, "<html>").code);
 }

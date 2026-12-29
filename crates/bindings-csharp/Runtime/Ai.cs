@@ -126,6 +126,7 @@ public sealed class EmbedReply
 /// <summary>
 /// <c>Code</c> is <c>not_enabled</c>, <c>insufficient_quota</c>,
 /// <c>rate_limit_exceeded</c>, <c>invalid_request</c>, <c>timeout</c> or <c>upstream_error</c>.
+/// With your own OpenRouter key, also <c>invalid_key</c>.
 /// </summary>
 public sealed class AiError(string code, string message) : Exception(message)
 {
@@ -137,9 +138,21 @@ public sealed class AiError(string code, string message) : Exception(message)
 [Experimental("STDB_UNSTABLE")]
 public sealed class Ai
 {
-    private readonly HttpClient http;
+    /// <summary>The longest that <c>ctx.Http</c> allows.</summary>
+    private static readonly TimeSpan OpenRouterTimeout = TimeSpan.FromSeconds(180);
 
-    internal Ai(HttpClient http) => this.http = http;
+    private readonly HttpClient http;
+    private readonly string? openRouterKey;
+
+    internal Ai(HttpClient http, string? openRouterKey = null)
+    {
+        this.http = http;
+        this.openRouterKey = openRouterKey;
+    }
+
+    /// <summary>Calls OpenRouter directly with your own key. These calls cost no energy.</summary>
+    // An unset key must not send the call to the gateway, which charges energy.
+    public Ai OpenRouter(string? apiKey) => new(http, apiKey ?? "");
 
     public Result<ChatReply, AiError> Chat(ChatRequest request) =>
         Call(() => ParseChatReply(Post("chat/completions", ChatBody(request))));
@@ -161,31 +174,60 @@ public sealed class Ai
 
     private JsonNode? Post(string path, JsonObject body)
     {
-        var response = http.Send(
-                new HttpRequest
-                {
-                    Uri = $"https://ai.spacetime.internal/v1/{path}",
-                    Method = HttpMethod.Post,
-                    Body = HttpBody.FromString(body.ToJsonString()),
-                }
-            )
-            .UnwrapOrElse(error => throw UpstreamError(error.Message));
+        var content = HttpBody.FromString(body.ToJsonString());
+        var request = openRouterKey is null
+            ? new HttpRequest
+            {
+                Uri = $"https://ai.spacetime.internal/v1/{path}",
+                Method = HttpMethod.Post,
+                Body = content,
+            }
+            : new HttpRequest
+            {
+                Uri = $"https://openrouter.ai/api/v1/{path}",
+                Method = HttpMethod.Post,
+                Headers =
+                [
+                    new("authorization", $"Bearer {openRouterKey}"),
+                    new("content-type", "application/json"),
+                ],
+                Body = content,
+                Timeout = OpenRouterTimeout,
+            };
+        var response = http.Send(request).UnwrapOrElse(error => throw UpstreamError(error.Message));
         JsonNode? reply = null;
         try
         {
             reply = JsonNode.Parse(response.Body.Bytes);
         }
         catch (JsonException) { }
-        if (response.StatusCode is >= 200 and < 300)
+        var error = (reply as JsonObject)?["error"] as JsonObject;
+        if (response.StatusCode is >= 200 and < 300 && error is null)
         {
             return reply;
         }
-        var error = (reply as JsonObject)?["error"] as JsonObject;
-        throw new AiError(
-            StringOf(error?["code"]) ?? "upstream_error",
-            StringOf(error?["message"]) ?? "The AI call failed."
-        );
+        var message = StringOf(error?["message"]) ?? "The AI call failed.";
+        if (openRouterKey is not null)
+        {
+            // OpenRouter can report an error in a 200 reply. Its code is then the real status.
+            var status = IsNumber(error?["code"])
+                ? error!["code"]!.GetValue<double>()
+                : response.StatusCode;
+            throw new AiError(OpenRouterErrorCode(status), $"OpenRouter: {message}");
+        }
+        throw new AiError(StringOf(error?["code"]) ?? "upstream_error", message);
     }
+
+    private static string OpenRouterErrorCode(double status) =>
+        status switch
+        {
+            400 or 404 or 413 or 422 => "invalid_request",
+            401 => "invalid_key",
+            402 => "insufficient_quota",
+            408 or 504 => "timeout",
+            429 => "rate_limit_exceeded",
+            _ => "upstream_error",
+        };
 
     private static JsonObject ChatBody(ChatRequest request)
     {

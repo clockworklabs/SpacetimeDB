@@ -1,4 +1,5 @@
-use crate::http::{HttpClient, Request};
+use crate::http::{HttpClient, Request, Timeout};
+use std::time::Duration;
 
 pub use serde_json::json;
 pub use serde_json::Value as Json;
@@ -7,10 +8,26 @@ pub type JsonObject = serde_json::Map<String, Json>;
 /// Can't be used inside a transaction.
 #[non_exhaustive]
 pub struct Ai {
-    pub(crate) http: HttpClient,
+    http: HttpClient,
+    openrouter_key: Option<String>,
 }
 
 impl Ai {
+    pub(crate) fn new(http: HttpClient) -> Self {
+        Self {
+            http,
+            openrouter_key: None,
+        }
+    }
+
+    /// Calls OpenRouter directly with your own key. These calls cost no energy.
+    pub fn openrouter(&self, api_key: impl Into<String>) -> Ai {
+        Ai {
+            http: self.http.clone(),
+            openrouter_key: Some(api_key.into()),
+        }
+    }
+
     pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
         parse_chat_reply(self.post("chat/completions", chat_body(req))?)
     }
@@ -20,19 +37,34 @@ impl Ai {
     }
 
     fn post(&self, path: &str, body: Json) -> Result<Json, AiError> {
-        let request = Request::post(format!("https://ai.spacetime.internal/v1/{path}"))
-            .body(body.to_string())
-            .expect("the URL is valid");
+        let request = match &self.openrouter_key {
+            None => Request::post(format!("https://ai.spacetime.internal/v1/{path}")),
+            Some(key) => Request::post(format!("https://openrouter.ai/api/v1/{path}"))
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                // The longest that `ctx.http` allows.
+                .extension(Timeout(Duration::from_secs(180).into())),
+        };
+        let request = request.body(body.to_string()).map_err(|err| AiError {
+            code: "invalid_request".into(),
+            message: err.to_string(),
+        })?;
         let response = self.http.send(request).map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
         let reply: Json = serde_json::from_slice(&response.into_body().into_bytes()).unwrap_or_default();
-        if status.is_success() {
+        let error = &reply["error"];
+        if status.is_success() && error.is_null() {
             return Ok(reply);
         }
-        let error = &reply["error"];
+        let message = error["message"].as_str().unwrap_or("The AI call failed.");
+        if self.openrouter_key.is_some() {
+            // OpenRouter can report an error in a 200 reply. Its code is then the real status.
+            let status = error["code"].as_u64().unwrap_or(status.as_u16().into());
+            return Err(openrouter_error(status, message));
+        }
         Err(AiError {
             code: error["code"].as_str().unwrap_or("upstream_error").into(),
-            message: error["message"].as_str().unwrap_or("The AI call failed.").into(),
+            message: message.into(),
         })
     }
 }
@@ -174,7 +206,7 @@ pub struct EmbedUsage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiError {
     /// `not_enabled`, `insufficient_quota`, `rate_limit_exceeded`, `invalid_request`, `timeout`
-    /// or `upstream_error`.
+    /// or `upstream_error`. With your own OpenRouter key, also `invalid_key`.
     pub code: String,
     pub message: String,
 }
@@ -191,6 +223,21 @@ fn upstream_error(message: impl Into<String>) -> AiError {
     AiError {
         code: "upstream_error".into(),
         message: message.into(),
+    }
+}
+
+fn openrouter_error(status: u64, message: &str) -> AiError {
+    let code = match status {
+        400 | 404 | 413 | 422 => "invalid_request",
+        401 => "invalid_key",
+        402 => "insufficient_quota",
+        408 | 504 => "timeout",
+        429 => "rate_limit_exceeded",
+        _ => "upstream_error",
+    };
+    AiError {
+        code: code.into(),
+        message: format!("OpenRouter: {message}"),
     }
 }
 

@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from '../lib/reducers.ts';
+import { TimeDuration } from '../lib/time_duration.ts';
 import { errors } from './errors.ts';
 import type { HttpClient } from './http_internal.ts';
 
@@ -64,7 +65,7 @@ export class AiError extends Error {
   constructor(
     /**
      * `not_enabled`, `insufficient_quota`, `rate_limit_exceeded`, `invalid_request`, `timeout`
-     * or `upstream_error`.
+     * or `upstream_error`. With your own OpenRouter key, also `invalid_key`.
      */
     readonly code: string,
     message: string
@@ -80,7 +81,12 @@ export class AiError extends Error {
 export interface Ai {
   chat(req: ChatRequest): ChatReply;
   embed(req: EmbedRequest): EmbedReply;
+  /** Calls OpenRouter directly with your own key. These calls cost no energy. */
+  openrouter(apiKey: string): Ai;
 }
+
+/** The longest that `ctx.http` allows. */
+const OPENROUTER_TIMEOUT = TimeDuration.fromMillis(180_000);
 
 function chatBody(req: ChatRequest) {
   const { extra, messages, tools, tool_choice, ...fields } = req;
@@ -110,14 +116,43 @@ const string = (value: unknown) => (typeof value === 'string' ? value : '');
 const number = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
-export function makeAi(http: HttpClient): Ai {
+function openrouterErrorCode(status: number): string {
+  switch (status) {
+    case 400:
+    case 404:
+    case 413:
+    case 422:
+      return 'invalid_request';
+    case 401:
+      return 'invalid_key';
+    case 402:
+      return 'insufficient_quota';
+    case 408:
+    case 504:
+      return 'timeout';
+    case 429:
+      return 'rate_limit_exceeded';
+    default:
+      return 'upstream_error';
+  }
+}
+
+export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
   function post(path: string, body: object): any {
+    const request = { method: 'POST', body: JSON.stringify(body) };
     let response;
     try {
-      response = http.fetch(`https://ai.spacetime.internal/v1/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
+      response =
+        openrouterKey === undefined
+          ? http.fetch(`https://ai.spacetime.internal/v1/${path}`, request)
+          : http.fetch(`https://openrouter.ai/api/v1/${path}`, {
+              ...request,
+              headers: {
+                authorization: `Bearer ${openrouterKey}`,
+                'content-type': 'application/json',
+              },
+              timeout: OPENROUTER_TIMEOUT,
+            });
     } catch (e) {
       // Anything else is a mistake in the module, such as a call inside a transaction.
       if (!(e instanceof errors.HttpError)) throw e;
@@ -129,11 +164,15 @@ export function makeAi(http: HttpClient): Ai {
     } catch {
       reply = undefined;
     }
-    if (response.ok) return reply;
-    throw new AiError(
-      string(reply?.error?.code) || 'upstream_error',
-      string(reply?.error?.message) || 'The AI call failed.'
-    );
+    const error = reply?.error;
+    if (response.ok && !error) return reply;
+    const message = string(error?.message) || 'The AI call failed.';
+    if (openrouterKey !== undefined) {
+      // OpenRouter can report an error in a 200 reply. Its code is then the real status.
+      const status = number(error?.code) || response.status;
+      throw new AiError(openrouterErrorCode(status), `OpenRouter: ${message}`);
+    }
+    throw new AiError(string(error?.code) || 'upstream_error', message);
   }
 
   return Object.freeze({
@@ -188,5 +227,7 @@ export function makeAi(http: HttpClient): Ai {
         body,
       };
     },
+    // An unset key must not send the call to the gateway, which charges energy.
+    openrouter: (apiKey: string) => makeAi(http, apiKey ?? ''),
   });
 }

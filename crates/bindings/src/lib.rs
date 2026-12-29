@@ -1535,9 +1535,7 @@ impl ProcedureContext {
             test_child_seed_rng: None,
             http: http::HttpClient::host(),
             #[cfg(feature = "unstable")]
-            ai: ai::Ai {
-                http: http::HttpClient::host(),
-            },
+            ai: ai::Ai::new(http::HttpClient::host()),
             #[cfg(feature = "rand08")]
             rng: std::cell::OnceCell::new(),
             #[cfg(feature = "rand08")]
@@ -1578,7 +1576,7 @@ impl ProcedureContext {
                 ))
             }),
             #[cfg(feature = "unstable")]
-            ai: ai::Ai { http: http.clone() },
+            ai: ai::Ai::new(http.clone()),
             http,
             #[cfg(feature = "rand08")]
             rng: StdbRng::seeded_cell(rng_seed),

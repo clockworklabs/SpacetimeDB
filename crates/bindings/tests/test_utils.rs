@@ -1066,6 +1066,41 @@ fn ai_calls_go_through_the_test_http_responder() {
 
 #[cfg(feature = "unstable")]
 #[test]
+fn ai_calls_with_your_own_key_go_to_openrouter() {
+    use spacetimedb::ai::{ChatMessage, ChatRequest};
+    use spacetimedb::http::{Body, Response, Timeout};
+
+    let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
+    let chat = |key: &str, status: u16, reply: &'static str| {
+        let procedure = test
+            .procedure_context_builder(TestAuth::internal())
+            .http(move |_test, request| {
+                assert_eq!(request.uri(), "https://openrouter.ai/api/v1/chat/completions");
+                assert_eq!(request.headers()["authorization"], "Bearer my-key");
+                assert_eq!(request.headers()["content-type"], "application/json");
+                assert!(request.extensions().get::<Timeout>().is_some());
+                Ok(Response::builder().status(status).body(Body::from(reply)).unwrap())
+            })
+            .build();
+        procedure.ai.openrouter(key).chat(&ChatRequest {
+            model: "test/model".into(),
+            messages: vec![ChatMessage::user("hello")],
+            ..Default::default()
+        })
+    };
+
+    let reply = chat("my-key", 200, r#"{"choices":[{"message":{"content":"hi"}}]}"#).unwrap();
+    assert_eq!(reply.text.as_deref(), Some("hi"));
+    let refused = chat("my-key", 401, r#"{"error":{"code":401,"message":"no"}}"#).unwrap_err();
+    assert_eq!(refused.to_string(), "invalid_key: OpenRouter: no");
+    let failed_after_start = chat("my-key", 200, r#"{"error":{"code":429,"message":"slow down"}}"#).unwrap_err();
+    assert_eq!(failed_after_start.code, "rate_limit_exceeded");
+    assert_eq!(chat("my-key", 504, "<html>").unwrap_err().code, "timeout");
+    assert_eq!(chat("bad\nkey", 200, "{}").unwrap_err().code, "invalid_request");
+}
+
+#[cfg(feature = "unstable")]
+#[test]
 fn procedure_context_uses_test_http_responder() {
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
     let seen_request = std::rc::Rc::new(std::cell::RefCell::new(None));

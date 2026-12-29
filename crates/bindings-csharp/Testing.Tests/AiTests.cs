@@ -9,6 +9,7 @@ public class AiTests
 {
     private JsonNode? sent;
     private string? sentUri;
+    private HttpRequest? sentRequest;
 
     private Result<T, AiError> Call<T>(
         string reply,
@@ -23,6 +24,7 @@ public class AiTests
                 {
                     sent = JsonNode.Parse(request.Body.Bytes);
                     sentUri = request.Uri;
+                    sentRequest = request;
                     var body = HttpBody.FromString(reply);
                     return new HttpResponse(status, HttpVersion.Http11, [], body);
                 }
@@ -118,6 +120,44 @@ public class AiTests
         Assert.Equal("https://ai.spacetime.internal/v1/embeddings", sentUri);
         Assert.Equal([0.5f, 1f], Assert.Single(reply.Embeddings));
         Assert.Equal(new EmbedUsage(2, 0.01), reply.Usage);
+    }
+
+    [Theory]
+    [InlineData("my-key")]
+    [InlineData(null)]
+    public void YourOwnKeyGoesToOpenRouter(string? key)
+    {
+        var reply = Call(
+                """{"choices":[{"message":{"content":"hello"}}]}""",
+                ai => ai.OpenRouter(key).Chat(Hi)
+            )
+            .UnwrapOrThrow();
+        Assert.Equal("hello", reply.Text);
+        Assert.Equal("https://openrouter.ai/api/v1/chat/completions", sentUri);
+        var headers = sentRequest!.Headers.ToDictionary(
+            header => header.Name,
+            header => System.Text.Encoding.ASCII.GetString(header.Value)
+        );
+        Assert.Equal($"Bearer {key}", headers["authorization"]);
+        Assert.Equal("application/json", headers["content-type"]);
+        Assert.Equal(TimeSpan.FromSeconds(180), sentRequest.Timeout);
+    }
+
+    [Theory]
+    [InlineData(401, """{"error":{"code":401,"message":"no"}}""", "invalid_key", "no")]
+    [InlineData(402, """{"error":{"code":402,"message":"x"}}""", "insufficient_quota", "x")]
+    [InlineData(200, """{"error":{"code":429,"message":"x"}}""", "rate_limit_exceeded", "x")]
+    [InlineData(504, "<html>", "timeout", "The AI call failed.")]
+    public void OpenRouterErrorsHaveOurCodes(
+        ushort status,
+        string reply,
+        string code,
+        string message
+    )
+    {
+        var error = Call(reply, ai => ai.OpenRouter("my-key").Chat(Hi), status)
+            .Match<AiError?>(_ => null, error => error);
+        Assert.Equal($"{code}: OpenRouter: {message}", error?.ToString());
     }
 
     [Theory]

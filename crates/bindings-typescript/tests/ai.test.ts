@@ -119,3 +119,43 @@ test.each([
     expect(error).toMatchObject(message ? { code, message } : { code });
   }
 });
+
+test('your own key goes to OpenRouter', () => {
+  const { ai, fetch, sent } = aiWithReply({
+    choices: [{ message: { content: 'hello' } }],
+  });
+  const request = { model: 'a/b', messages: [user] };
+  expect(ai.openrouter('my-key').chat(request).text).toBe('hello');
+  expect(sent()).toEqual(request);
+  const [url, init] = fetch.mock.lastCall!;
+  expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+  expect(init!.headers).toEqual({
+    authorization: 'Bearer my-key',
+    'content-type': 'application/json',
+  });
+  expect(init!.timeout!.millis).toBe(180_000);
+
+  const unset = undefined as unknown as string;
+  ai.openrouter(unset).chat(request);
+  expect(fetch.mock.lastCall![0]).toBe(url);
+});
+
+test.each([
+  [401, { error: { code: 401, message: 'no' } }, 'invalid_key', 'no'],
+  [402, { error: { code: 402, message: 'x' } }, 'insufficient_quota', 'x'],
+  [200, { error: { code: 429, message: 'x' } }, 'rate_limit_exceeded', 'x'],
+  [504, '<html>', 'timeout', failed],
+])(
+  'OpenRouter status %i with reply %j is an AiError',
+  (status, reply, code, message) => {
+    const ai = aiWithReply(reply, status).ai.openrouter('my-key');
+    let error: unknown;
+    try {
+      ai.chat({ model: 'm', messages: [user] });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject({ code, message: `OpenRouter: ${message}` });
+  }
+);

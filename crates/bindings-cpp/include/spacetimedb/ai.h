@@ -16,7 +16,7 @@ namespace ai {
 
 struct AiError {
     /// `not_enabled`, `insufficient_quota`, `rate_limit_exceeded`, `invalid_request`, `timeout`
-    /// or `upstream_error`.
+    /// or `upstream_error`. With your own OpenRouter key, also `invalid_key`.
     std::string code{};
     std::string message{};
 };
@@ -231,18 +231,57 @@ inline AiResult<EmbedReply> parse_embed_reply(Json body) {
     return AiResult<EmbedReply>::ok(std::move(reply));
 }
 
-inline AiResult<Json> parse_response(const HttpResponse& response) {
+/// `openrouter_key` is set for calls that go directly to OpenRouter.
+inline HttpRequest make_request(const std::string& path, const Json& body,
+                                const std::optional<std::string>& openrouter_key) {
+    HttpRequest request;
+    request.uri = "https://ai.spacetime.internal/v1/" + path;
+    request.method = HttpMethod::post();
+    request.body = HttpBody::from_string(body.dump());
+    if (openrouter_key) {
+        request.uri = "https://openrouter.ai/api/v1/" + path;
+        request.headers = {{"authorization", "Bearer " + *openrouter_key}, {"content-type", "application/json"}};
+        // The longest that `ctx.http` allows.
+        request.timeout = TimeDuration::from_millis(180'000);
+    }
+    return request;
+}
+
+inline std::string openrouter_error_code(double status) {
+    if (status == 400 || status == 404 || status == 413 || status == 422) return "invalid_request";
+    if (status == 401) return "invalid_key";
+    if (status == 402) return "insufficient_quota";
+    if (status == 408 || status == 504) return "timeout";
+    if (status == 429) return "rate_limit_exceeded";
+    return "upstream_error";
+}
+
+inline AiResult<Json> parse_response(const HttpResponse& response, bool from_openrouter) {
     Json reply = Json::parse(response.body.to_string_utf8_lossy()).value_or(Json());
-    if (response.status_code >= 200 && response.status_code < 300) return AiResult<Json>::ok(std::move(reply));
     const Json& error = reply["error"];
-    return AiResult<Json>::err({error["code"].as_string().value_or("upstream_error"),
-                                error["message"].as_string().value_or("The AI call failed.")});
+    if (response.status_code >= 200 && response.status_code < 300 && !error.is_object()) {
+        return AiResult<Json>::ok(std::move(reply));
+    }
+    std::string message = error["message"].as_string().value_or("The AI call failed.");
+    if (from_openrouter) {
+        // OpenRouter can report an error in a 200 reply. Its code is then the real status.
+        double status = error["code"].as_number().value_or(response.status_code);
+        return AiResult<Json>::err({openrouter_error_code(status), "OpenRouter: " + message});
+    }
+    return AiResult<Json>::err({error["code"].as_string().value_or("upstream_error"), message});
 }
 
 }  // namespace detail
 
 class Ai {
 public:
+    /// Calls OpenRouter directly with your own key. These calls cost no energy.
+    Ai openrouter(std::string api_key) const {
+        Ai ai;
+        ai.openrouter_key_ = std::move(api_key);
+        return ai;
+    }
+
     AiResult<ChatReply> chat(const ChatRequest& request) {
         auto reply = post("chat/completions", detail::chat_body(request));
         return reply.is_ok() ? detail::parse_chat_reply(std::move(reply.unwrap()))
@@ -256,15 +295,12 @@ public:
 
 private:
     HttpClient http_;
+    std::optional<std::string> openrouter_key_;
 
     AiResult<Json> post(const std::string& path, const Json& body) {
-        HttpRequest request;
-        request.uri = "https://ai.spacetime.internal/v1/" + path;
-        request.method = HttpMethod::post();
-        request.body = HttpBody::from_string(body.dump());
-        auto response = http_.send(request);
+        auto response = http_.send(detail::make_request(path, body, openrouter_key_));
         if (!response.is_ok()) return AiResult<Json>::err(detail::upstream_error(response.error()));
-        return detail::parse_response(response.value());
+        return detail::parse_response(response.value(), openrouter_key_.has_value());
     }
 };
 
