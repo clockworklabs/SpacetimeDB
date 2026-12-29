@@ -15,7 +15,7 @@ use spacetimedb::auth::JwtKeys;
 use spacetimedb::energy::FunctionBudget;
 use spacetimedb::identity::Identity;
 use spacetimedb_data_structures::map::HashMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::{log_and_500, ControlStateDelegate, NodeDelegate};
@@ -115,6 +115,12 @@ impl From<SpacetimeAuth> for ConnectionAuthCtx {
 
 use jsonwebtoken;
 
+// TimestampSeconds rounds to the nearest second, which can put iat in the future.
+fn jwt_issue_time(now: SystemTime) -> SystemTime {
+    let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
 pub struct TokenClaims {
     pub issuer: Box<str>,
     pub subject: Box<str>,
@@ -156,7 +162,7 @@ impl TokenClaims {
         signer: &impl TokenSigner,
         expiry: Option<Duration>,
     ) -> Result<(SpacetimeIdentityClaims, String), JwtError> {
-        let iat = SystemTime::now();
+        let iat = jwt_issue_time(SystemTime::now());
         let exp = expiry.map(|dur| iat + dur);
         let claims = SpacetimeIdentityClaims {
             identity: self.id(),
@@ -215,7 +221,7 @@ impl SpacetimeAuth {
         signer: &impl TokenSigner,
         expiry: Duration,
     ) -> Result<(SpacetimeIdentityClaims, String), JwtError> {
-        let iat = SystemTime::now();
+        let iat = jwt_issue_time(SystemTime::now());
         let cap = iat + expiry;
         let claims = SpacetimeIdentityClaims {
             iat,
@@ -310,10 +316,11 @@ mod tests {
             extra: None,
         };
         let id = claims.id();
-        let (_, token) = claims.encode_and_sign(&kp.private)?;
+        let (issued, token) = claims.encode_and_sign(&kp.private)?;
         let decoded = kp.public.validate_token(&token).await?;
 
         assert_eq!(decoded.identity, id);
+        assert_eq!(decoded.iat, issued.iat);
         Ok(())
     }
 
@@ -421,6 +428,14 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn jwt_issue_time_rounds_down_at_half_a_second() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(super::jwt_issue_time(second + Duration::from_millis(500)), second);
+    }
+
     #[tokio::test]
     async fn re_sign_preserves_issue_time_behavior_and_caps_long_lived_tokens() -> Result<(), anyhow::Error> {
         use spacetimedb::auth::token_validation::TokenSigner;
@@ -432,13 +447,14 @@ mod tests {
         original.iat = SystemTime::now() - Duration::from_secs(3600);
         let token = kp.private.sign(&original)?;
         let auth = crate::auth::SpacetimeAuth::new(SpacetimeCreds::from_signed_token(token), original.clone())?;
-        let before = SystemTime::now();
+        let before = super::jwt_issue_time(SystemTime::now());
         let (copy, token) = auth.re_sign_with_expiry(&kp.private, Duration::from_secs(60))?;
         assert!(copy.iat >= before && copy.iat <= SystemTime::now());
         assert_eq!(copy.exp, Some(copy.iat + Duration::from_secs(60)));
         assert!(copy.exp < original.exp);
         let decoded = kp.public.validate_token(&token).await?;
         assert!(decoded.iat > original.iat);
+        assert_eq!(decoded.iat, copy.iat);
         assert_eq!(decoded.exp.unwrap().duration_since(decoded.iat)?.as_secs(), 60);
         Ok(())
     }
