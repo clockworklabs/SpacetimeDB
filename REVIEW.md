@@ -4,11 +4,18 @@ These are the rules the automated AI reviewer applies to every pull request. The
 
 ## What blocks a merge
 
-Request changes only for a problem that this pull request introduces and that you can demonstrate. A blocking finding must state the trigger and the result: the input, state or sequence of steps that sets it off, and what then goes wrong. If you cannot state both, the finding is a NIT.
+Block only for a problem that should be fixed before this merges: one that would break something people rely on if the change merged as it is. The test is whether the author, told about it, would hold the merge to fix it. Being a bug is not enough.
 
-Only these block:
+A blocking finding meets all of these:
 
-- A bug: on that trigger, the change does something other than what it says, or breaks behavior that worked.
+- This pull request introduces it.
+- You can state the trigger and the result: the input, state or sequence of steps that sets it off, and what then goes wrong. Name the code that is affected. A guess that something elsewhere might break does not count.
+- The trigger comes up in ordinary use, or an untrusted party can cause it on purpose. A trigger that needs unusual input, rare timing or an unusual action by a maintainer does not block, unless the result cannot be undone, such as lost or corrupted data or a leaked secret.
+- The result matters: wrong results, a crash or an outage, lost or corrupted data, a security exposure, or a broken build or test.
+
+Within that, these are the kinds of problem that block:
+
+- A bug: the change does something other than what it says, or breaks behavior that worked.
 - A security hole: a named party, such as a client, a module author or a pull request author, can read, change or run something they should not, using only what this change allows. Say who and how.
 - Data loss or corruption, including on-disk formats and migrations.
 - A broken invariant, including one that a removed or loosened assertion used to check.
@@ -16,12 +23,14 @@ Only these block:
 
 These do not block. Report them as NITs if they are worth saying:
 
+- A real bug whose trigger is rare and whose failure is visible and harmless, such as a job that fails and can be run again.
 - Hardening and defence in depth: a second safeguard for a failure that needs something else to go wrong first, such as a misconfigured machine or a setting someone might add later.
-- A failure that takes an unusual action by a maintainer to set off, and that running the job again or pushing again puts right.
 - A comment, description or document that says more than the code does, when the code itself is sound.
 - A risk you can describe but cannot connect to a concrete trigger in this change.
 
-When you are unsure whether a finding meets this bar, it is a NIT. A wrong block costs the team more than a problem reported as a NIT, because the author reads every NIT.
+Do not hold a change to a higher standard than the code around it. Do not make a finding sound more severe than it is: say what it depends on.
+
+A review with no blocking findings is a normal result. Do not look for something to block on. When you are unsure whether a finding meets this bar, it is a NIT.
 
 ## Everything else is a NIT
 
@@ -34,7 +43,7 @@ Naming, structure, missing comments, possible simplifications and anything else 
 - Praise.
 - Anything you are not confident is a real problem. Leave it out, or make it a NIT.
 
-Say a NIT once, briefly, and do not repeat it for every occurrence.
+Say a NIT once, briefly, and do not repeat it for every occurrence. Report at most five NITs, the most useful ones.
 
 ## Tiers
 

@@ -42,12 +42,13 @@ jobs:
     timeout-minutes: 30
     # On the job, not the workflow, so that an event the `if` above skips, such
     # as an edit to the description, does not cancel a review that is running.
-    # Per commit, so that a rerun of an old job cannot cancel the review of a
-    # newer commit. A job for a commit that the pull request has moved past
-    # stops in `prepare`, before the model runs.
+    # A push cancels the review of the commit before it, so no tokens go to a
+    # review nobody will read. A rerun does not cancel anything: it waits its
+    # turn, and if the pull request has moved past its commit it stops in
+    # `prepare`, before the model runs.
     concurrency:
-      group: ai-review-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-      cancel-in-progress: true
+      group: ai-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: ${{ github.run_attempt == 1 }}
     permissions:
       contents: read
       pull-requests: read
