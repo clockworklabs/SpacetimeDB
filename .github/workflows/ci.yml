@@ -1255,6 +1255,7 @@ jobs:
       - *set-default-rust-toolchain
 
       - name: Set up Node.js
+        if: ${{ matrix.suite == 'unit' }}
         uses: actions/setup-node@v4
         with:
           # Minimum 22.x release with the eMudhra CA fix.
