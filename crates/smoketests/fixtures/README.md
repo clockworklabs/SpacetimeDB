@@ -96,3 +96,14 @@ rsync -am \
   --exclude='*' \
   "$TMP/data/" "$FIXTURE/"
 ```
+
+## `missing-view-param`
+
+This fixture covers a zero-argument view recovered from a snapshot without
+`st_view_param` (table 13), where recovery reconstructs the view before creating
+that empty system table.
+
+Parameterized views create `st_view_param` when their parameter rows are replayed.
+Zero-argument views write no parameter rows, so the table can still be absent when
+schema reconstruction reads it. The unfixed server fails to load with
+`Table with ID 13 not found in st_table`; the smoketest asserts that it now loads.

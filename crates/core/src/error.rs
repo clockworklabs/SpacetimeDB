@@ -8,6 +8,18 @@ use spacetimedb_schema::def::error::RelationError;
 use spacetimedb_schema::table_name::TableName;
 use thiserror::Error;
 
+pub(crate) fn memory_budget_error_message(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    std::iter::successors(Some(error), |cause| cause.source())
+        .filter_map(|cause| cause.downcast_ref::<DatastoreError>())
+        .find_map(DatastoreError::resident_memory_limit)
+        .map(|budget| {
+            format!(
+                "Database resident memory budget exceeded (limit: {}).",
+                bytesize::ByteSize::b(budget.hard_limit_bytes).display().iec()
+            )
+        })
+}
+
 impl From<ViewCallError> for DBError {
     fn from(err: ViewCallError) -> Self {
         match err {
@@ -76,6 +88,20 @@ pub enum NodesError {
     HttpError(String),
     #[error("database is shutting down")]
     ShuttingDown,
+    #[error("views can't change the database")]
+    ReadOnlyTransaction,
+    #[error("no file matches the provided reference")]
+    NoSuchFile,
+    #[error("a file created in a transaction may be at most {max} bytes, but this one is {size}")]
+    FileTooLarge { size: usize, max: usize },
+    #[error("this database doesn't support File Storage")]
+    FilesUnavailable,
+    #[error("too many created files are waiting to be stored; try again later")]
+    FileStoreBusy,
+    #[error("the file's bytes are missing from the file store")]
+    FileBytesMissing,
+    #[error("the content type can't be served as an HTTP header")]
+    InvalidContentType,
 }
 
 impl From<DBError> for NodesError {

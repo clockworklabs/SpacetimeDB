@@ -18,6 +18,11 @@ pub struct Cpp<'opts> {
     pub namespace: &'opts str,
 }
 
+/// Whether `name` is a C++ keyword, and so can't be used as an identifier.
+pub(crate) fn is_cpp_keyword(name: &str) -> bool {
+    Cpp { namespace: "" }.cpp_field_name(name).is_empty()
+}
+
 impl<'opts> Cpp<'opts> {
     fn cpp_field_name<'a>(&self, field_name: &'a str) -> &'a str {
         match field_name {
@@ -121,6 +126,8 @@ impl<'opts> Cpp<'opts> {
             AlgebraicTypeUse::TimeDuration => write!(output, "__sdk::TimeDuration"),
             AlgebraicTypeUse::ScheduleAt => write!(output, "__sdk::ScheduleAt"),
             AlgebraicTypeUse::Uuid => write!(output, "__sdk::Uuid"),
+            AlgebraicTypeUse::FileRef => self.write_algebraic_type(output, module, &crate::util::FILE_REF_REPR),
+            AlgebraicTypeUse::FileId => self.write_algebraic_type(output, module, &crate::util::FILE_ID_REPR),
             AlgebraicTypeUse::Unit => write!(output, "std::monostate"),
             AlgebraicTypeUse::Never => write!(output, "std::monostate"),
             AlgebraicTypeUse::Ref(type_ref) => {

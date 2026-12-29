@@ -57,6 +57,7 @@ pub struct CountCreated {
 }
 
 /// A directory trie.
+#[derive(Debug)]
 pub struct DirTrie {
     /// The directory name at which the dir trie is stored.
     root: PathBuf,
@@ -160,7 +161,7 @@ impl DirTrie {
         &self,
         src_repo: Option<&DirTrie>,
         file_id: &FileId,
-        contents: impl FnOnce() -> Bytes,
+        contents: impl FnOnce() -> io::Result<Bytes>,
         counter: &mut CountCreated,
     ) -> Result<(), io::Error> {
         if self.contains_entry(file_id) {
@@ -175,7 +176,7 @@ impl DirTrie {
         }
 
         let mut file = self.open_entry_writer(file_id)?;
-        let contents = contents();
+        let contents = contents()?;
         file.write_all(contents.as_ref())?;
         file.flush()?;
         counter.objects_written += 1;

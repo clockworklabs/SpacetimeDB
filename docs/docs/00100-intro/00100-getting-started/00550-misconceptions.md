@@ -19,7 +19,7 @@ They share the same model. Server functions live in your repository, writes run 
 
 ## "Your data has to fit in memory."
 
-A Spacetime database is not limited by the memory of one machine. Tiered storage treats memory as a cache in front of local disk, the way a CPU cache sits in front of main memory. Hot data stays in memory, so transactions on it run at in-memory speed, while colder data lives on disk. On Maincloud, tables can also be backed by object storage, so a single database can store an effectively unbounded amount of data. See [How does Spacetime scale?](https://spacetimedb.com/blog/how-does-spacetime-scale)
+A Spacetime database is not limited by the memory of one machine. [Tiered storage](../../00200-core-concepts/00300-tables/00700-storage-and-cache-policies.md) treats memory as a cache in front of local disk, the way a CPU cache sits in front of main memory. Hot data stays in memory, so transactions on it run at in-memory speed, while colder data lives on disk. On Maincloud, tables can also be backed by object storage, so a single database can store an effectively unbounded amount of data. See [How does Spacetime scale?](https://spacetimedb.com/blog/how-does-spacetime-scale)
 
 ## "A database can only scale up, on one machine."
 
@@ -87,7 +87,7 @@ Event tables broadcast rows to subscribers when a transaction commits, without k
 
 ## "There's no file storage."
 
-Files can be stored as bytes in table columns, where they take part in transactions and subscriptions. In a TypeScript module, the [Files module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-files-ts) adds uploads, listing, renaming and deletion on top of this, and keeps each file private or serves it through an HTTP download route. For large files, a procedure can store them in S3 or a similar service and keep a reference in a table. See [File storage](../../00200-core-concepts/00300-tables/00210-file-storage.md) and [Store files in S3](../../00250-how-to/01200-common-app-patterns/00700-store-files-in-s3.md).
+[File Storage](../../00200-core-concepts/00350-file-storage.md) keeps files outside your tables: clients upload them over HTTP, your module decides which uploads to accept, and tables refer to files by ID. It's currently available in Rust modules. Files can also be stored as bytes in table columns, where they take part in transactions and subscriptions. In a TypeScript module, the [Files module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-files-ts) adds uploads, listing, renaming and deletion on top of this, and keeps each file private or serves it through an HTTP download route. For large files, a procedure can store them in S3 or a similar service and keep a reference in a table. See [Storing Files in Tables](../../00200-core-concepts/00300-tables/00210-file-storage.md) and [Store files in S3](../../00250-how-to/01200-common-app-patterns/00700-store-files-in-s3.md).
 
 ## "There's no way to run cron jobs or background work."
 

@@ -41,7 +41,7 @@ jobs:
         with:
           # We inspect local tags and git commits in order to determine whether things have been released
           fetch-depth: 0
-      - uses: dsherret/rust-toolchain-file@v1
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Check release dependencies
         run: >-
           cargo ci other-workflows check-release-deps
