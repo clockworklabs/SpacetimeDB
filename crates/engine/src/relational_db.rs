@@ -4532,22 +4532,13 @@ mod tests {
 
     #[test]
     fn tries_older_snapshots() -> ResultTest<()> {
-        let stdb = TestDB::durable()?;
+        // The worker would race our first manual snapshot at the same transaction offset.
+        let stdb = TestDB::durable_without_snapshot_repo()?;
         let snapshots_path = stdb.path().unwrap().snapshots();
         snapshots_path.create()?;
         let repo = SnapshotRepository::open(snapshots_path, stdb.database_identity(), 85)?;
 
-        // Ensure that an initial snapshot exists,
-        // but ignore if the snapshot worker won the race.
-        match stdb.take_snapshot(&repo) {
-            Err(e) => {
-                if !matches!(&e, DBError::Datastore(DatastoreError::Snapshot(e)) if e.is_already_exists()) {
-                    panic!("failed to create snapshot: {e:#}");
-                }
-            }
-            Ok(out) => out.map(drop).expect("snapshot not created: empty committed state"),
-        };
-        // Insert some data and take another snapshot.
+        let older = stdb.take_snapshot(&repo)?.expect("initialization should commit");
         {
             let mut tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::ForTests);
             let schema = my_table(AlgebraicType::I32);
@@ -4557,32 +4548,35 @@ mod tests {
             }
             stdb.commit_tx(tx)?;
         }
-        stdb.take_snapshot(&repo)?.expect("failed to take snapshot");
+        let newer = stdb.take_snapshot(&repo)?.expect("inserts should commit");
+        assert!(older < newer);
 
-        let try_restore = |durable_tx_offset, min_commitlog_offset| {
+        let restored_offset = |min_commitlog_offset| {
             RelationalDB::restore_from_snapshot_or_bootstrap(
                 stdb.database_identity(),
                 Some(&repo),
-                Some(durable_tx_offset),
+                Some(newer),
                 min_commitlog_offset,
                 TieredStorageConfig::new_for_test(),
             )
+            .map(|db| {
+                let tx = db.begin_tx(Workload::ForTests);
+                db.release_tx(tx).0
+            })
         };
 
-        try_restore(1, 0)?;
-        // We can restore from the previous snapshot
-        // if the snapshot file is corrupted
-        repo.snapshot_dir_path(1)
-            .snapshot_file(1)
-            .open_file(OpenOptions::new().write(true))?
-            .set_len(1)?;
-        try_restore(1, 0)?;
-        // Also if it's gone
-        std::fs::remove_file(repo.snapshot_dir_path(1).snapshot_file(1))?;
-        try_restore(1, 0)?;
-        // But not if the commitlog starts after the previous snapshot
+        assert_eq!(restored_offset(0)?, newer);
+
+        // The commitlog can bridge the gap if the newer snapshot is corrupt or missing.
+        let file = repo.snapshot_dir_path(newer).snapshot_file(newer);
+        file.open_file(OpenOptions::new().write(true))?.set_len(1)?;
+        assert_eq!(restored_offset(older + 1)?, older);
+        std::fs::remove_file(file)?;
+        assert_eq!(restored_offset(older + 1)?, older);
+
+        // Skipping even one transaction leaves the older snapshot disconnected.
         assert_matches!(
-            try_restore(1, 2).map(drop),
+            restored_offset(older + 2),
             Err(RestoreSnapshotError::NoConnectedSnapshot { .. })
         );
 
