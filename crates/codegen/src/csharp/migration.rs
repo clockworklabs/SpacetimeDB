@@ -187,7 +187,12 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
         if cols.iter().any(|col| col.idx() >= table.columns.len()) {
             continue;
         }
-        if let Some(col) = cols.as_singleton() {
+        let accessor = index.accessor_name.as_deref();
+        // An index on one column goes on the column, which names it after the column,
+        // unless the module gave it another accessor.
+        if let Some(col) = cols.as_singleton()
+            && accessor.is_none_or(|a| a == &*table.columns[col.idx()].accessor_name)
+        {
             // A unique column already gets a B-tree index from its `[SpacetimeDB.Unique]` attribute.
             if !unique_cols.contains(&col) {
                 column_indexes.insert(col);
@@ -195,10 +200,7 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
             continue;
         }
         let col_names = cols.iter().map(|col| &*table.columns[col.idx()].accessor_name);
-        let accessor = index
-            .accessor_name
-            .as_deref()
-            .map_or_else(|| col_names.clone().join("_"), str::to_owned);
+        let accessor = accessor.map_or_else(|| col_names.clone().join("_"), str::to_owned);
         let columns = col_names.map(|name| format!("\"{name}\"")).join(", ");
         table_indexes.push(format!(
             "[SpacetimeDB.Index.BTree(Accessor = \"{accessor}\", Columns = new[] {{ {columns} }})]"

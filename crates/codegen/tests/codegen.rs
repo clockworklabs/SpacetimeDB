@@ -444,6 +444,45 @@ fn test_codegen_migration_distinguishes_removed_tables() {
     );
 }
 
+/// An index on one column keeps the accessor the module gave it, so `Migrate` can use it by that name.
+/// An index named after its column stays on the column.
+#[test]
+fn test_codegen_migration_keeps_single_column_index_accessors() {
+    use spacetimedb_lib::db::raw_def::v9::btree;
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    builder
+        .build_table_with_new_type(
+            "user",
+            ProductType::from([("id", AlgebraicType::U32), ("email", AlgebraicType::String)]),
+            true,
+        )
+        .with_index(btree(0), "user_id_idx_btree", "id")
+        .with_index(btree(1), "user_email_idx_btree", "ByEmail")
+        .finish();
+    let old: ModuleDef = builder.finish().try_into().unwrap();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let dropped = DroppedSchema::new(&old, &new).unwrap();
+
+    let files = generate_migration_files(&dropped, "Migrations");
+    let code = &files[0].file.code;
+    assert!(
+        code.contains("[SpacetimeDB.Index.BTree(Accessor = \"ByEmail\", Columns = new[] { \"email\" })]"),
+        "{code}"
+    );
+    assert!(
+        code.contains("[SpacetimeDB.Index.BTree]\n            public uint id;"),
+        "{code}"
+    );
+
+    let code = generate_migration(&old, &new, &Rust).unwrap().dropped.code;
+    assert!(
+        code.contains("index(accessor = ByEmail, btree(columns = [email]))"),
+        "{code}"
+    );
+}
+
 /// The C# migration for `module-test` migrated to an empty schema: `Dropped.g.cs` declares every
 /// table and the types they use, and `Migrate.cs` has a check for each.
 #[test]

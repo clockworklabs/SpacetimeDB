@@ -2,11 +2,12 @@ use spacetimedb_smoketests::{random_string, require_dotnet, ModuleLanguage, Smok
 use std::fs;
 
 /// A module with one table. v1's `points` is a `uint`, and v2 widens it to a `ulong`, which the
-/// automatic migration can't do.
+/// automatic migration can't do. `ByPoints` is an index whose accessor isn't its column's name.
 fn csharp_module(points_type: &str) -> String {
     format!(
         r#"
 [SpacetimeDB.Table(Public = true)]
+[SpacetimeDB.Index.BTree(Accessor = "ByPoints", Columns = new[] {{ "Points" }})]
 public partial struct Score
 {{
     [SpacetimeDB.PrimaryKey]
@@ -29,6 +30,15 @@ public static partial class MIGRATION_CLASS
         if (ctx.Dropped.Score.Id.Find(1) is not { Points: 10 })
         {
             throw new System.InvalidOperationException("the old row wasn't found through its `Id` index");
+        }
+        var byPoints = 0;
+        foreach (var _ in ctx.Dropped.Score.ByPoints.Filter(10u))
+        {
+            byPoints++;
+        }
+        if (byPoints != 1)
+        {
+            throw new System.InvalidOperationException("the old row wasn't found through its `ByPoints` index");
         }
         foreach (var old in ctx.Dropped.Score.Iter())
         {

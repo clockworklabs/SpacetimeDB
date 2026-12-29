@@ -63,6 +63,7 @@ public static partial class Migration_SHORT_HASH
         }
 
         [SpacetimeDB.Table(Accessor = "idc_noop_outbox")]
+        [SpacetimeDB.Index.BTree(Accessor = "msgId", Columns = new[] { "msg_id" })]
         internal partial struct IdcNoopOutbox
         {
             [SpacetimeDB.PrimaryKey]
@@ -73,13 +74,13 @@ public static partial class Migration_SHORT_HASH
         }
 
         [SpacetimeDB.Table(Accessor = "idc_outbox", Public = true)]
+        [SpacetimeDB.Index.BTree(Accessor = "by_tag", Columns = new[] { "tag" })]
         internal partial struct IdcOutbox
         {
             [SpacetimeDB.PrimaryKey]
             [SpacetimeDB.AutoInc]
             public ulong id;
 
-            [SpacetimeDB.Index.BTree]
             public string tag;
 
             public SpacetimeDB.Identity target;
@@ -185,9 +186,9 @@ public static partial class Migration_SHORT_HASH
         }
 
         [SpacetimeDB.Table(Accessor = "test_a")]
+        [SpacetimeDB.Index.BTree(Accessor = "foo", Columns = new[] { "x" })]
         internal partial struct TestA
         {
-            [SpacetimeDB.Index.BTree]
             public uint x;
 
             public uint y;
