@@ -255,11 +255,59 @@ fn typescript_bindings_preserve_enum_variant_names() {
         .collect::<HashMap<_, _>>();
     let types = &files["types.ts"];
 
-    assert!(types.contains("export const Role = __t.enum(\"Role\", {"));
+    assert!(types.contains("const __Role = __t.enum(\"Role\", {"));
     assert!(types.contains("  owner: __t.unit(),"));
     assert!(types.contains("  admin: __t.unit(),"));
     assert!(types.contains("  member: __t.unit(),"));
     assert!(!types.contains("Owner: __t.unit()"));
+    assert!(types.contains(
+        "/** @deprecated Use `owner` instead. This alias will be removed in the next major version. */"
+    ));
+    assert!(types.contains("readonly Owner: typeof __Role[\"owner\"];"));
+    assert!(types.contains("Owner: __Role.owner,"));
+    assert!(types.contains(
+        "/** @deprecated Use `admin` instead. This alias will be removed in the next major version. */"
+    ));
+    assert!(types.contains("readonly Admin: typeof __Role[\"admin\"];"));
+    assert!(types.contains("Admin: __Role.admin,"));
+    assert!(types.contains(
+        "/** @deprecated Use `member` instead. This alias will be removed in the next major version. */"
+    ));
+    assert!(types.contains("readonly Member: typeof __Role[\"member\"];"));
+    assert!(types.contains("Member: __Role.member,"));
+}
+
+#[test]
+fn typescript_bindings_skip_colliding_deprecated_enum_aliases() {
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10Builder;
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    let choice = builder.add_algebraic_type(
+        [],
+        "Choice",
+        AlgebraicType::sum([
+            ("owner", AlgebraicType::unit()),
+            ("Owner", AlgebraicType::unit()),
+            ("foo_bar", AlgebraicType::unit()),
+            ("fooBar", AlgebraicType::unit()),
+        ]),
+        true,
+    );
+    builder.add_reducer("choose", ProductType::from([("choice", AlgebraicType::Ref(choice))]));
+    let module: ModuleDef = builder.finish().try_into().unwrap();
+    let files = generate(&module, &TypeScript::default(), &CodegenOptions::default())
+        .into_iter()
+        .map(|file| (file.filename, file.code))
+        .collect::<HashMap<_, _>>();
+    let types = &files["types.ts"];
+
+    assert!(types.contains("const __Choice = __t.enum(\"Choice\", {"));
+    assert!(types.contains("  owner: __t.unit(),"));
+    assert!(types.contains("  Owner: __t.unit(),"));
+    assert!(!types.contains("/** @deprecated Use `owner` instead."));
+    assert_eq!(types.matches("readonly FooBar:").count(), 1);
+    assert!(types.contains("FooBar: __Choice.foo_bar,"));
 }
 
 /// The receiver behind the `module-test` IDC fixtures in every language.

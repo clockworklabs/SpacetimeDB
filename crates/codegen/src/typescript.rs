@@ -1415,14 +1415,68 @@ fn define_body_for_sum(
     sats_name: &str,
     variants: &[(Identifier, AlgebraicTypeUse)],
 ) {
+    let declared_names: BTreeSet<&str> = variants.iter().map(|(ident, _)| ident.deref()).collect();
+    let mut seen_aliases: BTreeSet<String> = BTreeSet::new();
+    let deprecated_aliases: Vec<(String, &str)> = variants
+        .iter()
+        .filter_map(|(ident, _)| {
+            let declared = ident.deref();
+            let pascal = declared.to_case(Case::Pascal);
+            if pascal != declared
+                && !declared_names.contains(pascal.as_str())
+                && !matches!(
+                    pascal.as_str(),
+                    "variants" | "typeName" | "algebraicType" | "default" | "name" | "index" | "primaryKey"
+                )
+                && seen_aliases.insert(pascal.clone())
+            {
+                Some((pascal, declared))
+            } else {
+                None
+            }
+        })
+        .collect();
+
     writeln!(out, "// The tagged union or sum type for the algebraic type `{name}`.");
-    write!(out, "export const {name}");
-    if name == "AlgebraicType" {
-        write!(out, ": __TypeBuilder<__AlgebraicTypeType, __AlgebraicTypeType>");
+    if deprecated_aliases.is_empty() {
+        write!(out, "export const {name}");
+        if name == "AlgebraicType" {
+            write!(out, ": __TypeBuilder<__AlgebraicTypeType, __AlgebraicTypeType>");
+        }
+        writeln!(out, " = __t.enum({}, {{", ts_string_literal(sats_name));
+        out.with_indent(|out| write_object_type_builder_fields(module, out, variants, None, false, None).unwrap());
+        writeln!(out, "}});");
+    } else {
+        let base_name = format!("__{name}");
+        write!(out, "const {base_name}");
+        if name == "AlgebraicType" {
+            write!(out, ": __TypeBuilder<__AlgebraicTypeType, __AlgebraicTypeType>");
+        }
+        writeln!(out, " = __t.enum({}, {{", ts_string_literal(sats_name));
+        out.with_indent(|out| write_object_type_builder_fields(module, out, variants, None, false, None).unwrap());
+        writeln!(out, "}});");
+        writeln!(out, "export const {name}: typeof {base_name} & {{");
+        out.indent(1);
+        for (pascal, declared) in &deprecated_aliases {
+            writeln!(
+                out,
+                "/** @deprecated Use `{declared}` instead. This alias will be removed in the next major version. */"
+            );
+            writeln!(
+                out,
+                "readonly {pascal}: typeof {base_name}[{}];",
+                ts_string_literal(declared)
+            );
+        }
+        out.dedent(1);
+        writeln!(out, "}} = Object.assign({base_name}, {{");
+        out.indent(1);
+        for (pascal, declared) in &deprecated_aliases {
+            writeln!(out, "{pascal}: {base_name}.{declared},");
+        }
+        out.dedent(1);
+        writeln!(out, "}});");
     }
-    writeln!(out, " = __t.enum({}, {{", ts_string_literal(sats_name));
-    out.with_indent(|out| write_object_type_builder_fields(module, out, variants, None, false, None).unwrap());
-    writeln!(out, "}});");
     writeln!(out, "export type {name} = __Infer<typeof {name}>;");
     out.newline();
 }
