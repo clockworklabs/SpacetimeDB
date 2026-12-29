@@ -37,7 +37,7 @@ Suppose a module has a `person` table whose `age` column is a `u8`:
 <TabItem value="csharp" label="C#">
 
 ```csharp
-[Table(Accessor = "Person", Public = true)]
+[Table(Public = true)]
 public partial struct Person
 {
     [PrimaryKey, AutoInc]
@@ -92,7 +92,7 @@ The migration is a folder, `Migrations/<the first 16 hex digits of the hash>/`, 
 - **`Dropped.g.cs`** declares the old schema of the dropped tables, and of the types they use, inside a `Dropped` class. It's generated, so don't edit it: `spacetime migrate generate` rewrites it every time it runs.
 - **`Migrate.cs`** holds the `Migrate` method that you fill in. `spacetime migrate generate` only writes it if it doesn't exist yet.
 
-For the change above, `Dropped.g.cs` declares the old `person` table:
+For the change above, `Dropped.g.cs` declares the old `Person` table:
 
 ```csharp
 namespace MyModule.Migrations;
@@ -102,22 +102,22 @@ public static partial class Migration_5c1b3f0a9e2d4c81
 {
     internal static partial class Dropped
     {
-        [SpacetimeDB.Table(Accessor = "person", Public = true)]
+        [SpacetimeDB.Table(Accessor = "Person", Name = "person", Public = true)]
         internal partial struct Person
         {
             [SpacetimeDB.PrimaryKey]
             [SpacetimeDB.AutoInc]
-            public ulong id;
+            public ulong Id;
 
-            public string name;
+            public string Name;
 
-            public byte age;
+            public byte Age;
         }
     }
 }
 ```
 
-The old tables and their columns are declared with the names the database knows them by, its canonical names, so the old `Person` table is `person`, with columns `id`, `name` and `age`. The types they use are declared inside `Dropped` too, separate from your module's types of the same name, so old rows are read in their old shape.
+The old tables and their columns keep the accessors your module gave them, so the old `Person` table is still `Person`, with columns `Id`, `Name` and `Age`. When a table's accessor differs from its canonical name, the name the database knows it by, `Name` records the canonical name. The types they use are declared inside `Dropped` too, separate from your module's types of the same name, so old rows are read in their old shape.
 
 `Migrate.cs` starts out refusing to drop any rows, so that publishing it unchanged can't lose data:
 
@@ -133,10 +133,17 @@ public static partial class Migration_5c1b3f0a9e2d4c81
     public static void Migrate(MigrationContext ctx)
     {
         // TODO: Copy the rows of each dropped table into the new tables.
+        // For example:
+        //
+        //     foreach (var row in ctx.Dropped.Person.Iter())
+        //     {
+        //         ctx.Db.<new table>.Insert(new <new row type> { … });
+        //     }
+        //
         // Until then, refuse to delete any rows.
-        if (ctx.Dropped.person.Count != 0)
+        if (ctx.Dropped.Person.Count != 0)
         {
-            throw new System.InvalidOperationException("the new schema removes the `person` table; delete this check to discard its rows");
+            throw new System.InvalidOperationException("rows of the old `Person` table have not been migrated");
         }
     }
 }
@@ -245,21 +252,21 @@ public static partial class Migration_5c1b3f0a9e2d4c81
 {
     public static void Migrate(MigrationContext ctx)
     {
-        foreach (var old in ctx.Dropped.person.Iter())
+        foreach (var old in ctx.Dropped.Person.Iter())
         {
             ctx.Db.Person.Insert(new Person
             {
-                Id = old.id,
-                Nickname = old.name.ToLowerInvariant(),
-                Name = old.name,
-                Age = old.age,
+                Id = old.Id,
+                Nickname = old.Name.ToLowerInvariant(),
+                Name = old.Name,
+                Age = old.Age,
             });
         }
     }
 }
 ```
 
-`ctx.Db` is your module's database, with the new tables. `ctx.Dropped` has a read-only handle for each old table: `Count`, `Iter()`, and lookups through its unique columns and indexes, such as `ctx.Dropped.person.id.Find(id)`. Throwing an exception aborts the publish.
+`ctx.Db` is your module's database, with the new tables. `ctx.Dropped` has a read-only handle for each old table: `Count`, `Iter()`, and lookups through its unique columns and indexes, such as `ctx.Dropped.Person.Id.Find(id)`. Throwing an exception aborts the publish.
 
 </TabItem>
 <TabItem value="rust" label="Rust">

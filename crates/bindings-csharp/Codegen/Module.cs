@@ -1943,11 +1943,6 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
     /// Generates a dropped table's read-only handle in its migration's <c>Dropped.Local</c>,
     /// which <c>MigrationContext.Dropped</c> returns.
     /// </summary>
-    /// <remarks>
-    /// Like Rust, the handle looks the table up by <c>dropped.</c> and its accessor. The host
-    /// renames the table with its canonical name and removes its accessor names, so this only
-    /// finds tables whose accessor is their canonical name.
-    /// </remarks>
     public IEnumerable<Scope.Extensions> GenerateDroppedHandle()
     {
         if (droppedScope is not { } scope || Kind is TypeKind.Sum)
