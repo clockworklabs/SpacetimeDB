@@ -2003,7 +2003,7 @@ impl<'page> Iterator for VarLenGranulesIter<'page> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageMetadata {
     pub num_rows: u16,
     pub bytes_used_by_rows: u32,

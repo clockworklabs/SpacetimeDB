@@ -23,10 +23,12 @@ pub use self::{
     error::{AlreadyExists, BlobError, EvictionError, ObjectStoreError, PageError, SnapshotError, TrimError},
     map::{ObjectKey, ObjectMap, PageHash},
     mem::ResidentObjects,
-    page_manager::{PageHandle, PageManager, ReservedPage},
+    page_manager::{PageBlobReferences, PageHandle, PageManager, ReservedPage},
     page_ref::{PageBorrow, PageRead, PageRef},
     page_set::{PageSet, PreparedCommit},
-    snapshot::{Snapshot, SnapshotObject, SnapshotObjectReader, SnapshotObjectWriter},
+    snapshot::{
+        Snapshot, SnapshotBlob, SnapshotObject, SnapshotObjectReader, SnapshotObjectWriter, SnapshotPage, SnapshotTable,
+    },
     storage::{
         BackingStore, Fsync, HardlinkObject, LocalBackingStore, LocalStorage, MemoryObjectStore, Object, ObjectBytes,
         ObjectMetadata, ObjectStore, RemoteBackingStore, RemoteStorage, RemoveObject, TieredStorage,
@@ -144,13 +146,7 @@ impl TieredDatabaseStorage {
         storage: &(impl SnapshotObjectWriter + ?Sized),
         tables: impl IntoIterator<Item = &'a mut Table>,
     ) -> Result<Snapshot, SnapshotError> {
-        Snapshot::create(
-            self,
-            storage,
-            tables
-                .into_iter()
-                .map(|table| (table.schema.table_id, table.pages_mut())),
-        )
+        Snapshot::create(self, storage, tables)
     }
 
     /// Attempt to free space by reclaiming orphaned objects and evicting from

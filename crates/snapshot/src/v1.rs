@@ -14,7 +14,7 @@ use spacetimedb_lib::{
     ser::Serializer,
     Identity,
 };
-use spacetimedb_paths::server::SnapshotDirPath;
+use spacetimedb_paths::server::{SnapshotDirPath, SnapshotFilePath};
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{Deserialize, Serialize};
 use spacetimedb_table::{
@@ -22,19 +22,21 @@ use spacetimedb_table::{
     tiered::{BlobMap, ObjectKey, SnapshotObjectReader},
 };
 
-use crate::{
-    common, remote::RawObjectProvider, v0, BlobEntry, ObjectType, ParentRepo, SnapshotError, SnapshotReadKindMetrics,
-    TableEntry, TablePages,
-};
+use crate::{common, remote::RawObjectProvider, v0, ObjectType, SnapshotError, SnapshotReadKindMetrics, TablePages};
 
 pub const SNAPSHOT_VERSION: u8 = 1;
 
+/// V1 snapshot manifest.
+///
+/// The manifest remains unchanged from V0.
+/// The storage format uses separate namespaces for pages and blobs.
 #[derive(Clone)]
 pub struct Snapshot(v0::Snapshot);
 
 impl Snapshot {
-    pub(super) fn new(mut manifest: v0::Snapshot) -> Self {
-        manifest.version = self::SNAPSHOT_VERSION;
+    pub(super) fn empty(database_identity: Identity, replica_id: u64, tx_offset: TxOffset) -> Self {
+        let mut manifest = v0::Snapshot::empty(database_identity, replica_id, tx_offset);
+        manifest.version = SNAPSHOT_VERSION;
         Self(manifest)
     }
 
@@ -42,9 +44,8 @@ impl Snapshot {
         &mut self.0.tx_offset
     }
 
-    #[cfg(test)]
-    pub fn get_mut(&mut self) -> &mut v0::Snapshot {
-        &mut self.0
+    pub(super) fn set_capture(&mut self, captured: spacetimedb_table::tiered::Snapshot) -> Result<(), SnapshotError> {
+        self.0.set_capture(captured)
     }
 
     pub fn files<'a>(&'a self, repo: &'a SnapshotRepo) -> impl Iterator<Item = (blake3::Hash, PathBuf)> {
@@ -52,7 +53,7 @@ impl Snapshot {
     }
 
     pub fn write_snapshot_file(self, repo: &SnapshotRepo, overwrite: bool) -> Result<(), SnapshotError> {
-        let path = repo.root.snapshot_file(self.tx_offset);
+        let path = repo.snapshot_file(self.tx_offset);
         // Serialize and hash the in-memory `Snapshot` object.
         let snapshot_bsatn = bsatn::to_vec(&self).map_err(|cause| SnapshotError::Serialize {
             ty: ObjectType::Snapshot,
@@ -61,20 +62,8 @@ impl Snapshot {
         common::write_snapshot_file(path, &snapshot_bsatn, overwrite)
     }
 
-    pub(super) fn repo(&self, dir: &SnapshotDirPath) -> io::Result<SnapshotRepo> {
-        SnapshotRepo::open(dir)
-    }
-
     pub(super) fn database_identity_mut(&mut self) -> &mut Identity {
         &mut self.0.database_identity
-    }
-
-    pub(super) fn blobs_mut(&mut self) -> &mut Vec<BlobEntry> {
-        &mut self.0.blobs
-    }
-
-    pub(super) fn tables_mut(&mut self) -> &mut Vec<TableEntry> {
-        &mut self.0.tables
     }
 }
 
@@ -131,12 +120,16 @@ impl SnapshotRepo {
         &self.root.0
     }
 
+    pub(super) fn snapshot_file(&self, offset: TxOffset) -> SnapshotFilePath {
+        self.root.snapshot_file(offset)
+    }
+
     pub fn reconstruct_blobs(
         &self,
         manifest: &Snapshot,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BlobMap, SnapshotError> {
-        common::reconstruct_blob_store(&manifest.blobs, self, metrics)
+        manifest.reconstruct_blobs(self, metrics)
     }
 
     pub fn reconstruct_tables(
@@ -145,7 +138,7 @@ impl SnapshotRepo {
         page_pool: &PagePool,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BTreeMap<TableId, TablePages>, SnapshotError> {
-        common::reconstruct_tables(&manifest.tables, self, page_pool, metrics)
+        manifest.reconstruct_tables(self, page_pool, metrics)
     }
 
     pub fn file_path(&self, key: ObjectKey) -> PathBuf {
@@ -153,10 +146,6 @@ impl SnapshotRepo {
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
         }
-    }
-
-    pub(crate) fn parent(&self) -> Result<Option<ParentRepo>, SnapshotError> {
-        common::parent_repo(&self.root)
     }
 
     pub(super) async fn untyped_object_reader(
