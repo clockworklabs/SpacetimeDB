@@ -30,7 +30,7 @@ These do not block. Report them as NITs if they are worth saying:
 
 Do not hold a change to a higher standard than the code around it. Do not make a finding sound more severe than it is: say what it depends on.
 
-A review with no blocking findings is a normal result. Do not look for something to block on. When you are unsure whether a finding meets this bar, it is a NIT.
+Read the whole diff before you finish, and report every problem that meets this bar, not only the first one you find. A review with no blocking findings is still a normal result: do not look for something to block on. When you are unsure whether a finding meets this bar, it is a NIT.
 
 ## Everything else is a NIT
 
@@ -40,6 +40,7 @@ Naming, structure, missing comments, possible simplifications and anything else 
 
 - Problems that were already there before this pull request.
 - Style that a formatter or linter owns.
+- Generated files, lockfiles, snapshot files and vendored code. Review the source that produces them.
 - Praise.
 - Anything you are not confident is a real problem. Leave it out, or make it a NIT.
 
