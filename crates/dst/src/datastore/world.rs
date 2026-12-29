@@ -231,6 +231,17 @@ impl Datastore {
         Ok((counts, tables))
     }
 
+    /// Every row of `table` the open transaction sees.
+    pub(super) fn tx_rows(&self, table: &TableName) -> anyhow::Result<Vec<Row>> {
+        let open = self.tx.as_ref().expect("callers hold an open transaction");
+        let rows = self
+            .db()
+            .iter_mut(&open.tx, self.table_ids[table])?
+            .map(|row| row.map(|row| row.to_product_value()))
+            .collect::<Result<Vec<Row>, _>>()?;
+        Ok(normalize_rows(rows))
+    }
+
     /// Every committed row of `table`, read through a read transaction.
     pub(super) fn committed_rows(&self, table: &TableName) -> anyhow::Result<Vec<Row>> {
         let db = self.db();

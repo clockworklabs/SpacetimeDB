@@ -5,6 +5,7 @@ use spacetimedb_lib::{AlgebraicValue, ProductValue};
 use spacetimedb_runtime::sim::derive_seed;
 use spacetimedb_sats::ArrayValue;
 
+use super::storage::Storage;
 use super::world::{row_difference, Datastore, OpenTx};
 use super::{is_storage_limit, normalize_rows, row_to_bytes, InsertOutcome, Row};
 
@@ -106,18 +107,10 @@ fn in_tx_without_deletable_row(world: &Datastore) -> bool {
 fn scan(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
     let index = choices.below("scan.table", world.schema.table_count() as u64) as usize;
     let table = world.schema.table_at(index).clone();
-    let table_id = world.table_ids[&table];
     let read = match &world.tx {
         Some(open) => world
-            .db()
-            .iter_mut(&open.tx, table_id)
-            .map_err(anyhow::Error::from)
-            .and_then(|rows| {
-                rows.map(|row| row.map(|row| row.to_product_value()))
-                    .collect::<Result<Vec<Row>, _>>()
-                    .map_err(anyhow::Error::from)
-            })
-            .map(|rows| (normalize_rows(rows), world.model.visible_rows(&open.overlay, &table))),
+            .tx_rows(&table)
+            .map(|rows| (rows, world.model.visible_rows(&open.overlay, &table))),
         None => world
             .committed_rows(&table)
             .map(|rows| (rows, world.model.committed_rows(&table))),
@@ -201,11 +194,29 @@ fn delete(world: &mut Datastore, choices: &mut Choices) -> anyhow::Result<()> {
         .clone();
 
     let deleted = db.delete_by_rel(&mut open.tx, table_id, [row.clone()]);
-    assert_always(deleted == 1, "delete removes the chosen row", || {
-        format!("table {table}: delete_by_rel removed {deleted} rows for a visible row")
-    })?;
-    model.delete(&mut open.overlay, &table, &row);
-    Ok(())
+    if deleted == 1 {
+        model.delete(&mut open.overlay, &table, &row);
+        return Ok(());
+    }
+    if matches!(world.storage, Storage::Memory) {
+        return assert_always(false, "delete removes the chosen row", || {
+            format!("table {table}: delete_by_rel removed {deleted} rows for a visible row")
+        });
+    }
+    // `delete_by_rel_mut_tx` logs a storage-limit error and counts the row
+    // as not found. Production reducers then carry on with the row still
+    // there, so the model keeps it, and the row must still be visible.
+    // Remove this once deletes return their errors.
+    let rows = world.tx_rows(&table);
+    if matches!(&rows, Err(err) if is_storage_limit(err.as_ref())) {
+        roll_back(world);
+        return Ok(());
+    }
+    let still_visible = rows?.contains(&row);
+    assert_sometimes(still_visible, "delete refused by a storage limit");
+    assert_always(still_visible, "a refused delete keeps the row", || {
+        format!("table {table}: delete_by_rel removed {deleted} rows and the row is gone: {row:?}")
+    })
 }
 
 fn commit(world: &mut Datastore, _: &mut Choices) -> anyhow::Result<()> {
