@@ -2631,8 +2631,8 @@ pub mod tests_utils {
             Arc::new(|_, _| i64::MAX)
         }
 
-        pub fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>, DBError> {
-            Ok(self.inner.take_snapshot(repo)?)
+        pub async fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>, DBError> {
+            Ok(self.inner.take_snapshot(repo).await?)
         }
     }
 
@@ -3089,6 +3089,7 @@ mod tests {
     #[test]
     fn test_view_tables_are_ephemeral_with_snapshot() -> ResultTest<()> {
         let stdb = TestDB::durable()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
 
         let (view_id, table_id, _, _) = setup_view(&stdb)?;
 
@@ -3103,7 +3104,8 @@ mod tests {
 
         let root = stdb.path().unwrap().snapshots();
         let (_, repo) = make_snapshot(root.clone(), Identity::ZERO, 0, CompressType::None, false);
-        stdb.take_snapshot(&repo)?.expect("snapshot should succeed");
+        rt.block_on(stdb.take_snapshot(&repo))?
+            .expect("snapshot should succeed");
 
         // Reopen the database — view tables must not persist
         let stdb = stdb.reopen()?;
@@ -4418,6 +4420,7 @@ mod tests {
     #[test]
     fn compress_snapshot_test() -> ResultTest<()> {
         let stdb = TestDB::durable()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
 
         let mut tx = begin_mut_tx(&stdb);
         let schema = my_table(AlgebraicType::I32);
@@ -4429,7 +4432,7 @@ mod tests {
 
         let root = stdb.path().unwrap().snapshots();
         let (dir, repo) = make_snapshot(root.clone(), Identity::ZERO, 0, CompressType::None, true);
-        stdb.take_snapshot(&repo)?;
+        rt.block_on(stdb.take_snapshot(&repo))?;
 
         #[cfg(unix)]
         let total_objects = repo.size_on_disk()?.object_count;
@@ -4440,7 +4443,7 @@ mod tests {
                 insert(&stdb, &mut tx, table_id, &product![v])?;
             }
             stdb.commit_tx(tx)?;
-            stdb.take_snapshot(&repo)?;
+            rt.block_on(stdb.take_snapshot(&repo))?;
         }
 
         let size_compress_off = repo.size_on_disk()?;
@@ -4524,7 +4527,7 @@ mod tests {
 
         let (_, repo) = make_snapshot(dir.clone(), Identity::ZERO, 0, CompressType::zstd(), false);
 
-        stdb.take_snapshot(&repo)?;
+        stdb.take_snapshot(&repo).await?;
         let size = repo.size_on_disk()?;
         assert!(size.total_size > 0, "Snapshot size should be greater than 0");
 
@@ -4534,13 +4537,15 @@ mod tests {
     #[test]
     fn tries_older_snapshots() -> ResultTest<()> {
         let stdb = TestDB::durable()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
+
         let snapshots_path = stdb.path().unwrap().snapshots();
         snapshots_path.create()?;
         let repo = SnapshotRepository::open(snapshots_path, stdb.database_identity(), 85)?;
 
         // Ensure that an initial snapshot exists,
         // but ignore if the snapshot worker won the race.
-        match stdb.take_snapshot(&repo) {
+        match rt.block_on(stdb.take_snapshot(&repo)) {
             Err(e) => {
                 if !matches!(&e, DBError::Datastore(DatastoreError::Snapshot(e)) if e.is_already_exists()) {
                     panic!("failed to create snapshot: {e:#}");
@@ -4558,7 +4563,8 @@ mod tests {
             }
             stdb.commit_tx(tx)?;
         }
-        stdb.take_snapshot(&repo)?.expect("failed to take snapshot");
+        rt.block_on(stdb.take_snapshot(&repo))?
+            .expect("failed to take snapshot");
 
         let try_restore = |durable_tx_offset, min_commitlog_offset| {
             RelationalDB::restore_from_snapshot_or_bootstrap(

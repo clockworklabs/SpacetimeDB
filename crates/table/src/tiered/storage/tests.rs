@@ -90,6 +90,21 @@ impl MemoryUsage for TestStore {
     }
 }
 
+#[async_trait]
+impl AsyncObjectStore for Arc<TestStore> {
+    async fn async_stat(&self, key: ObjectKey) -> Result<Option<ObjectMetadata>, ObjectStoreError> {
+        self.stat(key)
+    }
+
+    async fn async_read(&self, key: ObjectKey) -> Result<Option<ObjectBytes>, ObjectStoreError> {
+        self.read(key)
+    }
+
+    async fn async_write(&self, object: Object) -> Result<ObjectKey, ObjectStoreError> {
+        self.write(object)
+    }
+}
+
 fn object(bytes: &[u8]) -> Object {
     let key = BlobHashWrapper::hash_from_bytes(bytes).into();
     object_from_trusted_bytes(key, Bytes::copy_from_slice(bytes))

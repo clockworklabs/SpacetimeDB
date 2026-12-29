@@ -72,29 +72,20 @@ fn capture(
         Version::V1 => Snapshot::V1(v1::Snapshot::empty(Identity::ZERO, 7, offset)),
         Version::V2 => Snapshot::V2(v2::Snapshot::empty(Identity::ZERO, 7, offset)),
     };
-    let mut writable = manifest.into_writable(&dir)?;
+    let writable = manifest.into_writable(&dir)?;
 
     let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let mut tables = [new_table(TABLE, &storage), new_table(EMPTY_TABLE, &storage)];
     let payload = fixture_payload(bytes);
     tables[0].insert(storage.blobs(), &product![row, payload.clone(), payload])?;
 
-    let mut captured = storage.create_snapshot(&writable, tables.iter_mut())?;
+    let mut captured = storage.capture_snapshot(tables.iter_mut())?;
     // Exercise sparse slots without writing or fetching an object for the hole.
-    captured.tables[0].pages.push(None);
-    writable.set_capture(captured)?;
+    captured.catalog.tables[0].pages.push(None);
 
-    let manifest = writable.manifest();
-    let pending = UnflushedSnapshot {
-        inner: Some(UnflushedSnapshotInner {
-            snapshot_dir: dir.clone(),
-            repo: writable,
-            lockfile,
-        }),
-    };
-    assert_eq!(pending.tx_offset(), offset);
     assert!(!dir.snapshot_file(offset).0.exists());
-    assert_eq!(pending.sync_all()?.0, dir.0);
+    persist_snapshot_blocking(writable, captured, lockfile)?;
+    let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(offset))?;
 
     Ok(manifest)
 }
@@ -450,8 +441,8 @@ fn v0_parent_hardlink_rejects_an_occupied_object_path() -> anyhow::Result<()> {
     let manifest = Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, offset));
     let writable = manifest.into_writable(&dir)?;
 
-    // An occupied V0 path provides no proof that it contains the same object,
-    // uage and blob keys share the same namespace.
+    // A V0 path can already hold a different object because pages and blobs
+    // share one namespace.
     let storage = TieredDatabaseStorage::empty(TieredStorageConfig::new_for_test());
     let payload = fixture_payload(bytes);
     let blob = storage.blobs().insert(EvictionPolicy::Memory, payload.as_bytes())?;
@@ -464,7 +455,28 @@ fn v0_parent_hardlink_rejects_an_occupied_object_path() -> anyhow::Result<()> {
         .write_snapshot_object(tiered::SnapshotObject::Memory(object))
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(fs::read(path)?, b"wrong object");
+    assert_eq!(fs::read(&path)?, b"wrong object");
+
+    // Reusing the same key is safe once the file holds the expected blob.
+    fs::write(&path, payload.as_bytes())?;
+    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&blob)))?;
+
+    Ok(())
+}
+
+#[test]
+fn v0_reuses_a_matching_page_at_an_occupied_path() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let dir = root.snapshot_dir(OFFSET);
+    dir.create()?;
+    let manifest = Snapshot::V0(v0::Snapshot::empty(Identity::ZERO, 7, OFFSET));
+    let writable = manifest.into_writable(&dir)?;
+    let mut page = Page::new(spacetimedb_sats::layout::Size(8));
+
+    // Repeated page keys must remain usable in the shared namespace.
+    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
+    writable.write_snapshot_object(tiered::SnapshotObject::Memory(tiered::Object::from(&mut *page)))?;
 
     Ok(())
 }
@@ -493,10 +505,9 @@ fn v2_records_metadata_and_counts_only_captured_blob_references() -> anyhow::Res
     let lockfile = Lockfile::for_file(&dir)?;
     dir.create()?;
     let manifest = Snapshot::V2(v2::Snapshot::empty(Identity::ZERO, 7, OFFSET));
-    let mut writable = manifest.into_writable(&dir)?;
-    let captured = storage.create_snapshot(&writable, tables.iter_mut())?;
-    writable.set_capture(captured)?;
-    UnflushedSnapshot::new(dir.clone(), writable, lockfile).sync_all()?;
+    let writable = manifest.into_writable(&dir)?;
+    let captured = storage.capture_snapshot(tables.iter_mut())?;
+    persist_snapshot_blocking(writable, captured, lockfile)?;
 
     let (manifest, _) = Snapshot::read_from_file(&dir.snapshot_file(OFFSET))?;
     let Snapshot::V2(manifest) = manifest else {

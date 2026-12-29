@@ -27,11 +27,12 @@ pub use self::{
     page_ref::{PageBorrow, PageRead, PageRef},
     page_set::{PageSet, PreparedCommit},
     snapshot::{
-        Snapshot, SnapshotBlob, SnapshotObject, SnapshotObjectReader, SnapshotObjectWriter, SnapshotPage, SnapshotTable,
+        CapturedSnapshot, Snapshot, SnapshotBlob, SnapshotObject, SnapshotObjectReader, SnapshotPage, SnapshotTable,
     },
     storage::{
-        BackingStore, Fsync, HardlinkObject, LocalBackingStore, LocalStorage, MemoryObjectStore, Object, ObjectBytes,
-        ObjectMetadata, ObjectStore, RemoteBackingStore, RemoteStorage, RemoveObject, TieredStorage,
+        AsyncObjectStore, BackingStore, Fsync, HardlinkObject, LocalBackingStore, LocalStorage, MemoryObjectStore,
+        Object, ObjectBytes, ObjectMetadata, ObjectStore, RemoteBackingStore, RemoteStorage, RemoveObject,
+        TieredStorage,
     },
 };
 
@@ -141,12 +142,11 @@ impl TieredDatabaseStorage {
         }
     }
 
-    pub fn create_snapshot<'a>(
+    pub fn capture_snapshot<'db>(
         &self,
-        storage: &(impl SnapshotObjectWriter + ?Sized),
-        tables: impl IntoIterator<Item = &'a mut Table>,
-    ) -> Result<Snapshot, SnapshotError> {
-        Snapshot::create(self, storage, tables)
+        tables: impl IntoIterator<Item = &'db mut Table>,
+    ) -> Result<CapturedSnapshot, SnapshotError> {
+        CapturedSnapshot::capture(self, tables)
     }
 
     /// Attempt to free space by reclaiming orphaned objects and evicting from
