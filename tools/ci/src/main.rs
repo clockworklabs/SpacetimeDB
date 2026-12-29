@@ -109,6 +109,10 @@ const COMMANDS: &[Command] = &[
         package: "ci-new-script-check",
     },
     Command {
+        path: &["other-workflows", "plan-jobs"],
+        package: "ci-plan-jobs",
+    },
+    Command {
         path: &["other-workflows", "cla-assistant"],
         package: "ci-cla-assistant",
     },

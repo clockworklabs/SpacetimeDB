@@ -1195,8 +1195,8 @@ jobs:
       - *show-sccache-stats
 
   csharp_tests:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' }}
     name: Test Suite - C#
     runs-on: spacetimedb-linux
     timeout-minutes: 10
@@ -1233,8 +1233,8 @@ jobs:
           retention-days: 14
 
   cpp_compile_tests:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.cpp != 'false' }}
     name: Test Suite - C++ Compile (${{ matrix.suite }})
     runs-on: spacetimedb-linux
     timeout-minutes: 10
@@ -1271,8 +1271,8 @@ jobs:
       - *show-sccache-stats
 
   csharp_testing_packages:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' }}
     uses: ./.github/workflows/csharp-testing.yml
     with:
       # The merge queue and master still cover every platform before and after landing.
@@ -1282,6 +1282,7 @@ jobs:
     needs:
       [
         merge_queue_noop,
+        ci_plan,
         rust_test_build,
         rust_tests,
         rust_serial_tests,
@@ -1308,13 +1309,19 @@ jobs:
           CPP_RESULT: ${{ needs.cpp_compile_tests.result }}
           SDK_NATIVE_RESULT: ${{ needs.sdk_tests_native.result }}
           SDK_BROWSER_RESULT: ${{ needs.sdk_tests_browser.result }}
+          # A failed plan would skip the jobs it gates, so it fails this check.
+          PLAN_RESULT: ${{ needs.ci_plan.result }}
+          # A group the plan skips must report `skipped`. Any other group must succeed.
+          CSHARP_EXPECTED: ${{ needs.ci_plan.outputs.csharp == 'false' && 'skipped' || 'success' }}
+          CPP_EXPECTED: ${{ needs.ci_plan.outputs.cpp == 'false' && 'skipped' || 'success' }}
         run: |
+          test "${PLAN_RESULT}" = success
           test "${RUST_BUILD_RESULT}" = success
           test "${RUST_RESULT}" = success
           test "${RUST_SERIAL_RESULT}" = success
-          test "${CSHARP_RESULT}" = success
-          test "${CSHARP_TESTING_PACKAGES_RESULT}" = success
-          test "${CPP_RESULT}" = success
+          test "${CSHARP_RESULT}" = "${CSHARP_EXPECTED}"
+          test "${CSHARP_TESTING_PACKAGES_RESULT}" = "${CSHARP_EXPECTED}"
+          test "${CPP_RESULT}" = "${CPP_EXPECTED}"
           test "${SDK_NATIVE_RESULT}" = success
           test "${SDK_BROWSER_RESULT}" = success
 
@@ -1327,8 +1334,8 @@ jobs:
           echo "Test Suite already ran for the equivalent PR head, or the change only touches docs."
 
   index_scan_bench:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.native != 'false' }}
     name: Index Scan Bench
     runs-on: spacetimedb-benchmark-runner
     concurrency:
@@ -1483,6 +1490,35 @@ jobs:
           path: ${{ env.CARGO_TARGET_DIR }}/cargo-timings/
           retention-days: 14
 
+  # Decides which groups of language-specific jobs this change can affect. A job in a group reads
+  # `needs.ci_plan.outputs.<group> != 'false'`, so only an explicit skip keeps it from running.
+  # A push to master plans every group, and `Test Suite` fails if this job does.
+  ci_plan:
+    name: CI plan
+    runs-on: spacetimedb-linux-small
+    permissions:
+      contents: read
+    outputs:
+      csharp: ${{ steps.plan.outputs.csharp }}
+      cpp: ${{ steps.plan.outputs.cpp }}
+      typescript: ${{ steps.plan.outputs.typescript }}
+      native: ${{ steps.plan.outputs.native }}
+    steps:
+      - *set-cargo-target-dir
+      - *configure-sccache
+
+      - uses: actions/checkout@v4
+
+      - uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
+      - name: Set default rust toolchain
+        run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
+
+      - name: Plan jobs
+        id: plan
+        env:
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: cargo ci other-workflows plan-jobs
+
   module_latest_deps:
     needs: [merge_queue_noop, upload-build-artifacts-linux]
     if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
@@ -1600,8 +1636,8 @@ jobs:
           retention-days: 14
 
   update:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.native != 'false' }}
     name: Test spacetimedb-update flow (${{ matrix.target }})
     permissions: read-all
     strategy:
@@ -1655,8 +1691,8 @@ jobs:
   # we can't just let the check be entirely skipped because each matrix target is a required check,
   # and skipping this check means that the matrix isn't "populated" so the required checks wouldn't be met.
   update_noop:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' || needs.ci_plan.outputs.native == 'false' }}
     name: Test spacetimedb-update flow (${{ matrix.target }})
     permissions: read-all
     strategy:
@@ -1665,18 +1701,19 @@ jobs:
           - { target: x86_64-unknown-linux-gnu }
           - { target: aarch64-apple-darwin }
           - { target: x86_64-pc-windows-msvc }
-    # These no-op jobs only preserve required update-flow check names after CI reuse or for docs-only changes.
+    # These no-op jobs only preserve required update-flow check names after CI reuse, for docs-only
+    # changes, or when the CI plan skips the update flow.
     runs-on: spacetimedb-linux-small
     steps:
       - name: Skip update test
-        run: echo "The update flow already ran for an equivalent commit, or the change only touches docs."
+        run: echo "The update flow already ran for an equivalent commit, or the change cannot affect it."
 
   # Type-check the release binaries for the release targets that no other PR job compiles, so that
   # target-specific errors (e.g. `static_assert_size!` mismatches) show up before a release is tagged.
   # Keep these targets in sync with the `build-cli` matrix in `package.yml`.
   release_target_check:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.native != 'false' }}
     name: Check release targets (${{ matrix.name }})
     permissions: read-all
     strategy:
@@ -1871,10 +1908,10 @@ jobs:
           retention-days: 14
 
   unity-testsuite:
-    needs: [merge_queue_noop, lints, upload-build-artifacts-linux]
+    needs: [merge_queue_noop, lints, upload-build-artifacts-linux, ci_plan]
     # Skip if this is an external contribution.
     # The license secrets will be empty, so the step would fail anyway.
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
     permissions:
       contents: read
       checks: write
@@ -2019,10 +2056,10 @@ jobs:
 
   unity-webgl-build:
     name: Unity WebGL build
-    needs: [merge_queue_noop, lints]
+    needs: [merge_queue_noop, lints, ci_plan]
     # Skip if this is an external contribution.
     # The license secrets will be empty, so the step would fail anyway.
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
     permissions:
       contents: read
     runs-on: spacetimedb-unity-runner
@@ -2087,8 +2124,8 @@ jobs:
           key: ${{ steps.restore-unity-webgl-library.outputs.cache-primary-key }}
 
   godot-testsuite:
-    needs: [merge_queue_noop, lints, upload-build-artifacts-linux]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, upload-build-artifacts-linux, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' }}
     permissions:
       contents: read
     # The .NET packaging, Godot project build, and integration test make this too heavy for a small runner.
@@ -2191,8 +2228,8 @@ jobs:
       - *show-sccache-stats
 
   csharp-testsuite:
-    needs: [merge_queue_noop, lints, upload-build-artifacts-linux, csharp_testing_packages]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, upload-build-artifacts-linux, csharp_testing_packages, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.csharp != 'false' }}
     # The C# SDK build and tests saturated the small runner's CPU, so keep this on the main runner.
     runs-on: spacetimedb-linux
     timeout-minutes: 30
@@ -2468,8 +2505,8 @@ jobs:
       - *show-sccache-stats
 
   typescript-test:
-    needs: [merge_queue_noop, upload-build-artifacts-linux]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, upload-build-artifacts-linux, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.typescript != 'false' }}
     name: TypeScript - Tests
     runs-on: spacetimedb-linux
     env:
@@ -2548,8 +2585,8 @@ jobs:
       #   run: spacetime sql quickstart-chat "SELECT * FROM user"
 
   typescript-submodules:
-    needs: [merge_queue_noop, upload-build-artifacts-linux]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, upload-build-artifacts-linux, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.typescript != 'false' }}
     name: TypeScript - Submodules
     runs-on: spacetimedb-linux
     env:
