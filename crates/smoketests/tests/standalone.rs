@@ -18,6 +18,7 @@ mod standalone {
     mod http_egress;
     mod manual_migration;
     mod pg_wire;
+    mod procedure_republish;
     mod restart;
     mod servers;
     mod templates;

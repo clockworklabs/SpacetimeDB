@@ -86,7 +86,7 @@ pub enum NodesError {
     ScheduleError(#[source] ScheduleError),
     #[error("HTTP request failed: {0}")]
     HttpError(String),
-    #[error("database is shutting down")]
+    #[error("module is shutting down")]
     ShuttingDown,
     #[error("views can't change the database")]
     ReadOnlyTransaction,

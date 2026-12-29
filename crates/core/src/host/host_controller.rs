@@ -1629,7 +1629,7 @@ impl Host {
     /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
     /// the program `program_hash`.
     ///
-    /// The associated [`ReplicaContext`] stays the same.
+    /// The two versions share a database and have separate procedure cancellation tokens.
     ///
     /// Executes [`ModuleHost::update_database`] on the newly instantiated
     /// module, updating the database schema and invoking the `__update__`
@@ -1649,8 +1649,11 @@ impl Host {
         core: AllocatedJobCore,
         environment: std::collections::BTreeMap<String, String>,
     ) -> anyhow::Result<UpdateDatabaseResult> {
-        let replica_ctx = &self.replica_ctx;
-        let (scheduler, scheduler_starter) = Scheduler::open(self.replica_ctx.relational_db().clone());
+        let replica_ctx = Arc::new(ReplicaContext {
+            procedures_running: Default::default(),
+            ..(*self.replica_ctx).clone()
+        });
+        let (scheduler, scheduler_starter) = Scheduler::open(replica_ctx.relational_db().clone());
         let (idc_starter, idc_sender) = idc_actor::channel(&replica_ctx.database_identity);
 
         let (program, module) = make_module_host(
@@ -1678,8 +1681,12 @@ impl Host {
         )
         .await?;
 
-        // Only replace the module + scheduler if the update succeeded.
-        // Otherwise, we want the database to continue running with the old state.
+        if !update_result.was_successful() {
+            return Ok(update_result);
+        }
+        self.replica_ctx.procedures_running.cancel();
+        self.replica_ctx = replica_ctx.clone();
+
         match update_result {
             UpdateDatabaseResult::NoUpdateNeeded | UpdateDatabaseResult::UpdatePerformed { .. } => {
                 self.scheduler = scheduler;

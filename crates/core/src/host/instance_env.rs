@@ -351,7 +351,6 @@ impl InstanceEnv {
     }
 
     fn read_declared_environment(&self, state: &impl StateView, key: &str) -> Result<Option<String>, NodesError> {
-        use spacetimedb_datastore::system_tables::{StModuleFields, ST_MODULE_ID};
         let fail = |message| NodesError::from(DBError::Other(anyhow::anyhow!("{message}")));
         let (hash, module) = self
             .environment_module
@@ -363,17 +362,7 @@ impl InstanceEnv {
             .ok_or_else(|| fail("environment key is not declared"))?;
         // Check inside this same snapshot. A suspended old procedure must never
         // combine its declarations with values installed for a different module.
-        let row = state
-            .iter(ST_MODULE_ID)
-            .map_err(DBError::from)?
-            .next()
-            .ok_or_else(|| fail("database program is not initialized"))?
-            .map_err(DBError::from)?;
-        let current_hash = spacetimedb_datastore::system_tables::read_hash_from_col(&row, StModuleFields::ProgramHash)
-            .map_err(DBError::from)?;
-        if current_hash != *hash {
-            return Err(fail("module was replaced while this function was running"));
-        }
+        Self::check_program_hash(state, *hash)?;
         let value = crate::db::environment::get(state, key).map_err(|error| DBError::Other(error.into()))?;
         if value.is_none() && !declaration.optional {
             return Err(fail(
@@ -381,6 +370,18 @@ impl InstanceEnv {
             ));
         }
         Ok(value)
+    }
+
+    fn check_program_hash(state: &impl StateView, hash: spacetimedb_lib::Hash) -> Result<(), DBError> {
+        use spacetimedb_datastore::system_tables::{read_hash_from_col, StModuleFields, ST_MODULE_ID};
+        let row = state
+            .iter(ST_MODULE_ID)?
+            .next()
+            .context("database program is not initialized")??;
+        if read_hash_from_col(&row, StModuleFields::ProgramHash)? != hash {
+            return Err(anyhow::anyhow!("module was replaced while this function was running").into());
+        }
+        Ok(())
     }
 
     pub(crate) fn get_jwt_payload(&self, connection_id: ConnectionId) -> Result<Option<String>, NodesError> {
@@ -997,6 +998,14 @@ impl InstanceEnv {
             self.rollback_procedure_tx(tx);
             return Err(NodesError::ShuttingDown);
         }
+        // The migration can commit before the host cancels the old procedures.
+        // The write lock keeps the program unchanged until this transaction ends.
+        if let Some((hash, _)) = &self.environment_module
+            && let Err(err) = Self::check_program_hash(&tx, *hash)
+        {
+            self.rollback_procedure_tx(tx);
+            return Err(err.into());
+        }
         self.tx.set_raw(tx);
         self.in_anon_tx = true;
         self.tx_start_time = Timestamp::now();
@@ -1251,8 +1260,9 @@ impl InstanceEnv {
             .map_err(http_error)?
             .execute(reqwest);
 
-        // Run the future that does IO work on a tokio worker thread, where it's more efficent.
-        let response_fut = tokio::spawn(async {
+        // Cancel the request on the worker. Dropping its JoinHandle would leave it running.
+        let procedures_running = self.replica_ctx.procedures_running.clone();
+        let response_fut = tokio::spawn(procedures_running.run_until_cancelled_owned(async {
             // `reqwest::Error` may contain sensitive info, namely the full URL with query params.
             // We'll strip those with `strip_query_params_from_eqwest_error`
             // after `await`ing `response_fut` below.
@@ -1267,15 +1277,13 @@ impl InstanceEnv {
             let body = http_body_util::BodyExt::collect(body).await?.to_bytes();
 
             Ok((response, body))
-        })
+        }))
         .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
 
         let database_identity = *self.database_identity();
-        let procedures_running = self.replica_ctx.procedures_running.clone();
 
         Ok(async move {
-            let (response, body) = procedures_running
-                .run_until_cancelled(response_fut)
+            let (response, body) = response_fut
                 .await
                 .ok_or(NodesError::ShuttingDown)?
                 .inspect_err(|err: &reqwest::Error| {
@@ -2054,9 +2062,14 @@ pub(super) mod test {
         )?;
         db.commit_tx(tx)?;
         assert!(env.env_get("A").is_err());
-        env.start_mutable_tx()?;
-        assert!(env.env_get("A").is_err());
-        let tx = env.take_mutable_tx_for_commit()?;
+        // Simulate the gap between migration commit and cancellation.
+        assert!(!env.replica_ctx.procedures_running.is_cancelled());
+        let err = env.start_mutable_tx().unwrap_err();
+        assert!(err.to_string().contains("module was replaced"));
+        assert!(!env.in_tx());
+        let mut slot = env.tx.clone();
+        let (tx, result) = slot.set(begin_mut_tx(&db), || env.env_get("A"));
+        assert!(result.is_err());
         env.rollback_procedure_tx(tx);
         Ok(())
     }
