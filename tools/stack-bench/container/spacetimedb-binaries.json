@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "platform": "linux/amd64",
+  "origin": {
+    "kind": "release",
+    "version": "2.16.3"
+  },
+  "binaries": {
+    "spacetimedb-cli": {
+      "sha256": "988b55af552df797a0dc1a1dd0aed404b90e822ef550ac9485b1ace7bc0ade98",
+      "size": 52078344
+    },
+    "spacetimedb-standalone": {
+      "sha256": "c28b726e749ca764148683c8ea9eb30fb4a3a6025b7f619d349912d3247fd84c",
+      "size": 144124032
+    }
+  }
+}
