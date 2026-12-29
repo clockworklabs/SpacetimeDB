@@ -123,6 +123,8 @@ pub enum ObjectStoreError {
     UnknownObject(ObjectKey),
     #[error("object {0} is missing")]
     MissingObject(ObjectKey),
+    #[error(transparent)]
+    AlreadyExists(#[from] AlreadyExists),
     #[error("expected object hash {expected} doesn't match computed hash {computed}")]
     HashMismatch {
         expected: blake3::Hash,
@@ -143,6 +145,7 @@ impl ObjectStoreError {
         match self {
             ObjectStoreError::UnknownObject(_)
             | ObjectStoreError::MissingObject(_)
+            | ObjectStoreError::AlreadyExists(_)
             | ObjectStoreError::HashMismatch { .. }
             | ObjectStoreError::Serialization(_)
             | ObjectStoreError::RemoteDisabled => false,
@@ -156,6 +159,35 @@ impl From<BudgetExceeded> for ObjectStoreError {
     fn from(e: BudgetExceeded) -> Self {
         Self::StorageLimitExceeded(Box::new(e))
     }
+}
+
+impl From<ObjectStoreError> for io::Error {
+    fn from(e: ObjectStoreError) -> Self {
+        match e {
+            ObjectStoreError::Io(io) => io,
+            other => {
+                let kind = match &other {
+                    ObjectStoreError::UnknownObject(_) => io::ErrorKind::NotFound,
+                    ObjectStoreError::MissingObject(_) => io::ErrorKind::NotFound,
+                    ObjectStoreError::HashMismatch { .. } => io::ErrorKind::InvalidData,
+                    ObjectStoreError::StorageLimitExceeded(_) => io::ErrorKind::StorageFull,
+                    ObjectStoreError::Serialization(_) => io::ErrorKind::InvalidData,
+                    ObjectStoreError::AlreadyExists(_) => io::ErrorKind::AlreadyExists,
+                    ObjectStoreError::RemoteDisabled => io::ErrorKind::Unsupported,
+                    ObjectStoreError::Io(_) => unreachable!(),
+                };
+                io::Error::new(kind, other.to_string())
+            }
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AlreadyExists {
+    #[error("object {0} already exists")]
+    Object(ObjectKey),
+    #[error("snapshot {0} already exists")]
+    Snapshot(u64),
 }
 
 #[derive(Debug, thiserror::Error)]
