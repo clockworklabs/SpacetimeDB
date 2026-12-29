@@ -78,6 +78,8 @@ const PLATFORMS: &[Platform] = &[
     Platform {
         rid: "linux-x64",
         target: "x86_64-unknown-linux-gnu",
+        // We ship this library and support glibc 2.35 (Ubuntu 22.04) and later. `ubuntu-latest` and our self-hosted
+        // runners (Ubuntu 24.04) have a newer glibc, so a library built there could fail to load for those users.
         runner: "ubuntu-22.04",
         library: "libspacetimedb_test_datastore_ffi.so",
     },
@@ -90,6 +92,9 @@ const PLATFORMS: &[Platform] = &[
     Platform {
         rid: "win-x64",
         target: "x86_64-pc-windows-msvc",
+        // We ship this library and document it as tested on Server 2022. `windows-latest` is Server 2025 with a newer
+        // Visual Studio, so it would change both the compiler and the OS we test on.
+        // Our self-hosted Windows runners are also Server 2022, so moving there may be possible.
         runner: "windows-2022",
         library: "spacetimedb_test_datastore_ffi.dll",
     },

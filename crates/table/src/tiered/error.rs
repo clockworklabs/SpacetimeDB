@@ -152,6 +152,12 @@ impl ObjectStoreError {
     }
 }
 
+impl From<BudgetExceeded> for ObjectStoreError {
+    fn from(e: BudgetExceeded) -> Self {
+        Self::StorageLimitExceeded(Box::new(e))
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum TrimError {
     #[error(transparent)]
