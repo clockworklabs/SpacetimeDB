@@ -130,3 +130,12 @@ declare module 'spacetime:sys@2.2' {
   /** Null means missing; an empty string is a present value. */
   export function env_get(key: string): string | null;
 }
+
+declare module 'spacetime:sys@2.3' {
+  export function procedure_http_stream_open(
+    request: Uint8Array,
+    body: Uint8Array | string
+  ): [headers: Uint8Array, id: number];
+  export function procedure_http_stream_read(id: number): Uint8Array | null;
+  export function procedure_http_stream_close(id: number): void;
+}

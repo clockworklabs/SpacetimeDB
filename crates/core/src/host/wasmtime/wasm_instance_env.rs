@@ -36,6 +36,9 @@ use wasmtime::{AsContext, Caller, StoreContextMut};
 /// Other outstanding byte sources count against this interface's handle limit.
 const MAX_OUTSTANDING_ENV_SOURCES: usize = 256;
 
+// Bound chunks retained by Wasm that keeps reading without consuming the byte sources.
+const MAX_HTTP_SOURCES: usize = 32;
+
 /// A stream of bytes which the WASM module can read from
 /// using [`WasmInstanceEnv::bytes_source_read`].
 ///
@@ -2212,71 +2215,92 @@ impl WasmInstanceEnv {
     /// - `request_ptr[..request_len]` does not contain a valid BSATN-serialized `spacetimedb_lib::http::Request` object.
     pub fn procedure_http_request<'caller>(
         caller: Caller<'caller, Self>,
-        (request_ptr, request_len, body_ptr, body_len, out): (WasmPtr<u8>, u32, WasmPtr<u8>, u32, WasmPtr<u32>),
+        args: HttpRequestArgs,
     ) -> Fut<'caller, RtResult<u32>> {
-        use spacetimedb_lib::http as st_http;
+        Self::send_http(caller, args, AbiCall::ProcedureHttpRequest)
+    }
 
-        Self::async_with_span(caller, AbiCall::ProcedureHttpRequest, move |mut caller| async move {
+    /// Writes the response headers source and the stream handle to two consecutive u32s.
+    pub fn procedure_http_stream_open<'caller>(
+        caller: Caller<'caller, Self>,
+        args: HttpRequestArgs,
+    ) -> Fut<'caller, RtResult<u32>> {
+        Self::send_http(caller, args, AbiCall::ProcedureHttpStreamOpen)
+    }
+
+    fn send_http<'caller>(
+        caller: Caller<'caller, Self>,
+        (request_ptr, request_len, body_ptr, body_len, out): HttpRequestArgs,
+        call: AbiCall,
+    ) -> Fut<'caller, RtResult<u32>> {
+        Self::async_with_span(caller, call, move |mut caller| async move {
             let (mem, env) = Self::mem_env(&mut caller);
-
-            // Yes clippy, I'm calling a closure at its definition site *on purpose*,
-            // as a hacky-but-stable `try` block.
-            #[allow(clippy::redundant_closure_call)]
-            let res = (async move || {
-                // TODO(procedure-metrics): record size in bytes of request.
-
-                // Read the request from memory as a `spacetimedb_lib::http::Request`,
-                // our bespoke type with a stable layout and BSATN encoding.
-                let request_buf = mem.deref_slice(request_ptr, request_len)?;
-                let request = bsatn::from_slice::<st_http::Request>(request_buf).map_err(|err| {
-                    // This goes to `errno::BSATN_DECODE_ERROR` in `Self::convert_wasm_result`.
-                    NodesError::DecodeValue(err)
-                })?;
-
-                let body_buf = mem.deref_slice(body_ptr, body_len)?;
-                let body = bytes::Bytes::copy_from_slice(body_buf);
-
-                let result = async { env.instance_env.http_request(request, body)?.await }
-                    // TODO(perf): Evaluate whether it's better to run this future on the "global" I/O Tokio executor,
-                    // rather than the thread-local database executors.
-                    .await;
-
-                match result {
-                    Ok((response, body)) => {
-                        let result = bsatn::to_vec(&response)
-                            .with_context(|| "Failed to BSATN serialize `st_http::Response` object".to_string())?;
-
-                        let bytes_source = WasmInstanceEnv::create_bytes_source(env, result.into())?;
-                        bytes_source.0.write_to(mem, out)?;
-
-                        let bytes_source = WasmInstanceEnv::create_bytes_source(env, body)?;
-                        bytes_source
-                            .0
-                            .write_to(mem, out.saturating_add(size_of::<u32>() as u32))?;
-
-                        Ok(0u32)
-                    }
-                    Err(NodesError::HttpError(err)) => {
-                        let result = bsatn::to_vec(&err).with_context(|| {
-                            format!("Failed to BSATN serialize `spacetimedb_lib::http::Error` object {err:#?}")
-                        })?;
-                        let bytes_source = WasmInstanceEnv::create_bytes_source(env, result.into())?;
-                        bytes_source.0.write_to(mem, out)?;
-                        Ok(errno::HTTP_ERROR.get() as u32)
-                    }
-                    Err(e) => Err(WasmError::Db(e)),
+            let res: WasmResult<u32> = async {
+                if matches!(call, AbiCall::ProcedureHttpStreamOpen) && env.bytes_sources.len() >= MAX_HTTP_SOURCES {
+                    return Ok(errno::NO_SPACE.get().into());
                 }
-            })()
+                let request =
+                    bsatn::from_slice(mem.deref_slice(request_ptr, request_len)?).map_err(NodesError::DecodeValue)?;
+                let body = bytes::Bytes::copy_from_slice(mem.deref_slice(body_ptr, body_len)?);
+                let (response, handle) = if matches!(call, AbiCall::ProcedureHttpStreamOpen) {
+                    env.instance_env.http_stream_open(request, body).await?
+                } else {
+                    let (response, body) = env.instance_env.http_request(request, body)?.await?;
+                    (response, env.create_bytes_source(body)?.0)
+                };
+                let headers = bsatn::to_vec(&response).context("serialize HTTP headers")?;
+                env.create_bytes_source(headers.into())?.0.write_to(mem, out)?;
+                handle.write_to(mem, out.saturating_add(size_of::<u32>() as u32))?;
+                Ok(0)
+            }
             .await;
+            let result = res.or_else(|err| env.http_error(mem, out, call, err));
+            (caller, result)
+        })
+    }
 
-            (
-                caller,
-                res.or_else(|err| Self::convert_wasm_result(AbiCall::ProcedureHttpRequest, err)),
-            )
+    /// Returns a bytes source for one chunk, or the invalid source at EOF.
+    pub fn procedure_http_stream_read<'caller>(
+        caller: Caller<'caller, Self>,
+        (id, out): (u32, WasmPtr<u32>),
+    ) -> Fut<'caller, RtResult<u32>> {
+        let call = AbiCall::ProcedureHttpStreamRead;
+        Self::async_with_span(caller, call, move |mut caller| async move {
+            let (mem, env) = Self::mem_env(&mut caller);
+            let res: WasmResult<u32> = async {
+                if env.bytes_sources.len() >= MAX_HTTP_SOURCES {
+                    return Ok(errno::NO_SPACE.get().into());
+                }
+                let chunk = env.instance_env.http_stream_read(id).await?.unwrap_or_default();
+                env.create_bytes_source(chunk)?.0.write_to(mem, out)?;
+                Ok(0)
+            }
+            .await;
+            let result = res.or_else(|err| env.http_error(mem, out, call, err));
+            (caller, result)
+        })
+    }
+
+    fn http_error(&mut self, mem: &mut MemView, out: WasmPtr<u32>, call: AbiCall, err: WasmError) -> RtResult<u32> {
+        let WasmError::Db(NodesError::HttpError(message)) = err else {
+            return Self::convert_wasm_result(call, err);
+        };
+        let result: WasmResult<u32> = (|| {
+            let bytes = bsatn::to_vec(&message).context("serialize HTTP error")?;
+            self.create_bytes_source(bytes.into())?.0.write_to(mem, out)?;
+            Ok(errno::HTTP_ERROR.get() as u32)
+        })();
+        result.or_else(|err| Self::convert_wasm_result(call, err))
+    }
+
+    pub fn procedure_http_stream_close(caller: Caller<'_, Self>, id: u32) {
+        Self::with_span(caller, AbiCall::ProcedureHttpStreamClose, |caller| {
+            caller.data_mut().instance_env.http_stream_close(id);
         })
     }
 }
 
+type HttpRequestArgs = (WasmPtr<u8>, u32, WasmPtr<u8>, u32, WasmPtr<u32>);
 type Fut<'caller, T> = Box<dyn Send + 'caller + Future<Output = T>>;
 
 impl<T> BacktraceProvider for wasmtime::StoreContext<'_, T> {

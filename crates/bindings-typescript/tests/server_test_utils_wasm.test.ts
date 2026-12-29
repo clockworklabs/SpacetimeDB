@@ -204,6 +204,10 @@ describe('server test-utils real wasm runtime', () => {
       }))
       .build();
 
+    const { fetchStreaming } = ctx.http;
+    const stream = fetchStreaming('https://example.com/');
+    expect([...stream]).toEqual([new TextEncoder().encode('{"ok":true}')]);
+    expect([...stream]).toEqual([]);
     expect(ctx.http.fetch('https://example.com/').json()).toEqual({
       ok: true,
     });
@@ -222,6 +226,7 @@ describe('server test-utils real wasm runtime', () => {
       .build();
 
     expect(ctx.http.fetch('https://example.com/').text()).toBe('');
+    expect([...ctx.http.fetchStreaming('https://example.com/')]).toEqual([]);
   });
 
   it('throws a deterministic error when no HTTP responder is configured', () => {

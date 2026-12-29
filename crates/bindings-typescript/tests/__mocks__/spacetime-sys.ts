@@ -88,6 +88,12 @@ export const procedure_http_request = (
   _request: Uint8Array,
   _body: Uint8Array | string
 ): [Uint8Array, Uint8Array] => [new Uint8Array(), new Uint8Array()];
+export const procedure_http_stream_open = (): never => {
+  throw new Error('mock HTTP stream is not configured');
+};
+export const procedure_http_stream_read = (_id: number): Uint8Array | null =>
+  null;
+export const procedure_http_stream_close = (_id: number): void => {};
 export const procedure_start_mut_tx = (): bigint => 0n;
 export const procedure_commit_mut_tx = (): void => {};
 export const procedure_abort_mut_tx = (): void => {};

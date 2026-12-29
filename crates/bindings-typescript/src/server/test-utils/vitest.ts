@@ -49,6 +49,9 @@ export function spacetimedbModuleTestPlugin(): Plugin {
         export const procedure_commit_mut_tx = unsupported('procedure_commit_mut_tx');
         export const procedure_abort_mut_tx = unsupported('procedure_abort_mut_tx');
         export const procedure_http_request = unsupported('procedure_http_request');
+        export const procedure_http_stream_open = unsupported('procedure_http_stream_open');
+        export const procedure_http_stream_read = unsupported('procedure_http_stream_read');
+        export const procedure_http_stream_close = unsupported('procedure_http_stream_close');
         export const env_get = unsupported('env_get');
         export const console_log = () => {};
         export const console_timer_start = () => 0;

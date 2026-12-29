@@ -584,6 +584,29 @@ impl HttpClient {
         }
     }
 
+    /// Wait for the response headers, then read the body one chunk at a time.
+    /// The request timeout covers the entire body. Open and read outside transactions.
+    /// Drop the body to stop reading early.
+    pub fn send_streaming<B: Into<Body>>(&self, request: Request<B>) -> Result<Response<StreamingBody>, Error> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (parts, body) = request.into_parts();
+            let bytes = bsatn::to_vec(&convert_request(parts)).expect("serialize HTTP request");
+            let (headers, id) =
+                spacetimedb_bindings_sys::procedure::http_stream_open(&bytes, &body.into().into_bytes())
+                    .map_err(stream_error)?;
+            let body = StreamingBody { id: Some(id) };
+            let parts = convert_response(read_bytes_source_as(headers)).expect("invalid HTTP response");
+            Ok(Response::from_parts(parts, body))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.send(request).map(|response| {
+            response.map(|body| StreamingBody {
+                bytes: Some(body.into_bytes()),
+            })
+        })
+    }
+
     /// Send a `GET` request to `uri` with no headers and wait for the response.
     ///
     /// # Example
@@ -856,6 +879,68 @@ impl From<TimeDuration> for Timeout {
 impl From<Timeout> for TimeDuration {
     fn from(Timeout(timeout): Timeout) -> TimeDuration {
         timeout
+    }
+}
+
+/// A synchronous iterator over response bytes. A chunk can split a UTF-8 character.
+pub struct StreamingBody {
+    #[cfg(target_arch = "wasm32")]
+    id: Option<u32>,
+    #[cfg(not(target_arch = "wasm32"))]
+    bytes: Option<Bytes>,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn stream_error(
+    (code, source): (
+        spacetimedb_bindings_sys::Errno,
+        spacetimedb_bindings_sys::raw::BytesSource,
+    ),
+) -> Error {
+    if code == spacetimedb_bindings_sys::Errno::HTTP_ERROR {
+        Error::new(read_bytes_source_as::<String>(source))
+    } else {
+        Error::new(code.to_string())
+    }
+}
+
+impl Iterator for StreamingBody {
+    type Item = Result<Bytes, Error>;
+
+    #[cfg(target_arch = "wasm32")]
+    fn next(&mut self) -> Option<Self::Item> {
+        use spacetimedb_bindings_sys::{procedure, raw::BytesSource};
+        let id = self.id?;
+        match procedure::http_stream_read(id) {
+            Ok(BytesSource::INVALID) => {
+                self.id = None;
+                None
+            }
+            Ok(source) => {
+                let mut bytes = Vec::new();
+                read_bytes_source_into(source, &mut bytes);
+                Some(Ok(bytes.into()))
+            }
+            Err(err) => {
+                self.id = None;
+                procedure::http_stream_close(id);
+                Some(Err(stream_error(err)))
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.bytes.take().filter(|bytes| !bytes.is_empty()).map(Ok)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for StreamingBody {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            spacetimedb_bindings_sys::procedure::http_stream_close(id);
+        }
     }
 }
 

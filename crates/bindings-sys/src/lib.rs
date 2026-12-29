@@ -783,6 +783,28 @@ pub mod raw {
         ) -> u16;
     }
 
+    #[link(wasm_import_module = "spacetime_10.8")]
+    unsafe extern "C" {
+        /// Takes the same inputs as `procedure_http_request`. Writes a headers source and a stream ID.
+        /// On HTTP_ERROR the first word holds the source for the BSATN error string.
+        /// Open and read return NO_SPACE if 32 byte sources are still outstanding.
+        /// Both operations return WOULD_BLOCK_TRANSACTION inside a transaction.
+        pub fn procedure_http_stream_open(
+            request_ptr: *const u8,
+            request_len: u32,
+            body_ptr: *const u8,
+            body_len: u32,
+            out: *mut [u32; 2],
+        ) -> u16;
+
+        /// Writes a chunk source, INVALID at EOF, or an error string source on HTTP_ERROR.
+        /// EOF and HTTP_ERROR close the stream. Reading a closed stream returns NO_SUCH_BYTES.
+        pub fn procedure_http_stream_read(id: u32, out: *mut BytesSource) -> u16;
+
+        /// Releases the stream. Closing an expired handle has no effect.
+        pub fn procedure_http_stream_close(id: u32);
+    }
+
     #[link(wasm_import_module = "spacetime_10.4")]
     unsafe extern "C" {
         /// Finds all rows in the index identified by `index_id`,
@@ -986,7 +1008,7 @@ pub mod raw {
     /// Used for transporting bytes from host to WASM linear memory.
     #[derive(PartialEq, Eq, Copy, Clone)]
     #[repr(transparent)]
-    pub struct BytesSource(u32);
+    pub struct BytesSource(pub(super) u32);
 
     impl BytesSource {
         /// An invalid handle, used e.g., when the reducer arguments were empty.
@@ -2052,6 +2074,41 @@ pub mod procedure {
     #[inline]
     pub fn procedure_abort_mut_tx() -> Result<()> {
         call_no_ret(|| unsafe { raw::procedure_abort_mut_tx() })
+    }
+
+    /// Open a streaming request. HTTP_ERROR includes a source for the error message.
+    pub fn http_stream_open(
+        request: &[u8],
+        body: &[u8],
+    ) -> core::result::Result<(raw::BytesSource, u32), (super::Errno, raw::BytesSource)> {
+        let mut out = [0; 2];
+        let code = unsafe {
+            raw::procedure_http_stream_open(
+                request.as_ptr(),
+                request.len() as u32,
+                body.as_ptr(),
+                body.len() as u32,
+                &mut out,
+            )
+        };
+        match super::Errno::from_code(code) {
+            None => Ok((raw::BytesSource(out[0]), out[1])),
+            Some(errno) => Err((errno, raw::BytesSource(out[0]))),
+        }
+    }
+
+    /// Read one nonempty chunk. INVALID marks the end of the response.
+    pub fn http_stream_read(id: u32) -> core::result::Result<raw::BytesSource, (super::Errno, raw::BytesSource)> {
+        let mut out = raw::BytesSource::INVALID;
+        let code = unsafe { raw::procedure_http_stream_read(id, &mut out) };
+        match super::Errno::from_code(code) {
+            None => Ok(out),
+            Some(errno) => Err((errno, out)),
+        }
+    }
+
+    pub fn http_stream_close(id: u32) {
+        unsafe { raw::procedure_http_stream_close(id) }
     }
 
     #[inline]
