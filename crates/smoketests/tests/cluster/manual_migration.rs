@@ -3,19 +3,15 @@ use std::fs;
 
 /// A module with one table. v1's `points` is a `uint`, and v2 widens it to a `ulong`, which the
 /// automatic migration can't do.
-///
-/// The accessor and field names are the canonical names: the host moves the old table to
-/// `dropped.<canonical name>`, and the dropped handles look it up by accessor.
-// TODO: Use C#-style accessors once the host keeps a dropped table's accessor names.
 fn csharp_module(points_type: &str) -> String {
     format!(
         r#"
-[SpacetimeDB.Table(Accessor = "score", Public = true)]
+[SpacetimeDB.Table(Public = true)]
 public partial struct Score
 {{
     [SpacetimeDB.PrimaryKey]
-    public uint id;
-    public {points_type} points;
+    public uint Id;
+    public {points_type} Points;
 }}
 "#
     )
@@ -30,9 +26,9 @@ public static partial class MIGRATION_CLASS
 {
     public static void Migrate(MigrationContext ctx)
     {
-        foreach (var old in ctx.Dropped.score.Iter())
+        foreach (var old in ctx.Dropped.Score.Iter())
         {
-            ctx.Db.score.Insert(new Score { id = old.id, points = old.points * 1_000_000_000_000UL });
+            ctx.Db.Score.Insert(new Score { Id = old.Id, Points = old.Points * 1_000_000_000_000UL });
         }
     }
 }
@@ -91,7 +87,7 @@ fn csharp_manual_migration() {
     // The generated `Migrate` throws while the old table has rows, which aborts the publish.
     let error = publish_v2(&mut test).expect_err("the generated `Migrate` should refuse to drop rows");
     assert!(
-        format!("{error:#}").contains("rows of the old `score` table have not been migrated"),
+        format!("{error:#}").contains("rows of the old `Score` table have not been migrated"),
         "{error:#}"
     );
     assert_eq!(points(&test), "10");

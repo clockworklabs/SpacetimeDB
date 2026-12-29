@@ -162,12 +162,17 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         database_identity: database_identity(&config, &resolved.database, server).await?,
         database: resolved.database.clone(),
     });
-    let old: ModuleDef = api
-        .module_def()
+    let (old, accessor_names) = api
+        .module_def_with_accessor_names()
         .await
-        .with_context(|| format!("could not get the schema of database `{}`", resolved.database))?
-        .try_into()
-        .context("the database's schema is invalid")?;
+        .with_context(|| format!("could not get the schema of database `{}`", resolved.database))?;
+    let old: ModuleDef = old.try_into().context("the database's schema is invalid")?;
+    if !accessor_names {
+        eprintln!(
+            "Warning: the server doesn't keep accessor names in the schema it serves, \
+             so the migration will use the canonical names of the old tables' columns and indexes."
+        );
+    }
 
     // ...and the schema of the module that will replace it.
     let wasm_path = match args.get_one::<PathBuf>("wasm_file") {
