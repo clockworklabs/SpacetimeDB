@@ -1,6 +1,9 @@
 #![allow(non_snake_case, non_camel_case_types)]
 
-use spacetimedb::{reducer, table, view, AnonymousViewContext, Query, ReducerContext, SpacetimeType, Table};
+use spacetimedb::{
+    procedure, reducer, table, view, AnonymousViewContext, ProcedureContext, Query, ReducerContext, SpacetimeType,
+    Table,
+};
 
 #[derive(Clone, PartialEq, Eq, Hash, SpacetimeType)]
 pub enum Player2Status {
@@ -66,6 +69,18 @@ pub fn BanPlayer1(ctx: &ReducerContext, Player1Id: u32, BanUntil6: u32) {
             ..player
         });
     }
+}
+
+// `ban2` and `sum2` have explicit names that snake-casing would change (to `ban_2` and `sum_2`),
+// so a client that snake-cases the accessor instead of using the explicit name calls a missing function.
+#[reducer(name = "ban2")]
+pub fn ban2(ctx: &ReducerContext, Player1Id: u32, BanUntil6: u32) {
+    BanPlayer1(ctx, Player1Id, BanUntil6);
+}
+
+#[procedure(name = "sum2")]
+pub fn sum2(_ctx: &mut ProcedureContext, a: u32, b: u32) -> u32 {
+    a + b
 }
 
 #[view(name = "Level2Person", accessor = person_at_level_2, public)]

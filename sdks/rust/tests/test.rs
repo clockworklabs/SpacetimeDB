@@ -835,6 +835,19 @@ mod case_conversion_rust_ts_client {
         make_test("ban-player").run();
     }
 
+    // These two call functions whose explicit names (`ban2`, `sum2`) differ from what the server's
+    // snake-casing would produce (`ban_2`, `sum_2`). Generated bindings must carry the explicit name:
+    // an SDK that derives names the way the server does would otherwise call a missing function.
+    #[test]
+    fn explicit_reducer_name() {
+        make_test("explicit-reducer-name").run();
+    }
+
+    #[test]
+    fn explicit_procedure_name() {
+        make_test("explicit-procedure-name").run();
+    }
+
     #[test]
     fn query_builder_filter() {
         make_test("query-builder-filter").run();

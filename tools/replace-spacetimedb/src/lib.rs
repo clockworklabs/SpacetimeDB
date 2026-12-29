@@ -34,7 +34,9 @@ pub struct ReplaceStats {
 }
 
 /// Replace only occurrences inside `} from 'spacetimedb'` or `} from "spacetimedb"`
-/// (works for both `import { ... } from ...` and `export { ... } from ...`).
+/// (works for both `import { ... } from ...` and `export { ... } from ...`),
+/// and imports from `spacetimedb/schema`, which point at the schema entry
+/// beside the root SDK entry.
 pub fn replace_in_tree(
     root: impl AsRef<Path>,
     replacement_index_ts: &str,
@@ -52,6 +54,7 @@ pub fn replace_in_tree(
     // We intentionally DO NOT include a trailing semicolon so we preserve it (or its absence).
     let re_single = Regex::new(r#"}\s*from\s*'spacetimedb'"#).unwrap();
     let re_double = Regex::new(r#"}\s*from\s*"spacetimedb""#).unwrap();
+    let re_schema = Regex::new(r#"(from\s*['"])spacetimedb/schema(['"])"#).unwrap();
 
     let mut builder = WalkBuilder::new(&root);
     builder
@@ -130,11 +133,31 @@ pub fn replace_in_tree(
             Err(_) => continue,
         };
 
-        // Count before replacing
-        let matches = re_single.find_iter(&content).count() + re_double.find_iter(&content).count();
+        let matches = re_single.find_iter(&content).count()
+            + re_double.find_iter(&content).count()
+            + re_schema.find_iter(&content).count();
         if matches == 0 {
             continue;
         }
+
+        // The schema entry is beside the root SDK entry, not exported from it.
+        let root_entry = Path::new(replacement_index_ts);
+        let entry_name = root_entry
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "SDK replacement must name an entry file"))?;
+        let schema_entry = root_entry
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .join("schema")
+            .join(entry_name);
+        let schema_repl = format!(
+            "{}{}",
+            "../".repeat(depth),
+            schema_entry.to_string_lossy().replace('\\', "/")
+        );
+        let content = re_schema.replace_all(&content, |caps: &regex::Captures<'_>| {
+            format!("{}{schema_repl}{}", &caps[1], &caps[2])
+        });
 
         // Do the replacements, preserving quote style
         let updated1 = re_single.replace_all(&content, format!("}} from '{}'", repl));

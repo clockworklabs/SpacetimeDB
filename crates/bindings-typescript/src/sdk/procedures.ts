@@ -54,7 +54,7 @@ export function procedures<const H extends readonly UntypedProcedureDef[]>(
   return { procedures };
 }
 
-type ProcedureDef<
+export type ProcedureDef<
   Name extends string,
   Params extends ParamsObj,
   ReturnType extends TypeBuilder<any, any>,
