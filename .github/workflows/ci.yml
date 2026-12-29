@@ -99,8 +99,8 @@ jobs:
         run: exit 1
 
   upload-build-artifacts-linux:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.integration != 'false' }}
     name: Upload build artifacts (Linux)
     runs-on: spacetimedb-linux
     timeout-minutes: 15
@@ -287,8 +287,8 @@ jobs:
           retention-days: 14
 
   upload-build-artifacts-windows:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.integration != 'false' }}
     name: Upload build artifacts (Windows)
     runs-on: spacetimedb-windows-runner
     timeout-minutes: 15
@@ -578,8 +578,8 @@ jobs:
   # we can't just let the check be entirely skipped because each matrix target is a required check,
   # and skipping this check means that the matrix isn't "populated" so the required checks wouldn't be met.
   smoketests_noop:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' || needs.ci_plan.outputs.integration == 'false' }}
     name: Smoketests (${{ matrix.name }})
     strategy:
       matrix:
@@ -589,15 +589,16 @@ jobs:
           - name: Windows 2/4
           - name: Windows 3/4
           - name: Windows 4/4
-    # These no-op jobs only preserve required smoketest check names after CI reuse or for docs-only changes.
+    # These no-op jobs only preserve required smoketest check names after CI reuse, for docs-only
+    # changes, or when the CI plan skips the smoketests.
     runs-on: spacetimedb-linux-small
     steps:
       - name: Skip smoketest
-        run: echo "Smoketests already ran for an equivalent commit, or the change only touches docs."
+        run: echo "Smoketests already ran for an equivalent commit, or the change cannot affect them."
 
   sdk_test_modules:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.integration != 'false' }}
     name: Build SDK test modules
     runs-on: spacetimedb-linux
     timeout-minutes: 15
@@ -673,8 +674,8 @@ jobs:
           retention-days: 14
 
   sdk_test_archives:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.integration != 'false' }}
     name: Build SDK test archives
     runs-on: spacetimedb-linux
     timeout-minutes: 15
@@ -955,8 +956,8 @@ jobs:
     steps: *sdk-test-partition-steps
 
   sdk_tests_noop:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' || needs.ci_plan.outputs.integration == 'false' }}
     name: SDK Tests (${{ matrix.mode }} ${{ matrix.partition }}/2)
     strategy:
       matrix:
@@ -965,11 +966,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Skip SDK test
-        run: echo "SDK tests already ran for an equivalent commit, or the change only touches docs."
+        run: echo "SDK tests already ran for an equivalent commit, or the change cannot affect them."
 
   rust_test_build:
-    needs: [merge_queue_noop, lints]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, lints, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.rust != 'false' }}
     name: Test Suite - Rust Build
     runs-on: spacetimedb-linux
     timeout-minutes: 15
@@ -1312,18 +1313,24 @@ jobs:
           # A failed plan would skip the jobs it gates, so it fails this check.
           PLAN_RESULT: ${{ needs.ci_plan.result }}
           # A group the plan skips must report `skipped`. Any other group must succeed.
+          RUST_EXPECTED: ${{ needs.ci_plan.outputs.rust == 'false' && 'skipped' || 'success' }}
+          SDK_EXPECTED: ${{ needs.ci_plan.outputs.integration == 'false' && 'skipped' || 'success' }}
           CSHARP_EXPECTED: ${{ needs.ci_plan.outputs.csharp == 'false' && 'skipped' || 'success' }}
           CPP_EXPECTED: ${{ needs.ci_plan.outputs.cpp == 'false' && 'skipped' || 'success' }}
+          # The no-op SDK jobs report the SDK check names exactly when the plan skips the SDK tests.
+          SDK_NOOP_RESULT: ${{ needs.sdk_tests_noop.result }}
+          SDK_NOOP_EXPECTED: ${{ needs.ci_plan.outputs.integration == 'false' && 'success' || 'skipped' }}
         run: |
           test "${PLAN_RESULT}" = success
-          test "${RUST_BUILD_RESULT}" = success
-          test "${RUST_RESULT}" = success
-          test "${RUST_SERIAL_RESULT}" = success
+          test "${RUST_BUILD_RESULT}" = "${RUST_EXPECTED}"
+          test "${RUST_RESULT}" = "${RUST_EXPECTED}"
+          test "${RUST_SERIAL_RESULT}" = "${RUST_EXPECTED}"
           test "${CSHARP_RESULT}" = "${CSHARP_EXPECTED}"
           test "${CSHARP_TESTING_PACKAGES_RESULT}" = "${CSHARP_EXPECTED}"
           test "${CPP_RESULT}" = "${CPP_EXPECTED}"
-          test "${SDK_NATIVE_RESULT}" = success
-          test "${SDK_BROWSER_RESULT}" = success
+          test "${SDK_NATIVE_RESULT}" = "${SDK_EXPECTED}"
+          test "${SDK_BROWSER_RESULT}" = "${SDK_EXPECTED}"
+          test "${SDK_NOOP_RESULT}" = "${SDK_NOOP_EXPECTED}"
 
       - name: Reuse merge queue result
         if: ${{ needs.merge_queue_noop.outputs.skip_tests == 'true' }}
@@ -1490,7 +1497,7 @@ jobs:
           path: ${{ env.CARGO_TARGET_DIR }}/cargo-timings/
           retention-days: 14
 
-  # Decides which groups of language-specific jobs this change can affect. A job in a group reads
+  # Decides which groups of test jobs this change can affect. A job in a group reads
   # `needs.ci_plan.outputs.<group> != 'false'`, so only an explicit skip keeps it from running.
   # A push to master plans every group, and `Test Suite` fails if this job does.
   ci_plan:
@@ -1499,6 +1506,8 @@ jobs:
     permissions:
       contents: read
     outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      integration: ${{ steps.plan.outputs.integration }}
       csharp: ${{ steps.plan.outputs.csharp }}
       cpp: ${{ steps.plan.outputs.cpp }}
       typescript: ${{ steps.plan.outputs.typescript }}
@@ -1548,8 +1557,8 @@ jobs:
       - *show-sccache-stats
 
   portable_datastore:
-    needs: [merge_queue_noop]
-    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' }}
+    needs: [merge_queue_noop, ci_plan]
+    if: ${{ needs.merge_queue_noop.outputs.skip_tests != 'true' && needs.ci_plan.outputs.integration != 'false' }}
     name: Check portable datastore
     runs-on: spacetimedb-linux
     env:
