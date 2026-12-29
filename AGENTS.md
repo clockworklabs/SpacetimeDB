@@ -26,6 +26,7 @@ The automated AI reviewer reviews every PR, whatever its tier. The tier decides 
 - The AI reviewer approves a PR only when every file it changes is Vibe and the review found nothing blocking. On any other PR it only comments, because GitHub would count its approval as the human one.
 - Its approval is for the commit it reviewed. Each push gets a new review, and an earlier approval is withdrawn unless the new review repeats it.
 - A PR that adds, removes, moves or edits a marker needs a human review, whatever its tier.
+- Breaking changes to a released API or ABI ship only in a major version. Do not make one unless asked. The AI reviewer reports every one as blocking and never approves a PR that makes one, so a person decides.
 - `REVIEW.md` says what the AI reviewer treats as blocking.
 
 The AI reviewer is on trial: its review is not a required check yet, so a Core or Deep PR can merge without one.

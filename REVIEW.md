@@ -11,7 +11,7 @@ A blocking finding meets all of these:
 - This pull request introduces it.
 - You can state the trigger and the result: the input, state or sequence of steps that sets it off, and what then goes wrong. Name the code that is affected. A guess that something elsewhere might break does not count.
 - The trigger comes up in ordinary use, or an untrusted party can cause it on purpose. A trigger that needs unusual input, rare timing or an unusual action by a maintainer does not block, unless the result cannot be undone, such as lost or corrupted data or a leaked secret.
-- The result matters: wrong results, a crash or an outage, lost or corrupted data, a security exposure, or a broken build or test.
+- The result matters: wrong results, a crash or an outage, lost or corrupted data, a security exposure, a broken build or test, or a user's code that stops building or working when they upgrade.
 
 Within that, these are the kinds of problem that block:
 
@@ -20,6 +20,7 @@ Within that, these are the kinds of problem that block:
 - Data loss or corruption, including on-disk formats and migrations.
 - A broken invariant, including one that a removed or loosened assertion used to check.
 - A deleted or weakened test, unless the pull request description says so and explains why.
+- A breaking change to a released API or ABI. See the next section.
 
 These do not block. Report them as NITs if they are worth saying:
 
@@ -31,6 +32,16 @@ These do not block. Report them as NITs if they are worth saying:
 Do not hold a change to a higher standard than the code around it. Do not make a finding sound more severe than it is: say what it depends on.
 
 Read the whole diff before you finish, and report every problem that meets this bar, not only the first one you find. A review with no blocking findings is still a normal result: do not look for something to block on. When you are unsure whether a finding meets this bar, it is a NIT.
+
+## Breaking changes
+
+A breaking change removes, renames or changes the behavior of something a user relies on in the latest release, so that their module, client, script or data stops building, stops working or gives different results after an upgrade. This covers the module libraries, the client SDKs, the CLI's commands, flags and output, the HTTP and WebSocket APIs, the module ABI, and wire and on-disk formats.
+
+Breaking changes ship only in a major version, and a person decides on each one. Report every breaking change as blocking, in every tier, even when the description says it is intended. Say what breaks and for whom. You never approve a pull request that makes one.
+
+- Judge from the diff. A description that says nothing breaks does not settle it.
+- Something added since the latest release has not shipped, so changing it is not a breaking change. Take the description's word that something is unreleased unless the diff or the repository shows otherwise.
+- Adding something new, fixing behavior that was plainly a bug, and changing internal or undocumented code are not breaking changes.
 
 ## Everything else is a NIT
 
@@ -50,7 +61,7 @@ Say a NIT once, briefly, and do not repeat it for every occurrence. Report at mo
 
 You review every pull request, whatever its tier, and you may pass or request changes in any tier. The tier decides what your review counts for and what else to check:
 
-- Vibe: your review is the only one required, so your approval is enough to merge. Check that the change does what it says and stays inside Vibe directories.
+- Vibe: your review is the only one required, so your approval is enough to merge. Check that the change does what it says and stays inside Vibe directories. The CLI and the client SDKs are Vibe, so this is where a breaking change is most likely to reach you with no person reviewing it.
 - Core: a person other than the author reviews as well. Review the code as written above. Do not hold back a finding because a person will also look.
 - Deep: a person other than the author reviews as well. Also check the change against `docs/DEEP_DATABASE_STYLE.md`, and treat a removed or weakened assertion as blocking.
 
