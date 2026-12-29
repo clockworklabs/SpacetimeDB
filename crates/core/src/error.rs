@@ -86,6 +86,8 @@ pub enum NodesError {
     ScheduleError(#[source] ScheduleError),
     #[error("HTTP request failed: {0}")]
     HttpError(String),
+    #[error("invalid HTTP stream handle")]
+    NoSuchHttpStream,
     #[error("database is shutting down")]
     ShuttingDown,
     #[error("views can't change the database")]

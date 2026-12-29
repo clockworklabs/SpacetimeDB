@@ -658,6 +658,32 @@ pub fn procedure_http_request<'scope>(
     scope: &mut PinScope<'scope, '_>,
     args: FunctionCallbackArguments<'scope>,
 ) -> SysCallResult<Local<'scope, v8::Array>> {
+    let (request, request_body) = decode_http_request(scope, args)?;
+    let env = get_env(scope)?;
+
+    let fut = env.instance_env.http_request(request, request_body)?;
+
+    let rt = tokio::runtime::Handle::current();
+    let (response, response_body) = rt.block_on(fut)?;
+
+    let response = bsatn::to_vec(&response).expect("failed to serialize `HttpResponse`");
+    let response = make_uint8array(scope, response);
+
+    let response_body = match response_body.try_into_mut() {
+        Ok(bytes_mut) => make_uint8array(scope, Box::new(bytes_mut)),
+        Err(bytes) => make_uint8array(scope, Vec::from(bytes)),
+    };
+
+    Ok(v8::Array::new_with_elements(
+        scope,
+        &[response.into(), response_body.into()],
+    ))
+}
+
+fn decode_http_request<'scope>(
+    scope: &mut PinScope<'scope, '_>,
+    args: FunctionCallbackArguments<'scope>,
+) -> SysCallResult<(spacetimedb_lib::http::Request, Bytes)> {
     use spacetimedb_lib::http as st_http;
 
     let request =
@@ -680,25 +706,40 @@ pub fn procedure_http_request<'scope>(
         Bytes::copy_from_slice(bytes.get_contents(&mut []))
     };
 
+    Ok((request, request_body))
+}
+
+pub fn procedure_http_stream_open<'scope>(
+    scope: &mut PinScope<'scope, '_>,
+    args: FunctionCallbackArguments<'scope>,
+) -> SysCallResult<Local<'scope, v8::Array>> {
+    let (request, body) = decode_http_request(scope, args)?;
     let env = get_env(scope)?;
+    let (headers, id) = tokio::runtime::Handle::current().block_on(env.instance_env.http_stream_open(request, body))?;
+    let headers = make_uint8array(scope, bsatn::to_vec(&headers).expect("serialize HTTP headers"));
+    let id = v8::Integer::new_from_unsigned(scope, id);
+    Ok(v8::Array::new_with_elements(scope, &[headers.into(), id.into()]))
+}
 
-    let fut = env.instance_env.http_request(request, request_body)?;
+pub fn procedure_http_stream_read<'scope>(
+    scope: &mut PinScope<'scope, '_>,
+    args: FunctionCallbackArguments<'scope>,
+) -> SysCallResult<Local<'scope, Value>> {
+    let id = deserialize_js(scope, args.get(0))?;
+    let env = get_env(scope)?;
+    match tokio::runtime::Handle::current().block_on(env.instance_env.http_stream_read(id))? {
+        Some(chunk) => Ok(make_uint8array(scope, Vec::from(chunk)).into()),
+        None => Ok(v8::null(scope).into()),
+    }
+}
 
-    let rt = tokio::runtime::Handle::current();
-    let (response, response_body) = rt.block_on(fut)?;
-
-    let response = bsatn::to_vec(&response).expect("failed to serialize `HttpResponse`");
-    let response = make_uint8array(scope, response);
-
-    let response_body = match response_body.try_into_mut() {
-        Ok(bytes_mut) => make_uint8array(scope, Box::new(bytes_mut)),
-        Err(bytes) => make_uint8array(scope, Vec::from(bytes)),
-    };
-
-    Ok(v8::Array::new_with_elements(
-        scope,
-        &[response.into(), response_body.into()],
-    ))
+pub fn procedure_http_stream_close<'scope>(
+    scope: &mut PinScope<'scope, '_>,
+    args: FunctionCallbackArguments<'scope>,
+) -> SysCallResult<()> {
+    let id = deserialize_js(scope, args.get(0))?;
+    get_env(scope)?.instance_env.http_stream_close(id);
+    Ok(())
 }
 
 pub fn procedure_start_mut_tx(

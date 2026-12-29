@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use core::mem;
 use futures::future::Either;
 use futures::TryFutureExt;
+use http_body_util::BodyExt;
 use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
 use spacetimedb_client_api_messages::energy::FunctionBudget;
@@ -26,7 +27,7 @@ use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, IndexScanPointOr
 use spacetimedb_datastore::system_tables::{is_module_restricted_index, is_module_restricted_table};
 use spacetimedb_datastore::traits::IsolationLevel;
 use spacetimedb_lib::{http as st_http, ConnectionId, Identity, Timestamp};
-use spacetimedb_metrics::utils::IntGaugeExt;
+use spacetimedb_metrics::utils::{GaugeInc, IntGaugeExt};
 use spacetimedb_primitives::{ColId, ColList, IndexId, TableId};
 use spacetimedb_sats::{
     bsatn::{self, ToBsatn},
@@ -71,6 +72,8 @@ pub struct InstanceEnv {
     procedure_last_tx_offset: Option<TransactionOffset>,
     /// Whether this invocation must confirm transactions before returning to module code.
     pub procedure_confirmed_reads: bool,
+    http_streams: Vec<HttpStream>,
+    next_http_stream: u32,
 }
 
 /// `InstanceEnv` needs to be `Send` because it is created on the host thread
@@ -261,6 +264,8 @@ impl InstanceEnv {
             environment_call_active: false,
             in_anon_tx: false,
             procedure_last_tx_offset: None,
+            http_streams: Vec::new(),
+            next_http_stream: 0,
             procedure_confirmed_reads: true,
         }
     }
@@ -297,6 +302,7 @@ impl InstanceEnv {
     }
 
     pub(crate) fn finish_funcall(&mut self) {
+        self.http_streams.clear();
         self.environment_call_active = false;
     }
 
@@ -1152,13 +1158,96 @@ impl InstanceEnv {
         request: st_http::Request,
         body: bytes::Bytes,
     ) -> Result<impl Future<Output = Result<(st_http::Response, bytes::Bytes), NodesError>> + use<>, NodesError> {
+        let response = self.http_response(request, body, super::AbiCall::ProcedureHttpRequest)?;
+        let identity = *self.database_identity();
+        let running = self.replica_ctx.procedures_running.clone();
+        // Keep buffered downloads on a Tokio worker.
+        let download = tokio::spawn(async move {
+            let (headers, body, _in_progress) = response.await?;
+            let bytes = running
+                .run_until_cancelled(body.collect())
+                .await
+                .ok_or(NodesError::ShuttingDown)?
+                .map_err(|err| http_failure(&identity, err))?
+                .to_bytes();
+            record_response_bytes(&identity, bytes.len());
+            Ok((headers, bytes))
+        });
+        Ok(download.unwrap_or_else(|err| std::panic::resume_unwind(err.into_panic())))
+    }
+
+    pub(super) async fn http_stream_open(
+        &mut self,
+        request: st_http::Request,
+        body: bytes::Bytes,
+    ) -> Result<(st_http::Response, u32), NodesError> {
+        if self.http_streams.len() >= MAX_HTTP_STREAMS {
+            return Err(NodesError::HttpError("Too many open HTTP streams".into()));
+        }
+        // A module can retain a handle after the host has reused the instance.
+        let id = self
+            .next_http_stream
+            .checked_add(1)
+            .ok_or_else(|| NodesError::HttpError("HTTP stream handles exhausted".into()))?;
+        let (headers, body, in_progress) = self
+            .http_response(request, body, super::AbiCall::ProcedureHttpStreamOpen)?
+            .await?;
+        self.next_http_stream = id;
+        self.http_streams.push(HttpStream {
+            id,
+            body,
+            pending: bytes::Bytes::new(),
+            _in_progress: in_progress,
+        });
+        Ok((headers, id))
+    }
+
+    pub(super) async fn http_stream_read(&mut self, id: u32) -> Result<Option<bytes::Bytes>, NodesError> {
+        if self.in_tx() {
+            return Err(NodesError::WouldBlockTransaction(
+                super::AbiCall::ProcedureHttpStreamRead,
+            ));
+        }
+        let index = self
+            .http_streams
+            .iter()
+            .position(|stream| stream.id == id)
+            .ok_or(NodesError::NoSuchHttpStream)?;
+        let result = self
+            .replica_ctx
+            .procedures_running
+            .run_until_cancelled(self.http_streams[index].read())
+            .await
+            .ok_or(NodesError::ShuttingDown)
+            .and_then(|result| result.map_err(|err| http_failure(self.database_identity(), err)));
+        if let Ok(Some(chunk)) = &result {
+            record_response_bytes(self.database_identity(), chunk.len());
+        } else {
+            self.http_streams.swap_remove(index);
+        }
+        result
+    }
+
+    pub(super) fn http_stream_close(&mut self, id: u32) {
+        self.http_streams.retain(|stream| stream.id != id);
+    }
+
+    fn http_response(
+        &self,
+        request: st_http::Request,
+        body: bytes::Bytes,
+        call: super::AbiCall,
+    ) -> Result<
+        impl Future<Output = Result<(st_http::Response, reqwest::Body, GaugeInc), NodesError>> + use<>,
+        NodesError,
+    > {
         if !self.replica_ctx.module_http.enabled {
             return Err(NodesError::HttpError(MODULE_HTTP_DISABLED_ERROR.to_string()));
         }
 
         if self.in_tx() {
             // If we're holding a transaction open, refuse to perform this blocking operation.
-            return Err(NodesError::WouldBlockTransaction(super::AbiCall::ProcedureHttpRequest));
+            return Err(NodesError::WouldBlockTransaction(call));
         }
 
         if self.replica_ctx.procedures_running.is_cancelled() {
@@ -1175,34 +1264,10 @@ impl InstanceEnv {
             .with_label_values(self.database_identity())
             .inc_by((request.size_in_bytes() + body.len()) as _);
         // Make a guard for the `in_progress` metric that will be decremented on exit.
-        let _in_progress_metric = DB_METRICS
+        let in_progress = DB_METRICS
             .procedure_num_in_progress_http_requests
             .with_label_values(self.database_identity())
             .inc_scope();
-
-        /// Strip the query part out of the URL in `err`, as query parameters may be sensitive
-        /// and we'd like it to be safe to directly log errors from this method.
-        fn strip_query_params_from_reqwest_error(mut err: reqwest::Error) -> reqwest::Error {
-            if let Some(url) = err.url_mut() {
-                // `set_query` of `None` clears the query part.
-                url.set_query(None);
-            }
-            err
-        }
-
-        fn http_error<E: std::error::Error>(err: E) -> NodesError {
-            // Include the full error chain, not just the top-level message.
-            // `reqwest::Error` wraps underlying causes (DNS failure, connection refused,
-            // timeout, TLS errors, etc.) which are essential for debugging.
-            use std::fmt::Write;
-            let mut message = err.to_string();
-            let mut source = err.source();
-            while let Some(cause) = source {
-                write!(message, ": {cause}").unwrap();
-                source = cause.source();
-            }
-            NodesError::HttpError(message)
-        }
 
         // Then convert the request into an `http::Request`, a semi-standard "lingua franca" type in the Rust ecosystem,
         // and map its body into a type `reqwest` will like.
@@ -1210,8 +1275,22 @@ impl InstanceEnv {
         // See comments on and in `convert_http_request` for justification that there's no sensitive info in this error.
         let (request, timeout) = convert_http_request(request).map_err(http_error)?;
 
+        let identity = *self.database_identity();
+        let running = self.replica_ctx.procedures_running.clone();
         if ai_gateway::is_ai_call(&request.uri) {
-            return Ok(Either::Left(self.ai_request(request, body, timeout)?));
+            let Some(gateway) = self.replica_ctx.ai_gateway.clone() else {
+                return Err(NodesError::HttpError("this server has no AI Gateway".into()));
+            };
+            let timeout = timeout.unwrap_or(HTTP_MAX_TIMEOUT).min(HTTP_MAX_TIMEOUT);
+            let response = gateway.call(self.replica_ctx.database.clone(), request, body, timeout);
+            return Ok(Either::Left(async move {
+                let (headers, body) = running
+                    .run_until_cancelled(response)
+                    .await
+                    .ok_or(NodesError::ShuttingDown)?;
+                record_response_bytes(&identity, headers.size_in_bytes());
+                Ok((headers, body, in_progress))
+            }));
         }
 
         let request = http::Request::from_parts(request, body);
@@ -1220,8 +1299,7 @@ impl InstanceEnv {
             .try_into()
             // `reqwest::Error` may contain sensitive info, namely the full URL with query params.
             // Strip those out before returning the error.
-            .map_err(strip_query_params_from_reqwest_error)
-            .map_err(http_error)?;
+            .map_err(|err: reqwest::Error| http_error(err.without_url()))?;
 
         // If the user requested a timeout using our extension, slot it in to reqwest's timeout.
         // Clamp to the range `0..HTTP_MAX_TIMEOUT`.
@@ -1230,8 +1308,6 @@ impl InstanceEnv {
         // reqwest's timeout covers from the start of the request to the end of reading the body,
         // so there's no need to do our own timeout operation.
         *reqwest.timeout_mut() = Some(timeout);
-
-        let reqwest = reqwest;
 
         // Check if we have a blocked IP address, since IP literals bypass DNS resolution.
         if is_blocked_ip_literal(reqwest.url()) {
@@ -1257,87 +1333,76 @@ impl InstanceEnv {
             .map_err(http_error)?
             .execute(reqwest);
 
-        // Run the future that does IO work on a tokio worker thread, where it's more efficent.
-        let response_fut = tokio::spawn(async {
-            // `reqwest::Error` may contain sensitive info, namely the full URL with query params.
-            // We'll strip those with `strip_query_params_from_eqwest_error`
-            // after `await`ing `response_fut` below.
-            let response = execute_fut.await?;
-
-            // Download the response body, which in all likelihood will be a stream,
-            // as reqwest seems to prefer that.
-            let (response, body) = http::Response::from(response).into_parts();
-
-            // This error may also contain the full URL with query params.
-            // Again, we'll strip them after `await`ing `response_fut` below.
-            let body = http_body_util::BodyExt::collect(body).await?.to_bytes();
-
-            Ok((response, body))
-        })
-        .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
-
-        let database_identity = *self.database_identity();
-        let procedures_running = self.replica_ctx.procedures_running.clone();
-
         Ok(Either::Right(async move {
-            let (response, body) = procedures_running
-                .run_until_cancelled(response_fut)
+            let response = running
+                .run_until_cancelled(execute_fut)
                 .await
                 .ok_or(NodesError::ShuttingDown)?
-                .inspect_err(|err: &reqwest::Error| {
-                    // Report the request's failure in our metrics as either a timeout or a misc. failure, as appropriate.
-                    if err.is_timeout() {
-                        DB_METRICS
-                            .procedure_num_timeout_http_requests
-                            .with_label_values(&database_identity)
-                            .inc();
-                    } else {
-                        DB_METRICS
-                            .procedure_num_failed_http_requests
-                            .with_label_values(&database_identity)
-                            .inc();
-                    }
-                })
-                // `response_fut` returns a `reqwest::Error`, which may contain the full URL including query params.
-                // Strip them out to clean the error of potentially sensitive info.
-                .map_err(strip_query_params_from_reqwest_error)
-                .map_err(http_error)?;
-
-            // Transform the `http::Response` into our `spacetimedb_lib::http::Response` type,
-            // which has a stable BSATN encoding to pass across the WASM boundary.
-            let response = convert_http_response(response);
-
-            // Record the response size in bytes.
-            DB_METRICS
-                .procedure_http_response_size_bytes
-                .with_label_values(&database_identity)
-                .inc_by((response.size_in_bytes() + body.len()) as _);
-
-            Ok((response, body))
+                .map_err(|err| http_failure(&identity, err))?;
+            let (parts, body) = http::Response::from(response).into_parts();
+            let headers = convert_http_response(parts);
+            record_response_bytes(&identity, headers.size_in_bytes());
+            Ok((headers, body, in_progress))
         }))
     }
+}
 
-    fn ai_request(
-        &self,
-        request: http::request::Parts,
-        body: bytes::Bytes,
-        timeout: Option<Duration>,
-    ) -> Result<impl Future<Output = Result<(st_http::Response, bytes::Bytes), NodesError>> + use<>, NodesError> {
-        let Some(gateway) = self.replica_ctx.ai_gateway.clone() else {
-            return Err(NodesError::HttpError("this server has no AI Gateway".into()));
-        };
-        // Long replies can take minutes, so there is no shorter default.
-        let timeout = timeout.unwrap_or(HTTP_MAX_TIMEOUT).min(HTTP_MAX_TIMEOUT);
-        let response_fut = tokio::spawn(gateway.call(self.replica_ctx.database.clone(), request, body, timeout))
-            .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
-        let procedures_running = self.replica_ctx.procedures_running.clone();
-        Ok(async move {
-            procedures_running
-                .run_until_cancelled(response_fut)
-                .await
-                .ok_or(NodesError::ShuttingDown)
-        })
+const MAX_HTTP_STREAMS: usize = 8;
+const MAX_HTTP_CHUNK: usize = 64 * 1024;
+
+struct HttpStream {
+    id: u32,
+    body: reqwest::Body,
+    pending: bytes::Bytes,
+    _in_progress: GaugeInc,
+}
+
+impl HttpStream {
+    async fn read(&mut self) -> reqwest::Result<Option<bytes::Bytes>> {
+        while self.pending.is_empty() {
+            let Some(frame) = self.body.frame().await else {
+                return Ok(None);
+            };
+            if let Ok(data) = frame?.into_data() {
+                self.pending = data;
+            }
+        }
+        Ok(Some(self.pending.split_to(self.pending.len().min(MAX_HTTP_CHUNK))))
     }
+}
+
+fn record_response_bytes(identity: &Identity, len: usize) {
+    DB_METRICS
+        .procedure_http_response_size_bytes
+        .with_label_values(identity)
+        .inc_by(len as _);
+}
+
+fn http_failure(identity: &Identity, err: reqwest::Error) -> NodesError {
+    if err.is_timeout() {
+        DB_METRICS
+            .procedure_num_timeout_http_requests
+            .with_label_values(identity)
+            .inc();
+    } else {
+        DB_METRICS
+            .procedure_num_failed_http_requests
+            .with_label_values(identity)
+            .inc();
+    }
+    http_error(err.without_url())
+}
+
+fn http_error<E: std::error::Error>(err: E) -> NodesError {
+    // Keep the underlying cause, such as a DNS or TLS failure.
+    use std::fmt::Write;
+    let mut message = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        write!(message, ": {cause}").unwrap();
+        source = cause.source();
+    }
+    NodesError::HttpError(message)
 }
 
 /// Default timeout for HTTP requests performed by [`InstanceEnv::http_request`].
@@ -1922,21 +1987,154 @@ pub(super) mod test {
         let db = relational_db()?;
         let (scheduler, _) = Scheduler::open(db.clone());
         let (_, idc_sender) = crate::host::idc_actor::channel(&db.database_identity());
-        let (replica_context, _runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
+        let (replica_context, runtime) = replica_ctx(db, crate::config::ModuleHttpConfig { enabled: false })?;
         let mut env = InstanceEnv::new(Arc::new(replica_context), scheduler, idc_sender);
-        let request = st_http::Request {
-            method: st_http::Method::Get,
-            headers: std::iter::empty().collect(),
-            timeout: None,
-            uri: "https://example.com".to_owned(),
-            version: st_http::Version::Http11,
-        };
-
-        match env.http_request(request, bytes::Bytes::new()) {
+        let request = || get_request("https://example.com".into());
+        assert!(matches!(
+            runtime.block_on(env.http_stream_open(request(), bytes::Bytes::new())),
+            Err(NodesError::HttpError(message)) if message == MODULE_HTTP_DISABLED_ERROR
+        ));
+        match env.http_request(request(), bytes::Bytes::new()) {
             Err(NodesError::HttpError(message)) => assert_eq!(message, MODULE_HTTP_DISABLED_ERROR),
             _ => panic!("module HTTP request was not rejected by configuration"),
         }
 
+        Ok(())
+    }
+
+    fn get_request(uri: String) -> st_http::Request {
+        st_http::Request {
+            method: st_http::Method::Get,
+            headers: std::iter::empty().collect(),
+            timeout: None,
+            uri,
+            version: st_http::Version::Http11,
+        }
+    }
+
+    #[test]
+    fn http_stream_open_checks_transactions_and_egress() -> Result<()> {
+        let (mut env, runtime) = instance_env(relational_db()?)?;
+        let request = || get_request("http://10.0.0.1/?private".into());
+        env.start_mutable_tx()?;
+        assert!(matches!(
+            runtime.block_on(env.http_stream_open(request(), bytes::Bytes::new())),
+            Err(NodesError::WouldBlockTransaction(_))
+        ));
+        env.abort_mutable_tx()?;
+        assert!(matches!(
+            runtime.block_on(env.http_stream_open(request(), bytes::Bytes::new())),
+            Err(NodesError::HttpError(message)) if message == BLOCKED_HTTP_ADDRESS_ERROR
+        ));
+        Ok(())
+    }
+
+    #[cfg(feature = "allow_loopback_http_for_tests")]
+    #[test]
+    fn http_stream_handles_expire_at_call_end() -> Result<()> {
+        let (mut env, runtime) = instance_env(relational_db()?)?;
+        let open = |env: &mut InstanceEnv| -> Result<u32> {
+            let (port, server) = spawn_encoded_body_server("identity", b"abc".to_vec());
+            let request = get_request(format!("http://127.0.0.1:{port}/"));
+            let (_, id) = runtime.block_on(env.http_stream_open(request, bytes::Bytes::new()))?;
+            server.join().unwrap();
+            Ok(id)
+        };
+        let stale = open(&mut env)?;
+        for _ in 1..MAX_HTTP_STREAMS {
+            open(&mut env)?;
+        }
+        assert!(matches!(
+            runtime.block_on(env.http_stream_open(get_request(String::new()), bytes::Bytes::new())),
+            Err(NodesError::HttpError(message)) if message.contains("Too many")
+        ));
+        env.finish_funcall();
+        assert!(env.http_streams.is_empty());
+        let current = open(&mut env)?;
+        assert_ne!(stale, current);
+        env.http_stream_close(stale);
+        assert!(matches!(
+            runtime.block_on(env.http_stream_read(stale)),
+            Err(NodesError::NoSuchHttpStream)
+        ));
+        assert_eq!(runtime.block_on(env.http_stream_read(current))?.unwrap(), "abc");
+        assert!(runtime.block_on(env.http_stream_read(current))?.is_none());
+        assert!(env.http_streams.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn http_stream_splits_large_frames_without_losing_bytes() -> Result<()> {
+        let (mut env, runtime) = instance_env(relational_db()?)?;
+        let mut bytes = vec![1; MAX_HTTP_CHUNK];
+        bytes.extend([2, 3]);
+        env.http_streams.push(HttpStream {
+            id: 1,
+            body: bytes.into(),
+            pending: bytes::Bytes::new(),
+            _in_progress: DB_METRICS
+                .procedure_num_in_progress_http_requests
+                .with_label_values(env.database_identity())
+                .inc_scope(),
+        });
+        let first = runtime.block_on(env.http_stream_read(1))?.unwrap();
+        assert_eq!(first.as_ref(), vec![1; MAX_HTTP_CHUNK]);
+        assert_eq!(runtime.block_on(env.http_stream_read(1))?.unwrap().as_ref(), [2, 3]);
+        assert!(runtime.block_on(env.http_stream_read(1))?.is_none());
+        Ok(())
+    }
+
+    #[cfg(feature = "allow_loopback_http_for_tests")]
+    #[test]
+    fn http_stream_shutdown_and_body_timeout() -> Result<()> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        for mode in ["cancel-open", "cancel-read", "timeout"] {
+            let (mut env, runtime) = instance_env(relational_db()?)?;
+            let running = env.replica_ctx.procedures_running.clone();
+            runtime.block_on(async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+                let mut request = get_request(format!("http://{}/?secret", listener.local_addr()?));
+                request.timeout = Some(Duration::from_secs(1).into());
+                let server = async {
+                    let (mut socket, _) = listener.accept().await?;
+                    let mut lines = tokio::io::BufReader::new(&mut socket).lines();
+                    while lines.next_line().await?.is_some_and(|line| !line.is_empty()) {}
+                    if mode == "cancel-open" {
+                        running.cancel();
+                    } else {
+                        socket
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nA")
+                            .await?;
+                    }
+                    anyhow::Ok(socket)
+                };
+                let client = async {
+                    let result = env.http_stream_open(request, bytes::Bytes::new()).await;
+                    if mode == "cancel-open" {
+                        assert!(matches!(result, Err(NodesError::ShuttingDown)));
+                        return anyhow::Ok(());
+                    }
+                    let (_, id) = result?;
+                    assert_eq!(env.http_stream_read(id).await?.unwrap(), "A");
+                    let read = env.http_stream_read(id);
+                    tokio::pin!(read);
+                    assert!(futures::poll!(&mut read).is_pending());
+                    if mode == "cancel-read" {
+                        running.cancel();
+                        assert!(matches!(read.await, Err(NodesError::ShuttingDown)));
+                    } else {
+                        let Err(NodesError::HttpError(message)) = read.await else {
+                            panic!("expected a timeout")
+                        };
+                        assert!(!message.contains("secret"));
+                    }
+                    Ok(())
+                };
+                tokio::time::timeout(Duration::from_secs(5), async { tokio::try_join!(server, client) }).await??;
+                anyhow::Ok(())
+            })?;
+            assert!(env.http_streams.is_empty());
+        }
         Ok(())
     }
 
@@ -3039,8 +3237,6 @@ pub(super) mod test {
             uri: format!("http://127.0.0.1:{port}/"),
             version: st_http::Version::Http11,
         };
-        // `http_request` calls `tokio::spawn` before returning its future,
-        // so the call itself must happen inside the runtime context.
         runtime.block_on(async {
             env.http_request(request, bytes::Bytes::new())
                 .expect("failed to start HTTP request")

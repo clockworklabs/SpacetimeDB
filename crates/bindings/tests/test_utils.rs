@@ -1131,6 +1131,15 @@ fn procedure_context_uses_test_http_responder() {
         seen_request.borrow().as_ref(),
         Some(&("GET".to_owned(), "https://example.invalid/create".to_owned()))
     );
+
+    let request = spacetimedb::http::Request::get("https://example.invalid/create")
+        .body("")
+        .unwrap();
+    let response = procedure.http.send_streaming(request).unwrap();
+    assert_eq!(response.status(), 201);
+    let mut body = response.into_body();
+    assert_eq!(body.next().unwrap().unwrap(), "created");
+    assert!(body.next().is_none());
 }
 
 #[cfg(feature = "unstable")]

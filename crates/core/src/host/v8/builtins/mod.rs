@@ -133,15 +133,27 @@ fn utf8_encode<'scope>(scope: &mut PinScope<'scope, '_>, args: FunctionCallbackA
 ///
 /// If `fatal` is true, throw an error if the data is not valid UTF-8.
 ///
-/// Signature fom ./types.d.ts:
-/// ```ts
-/// export function utf8_decode(s: ArrayBufferView, fatal: boolean): string;
-/// ```
+/// In streaming mode, return an incomplete trailing character separately.
 fn utf8_decode<'scope>(scope: &mut PinScope<'scope, '_>, args: FunctionCallbackArguments<'scope>) -> FnRet<'scope> {
     let buf = args.get(0);
     let fatal = args.get(1).boolean_value(scope);
     if let Ok(buf) = buf.try_cast::<v8::ArrayBufferView>() {
+        let stream = args.get(2).boolean_value(scope);
         let buffer = buf.get_contents(&mut []);
+        let mut end = buffer.len();
+        if stream {
+            // A valid but incomplete UTF-8 prefix is at most three bytes long.
+            for start in end.saturating_sub(3)..end {
+                if let Err(err) = std::str::from_utf8(&buffer[start..])
+                    && err.error_len().is_none()
+                {
+                    end = start + err.valid_up_to();
+                    break;
+                }
+            }
+        }
+        let (buffer, pending) = buffer.split_at(end);
+        let pending = pending.to_vec();
         let res = if fatal {
             let s = std::str::from_utf8(buffer).map_err(|e| TypeError(e.to_string()).throw(scope))?;
             s.into_string(scope)
@@ -149,7 +161,12 @@ fn utf8_decode<'scope>(scope: &mut PinScope<'scope, '_>, args: FunctionCallbackA
             v8::String::new_from_utf8(scope, buffer, v8::NewStringType::Normal)
                 .ok_or_else(|| StringTooLongError::new(&String::from_utf8_lossy(buffer)))
         };
-        res.map(Into::into).map_err(|e| e.into_range_error().throw(scope))
+        let text = res.map_err(|e| e.into_range_error().throw(scope))?;
+        if pending.is_empty() {
+            return Ok(text.into());
+        }
+        let tail = super::util::make_uint8array(scope, pending);
+        Ok(v8::Array::new_with_elements(scope, &[text.into(), tail.into()]).into())
     } else {
         Err(TypeError("argument is not an `ArrayBuffer` or a view on one").throw(scope))
     }

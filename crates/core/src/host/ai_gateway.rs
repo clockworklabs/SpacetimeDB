@@ -75,7 +75,7 @@ impl AiGateway {
         request: http::request::Parts,
         body: Bytes,
         timeout: Duration,
-    ) -> (st_http::Response, Bytes) {
+    ) -> (st_http::Response, reqwest::Body) {
         let path = request.uri.path();
         if request.method != http::Method::POST || !PATHS.contains(&path) {
             return error_reply(404, "invalid_request", "The AI Gateway has no such method or path.");
@@ -83,12 +83,20 @@ impl AiGateway {
 
         let database_identity = database.database_identity;
         match self.forward(&database, path, body, timeout).await {
-            Ok((response, body)) => {
-                DB_METRICS
-                    .procedure_http_response_size_bytes
-                    .with_label_values(&database_identity)
-                    .inc_by((response.size_in_bytes() + body.len()) as _);
-                (response, body)
+            Ok(reply) => {
+                let streaming = reply
+                    .headers()
+                    .get(http::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.split(';').next())
+                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"));
+                let content_type: &[u8] = if streaming {
+                    b"text/event-stream"
+                } else {
+                    b"application/json"
+                };
+                let headers = response_headers(reply.status().as_u16(), content_type);
+                (headers, http::Response::from(reply).into_body())
             }
             Err(err) => {
                 log::warn!("AI call from {database_identity} failed: {err:#}");
@@ -115,7 +123,7 @@ impl AiGateway {
         path: &str,
         body: Bytes,
         timeout: Duration,
-    ) -> anyhow::Result<(st_http::Response, Bytes)> {
+    ) -> anyhow::Result<reqwest::Response> {
         let reply = self
             .client
             .post(format!("{}{path}", self.base_url))
@@ -125,7 +133,7 @@ impl AiGateway {
             .timeout(timeout)
             .send()
             .await?;
-        Ok((json_response(reply.status().as_u16()), reply.bytes().await?))
+        Ok(reply)
     }
 
     fn sign(&self, database: &Database, path: &str, body: &[u8]) -> anyhow::Result<String> {
@@ -156,13 +164,13 @@ fn key_id(public_pem: &[u8]) -> anyhow::Result<String> {
     Ok(blake3::hash(&der).to_hex()[..16].to_owned())
 }
 
-fn error_reply(status: u16, code: &str, message: &str) -> (st_http::Response, Bytes) {
+fn error_reply(status: u16, code: &str, message: &str) -> (st_http::Response, reqwest::Body) {
     let body = serde_json::json!({ "error": { "code": code, "message": message } });
-    (json_response(status), body.to_string().into())
+    (response_headers(status, b"application/json"), body.to_string().into())
 }
 
-fn json_response(code: u16) -> st_http::Response {
-    let content_type = (Some("content-type".into()), b"application/json".as_slice().into());
+fn response_headers(code: u16, content_type: &'static [u8]) -> st_http::Response {
+    let content_type = (Some("content-type".into()), content_type.into());
     st_http::Response {
         headers: [content_type].into_iter().collect(),
         version: st_http::Version::Http11,
@@ -208,7 +216,11 @@ mod tests {
                 Duration::from_millis(500),
             )
             .await;
-        (response.code, String::from_utf8(body.into()).unwrap())
+        use http_body_util::BodyExt;
+        (
+            response.code,
+            String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap(),
+        )
     }
 
     #[test]
@@ -256,6 +268,36 @@ mod tests {
             keys.public.validate_token(&token).await.is_err(),
             "an AI token is not a login"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn forwards_event_stream_headers_and_bytes_before_eof() -> anyhow::Result<()> {
+        use futures::{stream, StreamExt};
+        use http_body_util::BodyExt;
+
+        let app = axum::Router::new().fallback(|| async {
+            let first = stream::iter([Ok::<_, std::convert::Infallible>("A")]);
+            let body = axum::body::Body::from_stream(first.chain(stream::pending()));
+            ([(http::header::CONTENT_TYPE, "Text/Event-Stream; charset=utf-8")], body)
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+        let gateway = gateway(format!("http://{}", listener.local_addr()?), &JwtKeys::generate()?)?;
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let request = http::Request::post(format!("https://{HOST}/v1/chat/completions")).body(())?;
+        let (headers, mut body) = gateway
+            .call(
+                database(),
+                request.into_parts().0,
+                r#"{"stream":true}"#.into(),
+                Duration::from_secs(3),
+            )
+            .await;
+        assert_eq!(headers.code, 200);
+        let (name, value) = headers.headers.into_iter().next().unwrap();
+        assert_eq!(&*name, "content-type");
+        assert_eq!(&*value, b"text/event-stream");
+        assert_eq!(body.frame().await.unwrap()?.data_ref().unwrap(), "A");
         Ok(())
     }
 

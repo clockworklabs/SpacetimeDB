@@ -54,7 +54,7 @@ impl WasmtimeModule {
         WasmtimeModule { module }
     }
 
-    pub const IMPLEMENTED_ABI: abi::VersionTuple = abi::VersionTuple::new(10, 7);
+    pub const IMPLEMENTED_ABI: abi::VersionTuple = abi::VersionTuple::new(10, 8);
 
     pub(super) fn link_imports(linker: &mut Linker<WasmInstanceEnv>) -> anyhow::Result<()> {
         link_imports(linker, AsyncImportMode::SyncStub)
@@ -121,7 +121,12 @@ fn link_sync_stub_for_async_function(
         "procedure_sleep_until" => {
             linker.func_wrap(module, name, procedure_sleep_until_sync_stub)?;
         }
-        "procedure_http_request" => {
+        "procedure_http_stream_read" => {
+            linker.func_wrap(module, name, |_: u32, _: u32| -> wasmtime::Result<u32> {
+                wasmtime::bail!("procedure_http_stream_read is only available in async instances")
+            })?;
+        }
+        "procedure_http_request" | "procedure_http_stream_open" => {
             linker.func_wrap(module, name, procedure_http_request_sync_stub)?;
         }
         _ => anyhow::bail!("missing sync Wasmtime stub for async ABI import `{module}::{name}`"),
