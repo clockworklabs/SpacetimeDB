@@ -21,8 +21,7 @@ public interface IViewContext
             "Static view identity lookup is unavailable in managed module tests. Use the fixture's DatabaseIdentity or the context's Sender."
         );
 #else
-        FFI.identity(out var identity);
-        return identity;
+        return IReducerContext.GetDatabaseIdentity();
 #endif
     }
 }

@@ -37,8 +37,8 @@ There is no transaction around the whole procedure, so earlier commits survive
 later failures. Each transaction gets fresh handles and a timestamp from the
 fixture clock at entry. Auth and RNG are shared with the procedure, and environment
 reads remain live. Escaped transaction handles never become valid again.
-Use `tx.Db` inside the callback, not `procedure.Db`; nested transactions and
-async/awaitable callbacks are rejected.
+Tables are only reachable through `tx.Db` inside the callback; nested transactions
+and async/awaitable callbacks are rejected.
 
 Call `AfterTxCommit(fixture => { ... })` on `CreateProcedureContextBuilder(auth)` to run
 a synchronous callback after each successful procedure transaction has committed and closed.
