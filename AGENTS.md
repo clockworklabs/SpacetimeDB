@@ -4,7 +4,7 @@ A path's review tier comes from the nearest `.deep` or `.vibe` marker in its dir
 
 - `.deep`: Deep. The deep core (datastore and indexes, commitlog, snapshots, durability) and the crates it builds on. This code follows the style doc or is moving toward it. Read the doc in full before your first edit here, and follow it.
 - No marker: Core. A person reviews every line as well as the AI reviewer, so keep diffs small and focused.
-- `.vibe`: Vibe. Code that the database, the SDKs and the CLI do not depend on, such as the LLM benchmark tools. An AI may write PRs here in full, and the AI reviewer's approval is enough to merge them.
+- `.vibe`: Vibe. Code and content that the database, the SDKs and the CLI do not depend on, such as the docs and the LLM benchmark tools. An AI may write PRs here in full, and the AI reviewer's approval is enough to merge them.
 
 `git ls-files '*/.deep' '*/.vibe'` lists every marker.
 
