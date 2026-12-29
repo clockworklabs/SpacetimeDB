@@ -69,10 +69,6 @@ const COMMANDS: &[Command] = &[
         package: "ci-agents-claude-sync",
     },
     Command {
-        path: &["approvals-sync"],
-        package: "ci-approvals-sync",
-    },
-    Command {
         path: &["check-style"],
         package: "ci-check-style",
     },
@@ -131,6 +127,10 @@ const COMMANDS: &[Command] = &[
     Command {
         path: &["other-workflows", "llm-benchmark-summary"],
         package: "ci-llm-benchmark-summary",
+    },
+    Command {
+        path: &["other-workflows", "ai-review"],
+        package: "ci-ai-review",
     },
     Command {
         path: &["other-workflows", "cache-warm"],
