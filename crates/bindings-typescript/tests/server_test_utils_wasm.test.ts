@@ -397,6 +397,73 @@ describe('server test-utils real wasm runtime', () => {
     ).toThrow();
   });
 
+  it('upserts through the primary key', () => {
+    const { spacetime, moduleExports } = makeTableHandleModule();
+    const test = createModuleTestHarness(spacetime, moduleExports);
+
+    // No row has this key, so upsert inserts and fills in the generated id.
+    const input = { id: 0, name: 'Alpha', group: 'a', score: 10 };
+    const alpha = test.db.item.id.upsert(input);
+    expect(alpha.id).not.toBe(0);
+    expect(input.id).toBe(0);
+    expect(test.db.item.id.find(alpha.id)).toEqual(alpha);
+
+    // A row has this primary key, so upsert replaces it.
+    const alpha2 = test.db.item.id.upsert({ ...alpha, score: 15 });
+    expect(alpha2).toEqual({ ...alpha, score: 15 });
+    expect(test.db.item.count()).toBe(1n);
+    expect(test.db.item.id.find(alpha.id)).toEqual(alpha2);
+
+    // Other unique indexes don't have it.
+    expect('upsert' in test.db.item.name).toBe(false);
+
+    const beta = test.db.item.id.upsert({
+      id: 0,
+      name: 'Beta',
+      group: 'b',
+      score: 20,
+    });
+    expect(beta.id).not.toBe(alpha.id);
+    expect(test.db.item.count()).toBe(2n);
+  });
+
+  it('leaves the table unchanged when an upsert violates a constraint', () => {
+    const { spacetime, moduleExports } = makeTableHandleModule();
+    const test = createModuleTestHarness(spacetime, moduleExports);
+
+    const alpha = test.db.item.insert({
+      id: 0,
+      name: 'Alpha',
+      group: 'a',
+      score: 10,
+    });
+    const beta = test.db.item.insert({
+      id: 0,
+      name: 'Beta',
+      group: 'b',
+      score: 20,
+    });
+
+    // Updating Alpha to Beta's name violates the unique constraint on `name`.
+    expect(() => test.db.item.id.upsert({ ...alpha, name: 'Beta' })).toThrow();
+    // Inserting a new row with Beta's name does too.
+    expect(() =>
+      test.db.item.id.upsert({ id: 0, name: 'Beta', group: 'c', score: 30 })
+    ).toThrow();
+
+    expect(test.db.item.count()).toBe(2n);
+    expect(test.db.item.id.find(alpha.id)).toEqual(alpha);
+    expect(test.db.item.id.find(beta.id)).toEqual(beta);
+
+    // The same holds for a row that the failing transaction itself wrote.
+    test.withReducerTx(TestAuth.internal(), ctx => {
+      const pending = ctx.db.item.id.upsert({ ...alpha, score: 11 });
+      expect(() => ctx.db.item.id.upsert({ ...alpha, name: 'Beta' })).toThrow();
+      expect(ctx.db.item.id.find(alpha.id)).toEqual(pending);
+      expect(ctx.db.item.count()).toBe(2n);
+    });
+  });
+
   it('runs typed queries against committed wasm datastore state', () => {
     const { spacetime, moduleExports, addPerson } = makeQueryModule();
     const test = createModuleTestHarness(spacetime, moduleExports);

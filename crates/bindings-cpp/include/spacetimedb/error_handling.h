@@ -108,7 +108,7 @@ constexpr std::optional<T> to_optional(const DatabaseResult<T>& result) {
 }
 
 // =============================================================================
-// Upsert result types for insert_or_update operations
+// Upsert result types
 // =============================================================================
 
 enum class UpsertAction {
@@ -116,7 +116,7 @@ enum class UpsertAction {
     Updated    // Existing row was updated
 };
 
-/// Result of an insert_or_update operation
+/// Result of an upsert operation
 template<typename T>
 struct UpsertResult {
     T value;
@@ -147,8 +147,8 @@ public:
     }
     
     /// Insert or update a row based on primary key
-    /// Rust equivalent: ctx.db.table().id().try_insert_or_update(row) 
-    DatabaseResult<UpsertResult<TableType>> insert_or_update(const TableType& row) const {
+    /// Rust equivalent: ctx.db.table().id().try_upsert(row)
+    DatabaseResult<UpsertResult<TableType>> upsert(const TableType& row) const {
         // Without exceptions, we directly perform the operations
         auto existing = find_by_primary_key(row);
         
@@ -228,7 +228,7 @@ if (is_ok(result)) {
 }
 
 // Insert or update pattern - major missing feature
-auto upsert_result = ctx.db[users].insert_or_update(user);
+auto upsert_result = ctx.db[users].upsert(user);
 if (is_ok(upsert_result)) {
     auto upsert = get_value(upsert_result);
     if (upsert.was_inserted()) {

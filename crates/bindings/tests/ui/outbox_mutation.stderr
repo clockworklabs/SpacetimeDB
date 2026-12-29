@@ -52,14 +52,14 @@ error[E0599]: no method named `delete` found for struct `outbound_ping__OutboxHa
    = note: the following trait defines an item `delete`, perhaps you need to implement it:
            candidate #1: `spacetimedb::Table`
 
-error[E0599]: no method named `insert_or_update` found for struct `UniqueColumnReadOnly<Tbl, ColType, Col>` in the current scope
+error[E0599]: no method named `upsert` found for struct `UniqueColumnReadOnly<Tbl, ColType, Col>` in the current scope
   --> tests/ui/outbox_mutation.rs:35:33
    |
-35 |     ctx.db.outbound_ping().id().insert_or_update(row);
-   |                                 ^^^^^^^^^^^^^^^^ method not found in `UniqueColumnReadOnly<outbound_ping__TableHandle, u64, id>`
+35 |     ctx.db.outbound_ping().id().upsert(row);
+   |                                 ^^^^^^ method not found in `UniqueColumnReadOnly<outbound_ping__TableHandle, u64, id>`
 
-error[E0599]: no method named `try_insert_or_update` found for struct `UniqueColumnReadOnly<Tbl, ColType, Col>` in the current scope
+error[E0599]: no method named `try_upsert` found for struct `UniqueColumnReadOnly<Tbl, ColType, Col>` in the current scope
   --> tests/ui/outbox_mutation.rs:39:41
    |
-39 |     let _ = ctx.db.outbound_ping().id().try_insert_or_update(row);
-   |                                         ^^^^^^^^^^^^^^^^^^^^ method not found in `UniqueColumnReadOnly<outbound_ping__TableHandle, u64, id>`
+39 |     let _ = ctx.db.outbound_ping().id().try_upsert(row);
+   |                                         ^^^^^^^^^^ method not found in `UniqueColumnReadOnly<outbound_ping__TableHandle, u64, id>`

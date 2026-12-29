@@ -113,6 +113,9 @@ if (auto e = ctx.db[entity_id].find(entityId)) {
     ctx.db[entity_id].update(*e);
 }
 
+// Upsert: update by PK, or insert if absent
+ctx.db[entity_id].upsert(Entity{entityId, owner, "New Name", true});
+
 // Delete by primary key
 ctx.db[entity_id].delete_by_key(entityId);
 ```

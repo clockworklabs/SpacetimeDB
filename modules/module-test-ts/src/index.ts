@@ -470,10 +470,28 @@ export const test = spacetimedb.reducer(
 export const add_player = spacetimedb.reducer(
   { name: t.string() },
   (ctx, { name }) => {
-    const rec = { id: 0n as bigint, name };
-    const inserted = ctx.db.testE.insert(rec); // id autoInc => always creates a new one
-    // No-op re-upsert by id index if your bindings support it.
-    if (ctx.db.testE.id?.update) ctx.db.testE.id.update(inserted);
+    // No row has id 0, so this inserts a row with a generated id.
+    const inserted = ctx.db.testE.id.upsert({ id: 0n, name });
+
+    // That row exists now, so this updates it.
+    const updated = ctx.db.testE.id.upsert({
+      id: inserted.id,
+      name: `${inserted.name}!`,
+    });
+
+    console.info(
+      `Upserted player ${updated.name} with id ${updated.id}; ${ctx.db.testE.count()} players`
+    );
+
+    const identities = ctx.db.pkMultiIdentity;
+    const id = Number(updated.id);
+    const insertedIdentity = identities.id.upsert({ id, other: 0 });
+    // An auto-inc placeholder gets a new value on update, as it does on insert.
+    const regenerated = identities.id.upsert({ id, other: 0 });
+
+    console.info(
+      `Upserted identity ${regenerated.id} with other ${regenerated.other} (was ${insertedIdentity.other}); ${identities.count()} identities`
+    );
   }
 );
 

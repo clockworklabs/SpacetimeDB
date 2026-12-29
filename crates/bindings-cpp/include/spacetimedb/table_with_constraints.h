@@ -426,15 +426,24 @@ public:
         return false;
     }
     
-    TableType try_insert_or_update(const TableType& row) const {
-        FieldType key_val = this->get_field_value(row);
-        auto existing = find(key_val);
-        if (existing) {
-            auto _ = update(row);
-            return row;
-        } else {
-            return this->insert(row);
+    /// Updates the row whose primary key matches that of `row`,
+    /// or inserts `row` if there is no such row.
+    /// Returns the row as stored, with any auto-increment placeholders replaced by their generated values.
+    /// Rust equivalent: ctx.db.table().id().upsert(row)
+    TableType upsert(const TableType& row) const {
+        // Check for the row first, as a failed update would still advance the table's sequences.
+        if (find(this->get_field_value(row))) {
+            if (auto updated = this->get_table().update_by_index(get_index_id(), row)) {
+                return *updated;
+            }
+            LOG_FATAL("Upsert failed: no row has the generated primary key");
         }
+        return this->insert(row);
+    }
+
+    [[deprecated("Renamed to upsert")]]
+    TableType try_insert_or_update(const TableType& row) const {
+        return upsert(row);
     }
 };
 

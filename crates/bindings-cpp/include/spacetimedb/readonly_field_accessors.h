@@ -88,6 +88,7 @@ public:
     bool insert(const TableType& row) const = delete;
     bool delete_by_value(const FieldType& value) const = delete;
     bool update(const TableType& new_row) const = delete;
+    TableType upsert(const TableType& row) const = delete;
     uint32_t delete_all(const FieldType& value) const = delete;
 };
 

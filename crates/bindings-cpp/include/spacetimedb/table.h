@@ -531,10 +531,11 @@ public:
             return row;
         }
 
-        // Return the updated row with any auto-generated fields
-        buffer.resize(buffer_len);
+        // The buffer contains ONLY the generated column values in BSATN format
+        T updated_row = row;
         SpacetimeDB::bsatn::Reader reader(buffer.data(), buffer_len);
-        return SpacetimeDB::bsatn::deserialize<T>(reader);
+        detail::integrate_autoinc(updated_row, reader);
+        return updated_row;
     }
 
     uint64_t clear() {

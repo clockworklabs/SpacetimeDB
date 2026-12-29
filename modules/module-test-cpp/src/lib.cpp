@@ -386,15 +386,23 @@ SPACETIMEDB_REDUCER(test, ReducerContext ctx, TestAlias arg, TestB arg2, TestC a
 
 // Add a player (TestE entry)
 SPACETIMEDB_REDUCER(add_player, ReducerContext ctx, std::string name) {
-    // Try without specifying id at all - but TestE struct requires both fields
-    // So we have to use 0 as placeholder
-    TestE player{0, name}; // id will be auto-incremented
+    // No row has id 0, so this inserts a row with a generated id.
+    TestE inserted = ctx.db[test_e_id].upsert(TestE{0, name});
 
-    TestE inserted = ctx.db[test_e_id].try_insert_or_update(player);
-    LOG_INFO("Inserted player with auto-generated ID: " + std::to_string(inserted.id));
+    // That row exists now, so this updates it.
+    TestE updated = ctx.db[test_e_id].upsert(TestE{inserted.id, inserted.name + "!"});
 
-    ctx.db[test_e_id].try_insert_or_update(inserted);
-    LOG_INFO("Updated player after insert-or-update");
+    LOG_INFO("Upserted player " + updated.name + " with id " + std::to_string(updated.id) + "; " +
+             std::to_string(ctx.db[test_e].count()) + " players");
+
+    uint32_t id = static_cast<uint32_t>(updated.id);
+    PkMultiIdentity inserted_identity = ctx.db[pk_multi_identity_id].upsert(PkMultiIdentity{id, 0});
+    // An auto-inc placeholder gets a new value on update, as it does on insert.
+    PkMultiIdentity regenerated = ctx.db[pk_multi_identity_id].upsert(PkMultiIdentity{id, 0});
+
+    LOG_INFO("Upserted identity " + std::to_string(regenerated.id) + " with other " + std::to_string(regenerated.other) +
+             " (was " + std::to_string(inserted_identity.other) + "); " +
+             std::to_string(ctx.db[pk_multi_identity].count()) + " identities");
     return Ok();
 }
 

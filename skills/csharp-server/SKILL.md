@@ -186,6 +186,7 @@ ctx.Db.Item.AuthorId.Filter(authorId);                            // Filter by i
 ctx.Db.Entity.Iter();                                             // All rows → IEnumerable<Entity>
 ctx.Db.Entity.Count;                                              // Count rows
 ctx.Db.Entity.Id.Update(existing with { Name = newName });        // Update by PK
+ctx.Db.Entity.Id.Upsert(existing with { Name = newName });        // Update by PK, or insert if absent
 ctx.Db.Entity.Id.Delete(entityId);                                // Delete by PK
 ```
 
