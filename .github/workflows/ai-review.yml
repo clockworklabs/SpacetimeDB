@@ -1,8 +1,11 @@
 name: AI Review
 
 # The automated AI review that the pull request policy asks for. It posts a
-# review with a thread on the line of each finding. During the trial that
-# review only comments: it does not approve or request changes.
+# review with a thread on the line of each finding. The review approves a pull
+# request that changes only Vibe directories and has no blocking finding, which
+# is the one case where the policy needs no human reviewer. On every other pull
+# request it only comments, because GitHub would count its approval as a
+# person's.
 #
 # SECURITY: this workflow uses pull_request_target, so this file and everything
 # under .github/ai-review are taken from the base branch and a pull request
@@ -88,11 +91,20 @@ jobs:
       # No GitHub token is in this step's environment.
       - name: Review
         working-directory: trusted
+        # Shorter than the job's limit, so that a model that hangs fails this
+        # step and the steps below still run.
+        timeout-minutes: 20
         run: cargo ci other-workflows ai-review review
 
       # The App's key is first used here, after the model has finished.
+      #
+      # This step and the next also run when a step above failed. An approval
+      # from an earlier review must not stand on a commit that got no review,
+      # so `report` withdraws it. A cancelled job is left to the job for the
+      # newer commit, which cancelled it.
       - name: Get the reviewer App's token
         id: app-token
+        if: ${{ !cancelled() }}
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
@@ -100,8 +112,10 @@ jobs:
           permission-pull-requests: write
 
       - name: Post the review
+        if: ${{ !cancelled() }}
         working-directory: trusted
         env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Both names, because `gh` prefers `GH_TOKEN` and the runner's own
           # environment must not be able to supply a different identity.
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

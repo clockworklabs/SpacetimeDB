@@ -15,7 +15,7 @@ A path's review tier comes from the nearest `.deep` or `.vibe` marker in its dir
 
 ## Who reviews a PR
 
-The automated AI reviewer reviews every PR, whatever its tier, and may approve or request changes on any of them. The tier decides what else a PR needs before it merges:
+The automated AI reviewer reviews every PR, whatever its tier. The tier decides what else a PR needs before it merges:
 
 | PR's tier | AI review | Human review |
 |---|---|---|
@@ -23,11 +23,12 @@ The automated AI reviewer reviews every PR, whatever its tier, and may approve o
 | Core | Required. | Required, from one person other than the author. |
 | Deep | Required. | Required, from one person other than the author. It covers the design, the code, the documentation and any change to tests, simulation or assertions. |
 
-- In Core and Deep the AI reviewer's approval counts as the AI review only. It never stands in for the human review.
+- The AI reviewer approves a PR only when every file it changes is Vibe and the review found nothing blocking. On any other PR it only comments, because GitHub would count its approval as the human one.
+- Its approval is for the commit it reviewed. Each push gets a new review, and an earlier approval is withdrawn unless the new review repeats it.
 - A PR that adds, removes, moves or edits a marker needs a human review, whatever its tier.
 - `REVIEW.md` says what the AI reviewer treats as blocking.
 
-The AI reviewer is on trial. For now it only comments, so a person still approves every PR, and CI does not enforce the tiers yet.
+The AI reviewer is on trial: its review is not a required check yet, so a Core or Deep PR can merge without one.
 
 # Scripts and CI tooling
 

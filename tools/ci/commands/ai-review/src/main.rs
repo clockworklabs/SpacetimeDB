@@ -9,7 +9,9 @@
 //! - `review` runs the model in a read-only sandbox, which writes its findings,
 //!   then runs it again to check each finding it called blocking.
 //! - `report` posts those findings as a pull request review, with a thread on
-//!   the line of each finding, the way a person's review would.
+//!   the line of each finding, the way a person's review would. The review
+//!   approves a pull request that changes only Vibe directories and has no
+//!   blocking finding, and only comments on any other.
 //!
 //! They are separate commands so that the workflow can run them as separate
 //! steps: only `report` is given a GitHub token, so the token does not exist
@@ -540,6 +542,15 @@ fn is_blocking(finding: &Value) -> bool {
     finding["severity"] == "blocking"
 }
 
+/// Whether the review approves the pull request. GitHub counts the reviewer's
+/// approval the way it counts a person's, so the reviewer gives it only where
+/// the policy lets it stand alone: every changed file is Vibe, no marker
+/// changes, and no finding is blocking. Both facts about the files come from
+/// `prepare`, which reads them from git and the base branch, not from the model.
+fn approves(meta: &Value, findings: &[Value]) -> bool {
+    meta["tier"] == Tier::Vibe.name() && meta["touches_marker"] == false && !findings.iter().any(is_blocking)
+}
+
 /// Is this finding on a line that GitHub will accept a review comment on?
 fn is_commentable(finding: &Value, meta: &Value) -> bool {
     let (Some(file), Some(line)) = (finding["file"].as_str(), finding["line"].as_u64()) else {
@@ -577,6 +588,7 @@ fn thread_body(finding: &Value) -> Result<String> {
 /// The body of the review: the summary, and the findings that have no line in
 /// the diff to attach a thread to.
 fn review_body(review: &Value, meta: &Value, findings: &[Value], general: &[&Value]) -> Result<String> {
+    let approved = approves(meta, findings);
     let summary = review["summary"].as_str().context("the review has no summary")?;
     let blocking = findings.iter().filter(|finding| is_blocking(finding)).count();
     let nits = findings.len() - blocking;
@@ -623,10 +635,17 @@ fn review_body(review: &Value, meta: &Value, findings: &[Value], general: &[&Val
             writeln!(text, "- **{label}: {title}**{place}\n  {}", body.replace('\n', "\n  "))?;
         }
     }
+    let decision = if approved {
+        "This pull request changes only Vibe directories and has no blocking findings, so this review approves it. \
+         The approval is for this commit."
+    } else if meta["tier"] == Tier::Vibe.name() && meta["touches_marker"] == false {
+        "This review does not approve the pull request, because of its blocking findings."
+    } else {
+        "This review only comments. The pull request needs a person's approval."
+    };
     write!(
         text,
-        "\n<sub>This review is a trial. It comments, and does not approve or request changes. \
-         Each push gets a new review, and the threads of the one before it are resolved.</sub>\n"
+        "\n<sub>{decision} Each push gets a new review, and the threads of the one before it are resolved.</sub>\n"
     )?;
 
     if text.chars().count() > MAX_COMMENT_CHARS {
@@ -684,8 +703,8 @@ fn contains_secret(text: &str, local: &[String]) -> bool {
 ///
 /// The reviewer posts as whichever identity owns its token: the GitHub App
 /// named in `REVIEWER_LOGIN`, or the workflow's built-in token without one.
-fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
-    let (owner, name) = repo.split_once('/').context("GITHUB_REPOSITORY is not owner/name")?;
+/// The login the review is posted under, without the `[bot]` suffix.
+fn reviewer_login() -> Result<String> {
     let login = env::var("REVIEWER_LOGIN")
         .ok()
         .filter(|login| !login.is_empty())
@@ -694,6 +713,12 @@ fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
         login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
         "REVIEWER_LOGIN is not a GitHub login"
     );
+    Ok(login)
+}
+
+fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
+    let (owner, name) = repo.split_once('/').context("GITHUB_REPOSITORY is not owner/name")?;
+    let login = reviewer_login()?;
     let ours = format!(
         ".data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) \
          | select(.comments.nodes[0].author.login == \"{login}\" \
@@ -720,13 +745,85 @@ fn open_threads(repo: &str, number: &str) -> Result<Vec<String>> {
     Ok(ids.lines().map(str::to_owned).collect())
 }
 
+/// Dismisses every approval the reviewer has standing on the pull request.
+fn withdraw_approvals(repo: &str, number: &str) -> Result<()> {
+    let ours = format!(
+        ".[] | select(.user.login == \"{}[bot]\" and .state == \"APPROVED\") | .id",
+        reviewer_login()?
+    );
+    let reviews = format!("repos/{repo}/pulls/{number}/reviews");
+    let ids = cmd!("gh", "api", "--paginate", &reviews, "--jq", &ours)
+        .read()
+        .context("failed to list the pull request's reviews")?;
+    for id in ids.lines() {
+        cmd!(
+            "gh",
+            "api",
+            "--method",
+            "PUT",
+            format!("{reviews}/{id}/dismissals"),
+            "-f",
+            "event=DISMISS",
+            "-f",
+            "message=This approval was for an earlier commit, and the review of the latest commit does not repeat it."
+        )
+        .stdout_null()
+        .run()
+        .with_context(|| format!("failed to withdraw the reviewer's earlier approval {id}"))?;
+        println!("withdrew the earlier approval {id}");
+    }
+    Ok(())
+}
+
 fn report() -> Result<()> {
     let out = out_dir()?;
-    if out.join(SUPERSEDED).exists() {
-        println!("the pull request has moved on; nothing to post");
+    if env::var_os("AI_REVIEW_DRY_RUN").is_some() {
+        return post_review(&out, None).map(drop);
+    }
+    let repo = required_env("GITHUB_REPOSITORY")?;
+    let number = required_env("PR_NUMBER")?;
+    let head = required_env("HEAD_SHA")?;
+
+    // A job for a commit that the pull request has moved past posts nothing
+    // and withdraws nothing. The job for the newer commit does both.
+    let current = current_head(&repo, &number)?;
+    if current != head {
+        println!("the pull request has moved on to {current}; nothing to post");
         return Ok(());
     }
-    let meta: Value = serde_json::from_str(&fs::read_to_string(out.join("meta.json"))?)?;
+
+    // The reviewer's approval is for the commit it was given on, and GitHub
+    // keeps counting it after a push. So unless this run approved the current
+    // commit, no earlier approval may stand: the pull request may have gained
+    // a Core file or a bug since. That holds when this run failed, too, which
+    // is why the workflow runs this step even after the model's step fails.
+    let posted = post_review(&out, Some((&repo, &number, &head)));
+    if !matches!(posted, Ok(true)) {
+        if let Err(error) = &posted {
+            eprintln!("the review was not posted: {error:#}");
+        }
+        withdraw_approvals(&repo, &number)?;
+    }
+    posted.map(drop)
+}
+
+/// Posts the review of `target`, a repository, pull request number and commit,
+/// or prints it if there is no target. Returns whether the review approved.
+fn post_review(out: &Path, target: Option<(&str, &str, &str)>) -> Result<bool> {
+    if out.join(SUPERSEDED).exists() {
+        println!("the pull request has moved on; nothing to post");
+        return Ok(false);
+    }
+    let meta: Value =
+        serde_json::from_str(&fs::read_to_string(out.join("meta.json")).context("no review was prepared")?)?;
+    if let Some((_, _, head)) = target {
+        // The output directory outlives a job, so make sure that what is in it
+        // belongs to this one.
+        ensure!(
+            meta["head"].as_str() == Some(head),
+            "no review was prepared for this commit"
+        );
+    }
     let review: Value = serde_json::from_str(&fs::read_to_string(out.join("review.json"))?)
         .context("the model's output is not JSON")?;
     let findings = review["findings"]
@@ -739,6 +836,8 @@ fn report() -> Result<()> {
     let (inline, general): (Vec<&Value>, Vec<&Value>) =
         findings.iter().partition(|finding| is_commentable(finding, &meta));
     let body = review_body(&review, &meta, findings, &general)?;
+    let approved = approves(&meta, findings);
+    let event = if approved { "APPROVE" } else { "COMMENT" };
     let mut comments = Vec::new();
     for finding in &inline {
         comments.push(json!({
@@ -762,7 +861,8 @@ fn report() -> Result<()> {
         "the review output looks like it contains a credential; nothing was posted"
     );
 
-    if env::var_os("AI_REVIEW_DRY_RUN").is_some() {
+    let Some((repo, number, _)) = target else {
+        println!("--- would post as {event}");
         print!("{body}");
         for comment in &comments {
             println!(
@@ -772,27 +872,24 @@ fn report() -> Result<()> {
             );
             print!("{}", comment["body"].as_str().unwrap_or_default());
         }
-        return Ok(());
-    }
-
-    let repo = required_env("GITHUB_REPOSITORY")?;
-    let number = required_env("PR_NUMBER")?;
+        return Ok(approved);
+    };
     let pull = format!("repos/{repo}/pulls/{number}");
 
     // The pull request may have moved on while the model ran. A review of an
     // old commit must not replace the review of a newer one.
-    let current = current_head(&repo, &number)?;
+    let current = current_head(repo, number)?;
     if meta["head"].as_str() != Some(current.as_str()) {
         println!("the pull request has moved on to {current}; not posting this review");
-        return Ok(());
+        return Ok(false);
     }
 
-    // `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`: during the trial the
-    // review does not count for or against merging. Its threads still have to
-    // be resolved, as any reviewer's do.
-    let earlier = open_threads(&repo, &number)?;
+    // `APPROVE` or `COMMENT`, never `REQUEST_CHANGES`: a review that does not
+    // approve leaves the decision to a person. Its threads still have to be
+    // resolved, as any reviewer's do.
+    let earlier = open_threads(repo, number)?;
     let post = |body: &str, comments: &[Value]| -> Result<bool> {
-        let payload = json!({ "commit_id": meta["head"], "event": "COMMENT", "body": body, "comments": comments });
+        let payload = json!({ "commit_id": meta["head"], "event": event, "body": body, "comments": comments });
         let payload_path = out.join("review-payload.json");
         fs::write(&payload_path, payload.to_string())?;
         let posted = cmd!(
@@ -844,12 +941,12 @@ fn report() -> Result<()> {
         resolved += usize::from(done.status.success());
     }
     println!(
-        "posted the review: {} threads, {} findings in the body, {resolved} of {} earlier threads resolved",
+        "posted the review as {event}: {} threads, {} findings in the body, {resolved} of {} earlier threads resolved",
         comments.len(),
         findings.len() - comments.len(),
         earlier.len()
     );
-    Ok(())
+    Ok(approved)
 }
 
 fn main() -> Result<()> {
@@ -859,5 +956,46 @@ fn main() -> Result<()> {
         Command::Prepare => prepare(),
         Command::Review => review(),
         Command::Report => report(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(tier: &str, touches_marker: bool) -> Value {
+        json!({ "tier": tier, "touches_marker": touches_marker })
+    }
+
+    fn finding(severity: &str) -> Value {
+        json!({ "severity": severity })
+    }
+
+    #[test]
+    fn a_vibe_only_change_with_no_blocking_finding_is_approved() {
+        assert!(approves(&meta("vibe", false), &[]));
+        assert!(approves(&meta("vibe", false), &[finding("nit")]));
+    }
+
+    #[test]
+    fn a_blocking_finding_stops_the_approval() {
+        assert!(!approves(&meta("vibe", false), &[finding("nit"), finding("blocking")]));
+    }
+
+    #[test]
+    fn a_core_or_deep_change_is_never_approved() {
+        assert!(!approves(&meta("core", false), &[]));
+        assert!(!approves(&meta("deep", false), &[]));
+    }
+
+    #[test]
+    fn a_change_to_a_marker_is_never_approved() {
+        assert!(!approves(&meta("vibe", true), &[]));
+    }
+
+    #[test]
+    fn a_review_with_no_tier_is_never_approved() {
+        assert!(!approves(&json!({}), &[]));
+        assert!(!approves(&json!({ "tier": "vibe" }), &[]));
     }
 }
