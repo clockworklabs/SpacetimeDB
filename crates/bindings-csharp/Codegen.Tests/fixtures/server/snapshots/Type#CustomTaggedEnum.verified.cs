@@ -110,7 +110,13 @@ partial record CustomTaggedEnum : System.IEquatable<CustomTaggedEnum>
                 var ___hashStringVariant = inner == null ? 0 : inner.GetHashCode();
                 return ___hashStringVariant;
             case NullableIntVariant(var inner):
-                var ___hashNullableIntVariant = inner.GetHashCode();
+                var ___hashNullableIntVariant = 0;
+                if (inner.HasValue)
+                {
+                    var ___val0 = inner.GetValueOrDefault();
+                    var ___out1 = ___val0.GetHashCode();
+                    ___hashNullableIntVariant = ___out1;
+                }
                 return ___hashNullableIntVariant;
             case NullableStringVariant(var inner):
                 var ___hashNullableStringVariant = inner == null ? 0 : inner.GetHashCode();

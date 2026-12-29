@@ -1,3 +1,14 @@
 {
-    "name": "com.clockworklabs.spacetimedbsdk"
+    "name": "com.clockworklabs.spacetimedbsdk",
+    "references": [
+        "Unity.Collections"
+    ],
+    "allowUnsafeCode": true,
+    "versionDefines": [
+        {
+            "name": "com.unity.collections",
+            "expression": "2.1.0",
+            "define": "SPACETIMEDB_UNITY_COLLECTIONS"
+        }
+    ]
 }

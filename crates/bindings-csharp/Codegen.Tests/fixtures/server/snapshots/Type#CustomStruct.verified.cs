@@ -82,7 +82,13 @@ partial struct CustomStruct
     {
         var ___hashIntField = IntField.GetHashCode();
         var ___hashStringField = StringField == null ? 0 : StringField.GetHashCode();
-        var ___hashNullableIntField = NullableIntField.GetHashCode();
+        var ___hashNullableIntField = 0;
+        if (NullableIntField.HasValue)
+        {
+            var ___val0 = NullableIntField.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashNullableIntField = ___out1;
+        }
         var ___hashNullableStringField =
             NullableStringField == null ? 0 : NullableStringField.GetHashCode();
         return ___hashIntField
@@ -99,10 +105,15 @@ partial struct CustomStruct
             this.StringField == null
                 ? that.StringField == null
                 : this.StringField.Equals(that.StringField);
-        var ___eqNullableIntField = System.Nullable.Equals(
-            this.NullableIntField,
-            that.NullableIntField
-        );
+        var ___eqNullableIntField =
+            this.NullableIntField.HasValue == that.NullableIntField.HasValue;
+        if (___eqNullableIntField && this.NullableIntField.HasValue)
+        {
+            var ___valA0 = this.NullableIntField.GetValueOrDefault();
+            var ___valB0 = that.NullableIntField.GetValueOrDefault();
+            var ___out1 = ___valA0.Equals(___valB0);
+            ___eqNullableIntField = ___out1;
+        }
         var ___eqNullableStringField =
             this.NullableStringField == null
                 ? that.NullableStringField == null

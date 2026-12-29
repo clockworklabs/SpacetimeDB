@@ -37,6 +37,7 @@ fn main() -> anyhow::Result<()> {
         &csharp::Csharp {
             namespace: "SpacetimeDB.Internal",
             classes_only: true,
+            burst: false,
         },
         &CodegenOptions::default(),
     )

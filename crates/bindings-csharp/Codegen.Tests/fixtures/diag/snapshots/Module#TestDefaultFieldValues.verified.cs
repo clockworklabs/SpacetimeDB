@@ -134,7 +134,13 @@ partial struct TestDefaultFieldValues
 
     public override int GetHashCode()
     {
-        var ___hashUniqueField = UniqueField.GetHashCode();
+        var ___hashUniqueField = 0;
+        if (UniqueField.HasValue)
+        {
+            var ___val0 = UniqueField.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashUniqueField = ___out1;
+        }
         var ___hashDefaultString = DefaultString == null ? 0 : DefaultString.GetHashCode();
         var ___hashDefaultBool = DefaultBool.GetHashCode();
         var ___hashDefaultI8 = DefaultI8.GetHashCode();
@@ -150,7 +156,13 @@ partial struct TestDefaultFieldValues
         var ___hashDefaultF32 = DefaultF32.GetHashCode();
         var ___hashDefaultF64 = DefaultF64.GetHashCode();
         var ___hashDefaultEnum = DefaultEnum.GetHashCode();
-        var ___hashDefaultNull = DefaultNull.GetHashCode();
+        var ___hashDefaultNull = 0;
+        if (DefaultNull.HasValue)
+        {
+            var ___val0 = DefaultNull.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashDefaultNull = ___out1;
+        }
         return ___hashUniqueField
             ^ ___hashDefaultString
             ^ ___hashDefaultBool
@@ -173,7 +185,14 @@ partial struct TestDefaultFieldValues
 #nullable enable
     public bool Equals(TestDefaultFieldValues that)
     {
-        var ___eqUniqueField = System.Nullable.Equals(this.UniqueField, that.UniqueField);
+        var ___eqUniqueField = this.UniqueField.HasValue == that.UniqueField.HasValue;
+        if (___eqUniqueField && this.UniqueField.HasValue)
+        {
+            var ___valA0 = this.UniqueField.GetValueOrDefault();
+            var ___valB0 = that.UniqueField.GetValueOrDefault();
+            var ___out1 = ___valA0.Equals(___valB0);
+            ___eqUniqueField = ___out1;
+        }
         var ___eqDefaultString =
             this.DefaultString == null
                 ? that.DefaultString == null
@@ -192,7 +211,14 @@ partial struct TestDefaultFieldValues
         var ___eqDefaultF32 = this.DefaultF32.Equals(that.DefaultF32);
         var ___eqDefaultF64 = this.DefaultF64.Equals(that.DefaultF64);
         var ___eqDefaultEnum = this.DefaultEnum == that.DefaultEnum;
-        var ___eqDefaultNull = System.Nullable.Equals(this.DefaultNull, that.DefaultNull);
+        var ___eqDefaultNull = this.DefaultNull.HasValue == that.DefaultNull.HasValue;
+        if (___eqDefaultNull && this.DefaultNull.HasValue)
+        {
+            var ___valA0 = this.DefaultNull.GetValueOrDefault();
+            var ___valB0 = that.DefaultNull.GetValueOrDefault();
+            var ___out1 = ___valA0.Equals(___valB0);
+            ___eqDefaultNull = ___out1;
+        }
         return ___eqUniqueField
             && ___eqDefaultString
             && ___eqDefaultBool

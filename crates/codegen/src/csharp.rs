@@ -508,6 +508,9 @@ pub struct Csharp<'opts> {
     /// Write product types only as classes (without the struct versions).
     /// We use this for SpacetimeDB's own generated types.
     pub classes_only: bool,
+    /// Write the product types that table rows use as Burst-compatible structs (see [`burst_types`]),
+    /// for Unity projects with `com.unity.collections`.
+    pub burst: bool,
 }
 
 impl Lang for Csharp<'_> {
@@ -571,6 +574,11 @@ impl Csharp<'_> {
             root_namespace: self.namespace,
             path: module.path().clone(),
             classes_only: self.classes_only,
+            burst_types: if self.burst {
+                burst_types(module)
+            } else {
+                BTreeSet::new()
+            },
         }
     }
 
@@ -724,6 +732,8 @@ struct CsharpScope<'a> {
     // Canonical database path, never a C# member or CLR namespace path.
     path: NamespacePath,
     classes_only: bool,
+    /// The product types written as Burst-compatible structs. Empty without `--burst`.
+    burst_types: BTreeSet<AlgebraicTypeRef>,
 }
 
 fn scoped_file(path: &NamespacePath, mut file: OutputFile) -> OutputFile {
@@ -745,6 +755,16 @@ fn member_path(path: &NamespacePath) -> String {
 }
 
 impl CsharpScope<'_> {
+    /// The C# type of a column of the table whose rows are `row`: Burst-compatible rows store
+    /// strings and lists as native collections.
+    fn column_ty(&self, module: &ModuleDef, row: AlgebraicTypeRef, ty: &AlgebraicTypeUse) -> String {
+        if self.burst_types.contains(&row) {
+            native_ty_fmt(module, ty)
+        } else {
+            ty_fmt(module, ty).to_string()
+        }
+    }
+
     fn root_type(&self, name: &str) -> String {
         if self.path.is_empty() {
             name.to_owned()
@@ -909,7 +929,7 @@ impl Lang for CsharpScope<'_> {
                 let (_, ty) = &product_type.elements[pk.col_pos.idx()];
                 (
                     pk.col_name.deref().to_case(Case::Pascal),
-                    ty_fmt(module, ty).to_string(),
+                    self.column_ty(module, table.product_type_ref, ty),
                 )
             });
             let base_class = match &primary_key {
@@ -951,7 +971,7 @@ impl Lang for CsharpScope<'_> {
 
                     let csharp_index_class_name = csharp_index_name.clone() + "UniqueIndex";
                     let csharp_field_name_pascal = field_name.deref().to_case(Case::Pascal);
-                    let csharp_field_type = ty_fmt(module, field_type).to_string();
+                    let csharp_field_type = self.column_ty(module, table.product_type_ref, field_type);
 
                     writeln!(
                         output,
@@ -989,14 +1009,14 @@ impl Lang for CsharpScope<'_> {
                     let get_csharp_field_name_and_type = |col_pos: ColId| {
                         let (field_name, field_type) = &product_type.elements[col_pos.idx()];
                         let csharp_field_name_pascal = field_name.deref().to_case(Case::Pascal);
-                        let csharp_field_type = ty_fmt(module, field_type);
+                        let csharp_field_type = self.column_ty(module, table.product_type_ref, field_type);
                         (csharp_field_name_pascal, csharp_field_type)
                     };
 
                     let (row_to_key, key_type) = match columns.as_singleton() {
                         Some(col_pos) => {
                             let (field_name, field_type) = get_csharp_field_name_and_type(col_pos);
-                            (format!("row.{field_name}"), field_type.to_string())
+                            (format!("row.{field_name}"), field_type)
                         }
                         None => {
                             let mut key_accessors = Vec::new();
@@ -1220,9 +1240,14 @@ impl Lang for CsharpScope<'_> {
         let filename = format!("Types/{name}.g.cs");
         let code = match &module.typespace_for_generate()[typ.ty] {
             AlgebraicTypeDef::Sum(sum) => autogen_csharp_sum(module, name.clone(), sum, &self.namespace),
-            AlgebraicTypeDef::Product(prod) => {
-                autogen_csharp_tuple(module, name.clone(), prod, &self.namespace, self.classes_only)
-            }
+            AlgebraicTypeDef::Product(prod) => autogen_csharp_tuple(
+                module,
+                name.clone(),
+                prod,
+                &self.namespace,
+                self.classes_only,
+                self.burst_types.contains(&typ.ty),
+            ),
             AlgebraicTypeDef::PlainEnum(plain_enum) => {
                 autogen_csharp_plain_enum(name.clone(), plain_enum, &self.namespace)
             }
@@ -1790,6 +1815,105 @@ fn ty_fmt_in<'a>(module: &'a ModuleDef, ty: &'a AlgebraicTypeUse, ctx: TypeConte
     })
 }
 
+/// The C# type of a field of a Burst-compatible struct (see [`burst_types`]): strings and lists are
+/// Unity native collections, which the BSATN source generator serializes with the Unity build of the SDK.
+fn native_ty_fmt(module: &ModuleDef, ty: &AlgebraicTypeUse) -> String {
+    match ty {
+        AlgebraicTypeUse::String => "global::Unity.Collections.LowLevel.Unsafe.UnsafeText".to_owned(),
+        AlgebraicTypeUse::Array(elem_ty) => format!(
+            "global::Unity.Collections.LowLevel.Unsafe.UnsafeList<{}>",
+            native_ty_fmt(module, elem_ty)
+        ),
+        AlgebraicTypeUse::Option(inner_ty) => format!("{}?", native_ty_fmt(module, inner_ty)),
+        _ => ty_fmt(module, ty).to_string(),
+    }
+}
+
+/// The product types that `--burst` writes as Burst-compatible structs: unmanaged structs that store
+/// strings and lists as Unity native collections, so that Burst jobs can read them.
+///
+/// A type qualifies if table rows use it (it's a row type, or nested in one), and every field has an
+/// unmanaged form. It must also not be used by any type that doesn't qualify: that type would hold
+/// native memory that nothing frees. Types used only by reducers and procedures stay managed.
+fn burst_types(module: &ModuleDef) -> BTreeSet<AlgebraicTypeRef> {
+    let typespace = module.typespace_for_generate();
+
+    // Start from every product type that table rows use.
+    let mut burst = BTreeSet::new();
+    let mut stack: Vec<_> = iter_table_names_and_types(module, CodegenVisibility::IncludePrivate)
+        .map(|(_, _, row)| row)
+        .collect();
+    while let Some(r) = stack.pop() {
+        if let AlgebraicTypeDef::Product(product) = &typespace[r]
+            && burst.insert(r)
+        {
+            for ty in product.element_types() {
+                ty.for_each_ref(|r| stack.push(r));
+            }
+        }
+    }
+
+    // Drop the types that don't qualify, until no more do: dropping one can disqualify others.
+    loop {
+        let mut dropped = BTreeSet::new();
+        for (r, def) in typespace.defs() {
+            let field_types: Vec<_> = match def {
+                AlgebraicTypeDef::Product(product) => product.element_types().collect(),
+                AlgebraicTypeDef::Sum(sum) => sum.variant_types().collect(),
+                AlgebraicTypeDef::PlainEnum(_) => continue,
+            };
+            if burst.contains(r) {
+                if def.is_recursive() || !field_types.iter().all(|ty| has_native_form(typespace, ty, &burst)) {
+                    dropped.insert(*r);
+                }
+            } else {
+                for ty in field_types {
+                    ty.for_each_ref(|used| {
+                        if burst.contains(&used) {
+                            dropped.insert(used);
+                        }
+                    });
+                }
+            }
+        }
+        if dropped.is_empty() {
+            return burst;
+        }
+        burst.retain(|r| !dropped.contains(r));
+    }
+}
+
+/// Whether a field of type `ty` can be stored unmanaged, given the Burst-compatible structs in `burst`.
+fn has_native_form(
+    typespace: &TypespaceForGenerate,
+    ty: &AlgebraicTypeUse,
+    burst: &BTreeSet<AlgebraicTypeRef>,
+) -> bool {
+    match ty {
+        // `T?` can't be the element of a native collection (Unity's `unmanaged` constraint excludes `Nullable<T>`).
+        AlgebraicTypeUse::Array(inner) | AlgebraicTypeUse::Option(inner) => {
+            !matches!(**inner, AlgebraicTypeUse::Option(_)) && has_native_form(typespace, inner, burst)
+        }
+        AlgebraicTypeUse::Ref(r) => match &typespace[*r] {
+            AlgebraicTypeDef::Product(_) => burst.contains(r),
+            AlgebraicTypeDef::PlainEnum(_) => true,
+            // Tagged enums are records (classes).
+            AlgebraicTypeDef::Sum(_) => false,
+        },
+        AlgebraicTypeUse::ScheduleAt | AlgebraicTypeUse::Result { .. } | AlgebraicTypeUse::Never => false,
+        AlgebraicTypeUse::Primitive(_)
+        | AlgebraicTypeUse::String
+        | AlgebraicTypeUse::Unit
+        | AlgebraicTypeUse::Identity
+        | AlgebraicTypeUse::ConnectionId
+        | AlgebraicTypeUse::Timestamp
+        | AlgebraicTypeUse::TimeDuration
+        | AlgebraicTypeUse::Uuid
+        | AlgebraicTypeUse::FileRef
+        | AlgebraicTypeUse::FileId => true,
+    }
+}
+
 /// Like `ty_fmt`, but prefixes type references with the provided namespace.
 fn ty_fmt_with_ns<'a>(module: &'a ModuleDef, ty: &'a AlgebraicTypeUse, namespace: &'a str) -> impl fmt::Display + 'a {
     fmt_fn(move |f| match ty {
@@ -2019,6 +2143,7 @@ fn autogen_csharp_tuple(
     tuple: &ProductTypeDef,
     namespace: &str,
     classes_only: bool,
+    burst: bool,
 ) -> String {
     let mut output = CsharpAutogen::new(
         namespace,
@@ -2026,7 +2151,19 @@ fn autogen_csharp_tuple(
         false,
     );
 
-    if classes_only {
+    if burst {
+        // Unity-only, so there's no class version.
+        write_csharp_product(
+            module,
+            &mut output,
+            name,
+            tuple,
+            "",
+            TypeContext::Client,
+            ProductKind::Burst,
+            |_| {},
+        );
+    } else if classes_only {
         autogen_csharp_product_common(module, &mut output, name, tuple, "", TypeContext::Client, |_| {});
     } else if tuple.recursive {
         writeln!(output, "#if SPACETIME_STRUCT_{name}");
@@ -2082,6 +2219,8 @@ fn autogen_csharp_tuple(
 enum ProductKind {
     Class,
     Struct,
+    /// A Burst-compatible struct (see [`burst_types`]). The BSATN source generator writes its `Dispose`.
+    Burst,
 }
 
 /// Writes a product type's declaration as a class. In client bindings it includes the `[Type]` attribute
@@ -2133,6 +2272,10 @@ fn write_csharp_product(
             assert!(base.is_empty(), "a struct can't have a base type");
             write!(output, "public partial struct {name}")
         }
+        ProductKind::Burst => {
+            assert!(base.is_empty(), "a struct can't have a base type");
+            write!(output, "public partial struct {name} : global::SpacetimeDB.INativeRow")
+        }
     }
     if !base.is_empty() {
         write!(output, " : {base}");
@@ -2147,7 +2290,10 @@ fn write_csharp_product(
                 }
 
                 let field_name = orig_name.deref().to_case(Case::Pascal);
-                let ty = ty_fmt_in(module, ty, ctx).to_string();
+                let ty = match kind {
+                    ProductKind::Burst => native_ty_fmt(module, ty),
+                    ProductKind::Class | ProductKind::Struct => ty_fmt_in(module, ty, ctx).to_string(),
+                };
 
                 writeln!(output, "public {ty} {field_name};");
 

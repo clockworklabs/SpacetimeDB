@@ -59,6 +59,7 @@ fn build_generate_config_schema(command: &clap::Command) -> Result<CommandSchema
         .key(Key::new("sender_module_path").config_only().generate_entry_specific())
         .exclude("json_module")
         .exclude("classes_only")
+        .exclude("burst")
         .exclude("force")
         .exclude("no_config")
         .exclude("env")
@@ -372,6 +373,13 @@ pub fn cli() -> clap::Command {
                 .long("classes-only")
                 .action(SetTrue)
                 .help("Generate C# product types only as classes, without their struct versions. For SpacetimeDB's own types, such as the C# SDK's protocol messages."),
+        )
+        .arg(
+            Arg::new("burst")
+                .hide(true)
+                .long("burst")
+                .action(SetTrue)
+                .help("Generate the C# types that table rows use as Burst-compatible structs, with Unity native collections for strings and lists. Not usable yet: the SDK doesn't free their memory."),
         )
         .arg(
             Arg::new("out_dir")
@@ -765,6 +773,7 @@ pub async fn run_prepared_generate_configs(
     force: bool,
     namespace_from_cli: bool,
     classes_only: bool,
+    burst: bool,
 ) -> anyhow::Result<()> {
     for run in run_configs {
         println!(
@@ -779,6 +788,9 @@ pub async fn run_prepared_generate_configs(
         }
         if classes_only && run.lang != Language::Csharp {
             return Err(anyhow::anyhow!("--classes-only is only supported with --lang csharp"));
+        }
+        if burst && run.lang != Language::Csharp {
+            return Err(anyhow::anyhow!("--burst is only supported with --lang csharp"));
         }
         if run.import_extension.is_some() && run.lang != Language::TypeScript {
             return Err(anyhow::anyhow!(
@@ -853,6 +865,7 @@ pub async fn run_prepared_generate_configs(
                     csharp_lang = Csharp {
                         namespace: &run.namespace,
                         classes_only,
+                        burst,
                     };
                     &csharp_lang as &dyn Lang
                 }
@@ -1001,6 +1014,7 @@ pub async fn exec_ex(
     let force = args.get_flag("force");
     let namespace_from_cli = args.value_source("namespace") == Some(ValueSource::CommandLine);
     let classes_only = args.get_flag("classes_only");
+    let burst = args.get_flag("burst");
 
     run_prepared_generate_configs(
         run_configs,
@@ -1009,6 +1023,7 @@ pub async fn exec_ex(
         force,
         namespace_from_cli,
         classes_only,
+        burst,
     )
     .await
 }
@@ -1038,7 +1053,7 @@ pub async fn exec_from_entries(
         .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
     let run_configs = prepare_generate_run_configs(generate_configs, true, config_dir, false)?;
-    run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false, false).await
+    run_prepared_generate_configs(run_configs, extract_descriptions, None, force, false, false, false).await
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, serde::Deserialize)]
@@ -1589,6 +1604,7 @@ mod tests {
                         .unwrap())
                 },
                 None,
+                false,
                 false,
                 false,
                 false,
