@@ -173,12 +173,12 @@ fn prepare() -> Result<()> {
         .max()
         .unwrap_or(Tier::Core);
     // Markers decide how much review a pull request gets, so changing one
-    // always needs a person.
+    // always needs a person. Any part of the path counts, so that a directory
+    // with a marker's name is flagged as well.
     let touches_marker = files.iter().any(|file| {
-        matches!(
-            Path::new(file).file_name().and_then(|name| name.to_str()),
-            Some(".deep" | ".vibe")
-        )
+        Path::new(file)
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some(".deep" | ".vibe")))
     });
 
     let model = fs::read_to_string(".github/ai-review/model")?.trim().to_owned();
