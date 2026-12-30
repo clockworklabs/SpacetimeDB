@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
-import { fileSha256Hex } from '../src/hash';
+import { prepareFileBytes } from '../src/hash';
 import { responseHeaders } from '../src/headers';
+import type { uploadFile } from '../src/submodule';
 import { queryParam } from '../src/query';
 import {
   ownerPathKey,
@@ -8,12 +9,18 @@ import {
   validateMimeType,
 } from '../src/validation';
 
+type UploadBytes = Parameters<typeof uploadFile>[1]['bytes'];
+const bytes: UploadBytes = new TextEncoder().encode('_abc_').subarray(1, 4);
+const plain: UploadBytes = [97, 98, 99];
+const upload = prepareFileBytes(bytes);
+assert.strictEqual(upload.bytes, bytes);
+assert.deepEqual(prepareFileBytes(plain), upload);
 assert.equal(
-  fileSha256Hex(new TextEncoder().encode('abc')),
+  upload.sha256Hex,
   'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 );
 assert.equal(
-  fileSha256Hex([]),
+  prepareFileBytes([]).sha256Hex,
   'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 );
 assert.equal(queryParam('/files?id=42', 'id'), '42');

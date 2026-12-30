@@ -16,6 +16,8 @@ mod compression;
 mod db_connection;
 mod files;
 mod metrics;
+mod network_stats;
+mod ping;
 mod reconnect;
 mod spacetime_module;
 mod subscription;
@@ -32,6 +34,7 @@ pub use db_context::DbContext;
 pub use error::{Error, Result};
 pub use event::{Event, ReducerEvent, Status};
 pub use files::{ByteStream, Files, FilesError, ServeOptions, UploadBody, UploadError, UploadOptions, Url};
+pub use network_stats::{NetworkStats, PingResult};
 pub use reconnect::{AutomaticReconnectOptions, NextReconnect, TokenFuture, TokenProvider};
 pub use table::{EventTable, Table, TableAccessor, TableWithPrimaryKey};
 
@@ -68,7 +71,8 @@ pub mod __codegen {
     pub use crate::table::{TableLike, WithDelete, WithInsert, WithUpdate};
     pub use crate::{
         ConnectionId, DbConnectionBuilder, DbContext, Event, EventTable, FileId, FileRef, Files, Identity,
-        ReducerEvent, ScheduleAt, Table, TableAccessor, TableWithPrimaryKey, TimeDuration, Timestamp, Uuid,
+        NetworkStats, PingResult, ReducerEvent, ScheduleAt, Table, TableAccessor, TableWithPrimaryKey, TimeDuration,
+        Timestamp, Uuid,
     };
 }
 
