@@ -266,8 +266,11 @@ workflows.restart(ctx, runId, 0); // from the first step
 ```
 
 - Only `Failed` and `Cancelled` runs restart, after their `onComplete` has run.
-- By default, a restart retries the last saved step if it failed. Otherwise,
-  it continues after that step.
+- By default, a restart resumes the pending operation. Otherwise, it retries
+  the last saved step if it failed or continues after it.
+- If a run stops during `runParallel`, pass `run.stepCount` to restart that
+  step with new request keys. Check which items already succeeded before
+  repeating them. Omitting `from` throws `workflow.restart_from_required`.
 - Passing a step name or position to `restart` gives repeated steps new request
   keys. Omit `from` to retry the same operation with its original key.
   For payments, use a key based on the order ID if the charge must happen
@@ -355,8 +358,8 @@ finished:
 - `views.workflowRunsAdmin` and `views.workflowHistoryAdmin` return up to 1,000
   runs and attempts, newest first, to Workflow admins.
 - `errors` holds the `workflow.*` codes these operations throw as `SenderError`s:
-  `notAuthorized`, `invalidEvent`, `tooManyEvents`, `cannotRemoveLastAdmin`, and
-  `unknownStep`.
+  `notAuthorized`, `invalidEvent`, `tooManyEvents`, `cannotRemoveLastAdmin`,
+  `unknownStep`, and `restartFromRequired`.
 - `failures` holds the `workflow.*` errors recorded on runs: `stepLost`,
   `tooManySteps`, `resultTooLarge`, `asyncStep`, `replayMismatch`, `tooManyBranches`,
   `unsupportedValue`, `unknownWorkflow`, and `missingCallback`.

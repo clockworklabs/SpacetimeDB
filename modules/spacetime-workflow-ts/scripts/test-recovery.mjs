@@ -88,12 +88,14 @@ function latestRun() {
 
 function stepLog(runId) {
   return sql(
-    `SELECT step, attempt, note FROM step_log WHERE runId = ${runId}`
-  ).map(([step, attempt, note]) => ({
-    step,
-    attempt: Number(attempt),
-    note,
-  }));
+    `SELECT id, step, attempt, note FROM step_log WHERE runId = ${runId}`
+  )
+    .sort((a, b) => Number(BigInt(a[0]) - BigInt(b[0])))
+    .map(([, step, attempt, note]) => ({
+      step,
+      attempt: Number(attempt),
+      note,
+    }));
 }
 
 async function poll(description, check, timeoutMilliseconds = 30_000) {

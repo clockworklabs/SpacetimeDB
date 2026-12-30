@@ -38,6 +38,7 @@ export const errors = {
   tooManyEvents: 'workflow.too_many_events',
   cannotRemoveLastAdmin: 'workflow.cannot_remove_last_admin',
   unknownStep: 'workflow.unknown_step',
+  restartFromRequired: 'workflow.restart_from_required',
 } as const;
 
 /** Errors recorded on a run or in its history. */
@@ -845,6 +846,9 @@ export function client() {
       generation: run.generation + 1n,
       attempt: completing ? 0 : run.attempt,
       inFlight: false,
+      pendingStep: run.waitingFor?.startsWith(PARALLEL_PREFIX)
+        ? run.waitingFor
+        : run.pendingStep,
       waitingFor: undefined,
       error,
       result,
@@ -1682,11 +1686,15 @@ export function client() {
     ) {
       return false;
     }
+    // The branches and their inputs were discarded when the run ended.
+    if (from === undefined && run.pendingStep?.startsWith(PARALLEL_PREFIX))
+      throw new SenderError(errors.restartFromRequired);
     const journal = journalOf(ctx, runId);
     const last = journal.at(-1);
+    const retryLast = !run.pendingStep && last?.error !== undefined;
     const index =
       from === undefined
-        ? last?.error !== undefined
+        ? retryLast
           ? last.index
           : journal.length
         : typeof from === 'number'
@@ -1695,8 +1703,9 @@ export function client() {
     if (!Number.isInteger(index) || index < 0 || index > journal.length) {
       throw new SenderError(errors.unknownStep);
     }
-    const pendingStep =
-      last?.error !== undefined ? `${last.kind}:${last.name}` : run.pendingStep;
+    const pendingStep = retryLast
+      ? `${last.kind}:${last.name}`
+      : run.pendingStep;
     deleteJournal(ctx, runId, index);
     ctx.db.workflowFinished.runId.delete(runId);
     clearFires(ctx, runId);
@@ -1853,8 +1862,8 @@ export function client() {
     cancel,
     /**
      * Run a failed or cancelled run again from a step, given by its position or
-     * the first step with that name. By default, retry the last saved step if
-     * it failed, or resume after it. Returns false if the run is not failed or
+     * the first step with that name. An interrupted parallel step requires an
+     * explicit position. Returns false if the run is not failed or
      * cancelled, or its `onComplete` has not run yet. The caller authorizes.
      */
     restart,

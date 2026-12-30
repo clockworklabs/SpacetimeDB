@@ -57,6 +57,9 @@ Each `step.run` and `step.tx` saves its result. After the restart, the function
 runs again from the top, gets those saved results back without repeating the
 work, and carries on from the first step that had not finished.
 
+A run can save 10,000 steps, enough for about 2,000 updates. When the run
+reaches that limit, click **Update daily** again to start a new run.
+
 ## Change the example
 
 - [spacetimedb/src/index.ts](./spacetimedb/src/index.ts) holds the workflow, its

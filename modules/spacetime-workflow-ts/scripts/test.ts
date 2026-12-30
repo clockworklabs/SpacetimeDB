@@ -1068,6 +1068,32 @@ for (const [workflow, reason] of [
   assert.equal(keys[1], keys[0]);
 }
 
+// The primary failure stays in the journal while the fallback is pending.
+{
+  reset();
+  let available = false;
+  const deliver = workflows.define(db, 'deliver', { args: Args }, step => {
+    try {
+      step.run('primary', () => {
+        if (!available) throw new SenderError('offline');
+      });
+    } catch {
+      step.run('fallback', (_, info) => {
+        keys.push(info.idempotencyKey);
+        if (!available) workflows.cancel(tx, info.runId);
+      });
+    }
+  });
+  const id = workflows.start(tx, deliver, { count: 0 });
+  runDue();
+  available = true;
+  assert.ok(workflows.restart(tx, id));
+  runDue();
+  assert.equal(statusOf(id), 'Completed');
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+}
+
 // A deployment must not reuse a pending request's key for another operation.
 {
   reset();
@@ -1312,6 +1338,9 @@ for (const [workflow, reason] of [
   items.reverse();
   assert.equal(run(id).error, failures.replayMismatch);
   assert.equal(keys.length, calls);
+  assert.throws(() => workflows.restart(tx, id), {
+    message: errors.restartFromRequired,
+  });
 }
 
 // Undefined must not turn into null for another attempt at the same item.
@@ -1421,6 +1450,17 @@ for (const [workflow, reason] of [
   assert.equal(statusOf(id), 'Cancelled');
   assert.equal(branches.size, 0);
   assert.equal(firesOf(id).length, 0);
+  assert.throws(() => workflows.restart(tx, id), {
+    message: errors.restartFromRequired,
+  });
+  assert.ok(workflows.restart(tx, id, run(id).stepCount));
+  onRun = () => {};
+  const previous = new Set(keys);
+  keys.length = 0;
+  runDue();
+  advance(1n);
+  assert.equal(statusOf(id), 'Completed');
+  assert.ok(keys.every(key => !previous.has(key)));
 }
 
 // No items finishes straight away. Too many items fails the run.
