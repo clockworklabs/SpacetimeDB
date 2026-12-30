@@ -67,6 +67,8 @@ fn csharp_manual_migration() {
     let module = test
         .prepare_csharp_module_source("manual-migration-v2", &database, &v2)
         .unwrap();
+
+    let relative_module = module.strip_prefix(test.project_dir.path()).unwrap();
     test.spacetime(&[
         "migrate",
         "generate",
@@ -74,7 +76,7 @@ fn csharp_manual_migration() {
         "--server",
         &test.server_url,
         "--module-path",
-        module.to_str().unwrap(),
+        relative_module.to_str().unwrap(),
         "--yes",
     ])
     .unwrap();

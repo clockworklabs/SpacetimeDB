@@ -221,9 +221,16 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         // TODO: C# generates several files, which `Lang::generate_migration` can't return yet.
         // Once it can, generate through `Lang` for every language and drop this special case.
         // See `spacetimedb_codegen::csharp::generate_migration_files`.
-        let namespace = namespace
-            .or_else(|| Some(format!("{}.Migrations", csharp_root_namespace(&module_path)?)))
-            .unwrap_or_else(|| "Migrations".to_owned());
+        let namespace = namespace.unwrap_or_else(|| {
+            let root = csharp_root_namespace(&module_path).unwrap_or_else(|e| {
+                eprintln!(
+                    "Warning: could not read the project's root namespace, so the migration will be in the \
+                     namespace `Migrations`. Pass --namespace to choose another. {e:#}"
+                );
+                None
+            });
+            root.map_or_else(|| "Migrations".to_owned(), |root| format!("{root}.Migrations"))
+        });
         let files = generate_migration_files(&dropped, &namespace);
         let folder = match args.get_one::<PathBuf>("out") {
             Some(folder) => folder.clone(),
@@ -366,18 +373,28 @@ fn unread_tables<'a>(code: &str, tables: impl Iterator<Item = &'a str>) -> Vec<&
         .collect()
 }
 
-/// The module project's `RootNamespace`, as MSBuild evaluates it, if it's a valid C# namespace.
-/// It defaults to the project's name, which may not be one (`sdk-test-cs`).
-fn csharp_root_namespace(module_path: &Path) -> Option<String> {
-    let csproj = find_first_csproj(module_path).ok()??;
+/// The module project's `RootNamespace`, as MSBuild evaluates it, or `None` if it isn't a valid
+/// C# namespace. It defaults to the project's name, which may not be one (`sdk-test-cs`).
+fn csharp_root_namespace(module_path: &Path) -> anyhow::Result<Option<String>> {
+    let csproj = find_first_csproj(module_path)?.context("the module has no .csproj file")?;
+    // MSBuild runs in the module's directory, where a relative `module_path` wouldn't resolve.
+    let csproj = csproj.file_name().expect("a .csproj file has a name");
     let output = duct::cmd!("dotnet", "msbuild", csproj, "-getProperty:RootNamespace")
         // `dotnet` picks its SDK from the `global.json` nearest the working directory.
         .dir(module_path)
-        .stderr_null()
-        .read()
-        .ok()?;
-    let root = output.trim();
-    is_csharp_namespace(root).then(|| root.to_owned())
+        .stdout_capture()
+        .stderr_capture()
+        .unchecked()
+        .run()
+        .context("could not run `dotnet msbuild`")?;
+    // MSBuild reports errors on stdout, and `dotnet` itself on stderr.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("`dotnet msbuild` failed:\n{}", format!("{stdout}{stderr}").trim());
+    }
+    let root = stdout.trim();
+    Ok(is_csharp_namespace(root).then(|| root.to_owned()))
 }
 
 /// What [`write_csharp_migration`] did.
