@@ -133,6 +133,8 @@ function render() {
   else if (executions.some(row => row.sandboxId === active.id && !row.finished))
     runHint = 'Wait for the current run to finish.';
   else if (!command.value.trim()) runHint = 'Enter Python code to run.';
+  else if (new TextEncoder().encode(command.value).length > 4096)
+    runHint = 'Shorten the Python code to 4 KiB or less.';
   if (canStop && allowed && active && !active.deleteRequested)
     runHint = stopping ? 'Stopping…' : '';
   run.disabled = busy || Boolean(runHint);
