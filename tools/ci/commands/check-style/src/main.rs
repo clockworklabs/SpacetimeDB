@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_macros)]
 
-//! `cargo ci check-style`: measure the Deep crates against `docs/DEEP_DATABASE_STYLE.md`.
+//! `cargo ci check-style`: measure the Deep crates against `contributing/DEEP_DATABASE_STYLE.md`.
 //!
 //! This is a report. Nothing here fails the build yet. The numbers are a
 //! baseline, so that when we do start enforcing, we can record today's values
@@ -38,7 +38,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, ImplItem, Item, TraitItem};
 
-/// Report how the Deep crates measure up against docs/DEEP_DATABASE_STYLE.md.
+/// Report how the Deep crates measure up against contributing/DEEP_DATABASE_STYLE.md.
 ///
 /// This only reports; it does not enforce anything yet.
 #[derive(Parser)]
@@ -677,7 +677,7 @@ fn main() -> Result<()> {
         no_std: format!("{no_std_crates}/{}", deep.len()),
     });
 
-    println!("Deep crates measured against docs/DEEP_DATABASE_STYLE.md. This is a report; nothing is enforced yet.");
+    println!("Deep crates measured against contributing/DEEP_DATABASE_STYLE.md. This is a report; nothing is enforced yet.");
     println!("Only production code is counted: tests, benches, examples and items marked #[cfg(test)] are skipped.");
     println!();
     print_table(&rows);

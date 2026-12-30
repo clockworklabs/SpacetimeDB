@@ -70,14 +70,14 @@ mod tests {
         let root = std::env::temp_dir().join(format!("review-tier-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("deep/sub")).unwrap();
-        symlink("../docs/DEEP_DATABASE_STYLE.md", root.join("deep/.deep")).unwrap();
+        symlink("../contributing/DEEP_DATABASE_STYLE.md", root.join("deep/.deep")).unwrap();
         root
     }
 
     #[test]
     fn nearest_marker_decides_the_tier() {
         let root = checkout("nearest");
-        symlink("../../docs/VIBE_DATABASE_STYLE.md", root.join("deep/sub/.vibe")).unwrap();
+        symlink("../../contributing/VIBE_DATABASE_STYLE.md", root.join("deep/sub/.vibe")).unwrap();
         assert_eq!(tier_of(&root, Path::new("deep")), Tier::Deep);
         assert_eq!(tier_of(&root, Path::new("deep/sub")), Tier::Vibe);
         assert_eq!(tier_of(&root, Path::new("elsewhere")), Tier::Core);
