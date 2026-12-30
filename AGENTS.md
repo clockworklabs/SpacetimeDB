@@ -37,3 +37,5 @@ Write repository tooling and CI logic in Rust, as a `cargo ci` command in its ow
 # Writing PRs
 
 Use the [write-pull-requests skill](.agents/skills/write-pull-requests/SKILL.md) when preparing commits for a PR and when drafting or editing its GitHub description.
+
+Before changing released behavior that users can see, read [docs/breaking-changes.md](docs/breaking-changes.md).
