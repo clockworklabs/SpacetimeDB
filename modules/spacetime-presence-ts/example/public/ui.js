@@ -35,7 +35,8 @@ const REACTIONS = [
 ];
 
 let typingTimer = null;
-let typingRenewTimer = null;
+let typingRoomId = null;
+let lastTypingUpdate = 0;
 let pendingAtts = []; // { id, name, mimeType, bytes }
 let pendingAttSeq = 0;
 let replyTargetId = null;
@@ -1079,42 +1080,31 @@ function escapeHtml(s) {
   );
 }
 
-function scheduleTyping() {
+async function scheduleTyping() {
   if (!state.authenticated) return;
   const room = activeRoom();
   if (!room) return;
+  if (typingRoomId !== room.id) stopTypingNow();
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(stopTypingNow, 1800);
+  const now = performance.now();
+  if (typingRoomId === room.id && now - lastTypingUpdate < 1500) return;
+  typingRoomId = room.id;
+  lastTypingUpdate = now;
   try {
-    void window.chat.startTyping(room.id).catch(() => {});
+    await window.chat.startTyping(room.id);
   } catch {
     // The connection can close while the typing update is queued.
   }
-  if (typingTimer) clearTimeout(typingTimer);
-  if (typingRenewTimer) clearInterval(typingRenewTimer);
-  typingTimer = setTimeout(() => {
-    try {
-      void window.chat.stopTyping(room.id).catch(() => {});
-    } catch {
-      // The connection can close before the timer fires.
-    }
-  }, 1800);
-  typingRenewTimer = setInterval(() => {
-    try {
-      void window.chat.startTyping(room.id).catch(() => {});
-    } catch {
-      // The connection can close while the typing state is renewed.
-    }
-  }, 1500);
 }
 
-function stopTypingNow() {
-  const room = activeRoom();
-  if (!room) return;
-  if (typingTimer) clearTimeout(typingTimer);
-  if (typingRenewTimer) clearInterval(typingRenewTimer);
-  typingTimer = null;
-  typingRenewTimer = null;
+async function stopTypingNow() {
+  if (typingRoomId === null) return;
+  clearTimeout(typingTimer);
+  const roomId = typingRoomId;
+  typingRoomId = null;
   try {
-    void window.chat.stopTyping(room.id).catch(() => {});
+    await window.chat.stopTyping(roomId);
   } catch {
     // The connection can close while the typing state is cleared.
   }
@@ -1737,9 +1727,7 @@ $('messageInput').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendCurrentMessage();
-    return;
   }
-  scheduleTyping();
 });
 $('messageInput').addEventListener('input', scheduleTyping);
 $('messageInput').addEventListener('blur', stopTypingNow);

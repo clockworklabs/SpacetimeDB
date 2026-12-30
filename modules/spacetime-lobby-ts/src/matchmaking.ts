@@ -24,12 +24,15 @@ export function rankedBand(ticket: RankedTicket, now: bigint): number {
   return Math.min(RANKED_MAX_BAND, RANKED_INITIAL_BAND + extra);
 }
 
-// The queue index supplies one rating pool in arrival order.
 export function rankedSelection<T extends RankedTicket>(
   queued: T[],
   now: bigint
 ): T[] | undefined {
   const rating = (ticket: T) => ticket.rating ?? DEFAULT_RATING;
+  // The index can return new tickets before older, committed tickets.
+  queued.sort((a, b) =>
+    Number(a.createdAt.microsSinceUnixEpoch - b.createdAt.microsSinceUnixEpoch)
+  );
   const sorted = [...queued].sort((a, b) => rating(a) - rating(b));
   const position = new Map(sorted.map((ticket, i) => [ticket, i]));
   for (const anchor of queued) {

@@ -19,14 +19,15 @@ assert.equal(rankedBand({ createdAt: at(100_000_000n) }, 100_000_000n), 100);
 assert.equal(rankedBand({ createdAt: at(0n) }, 20_000_000n), 200);
 assert.equal(rankedBand({ createdAt: at(0n) }, 1_000_000_000n), 800);
 
+// The index can return the ticket inserted in this transaction first.
 const queue = [
+  { ticketId: 'c', rating: 1090, createdAt: at(2n) },
   { ticketId: 'a', rating: 1000, createdAt: at(0n) },
-  { ticketId: 'b', rating: 1080, createdAt: at(1n) },
-  { ticketId: 'c', rating: 1400, createdAt: at(2n) },
+  { ticketId: 'b', rating: 1160, createdAt: at(1n) },
 ];
 assert.deepEqual(
   rankedSelection(queue, 5_000_000n)?.map(ticket => ticket.ticketId),
-  ['a', 'b']
+  ['a', 'c']
 );
 // Pick the closest rating within the oldest player's band.
 const closest = [
