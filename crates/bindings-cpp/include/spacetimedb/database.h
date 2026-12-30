@@ -51,7 +51,7 @@ struct TableTag;
 
 
 // Forward declaration for field tags
-template<typename TableType, typename FieldType, FieldConstraint Constraint, bool IsEventTable>
+template<typename TableType, typename FieldType, FieldConstraint Constraint, bool IsEventTable, bool IsOutboxTable>
 struct FieldTag;
 
 // Forward declarations for typed field accessors
@@ -67,12 +67,59 @@ class TypedIndexedAccessor;
 template<typename TableType, typename FieldType>
 class TypedRegularAccessor;
 
-// Forward declaration for multi-column index support
+// Forward declarations for outbox tables (see outbox.h)
 template<typename TableType>
+class OutboxTableAccessor;
+
+template<typename TableType, typename FieldType>
+class ReadOnlyPrimaryKeyAccessor;
+
+template<typename TableType, typename FieldType>
+class ReadOnlyUniqueAccessor;
+
+template<typename TableType, typename FieldType>
+class ReadOnlyIndexedAccessor;
+
+template<typename TableType, typename FieldType>
+class ReadOnlyRegularAccessor;
+
+namespace detail {
+
+/// Each outbox table declaration adds an overload of `outbox_row_marker` for its row
+/// type to this namespace. Functions can be redeclared, unlike class template
+/// specializations, so several outbox tables can share a row type.
+template<typename T>
+struct outbox_row_tag {};
+
+std::false_type outbox_row_marker(...);
+
+template<typename T>
+auto adl_outbox_row_marker(int) -> decltype(outbox_row_marker(outbox_row_tag<T>{}));
+
+template<typename T>
+std::false_type adl_outbox_row_marker(...);
+
+} // namespace detail
+
+/// Whether `T` is the row type of any outbox table. Only the name-based accessors use
+/// this, since they can't tell tables apart at compile time. Table and field tags
+/// carry whether their own table is an outbox.
+template<typename T>
+inline constexpr bool is_outbox_row_v = decltype(detail::adl_outbox_row_marker<T>(0))::value;
+
+/// Whether `Tag` is the tag of an outbox table declared with SPACETIMEDB_OUTBOX_TABLE.
+template<typename Tag>
+inline constexpr bool is_outbox_tag_v = requires { requires Tag::__is_outbox_internal; };
+
+// Forward declaration for multi-column index support
+template<typename TableType, bool IsOutboxTable>
 struct MultiColumnIndexTag;
 
 template<typename TableType>
 class TypedMultiColumnIndexAccessor;
+
+template<typename TableType>
+class ReadOnlyMultiColumnIndexAccessor;
 
 // Constraint system definitions for primary key operations
 
@@ -218,19 +265,35 @@ public:
     // Generic table accessor method (type-only, requires explicit table name later)
     template<typename T>
     TableAccessor<T> table() const {
+        static_assert(!is_outbox_row_v<T>, "Access an outbox table with ctx.db[table_name].");
         return TableAccessor<T>{};
     }
-    
+
     // Name-based accessor that returns a configured table accessor
     template<typename T>
     TableAccessor<T> table(const char* name) const {
         return TableAccessor<T>(std::string(name));
     }
-    
+
     // String overload
     template<typename T>
     TableAccessor<T> table(const std::string& name) const {
         return table<T>(name.c_str());
+    }
+
+    // Outbox tables are insert-only, as with operator[] below. A name isn't known at
+    // compile time, so this also covers a regular table that shares its row type with
+    // an outbox table. Use ctx.db[table_name] for full access to such a table.
+    template<typename T>
+        requires is_outbox_row_v<T>
+    OutboxTableAccessor<T> table(const char* name) const {
+        return OutboxTableAccessor<T>(std::string(name));
+    }
+
+    template<typename T>
+        requires is_outbox_row_v<T>
+    OutboxTableAccessor<T> table(const std::string& name) const {
+        return OutboxTableAccessor<T>(name);
     }
     
     // Tag-based accessor using operator[] (SpacetimeDB standard)
@@ -242,29 +305,63 @@ public:
     // Field tag accessor - NEW: ctx.db[simple_table.id] syntax
     // Overloaded for each field constraint type
     template<typename TableType, typename FieldType, bool IsEventTable>
-    TypedPrimaryKeyAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::PrimaryKey, IsEventTable>& field_tag) const {
+    TypedPrimaryKeyAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::PrimaryKey, IsEventTable, false>& field_tag) const {
         return TypedPrimaryKeyAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
     template<typename TableType, typename FieldType, bool IsEventTable>
-    TypedUniqueAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Unique, IsEventTable>& field_tag) const {
+    TypedUniqueAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Unique, IsEventTable, false>& field_tag) const {
         return TypedUniqueAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
     template<typename TableType, typename FieldType, bool IsEventTable>
-    TypedIndexedAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Indexed, IsEventTable>& field_tag) const {
+    TypedIndexedAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Indexed, IsEventTable, false>& field_tag) const {
         return TypedIndexedAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
     template<typename TableType, typename FieldType, bool IsEventTable>
-    TypedRegularAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::None, IsEventTable>& field_tag) const {
+    TypedRegularAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::None, IsEventTable, false>& field_tag) const {
         return TypedRegularAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
     }
     
+    // Outbox tables are insert-only: these overloads return accessors without update or
+    // delete. The table overload wins by being more constrained; the field overloads
+    // take only outbox field tags, and the ones above take only the others.
+    template<typename Tag>
+        requires is_outbox_tag_v<Tag>
+    OutboxTableAccessor<typename Tag::type> operator[](const Tag&) const {
+        return OutboxTableAccessor<typename Tag::type>(std::string(Tag::__table_name_internal));
+    }
+
+    template<typename TableType, typename FieldType, bool IsEventTable>
+    ReadOnlyPrimaryKeyAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::PrimaryKey, IsEventTable, true>& field_tag) const {
+        return ReadOnlyPrimaryKeyAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
+    }
+
+    template<typename TableType, typename FieldType, bool IsEventTable>
+    ReadOnlyUniqueAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Unique, IsEventTable, true>& field_tag) const {
+        return ReadOnlyUniqueAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
+    }
+
+    template<typename TableType, typename FieldType, bool IsEventTable>
+    ReadOnlyIndexedAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::Indexed, IsEventTable, true>& field_tag) const {
+        return ReadOnlyIndexedAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
+    }
+
+    template<typename TableType, typename FieldType, bool IsEventTable>
+    ReadOnlyRegularAccessor<TableType, FieldType> operator[](const FieldTag<TableType, FieldType, FieldConstraint::None, IsEventTable, true>& field_tag) const {
+        return ReadOnlyRegularAccessor<TableType, FieldType>(field_tag.table_name, field_tag.field_name, field_tag.member_ptr);
+    }
+
     // Multi-column index accessor - NEW: ctx.db[score.by_player_and_level] syntax
     template<typename TableType>
-    TypedMultiColumnIndexAccessor<TableType> operator[](const MultiColumnIndexTag<TableType>& index_tag) const {
+    TypedMultiColumnIndexAccessor<TableType> operator[](const MultiColumnIndexTag<TableType, false>& index_tag) const {
         return TypedMultiColumnIndexAccessor<TableType>(index_tag.table_name, index_tag.index_name, index_tag.column_list);
+    }
+
+    template<typename TableType>
+    ReadOnlyMultiColumnIndexAccessor<TableType> operator[](const MultiColumnIndexTag<TableType, true>& index_tag) const {
+        return ReadOnlyMultiColumnIndexAccessor<TableType>(index_tag.table_name, index_tag.index_name, index_tag.column_list);
     }
 };
 

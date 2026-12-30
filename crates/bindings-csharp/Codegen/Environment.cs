@@ -10,12 +10,14 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 /// <summary>Compile-time declarations and read-only accessors, never live values.</summary>
-[Generator]
-public sealed class EnvironmentGenerator : IIncrementalGenerator
+internal static class Environment
 {
-    public void Initialize(IncrementalGeneratorInitializationContext context)
+    internal static void Register(
+        IncrementalGeneratorInitializationContext context,
+        IncrementalValueProvider<ImmutableArray<INamedTypeSymbol>> declarations,
+        IncrementalValueProvider<bool> testProjectProvider
+    )
     {
-        var declarations = Declarations(context);
         var assembly = context.CompilationProvider.Select(
             (compilation, _) =>
                 (
@@ -24,9 +26,15 @@ public sealed class EnvironmentGenerator : IIncrementalGenerator
                 )
         );
         context.RegisterSourceOutput(
-            declarations.Combine(assembly),
+            declarations.Combine(assembly).Combine(testProjectProvider),
             (ctx, input) =>
-                Generate(ctx, input.Left, input.Right.SharedContexts, input.Right.Namespace)
+            {
+                var ((types, (sharedContexts, assemblyNamespace)), isTestProject) = input;
+                if (!isTestProject)
+                {
+                    Generate(ctx, types, sharedContexts, assemblyNamespace);
+                }
+            }
         );
     }
 

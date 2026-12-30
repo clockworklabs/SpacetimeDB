@@ -71,6 +71,7 @@ export default tseslint.config(
           './templates/chat-react-ts/tsconfig.json',
           './templates/money-exchange-react-ts/tsconfig.json',
           './templates/hangman-react-ts/tsconfig.json',
+          './templates/fleet-cards-react-ts/tsconfig.json',
           './templates/basic-ts/tsconfig.json',
           './templates/angular-ts/tsconfig.app.json',
           './docs/tsconfig.json',
@@ -134,6 +135,31 @@ export default tseslint.config(
     files: ['modules/spacetime-*-ts/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
+  {
+    files: ['crates/bindings-typescript/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'TSEnumDeclaration',
+          message: 'Do not use enums; stick to JS-compatible types.',
+        },
+        {
+          selector: 'TSEnumDeclaration[const=true]',
+          message: 'Do not use const enum; use unions or objects.',
+        },
+        { selector: 'Decorator', message: 'Do not use decorators.' },
+        {
+          // tsc copies specifiers into the published .d.ts files verbatim, and
+          // NodeNext consumers cannot resolve extensionless relative imports.
+          selector:
+            ':matches(ImportDeclaration, ExportAllDeclaration, ExportNamedDeclaration, ImportExpression)[source.value=/^\\.(?!.*\\.(ts|tsx|js)$)/]',
+          message:
+            "Relative imports need an explicit extension (e.g. './foo.ts') so the published types resolve under NodeNext.",
+        },
+      ],
     },
   },
   {

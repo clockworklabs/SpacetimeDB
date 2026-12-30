@@ -9,7 +9,7 @@ use crate::error::NodesError;
 use crate::host::instance_env::{ChunkPool, InstanceEnv};
 use crate::host::wasm_common::instrumentation::{span, CallTimes};
 use crate::host::wasm_common::module_host_actor::{
-    deserialize_view_rows, run_query_for_view, ExecutionTimings, ViewResult, ViewReturnData,
+    deserialize_view_rows, run_query_for_view, ExecutionTimings, InstanceOp, ViewResult, ViewReturnData,
 };
 use crate::host::wasm_common::{err_to_errno_and_log, RowIterIdx, RowIters, TimingSpan, TimingSpanIdx, TimingSpanSet};
 use crate::host::AbiCall;
@@ -20,6 +20,7 @@ use anyhow::{anyhow, Context as _};
 use prometheus::IntGauge;
 use spacetimedb_data_structures::map::IntMap;
 use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo};
+use spacetimedb_engine::error::DBError;
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, Timestamp};
 use spacetimedb_primitives::errno::HOST_CALL_FAILURE;
 use spacetimedb_primitives::{errno, ColId, ViewFnPtr};
@@ -205,7 +206,7 @@ impl Drop for WasmMemoryBytesMetric {
 }
 
 type WasmResult<T> = Result<T, WasmError>;
-type RtResult<T> = anyhow::Result<T>;
+type RtResult<T> = wasmtime::Result<T>;
 
 /// Wraps an `InstanceEnv` with the magic necessary to push
 /// and pull bytes from webassembly memory.
@@ -232,7 +233,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    fn alloc_bytes_source_id(&mut self) -> RtResult<BytesSourceId> {
+    fn alloc_bytes_source_id(&mut self) -> anyhow::Result<BytesSourceId> {
         let id = self.next_bytes_source_id;
         self.next_bytes_source_id = id
             .checked_add(1)
@@ -252,7 +253,7 @@ impl WasmInstanceEnv {
     /// Binds `bytes` to the environment and assigns it an ID.
     ///
     /// If `bytes` is empty, `BytesSourceId::INVALID` is returned.
-    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         // Pass an invalid source when the bytes were empty.
         // This allows the module to avoid allocating and make a system call in those cases.
         if bytes.is_empty() {
@@ -263,7 +264,7 @@ impl WasmInstanceEnv {
     }
 
     /// Allocate a valid source even for an empty value when zero means absence.
-    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    fn create_present_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         if bytes.len() > u32::MAX as usize {
             // There's no inherent reason we need to error here,
             // other than that it makes it impossible to report the length in `bytes_source_remaining_length`
@@ -282,7 +283,7 @@ impl WasmInstanceEnv {
         }
     }
 
-    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> RtResult<BytesSourceId> {
+    pub fn create_extra_bytes_source(&mut self, bytes: bytes::Bytes) -> anyhow::Result<BytesSourceId> {
         self.create_bytes_source(bytes)
     }
 
@@ -348,21 +349,16 @@ impl WasmInstanceEnv {
     ///
     /// Returns the handle used by reducers and procedures to read from `args`
     /// as well as the handle used to write the reducer error message or procedure return value.
-    pub fn start_funcall(
-        &mut self,
-        name: NamespacedIdentifier,
-        args: bytes::Bytes,
-        ts: Timestamp,
-        func_type: FuncCallType,
-    ) -> (BytesSourceId, u32) {
+    pub fn start_funcall<O: InstanceOp>(&mut self, op: &O) -> (BytesSourceId, u32) {
         // Create the output sink.
         // Reducers which fail will write their error message here.
         // Procedures will write their result here.
         let result_sink = self.create_bytes_sink();
 
-        let args = self.create_bytes_source(args).unwrap();
+        let args = self.create_bytes_source(op.args()).unwrap();
 
-        self.instance_env.start_funcall(name, ts, func_type);
+        self.instance_env
+            .start_funcall(op.name().clone(), op.timestamp(), op.call_type());
 
         (args, result_sink)
     }
@@ -451,9 +447,11 @@ impl WasmInstanceEnv {
 
     fn convert_wasm_result<T: From<u16>>(func: AbiCall, err: WasmError) -> RtResult<T> {
         match err {
-            WasmError::Db(err) => err_to_errno_and_log(func, err).map(|(code, _)| code),
+            WasmError::Db(err) => err_to_errno_and_log(func, err)
+                .map(|(code, _)| code)
+                .map_err(wasmtime::Error::from_anyhow),
             WasmError::BufferTooSmall => Ok(errno::BUFFER_TOO_SMALL.get().into()),
-            WasmError::Wasm(err) => Err(err),
+            WasmError::Wasm(err) => Err(wasmtime::Error::from_anyhow(err)),
         }
     }
 
@@ -1590,6 +1588,120 @@ impl WasmInstanceEnv {
         })
     }
 
+    /// Creates a file from the `bytes_len` bytes at `bytes_ptr`, in the current transaction,
+    /// and writes its `FileId` to `out[..16]`.
+    ///
+    /// `content_type_ptr[..content_type_len]` is the file's UTF-8 content type,
+    /// or there is none if `content_type_ptr` is NULL.
+    ///
+    /// # Errors
+    ///
+    /// - `NOT_IN_TRANSACTION`, when called outside of a transaction.
+    /// - `FILE_TOO_LARGE`, when the file, or all the files the transaction creates, exceed the size
+    ///   allowed for files created in a transaction.
+    /// - `FILE_STORE_BUSY`, when too many created files are waiting to be stored.
+    /// - `FILES_UNAVAILABLE`, when the database doesn't support File Storage.
+    ///
+    /// # Traps
+    ///
+    /// Traps if any pointer is out of bounds of WASM memory, or the content type isn't UTF-8.
+    pub fn file_create(
+        caller: Caller<'_, Self>,
+        bytes_ptr: WasmPtr<u8>,
+        bytes_len: u32,
+        content_type_ptr: WasmPtr<u8>,
+        content_type_len: u32,
+        out: WasmPtr<spacetimedb_lib::FileId>,
+    ) -> RtResult<u32> {
+        Self::cvt_ret(caller, AbiCall::FileCreate, out, |caller| {
+            let (mem, env) = Self::mem_env(caller);
+            let bytes = match bytes_len {
+                0 => &[][..],
+                _ => mem.deref_slice(bytes_ptr, bytes_len)?,
+            };
+            let content_type = match content_type_ptr {
+                0 => None,
+                _ => Some(mem.deref_str(content_type_ptr, content_type_len)?.to_owned()),
+            };
+            Ok(env.instance_env.file_create(bytes, content_type)?)
+        })
+    }
+
+    /// Creates a new file that shares the bytes of the live file whose `FileId` is `source[..16]`,
+    /// and writes the new file's `FileId` to `out[..16]`.
+    ///
+    /// # Errors
+    ///
+    /// - `NOT_IN_TRANSACTION`, when called outside of a transaction.
+    /// - `NO_SUCH_FILE`, when `source` isn't a live file.
+    /// - `FILE_BYTES_MISSING`, when `source`'s bytes are known to be missing from the file store.
+    /// - `FILES_UNAVAILABLE`, when the database doesn't support File Storage.
+    pub fn file_copy(
+        caller: Caller<'_, Self>,
+        source: WasmPtr<spacetimedb_lib::FileId>,
+        out: WasmPtr<spacetimedb_lib::FileId>,
+    ) -> RtResult<u32> {
+        Self::cvt_ret(caller, AbiCall::FileCopy, out, |caller| {
+            let (mem, env) = Self::mem_env(caller);
+            let source = spacetimedb_lib::FileId::read_from(mem, source)?;
+            Ok(env.instance_env.file_copy(source)?)
+        })
+    }
+
+    /// Deletes the live file whose `FileId` is `file_id[..16]`, and writes 1 to `out` if there was
+    /// one, else 0.
+    ///
+    /// The file's bytes stay downloadable until reclamation finds nothing retained references them.
+    pub fn file_delete(
+        caller: Caller<'_, Self>,
+        file_id: WasmPtr<spacetimedb_lib::FileId>,
+        out: WasmPtr<u8>,
+    ) -> RtResult<u32> {
+        Self::cvt_ret(caller, AbiCall::FileDelete, out, |caller| {
+            let (mem, env) = Self::mem_env(caller);
+            let id = spacetimedb_lib::FileId::read_from(mem, file_id)?;
+            Ok(env.instance_env.file_delete(id)? as u8)
+        })
+    }
+
+    /// Writes to `out` a `BytesSource` holding the BSATN-encoded `FileMetadata` of the live file
+    /// whose `FileId` is `file_id[..16]`, or `BytesSource::INVALID` if there is none.
+    pub fn file_metadata(
+        caller: Caller<'_, Self>,
+        file_id: WasmPtr<spacetimedb_lib::FileId>,
+        out: WasmPtr<u32>,
+    ) -> RtResult<u32> {
+        Self::cvt_ret(caller, AbiCall::FileMetadata, out, |caller| {
+            let (mem, env) = Self::mem_env(caller);
+            let id = spacetimedb_lib::FileId::read_from(mem, file_id)?;
+            match env.instance_env.file_metadata(id)? {
+                None => Ok(0u32),
+                Some(metadata) => {
+                    let bytes = spacetimedb_sats::bsatn::to_vec(&metadata).context("serializing file metadata")?;
+                    Ok(env.create_present_bytes_source(bytes.into())?.0)
+                }
+            }
+        })
+    }
+
+    /// Writes to `out[..32]` the `FileRef` of the live file whose `FileId` is the little-endian
+    /// `u128` at `file_id[..16]`.
+    ///
+    /// # Errors
+    ///
+    /// - `NO_SUCH_FILE`, when there is no such file.
+    pub fn file_reference(
+        caller: Caller<'_, Self>,
+        file_id: WasmPtr<spacetimedb_lib::FileId>,
+        out: WasmPtr<spacetimedb_lib::FileRef>,
+    ) -> RtResult<u32> {
+        Self::cvt_ret(caller, AbiCall::FileReference, out, |caller| {
+            let (mem, env) = Self::mem_env(caller);
+            let id = spacetimedb_lib::FileId::read_from(mem, file_id)?;
+            Ok(env.instance_env.file_reference(id)?)
+        })
+    }
+
     /// Read an environment value as a nullable BytesSource. Zero means missing;
     /// a present empty string always receives a nonzero, consumable source.
     pub fn env_get(
@@ -1698,27 +1810,36 @@ impl WasmInstanceEnv {
     ///
     /// - The calling WASM instance is holding open a transaction.
     /// - The calling WASM instance is not executing a procedure.
+    /// - The database shuts down while sleeping.
     // TODO(procedure-sleep-until): remove this
     pub fn procedure_sleep_until<'caller>(
         caller: Caller<'caller, Self>,
         (wake_at_micros_since_unix_epoch,): (i64,),
-    ) -> Fut<'caller, i64> {
+    ) -> Fut<'caller, RtResult<i64>> {
         Self::async_with_span(caller, AbiCall::ProcedureSleepUntil, move |caller| async move {
             use std::time::SystemTime;
-            let get_current_time = || (caller, Timestamp::now().to_micros_since_unix_epoch());
+            let get_current_time = |caller| (caller, Ok(Timestamp::now().to_micros_since_unix_epoch()));
 
             if wake_at_micros_since_unix_epoch < 0 {
-                return get_current_time();
+                return get_current_time(caller);
             }
 
             let wake_at = Timestamp::from_micros_since_unix_epoch(wake_at_micros_since_unix_epoch);
             let Ok(duration) = SystemTime::from(wake_at).duration_since(SystemTime::now()) else {
-                return get_current_time();
+                return get_current_time(caller);
             };
 
-            tokio::time::sleep(duration).await;
+            let procedures_running = caller.data().instance_env.replica_ctx.procedures_running.clone();
+            if procedures_running
+                .run_until_cancelled(tokio::time::sleep(duration))
+                .await
+                .is_none()
+            {
+                let err = WasmError::Db(NodesError::ShuttingDown);
+                return (caller, Self::convert_wasm_result(AbiCall::ProcedureSleepUntil, err));
+            }
 
-            get_current_time()
+            get_current_time(caller)
         })
     }
 
@@ -1743,8 +1864,10 @@ impl WasmInstanceEnv {
         Self::with_span(caller, AbiCall::ProcedureStartMutTransaction, |mut caller| {
             let (mem, env) = Self::mem_env(&mut caller);
             let res = env.instance_env.start_mutable_tx().map_err(WasmError::from);
-            let timestamp = Timestamp::now().to_micros_since_unix_epoch() as u64;
-            let res = res.and_then(|()| Ok(timestamp.write_to(mem, out)?));
+            let res = res.and_then(|timestamp| {
+                let timestamp = timestamp.to_micros_since_unix_epoch() as u64;
+                Ok(timestamp.write_to(mem, out)?)
+            });
 
             res.map(|()| 0u16.into())
                 .or_else(|err| Self::convert_wasm_result(AbiCall::ProcedureStartMutTransaction, err))
@@ -1794,7 +1917,7 @@ impl WasmInstanceEnv {
                         caller.data_mut().instance_env.take_procedure_tx_offset();
                     }
                     // Return a host error (trap), never a retryable ABI errno.
-                    confirmed.map(|()| 0)
+                    confirmed.map(|()| 0).map_err(wasmtime::Error::from_anyhow)
                 }
                 None => result,
             };
@@ -1843,7 +1966,13 @@ impl WasmInstanceEnv {
             )));
         };
 
-        let views_for_refresh = tx.views_for_refresh().cloned().collect::<Vec<_>>();
+        let views_for_refresh = tx
+            .views_for_refresh()
+            .map_err(DBError::from)
+            .map_err(NodesError::from)
+            .map_err(WasmError::from)?
+            .cloned()
+            .collect::<Vec<_>>();
         let mut tx = Some(tx);
         let mut tx_slot = caller.data().instance_env.tx.clone();
 

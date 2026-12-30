@@ -73,6 +73,7 @@ Choose from several built-in templates:
 - `chat-console-rs` - Complete Rust chat implementation
 - `chat-console-cs` - Complete C# chat implementation
 - `chat-react-ts` - Complete TypeScript chat implementation
+- `fleet-cards-react-ts` - Turn-based card game with React and TypeScript server
 
 You can also clone an existing project by entering a GitHub repository (`owner/repo`) or git URL.
 
@@ -99,6 +100,14 @@ After completing setup, `spacetime dev`:
 - **Runs your client development server** (if configured)
 
 Your database will be available at `https://maincloud.spacetimedb.com`.
+
+### Receiver dependencies
+
+For [inter-database calls](./00650-inter-database-communication.md), the **sending database** needs module bindings for the **receiving database** whose reducers it calls. These are distinct from the client bindings used by clients. Rust, TypeScript, C#, and C++ modules support receiver bindings.
+
+When the root database in `spacetime.json` declares `dependencies`, `dev` generates those receiver bindings **before** building the sending module, including on rebuilds. It watches receiving module source paths as well as published module sources, even when the receiving modules are outside the sending module directory. Child targets may provide receiving module source settings, but their own dependency arrays are not processed by `dev`.
+
+`--skip-generate` skips both receiver and client binding generation and removes receiver-only watch paths; it does not supply missing bindings. `--skip-publish` does not skip generation. See the [receiver dependency reference](/cli-reference/spacetime-json#receiver-dependencies) for configuration and language support.
 
 ### Client Development Server
 

@@ -283,7 +283,11 @@ impl spacetimedb_memory_usage::MemoryUsage for ColList {
     fn heap_usage(&self) -> usize {
         match self.as_inline() {
             Ok(_) => 0,
-            Err(heap) => heap.capacity() as usize,
+            Err(heap) => {
+                // `ColListVec` allocates a u16 length, a u16 capacity and `capacity` elements.
+                // `MemoryUsage` measures bytes, so count allocation slots rather than elements.
+                (usize::from(heap.capacity()) + 2) * size_of::<u16>()
+            }
         }
     }
 }
@@ -309,11 +313,9 @@ impl Clone for ColList {
 impl Eq for ColList {}
 impl PartialEq for ColList {
     fn eq(&self, other: &Self) -> bool {
-        match (self.as_inline(), other.as_inline()) {
-            (Ok(lhs), Ok(rhs)) => lhs == rhs,
-            (Err(lhs), Err(rhs)) => ***lhs == ***rhs,
-            _ => false,
-        }
+        // Compare contents, not storage: a heap list can hold columns that would
+        // otherwise be stored inline, and `Ord` already compares by contents.
+        self.iter().eq(other.iter())
     }
 }
 
@@ -330,9 +332,11 @@ impl PartialOrd for ColList {
 
 impl Hash for ColList {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        match self.as_inline() {
-            Ok(inline) => inline.0.hash(state),
-            Err(heap) => heap.hash(state),
+        // Hash the columns, not the storage representation, so that equal lists
+        // hash equally even when one is inline and the other is heap allocated.
+        state.write_u16(self.len());
+        for col in self.iter() {
+            col.hash(state);
         }
     }
 }
@@ -740,6 +744,54 @@ mod tests {
 
     fn contains(list: &ColList, x: &ColId) -> bool {
         list.iter().any(|y| y == *x)
+    }
+
+    #[test]
+    fn test_eq_ord_hash_ignore_storage_representation() {
+        use std::collections::hash_map::DefaultHasher;
+
+        // A short sorted list collected from an array is stored inline.
+        let inline: ColList = [ColId(0), ColId(1), ColId(2)].into();
+        assert!(inline.is_inline());
+
+        // The same columns pushed into a pre-reserved list are stored on the heap.
+        let mut heap = ColList::with_capacity(ColList::FIRST_HEAP_COL_U16);
+        for col in 0..3u16 {
+            heap.push(ColId(col));
+        }
+        assert!(!heap.is_inline());
+
+        assert_eq!(inline.iter().collect::<Vec<_>>(), heap.iter().collect::<Vec<_>>());
+        assert_eq!(inline.cmp(&heap), Ordering::Equal);
+
+        // Eq, Ord and Hash must agree regardless of how the columns are stored.
+        assert_eq!(inline, heap);
+        assert_eq!(heap, inline);
+
+        let hash = |list: &ColList| {
+            let mut hasher = DefaultHasher::new();
+            list.hash(&mut hasher);
+            hasher.finish()
+        };
+        assert_eq!(hash(&inline), hash(&heap));
+    }
+
+    #[test]
+    #[cfg(feature = "memory-usage")]
+    fn heap_usage_counts_allocation_bytes() {
+        use spacetimedb_memory_usage::MemoryUsage;
+
+        let mut list = ColList::new(ColId(0));
+        assert!(list.is_inline());
+        assert_eq!(list.heap_usage(), 0);
+
+        // A column at the inline cutoff forces a heap allocation with capacity 2 * (1 + 1).
+        list.push(ColId(ColList::FIRST_HEAP_COL_U16));
+        assert!(!list.is_inline());
+        assert_eq!(list.len(), 2);
+
+        // The allocation is `[u16; capacity + 2]`: a length, a capacity and 4 element slots.
+        assert_eq!(list.heap_usage(), 12);
     }
 
     proptest! {

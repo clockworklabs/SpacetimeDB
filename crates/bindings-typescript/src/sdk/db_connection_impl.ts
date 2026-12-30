@@ -1,6 +1,6 @@
-import { accessorSlot } from '../lib/accessor_path';
-import { ConnectionId, ProductBuilder, ProductType } from '../';
-import { AlgebraicType, type ComparablePrimitive } from '../';
+import { accessorSlot } from '../lib/accessor_path.ts';
+import { ConnectionId, ProductBuilder, ProductType } from '../index.ts';
+import { AlgebraicType, type ComparablePrimitive } from '../index.ts';
 import BinaryReader from '../lib/binary_reader.ts';
 import BinaryWriter from '../lib/binary_writer.ts';
 import {
@@ -13,7 +13,7 @@ import {
   UnsubscribeFlags,
   type SubscribeBatchApplied,
   type SubscribeBatch,
-} from './client_api/types';
+} from './client_api/types.ts';
 import { ClientCache } from './client_cache.ts';
 import { DbConnectionBuilder } from './db_connection_builder.ts';
 import { INTERNAL_REMOTE_MODULE } from './internal.ts';
@@ -31,14 +31,14 @@ import type {
   Identity,
   InferTypeOfParams,
   Serializer,
-} from '../';
+} from '../index.ts';
 import type {
   ProcedureResultMessage,
   ReducerResultMessage,
 } from './message_types.ts';
 import type { ReducerEvent } from './reducer_event.ts';
 import { type UntypedRemoteModule } from './spacetime_module.ts';
-import { makeFromBuilder, type NamespacedQueryBuilder } from '../lib/query';
+import { makeFromBuilder, type NamespacedQueryBuilder } from '../lib/query.ts';
 import {
   type TableCache,
   type Operation,
@@ -52,6 +52,11 @@ import {
   type SubscribeEvent,
 } from './subscription_builder_impl.ts';
 import { stdbLogger, stringify } from './logger.ts';
+import {
+  NetworkStatsTracker,
+  type NetworkStats,
+  type PingResult,
+} from './network_stats.ts';
 import { fromByteArray } from 'base64-js';
 import type {
   ReducerEventInfo,
@@ -60,11 +65,11 @@ import type {
 } from './reducers.ts';
 import type { ClientDbView } from './db_view.ts';
 import type { RowType, UntypedTableDef } from '../lib/table.ts';
-import type { UntypedSchemaDef } from '../lib/schema';
+import type { UntypedSchemaDef } from '../lib/schema.ts';
 import type { ProceduresView } from './procedures.ts';
 import type { Values } from '../lib/type_util.ts';
 import type { TransactionUpdate } from './client_api/types.ts';
-import type { SubscriptionEntry } from './subscription_builder_impl';
+import type { SubscriptionEntry } from './subscription_builder_impl.ts';
 import {
   DisconnectedError,
   IdentityChangedError,
@@ -76,6 +81,7 @@ import {
   WebSocketTokenError,
   type WebSocketAdapter,
   type WebSocketFactory,
+  type WebSocketMessage,
 } from './ws.ts';
 import {
   normalizeWsProtocol,
@@ -83,7 +89,7 @@ import {
   V2_WS_PROTOCOL,
   V3_WS_PROTOCOL,
   type NegotiatedWsProtocol,
-} from './websocket_protocols';
+} from './websocket_protocols.ts';
 import {
   countClientMessagesForV3Frame,
   encodeClientMessagesV3,
@@ -137,6 +143,8 @@ export type DbConnectionConfig<RemoteModule extends UntypedRemoteModule> = {
   compression: 'gzip' | 'brotli' | 'none';
   lightMode: boolean;
   confirmedReads?: boolean;
+  pingIntervalMs: number;
+  pingTimeoutMs: number;
   remoteModule: RemoteModule;
   /**
    * Whether the connection reconnects on its own after losing its socket.
@@ -428,6 +436,20 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
   }
 
   /**
+   * Network statistics for this connection, measured by periodically pinging
+   * the server.
+   *
+   * `undefined` until the first Pong arrives, after the connection closes, and
+   * always when pinging is disabled with `withPingInterval(0)`. Each access
+   * returns a fresh, frozen snapshot. Durations are in milliseconds.
+   * `serverNow` estimates the server's current time on the same clock as a
+   * reducer's `ctx.timestamp`; it adjusts gradually and never goes backwards.
+   */
+  get networkStats(): NetworkStats | undefined {
+    return this.#networkStats.snapshot(performance.now() * 1000);
+  }
+
+  /**
    * This connection's public identity.
    */
   identity?: Identity = undefined;
@@ -493,7 +515,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
   #requestId = 0;
   #eventId = 0;
   #emitter: EventEmitter<ConnectionEvent>;
-  #inboundQueue: Uint8Array[] = [];
+  #inboundQueue: { data: Uint8Array; receivedAt: number }[] = [];
   #inboundQueueOffset = 0;
   #isDrainingInboundQueue = false;
   #outboundQueue: Uint8Array<ArrayBuffer>[] = [];
@@ -530,6 +552,15 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
   #messageReader = new BinaryReader(new Uint8Array());
   #rowListReader = new BinaryReader(new Uint8Array());
   #clientFrameEncoder = new BinaryWriter(1024);
+  #pingEncoder = new BinaryWriter(16);
+  #pingIntervalMs: number;
+  #pingTimeoutMs: number;
+  #pingTimer?: ReturnType<typeof setInterval> = undefined;
+  #networkStats = new NetworkStatsTracker();
+  #pendingPings = new Map<
+    number,
+    { resolve: (result: PingResult) => void; reject: (error: Error) => void }
+  >();
   #boundSubscriptionBuilder!: () => SubscriptionBuilderImpl<RemoteModule>;
   #boundDisconnect!: () => void;
 
@@ -555,6 +586,8 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     automaticReconnect,
     tokenProvider,
     reconnectPolicy,
+    pingIntervalMs,
+    pingTimeoutMs,
   }: DbConnectionConfig<RemoteModule>) {
     stdbLogger('info', 'Connecting to SpacetimeDB WS...');
 
@@ -568,6 +601,8 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
 
     this.identity = identity;
     this.token = token;
+    this.#pingIntervalMs = pingIntervalMs;
+    this.#pingTimeoutMs = pingTimeoutMs;
 
     this.#remoteModule = remoteModule;
     this.#emitter = emitter;
@@ -682,6 +717,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
         if (!isCurrent()) return;
         this.isActive = false;
         if (!this.#automaticReconnect) {
+          this.#endPinging();
           this.#emitter.emit(
             isErrorEvent ? 'connectError' : 'disconnect',
             this,
@@ -899,6 +935,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     this.#preparingReplay = this.#hasEverConnected;
     this.#outboundQueue.length = 0;
     this.#inboundQueue.length = 0;
+    this.#endPinging();
     const ws = this.ws;
     this.ws = undefined;
     ws?.close();
@@ -912,8 +949,17 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     if (!this.#automaticReconnect || this.#livenessCleanup) {
       return;
     }
-    const doc = typeof document !== 'undefined' ? document : undefined;
-    const win = typeof window !== 'undefined' ? window : undefined;
+    // React Native defines `window` without the DOM event API.
+    const hasEvents = (target: unknown): boolean =>
+      typeof (target as EventTarget | undefined)?.addEventListener ===
+        'function' &&
+      typeof (target as EventTarget).removeEventListener === 'function';
+    const doc =
+      typeof document !== 'undefined' && hasEvents(document)
+        ? document
+        : undefined;
+    const win =
+      typeof window !== 'undefined' && hasEvents(window) ? window : undefined;
     if (!doc && !win) {
       return;
     }
@@ -1266,14 +1312,32 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
   ): Operation[] {
     const buffer = rowList.rowsData;
     const reader = this.#rowListReader;
-    reader.reset(buffer);
     const rows: Operation[] = [];
 
     const deserializeRow = this.#rowDeserializers[tableName];
     const { primaryKeyColName, primaryKeyColType } =
       this.#rowIdMetadata[tableName];
-    let previousOffset = 0;
-    while (reader.remaining > 0) {
+
+    // Decode each row from its own slice, using the boundaries the server
+    // sends. A module can add columns to the end of a table without breaking
+    // clients built against the old schema: their bindings read the columns
+    // they know, and the rest of the row is skipped.
+    const sizeHint = rowList.sizeHint;
+    if (sizeHint.tag === 'FixedSize' && sizeHint.value === 0) {
+      throw new Error('Fixed-size BSATN row list cannot have zero-sized rows');
+    }
+    const rowCount =
+      sizeHint.tag === 'RowOffsets'
+        ? sizeHint.value.length
+        : Math.floor(buffer.length / sizeHint.value);
+    const rowStart = (i: number) =>
+      sizeHint.tag === 'RowOffsets'
+        ? Number(sizeHint.value[i])
+        : i * sizeHint.value;
+    for (let i = 0; i < rowCount; i++) {
+      const end = i + 1 < rowCount ? rowStart(i + 1) : buffer.length;
+      const rowBytes = buffer.subarray(rowStart(i), end);
+      reader.reset(rowBytes);
       const row = deserializeRow(reader);
       let rowId: ComparablePrimitive | undefined = undefined;
       if (primaryKeyColName !== undefined && primaryKeyColType !== undefined) {
@@ -1282,19 +1346,10 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
           row[primaryKeyColName]
         );
       } else {
-        // Get a view of the bytes for this row.
-        const rowBytes = buffer.subarray(previousOffset, reader.offset);
-        // Convert it to a base64 string, so we can use it as a map key.
-        const asBase64 = fromByteArray(rowBytes);
-        rowId = asBase64;
+        // Convert the row's bytes to a base64 string, so we can use it as a map key.
+        rowId = fromByteArray(rowBytes);
       }
-      previousOffset = reader.offset;
-
-      rows.push({
-        type,
-        rowId,
-        row,
-      });
+      rows.push({ type, rowId, row });
     }
     return rows;
   }
@@ -1534,6 +1589,104 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     );
   }
 
+  /**
+   * Send a single Ping now and resolve with the timings from its Pong.
+   *
+   * The sample also feeds `networkStats`, exactly like the periodic Pings, and
+   * works even when periodic pinging is disabled with `withPingInterval(0)`.
+   * Rejects if the connection isn't established, including while an
+   * automatic reconnect is in progress, or if it closes before the Pong
+   * arrives. With periodic pinging disabled there is no Ping timeout, so on a
+   * silently failed network the promise waits until the socket closes.
+   */
+  ping(): Promise<PingResult> {
+    if (!this.#socketEstablished) {
+      return Promise.reject(
+        new Error('Cannot ping before the connection is established')
+      );
+    }
+    const requestId = this.#sendPing();
+    if (requestId === undefined) {
+      return Promise.reject(new Error('Cannot ping a closed connection'));
+    }
+    return new Promise((resolve, reject) => {
+      this.#pendingPings.set(requestId, { resolve, reject });
+    });
+  }
+
+  // Returns the Ping's `requestId`, or `undefined` if it wasn't sent.
+  #sendPing(): number | undefined {
+    if (!this.ws || !this.isActive) {
+      return undefined;
+    }
+    const requestId = this.#getNextRequestId();
+    const clientSendTimeUs = Math.round(performance.now() * 1000);
+    const clientSendTime = BigInt(clientSendTimeUs);
+    const writer = this.#pingEncoder;
+    writer.clear();
+    ClientMessage.serialize(
+      writer,
+      ClientMessage.Ping({ requestId, clientSendTime })
+    );
+    stdbLogger(
+      'trace',
+      () =>
+        `Sending ping: requestId=${requestId} clientSendTime=${clientSendTime}`
+    );
+    // Each Ping goes out in its own websocket message, bypassing the outbound
+    // queue, so it doesn't wait behind queued messages before it's sent.
+    this.ws.send(writer.getBuffer());
+    this.#networkStats.recordPing(clientSendTimeUs);
+    return requestId;
+  }
+
+  // A silently failed network leaves the socket open with nothing arriving,
+  // so the only sign is Pings going unanswered.
+  #pingTick(): void {
+    const nowUs = performance.now() * 1000;
+    if (this.#networkStats.isUnresponsive(nowUs, this.#pingTimeoutMs * 1000)) {
+      const waitedMs = Math.round(this.#networkStats.pongWaitUs(nowUs) / 1000);
+      stdbLogger('warn', `No Pong for ${waitedMs}ms; closing the connection`);
+      this.#handleConnectionLoss(
+        new Error(`Connection unresponsive: no Pong for ${waitedMs}ms`)
+      );
+      return;
+    }
+    this.#sendPing();
+  }
+
+  #rejectPendingPings(error: Error): void {
+    for (const { reject } of this.#pendingPings.values()) {
+      reject(error);
+    }
+    this.#pendingPings.clear();
+  }
+
+  // Network stats describe one socket, so a replacement socket starts afresh.
+  #endPinging(): void {
+    this.#stopPinging();
+    this.#networkStats.reset();
+    this.#rejectPendingPings(
+      new Error('Connection closed before the Pong arrived')
+    );
+  }
+
+  #startPinging(): void {
+    if (this.#pingIntervalMs <= 0 || this.#pingTimer !== undefined) {
+      return;
+    }
+    this.#sendPing();
+    const timer = setInterval(() => this.#pingTick(), this.#pingIntervalMs);
+    // Don't keep a Node process alive just to ping.
+    (timer as { unref?: () => void }).unref?.();
+    this.#pingTimer = timer;
+  }
+
+  #stopPinging(): void {
+    clearInterval(this.#pingTimer);
+    this.#pingTimer = undefined;
+  }
+
   #setConnectionId(connectionId: ConnectionId): void {
     this.connectionId = connectionId;
     this.#connectionIdHex = connectionId.toHexString();
@@ -1611,7 +1764,10 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     }
   }
 
-  #processServerMessage(serverMessage: ServerMessage): void {
+  #processServerMessage(
+    serverMessage: ServerMessage,
+    receivedAt: number
+  ): void {
     stdbLogger(
       'trace',
       () => `Processing server message: ${stringify(serverMessage)}`
@@ -1653,6 +1809,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
         this.#socketEstablished = true;
         // A connection was established, so the backoff schedule starts over.
         this.#reconnectAttempt = 0;
+        this.#startPinging();
         this.#emitter.emit(
           isReconnect ? 'automaticReconnect' : 'connect',
           this,
@@ -1836,10 +1993,37 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
         this.#applyReplayBatch(serverMessage.value);
         break;
       }
+      case 'Pong': {
+        const pong = serverMessage.value;
+        this.#networkStats.recordPong(
+          receivedAt * 1000,
+          Number(pong.clientSendTime),
+          Number(pong.serverReceiveTime.microsSinceUnixEpoch),
+          Number(pong.serverHoldDuration.micros)
+        );
+        const pending = this.#pendingPings.get(pong.requestId);
+        if (pending) {
+          this.#pendingPings.delete(pong.requestId);
+          const sentAt = Number(pong.clientSendTime) / 1000;
+          const roundTrip = receivedAt - sentAt;
+          const serverHold = Number(pong.serverHoldDuration.micros) / 1000;
+          pending.resolve(
+            Object.freeze({
+              rtt: Math.max(0, roundTrip - serverHold),
+              roundTrip,
+              serverHold,
+              serverReceiveTime: pong.serverReceiveTime,
+              sentAt,
+              receivedAt,
+            })
+          );
+        }
+        break;
+      }
     }
   }
 
-  #processV2Message(data: Uint8Array): void {
+  #processV2Message(data: Uint8Array, receivedAt: number): void {
     const reader = this.#messageReader;
     reader.reset(data);
     let message: ServerMessage;
@@ -1849,12 +2033,12 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
       this.#handleProtocolError(cause);
       return;
     }
-    this.#processServerMessage(message);
+    this.#processServerMessage(message, receivedAt);
   }
 
-  #processMessage(data: Uint8Array): void {
+  #processMessage(data: Uint8Array, receivedAt: number): void {
     if (this.#negotiatedWsProtocol !== V3_WS_PROTOCOL) {
-      this.#processV2Message(data);
+      this.#processV2Message(data, receivedAt);
       return;
     }
 
@@ -1864,7 +2048,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
       forEachServerMessageV3(this.#messageReader, data, serverMessage => {
         if (generation !== this.#socketGeneration) return;
         dispatching = true;
-        this.#processServerMessage(serverMessage);
+        this.#processServerMessage(serverMessage, receivedAt);
         dispatching = false;
       });
     } catch (cause) {
@@ -1873,8 +2057,14 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
     }
   }
 
+  /**
+   * End the connection over a server message that could not be decoded or
+   * applied. A retry would not fix it, so this never reconnects. The error
+   * goes to `onConnectError` if the connection was not yet established, and
+   * to `onDisconnect` otherwise.
+   */
   #handleProtocolError(cause: unknown): void {
-    if (!this.#automaticReconnect) throw cause;
+    stdbLogger('error', 'Failed to process a server message', cause);
     const error = new WebSocketProtocolError('Invalid server message', {
       cause,
     });
@@ -1886,12 +2076,17 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
    * Handles WebSocket onMessage event.
    * @param wsMessage MessageEvent object.
    */
-  #handleOnMessage(wsMessage: { data: Uint8Array }): void {
+  #handleOnMessage(wsMessage: WebSocketMessage): void {
     // Queue inbound messages so they are processed strictly in arrival order.
     // We deliberately drain synchronously instead of promise-chaining each
     // message, but this still guarantees that we do not begin processing the
     // next message until the current message has been fully handled.
-    this.#inboundQueue.push(wsMessage.data);
+    // Timestamp arrival before anything else, for network stats. Adapters that
+    // can see the raw socket supply an earlier reading.
+    this.#inboundQueue.push({
+      data: wsMessage.data,
+      receivedAt: wsMessage.receivedAt ?? performance.now(),
+    });
     if (this.#isDrainingInboundQueue) {
       return;
     }
@@ -1901,12 +2096,19 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
       // TODO: If this loop starts monopolizing the event loop under sustained
       // inbound traffic, switch to a chunked drain that periodically yields.
       while (this.#inboundQueueOffset < this.#inboundQueue.length) {
-        const data = this.#inboundQueue[this.#inboundQueueOffset];
+        const message = this.#inboundQueue[this.#inboundQueueOffset];
         this.#inboundQueueOffset += 1;
-        if (data) {
-          this.#processMessage(data);
+        if (message) {
+          this.#processMessage(message.data, message.receivedAt);
         }
       }
+    } catch (e) {
+      // A message that could not be applied leaves the client cache
+      // inconsistent, and rethrowing from a WebSocket listener crashes Node
+      // hosts. Handle it like a message that could not be decoded: end the
+      // connection, which drops what is queued and settles calls in flight.
+      // (Callback errors never get here; `EventEmitter` logs them.)
+      this.#handleProtocolError(e);
     } finally {
       if (this.#inboundQueueOffset >= this.#inboundQueue.length) {
         this.#inboundQueue.length = 0;
@@ -2160,6 +2362,7 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
    */
   disconnect(): void {
     this.isDisconnectRequested = true;
+    this.#stopPinging();
     if (this.#automaticReconnect) {
       if (this.#connectionEnded) {
         this.#emitter.emit('disconnect', this);
