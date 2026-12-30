@@ -270,11 +270,21 @@ try {
   call('mode', ['normal']);
   call('create', ['stop-test']);
   poll(2);
-  call('run', ['stop', 'sleep 30']);
-  poll();
-  call('cancel');
-  poll();
-  assert.equal(latest()[0][0], 6, 'cancellation confirmed by the provider');
+  for (const [mode, expected] of [
+    ['normal', 6],
+    ['lost_stop', 6],
+    ['finished_first', 3],
+    ['killed_first', 4],
+    ['timeout', 4],
+  ]) {
+    call('mode', [mode]);
+    call('run', [mode, 'sleep 30']);
+    poll();
+    call('cancel');
+    poll(2);
+    assert.equal(latest()[0][0], expected, `Stop outcome: ${mode}`);
+  }
+  call('mode', ['normal']);
   call('run', ['next', 'exit 0']);
   poll(2);
   assert.equal(latest()[0][0], 3);

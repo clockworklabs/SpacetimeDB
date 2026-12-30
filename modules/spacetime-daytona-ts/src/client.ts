@@ -131,15 +131,18 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     patch: Partial<Execution>,
     finished = false
   ) {
-    ctx.withTx(tx => {
+    return ctx.withTx(tx => {
       const row = db(tx).execution.id.find(claimed.id);
-      if (row?.claim !== claimed.claim) return;
+      if (row?.claim !== claimed.claim) return false;
       db(tx).execution.id.update({
         ...row,
         ...patch,
         finishedAt: finished ? tx.timestamp : row.finishedAt,
-        checkAt: later(tx.timestamp, finished ? RETENTION : 3n * SECOND),
+        checkAt:
+          patch.checkAt ??
+          later(tx.timestamp, finished ? RETENTION : 3n * SECOND),
       });
+      return true;
     });
   }
 
@@ -400,26 +403,45 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       } else {
         command = service.command(base, tag, row.commandId);
       }
+      let stopped = row.cancelSent;
       if (row.cancelRequested && !command.terminal) {
-        if (service.cancel(base, tag, command.id)) {
-          updateExecution(
-            ctx,
-            row,
-            {
-              commandId: command.id,
-              state: { tag: 'Cancelled' },
-              error: undefined,
-            },
-            true
-          );
+        // Keep the attempt across a lost reply or a worker restart.
+        if (
+          !updateExecution(ctx, row, {
+            commandId: command.id,
+            cancelSent: true,
+            checkAt: row.checkAt,
+          })
+        )
           return;
-        }
+        stopped = service.cancel(base, tag, command.id);
+        // A different signal can win the race with Stop. Keep Daytona's answer
+        // if the next status check fails.
+        if (
+          !stopped &&
+          !updateExecution(ctx, row, {
+            cancelSent: false,
+            checkAt: row.checkAt,
+          })
+        )
+          return;
         command = service.command(base, tag, command.id);
       }
-      const failed =
+      let state: Execution['state'];
+      if (!command.terminal) state = { tag: 'Running' };
+      else if (
+        command.reason === 'signaled' &&
+        command.signal === 'SIGKILL' &&
+        stopped
+      )
+        state = { tag: 'Cancelled' };
+      else if (
         command.exitCode !== 0 ||
         command.reason === 'timed_out' ||
-        command.reason === 'signaled';
+        command.reason === 'signaled'
+      )
+        state = { tag: 'Failed' };
+      else state = { tag: 'Succeeded' };
       updateExecution(
         ctx,
         row,
@@ -430,13 +452,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
             command.reason === 'timed_out'
               ? 'daytona.command_timeout'
               : undefined,
-          state: {
-            tag: !command.terminal
-              ? 'Running'
-              : failed
-                ? 'Failed'
-                : 'Succeeded',
-          },
+          state,
         },
         command.terminal
       );
@@ -451,7 +467,10 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
               ? { tag: 'Unknown' }
               : current.state,
           error: errorCode(error),
-          checkAt: later(tx.timestamp, 30n * SECOND),
+          checkAt: later(
+            tx.timestamp,
+            !row.cancelSent && current.cancelSent ? 3n * SECOND : 30n * SECOND
+          ),
         });
       });
     }
@@ -498,6 +517,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       command: input.command,
       python,
       cancelRequested: false,
+      cancelSent: false,
       commandId: undefined,
       state: { tag: 'Queued' },
       exitCode: undefined,

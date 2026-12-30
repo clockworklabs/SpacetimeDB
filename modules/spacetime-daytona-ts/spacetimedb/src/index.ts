@@ -31,7 +31,14 @@ const sandbox = client({
   ttlMinutes: 10,
   maxSandboxesPerOwner: 1,
 });
-type Command = { id: string; tag: string; state: string; exitCode?: number };
+type Command = {
+  id: string;
+  tag: string;
+  state: string;
+  exitCode?: number;
+  reason?: string;
+  signal?: string;
+};
 type State = {
   labels: Record<string, string>;
   commands: Command[];
@@ -189,7 +196,18 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
         if (path.endsWith('/processes:kill')) {
           const process = state.commands.find(c => c.tag === body.tag)!;
           process.state = 'terminal';
-          return result({ processIds: [process.id] });
+          if (row.mode === 'finished_first') {
+            process.exitCode = 0;
+            return result({ processIds: [] });
+          }
+          process.reason = row.mode === 'timeout' ? 'timed_out' : 'signaled';
+          process.signal = 'SIGKILL';
+          if (row.mode === 'killed_first') return result({ processIds: [] });
+          return result(
+            { processIds: [process.id] },
+            200,
+            row.mode === 'lost_stop'
+          );
         }
         if (path.includes('/logs?')) {
           if (row.mode === 'logs_unavailable') return result({}, 503);

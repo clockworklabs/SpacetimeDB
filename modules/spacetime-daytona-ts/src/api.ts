@@ -65,6 +65,7 @@ function processRecord(value: unknown, tag: string) {
     terminal: state === 'terminal',
     exitCode,
     reason: row.reason,
+    signal: row.signal,
   };
 }
 
