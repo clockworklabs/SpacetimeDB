@@ -7,7 +7,8 @@ async function resolveWS(): Promise<typeof WebSocket> {
   }
 
   // Node without a global WebSocket: lazily load undici's polyfill.
-  // Use an unstatable dynamic import so bundlers don't prebundle it.
+  // We're using an unstatable dynamic import so bundlers don't prebundle it.
+  // Keep `import()` inside a string because Hermes (React Native) can't parse it.
   const dynamicImport = new Function('m', 'return import(m)') as (
     m: string
   ) => Promise<any>;
