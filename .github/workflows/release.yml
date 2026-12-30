@@ -89,7 +89,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -125,7 +125,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -178,7 +178,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -216,7 +216,7 @@ jobs:
           echo "$PWD" >> $GITHUB_PATH
 
       - name: Setup SSH key for Unity SDK repo
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.UNITY_SDK_DEPLOY_KEY }}
 
@@ -263,7 +263,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -279,7 +279,7 @@ jobs:
           echo "$PWD/shared-bin" >> "$GITHUB_PATH"
 
       - name: Setup SSH key for C++ SDK repo
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.CPP_SDK_DEPLOY_KEY }}
 
@@ -344,7 +344,7 @@ jobs:
       # The TypeScript package's prepublish hook builds the portable datastore
       # Wasm from source, so npm publishing needs Rust and wasm-bindgen.
       - name: Install Rust toolchain
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -419,11 +419,11 @@ jobs:
 
         # We need network=host during dry-runs but it's fine during non dry-runs as well
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           driver-opts: network=host
       - name: Login to DockerHub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: ${{ !inputs.dry_run }}
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}

@@ -724,6 +724,8 @@ fn cpp_type(names: &CppNames, ty: &AlgebraicTypeUse) -> String {
         AlgebraicTypeUse::Timestamp => "::SpacetimeDB::Timestamp".to_owned(),
         AlgebraicTypeUse::TimeDuration => "::SpacetimeDB::TimeDuration".to_owned(),
         AlgebraicTypeUse::Uuid => "::SpacetimeDB::Uuid".to_owned(),
+        AlgebraicTypeUse::FileRef => cpp_type(names, &crate::util::FILE_REF_REPR),
+        AlgebraicTypeUse::FileId => cpp_type(names, &crate::util::FILE_ID_REPR),
         AlgebraicTypeUse::Unit | AlgebraicTypeUse::Never => "std::monostate".to_owned(),
         AlgebraicTypeUse::String => "std::string".to_owned(),
         AlgebraicTypeUse::Primitive(prim) => match prim {
