@@ -926,7 +926,7 @@ mod process_memory {
             {
                 let start = std::time::Instant::now();
                 // SAFETY: `mallinfo2` has no preconditions; it only reads allocator state.
-                let info = unsafe { libc::mallinfo2() };
+                let info = unsafe { nix::libc::mallinfo2() };
                 self.glibc_mallinfo_duration.set(start.elapsed().as_secs_f64());
                 // `uordblks` and `arena` cover the malloc arenas,
                 // `hblkhd` covers large chunks that glibc maps directly.
