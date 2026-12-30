@@ -1340,6 +1340,7 @@ fn shared_chat_stream_cases() {
                 assert_eq!(reply.text.as_deref(), Some(text));
                 assert_eq!(reply.tool_calls[0].arguments, "{}");
                 assert_eq!(reply.usage.energy_tev, 2.0);
+                assert_eq!((reply.usage.prompt_tokens, reply.usage.completion_tokens), (3, 4));
             } else {
                 assert!(reply.usage.billing_pending);
             }
@@ -1349,6 +1350,11 @@ fn shared_chat_stream_cases() {
         .procedure_context_builder(TestAuth::internal())
         .http(|_, _| panic!("unexpected request"))
         .build();
+    let base64 = spacetimedb::ai::EmbedRequest {
+        extra: serde_json::json!({"encoding_format":"base64"}).as_object().cloned(),
+        ..Default::default()
+    };
+    assert_eq!(ctx.ai.embed(&base64).unwrap_err().code, "invalid_request");
     for extra in [serde_json::json!({"stream":true}), serde_json::json!({"n":2})] {
         let req = ChatRequest {
             extra: extra.as_object().cloned(),

@@ -142,7 +142,7 @@ public sealed class ChatStream : IDisposable
                 var data = events.Current;
                 if (data == "[DONE]")
                 {
-                    if (reason.Length == 0)
+                    if (reason.Length == 0 || !Ai.HasOutput(text.Length > 0, tools))
                         break;
                     done = true;
                     Dispose();
@@ -159,6 +159,7 @@ public sealed class ChatStream : IDisposable
                 if (
                     choices is null
                     || choices.Count > 1
+                    || (choice is not null && reason.Length > 0)
                     || (choices.Count == 1 && choice is null)
                     || (
                         choice?.ContainsKey("index") == true
@@ -169,7 +170,7 @@ public sealed class ChatStream : IDisposable
                     throw Ai.UpstreamError("Invalid chat choice.");
                 reason = finish ?? reason;
                 if (last["usage"] is JsonObject)
-                    usage = Ai.ChatUsageOf(last);
+                    usage = Ai.ChatUsageOf(last, usage);
                 var delta = choice?["delta"] as JsonObject;
                 foreach (var part in delta?["tool_calls"] as JsonArray ?? [])
                 {

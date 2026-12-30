@@ -24,7 +24,7 @@ impl ChatStream {
         let Some(body) = &mut self.body else { return Ok(None) };
         loop {
             let end = self.pending.windows(2).position(|pair| pair == b"\n\n");
-            if end.unwrap_or(self.pending.len()) > 1024 * 1024 {
+            if end.unwrap_or_else(|| self.pending.len() - usize::from(self.pending.ends_with(b"\n"))) > 1024 * 1024 {
                 return Err(upstream_error("Chat event too large."));
             }
             let Some(end) = end else {
@@ -46,7 +46,7 @@ impl ChatStream {
                 continue;
             }
             if data == "[DONE]" {
-                if self.reply.finish_reason.is_empty() {
+                if self.reply.finish_reason.is_empty() || !self.reply.has_output() {
                     return Err(upstream_error("Incomplete chat stream."));
                 }
                 return Ok(None);
@@ -60,7 +60,7 @@ impl ChatStream {
                 .as_array()
                 .ok_or_else(|| upstream_error("Missing chat choices."))?;
             if choices.len() > 1
-                || (!choices.is_empty() && !choice.is_object())
+                || (!choices.is_empty() && (!choice.is_object() || !self.reply.finish_reason.is_empty()))
                 || choice.get("index").is_some_and(|i| i.as_f64() != Some(0.0))
                 || (!choice["finish_reason"].is_null()
                     && choice["finish_reason"].as_str().is_none_or(|s| s.trim().is_empty()))
@@ -71,7 +71,7 @@ impl ChatStream {
                 self.reply.finish_reason = reason.to_owned();
             }
             if chunk["usage"].is_object() {
-                self.reply.usage = chat_usage(&chunk["usage"]);
+                self.reply.usage = chat_usage(&chunk["usage"], self.reply.usage);
             }
             let delta = &choice["delta"];
             for part in delta["tool_calls"].as_array().into_iter().flatten() {

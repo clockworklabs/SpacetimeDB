@@ -163,7 +163,12 @@ public sealed partial class Ai
         Call(() => ParseChatReply(Post("chat/completions", ChatBody(request))));
 
     public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
-        Call(() => ParseEmbedReply(Post("embeddings", EmbedBody(request))));
+        Call(() =>
+        {
+            if (request.Extra?["encoding_format"] is { } format && StringOf(format) != "float")
+                throw new AiError("invalid_request", "Only float embeddings are supported.");
+            return ParseEmbedReply(Post("embeddings", EmbedBody(request)));
+        });
 
     internal static Result<T, AiError> Call<T>(Func<T> call)
     {
@@ -356,15 +361,29 @@ public sealed partial class Ai
         return body;
     }
 
+    internal static bool HasOutput(bool hasText, List<ToolCall> tools) =>
+        (hasText || tools.Count > 0)
+        && tools.All(t => t.Id.Length > 0 && t.Name.Length > 0 && t.Arguments.Length > 0);
+
     private static ChatReply ParseChatReply(JsonNode? body)
     {
-        var choice = ArrayOf(body, "choices")?.FirstOrDefault();
+        var choices = ArrayOf(body, "choices");
+        var choice = choices?.Count == 1 ? choices[0] : null;
         if ((choice as JsonObject)?["message"] is not JsonObject message)
         {
             throw UpstreamError("The provider returned no message.");
         }
         var calls = message["tool_calls"] as JsonArray ?? [];
-        return new()
+        var finish = StringOf(choice["finish_reason"]);
+        if (
+            (
+                choice["finish_reason"] is not null
+                && (string.IsNullOrWhiteSpace(finish) || finish == "error")
+            )
+            || (choice["index"] is { } index && (!IsNumber(index) || index.GetValue<double>() != 0))
+        )
+            throw UpstreamError("Invalid chat choice.");
+        var reply = new ChatReply
         {
             Text = StringOf(message["content"]),
             ToolCalls =
@@ -379,24 +398,36 @@ public sealed partial class Ai
                     );
                 }),
             ],
-            FinishReason = StringOf(choice["finish_reason"]) ?? "",
+            FinishReason = finish ?? "",
             Usage = ChatUsageOf(body),
             Body = body,
         };
+        if (!HasOutput(!string.IsNullOrEmpty(reply.Text), reply.ToolCalls))
+            throw UpstreamError("Incomplete chat reply.");
+        return reply;
     }
 
-    internal static ChatUsage ChatUsageOf(JsonNode? body) =>
-        new(
-            Tokens(body, "prompt_tokens"),
-            Tokens(body, "completion_tokens"),
-            Usage(body, "energy_tev"),
-            BillingPending(body)
+    internal static ChatUsage ChatUsageOf(JsonNode? body, ChatUsage previous = default)
+    {
+        if (body?["usage"] is not JsonObject fields)
+            return previous;
+        return new(
+            fields["prompt_tokens"] is null ? previous.PromptTokens : Tokens(body, "prompt_tokens"),
+            fields["completion_tokens"] is null
+                ? previous.CompletionTokens
+                : Tokens(body, "completion_tokens"),
+            fields["energy_tev"] is null ? previous.EnergyTev : Usage(body, "energy_tev"),
+            fields["billing_pending"] is null ? previous.BillingPending : BillingPending(body)
         );
+    }
 
     private static EmbedReply ParseEmbedReply(JsonNode? body)
     {
         var embeddings = ArrayOf(body, "data")?.Select(item => ArrayOf(item, "embedding")).ToList();
-        if (embeddings is null || !embeddings.All(vector => vector?.All(IsNumber) ?? false))
+        if (
+            embeddings is not { Count: > 0 }
+            || !embeddings.All(vector => vector is { Count: > 0 } && vector.All(IsNumber))
+        )
         {
             throw UpstreamError("The provider returned no embeddings.");
         }

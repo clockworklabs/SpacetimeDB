@@ -56,6 +56,8 @@ public class AiTests
                 Assert.Equal(text.ToString(), reply.Text);
                 Assert.Equal(new ToolCall("a", "get", "{}"), Assert.Single(reply.ToolCalls));
                 Assert.Equal(2, reply.Usage.EnergyTev);
+                Assert.Equal(3UL, reply.Usage.PromptTokens);
+                Assert.Equal(4UL, reply.Usage.CompletionTokens);
             }
             else
                 Assert.True(chat.Reply().UnwrapOrThrow().Usage.BillingPending);
@@ -80,6 +82,38 @@ public class AiTests
         stream.Dispose();
         Assert.Equal(1, closed);
         Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Fact]
+    public void HttpStreamReturnsHeadersThenBody()
+    {
+        var http = new HttpClient(_ => new HttpResponse(
+            403,
+            HttpVersion.Http11,
+            [],
+            HttpBody.FromString("error")
+        ));
+        using var stream = http.SendStreaming(new HttpRequest { Uri = "https://example.test/" })
+            .UnwrapOrThrow();
+        Assert.Equal(403, stream.Response.StatusCode);
+        Assert.Empty(stream.Response.Body.Bytes);
+        Assert.Equal("error"u8.ToArray(), stream.ReadNext().UnwrapOrThrow());
+        Assert.Null(stream.ReadNext().UnwrapOrThrow());
+        Assert.Null(stream.ReadNext().UnwrapOrThrow());
+    }
+
+    [Fact]
+    public void HttpStreamClosesOnError()
+    {
+        var closed = 0;
+        using var stream = new HttpStream(
+            default,
+            () => throw new HttpError("failed"),
+            () => closed++
+        );
+        Assert.Equal("failed", stream.ReadNext().Match<string?>(_ => null, e => e.Message));
+        Assert.Null(stream.ReadNext().UnwrapOrThrow());
+        Assert.Equal(1, closed);
     }
 
     [Fact]
@@ -119,6 +153,20 @@ public class AiTests
             Extra = JsonNode.Parse(extra)!.AsObject(),
         };
         var result = Call("{}", ai => ai.Chat(request));
+        Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
+        Assert.Null(sent);
+    }
+
+    [Fact]
+    public void RejectBase64BeforeSending()
+    {
+        var request = new EmbedRequest
+        {
+            Model = "a/b",
+            Input = ["hi"],
+            Extra = new() { ["encoding_format"] = "base64" },
+        };
+        var result = Call("{}", ai => ai.Embed(request));
         Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
         Assert.Null(sent);
     }
@@ -187,7 +235,8 @@ public class AiTests
             ResponseFormat = new JsonObject { ["type"] = "json_object" },
             Extra = new() { ["top_p"] = 0.5, ["seed"] = 8 },
         };
-        Call("""{"choices":[{"message":{}}]}""", ai => ai.Chat(request)).UnwrapOrThrow();
+        Call("""{"choices":[{"message":{"content":"ok"}}]}""", ai => ai.Chat(request))
+            .UnwrapOrThrow();
         AssertSent(
             """
             {"model":"a/b","messages":[{"role":"tool","content":"{}","tool_call_id":"c1"}],
@@ -281,6 +330,13 @@ public class AiTests
         "The AI call failed."
     )]
     [InlineData(502, "<html>", "upstream_error", "The AI call failed.")]
+    [InlineData(200, """{"choices":[{"message":{}}],"data":[]}""", "upstream_error", null)]
+    [InlineData(
+        200,
+        """{"choices":[{"message":{"content":"partial"},"finish_reason":"error"}],"data":[{"embedding":[]}]}""",
+        "upstream_error",
+        null
+    )]
     [InlineData(200, "{}", "upstream_error", null)]
     [InlineData(200, """{"choices":[{"message":"x"}],"data":{}}""", "upstream_error", null)]
     [InlineData(200, """{"data":[{"embedding":[0.5,null]}]}""", "upstream_error", null)]

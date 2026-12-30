@@ -225,14 +225,19 @@ export function makeAi(
       }
     },
     embed({ extra, ...fields }: EmbedRequest): EmbedReply {
+      if (extra?.encoding_format != null && extra.encoding_format !== 'float')
+        throw new AiError(
+          'invalid_request',
+          'Only float embeddings are supported.'
+        );
       const body = post('embeddings', { ...fields, ...extra });
       const data = body?.data;
       const embeddings = Array.isArray(data)
         ? data.map((item: any) => item?.embedding)
         : undefined;
       const isVector = (v: unknown) =>
-        Array.isArray(v) && v.every(x => typeof x === 'number');
-      if (!embeddings?.every(isVector)) {
+        Array.isArray(v) && v.length > 0 && v.every(Number.isFinite);
+      if (!embeddings?.length || !embeddings.every(isVector)) {
         throw new AiError(
           'upstream_error',
           'The provider returned no embeddings.'
@@ -266,21 +271,38 @@ function replyError(error: any, status: number, direct: boolean) {
   return new AiError(string(error?.code) || 'upstream_error', message);
 }
 
+function hasOutput(text: string | null, tools: ToolCall[]) {
+  return (
+    (!!text || tools.length > 0) &&
+    tools.every(t => t.id && t.name && t.arguments)
+  );
+}
+
 function chatReply(body: any): ChatReply {
   const choice = body?.choices?.[0];
-  if (typeof choice?.message !== 'object' || choice.message === null) {
-    throw new AiError('upstream_error', 'The provider returned no message.');
+  const message = choice?.message;
+  const text = typeof message?.content === 'string' ? message.content : null;
+  const tools = (
+    Array.isArray(message?.tool_calls) ? message.tool_calls : []
+  ).map((call: any) => ({
+    id: string(call?.id),
+    name: string(call?.function?.name),
+    arguments: string(call?.function?.arguments),
+  }));
+  if (
+    !Array.isArray(body?.choices) ||
+    body.choices.length !== 1 ||
+    (choice?.index !== undefined && choice.index !== 0) ||
+    (choice?.finish_reason != null &&
+      (!string(choice.finish_reason).trim() ||
+        choice.finish_reason === 'error')) ||
+    !hasOutput(text, tools)
+  ) {
+    throw new AiError('upstream_error', 'Invalid chat reply.');
   }
-  const { content, tool_calls } = choice.message;
   return {
-    text: typeof content === 'string' ? content : null,
-    tool_calls: (Array.isArray(tool_calls) ? tool_calls : []).map(
-      (call: any) => ({
-        id: string(call?.id),
-        name: string(call?.function?.name),
-        arguments: string(call?.function?.arguments),
-      })
-    ),
+    text,
+    tool_calls: tools,
     finish_reason: string(choice.finish_reason),
     usage: chatUsage(body.usage),
     body,
@@ -303,16 +325,19 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
     .toLowerCase();
   if (!response.ok || type === 'application/json') {
     let body = '';
-    for (const chunk of response) {
-      body += decoder.decode(chunk, { stream: true });
-      if (body.length > 1024 * 1024)
-        throw new AiError('upstream_error', 'Response too large.');
-    }
+    let size = 0;
     let error;
     try {
+      for (const chunk of response) {
+        size += chunk.byteLength;
+        if (size > 1024 * 1024)
+          throw new AiError('upstream_error', 'Response too large.');
+        body += decoder.decode(chunk, { stream: true });
+      }
       error = JSON.parse(body + decoder.decode())?.error;
-    } catch {
-      // A proxy may return an HTML error page.
+    } catch (cause) {
+      if (cause instanceof AiError) throw cause;
+      // A proxy may return an HTML error page or invalid UTF-8.
     }
     throw replyError(error, response.status, direct);
   }
@@ -320,23 +345,38 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
   let reply: ChatReply | undefined;
   function* read() {
     let pending = '';
+    let size = 0;
+    let separator = '';
+    const encoder = new TextEncoder();
     let text: string | null = null;
     let reason = '';
     const tools: ToolCall[] = [];
-    let usage;
+    let usage = {};
     let last;
     try {
       for (const bytes of response) {
-        const events = (
-          pending + decoder.decode(bytes, { stream: true })
+        // Only a partial blank line can join the next chunk to form a separator.
+        const parts = (
+          separator + decoder.decode(bytes, { stream: true })
         ).split(/\r?\n\r?\n/);
-        pending = events.pop()!;
-        if (
-          pending.length > 1024 * 1024 ||
-          events.some(event => event.length > 1024 * 1024)
-        )
-          throw new AiError('upstream_error', 'Chat event too large.');
-        for (const event of events) {
+        for (let i = 0; i < parts.length; i++) {
+          let part = parts[i];
+          const partial = i === parts.length - 1;
+          if (partial) {
+            separator = part.match(/(?:\r?\n)?\r?$/)![0];
+            part = part.slice(0, part.length - separator.length);
+          }
+          size += encoder.encode(part).byteLength;
+          if (size > 1024 * 1024) {
+            throw new AiError('upstream_error', 'Chat event too large.');
+          }
+          pending += part;
+          if (partial) {
+            break;
+          }
+          const event = pending;
+          pending = '';
+          size = 0;
           const data = event
             .split(/\r?\n/)
             .filter(line => line.startsWith('data:'))
@@ -344,7 +384,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
             .join('\n');
           if (!data) continue;
           if (data === '[DONE]') {
-            if (!reason)
+            if (!reason || !hasOutput(text, tools))
               throw new AiError('upstream_error', 'Incomplete chat stream.');
             reply = {
               text,
@@ -364,13 +404,16 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
             !Array.isArray(last.choices) ||
             last.choices.length > 1 ||
             (last.choices.length &&
-              (!choice ||
+              (reason ||
+                !choice ||
+                typeof choice !== 'object' ||
+                Array.isArray(choice) ||
                 (choice.index !== undefined && choice.index !== 0))) ||
             (choice?.finish_reason != null &&
               !string(choice.finish_reason).trim())
           )
             throw new AiError('upstream_error', 'Invalid chat choice.');
-          if (last.usage) usage = last.usage;
+          if (last.usage) usage = { ...usage, ...last.usage };
           reason = string(choice?.finish_reason) || reason;
           const delta = choice?.delta;
           for (const part of delta?.tool_calls ?? []) {

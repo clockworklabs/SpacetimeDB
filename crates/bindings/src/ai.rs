@@ -37,7 +37,14 @@ impl Ai {
     }
 
     pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
-        parse_embed_reply(self.post("embeddings", embed_body(req))?)
+        let body = embed_body(req);
+        if !body["encoding_format"].is_null() && body["encoding_format"] != "float" {
+            return Err(AiError {
+                code: "invalid_request".into(),
+                message: "Only float embeddings are supported.".into(),
+            });
+        }
+        parse_embed_reply(self.post("embeddings", body)?)
     }
 
     /// Reads text as it arrives. The stream owns the response so you can commit between reads.
@@ -385,24 +392,42 @@ fn string(json: &Json) -> String {
     json.as_str().unwrap_or_default().to_owned()
 }
 
-fn chat_usage(usage: &Json) -> ChatUsage {
+fn chat_usage(usage: &Json, previous: ChatUsage) -> ChatUsage {
     ChatUsage {
-        prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
-        completion_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
-        energy_tev: usage["energy_tev"].as_f64().unwrap_or(0.0),
-        billing_pending: usage["billing_pending"] == true,
+        prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(previous.prompt_tokens),
+        completion_tokens: usage["completion_tokens"]
+            .as_u64()
+            .unwrap_or(previous.completion_tokens),
+        energy_tev: usage["energy_tev"].as_f64().unwrap_or(previous.energy_tev),
+        billing_pending: usage["billing_pending"].as_bool().unwrap_or(previous.billing_pending),
+    }
+}
+
+impl ChatReply {
+    fn has_output(&self) -> bool {
+        (self.text.as_ref().is_some_and(|s| !s.is_empty()) || !self.tool_calls.is_empty())
+            && self
+                .tool_calls
+                .iter()
+                .all(|t| !t.id.is_empty() && !t.name.is_empty() && !t.arguments.is_empty())
     }
 }
 
 fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     let choice = &body["choices"][0];
     let message = &choice["message"];
-    if !message.is_object() {
-        return Err(upstream_error("The provider returned no message."));
+    if body["choices"].as_array().is_none_or(|c| c.len() != 1)
+        || choice.get("index").is_some_and(|i| i.as_f64() != Some(0.0))
+        || (!choice["finish_reason"].is_null()
+            && choice["finish_reason"]
+                .as_str()
+                .is_none_or(|s| s == "error" || s.trim().is_empty()))
+    {
+        return Err(upstream_error("Invalid chat choice."));
     }
     let tool_calls = message["tool_calls"].as_array().into_iter().flatten();
     let usage = &body["usage"];
-    Ok(ChatReply {
+    let reply = ChatReply {
         text: message["content"].as_str().map(str::to_owned),
         tool_calls: tool_calls
             .map(|call| ToolCall {
@@ -412,18 +437,23 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
             })
             .collect(),
         finish_reason: string(&choice["finish_reason"]),
-        usage: chat_usage(usage),
+        usage: chat_usage(usage, ChatUsage::default()),
         body,
-    })
+    };
+    if !reply.has_output() {
+        return Err(upstream_error("Incomplete chat reply."));
+    }
+    Ok(reply)
 }
 
 fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
     let vector = |item: &Json| -> Option<Vec<f32>> {
-        let numbers = item["embedding"].as_array()?.iter();
+        let numbers = item["embedding"].as_array().filter(|v| !v.is_empty())?.iter();
         numbers.map(|number| Some(number.as_f64()? as f32)).collect()
     };
     let embeddings = body["data"]
         .as_array()
+        .filter(|data| !data.is_empty())
         .and_then(|data| data.iter().map(vector).collect())
         .ok_or_else(|| upstream_error("The provider returned no embeddings."))?;
     let usage = &body["usage"];
@@ -509,6 +539,14 @@ mod tests {
     }
 
     #[test]
+    fn reject_empty_and_failed_replies() {
+        assert!(parse_chat_reply(json!({"choices":[{"message":{}}]})).is_err());
+        assert!(
+            parse_chat_reply(json!({"choices":[{"message":{"content":"partial"},"finish_reason":"error"}]})).is_err()
+        );
+    }
+
+    #[test]
     fn embeddings_must_be_numbers() {
         let reply = parse_embed_reply(json!({
             "data": [{ "embedding": [0.5, 1] }],
@@ -517,7 +555,13 @@ mod tests {
         .unwrap();
         assert_eq!(reply.embeddings, [[0.5, 1.0]]);
         assert_eq!((reply.usage.prompt_tokens, reply.usage.energy_tev), (2, 0.01));
-        for data in [json!(null), json!([{}]), json!([{ "embedding": [0.5, null] }])] {
+        for data in [
+            json!([]),
+            json!([{"embedding":[]}]),
+            json!(null),
+            json!([{}]),
+            json!([{ "embedding": [0.5, null] }]),
+        ] {
             assert!(parse_embed_reply(json!({ "data": data })).is_err());
         }
     }

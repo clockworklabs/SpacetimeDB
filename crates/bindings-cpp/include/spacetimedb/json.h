@@ -247,7 +247,22 @@ private:
                 if (c == '"') return out;
                 if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
                 if (c != '\\') {
+                    auto lead = static_cast<unsigned char>(c);
                     out += c;
+                    if (lead < 0x80) continue;
+                    if (lead < 0xc2 || lead > 0xf4) return std::nullopt;
+                    int count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+                    // Exclude overlong sequences, surrogates and values above U+10FFFF.
+                    unsigned char low = lead == 0xe0 ? 0xa0 : lead == 0xf0 ? 0x90 : 0x80;
+                    unsigned char high = lead == 0xed ? 0x9f : lead == 0xf4 ? 0x8f : 0xbf;
+                    while (count-- > 0) {
+                        if (pos == text.size()) return std::nullopt;
+                        auto byte = static_cast<unsigned char>(text[pos++]);
+                        if (byte < low || byte > high) return std::nullopt;
+                        out += static_cast<char>(byte);
+                        low = 0x80;
+                        high = 0xbf;
+                    }
                     continue;
                 }
                 if (pos == text.size()) return std::nullopt;

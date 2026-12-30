@@ -378,6 +378,21 @@ public sealed class HttpClient
 #endif
     }
 
+    /// <summary>Read the headers now. Dispose the stream when you finish reading the body.</summary>
+    [Experimental("STDB_UNSTABLE")]
+    public Result<HttpStream, HttpError> SendStreaming(HttpRequest request)
+    {
+        try
+        {
+            return Result<HttpStream, HttpError>.Ok(OpenStream(request));
+        }
+        catch (Exception e)
+        {
+            return Result<HttpStream, HttpError>.Err(e as HttpError ?? new HttpError(e.Message));
+        }
+    }
+
+    [Experimental("STDB_UNSTABLE")]
     [SuppressMessage(
         "Performance",
         "CA1822",
@@ -389,7 +404,10 @@ public sealed class HttpClient
         var response = Send(request).UnwrapOrElse(error => throw error);
         var bytes = response.Body.Bytes;
         return new(
-            response,
+            response with
+            {
+                Body = HttpBody.Empty,
+            },
             () =>
             {
                 var chunk = bytes;
@@ -612,11 +630,39 @@ public sealed class HttpClient
 #endif
 }
 
-internal sealed class HttpStream(HttpResponse response, Func<byte[]?> read, Action close)
-    : IDisposable
+[Experimental("STDB_UNSTABLE")]
+public sealed class HttpStream : IDisposable
 {
-    internal HttpResponse Response { get; } = response;
+    private readonly Func<byte[]?> read;
+    private readonly Action close;
     private bool closed;
+
+    internal HttpStream(HttpResponse response, Func<byte[]?> read, Action close)
+    {
+        Response = response;
+        this.read = read;
+        this.close = close;
+    }
+
+    /// <summary>The status, version and headers. Read the body with ReadNext.</summary>
+    public HttpResponse Response { get; }
+
+    /// <summary>Read one chunk. A null value indicates the end of the body.</summary>
+    public Result<byte[]?, HttpError> ReadNext()
+    {
+        try
+        {
+            var chunk = Read();
+            if (chunk is null)
+                Dispose();
+            return Result<byte[]?, HttpError>.Ok(chunk);
+        }
+        catch (Exception e)
+        {
+            Dispose();
+            return Result<byte[]?, HttpError>.Err(e as HttpError ?? new HttpError(e.Message));
+        }
+    }
 
     internal byte[]? Read() => closed ? null : read();
 

@@ -1,10 +1,10 @@
 [
   {
     "events": [
-      "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi 🌍\"}}]}",
+      "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi 🌍\"}}],\"usage\":{\"prompt_tokens\":3}}",
       "{\"choices\":[{\"delta\":{\"content\":\"!\",\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"get\",\"arguments\":\"{\"}}]}}]}",
       "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
-      "{\"choices\":[],\"usage\":{\"energy_tev\":2}}",
+      "{\"choices\":[],\"usage\":{\"completion_tokens\":4,\"energy_tev\":2}}",
       "[DONE]"
     ],
     "text": "Hi 🌍!",
@@ -12,7 +12,7 @@
   },
   {
     "events": [
-      "{\"choices\":[{\"finish_reason\":\"stop\"}],\"usage\":{\"billing_pending\":true}}",
+      "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{\"billing_pending\":true}}",
       "[DONE]"
     ],
     "pending": true
@@ -80,6 +80,36 @@
   {
     "events": [
       "{"
+    ],
+    "error": "upstream_error"
+  },
+  {
+    "events": [
+      "{\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}",
+      "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi 🌍\"}}],\"usage\":{\"prompt_tokens\":3}}",
+      "[DONE]"
+    ],
+    "error": "upstream_error"
+  },
+  {
+    "events": [
+      "{\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}",
+      "{\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}",
+      "[DONE]"
+    ],
+    "error": "upstream_error"
+  },
+  {
+    "events": [
+      "{\"choices\":[{\"finish_reason\":\"stop\"}]}",
+      "[DONE]"
+    ],
+    "error": "upstream_error"
+  },
+  {
+    "events": [
+      "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0}]},\"finish_reason\":\"tool_calls\"}]}",
+      "[DONE]"
     ],
     "error": "upstream_error"
   }

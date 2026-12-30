@@ -101,6 +101,16 @@ test.each([
   ],
   [429, { error: { code: 429, message: {} } }, 'upstream_error', failed],
   [502, '<html>', 'upstream_error', failed],
+  [200, { choices: [{ message: {} }], data: [] }, 'upstream_error', undefined],
+  [
+    200,
+    {
+      choices: [{ message: { content: 'partial' }, finish_reason: 'error' }],
+      data: [{ embedding: [] }],
+    },
+    'upstream_error',
+    undefined,
+  ],
   [200, {}, 'upstream_error', undefined],
   [200, { choices: [{ message: 'x' }], data: {} }, 'upstream_error', undefined],
   [200, { data: [{ embedding: [0.5, null] }] }, 'upstream_error', undefined],
@@ -161,7 +171,10 @@ test.each([
   }
 );
 
-function streamAi(input: string, contentType = 'text/event-stream') {
+function streamAi(
+  input: string | Uint8Array,
+  contentType = 'text/event-stream'
+) {
   const close = vi.fn();
   const fetchStreaming = vi.fn(() => ({
     ok: true,
@@ -171,6 +184,11 @@ function streamAi(input: string, contentType = 'text/event-stream') {
     close,
     *[Symbol.iterator]() {
       try {
+        if (typeof input !== 'string') {
+          for (let i = 0; i < input.length; i += 1024)
+            yield input.subarray(i, i + 1024);
+          return;
+        }
         for (const byte of new TextEncoder().encode(input))
           yield Uint8Array.of(byte);
       } finally {
@@ -282,7 +300,45 @@ test.each(fixtures)('chat stream fixture %#', fixture => {
         { id: 'a', name: 'get', arguments: '{}' },
       ]);
       expect(reply.usage.energy_tev).toBe(fixture.energy);
+      expect(reply.usage).toMatchObject({
+        prompt_tokens: 3,
+        completion_tokens: 4,
+      });
     } else expect(reply.usage.billing_pending).toBe(true);
   }
   expect(close).toHaveBeenCalledOnce();
+});
+
+test('rejects base64 before sending', () => {
+  const { ai, fetch } = aiWithReply({});
+  expect(() =>
+    ai.embed({
+      model: 'm',
+      input: ['hi'],
+      extra: { encoding_format: 'base64' },
+    })
+  ).toThrow(AiError);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('reports malformed UTF-8 in a JSON error as an AI error', () => {
+  const { ai, close } = streamAi(Uint8Array.of(255), 'application/json');
+  expect(() => ai.chatStream({ model: 'm', messages: [user] })).toThrow(
+    AiError
+  );
+  expect(close).toHaveBeenCalledOnce();
+});
+test.each([0, 1])('counts event bytes at the limit plus %i', extra => {
+  const encoder = new TextEncoder();
+  const event =
+    'data: {"choices":[{"delta":{"content":"🌍"},"finish_reason":"stop"}]}';
+  const bytes = encoder.encode(
+    event +
+      ' '.repeat(1024 * 1024 - encoder.encode(event).length + extra) +
+      '\n\ndata: [DONE]\n\n'
+  );
+  const { ai } = streamAi(bytes);
+  const stream = ai.chatStream({ model: 'm', messages: [user] });
+  if (extra) expect(() => stream.reply()).toThrow(AiError);
+  else expect(stream.reply().text).toBe('🌍');
 });

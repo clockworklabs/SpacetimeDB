@@ -196,14 +196,25 @@ inline uint64_t token_count(const Json& body, const char* name) {
     return count > 0 && count < 1e18 ? static_cast<uint64_t>(count) : 0;
 }
 
-inline ChatUsage chat_usage(const Json& body) {
-    return {token_count(body, "prompt_tokens"), token_count(body, "completion_tokens"),
-            usage(body, "energy_tev"), body["usage"]["billing_pending"].is_true()};
+inline ChatUsage chat_usage(const Json& body, ChatUsage previous = {}) {
+    const auto& fields = body["usage"];
+    if (!fields["prompt_tokens"].is_null()) previous.prompt_tokens = token_count(body, "prompt_tokens");
+    if (!fields["completion_tokens"].is_null()) previous.completion_tokens = token_count(body, "completion_tokens");
+    if (!fields["energy_tev"].is_null()) previous.energy_tev = usage(body, "energy_tev");
+    if (!fields["billing_pending"].is_null()) previous.billing_pending = fields["billing_pending"].is_true();
+    return previous;
+}
+
+inline bool has_output(const ChatReply& reply) {
+    if ((!reply.text || reply.text->empty()) && reply.tool_calls.empty()) return false;
+    return std::all_of(reply.tool_calls.begin(), reply.tool_calls.end(), [](const ToolCall& tool) {
+        return !tool.id.empty() && !tool.name.empty() && !tool.arguments.empty();
+    });
 }
 
 inline AiResult<ChatReply> parse_chat_reply(Json body) {
     const auto& choices = body["choices"].items();
-    if (choices.empty() || !choices[0]["message"].is_object()) {
+    if (choices.size() != 1 || !choices[0]["message"].is_object()) {
         return AiResult<ChatReply>::err(upstream_error("The provider returned no message."));
     }
     const Json& message = choices[0]["message"];
@@ -217,16 +228,20 @@ inline AiResult<ChatReply> parse_chat_reply(Json body) {
                                     call["function"]["name"].as_string().value_or(""),
                                     call["function"]["arguments"].as_string().value_or("")});
     }
+    if (!has_output(reply) || reply.finish_reason == "error" ||
+        (!choices[0]["index"].is_null() && choices[0]["index"].as_number() != 0) ||
+        (!choices[0]["finish_reason"].is_null() && reply.finish_reason.find_first_not_of(" \r\n\t") == std::string::npos))
+        return AiResult<ChatReply>::err(upstream_error("Invalid chat reply."));
     reply.body = std::move(body);
     return AiResult<ChatReply>::ok(std::move(reply));
 }
 
 inline AiResult<EmbedReply> parse_embed_reply(Json body) {
     auto error = AiResult<EmbedReply>::err(upstream_error("The provider returned no embeddings."));
-    if (!body["data"].is_array()) return error;
+    if (body["data"].items().empty()) return error;
     EmbedReply reply{.usage = {token_count(body, "prompt_tokens"), usage(body, "energy_tev"), body["usage"]["billing_pending"].is_true()}};
     for (const auto& item : body["data"].items()) {
-        if (!item["embedding"].is_array()) return error;
+        if (item["embedding"].items().empty()) return error;
         std::vector<float> embedding;
         for (const auto& value : item["embedding"].items()) {
             auto number = value.as_number();
@@ -341,7 +356,8 @@ public:
     Next next() {
         while (!done_) {
             auto end = pending_.find("\n\n");
-            if (std::min(end, pending_.size()) > 1024 * 1024)
+            auto size = end == std::string::npos ? pending_.size() - pending_.ends_with('\n') : end;
+            if (size > 1024 * 1024)
                 return fail(detail::upstream_error("Chat event too large."));
             if (end == std::string::npos) {
                 auto chunk = stream_.read();
@@ -356,7 +372,8 @@ public:
             pending_.erase(0, end + 2);
             if (data.empty()) continue;
             if (data == "[DONE]") {
-                if (reply_.finish_reason.empty()) return fail(detail::upstream_error("Incomplete chat stream."));
+                if (reply_.finish_reason.empty() || !detail::has_output(reply_))
+                    return fail(detail::upstream_error("Incomplete chat stream."));
                 done_ = true;
                 close();
                 break;
@@ -366,13 +383,13 @@ public:
             reply_.body = std::move(*parsed);
             const auto& chunk = reply_.body;
             if (!chunk["error"].is_null()) return fail(detail::reply_error(chunk["error"], 502, direct_));
-            if (chunk["usage"].is_object()) reply_.usage = detail::chat_usage(chunk);
+            if (chunk["usage"].is_object()) reply_.usage = detail::chat_usage(chunk, reply_.usage);
             const auto& choices = chunk["choices"].items();
             if (!chunk["choices"].is_array() || choices.size() > 1)
                 return fail(detail::upstream_error("Invalid chat choice."));
             if (choices.empty()) continue;
             const auto& choice = choices.front();
-            if (!choice.is_object() || (!choice["index"].is_null() && choice["index"].as_number() != 0))
+            if (!reply_.finish_reason.empty() || !choice.is_object() || (!choice["index"].is_null() && choice["index"].as_number() != 0))
                 return fail(detail::upstream_error("Invalid chat choice."));
             if (!choice["finish_reason"].is_null()) {
                 auto reason = choice["finish_reason"].as_string().value_or("");
@@ -461,7 +478,11 @@ public:
     }
 
     AiResult<EmbedReply> embed(const EmbedRequest& request) {
-        auto reply = post("embeddings", detail::embed_body(request));
+        auto body = detail::embed_body(request);
+        const auto& format = body["encoding_format"];
+        if (!format.is_null() && format.as_string() != "float")
+            return AiResult<EmbedReply>::err({"invalid_request", "Only float embeddings are supported."});
+        auto reply = post("embeddings", body);
         return reply.is_ok() ? detail::parse_embed_reply(std::move(reply.unwrap()))
                              : AiResult<EmbedReply>::err(reply.unwrap_err());
     }

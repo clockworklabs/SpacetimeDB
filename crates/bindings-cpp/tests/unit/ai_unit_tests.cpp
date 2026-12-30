@@ -83,7 +83,7 @@ TEST_CASE(ai_errors_keep_their_code) {
     ASSERT_TRUE(ai::detail::parse_chat_reply(Json()).is_err());
 
     auto negative = ai::detail::parse_chat_reply(
-        json(R"({"choices":[{"message":{}}],"usage":{"prompt_tokens":-1,"completion_tokens":1e300}})")).unwrap();
+        json(R"({"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":-1,"completion_tokens":1e300}})")).unwrap();
     ASSERT_TRUE(negative.usage.prompt_tokens == 0 && negative.usage.completion_tokens == 0);
 }
 
@@ -122,6 +122,10 @@ int opens;
 int closes;
 bool split;
 bool json_response;
+}
+
+extern "C" Status procedure_http_request(const uint8_t*, size_t, const uint8_t*, size_t, BytesSource[2]) {
+    throw std::runtime_error("Unexpected HTTP request");
 }
 
 extern "C" Status procedure_http_stream_open(const uint8_t*, size_t, const uint8_t* body, size_t len, BytesSource out[2]) {
@@ -189,10 +193,24 @@ TEST_CASE(ai_stream_cases) {
                 ASSERT_EQ(*text, reply.text.value());
                 ASSERT_EQ(std::string("{}"), reply.tool_calls.at(0).arguments);
                 ASSERT_EQ(2.0, reply.usage.energy_tev);
+                ASSERT_TRUE(reply.usage.prompt_tokens == 3 && reply.usage.completion_tokens == 4);
             } else {
                 ASSERT_TRUE(answer.unwrap().usage.billing_pending);
             }
         }
+    }
+}
+
+TEST_CASE(ai_rejects_empty_or_failed_replies) {
+    ASSERT_TRUE(ai::detail::parse_chat_reply(json(R"({"choices":[{"message":{}}]})")).is_err());
+    ASSERT_TRUE(ai::detail::parse_chat_reply(json(R"({"choices":[{"message":{"content":"partial"},"finish_reason":"error"}]})")).is_err());
+    ASSERT_TRUE(ai::detail::parse_embed_reply(json(R"({"data":[]})")).is_err());
+    ASSERT_TRUE(ai::detail::parse_embed_reply(json(R"({"data":[{"embedding":[]}]})")).is_err());
+}
+
+TEST_CASE(ai_rejects_invalid_utf8) {
+    for (auto bytes : {"\x80", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82"}) {
+        ASSERT_TRUE(!Json::parse(std::string("\"") + bytes + "\""));
     }
 }
 
@@ -215,6 +233,8 @@ TEST_CASE(ai_invalid_options_fail_before_sending) {
         auto result = Ai{}.chat_stream(request);
         ASSERT_EQ(std::string("invalid_request"), result.unwrap_err().code);
     }
+    EmbedRequest base64{.extra = json(R"({"encoding_format":"base64"})")};
+    ASSERT_EQ(std::string("invalid_request"), Ai{}.embed(base64).unwrap_err().code);
     ASSERT_EQ(before, opens);
 }
 
