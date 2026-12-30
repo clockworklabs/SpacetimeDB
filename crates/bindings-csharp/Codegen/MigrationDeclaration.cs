@@ -62,10 +62,9 @@ internal record MigrationDeclaration
         (droppedDeclaration, droppedVisibility) = dropped switch
         {
             null => ("internal static partial class Dropped", "internal"),
-            _ when dropped.TypeKind != Microsoft.CodeAnalysis.TypeKind.Class || !IsPartial(dropped) => (
-                null,
-                null
-            ),
+            _
+                when dropped.TypeKind != Microsoft.CodeAnalysis.TypeKind.Class
+                    || !IsPartial(dropped) => (null, null),
             _ => (
                 "partial class Dropped",
                 dropped.DeclaredAccessibility switch
@@ -115,9 +114,9 @@ internal record MigrationDeclaration
             ? ""
             : $$"""
 
-                /// <summary>The old schema's tables that this migration drops. They're read-only.</summary>
-                {{droppedVisibility}} global::{{FullName}}.Dropped.Local Dropped { get; } = new();
-            """;
+                    /// <summary>The old schema's tables that this migration drops. They're read-only.</summary>
+                    {{droppedVisibility}} global::{{FullName}}.Dropped.Local Dropped { get; } = new();
+                """;
         var extensions = new Scope.Extensions(scope, FullName);
         extensions.Contents.Append(
             $$"""
