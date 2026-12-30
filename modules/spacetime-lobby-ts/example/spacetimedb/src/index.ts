@@ -667,7 +667,6 @@ export const findDuel = spacetimedb.reducer({}, ctx => {
   const result = lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: DUEL_POOL,
     subject,
-    matchSize: MATCH_SIZE,
     ratingPool: RATING_POOL,
     attributesJson: JSON.stringify({ shipClass: p.shipClass.tag }),
     ttlSeconds: 120,
@@ -687,7 +686,6 @@ export const fallbackToAi = spacetimedb.reducer({}, ctx => {
   lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: AI_DUEL_POOL,
     subject,
-    matchSize: MATCH_SIZE,
     ratingPool: AI_DUEL_POOL,
     attributesJson: JSON.stringify({ shipClass: p.shipClass.tag }),
     ttlSeconds: 120,
@@ -695,7 +693,6 @@ export const fallbackToAi = spacetimedb.reducer({}, ctx => {
   const result = lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: AI_DUEL_POOL,
     subject: AI_SUBJECT,
-    matchSize: MATCH_SIZE,
     ratingPool: AI_DUEL_POOL,
     attributesJson: JSON.stringify({ shipClass: aiPilot.shipClass.tag }),
     ttlSeconds: 120,

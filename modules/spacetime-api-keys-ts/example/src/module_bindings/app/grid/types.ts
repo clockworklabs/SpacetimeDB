@@ -20,17 +20,6 @@ export const CellState = __t.object("CellState", {
 });
 export type CellState = __Infer<typeof CellState>;
 
-export const EntityPath = __t.object("EntityPath", {
-  entityId: __t.u64(),
-  gridId: __t.u64(),
-  get cells() {
-    return __t.array(PathCell);
-  },
-  cost: __t.i32(),
-  computedAt: __t.timestamp(),
-});
-export type EntityPath = __Infer<typeof EntityPath>;
-
 export const Grid = __t.object("Grid", {
   id: __t.u64(),
   ownerUserId: __t.string(),
@@ -60,10 +49,4 @@ export const GridEntity = __t.object("GridEntity", {
   updatedAt: __t.timestamp(),
 });
 export type GridEntity = __Infer<typeof GridEntity>;
-
-export const PathCell = __t.object("PathCell", {
-  x: __t.i32(),
-  y: __t.i32(),
-});
-export type PathCell = __Infer<typeof PathCell>;
 

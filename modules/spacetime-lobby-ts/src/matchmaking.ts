@@ -11,7 +11,6 @@ const RANKED_MAX_BAND = 800;
 
 type RankedTicket = {
   rating?: number | undefined;
-  ratingPool?: string | undefined;
   createdAt: { microsSinceUnixEpoch: bigint };
 };
 
@@ -25,61 +24,27 @@ export function rankedBand(ticket: RankedTicket, now: bigint): number {
   return Math.min(RANKED_MAX_BAND, RANKED_INITIAL_BAND + extra);
 }
 
-/**
- * Picks `matchSize` tickets for the oldest anchor that can fill a match inside
- * its rating band, taking the closest ratings first. `queued` is oldest first.
- */
+// The queue index supplies one rating pool in arrival order.
 export function rankedSelection<T extends RankedTicket>(
   queued: T[],
-  matchSize: number,
   now: bigint
 ): T[] | undefined {
-  const ratingOf = (ticket: T) => ticket.rating ?? DEFAULT_RATING;
-  const isOlder = (a: T, b: T) =>
-    a.createdAt.microsSinceUnixEpoch < b.createdAt.microsSinceUnixEpoch;
-
-  const pools = new Map<string | undefined, T[]>();
-  for (const ticket of queued) {
-    const pool = pools.get(ticket.ratingPool);
-    if (pool) pool.push(ticket);
-    else pools.set(ticket.ratingPool, [ticket]);
-  }
-  const position = new Map<T, number>();
-  for (const pool of pools.values()) {
-    pool.sort(
-      (a, b) =>
-        ratingOf(a) - ratingOf(b) ||
-        (isOlder(a, b) ? -1 : isOlder(b, a) ? 1 : 0)
-    );
-    pool.forEach((ticket, index) => position.set(ticket, index));
-  }
-
+  const rating = (ticket: T) => ticket.rating ?? DEFAULT_RATING;
+  const sorted = [...queued].sort((a, b) => rating(a) - rating(b));
+  const position = new Map(sorted.map((ticket, i) => [ticket, i]));
   for (const anchor of queued) {
-    const pool = pools.get(anchor.ratingPool)!;
-    if (pool.length < matchSize) continue;
-    const anchorRating = ratingOf(anchor);
-    const band = rankedBand(anchor, now);
-    const picked = [anchor];
-    let low = position.get(anchor)! - 1;
-    let high = position.get(anchor)! + 1;
-    while (picked.length < matchSize) {
-      const left = low >= 0 ? pool[low] : undefined;
-      const right = high < pool.length ? pool[high] : undefined;
-      const leftGap = left ? anchorRating - ratingOf(left) : Infinity;
-      const rightGap = right ? ratingOf(right) - anchorRating : Infinity;
-      if (Math.min(leftGap, rightGap) > band) break;
-      if (
-        leftGap < rightGap ||
-        (leftGap === rightGap && isOlder(left!, right!))
-      ) {
-        picked.push(left!);
-        low--;
-      } else {
-        picked.push(right!);
-        high++;
-      }
-    }
-    if (picked.length === matchSize) return picked;
+    const i = position.get(anchor)!;
+    const left = sorted[i - 1];
+    const right = sorted[i + 1];
+    const lower = left ? rating(anchor) - rating(left) : Infinity;
+    const higher = right ? rating(right) - rating(anchor) : Infinity;
+    if (Math.min(lower, higher) > rankedBand(anchor, now)) continue;
+    const pickLeft =
+      lower < higher ||
+      (lower === higher &&
+        left.createdAt.microsSinceUnixEpoch <
+          right.createdAt.microsSinceUnixEpoch);
+    return [anchor, pickLeft ? left : right];
   }
   return undefined;
 }

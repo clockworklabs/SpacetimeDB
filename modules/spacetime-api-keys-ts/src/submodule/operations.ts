@@ -65,6 +65,13 @@ export type VerifyApiKeyArgs = {
   action?: string | undefined;
 };
 
+type DenialReason =
+  | 'invalid_key'
+  | 'unknown_key'
+  | 'revoked'
+  | 'expired'
+  | 'scope_denied';
+
 export type ApiKeyVerifyResult =
   | {
       allowed: true;
@@ -75,7 +82,7 @@ export type ApiKeyVerifyResult =
       scopes: string[];
       metadataJson: string | undefined;
     }
-  | { allowed: false; reason: string; prefix: string | undefined };
+  | { allowed: false; reason: DenialReason; prefix: string | undefined };
 
 function throwSenderError(message: string): never {
   throw new SenderError(message);
@@ -316,7 +323,7 @@ function denied(
     prefix?: string | undefined;
     ownerSubject?: string | undefined;
     action: string;
-    reason: string;
+    reason: DenialReason;
     record?: boolean | undefined;
   }
 ): ApiKeyVerifyResult {
@@ -643,10 +650,19 @@ const apiKeysSweepArgs: { arg: typeof apiKeySweepTick.rowType } = {
   arg: apiKeySweepTick.rowType,
 };
 /**
- * Deletes bounded batches of usage rows and of revoked or expired keys older
- * than the retention window.
+ * Marks idle keys as expired and removes old records in bounded batches.
  */
 export function sweep(ctx: WriteCtx): void {
+  const expired = new Range(
+    { tag: 'included', value: new Timestamp(0n) },
+    { tag: 'included', value: ctx.timestamp }
+  );
+  for (const row of takeRows(
+    ctx.db.apiKey.byStatusExpiresAt.filter([ApiKeyStatus.Active, expired]),
+    SWEEP_BATCH
+  ))
+    markExpired(ctx, row);
+
   const retention =
     ctx.db.apiKeyConfig.singleton.find(true)?.retentionSeconds ??
     DEFAULT_RETENTION_SECONDS;

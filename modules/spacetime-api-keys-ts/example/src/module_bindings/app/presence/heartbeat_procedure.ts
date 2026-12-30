@@ -18,6 +18,5 @@ export const params = {
   status: __t.option(__t.string()),
   activity: __t.option(__t.string()),
   payloadJson: __t.option(__t.string()),
-  ttlSeconds: __t.option(__t.u32()),
 };
 export const returnType = PresenceHeartbeatResult

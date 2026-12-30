@@ -80,8 +80,8 @@ conn.subscriptionBuilder().subscribe([tables.myRoomPresence]);
 
 Submodule operations:
 
-- `heartbeat({ status, activity, payloadJson, ttlSeconds })` records the
-  caller's presence in the global scope, keyed by its identity.
+- `heartbeat({ status, activity, payloadJson })` records the
+  caller's global presence for the duration set by the host.
 - `clear_presence()` removes the caller's global presence across all tabs.
   Use it for an explicit sign-out. When a tab closes, let the entry expire
   after the last tab stops sending heartbeats.

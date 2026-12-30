@@ -7,12 +7,7 @@ import {
   type TransactionCtx,
   type ViewCtx,
 } from 'spacetimedb/server';
-import {
-  cellStateRow,
-  entityPathRow,
-  gridEntityRow,
-  gridRow,
-} from '../rows.js';
+import { cellStateRow, gridEntityRow, gridRow } from '../rows.js';
 
 const gridOptions = { name: 'grid', public: false };
 export const grid: ReturnType<
@@ -43,21 +38,14 @@ export const gridEntity: ReturnType<
   typeof table<typeof gridEntityRow, typeof gridEntityOptions>
 > = table(gridEntityOptions, gridEntityRow);
 
-const entityPathOptions = { name: 'entity_path', public: false };
-export const entityPath: ReturnType<
-  typeof table<typeof entityPathRow, typeof entityPathOptions>
-> = table(entityPathOptions, entityPathRow);
-
 const tables: {
   grid: typeof grid;
   cellState: typeof cellState;
   gridEntity: typeof gridEntity;
-  entityPath: typeof entityPath;
 } = {
   grid,
   cellState,
   gridEntity,
-  entityPath,
 };
 export const spacetimedb: ReturnType<typeof schema<typeof tables>> =
   schema(tables);

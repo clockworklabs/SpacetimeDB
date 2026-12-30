@@ -51,7 +51,6 @@ export const findDuel = spacetimedb.reducer({}, ctx => {
   lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: 'duel',
     subject: userIdFor(ctx),
-    matchSize: 2,
     attributesJson: JSON.stringify({ region: 'iad' }),
   });
 });
@@ -108,7 +107,9 @@ Views:
 - `my_lobby_ratings`
 - `my_lobby_rooms`
 - `my_lobby_room_seats`
-- `lobby_queue_summary`
+- `lobby_queue_summary` counts up to 5,000 queued tickets, 5,000 ready rooms,
+  and 5,000 active rooms across all pools. When `partial` is true, some pools
+  or counts may be missing.
 - `lobby_ranked_leaderboard`: up to 500 ratings ordered by rating pool, then
   rating.
 - `lobby_admin_tickets`
@@ -118,7 +119,7 @@ Views:
 
 Host helpers, called with `ctx.as.lobby` or `tx.as.lobby`:
 
-- `joinQueueForSubject`, `joinRankedQueueForSubject` (`matchSize` must be 2),
+- `joinQueueForSubject`, `joinRankedQueueForSubject` (two players),
   and `cancelTicketForSubject`. Both joins return the new ticket and, if it
   matched, its room.
 - `joinRoomForSubject` and `leaveRoomForSubject`.
@@ -142,8 +143,7 @@ Matching is deterministic:
 - tickets match only within the same `pool`
 - tickets match only with the same `matchSize`
 - tickets match only with the same ranked or unranked queue
-- an indexed `(pool, status, ranked, matchSize, createdAt)` scan selects the
-  oldest unexpired tickets
+- the queue index selects the oldest unexpired tickets in each rating pool
 - matched tickets create one room and one reserved seat per ticket
 - rooms become `Active` when every reserved seat joins
 

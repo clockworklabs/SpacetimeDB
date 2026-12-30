@@ -35,6 +35,11 @@ const apiKeyOptions = {
       columns: ['ownerSubject', 'status'],
     } as const,
     {
+      accessor: 'byStatusExpiresAt',
+      algorithm: 'btree',
+      columns: ['status', 'expiresAt'],
+    } as const,
+    {
       accessor: 'byStatusUpdatedAt',
       algorithm: 'btree',
       columns: ['status', 'updatedAt'],

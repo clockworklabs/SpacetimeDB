@@ -151,7 +151,7 @@ process.stdout.write('\nDijkstra tests\n');
 // 8. 5x5 open grid, range = 2 -> 13 cells (manhattan disk).
 {
   const g = buildGrid(['.....', '.....', '.....', '.....', '.....']);
-  const r = dijkstra({
+  const { cells: r } = dijkstra({
     start: { x: 2, y: 2 },
     cost: g.cost,
     neighbors: g.neighbors,
@@ -164,10 +164,32 @@ process.stdout.write('\nDijkstra tests\n');
   );
 }
 
+{
+  const g = buildGrid(['....']);
+  const search = (maxExpansions: number) =>
+    dijkstra({
+      start: { x: 0, y: 0 },
+      cost: g.cost,
+      neighbors: g.neighbors,
+      maxCost: 3,
+      maxExpansions,
+    });
+  const partial = search(1);
+  const complete = search(4);
+  check(
+    'expansion limit leaves work pending',
+    partial.limitReached && partial.cells.size === 2
+  );
+  check(
+    'exact budget completes the search',
+    !complete.limitReached && complete.cells.size === 4
+  );
+}
+
 // 9. Range 0 returns only the start.
 {
   const g = buildGrid(['.']);
-  const r = dijkstra({
+  const { cells: r } = dijkstra({
     start: { x: 0, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,
@@ -179,7 +201,7 @@ process.stdout.write('\nDijkstra tests\n');
 // 10. Reachable record carries cost + parent.
 {
   const g = buildGrid(['...', '...', '...']);
-  const r = dijkstra({
+  const { cells: r } = dijkstra({
     start: { x: 0, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,
@@ -197,7 +219,7 @@ process.stdout.write('\nDijkstra tests\n');
 // 11. Wall reduces reachable set.
 {
   const g = buildGrid(['...', '###', '...']);
-  const r = dijkstra({
+  const { cells: r } = dijkstra({
     start: { x: 0, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,

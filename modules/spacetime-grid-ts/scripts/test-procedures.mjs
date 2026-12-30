@@ -37,14 +37,6 @@ function fakeTable() {
       return inserted;
     },
     delete: row => rows.delete(row.id),
-    entityId: {
-      find: entityId => [...rows.values()].find(r => r.entityId === entityId),
-      delete: entityId => {
-        for (const r of [...rows.values()]) {
-          if (r.entityId === entityId) rows.delete(r.id);
-        }
-      },
-    },
   };
 }
 
@@ -55,7 +47,6 @@ function fakeTx() {
       grid: fakeTable(),
       cellState: fakeTable(),
       gridEntity: fakeTable(),
-      entityPath: fakeTable(),
     },
   };
 }
@@ -129,7 +120,6 @@ const gridArgs = {
       startY: 1,
       endX: 1,
       endY: 2,
-      storeFor: undefined,
       maxExpansions: undefined,
     },
     'alice'
@@ -185,7 +175,6 @@ const gridArgs = {
       startY: 0,
       endX: 1,
       endY: 1,
-      storeFor: undefined,
       maxExpansions: undefined,
     },
     'alice'
@@ -211,27 +200,12 @@ const gridArgs = {
   setCellCost(tx, { gridId, x: 2, y: 2, cost: 1, terrain: '' }, 'alice');
   assert.equal(tx.db.cellState.rows.size, 1);
 
-  // Removing an entity deletes its stored path.
-  computePath(
-    tx,
-    {
-      gridId,
-      startX: 0,
-      startY: 0,
-      endX: 0,
-      endY: 2,
-      storeFor: unit,
-      maxExpansions: undefined,
-    },
-    'alice'
-  );
   throwsCode(
     () => removeEntity(tx, { entityId: unit }, 'bob'),
     'grid.entity_not_owner'
   );
   removeEntity(tx, { entityId: unit }, 'alice');
   assert.equal(tx.db.gridEntity.rows.size, 0);
-  assert.equal(tx.db.entityPath.rows.size, 0);
 }
 
 process.stdout.write('grid procedure tests passed\n');

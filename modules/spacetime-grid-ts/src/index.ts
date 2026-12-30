@@ -2,7 +2,6 @@ export {
   gridRow,
   cellStateRow,
   gridEntityRow,
-  entityPathRow,
   pathCell,
   pathResult,
   reachableCell,

@@ -18,7 +18,6 @@ export const errors = {
   notOwner: 'grid.not_owner',
   entityNotFound: 'grid.entity_not_found',
   entityNotOwner: 'grid.entity_not_owner',
-  entityGridMismatch: 'grid.entity_grid_mismatch',
   outOfBounds: 'grid.out_of_bounds',
   moveNotAdjacent: 'grid.move_not_adjacent',
   moveBlocked: 'grid.move_blocked',

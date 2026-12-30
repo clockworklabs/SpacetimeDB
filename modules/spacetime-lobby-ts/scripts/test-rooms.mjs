@@ -95,7 +95,14 @@ const db = {
   },
   lobbyQueueTicket: table('ticketId', {
     bySubjectStatus: ['subject', 'status'],
-    byQueue: ['status', 'ranked', 'pool', 'matchSize', 'createdAt'],
+    byQueue: [
+      'status',
+      'ranked',
+      'pool',
+      'ratingPool',
+      'matchSize',
+      'createdAt',
+    ],
     byStatusExpiresAt: ['status', 'expiresAt'],
     byStatusUpdatedAt: ['status', 'updatedAt'],
   }),
@@ -122,17 +129,12 @@ const tx = {
 const at = seconds => (now = BigInt(seconds) * SECOND);
 const room = id => db.lobbyRoom.roomId.find(id);
 const ticket = id => db.lobbyQueueTicket.ticketId.find(id);
-const rated = (pool, subject) =>
-  joinRankedQueueForSubject(tx, { pool, subject, matchSize: 2 });
+const rated = (pool, subject, ratingPool) =>
+  joinRankedQueueForSubject(tx, { pool, subject, ratingPool });
 const throwsCode = (fn, code) =>
   assert.throws(fn, error => error.message === code);
 
-// Ranked rooms are two-player only, and unranked queues need two players.
-throwsCode(
-  () =>
-    joinRankedQueueForSubject(tx, { pool: 'duel', subject: 'x', matchSize: 3 }),
-  'lobby.invalid_match_size'
-);
+// Unranked queues need at least two players.
 throwsCode(
   () => joinQueueForSubject(tx, { pool: 'solo', subject: 'x', matchSize: 1 }),
   'lobby.invalid_match_size'
@@ -229,10 +231,10 @@ assert.equal(
 );
 
 // Busy ranked pools cannot keep later pools out of the next sweep.
-for (let i = 0; i < 500; i++) rated(`a${i}`, `player${i}`);
+for (let i = 0; i < 500; i++) rated('duels', `player${i}`, `a${i}`);
 db.lobbySubjectRating.insert({ ratingId: '4:last3:far', rating: 1150 });
-const waiting = rated('last', 'near');
-rated('last', 'far');
+const waiting = rated('duels', 'near', 'last');
+rated('duels', 'far', 'last');
 at(355);
 sweep(tx);
 at(370);
@@ -255,5 +257,21 @@ assert.equal(room(lateRoom).status.tag, 'Abandoned');
 at(1000 + config.activeTimeoutSeconds);
 sweep(tx);
 assert.equal(room(casual.roomId).status.tag, 'Abandoned');
+
+// Unrelated rating pools must not use up the candidate limit.
+const seed = ticket(rated('league', 'seed', 'first').ticketId);
+for (let i = 1; i < 5000; i++) {
+  db.lobbyQueueTicket.insert({
+    ...seed,
+    ticketId: `seed${i}`,
+    subject: `s${i}`,
+    ratingPool: `r${i}`,
+  });
+}
+const target = rated('league', 'one', 'target');
+assert.equal(target.roomId, undefined);
+const match = rated('league', 'two', 'target');
+assert.equal(room(match.roomId)?.capacity, 2);
+assert.equal(ticket(target.ticketId).roomId, match.roomId);
 
 process.stdout.write('lobby room tests passed\n');

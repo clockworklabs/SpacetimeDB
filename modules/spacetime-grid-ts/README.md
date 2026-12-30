@@ -75,12 +75,7 @@ const gridId = await conn.procedures.createPlayerGrid({
 ### Standalone table builders
 
 ```ts
-import {
-  gridRow,
-  cellStateRow,
-  gridEntityRow,
-  entityPathRow,
-} from '@spacetimedb/grid/rows';
+import { gridRow, cellStateRow, gridEntityRow } from '@spacetimedb/grid/rows';
 ```
 
 ### `grid`
@@ -108,11 +103,6 @@ cell; costs are at most 10,000. Rows are indexed by `gridId` and by
 Entities placed on the grid. Each has `ownerUserId`, `kind` (user-defined
 string), and `blocksMovement` for pathfinding. Movement uses `ownerUserId` for
 authorization.
-
-### `entityPath`
-
-The last path written for an entity, with one row per `entityId`. Consumers call
-`computePath` after cost-map changes to refresh the snapshot.
 
 Helper types `pathCell`, `pathResult`, and `reachableCell` are exported for use in your own reducer and procedure signatures.
 
@@ -153,7 +143,7 @@ Package entrypoints:
 ### `deleteGrid`
 
 - Args: `gridId`.
-- Cascades: deletes all `cellState`, `gridEntity`, and `entityPath` rows for the grid.
+- Cascades: deletes all `cellState` and `gridEntity` rows for the grid.
 - Only the grid's owner may delete it, in either mode.
 
 ### `setCellCost`
@@ -177,7 +167,7 @@ Package entrypoints:
 ### `removeEntity`
 
 - Args: `entityId`.
-- Entity-owner-gated. Deletes the entity and its stored `entityPath` row.
+- Only the owner can remove the entity.
 
 ### `moveEntity`
 
@@ -186,15 +176,14 @@ Package entrypoints:
 - Rejects with `grid.move_not_adjacent` unless `(toX, toY)` is in the entity's current neighbor set for the grid's `kind` and `connectivity`.
 - Rejects with `grid.move_blocked` when the destination cell costs `<= 0` or holds another entity with `blocksMovement`, or when a diagonal step on a square grid passes a blocked cell beside it.
 
-For multi-step movement, drive sequential `moveEntity` calls from `computePath` results, or compute a path with `storeFor` and replay cells client-side.
+To follow a path, call `moveEntity` for each step after the starting cell.
 
 ### `computePath`
 
-- Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `storeFor` (entity id), `maxExpansions` (default 50,000).
+- Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `maxExpansions` (default 50,000).
 - Returns: `PathResult { found, limitReached, cells: PathCell[], cost, expanded }`.
 - If `limitReached` is true, the search stopped before it could determine whether a path exists.
 - A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a kind-aware distance heuristic. Diagonal steps never cut a blocked corner.
-- When `storeFor` is set and a path is found, writes / overwrites the `entityPath` row for that entity.
 
 ### `cellsInRange`
 
@@ -215,7 +204,7 @@ Helpers throw `SenderError` with the stable codes in `errors`, for example
 - `neighbors(kind, coord, connectivity)`
 - `distance(kind, a, b, connectivity)` - kind-aware heuristic
 - `findPathAstar({ start, goal, cost, neighbors, heuristic, maxExpansions })`
-- `dijkstra({ start, cost, neighbors, maxCost })`
+- `dijkstra({ start, cost, neighbors, maxCost, maxExpansions })` returns `{ cells, limitReached }`. The map uses `coordKey`. If `limitReached` is true, the map can be incomplete.
 - `coordKey(coord)` - stable string key for `Map<string, ...>`
 
 Types: `Coord`, `GridKind`, `Connectivity`.

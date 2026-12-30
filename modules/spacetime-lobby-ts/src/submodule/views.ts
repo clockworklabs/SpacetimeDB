@@ -174,42 +174,36 @@ export const lobbyQueueSummary: ViewExport<
   { name: 'lobby_queue_summary', public: true },
   lobbyQueueSummaryResult,
   ctx => {
-    const summary = new Map<
-      string,
-      {
-        pool: string;
-        queuedTickets: number;
-        readyRooms: number;
-        activeRooms: number;
+    type Counts = Omit<Infer<typeof queueSummaryRow>, 'partial'>;
+    const summary = new Map<string, Counts>();
+    let partial = false;
+    function count(
+      rows: Iterable<{ pool: string }>,
+      field: 'queuedTickets' | 'readyRooms' | 'activeRooms'
+    ) {
+      let seen = 0;
+      for (const { pool } of rows) {
+        if (seen++ === MAX_SUMMARY_ROWS) {
+          partial = true;
+          break;
+        }
+        let row = summary.get(pool);
+        if (!row) {
+          row = { pool, queuedTickets: 0, readyRooms: 0, activeRooms: 0 };
+          summary.set(pool, row);
+        }
+        row[field]++;
       }
-    >();
-    const ensure = (pool: string) => {
-      let row = summary.get(pool);
-      if (!row) {
-        row = { pool, queuedTickets: 0, readyRooms: 0, activeRooms: 0 };
-        summary.set(pool, row);
-      }
-      return row;
-    };
-    for (const ticket of take(
+    }
+    count(
       ctx.db.lobbyQueueTicket.byStatus.filter(TicketStatus.Queued),
-      MAX_SUMMARY_ROWS
-    )) {
-      ensure(ticket.pool).queuedTickets++;
-    }
-    for (const room of take(
-      ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Ready),
-      MAX_SUMMARY_ROWS
-    )) {
-      ensure(room.pool).readyRooms++;
-    }
-    for (const room of take(
-      ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Active),
-      MAX_SUMMARY_ROWS
-    )) {
-      ensure(room.pool).activeRooms++;
-    }
-    return [...summary.values()].sort((a, b) => a.pool.localeCompare(b.pool));
+      'queuedTickets'
+    );
+    count(ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Ready), 'readyRooms');
+    count(ctx.db.lobbyRoom.byStatus.filter(RoomStatus.Active), 'activeRooms');
+    return [...summary.values()]
+      .map(row => ({ ...row, partial }))
+      .sort((a, b) => a.pool.localeCompare(b.pool));
   }
 );
 

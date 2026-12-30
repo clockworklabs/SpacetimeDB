@@ -178,10 +178,9 @@ Public views:
 - `api_keys_admin`: up to 200 recent key summaries for submodule admins.
 - `api_key_usage_admin`: recent usage/audit rows for submodule admins.
 
-Keys move to `Expired` when an expired key is verified or its owner creates a
-key. A scheduled sweep runs every 10 seconds and deletes up to 5,000 usage rows,
-and up to 5,000 revoked and 5,000 expired keys, older than the retention
-window.
+Verification rejects a key as soon as it expires. Every 10 seconds, the sweep
+marks up to 5,000 idle keys as `Expired`. It also deletes up to 5,000 usage
+rows, 5,000 revoked keys, and 5,000 expired keys past the retention window.
 
 ## Security model
 

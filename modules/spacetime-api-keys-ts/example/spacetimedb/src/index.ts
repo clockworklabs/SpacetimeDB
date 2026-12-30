@@ -147,14 +147,11 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
 function deleteWorldTx(tx: Tx, ownerSubject: string): void {
   const existing = tx.db.world.ownerSubject.find(ownerSubject);
   if (!existing) return;
-  for (const row of [...tx.db.grid.cellState.gridId.filter(existing.gridId)])
-    tx.db.grid.cellState.delete(row);
-  for (const row of [...tx.db.grid.gridEntity.gridId.filter(existing.gridId)])
-    tx.db.grid.gridEntity.delete(row);
-  for (const row of [...tx.db.grid.entityPath.gridId.filter(existing.gridId)])
-    tx.db.grid.entityPath.delete(row);
-  const grid = tx.db.grid.grid.id.find(existing.gridId);
-  if (grid) tx.db.grid.grid.delete(grid);
+  gridSubmodule.deleteGrid(
+    tx.as.grid,
+    { gridId: existing.gridId },
+    ownerSubject
+  );
   tx.db.world.delete(existing);
 }
 

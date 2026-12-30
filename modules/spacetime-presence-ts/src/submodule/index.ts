@@ -115,7 +115,6 @@ const heartbeatArgs = {
   status: t.option(t.string()),
   activity: t.option(t.string()),
   payloadJson: t.option(t.string()),
-  ttlSeconds: t.option(t.u32()),
 };
 /** Records the caller's global presence. The subject is the caller's identity. */
 export const heartbeat: ProcedureExport<
@@ -130,7 +129,6 @@ export const heartbeat: ProcedureExport<
       status: args.status,
       activity: args.activity,
       payloadJson: args.payloadJson,
-      ttlSeconds: args.ttlSeconds,
     });
     return {
       scope: row.scope,

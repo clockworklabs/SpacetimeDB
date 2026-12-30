@@ -150,8 +150,10 @@ export interface DijkstraNode {
   from: Coord | null;
 }
 
-// Returns all cells reachable from `start` within `maxCost`, keyed by coordKey.
-export function dijkstra(opts: DijkstraOpts): Map<string, DijkstraNode> {
+export function dijkstra(opts: DijkstraOpts): {
+  cells: Map<string, DijkstraNode>;
+  limitReached: boolean;
+} {
   const { start, cost, neighbors, maxCost } = opts;
   const cap = opts.maxExpansions ?? DEFAULT_MAX_EXPANSIONS;
 
@@ -163,12 +165,12 @@ export function dijkstra(opts: DijkstraOpts): Map<string, DijkstraNode> {
 
   let expanded = 0;
   while (open.size > 0) {
-    if (expanded >= cap) break;
     const cur = open.pop()!;
     const curKey = coordKey(cur.node);
     const known = result.get(curKey);
     if (!known || cur.gScore > known.cost) continue;
     if (cur.gScore > maxCost) break;
+    if (expanded >= cap) return { cells: result, limitReached: true };
     expanded++;
 
     for (const nb of neighbors(cur.node)) {
@@ -185,5 +187,5 @@ export function dijkstra(opts: DijkstraOpts): Map<string, DijkstraNode> {
     }
   }
 
-  return result;
+  return { cells: result, limitReached: false };
 }

@@ -49,15 +49,6 @@ export const gridEntityRow = {
   updatedAt: t.timestamp(),
 };
 
-// Not auto-invalidated; consumers re-call compute_path for fresh routes.
-export const entityPathRow = {
-  entityId: t.u64().primaryKey(),
-  gridId: t.u64().index(),
-  cells: t.array(t.object('PathCell', { x: t.i32(), y: t.i32() })),
-  cost: t.i32(),
-  computedAt: t.timestamp(),
-};
-
 export const pathCell = t.object('PathCell', { x: t.i32(), y: t.i32() });
 
 export const pathResult = t.object('PathResult', {

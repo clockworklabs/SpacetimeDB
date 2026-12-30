@@ -50,7 +50,7 @@ export type JoinQueueArgs = {
   ttlSeconds?: number | undefined;
 };
 
-export type JoinRankedQueueArgs = JoinQueueArgs & {
+export type JoinRankedQueueArgs = Omit<JoinQueueArgs, 'matchSize'> & {
   /** Rating pool the result updates. Defaults to `pool`. */
   ratingPool?: string | undefined;
 };
@@ -185,8 +185,9 @@ function attemptMatch(
   ctx: WriteCtx,
   pool: string,
   matchSize: number,
-  ranked: boolean
+  ratingPool: string | undefined
 ): bigint | undefined {
+  const ranked = ratingPool !== undefined;
   const now = ctx.timestamp.microsSinceUnixEpoch;
   const limit = ranked ? MAX_MATCH_CANDIDATES : matchSize;
   const queued = [];
@@ -194,6 +195,7 @@ function attemptMatch(
     TicketStatus.Queued,
     ranked,
     pool,
+    ratingPool,
     matchSize,
     new Range(),
   ])) {
@@ -203,9 +205,7 @@ function attemptMatch(
   }
   if (queued.length < matchSize) return undefined;
 
-  const selected = ranked
-    ? rankedSelection(queued, matchSize, now)
-    : queued.slice(0, matchSize);
+  const selected = ranked ? rankedSelection(queued, now) : queued;
   if (!selected) return undefined;
 
   const room = ctx.db.lobbyRoom.insert({
@@ -213,7 +213,7 @@ function attemptMatch(
     pool,
     status: RoomStatus.Ready,
     capacity: matchSize,
-    ratingPool: ranked ? (selected[0].ratingPool ?? pool) : undefined,
+    ratingPool,
     createdAt: ctx.timestamp,
     updatedAt: ctx.timestamp,
     closedAt: undefined,
@@ -245,7 +245,7 @@ function attemptMatch(
 function enqueue(
   ctx: WriteCtx,
   args: JoinQueueArgs,
-  ranked: { ratingPool: string } | undefined
+  rankedPool?: string
 ): JoinQueueResult {
   const config = getConfig(ctx);
   const pool = normalizeName(args.pool, errors.invalidPool, MAX_POOL_LENGTH);
@@ -258,8 +258,7 @@ function enqueue(
   if (
     !Number.isInteger(matchSize) ||
     matchSize < 2 ||
-    matchSize > config.maxMatchSize ||
-    (ranked && matchSize !== RANKED_MATCH_SIZE)
+    matchSize > config.maxMatchSize
   ) {
     fail(errors.invalidMatchSize);
   }
@@ -273,8 +272,9 @@ function enqueue(
   }
   const attributesJson = validateAttributesJson(args.attributesJson);
   const ratingPool =
-    ranked &&
-    normalizeName(ranked.ratingPool, errors.invalidPool, MAX_POOL_LENGTH);
+    rankedPool === undefined
+      ? undefined
+      : normalizeName(rankedPool, errors.invalidPool, MAX_POOL_LENGTH);
 
   // A subject waits in one queue at a time.
   for (const ticket of [
@@ -297,7 +297,7 @@ function enqueue(
     subject,
     status: TicketStatus.Queued,
     matchSize,
-    ranked: ranked !== undefined,
+    ranked: ratingPool !== undefined,
     rating: ratingPool
       ? (ctx.db.lobbySubjectRating.ratingId.find(ratingId(ratingPool, subject))
           ?.rating ?? DEFAULT_RATING)
@@ -317,7 +317,7 @@ function enqueue(
   let ticket = ctx.db.lobbyQueueTicket.ticketId.find(ticketId);
   while (
     ticket?.status.tag === TicketStatus.Queued.tag &&
-    attemptMatch(ctx, pool, matchSize, ranked !== undefined) !== undefined
+    attemptMatch(ctx, pool, matchSize, ratingPool) !== undefined
   ) {
     ticket = ctx.db.lobbyQueueTicket.ticketId.find(ticketId);
   }
@@ -329,18 +329,22 @@ export function joinQueueForSubject(
   ctx: WriteCtx,
   args: JoinQueueArgs
 ): JoinQueueResult {
-  return enqueue(ctx, args, undefined);
+  return enqueue(ctx, args);
 }
 
 /**
- * Queues `subject` for a ranked two-player match; `matchSize` must be 2.
+ * Queues `subject` for a ranked two-player match.
  * Rating pools appear on the public leaderboard, so only the host chooses them.
  */
 export function joinRankedQueueForSubject(
   ctx: WriteCtx,
   args: JoinRankedQueueArgs
 ): JoinQueueResult {
-  return enqueue(ctx, args, { ratingPool: args.ratingPool ?? args.pool });
+  return enqueue(
+    ctx,
+    { ...args, matchSize: RANKED_MATCH_SIZE },
+    args.ratingPool ?? args.pool
+  );
 }
 
 function applyResultRow(
@@ -571,26 +575,39 @@ export function sweep(ctx: WriteCtx): void {
     });
   }
 
-  // Resume after the last pool so a full batch cannot starve later pools.
+  // Continue within the same queue before moving to the next queue.
   const after = config.rankedSweepAfter;
-  const tickets = take(
-    ctx.db.lobbyQueueTicket.byQueue.filter([
-      TicketStatus.Queued,
-      true,
-      new Range(
-        after === undefined ? undefined : { tag: 'excluded', value: after }
-      ),
-    ]),
-    SWEEP_BATCH
-  );
+  const index = ctx.db.lobbyQueueTicket.byQueue;
+  const queued = TicketStatus.Queued;
+  const tickets = after
+    ? take(
+        index.filter([
+          queued,
+          true,
+          after.pool,
+          new Range({ tag: 'excluded', value: after.ratingPool }),
+        ]),
+        SWEEP_BATCH
+      )
+    : [];
+  if (tickets.length < SWEEP_BATCH) {
+    const pools = new Range(after && { tag: 'excluded', value: after.pool });
+    tickets.push(
+      ...take(index.filter([queued, true, pools]), SWEEP_BATCH - tickets.length)
+    );
+  }
   let matches = 0;
-  let lastPool: string | undefined;
-  for (const { pool } of tickets) {
-    if (pool === lastPool) continue;
-    lastPool = pool;
+  let last: typeof after;
+  for (const { pool, ratingPool } of tickets) {
+    if (
+      ratingPool === undefined ||
+      (pool === last?.pool && ratingPool === last.ratingPool)
+    )
+      continue;
+    last = { pool, ratingPool };
     while (
       matches < SWEEP_BATCH &&
-      attemptMatch(ctx, pool, RANKED_MATCH_SIZE, true) !== undefined
+      attemptMatch(ctx, pool, RANKED_MATCH_SIZE, ratingPool) !== undefined
     ) {
       matches++;
     }
@@ -598,9 +615,9 @@ export function sweep(ctx: WriteCtx): void {
   }
   const rankedSweepAfter =
     tickets.length === SWEEP_BATCH || matches === SWEEP_BATCH
-      ? lastPool
+      ? last
       : undefined;
-  if (rankedSweepAfter !== after)
+  if (after || rankedSweepAfter)
     ctx.db.lobbyConfig.singleton.update({ ...config, rankedSweepAfter });
 
   const retained = olderThan(ctx, config.retentionSeconds);

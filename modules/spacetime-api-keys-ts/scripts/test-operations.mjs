@@ -77,6 +77,7 @@ const db = {
   apiKey: table('keyId', {
     prefix: ['prefix'],
     byOwnerStatus: ['ownerSubject', 'status'],
+    byStatusExpiresAt: ['status', 'expiresAt'],
     byStatusUpdatedAt: ['status', 'updatedAt'],
   }),
   apiKeyUsage: table('usageId', { usedAt: ['usedAt'] }, true),
@@ -145,7 +146,15 @@ revokeApiKeyInTx(tx, { keyId: test.keyId });
 now += 3601n * SECOND;
 const fresh = create({ name: 'fresh' });
 revokeApiKeyInTx(tx, { keyId: fresh.keyId });
+const idle = create({ expiresInSeconds: 1 });
+now += SECOND;
 sweep(tx);
+assert.equal(db.apiKey.keyId.find(idle.keyId).status.tag, 'Expired');
+assert.equal(
+  [...db.apiKey.rows.values()].filter(row => row.status.tag === 'Active')
+    .length,
+  49
+);
 assert.equal(db.apiKey.keyId.find(test.keyId), undefined);
 assert.equal(db.apiKey.keyId.find(shortLived.keyId), undefined);
 assert.equal(db.apiKey.keyId.find(fresh.keyId).status.tag, 'Revoked');

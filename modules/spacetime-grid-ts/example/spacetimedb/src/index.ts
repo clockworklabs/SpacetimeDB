@@ -537,7 +537,6 @@ export const moveUnit = spacetimedb.procedure(
           startY: entity.y,
           endX: args.toX,
           endY: args.toY,
-          storeFor: undefined,
           maxExpansions: undefined,
         },
         userId
@@ -741,7 +740,6 @@ function playAiTurn(ctx: WriteCtx, m: Match): AiTurnEvent[] {
             startY: entity.y,
             endX: best.x,
             endY: best.y,
-            storeFor: undefined,
             maxExpansions: undefined,
           },
           AI_BOT_USER_ID

@@ -13,6 +13,7 @@ import {
 export default __t.row({
   pool: __t.string(),
   queuedTickets: __t.u32().name("queued_tickets"),
+  partial: __t.bool(),
   readyRooms: __t.u32().name("ready_rooms"),
   activeRooms: __t.u32().name("active_rooms"),
 });

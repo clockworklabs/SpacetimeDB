@@ -110,8 +110,6 @@ export function createGrid(
   return row.id;
 }
 
-// Only the grid's owner deletes it, in either mode. Cascades cell_state,
-// grid_entity, and entity_path.
 export const deleteGridParams = {
   gridId: t.u64(),
 };
@@ -128,8 +126,6 @@ export function deleteGrid(
     tx.db.cellState.delete(c);
   for (const e of [...tx.db.gridEntity.gridId.filter(grid.id)])
     tx.db.gridEntity.delete(e);
-  for (const p of [...tx.db.entityPath.gridId.filter(grid.id)])
-    tx.db.entityPath.delete(p);
   tx.db.grid.delete(grid);
 }
 
@@ -216,7 +212,7 @@ export const removeEntityParams = {
   entityId: t.u64(),
 };
 
-/** Deletes an owned entity and its stored path. */
+/** Deletes an owned entity. */
 export function removeEntity(
   tx: ReducerModuleCtx,
   args: InferTypeOfParams<typeof removeEntityParams>,
@@ -225,7 +221,6 @@ export function removeEntity(
   const ent = tx.db.gridEntity.id.find(args.entityId);
   if (!ent) throw new SenderError(errors.entityNotFound);
   if (ent.ownerUserId !== owner) throw new SenderError(errors.entityNotOwner);
-  tx.db.entityPath.entityId.delete(ent.id);
   tx.db.gridEntity.delete(ent);
 }
 
@@ -257,11 +252,7 @@ export function moveEntity(
     grid.connectivity as Connectivity
   ).some(n => n.x === to.x && n.y === to.y);
   if (!adjacent) throw new SenderError(errors.moveNotAdjacent);
-  const blocked = (c: Coord) =>
-    cellCost(tx, grid, c) <= 0 ||
-    [...tx.db.gridEntity.byGridCell.filter([grid.id, c.x, c.y])].some(
-      other => other.blocksMovement && other.id !== ent.id
-    );
+  const blocked = (c: Coord) => cellCost(tx, grid, c) <= 0;
   if (blocked(to) || cutsCorner(grid, from, to, blocked)) {
     throw new SenderError(errors.moveBlocked);
   }
@@ -274,14 +265,12 @@ export function moveEntity(
   });
 }
 
-// A* over the current cost map; optionally writes entity_path.
 export const computePathParams = {
   gridId: t.u64(),
   startX: t.i32(),
   startY: t.i32(),
   endX: t.i32(),
   endY: t.i32(),
-  storeFor: t.option(t.u64()),
   maxExpansions: t.option(t.i32()),
 };
 
@@ -317,18 +306,6 @@ export function computePath(
     throw new SenderError(errors.pathTooLong);
   }
 
-  if (args.storeFor !== undefined) {
-    const entity = tx.db.gridEntity.id.find(args.storeFor);
-    if (!entity) throw new SenderError(errors.entityNotFound);
-    if (entity.gridId !== grid.id) {
-      throw new SenderError(errors.entityGridMismatch);
-    }
-    if (entity.ownerUserId !== owner) {
-      throw new SenderError(errors.entityNotOwner);
-    }
-    writeEntityPath(tx, args.storeFor, grid.id, result.cells, result.cost);
-  }
-
   return { ...result, limitReached: false };
 }
 
@@ -353,18 +330,18 @@ export function cellsInRange(
   assertInBounds(grid, { x: args.originX, y: args.originY });
 
   const cost = costLookup(tx, grid);
-  const reached = dijkstra({
+  const { cells, limitReached } = dijkstra({
     start: { x: args.originX, y: args.originY },
     cost,
     neighbors: c => openNeighbors(grid, c, cost),
     maxCost: args.maxCost,
     maxExpansions: PATH_MAX_EXPANSIONS,
   });
-  if (reached.size > MAX_RESULT_CELLS) {
+  if (limitReached || cells.size > MAX_RESULT_CELLS) {
     throw new SenderError(errors.rangeTooLarge);
   }
   return {
-    cells: [...reached.values()].map(node => ({
+    cells: [...cells.values()].map(node => ({
       x: node.cell.x,
       y: node.cell.y,
       cost: node.cost,
@@ -433,6 +410,13 @@ function findCellState(tx: ReducerModuleCtx, gridId: bigint, c: Coord) {
 }
 
 function cellCost(tx: ReducerModuleCtx, grid: GridRow, c: Coord): number {
+  for (const entity of tx.db.gridEntity.byGridCell.filter([
+    grid.id,
+    c.x,
+    c.y,
+  ])) {
+    if (entity.blocksMovement) return -1;
+  }
   return findCellState(tx, grid.id, c)?.cost ?? grid.defaultCost;
 }
 
@@ -470,35 +454,15 @@ function upsertCellState(
   });
 }
 
-// Blocking entities override the cell cost, so painted cells cannot hide them.
+// Cache only the cells visited by this search.
 function costLookup(tx: ReducerModuleCtx, grid: GridRow): (c: Coord) => number {
-  const map = new Map<string, number>();
-  for (const c of tx.db.cellState.gridId.filter(grid.id)) {
-    map.set(coordKey(c), c.cost);
-  }
-  for (const e of tx.db.gridEntity.gridId.filter(grid.id)) {
-    if (e.blocksMovement) map.set(coordKey(e), -1);
-  }
-  return c => map.get(coordKey(c)) ?? grid.defaultCost;
-}
-
-function writeEntityPath(
-  tx: ReducerModuleCtx,
-  entityId: bigint,
-  gridId: bigint,
-  cells: Coord[],
-  cost: number
-): void {
-  const row = {
-    entityId,
-    gridId,
-    cells: cells.map(c => ({ x: c.x, y: c.y })),
-    cost,
-    computedAt: tx.timestamp,
+  const costs = new Map<string, number>();
+  return c => {
+    const key = coordKey(c);
+    const known = costs.get(key);
+    if (known !== undefined) return known;
+    const cost = cellCost(tx, grid, c);
+    costs.set(key, cost);
+    return cost;
   };
-  if (tx.db.entityPath.entityId.find(entityId)) {
-    tx.db.entityPath.entityId.update(row);
-  } else {
-    tx.db.entityPath.insert(row);
-  }
 }

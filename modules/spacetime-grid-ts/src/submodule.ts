@@ -1,5 +1,5 @@
 export { default } from './submodule/schema.js';
-export { cellState, entityPath, grid, gridEntity } from './submodule/schema.js';
+export { cellState, grid, gridEntity } from './submodule/schema.js';
 export {
   GRID_KIND_SQUARE,
   GRID_KIND_HEX,
