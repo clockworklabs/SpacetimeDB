@@ -67,11 +67,11 @@ const checkout = workflows.define(
 
     let receiptId: string;
     try {
-      receiptId = step.run('charge', (ctx, run) =>
+      receiptId = step.run('charge', ctx =>
         chargeCard(
           ctx,
           orderId,
-          `${ctx.databaseIdentity.toHexString()}:${run.idempotencyKey}`
+          `${ctx.databaseIdentity.toHexString()}:charge:${orderId}`
         )
       );
     } catch (error) {
@@ -205,10 +205,13 @@ const page = step.run('fetch', ctx => fetchPage(ctx, url), {
 `Failed`, or `Cancelled`), `result`, and `error`. It runs in its own transaction,
 with your module's context.
 
-Its writes commit together with the record that it ran, so it takes effect once.
-If it throws, its writes roll back and it is retried like a step, using the
-workflow's `retry` settings. A run is only pruned from the history after its
-`onComplete` has run or given up. Keep the workflow and its callback deployed
+Use a synchronous `onComplete` callback. Returning a promise rolls back the
+callback's writes and records `workflow.async_step`.
+
+If the callback throws, Spacetime rolls back its writes. The workflow retries
+the callback according to its `retry` settings unless it threw a `SenderError`.
+Runs stay in the history until `onComplete` succeeds or gives up.
+Keep the workflow and its callback deployed
 until pending calls finish. If either is missing, the attempt records `GaveUp`
 with `workflow.unknown_workflow` or `workflow.missing_callback`.
 
@@ -265,6 +268,10 @@ workflows.restart(ctx, runId, 0); // from the first step
 - Only `Failed` and `Cancelled` runs restart, after their `onComplete` has run.
 - By default, a restart retries the last saved step if it failed. Otherwise,
   it continues after that step.
+- Passing a step name or position to `restart` gives repeated steps new request
+  keys. Omit `from` to retry the same operation with its original key.
+  For payments, use a key based on the order ID if the charge must happen
+  only once across restarts.
 - In the checkout example, a failed charge releases the stock. Restart from
   `reserve` to reserve the stock again before retrying the charge.
 - Steps from that point run again, including sleeps, and waits need their events

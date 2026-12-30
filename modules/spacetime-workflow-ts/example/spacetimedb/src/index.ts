@@ -313,6 +313,17 @@ const research = workflows.define(
     });
     // Approving sends the plan, which may have been edited.
     researchAndReport(step.waitForEvent(planApproved));
+  },
+  (ctx, { runId, args, status }) => {
+    if (!args.everySeconds || status !== 'Failed') return;
+    const row = ctx.db.dossier.id.find(args.dossierId);
+    if (row?.runId === runId) {
+      ctx.db.dossier.id.update({
+        ...row,
+        updateEverySeconds: 0,
+        nextUpdateAt: undefined,
+      });
+    }
   }
 );
 

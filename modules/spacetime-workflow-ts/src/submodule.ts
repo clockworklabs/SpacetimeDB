@@ -114,6 +114,7 @@ const runColumns = {
   updatedAt: t.timestamp(),
   requiresCompletion: t.bool().default(false),
   pendingStep: t.option(t.string()).default(undefined),
+  restartCount: t.u64().default(0n),
 };
 const workflowRun: ReturnType<
   typeof table<typeof runColumns, typeof runOptions>
@@ -362,7 +363,7 @@ export interface WorkflowStepInfo {
   readonly step: string;
   /** 1 for the first attempt. */
   readonly attempt: number;
-  /** The same for every attempt of this step in this run. */
+  /** Stable across retries. Passing `from` to `restart` starts new work. */
   readonly idempotencyKey: string;
   readonly startedBy: Identity;
 }
@@ -468,6 +469,11 @@ interface Defined {
   ) => void;
 }
 
+function stepKey(run: WorkflowRunRow, index: number): string {
+  const key = `${run.id}:${index}`;
+  return run.restartCount ? `${key}:r${run.restartCount}` : key;
+}
+
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.slice(0, MAX_ERROR_LENGTH);
@@ -486,12 +492,17 @@ const SPACETIME_TYPES = [
 
 // Distinguish escaped keys from a literal $object field in plain JSON.
 const ESCAPED = 'v1:';
-function serialize(value: unknown): string | undefined {
+
+function requireSync(value: unknown): void {
   if (
     typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
   ) {
     throw new SenderError(failures.asyncStep);
   }
+}
+
+function serialize(value: unknown): string | undefined {
+  requireSync(value);
   let escaped = false;
   const json = JSON.stringify(
     value,
@@ -924,13 +935,14 @@ export function client() {
       ctx.withTx(tx => {
         const row = current(tx);
         if (!row) return;
-        onComplete(tx, {
+        const result = onComplete(tx, {
           runId: row.id,
           args: decodeResult(row.args),
           status: row.status.tag as WorkflowOutcome<unknown, unknown>['status'],
           result: decodeResult(row.result),
           error: row.error,
         });
+        requireSync(result);
         recordAttempt(tx, row, 'onComplete', 'Ok');
         settle(tx, row);
       });
@@ -1046,18 +1058,20 @@ export function client() {
       finish(ctx, run, 'Failed', `${failures.unknownWorkflow}:${run.workflow}`);
       return undefined;
     }
+    // Between steps the host can stop before the next request starts.
+    const betweenSteps = run.inFlight && run.pendingStep === undefined;
     const claimed = ctx.db.workflowRun.id.update({
       ...run,
       requiresCompletion: needsCompletion(run),
       generation: run.generation + 1n,
-      attempt: run.attempt + 1,
+      attempt: betweenSteps ? 1 : run.attempt + 1,
       inFlight: true,
       updatedAt: ctx.timestamp,
     });
     replaceGuard(ctx, claimed);
     return {
       run: claimed,
-      lost: run.inFlight,
+      lost: run.inFlight && !betweenSteps,
       journal: journalOf(ctx, run.id),
     };
   }
@@ -1283,7 +1297,7 @@ export function client() {
           runId: run.id,
           step: label,
           attempt: row.attempt,
-          idempotencyKey: `${run.id}:${index}:${branch}`,
+          idempotencyKey: `${stepKey(run, index)}:${branch}`,
           startedBy: run.startedBy,
         };
         try {
@@ -1463,7 +1477,7 @@ export function client() {
       runId,
       step: name,
       attempt,
-      idempotencyKey: `${runId}:${cursor - 1}`,
+      idempotencyKey: stepKey(loaded.run, cursor - 1),
       startedBy,
     });
 
@@ -1681,6 +1695,8 @@ export function client() {
     if (!Number.isInteger(index) || index < 0 || index > journal.length) {
       throw new SenderError(errors.unknownStep);
     }
+    const pendingStep =
+      last?.error !== undefined ? `${last.kind}:${last.name}` : run.pendingStep;
     deleteJournal(ctx, runId, index);
     ctx.db.workflowFinished.runId.delete(runId);
     clearFires(ctx, runId);
@@ -1691,7 +1707,9 @@ export function client() {
       attempt: 0,
       inFlight: false,
       requiresCompletion: needsCompletion(run),
-      pendingStep: index === run.stepCount ? run.pendingStep : undefined,
+      pendingStep: from === undefined ? pendingStep : undefined,
+      restartCount:
+        from === undefined ? run.restartCount : run.restartCount + 1n,
       stepCount: index,
       lastStep: journal[index - 1]?.name,
       waitingFor: undefined,
@@ -1780,6 +1798,7 @@ export function client() {
         completing: false,
         requiresCompletion: definition.onComplete !== undefined,
         pendingStep: undefined,
+        restartCount: 0n,
         startedBy: ctx.sender,
         startedAt: ctx.timestamp,
         updatedAt: ctx.timestamp,

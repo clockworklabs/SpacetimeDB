@@ -159,6 +159,7 @@ export const WorkflowRun = __t.object("WorkflowRun", {
   updatedAt: __t.timestamp(),
   requiresCompletion: __t.bool(),
   pendingStep: __t.option(__t.string()),
+  restartCount: __t.u64(),
 });
 export type WorkflowRun = __Infer<typeof WorkflowRun>;
 

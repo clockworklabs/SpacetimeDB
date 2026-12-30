@@ -817,6 +817,24 @@ assert.ok(admins.has(admin.toHexString()));
   assert.deepEqual(appLog, []);
 }
 
+// An async completion callback cannot commit partial writes.
+{
+  reset();
+  const invalid = workflows.define(
+    db,
+    'asyncCompletion',
+    { args: Args },
+    () => {},
+    async ctx => {
+      logOf(ctx).push('partial');
+    }
+  );
+  const id = workflows.start(tx, invalid, { count: 0 });
+  runDue();
+  assert.deepEqual(appLog, []);
+  assert.equal(attemptsOf(id).at(-1)?.error, failures.asyncStep);
+}
+
 // onComplete runs once after a run ends, with its result or error.
 {
   reset();
@@ -949,6 +967,28 @@ for (const [workflow, reason] of [
   assert.equal(workflows.restart(tx, id), false, 'only failed or cancelled');
 }
 
+// Replaying a wait with different input starts new provider operations.
+{
+  reset();
+  const send = workflows.define(db, 'send', { args: Args }, step => {
+    const recipient = step.waitForEvent(answer);
+    step.run('send', (_, info) => keys.push(info.idempotencyKey));
+    step.runParallel('notify', [recipient], (_, _item, info) =>
+      keys.push(info.idempotencyKey)
+    );
+    step.waitForEvent(go);
+  });
+  const id = workflows.start(tx, send, { count: 0 });
+  workflows.sendEvent(tx, id, answer, 1);
+  runDue();
+  workflows.cancel(tx, id);
+  workflows.restart(tx, id, 0);
+  workflows.sendEvent(tx, id, answer, 2);
+  runDue();
+  assert.equal(new Set(keys).size, 4);
+  workflows.cancel(tx, id);
+}
+
 // A restart can start from an earlier step, by name or position.
 {
   reset();
@@ -1021,6 +1061,11 @@ for (const [workflow, reason] of [
   assert.deepEqual(appLog, ['fetch:1']);
   assert.equal(firesOf(id).length, 0);
   assert.equal(attemptsOf(id).length, 0);
+  onRun = () => {};
+  workflows.restart(tx, id);
+  runDue();
+  assert.equal(statusOf(id), 'Completed');
+  assert.equal(keys[1], keys[0]);
 }
 
 // A deployment must not reuse a pending request's key for another operation.
@@ -1063,6 +1108,16 @@ for (const [workflow, reason] of [
     ]
   );
   assert.equal(statusOf(id), 'Completed');
+}
+
+// The host stopped after the claim, before the provider step started.
+{
+  reset();
+  const id = workflows.start(tx, w.slowRunOnce, { count: 0 });
+  runs.set(id, { ...run(id), inFlight: true, attempt: 1 });
+  runDue();
+  assert.equal(statusOf(id), 'Completed');
+  assert.equal(attemptsOf(id)[0].attempt, 1);
 }
 
 // A lost `run` with no attempts left gives up, which fails an uncaught run.
