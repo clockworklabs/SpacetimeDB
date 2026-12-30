@@ -6,7 +6,7 @@ owns each sandbox, which commands ran, and whether they succeeded.
 
 Each request is saved in the database first, and a scheduled procedure sends it
 to Daytona. If the server restarts or a request to Daytona fails, the submodule
-checks Daytona later instead of sending the request twice. Your app decides who
+checks the result with Daytona before it takes further action. Your app decides who
 can create sandboxes and run commands.
 
 ## Install
@@ -38,7 +38,12 @@ import {
   type TransactionCtx,
 } from 'spacetimedb/server';
 import * as daytona from '@spacetimedb/daytona/submodule';
-import { client, daytonaTick, sandbox } from '@spacetimedb/daytona';
+import {
+  client,
+  daytonaTick,
+  sandboxState,
+  executionState,
+} from '@spacetimedb/daytona';
 
 // Identities allowed to run code. Each run spends Daytona credits.
 const allowed = table(
@@ -59,7 +64,7 @@ type Tx = TransactionCtx<InferSchema<typeof spacetimedb>>;
 const sandboxes = client({
   submodule: (tx: Tx) => tx.as.daytona,
   namespace: 'daytona',
-  snapshot: 'daytona-small',
+  image: 'daytona-base',
   ttlMinutes: 10,
 });
 
@@ -88,20 +93,28 @@ export const maintain = spacetimedb.procedure(
   }
 );
 
-export const createSandbox = spacetimedb.reducer(
+export const createSandbox = spacetimedb.procedure(
   { requestKey: t.string() },
-  (tx, { requestKey }) => {
-    sandboxes.createSandbox(tx, { owner: owner(tx), requestKey });
-  }
+  t.u64(),
+  (ctx, args) =>
+    ctx.withTx(tx => sandboxes.createSandbox(tx, { owner: owner(tx), ...args }))
 );
-
-export const runCommand = spacetimedb.reducer(
+export const runCommand = spacetimedb.procedure(
   { sandboxId: t.u64(), requestKey: t.string(), command: t.string() },
-  (tx, args) => {
-    sandboxes.runCommand(tx, { owner: owner(tx), ...args });
+  t.u64(),
+  (ctx, args) =>
+    ctx.withTx(tx => sandboxes.runCommand(tx, { owner: owner(tx), ...args }))
+);
+export const cancelExecution = spacetimedb.reducer(
+  { executionId: t.u64() },
+  (ctx, args) => sandboxes.cancelExecution(ctx, { owner: owner(ctx), ...args })
+);
+export const deleteSandbox = spacetimedb.reducer(
+  { sandboxId: t.u64() },
+  (ctx, args) => {
+    sandboxes.deleteSandbox(ctx, { owner: owner(ctx), ...args });
   }
 );
-
 export const getCommandOutput = spacetimedb.procedure(
   { executionId: t.u64() },
   t.object('CommandOutput', { output: t.string(), truncated: t.bool() }),
@@ -111,18 +124,41 @@ export const getCommandOutput = spacetimedb.procedure(
       executionId,
     })
 );
-
-export const deleteSandbox = spacetimedb.reducer(
-  { sandboxId: t.u64() },
-  (tx, args) => {
-    sandboxes.deleteSandbox(tx, { owner: owner(tx), ...args });
-  }
-);
-
+const sandboxStatus = t.object('SandboxStatus', {
+  id: t.u64(),
+  state: sandboxState,
+  error: t.string().optional(),
+});
+const runStatus = t.object('RunStatus', {
+  id: t.u64(),
+  state: executionState,
+  error: t.string().optional(),
+  hasOutput: t.bool(),
+});
 export const mySandboxes = spacetimedb.view(
   { public: true },
-  t.array(sandbox.rowType),
-  ctx => [...ctx.db.daytona.sandbox.owner.filter(ctx.sender.toHexString())]
+  t.array(sandboxStatus),
+  ctx =>
+    [...ctx.db.daytona.sandbox.owner.filter(ctx.sender.toHexString())].map(
+      ({ id, state, error }) => ({ id, state, error })
+    )
+);
+export const myExecutions = spacetimedb.view(
+  { public: true },
+  t.array(runStatus),
+  ctx => {
+    const rows = [];
+    for (const sandbox of ctx.db.daytona.sandbox.owner.filter(
+      ctx.sender.toHexString()
+    )) {
+      if (sandbox.state.tag === 'Deleted') continue;
+      for (const run of ctx.db.daytona.execution.sandboxId.filter(sandbox.id)) {
+        const { id, state, error, finishedAt, commandId } = run;
+        rows.push({ id, state, error, hasOutput: !!finishedAt && !!commandId });
+      }
+    }
+    return rows;
+  }
 );
 ```
 
@@ -140,17 +176,16 @@ organization, or the submodule can't find the sandboxes it already created.
 existing database, run the two inserts inside `init` once, from a reducer only
 your admins can call.
 
-The browser uses a sandbox in four steps:
+Subscribe to `mySandboxes` and `myExecutions` in the browser.
 
-1. Call `createSandbox` and wait for the sandbox's state to become `Ready`.
-2. Call `runCommand` or `runPython`. Use a new request key for each command.
-3. Wait for the command's state to become `Succeeded` or `Failed`.
-4. Call `getCommandOutput` to read what it printed.
+1. Call `createSandbox` and wait for that sandbox to become `Ready`.
+2. Call `runCommand` and follow its execution ID in `myExecutions`.
+3. When `hasOutput` is true, call `getCommandOutput` with that ID.
+4. Call `deleteSandbox` to remove the sandbox and its files.
 
-The submodule's tables are private. The view above lists the caller's
-sandboxes; add a similar view over `ctx.db.daytona.execution` for commands. The
-[browser example](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-daytona-ts/example)
-has both views and the browser code.
+Use a new request key for each new operation. If the client loses a reply,
+retry with the same key and arguments. The [playground](./example) shows
+how to run Python and stop a command.
 
 Anyone who can call `createSandbox` and `runCommand` can run any code in a
 sandbox and spend your Daytona credits, so `owner` only accepts identities in
@@ -170,15 +205,16 @@ send the API key to a client.
 - `namespace`: a short name for this installation, made of lowercase letters,
   digits, and `-`, starting with a letter, at most 16 characters. Use a
   different one for each installation in the same database.
-- `snapshot`: the Daytona snapshot each sandbox starts from. It sets the
-  sandbox's size and installed tools, and must include POSIX `sh`. Sandboxes
-  have no outbound network access, so install what commands need in the
-  snapshot.
+- `image`: name or ID of a Daytona v2 Linux image. Include all required tools
+  in the image. The sandbox blocks outbound connections.
+- `commandTimeoutSeconds`: time allowed per command, 1 to 3,600 seconds.
+  The default is 60 seconds.
 - `ttlMinutes`: how long a sandbox lives, 1 to 60. Daytona deletes it after
-  that even if your server is down.
-- `maxSandboxesPerOwner`: 2 by default. A sandbox counts until it is `Deleted`.
+  that, including during server outages.
+- `maxSandboxesPerOwner`: 1 to 8 (default 2). A sandbox counts until it is `Deleted`.
 - `toolboxOrigins`: the HTTPS origins allowed to receive the API key when
-  running commands. The default is `https://proxy.app.daytona.io`. Change it
+  running commands. By default the client accepts regional Daytona proxies under
+  `daytona.app`. Override the list
   only after checking the new origin with Daytona, and never from client input.
 
 Invalid options fail module loading with `daytona.invalid_config`.
@@ -192,13 +228,14 @@ It returns:
   running. Calling it again with the same request key and command returns the
   same command.
 - `runPython(tx, { owner, sandboxId, requestKey, code })` runs Python source
-  with `python3 -c` and returns the command ID. The snapshot must include
-  `python3`. The 4 KiB command limit includes the interpreter and shell quoting.
+  with `python3 -c` and returns the command ID. The image needs `python3`.
+- `cancelExecution(tx, { owner, executionId })` stops a queued or running
+  command. The sandbox and its files stay available.
 - `getCommandOutput(ctx, apiKey, { owner, executionId })` returns
   `{ output, truncated }` for a finished command, read from Daytona. Output is
   limited to 16,384 characters and is not stored in SpacetimeDB, so it is gone
   once the sandbox is deleted.
-- `deleteSandbox(tx, { owner, sandboxId })` stops new commands at once;
+- `deleteSandbox(tx, { owner, sandboxId })` stops new commands at once.
   `reconcile` deletes the sandbox in Daytona.
 - `reconcile(ctx, apiKey)` sends queued requests to Daytona and checks on ones
   that were interrupted. Run it on a schedule. Each run handles at most one
@@ -206,7 +243,7 @@ It returns:
 
 A sandbox's `state` is `Queued`, `Creating`, `Ready`, `Unavailable`, `Unknown`,
 `Deleting`, or `Deleted`. A command's `state` is `Queued`, `Submitting`,
-`Running`, `Succeeded`, `Failed`, or `Unknown`. `Succeeded` means exit code 0.
+`Running`, `Succeeded`, `Failed`, `Cancelled`, or `Unknown`. `Succeeded` means exit code 0.
 Both keep the latest error code in `error`.
 
 `Unknown` means Daytona may have done the work but the submodule could not
@@ -219,11 +256,11 @@ new request key to try again. If the response is lost, the submodule looks
 up the sandbox by name. It releases the slot when Daytona reports the
 sandbox missing at least one minute after its expected expiry.
 
-Each command runs in its own `sh` process, so `cd` and exported variables do not
-carry over to the next command. Commands are at most 4 KiB, and request keys at
-most 128 bytes. Quote untrusted values before putting them in a command.
+Each command starts a separate process in the same file system.
+Commands and Python source can contain up to 4 KiB. Request keys can contain
+up to 128 bytes. Keep untrusted input out of shell commands.
 
-Each installation allows 100 active sandboxes and 100 commands per sandbox.
+Each installation allows eight active sandboxes and 100 commands per sandbox.
 It keeps up to 1,000 sandbox rows, including deleted sandboxes. Cleanup removes
 finished commands and deleted sandboxes after 24 hours. After cleanup, a
 reused request key creates a new sandbox or command.
@@ -245,7 +282,7 @@ Package entrypoints:
 
 - `@spacetimedb/daytona/submodule` supplies the submodule's tables.
 - `@spacetimedb/daytona` exports `client`, `daytonaTick`, `sandbox`,
-  `execution`, and their types.
+  `execution`, `sandboxState`, `executionState`, and their types.
 
 ## Testing
 
@@ -257,9 +294,8 @@ pnpm test:local
 ```
 
 `test:local` needs the SpacetimeDB CLI on `PATH`, or `SPACETIME_BIN` set to it,
-and no Daytona account. It runs a real server and a fake Daytona that fails on
-purpose, kills the server while a command is running, and checks that every
-sandbox and command ends up right.
+and uses a simulated provider. It checks recovery after a restart, rejected
+commands, cancellation, and cleanup.
 
 ## License
 

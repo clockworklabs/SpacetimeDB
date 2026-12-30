@@ -10,8 +10,7 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default {
-  sandboxId: __t.u64(),
+export const params = {
   requestKey: __t.string(),
-  code: __t.string(),
 };
+export const returnType = __t.u64()

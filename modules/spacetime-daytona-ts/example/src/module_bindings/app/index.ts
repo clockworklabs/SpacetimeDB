@@ -34,13 +34,14 @@ import {
 } from "spacetimedb";
 
 // Import all reducer arg schemas
-import CreateSandboxReducer from "./create_sandbox_reducer";
+import CancelExecutionReducer from "./cancel_execution_reducer";
 import DeleteSandboxReducer from "./delete_sandbox_reducer";
 import GrantAccessReducer from "./grant_access_reducer";
-import RunPythonReducer from "./run_python_reducer";
 
 // Import all procedure arg schemas
+import * as CreateSandboxProcedure from "./create_sandbox_procedure";
 import * as GetCommandOutputProcedure from "./get_command_output_procedure";
+import * as RunPythonProcedure from "./run_python_procedure";
 
 // Import all table schema definitions
 import CanManageRow from "./can_manage_table";
@@ -76,15 +77,16 @@ const tablesSchema = __schema({
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
-  __reducerSchema("create_sandbox", CreateSandboxReducer),
+  __reducerSchema("cancel_execution", CancelExecutionReducer),
   __reducerSchema("delete_sandbox", DeleteSandboxReducer),
   __reducerSchema("grant_access", GrantAccessReducer),
-  __reducerSchema("run_python", RunPythonReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
 const proceduresSchema = __procedures(
+  __procedureSchema("create_sandbox", CreateSandboxProcedure.params, CreateSandboxProcedure.returnType),
   __procedureSchema("get_command_output", GetCommandOutputProcedure.params, GetCommandOutputProcedure.returnType),
+  __procedureSchema("run_python", RunPythonProcedure.params, RunPythonProcedure.returnType),
 );
 
 /** The remote SpacetimeDB module schema, both runtime and type information. */

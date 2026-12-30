@@ -15,20 +15,11 @@ import {
 
 
 export default __t.row({
-  id: __t.u64().primaryKey(),
-  owner: __t.string(),
-  request: __t.string(),
-  remoteName: __t.string().name("remote_name"),
-  snapshot: __t.string(),
-  ttlMinutes: __t.u32().name("ttl_minutes"),
-  remoteId: __t.option(__t.string()).name("remote_id"),
+  id: __t.u64(),
   get state() {
     return DaytonaSandboxState;
   },
-  deleteRequested: __t.bool().name("delete_requested"),
   expiresAt: __t.option(__t.timestamp()).name("expires_at"),
-  claim: __t.u64(),
-  checkAt: __t.timestamp().name("check_at"),
   error: __t.option(__t.string()),
-  createdAt: __t.timestamp().name("created_at"),
+  deleteRequested: __t.bool().name("delete_requested"),
 });

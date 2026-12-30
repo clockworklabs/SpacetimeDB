@@ -18,6 +18,7 @@ export const DaytonaExecutionState = __t.enum("DaytonaExecutionState", {
   Succeeded: __t.unit(),
   Failed: __t.unit(),
   Unknown: __t.unit(),
+  Cancelled: __t.unit(),
 });
 export type DaytonaExecutionState = __Infer<typeof DaytonaExecutionState>;
 
@@ -38,7 +39,6 @@ export const Execution = __t.object("Execution", {
   sandboxId: __t.u64(),
   request: __t.string(),
   command: __t.string(),
-  sessionId: __t.string(),
   commandId: __t.option(__t.string()),
   get state() {
     return DaytonaExecutionState;
@@ -48,6 +48,8 @@ export const Execution = __t.object("Execution", {
   checkAt: __t.timestamp(),
   error: __t.option(__t.string()),
   finishedAt: __t.option(__t.timestamp()),
+  python: __t.bool(),
+  cancelRequested: __t.bool(),
 });
 export type Execution = __Infer<typeof Execution>;
 
@@ -56,7 +58,7 @@ export const Sandbox = __t.object("Sandbox", {
   owner: __t.string(),
   request: __t.string(),
   remoteName: __t.string(),
-  snapshot: __t.string(),
+  image: __t.string(),
   ttlMinutes: __t.u32(),
   remoteId: __t.option(__t.string()),
   get state() {

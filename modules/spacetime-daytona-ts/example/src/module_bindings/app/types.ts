@@ -27,6 +27,7 @@ export const DaytonaExecutionState = __t.enum("DaytonaExecutionState", {
   Succeeded: __t.unit(),
   Failed: __t.unit(),
   Unknown: __t.unit(),
+  Cancelled: __t.unit(),
 });
 export type DaytonaExecutionState = __Infer<typeof DaytonaExecutionState>;
 
@@ -48,24 +49,6 @@ export const DaytonaTick = __t.object("DaytonaTick", {
 });
 export type DaytonaTick = __Infer<typeof DaytonaTick>;
 
-export const Execution = __t.object("Execution", {
-  id: __t.u64(),
-  sandboxId: __t.u64(),
-  request: __t.string(),
-  command: __t.string(),
-  sessionId: __t.string(),
-  commandId: __t.option(__t.string()),
-  get state() {
-    return DaytonaExecutionState;
-  },
-  exitCode: __t.option(__t.i32()),
-  claim: __t.u64(),
-  checkAt: __t.timestamp(),
-  error: __t.option(__t.string()),
-  finishedAt: __t.option(__t.timestamp()),
-});
-export type Execution = __Infer<typeof Execution>;
-
 export const MyExecutions = __t.object("MyExecutions", {});
 export type MyExecutions = __Infer<typeof MyExecutions>;
 
@@ -77,22 +60,27 @@ export const Operator = __t.object("Operator", {
 });
 export type Operator = __Infer<typeof Operator>;
 
-export const Sandbox = __t.object("Sandbox", {
+export const RunStatus = __t.object("RunStatus", {
   id: __t.u64(),
-  owner: __t.string(),
-  request: __t.string(),
-  remoteName: __t.string(),
-  snapshot: __t.string(),
-  ttlMinutes: __t.u32(),
-  remoteId: __t.option(__t.string()),
+  sandboxId: __t.u64(),
+  get state() {
+    return DaytonaExecutionState;
+  },
+  exitCode: __t.option(__t.i32()),
+  error: __t.option(__t.string()),
+  finished: __t.bool(),
+  hasOutput: __t.bool(),
+  cancelRequested: __t.bool(),
+});
+export type RunStatus = __Infer<typeof RunStatus>;
+
+export const SandboxStatus = __t.object("SandboxStatus", {
+  id: __t.u64(),
   get state() {
     return DaytonaSandboxState;
   },
-  deleteRequested: __t.bool(),
   expiresAt: __t.option(__t.timestamp()),
-  claim: __t.u64(),
-  checkAt: __t.timestamp(),
   error: __t.option(__t.string()),
-  createdAt: __t.timestamp(),
+  deleteRequested: __t.bool(),
 });
-export type Sandbox = __Infer<typeof Sandbox>;
+export type SandboxStatus = __Infer<typeof SandboxStatus>;

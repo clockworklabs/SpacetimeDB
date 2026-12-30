@@ -6,14 +6,7 @@ import {
   type ReducerCtx,
 } from 'spacetimedb/server';
 import submodule from './submodule.js';
-import {
-  api,
-  quoteArgument,
-  shellCommand,
-  ProviderError,
-  type Http,
-  type RemoteSandbox,
-} from './api.js';
+import { api, ProviderError, type Http, type RemoteSandbox } from './api.js';
 import type { Sandbox, Execution } from './model.js';
 
 export type DaytonaTx = ReducerCtx<InferSchema<typeof submodule>>;
@@ -29,8 +22,9 @@ export interface DaytonaConfig<Tx> {
   submodule(tx: Tx): DaytonaTx;
   /** Distinguishes installations within the same database. */
   namespace: string;
-  snapshot: string;
+  image: string;
   ttlMinutes: number;
+  commandTimeoutSeconds?: number;
   maxSandboxesPerOwner?: number;
   /** HTTPS origins approved to receive the Daytona credential. */
   toolboxOrigins?: string[];
@@ -38,7 +32,7 @@ export interface DaytonaConfig<Tx> {
 
 const SECOND = 1_000_000n;
 const RETENTION = 86_400n * SECOND;
-const MAX_SANDBOXES = 100;
+const MAX_SANDBOXES = 8;
 const MAX_SANDBOX_ROWS = 1000;
 const MAX_EXECUTIONS = 100;
 const later = (now: Timestamp, delay: bigint) =>
@@ -57,16 +51,27 @@ function errorCode(error: unknown): string {
     ? error.message
     : 'daytona.operation_failed';
 }
+function rejected(error: unknown): boolean {
+  return (
+    error instanceof ProviderError &&
+    error.status !== undefined &&
+    [400, 401, 403, 404, 422, 429].includes(error.status)
+  );
+}
 function missing(error: unknown): boolean {
   return error instanceof ProviderError && error.status === 404;
 }
 
 /** Host reducers authorize callers and supply the owner key. */
 export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
+  const timeout = config.commandTimeoutSeconds ?? 60;
   const maxOwned = config.maxSandboxesPerOwner ?? 2;
   if (
     !/^[a-z][a-z0-9-]{0,15}$/.test(config.namespace) ||
-    !config.snapshot ||
+    !config.image.trim() ||
+    !Number.isInteger(timeout) ||
+    timeout < 1 ||
+    timeout > 3600 ||
     !Number.isInteger(config.ttlMinutes) ||
     config.ttlMinutes < 1 ||
     config.ttlMinutes > 60 ||
@@ -144,15 +149,25 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
   ): void {
     const claimed = ctx.withTx(tx => {
       const table = db(tx).sandbox;
-      const row = table.checkAt.filter(due(tx.timestamp)).next().value;
-      if (!row) return undefined;
-      if (row.state.tag === 'Deleted') {
-        // Executions have a per-sandbox bound. Remove them before the owner row.
-        for (const execution of db(tx).execution.sandboxId.filter(row.id))
-          db(tx).execution.id.delete(execution.id);
-        table.id.delete(row.id);
-        return undefined;
+      let row: Sandbox | undefined;
+      let removed = 0;
+      for (const candidate of table.checkAt.filter(due(tx.timestamp))) {
+        if (candidate.state.tag === 'Deleted') {
+          if (removed++ >= 8) break;
+          for (const execution of db(tx).execution.sandboxId.filter(
+            candidate.id
+          ))
+            db(tx).execution.id.delete(execution.id);
+          table.id.delete(candidate.id);
+        } else if (
+          candidate.deleteRequested ||
+          candidate.state.tag === 'Queued'
+        ) {
+          row = candidate;
+          break;
+        } else row ??= candidate;
       }
+      if (!row) return undefined;
       const claimed = {
         ...row,
         claim: row.claim + 1n,
@@ -187,39 +202,55 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         return;
       }
       let remote: RemoteSandbox;
-      try {
-        remote =
-          claimed.state.tag === 'Queued'
-            ? service.create(
-                claimed.remoteName,
-                labels(ctx, claimed),
-                claimed.snapshot,
-                claimed.ttlMinutes
-              )
-            : service.sandbox(claimed.remoteId ?? claimed.remoteName);
-      } catch (error) {
-        const rejected =
-          claimed.state.tag === 'Queued' &&
-          error instanceof ProviderError &&
-          error.status !== undefined &&
-          [400, 401, 403, 404, 422, 429].includes(error.status);
-        const absent =
-          missing(error) && (claimed.remoteId !== undefined || claimed.expired);
-        if (rejected || absent) {
+      if (claimed.state.tag === 'Queued') {
+        let remoteId: string;
+        try {
+          remoteId = service.create(
+            claimed.remoteName,
+            labels(ctx, claimed),
+            claimed.image,
+            claimed.ttlMinutes
+          );
+        } catch (error) {
+          if (!rejected(error)) throw error;
           updateSandbox(
             ctx,
             claimed,
             {
               state: { tag: 'Deleted' },
+              error: errorCode(error),
               expiresAt: undefined,
-              error:
-                claimed.remoteId === undefined ? errorCode(error) : undefined,
             },
             RETENTION
           );
           return;
         }
-        throw error;
+        updateSandbox(
+          ctx,
+          claimed,
+          { remoteId, state: { tag: 'Creating' } },
+          0n
+        );
+        return;
+      }
+      try {
+        remote = claimed.remoteId
+          ? service.sandbox(claimed.remoteId)
+          : service.find(labels(ctx, claimed));
+      } catch (error) {
+        if (!missing(error) || (!claimed.remoteId && !claimed.expired))
+          throw error;
+        updateSandbox(
+          ctx,
+          claimed,
+          {
+            state: { tag: 'Deleted' },
+            expiresAt: undefined,
+            error: claimed.remoteId ? undefined : errorCode(error),
+          },
+          RETENTION
+        );
+        return;
       }
       verify(ctx, claimed, remote);
       const terminal =
@@ -243,9 +274,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         return;
       }
       const expiry =
-        remote.autoDestroyAt === undefined
-          ? NaN
-          : Date.parse(remote.autoDestroyAt);
+        remote.expiresAt === undefined ? NaN : Date.parse(remote.expiresAt);
       updateSandbox(
         ctx,
         claimed,
@@ -254,10 +283,20 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
           expiresAt: Number.isFinite(expiry)
             ? new Timestamp(BigInt(expiry) * 1000n)
             : undefined,
-          state: { tag: remote.state === 'started' ? 'Ready' : 'Unavailable' },
+          state: {
+            tag:
+              remote.state === 'running'
+                ? 'Ready'
+                : remote.state === 'pending' ||
+                    remote.state === 'starting' ||
+                    remote.state === 'creating' ||
+                    remote.state === 'queued'
+                  ? 'Creating'
+                  : 'Unavailable',
+          },
           error: undefined,
         },
-        30n * SECOND
+        remote.state === 'running' ? 30n * SECOND : 3n * SECOND
       );
     } catch (error) {
       updateSandbox(
@@ -275,12 +314,17 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
   ): void {
     const work = ctx.withTx(tx => {
       const table = db(tx).execution;
-      const row = table.checkAt.filter(due(tx.timestamp)).next().value;
-      if (!row) return undefined;
-      if (row.finishedAt) {
-        table.id.delete(row.id);
-        return undefined;
+      let row: Execution | undefined;
+      let removed = 0;
+      for (const candidate of table.checkAt.filter(due(tx.timestamp))) {
+        if (!candidate.finishedAt) {
+          row = candidate;
+          break;
+        }
+        table.id.delete(candidate.id);
+        if (++removed >= 100) break;
       }
+      if (!row) return undefined;
       const sandbox = db(tx).sandbox.id.find(row.sandboxId);
       const claimed = {
         ...row,
@@ -308,20 +352,14 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     try {
       const remote = service.sandbox(sandbox.remoteId);
       verify(ctx, sandbox, remote);
-      if (remote.state !== 'started') {
+      if (remote.state !== 'running') {
         updateExecution(ctx, row, { error: 'daytona.sandbox_not_ready' });
         return;
       }
       const base = service.toolbox(remote);
+      const tag = `stdb-${row.id}`;
+      let command;
       if (row.state.tag === 'Queued') {
-        try {
-          const commands = service.session(base, row.sessionId);
-          if (commands.length !== 0)
-            throw new ProviderError('session_not_empty');
-        } catch (error) {
-          if (!missing(error)) throw error;
-          service.createSession(base, row.sessionId);
-        }
         // Only the worker which commits this transition may submit the command.
         const submit = ctx.withTx(tx => {
           const current = db(tx).execution.id.find(row.id);
@@ -341,42 +379,66 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
           return true;
         });
         if (!submit) return;
-        const commandId = service.submit(base, row.sessionId, row.command);
-        updateExecution(ctx, row, {
-          commandId,
-          state: { tag: 'Running' },
-          error: undefined,
-        });
-        return;
+        try {
+          command = service.submit(
+            base,
+            tag,
+            row.command,
+            row.python,
+            timeout * 1000
+          );
+        } catch (error) {
+          if (!rejected(error)) throw error;
+          updateExecution(
+            ctx,
+            row,
+            { state: { tag: 'Failed' }, error: errorCode(error) },
+            true
+          );
+          return;
+        }
+      } else {
+        command = service.command(base, tag, row.commandId);
       }
-      const commands = row.commandId
-        ? [service.command(base, row.sessionId, row.commandId)]
-        : service.session(base, row.sessionId);
-      if (
-        commands.length !== 1 ||
-        commands[0].command !== shellCommand(row.command) ||
-        (row.commandId !== undefined && commands[0].id !== row.commandId)
-      ) {
-        throw new ProviderError('execution_unknown');
+      if (row.cancelRequested && !command.terminal) {
+        if (service.cancel(base, tag, command.id)) {
+          updateExecution(
+            ctx,
+            row,
+            {
+              commandId: command.id,
+              state: { tag: 'Cancelled' },
+              error: undefined,
+            },
+            true
+          );
+          return;
+        }
+        command = service.command(base, tag, command.id);
       }
-      const command = commands[0];
-      const finished = command.exitCode !== undefined;
+      const failed =
+        command.exitCode !== 0 ||
+        command.reason === 'timed_out' ||
+        command.reason === 'signaled';
       updateExecution(
         ctx,
         row,
         {
           commandId: command.id,
           exitCode: command.exitCode,
-          error: undefined,
+          error:
+            command.reason === 'timed_out'
+              ? 'daytona.command_timeout'
+              : undefined,
           state: {
-            tag: finished
-              ? command.exitCode === 0
-                ? 'Succeeded'
-                : 'Failed'
-              : 'Running',
+            tag: !command.terminal
+              ? 'Running'
+              : failed
+                ? 'Failed'
+                : 'Succeeded',
           },
         },
-        finished
+        command.terminal
       );
     } catch (error) {
       ctx.withTx(tx => {
@@ -385,7 +447,9 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         db(tx).execution.id.update({
           ...current,
           state:
-            current.state.tag === 'Queued' ? current.state : { tag: 'Unknown' },
+            current.state.tag === 'Submitting'
+              ? { tag: 'Unknown' }
+              : current.state,
           error: errorCode(error),
           checkAt: later(tx.timestamp, 30n * SECOND),
         });
@@ -398,9 +462,10 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     sandboxId: bigint;
     requestKey: string;
   };
-  function runCommand(
+  function enqueue(
     tx: Tx,
-    input: CommandRequest & { command: string }
+    input: CommandRequest & { command: string },
+    python: boolean
   ): bigint {
     const sandbox = owned(tx, input.owner, input.sandboxId);
     key(input.requestKey);
@@ -414,7 +479,8 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     const request = JSON.stringify([String(sandbox.id), input.requestKey]);
     const existing = table.request.find(request);
     if (existing) {
-      if (existing.command !== input.command) fail('request_key_conflict');
+      if (existing.command !== input.command || existing.python !== python)
+        fail('request_key_conflict');
       return existing.id;
     }
     if (sandbox.deleteRequested || sandbox.state.tag !== 'Ready')
@@ -430,7 +496,8 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       sandboxId: sandbox.id,
       request,
       command: input.command,
-      sessionId: '',
+      python,
+      cancelRequested: false,
       commandId: undefined,
       state: { tag: 'Queued' },
       exitCode: undefined,
@@ -439,7 +506,6 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       error: undefined,
       finishedAt: undefined,
     });
-    table.id.update({ ...row, sessionId: `stdb-${row.id}` });
     return row.id;
   }
 
@@ -469,7 +535,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         owner: input.owner,
         request,
         remoteName: '',
-        snapshot: config.snapshot,
+        image: config.image,
         ttlMinutes: config.ttlMinutes,
         remoteId: undefined,
         state: { tag: 'Queued' },
@@ -486,13 +552,37 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       });
       return row.id;
     },
-    runCommand,
+    runCommand(tx: Tx, input: CommandRequest & { command: string }): bigint {
+      return enqueue(tx, input, false);
+    },
     runPython(tx: Tx, input: CommandRequest & { code: string }): bigint {
-      if (!input.code.trim()) fail('invalid_command');
-      return runCommand(tx, {
-        ...input,
-        command: `python3 -c ${quoteArgument(input.code)}`,
-      });
+      return enqueue(tx, { ...input, command: input.code }, true);
+    },
+    cancelExecution(
+      tx: Tx,
+      input: { owner: string; executionId: bigint }
+    ): void {
+      const table = db(tx).execution;
+      const row = table.id.find(input.executionId);
+      if (!row) fail('execution_not_found');
+      owned(tx, input.owner, row.sandboxId);
+      if (row.finishedAt || row.cancelRequested) return;
+      if (row.state.tag === 'Queued') {
+        table.id.update({
+          ...row,
+          state: { tag: 'Cancelled' },
+          claim: row.claim + 1n,
+          finishedAt: tx.timestamp,
+          checkAt: later(tx.timestamp, RETENTION),
+          error: undefined,
+        });
+      } else {
+        table.id.update({
+          ...row,
+          cancelRequested: true,
+          checkAt: row.state.tag === 'Submitting' ? row.checkAt : tx.timestamp,
+        });
+      }
     },
     deleteSandbox(tx: Tx, input: { owner: string; sandboxId: bigint }): void {
       const row = owned(tx, input.owner, input.sandboxId);
@@ -527,11 +617,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         const service = api(ctx.http, apiKey, config.toolboxOrigins);
         const remote = service.sandbox(sandbox.remoteId!);
         verify(ctx, sandbox, remote);
-        return service.output(
-          service.toolbox(remote),
-          execution.sessionId,
-          execution.commandId!
-        );
+        return service.output(service.toolbox(remote), execution.commandId!);
       } catch (error) {
         throw new SenderError(errorCode(error));
       }

@@ -27,14 +27,14 @@ type Schema = InferSchema<typeof db>;
 const sandbox = client({
   submodule: (tx: TransactionCtx<Schema>) => tx.as.daytona,
   namespace: 'test',
-  snapshot: 'daytona-small',
+  image: 'daytona-base',
   ttlMinutes: 10,
   maxSandboxesPerOwner: 1,
 });
-type Command = { id: string; command: string; exitCode: number };
+type Command = { id: string; tag: string; state: string; exitCode?: number };
 type State = {
   labels: Record<string, string>;
-  sessions: Record<string, Command[]>;
+  commands: Command[];
 };
 export const init = db.init(ctx => {
   ctx.db.remote.insert({
@@ -43,7 +43,7 @@ export const init = db.init(ctx => {
     submits: 0,
     removed: false,
     mode: 'normal',
-    data: JSON.stringify({ labels: {}, sessions: {} }),
+    data: JSON.stringify({ labels: {}, commands: [] }),
   });
 });
 export const create = db.reducer(
@@ -70,6 +70,15 @@ export const python = db.reducer({ code: t.string() }, (ctx, { code }) => {
     sandboxId: 1n,
     requestKey: 'python',
     code,
+  });
+});
+export const cancel = db.reducer(ctx => {
+  const latest = [...ctx.as.daytona.db.execution.iter()].find(
+    r => !r.finishedAt
+  )!;
+  sandbox.cancelExecution(ctx, {
+    owner: ctx.sender.toHexString(),
+    executionId: latest.id,
   });
 });
 export const otherOwner = db.reducer(ctx => {
@@ -110,7 +119,7 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
           tx.db.remote.id.update({ ...row, data: JSON.stringify(state) });
           return { data, status, lost, hold };
         };
-        if (path === '/api/sandbox' && options?.method === 'POST') {
+        if (path === '/sandboxes' && options?.method === 'POST') {
           if (row.mode === 'rejected') return result({}, 422);
           if (row.mode === 'lost_request') return result({}, 200, true);
           const input = JSON.parse(options.body!) as {
@@ -129,60 +138,74 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
             });
           }
         } else if (
-          path.startsWith('/api/sandbox/') &&
+          path.startsWith('/sandboxes/') &&
           options?.method === 'DELETE'
         ) {
           row.removed = true;
           return result({}, 200, row.mode === 'lost_delete');
         }
-        if (path.startsWith('/api/sandbox')) {
+        if (path.startsWith('/sandboxes/search?labels='))
+          return result({
+            sandboxes: row.removed
+              ? []
+              : [{ id: 'remote-1', name: state.labels.request }],
+          });
+        if (path.startsWith('/sandboxes')) {
           if (row.removed) return result({}, 404);
           return result(
             {
               id: 'remote-1',
-              state: 'started',
+              status: 'running',
               labels: state.labels,
-              toolboxProxyUrl: 'https://proxy.app.daytona.io/toolbox',
-              autoDestroyAt: '2030-01-01T00:00:00Z',
+              toolbox_proxy_url:
+                'https://proxy.ric-1.us-east.daytona.app/toolbox',
+              lifecycle_policy: { timeout_at: '2030-01-01T00:00:00Z' },
             },
             200,
             row.mode === 'lost_create' && options?.method === 'POST'
           );
         }
-        if (path.endsWith('/process/session') && options?.method === 'POST') {
-          state.sessions[body.sessionId] = [];
-          return result({});
-        }
-        const parts = path.split('/');
-        const sessionId = decodeURIComponent(parts[5]);
-        const commands = state.sessions[sessionId];
-        if (!commands) return result({}, 404);
-        if (path.endsWith('/logs')) {
-          if (row.mode === 'logs_unavailable') return result({}, 503);
-          return result('Total: 25\n');
-        }
-        if (path.endsWith('/exec')) {
+        if (path.endsWith('/processes')) {
           if (row.mode === 'before_send') return result({}, 200, true);
+          if (row.mode === 'submit_rejected') return result({}, 400);
           row.submits++;
-          const id = `command-${row.submits}`;
-          commands.push({
-            id,
-            command: body.command,
-            exitCode: Number(/exit (\d+)/.exec(body.command)?.[1] ?? 0),
-          });
+          const running = body.shellCommand === 'sleep 30';
+          const process: Command = {
+            id: 'command-' + row.submits,
+            tag: body.tag,
+            state: running ? 'running' : 'terminal',
+            exitCode: running
+              ? undefined
+              : Number(/exit (\d+)/.exec(body.shellCommand)?.[1] ?? 0),
+          };
+          state.commands.push(process);
           return result(
-            { cmdId: id },
+            process,
             200,
             row.mode === 'lost_reply',
             row.mode === 'hold_reply'
           );
         }
-        if (parts.includes('command'))
-          return result(
-            commands.find(command => command.id === parts.at(-1)) ?? {},
-            200
-          );
-        return result({ sessionId, commands });
+        if (path.endsWith('/processes:kill')) {
+          const process = state.commands.find(c => c.tag === body.tag)!;
+          process.state = 'terminal';
+          return result({ processIds: [process.id] });
+        }
+        if (path.includes('/logs?')) {
+          if (row.mode === 'logs_unavailable') return result({}, 503);
+          return result({
+            frames: [{ data: 'Total: 25\n' }],
+            eof: true,
+            truncatedHead: false,
+          });
+        }
+        if (path.includes('?tag='))
+          return result({
+            items: state.commands.filter(c => c.tag === path.split('?tag=')[1]),
+          });
+        return result(
+          state.commands.find(c => c.id === path.split('/').at(-1)) ?? {}
+        );
       });
       // Hold an accepted command outside its transaction until the test releases
       // the response or stops the host. Other procedures can still make progress.
@@ -197,10 +220,6 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
       return {
         status: outcome.status,
         json: () => outcome.data,
-        text: () =>
-          typeof outcome.data === 'string'
-            ? outcome.data
-            : JSON.stringify(outcome.data),
       };
     },
   };

@@ -8,7 +8,12 @@ import {
   type TransactionCtx,
 } from 'spacetimedb/server';
 import * as daytona from '@spacetimedb/daytona/submodule';
-import { client, daytonaTick, sandbox, execution } from '@spacetimedb/daytona';
+import {
+  client,
+  daytonaTick,
+  sandboxState,
+  executionState,
+} from '@spacetimedb/daytona';
 
 const operator = table(
   { name: 'operator' },
@@ -26,7 +31,7 @@ const daytonaClient = client({
   submodule: (tx: TransactionCtx<InferSchema<typeof spacetimedb>>) =>
     tx.as.daytona,
   namespace: 'daytona',
-  snapshot: 'daytona-small',
+  image: 'daytona-base',
   ttlMinutes: 10,
   maxSandboxesPerOwner: 1,
 });
@@ -55,17 +60,24 @@ function owner(ctx: TransactionCtx<InferSchema<typeof spacetimedb>>): string {
   return ctx.sender.toHexString();
 }
 
-export const createSandbox = spacetimedb.reducer(
+export const createSandbox = spacetimedb.procedure(
   { requestKey: t.string() },
-  (ctx, { requestKey }) => {
-    daytonaClient.createSandbox(ctx, { owner: owner(ctx), requestKey });
-  }
+  t.u64(),
+  (ctx, args) =>
+    ctx.withTx(tx =>
+      daytonaClient.createSandbox(tx, { owner: owner(tx), ...args })
+    )
 );
-export const runPython = spacetimedb.reducer(
+export const runPython = spacetimedb.procedure(
   { sandboxId: t.u64(), requestKey: t.string(), code: t.string() },
-  (ctx, args) => {
-    daytonaClient.runPython(ctx, { owner: owner(ctx), ...args });
-  }
+  t.u64(),
+  (ctx, args) =>
+    ctx.withTx(tx => daytonaClient.runPython(tx, { owner: owner(tx), ...args }))
+);
+export const cancelExecution = spacetimedb.reducer(
+  { executionId: t.u64() },
+  (ctx, args) =>
+    daytonaClient.cancelExecution(ctx, { owner: owner(ctx), ...args })
 );
 export const deleteSandbox = spacetimedb.reducer(
   { sandboxId: t.u64() },
@@ -100,21 +112,67 @@ export const canManage = spacetimedb.view(
     return row ? [row] : [];
   }
 );
+const sandboxStatus = t.object('SandboxStatus', {
+  id: t.u64(),
+  state: sandboxState,
+  expiresAt: t.timestamp().optional(),
+  error: t.string().optional(),
+  deleteRequested: t.bool(),
+});
+const runStatus = t.object('RunStatus', {
+  id: t.u64(),
+  sandboxId: t.u64(),
+  state: executionState,
+  exitCode: t.i32().optional(),
+  error: t.string().optional(),
+  finished: t.bool(),
+  hasOutput: t.bool(),
+  cancelRequested: t.bool(),
+});
 export const mySandboxes = spacetimedb.view(
   { public: true },
-  t.array(sandbox.rowType),
-  ctx => [...ctx.db.daytona.sandbox.owner.filter(ctx.sender.toHexString())]
+  t.array(sandboxStatus),
+  ctx =>
+    [...ctx.db.daytona.sandbox.owner.filter(ctx.sender.toHexString())].map(
+      ({ id, state, expiresAt, error, deleteRequested }) => ({
+        id,
+        state,
+        expiresAt,
+        error,
+        deleteRequested,
+      })
+    )
 );
 export const myExecutions = spacetimedb.view(
   { public: true },
-  t.array(execution.rowType),
+  t.array(runStatus),
   ctx => {
     const rows = [];
-    for (const row of ctx.db.daytona.sandbox.owner.filter(
+    for (const sandbox of ctx.db.daytona.sandbox.owner.filter(
       ctx.sender.toHexString()
     )) {
-      if (row.state.tag !== 'Deleted')
-        rows.push(...ctx.db.daytona.execution.sandboxId.filter(row.id));
+      if (sandbox.state.tag === 'Deleted') continue;
+      for (const {
+        id,
+        sandboxId,
+        state,
+        exitCode,
+        error,
+        finishedAt,
+        commandId,
+        cancelRequested,
+      } of ctx.db.daytona.execution.sandboxId.filter(sandbox.id)) {
+        rows.push({
+          id,
+          sandboxId,
+          state,
+          exitCode,
+          error,
+          finished: !!finishedAt,
+          hasOutput: !!finishedAt && !!commandId,
+          cancelRequested,
+        });
+      }
     }
     return rows;
   }

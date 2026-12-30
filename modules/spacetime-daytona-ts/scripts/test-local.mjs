@@ -122,7 +122,7 @@ try {
     1,
     'create request deduplicates'
   );
-  poll();
+  poll(2);
   call('create', ['over-quota'], true);
   assert.equal(
     rows('SELECT creates FROM remote')[0][0],
@@ -166,14 +166,26 @@ try {
   );
 
   call('python', ['   '], true);
-  call('python', ["'".repeat(1024)], true);
+  call('python', ["'".repeat(4097)], true);
   call('python', ["print('hello')"]);
   poll(2);
   assert.ok(
     rows('SELECT command FROM daytona.execution').some(
-      ([command]) => command === "python3 -c 'print('\\''hello'\\'')'"
+      ([command]) => command === "print('hello')"
     )
   );
+  call('mode', ['submit_rejected']);
+  call('run', ['rejected', 'invalid']);
+  poll();
+  assert.equal(
+    rows(
+      "SELECT error FROM daytona.execution WHERE command = 'invalid'"
+    )[0][0][1],
+    'daytona.http_400'
+  );
+  call('run', ['cancelled', 'pending']);
+  call('cancel');
+  poll();
   call('mode', ['before_send']);
   call('run', ['uncertain', 'exit 9']);
   poll(3);
@@ -212,7 +224,7 @@ try {
 
   call('mode', ['normal']);
   call('create', ['overlap']);
-  poll();
+  poll(2);
   const beforeOverlap = rows('SELECT submits FROM remote')[0][0];
   call('mode', ['hold_reply']);
   call('run', ['overlap', 'exit 0']);
@@ -255,10 +267,23 @@ try {
   call('remove');
   poll(2);
   assert.equal(rows('SELECT removed FROM remote')[0][0], true);
-  call('mode', ['rejected']);
-  call('create', ['bad-snapshot']);
+  call('mode', ['normal']);
+  call('create', ['stop-test']);
+  poll(2);
+  call('run', ['stop', 'sleep 30']);
   poll();
-  call('create', ['bad-snapshot']);
+  call('cancel');
+  poll();
+  assert.equal(latest()[0][0], 6, 'cancellation confirmed by the provider');
+  call('run', ['next', 'exit 0']);
+  poll(2);
+  assert.equal(latest()[0][0], 3);
+  call('remove');
+  poll(2);
+  call('mode', ['rejected']);
+  call('create', ['bad-image']);
+  poll();
+  call('create', ['bad-image']);
   call('mode', ['lost_request']);
   call('create', ['lost-request']);
   poll(2);
@@ -269,7 +294,7 @@ try {
   poll();
   call('mode', ['normal']);
   call('create', ['after-expiry']);
-  poll();
+  poll(2);
   call('remove');
   poll(2);
   console.log(
@@ -283,9 +308,10 @@ try {
         'output, output ownership, retry, and deletion',
         'scheduler guard',
         'one active command',
-        'Python quoting and zero/nonzero exits',
+        'Python source and zero/nonzero exits',
         'lost response recovery',
         'unknown outcome',
+        'rejected submission and queued and running cancellation',
         'deletion',
         'sandbox quota after rejection, expiry, and deletion',
         'lost create and delete responses',

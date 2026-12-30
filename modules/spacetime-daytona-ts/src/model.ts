@@ -12,23 +12,32 @@ type DaytonaSandboxStateBuilder = SumBuilder<
     ReturnType<typeof t.unit>
   >
 >;
-const sandboxState: DaytonaSandboxStateBuilder = t.enum('DaytonaSandboxState', {
-  Queued: t.unit(),
-  Creating: t.unit(),
-  Ready: t.unit(),
-  Unavailable: t.unit(),
-  Unknown: t.unit(),
-  Deleting: t.unit(),
-  Deleted: t.unit(),
-});
+export const sandboxState: DaytonaSandboxStateBuilder = t.enum(
+  'DaytonaSandboxState',
+  {
+    Queued: t.unit(),
+    Creating: t.unit(),
+    Ready: t.unit(),
+    Unavailable: t.unit(),
+    Unknown: t.unit(),
+    Deleting: t.unit(),
+    Deleted: t.unit(),
+  }
+);
 
 type DaytonaExecutionStateBuilder = SumBuilder<
   Record<
-    'Queued' | 'Submitting' | 'Running' | 'Succeeded' | 'Failed' | 'Unknown',
+    | 'Queued'
+    | 'Submitting'
+    | 'Running'
+    | 'Succeeded'
+    | 'Failed'
+    | 'Unknown'
+    | 'Cancelled',
     ReturnType<typeof t.unit>
   >
 >;
-const executionState: DaytonaExecutionStateBuilder = t.enum(
+export const executionState: DaytonaExecutionStateBuilder = t.enum(
   'DaytonaExecutionState',
   {
     Queued: t.unit(),
@@ -37,6 +46,7 @@ const executionState: DaytonaExecutionStateBuilder = t.enum(
     Succeeded: t.unit(),
     Failed: t.unit(),
     Unknown: t.unit(),
+    Cancelled: t.unit(),
   }
 );
 
@@ -46,7 +56,7 @@ const sandboxColumns = {
   owner: t.string().index('btree'),
   request: t.string().unique(),
   remoteName: t.string(),
-  snapshot: t.string(),
+  image: t.string(),
   ttlMinutes: t.u32(),
   remoteId: t.string().optional(),
   state: sandboxState,
@@ -67,7 +77,6 @@ const executionColumns = {
   sandboxId: t.u64().index('btree'),
   request: t.string().unique(),
   command: t.string(),
-  sessionId: t.string(),
   commandId: t.string().optional(),
   state: executionState,
   exitCode: t.i32().optional(),
@@ -75,6 +84,8 @@ const executionColumns = {
   checkAt: t.timestamp().index('btree'),
   error: t.string().optional(),
   finishedAt: t.timestamp().optional(),
+  python: t.bool().default(false),
+  cancelRequested: t.bool().default(false),
 };
 export const execution: ReturnType<
   typeof table<typeof executionColumns, typeof executionOptions>

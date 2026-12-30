@@ -9,7 +9,7 @@ export interface Http {
       body?: string;
       timeout?: TimeDuration;
     }
-  ): { status: number; json(): unknown; text(): string };
+  ): { status: number; json(): unknown };
 }
 
 export class ProviderError extends Error {
@@ -39,63 +39,50 @@ function text(value: unknown, maxLength = 4096): string {
   return value;
 }
 
-export function quoteArgument(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-// Keep exit, exec, and shell options inside a child process so Daytona can
-// record its exit status. Quote the whole command as one POSIX shell argument.
-export function shellCommand(command: string): string {
-  return `sh -c ${quoteArgument(command)}`;
-}
-
-function command(value: unknown) {
-  const row = object(value);
-  if (
-    row.exitCode !== undefined &&
-    (typeof row.exitCode !== 'number' ||
-      !Number.isInteger(row.exitCode) ||
-      row.exitCode < -2147483648 ||
-      row.exitCode > 2147483647)
-  ) {
-    throw new ProviderError('invalid_response');
-  }
-  return {
-    id: text(row.id),
-    command: text(row.command, 5 * 4096 + 16),
-    exitCode: row.exitCode,
-  };
-}
-
 export interface RemoteSandbox {
   id: string;
   state: string;
   labels: Record<string, string>;
   toolboxProxyUrl?: string;
-  autoDestroyAt?: string;
+  expiresAt?: string;
 }
 
-export function api(
-  http: Http,
-  key: string,
-  toolboxOrigins = ['https://proxy.app.daytona.io']
-) {
-  if (!key.trim()) throw new ProviderError('missing_api_key');
-  const control = 'https://app.daytona.io/api';
+function processRecord(value: unknown, tag: string) {
+  const row = object(value);
+  if (row.tag !== tag) throw new ProviderError('execution_unknown');
+  const state = text(row.state);
+  const exitCode = row.exitCode ?? undefined;
+  if (
+    exitCode !== undefined &&
+    (typeof exitCode !== 'number' ||
+      !Number.isInteger(exitCode) ||
+      exitCode < -2147483648 ||
+      exitCode > 2147483647)
+  )
+    throw new ProviderError('invalid_response');
+  return {
+    id: text(row.id),
+    terminal: state === 'terminal',
+    exitCode,
+    reason: row.reason,
+  };
+}
 
+export function api(http: Http, key: string, toolboxOrigins?: string[]) {
+  if (!key.trim()) throw new ProviderError('missing_api_key');
+  const control = 'https://api.daytona.com/sandboxes';
   function request(
     url: string,
     method = 'GET',
-    body?: object,
-    format: 'json' | 'text' | 'none' = 'json'
-  ): unknown {
+    body?: object
+  ): Record<string, unknown> {
     let response: ReturnType<Http['fetch']>;
     try {
       response = http.fetch(url, {
         method,
         headers: {
           Authorization: `Bearer ${key}`,
-          Accept: format === 'text' ? 'text/plain' : 'application/json',
+          Accept: 'application/json',
           'Content-Type': 'application/json',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -104,142 +91,159 @@ export function api(
     } catch {
       throw new ProviderError('transport');
     }
-    if (response.status < 200 || response.status >= 300) {
+    if (response.status < 200 || response.status >= 300)
       throw new ProviderError(`http_${response.status}`, response.status);
-    }
-    if (format === 'none' || method === 'DELETE' || response.status === 204)
-      return undefined;
+    if (method === 'DELETE' || response.status === 204) return {};
     try {
-      return format === 'text' ? response.text() : response.json();
+      return object(response.json());
     } catch {
       throw new ProviderError('invalid_response');
     }
   }
-
-  function sandbox(value: unknown): RemoteSandbox {
-    const row = object(value);
+  function sandbox(id: string): RemoteSandbox {
+    const row = request(`${control}/${encodeURIComponent(id)}`);
     const labels: Record<string, string> = {};
-    for (const [key, value] of Object.entries(object(row.labels)))
-      labels[key] = text(value);
+    for (const [name, value] of Object.entries(object(row.labels)))
+      labels[name] = text(value);
+    const expiry = object(row.lifecycle_policy).timeout_at;
     return {
       id: text(row.id),
-      state: text(row.state),
+      state: text(row.status),
       labels,
       toolboxProxyUrl:
-        row.toolboxProxyUrl == null ? undefined : text(row.toolboxProxyUrl),
-      autoDestroyAt:
-        row.autoDestroyAt == null ? undefined : text(row.autoDestroyAt),
+        row.toolbox_proxy_url == null ? undefined : text(row.toolbox_proxy_url),
+      expiresAt: expiry == null ? undefined : text(expiry),
     };
   }
-
-  function toolbox(base: string, path: string): string {
-    // Module runtimes do not provide the browser URL constructor. Accept only
-    // the provider's fixed /toolbox/{id} form on an approved HTTPS origin.
-    const match =
-      /^(https:\/\/[a-z0-9.-]+(?::[0-9]+)?)\/toolbox\/[a-zA-Z0-9_-]+\/?$/.exec(
-        base
-      );
-    if (!match || !toolboxOrigins.includes(match[1])) {
-      throw new ProviderError('untrusted_toolbox');
-    }
-    return `${base.replace(/\/$/, '')}${path}`;
-  }
-
   return {
     create(
       name: string,
       labels: Record<string, string>,
-      snapshot: string,
+      image: string,
       ttlMinutes: number
     ) {
-      return sandbox(
-        request(`${control}/sandbox`, 'POST', {
+      return text(
+        request(control, 'POST', {
           name,
           labels,
-          snapshot,
-          ttlMinutes,
-          public: false,
-          networkBlockAll: true,
-          autoStopInterval: 0,
-          autoDeleteInterval: 0,
-        })
+          image,
+          idempotency_key: name,
+          persistent: false,
+          network_policy: { block_all: true },
+          lifecycle_policy: {
+            timeout_seconds: ttlMinutes * 60,
+            on_timeout: 'delete',
+          },
+          wait_seconds: 0,
+        }).id
       );
     },
-    sandbox(id: string) {
-      return sandbox(request(`${control}/sandbox/${encodeURIComponent(id)}`));
+    sandbox,
+    find(labels: Record<string, string>) {
+      const { sandboxes, next_cursor } = request(
+        `${control}/search?labels=${encodeURIComponent(JSON.stringify(labels))}&limit=2`
+      );
+      if (!Array.isArray(sandboxes) || next_cursor || sandboxes.length > 1)
+        throw new ProviderError('ambiguous_sandbox');
+      if (!sandboxes.length) throw new ProviderError('sandbox_missing', 404);
+      const match = object(sandboxes[0]);
+      if (match.name !== labels.request)
+        throw new ProviderError('ownership_mismatch');
+      return sandbox(text(match.id));
     },
     delete(id: string) {
-      request(`${control}/sandbox/${encodeURIComponent(id)}`, 'DELETE');
+      request(`${control}/${encodeURIComponent(id)}`, 'DELETE');
     },
     toolbox(row: RemoteSandbox) {
-      const base =
-        row.toolboxProxyUrl ??
-        text(
-          object(
-            request(
-              `${control}/sandbox/${encodeURIComponent(row.id)}/toolbox-proxy-url`
-            )
-          ).url
+      const origin = /^(https:\/\/[a-z0-9.-]+(?::[0-9]+)?)\/toolbox\/?$/.exec(
+        row.toolboxProxyUrl ?? ''
+      )?.[1];
+      if (
+        !origin ||
+        !(toolboxOrigins
+          ? toolboxOrigins.includes(origin)
+          : /^https:\/\/proxy\.[a-z0-9-]+\.[a-z0-9-]+\.daytona\.app$/.test(
+              origin
+            ))
+      )
+        throw new ProviderError('untrusted_toolbox');
+      return `${origin}/toolbox/${encodeURIComponent(row.id)}`;
+    },
+    submit(
+      base: string,
+      tag: string,
+      command: string,
+      python: boolean,
+      timeoutMs: number
+    ) {
+      const row = request(base + '/processes', 'POST', {
+        kind: 'exec',
+        tag,
+        timeoutMs,
+        keepLogs: 'until_cleanup',
+        ...(python
+          ? { argv: ['python3', '-c', command] }
+          : { shellCommand: command }),
+      });
+      return processRecord(row, tag);
+    },
+    command(base: string, tag: string, id?: string) {
+      if (id) {
+        const row = processRecord(
+          request(base + '/processes/' + encodeURIComponent(id)),
+          tag
         );
-      return toolbox(
-        `${base.replace(/\/$/, '')}/${encodeURIComponent(row.id)}`,
-        ''
-      );
-    },
-    createSession(base: string, sessionId: string) {
-      request(toolbox(base, '/process/session'), 'POST', { sessionId }, 'none');
-    },
-    session(base: string, sessionId: string) {
-      const result = object(
-        request(
-          toolbox(base, `/process/session/${encodeURIComponent(sessionId)}`)
-        )
-      );
-      if (result.sessionId !== sessionId || !Array.isArray(result.commands)) {
-        throw new ProviderError('invalid_response');
+        if (row.id !== id) throw new ProviderError('execution_unknown');
+        return row;
       }
-      return result.commands.map(command);
-    },
-    submit(base: string, sessionId: string, input: string) {
-      return text(
-        object(
-          request(
-            toolbox(
-              base,
-              `/process/session/${encodeURIComponent(sessionId)}/exec`
-            ),
-            'POST',
-            { command: shellCommand(input), runAsync: true }
-          )
-        ).cmdId
+      const { items } = request(
+        base + '/processes?tag=' + encodeURIComponent(tag)
       );
+      if (!Array.isArray(items) || items.length !== 1)
+        throw new ProviderError('execution_unknown');
+      return processRecord(items[0], tag);
     },
-    command(base: string, sessionId: string, commandId: string) {
-      return command(
-        request(
-          toolbox(
-            base,
-            `/process/session/${encodeURIComponent(sessionId)}/command/${encodeURIComponent(commandId)}`
-          )
-        )
-      );
-    },
-    output(base: string, sessionId: string, commandId: string) {
-      const output = request(
-        toolbox(
-          base,
-          `/process/session/${encodeURIComponent(sessionId)}/command/${encodeURIComponent(commandId)}/logs`
-        ),
-        'GET',
-        undefined,
-        'text'
-      );
-      if (typeof output !== 'string')
+    cancel(base: string, tag: string, id: string) {
+      const { processIds } = request(base + '/processes:kill', 'POST', {
+        tag,
+        timeoutMs: 5000,
+      });
+      if (!Array.isArray(processIds))
         throw new ProviderError('invalid_response');
-      return {
-        output: output.slice(0, 16_384),
-        truncated: output.length > 16_384,
-      };
+      return processIds.includes(id);
+    },
+    output(base: string, id: string) {
+      const url =
+        base + '/processes/' + encodeURIComponent(id) + '/logs?limit=8';
+      let output = '',
+        cursor = '',
+        truncated = false;
+      for (let i = 0; i < 8; i++) {
+        const page = request(
+          cursor ? url + '&cursor=' + encodeURIComponent(cursor) : url
+        );
+        if (
+          !Array.isArray(page.frames) ||
+          typeof page.eof !== 'boolean' ||
+          typeof page.truncatedHead !== 'boolean'
+        )
+          throw new ProviderError('invalid_response');
+        truncated ||= page.truncatedHead;
+        for (const frame of page.frames) {
+          const { data } = object(frame);
+          if (typeof data !== 'string')
+            throw new ProviderError('invalid_response');
+          output += data;
+          if (output.length > 16384)
+            return {
+              output: output.slice(0, 16384).replace(/[\uD800-\uDBFF]$/, ''),
+              truncated: true,
+            };
+        }
+        if (page.eof) return { output, truncated };
+        cursor = text(page.nextCursor);
+      }
+      return { output, truncated: true };
     },
   };
 }

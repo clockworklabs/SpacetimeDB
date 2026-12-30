@@ -6,12 +6,10 @@
 import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
-import CreateSandboxReducer from "../create_sandbox_reducer";
+import CancelExecutionReducer from "../cancel_execution_reducer";
 import DeleteSandboxReducer from "../delete_sandbox_reducer";
 import GrantAccessReducer from "../grant_access_reducer";
-import RunPythonReducer from "../run_python_reducer";
 
-export type CreateSandboxParams = __Infer<typeof CreateSandboxReducer>;
+export type CancelExecutionParams = __Infer<typeof CancelExecutionReducer>;
 export type DeleteSandboxParams = __Infer<typeof DeleteSandboxReducer>;
 export type GrantAccessParams = __Infer<typeof GrantAccessReducer>;
-export type RunPythonParams = __Infer<typeof RunPythonReducer>;

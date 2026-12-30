@@ -13,6 +13,11 @@ const connection = document.querySelector<HTMLElement>('#connection')!;
 const output = document.querySelector<HTMLElement>('#output')!;
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!;
 const retry = document.querySelector<HTMLButtonElement>('#retry-output')!;
+let selected: bigint | undefined;
+let pendingRun:
+  | { sandboxId: bigint; requestKey: string; code: string }
+  | undefined;
+let createKey: string | undefined;
 let ready = false;
 let busy = false;
 let outputAttempt = '';
@@ -59,6 +64,10 @@ const db = DbConnection.builder()
     ctx
       .subscriptionBuilder()
       .onApplied(() => {
+        // Only one command can run at a time, so an active command is the newest.
+        for (const { id } of ctx.db.myExecutions.iter()) {
+          if (selected === undefined || id > selected) selected = id;
+        }
         ready = true;
         connection.textContent = 'Connected';
         connection.hidden = true;
@@ -96,9 +105,14 @@ function render() {
   );
   const active = sandboxes.find(row => row.state.tag !== 'Deleted');
   const allowed = ready && db.db.canManage.count() > 0;
-  const executions = [...db.db.myExecutions.iter()].sort((a, b) =>
-    a.id > b.id ? -1 : 1
-  );
+  const executions = [...db.db.myExecutions.iter()];
+  const current = ready
+    ? executions.find(row => row.id === selected)
+    : undefined;
+  const stopping = current && !current.finished && current.cancelRequested;
+  const canStop =
+    current && !current.finished && current.state.tag !== 'Unknown';
+  run.textContent = canStop ? 'Stop' : 'Run';
   document.querySelector<HTMLElement>('#access')!.hidden = !ready || allowed;
   create.disabled = !allowed || busy || Boolean(active);
   create.hidden = Boolean(active);
@@ -117,11 +131,11 @@ function render() {
     runHint = 'The outcome is unknown. Check this sandbox in Daytona.';
   else if (active.state.tag !== 'Ready')
     runHint = `Sandbox is ${active.state.tag.toLowerCase()}. Wait for Ready.`;
-  else if (
-    executions.some(row => row.sandboxId === active.id && !row.finishedAt)
-  )
+  else if (executions.some(row => row.sandboxId === active.id && !row.finished))
     runHint = 'Wait for the current run to finish.';
   else if (!command.value.trim()) runHint = 'Enter Python code to run.';
+  if (canStop && allowed && active && !active.deleteRequested)
+    runHint = stopping ? 'Stopping…' : '';
   run.disabled = busy || Boolean(runHint);
   document.querySelector('#run-hint')!.textContent =
     allowed && !active ? 'A 10-minute sandbox uses Daytona credits.' : runHint;
@@ -134,7 +148,6 @@ function render() {
     else if (row.deleteRequested && row.state.tag !== 'Deleted')
       status = 'Deleting';
     card.append(node('strong', `Sandbox ${row.id}`), badge(status));
-    if (row.remoteId) card.append(node('p', row.remoteId, 'muted'));
     if (row.expiresAt && row.state.tag !== 'Deleted')
       card.append(
         node(
@@ -158,13 +171,11 @@ function render() {
     }
     list.append(card);
   }
-  const current = ready ? executions[0] : undefined;
   const parent = sandboxes.find(row => row.id === current?.sandboxId);
   const canLoad =
     allowed &&
     Boolean(
-      current?.finishedAt &&
-        current.commandId &&
+      current?.hasOutput &&
         parent &&
         parent.state.tag !== 'Deleted' &&
         !parent.deleteRequested
@@ -176,7 +187,7 @@ function render() {
   document.querySelector('#result-meta')!.textContent = current
     ? `${current.state.tag}${current.exitCode === undefined ? '' : ` · Exit ${current.exitCode}`}`
     : '';
-  const attempt = `${current?.id}:${current?.state.tag}:${canLoad}`;
+  const attempt = `${current?.id}:${current?.state.tag}:${current?.error}:${canLoad}`;
   if (outputAttempt !== attempt) {
     outputAttempt = attempt;
     outputRequest++;
@@ -187,7 +198,7 @@ function render() {
       ? (current.error ?? '')
       : 'Run Python to see output.';
     if (canLoad && current) void loadOutput(current.id);
-    else if (current?.finishedAt) {
+    else if (current?.finished) {
       if (!allowed)
         output.textContent =
           'Connect with an authorized identity to load output.';
@@ -209,9 +220,7 @@ async function loadOutput(id: bigint) {
     const result = await db.procedures.getCommandOutput({ executionId: id });
     if (request !== outputRequest) return;
     output.textContent = result.output || '(No output)';
-    outputStatus.textContent = result.truncated
-      ? 'First 16,384 characters (truncated)'
-      : '';
+    outputStatus.textContent = result.truncated ? 'Output truncated' : '';
   } catch (cause) {
     if (request !== outputRequest) return;
     outputStatus.textContent = 'Output unavailable';
@@ -239,23 +248,38 @@ async function action(work: () => Promise<void>) {
   }
 }
 create.onclick = () =>
-  void action(() =>
-    db.reducers.createSandbox({ requestKey: crypto.randomUUID() })
-  );
+  void action(async () => {
+    createKey ??= crypto.randomUUID();
+    await db.procedures.createSandbox({ requestKey: createKey });
+    createKey = undefined;
+    selected = undefined;
+    pendingRun = undefined;
+  });
 document.querySelector('#run-form')!.addEventListener('submit', event => {
   event.preventDefault();
   if (run.disabled) return;
+  const current = [...db.db.myExecutions.iter()].find(r => r.id === selected);
+  if (current && !current.finished) {
+    void action(() => db.reducers.cancelExecution({ executionId: current.id }));
+    return;
+  }
   const sandbox = [...db.db.mySandboxes.iter()].find(
     row => row.state.tag === 'Ready' && !row.deleteRequested
   );
   if (sandbox)
-    void action(() =>
-      db.reducers.runPython({
-        sandboxId: sandbox.id,
-        requestKey: crypto.randomUUID(),
-        code: command.value,
-      })
-    );
+    void action(async () => {
+      if (
+        pendingRun?.code !== command.value ||
+        pendingRun.sandboxId !== sandbox.id
+      )
+        pendingRun = {
+          sandboxId: sandbox.id,
+          requestKey: crypto.randomUUID(),
+          code: command.value,
+        };
+      selected = await db.procedures.runPython(pendingRun);
+      pendingRun = undefined;
+    });
 });
 db.db.mySandboxes.onInsert(render);
 db.db.mySandboxes.onUpdate(render);

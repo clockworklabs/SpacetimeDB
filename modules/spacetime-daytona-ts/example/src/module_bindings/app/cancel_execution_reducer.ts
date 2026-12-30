@@ -11,5 +11,5 @@ import {
 } from "spacetimedb";
 
 export default {
-  requestKey: __t.string(),
+  executionId: __t.u64(),
 };

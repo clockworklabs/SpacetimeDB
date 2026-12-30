@@ -1,17 +1,16 @@
 # Daytona example
 
 A Python playground. Create a temporary Daytona sandbox, run Python in it, and
-read the output in the browser. Daytona runs the code; SpacetimeDB keeps track
+read the output in the browser. Daytona runs the code. Spacetime keeps track
 of each sandbox, each run, and whether it succeeded.
 
 ## Run it locally
 
 This example uses a real Daytona account. Creating a sandbox uses paid Daytona
 credits. You need an API key that can manage sandboxes and run commands, and
-access to the `daytona-small` snapshot, which must include `python3` and `sh`.
+access to the `daytona-base` image in Daytona v2.
 
-Requires Node.js 20+, pnpm 10, and the SpacetimeDB CLI and server built from
-this checkout.
+Use Node.js 24, pnpm 10, and the Spacetime CLI and server.
 
 Start SpacetimeDB in a separate terminal:
 
@@ -27,6 +26,11 @@ $env:DAYTONA_API_KEY = '...'
 ```
 
 In bash, use `export DAYTONA_API_KEY=...`.
+
+If you used the earlier Daytona API, delete your old sandboxes in Daytona.
+Set the API key as above. In the next step, replace `pnpm run build:module`
+with `pnpm run build:module:fresh`. **This deletes all data in the local
+`spacetime-daytona-example` database.**
 
 From `modules/spacetime-daytona-ts/example`, run:
 
@@ -50,13 +54,14 @@ sandboxes.
    runs.
 4. Edit the code and run it again. Try `raise ValueError("Try another input")`
    to see a failed run and Python's error.
-5. Open **Sandbox**, click **Delete sandbox**, and confirm. Wait for `Deleted`,
+5. Run `import time; time.sleep(30)` and click **Stop**. Your report stays in the sandbox.
+6. Open **Sandbox**, click **Delete sandbox**, and confirm. Wait for `Deleted`,
    then check in Daytona that the sandbox is gone.
 
-Each sandbox has no outbound network access and is deleted by Daytona after 10
-minutes. Each browser can have one sandbox at a time and sees only its own.
-Keep SpacetimeDB running until a deleted sandbox shows `Deleted`; the server
-deletes it in Daytona.
+Daytona blocks outbound connections and deletes the sandbox after 10 minutes.
+Commands time out after 60 seconds. Tabs with the same identity share a
+sandbox. Each tab displays its own result. Reloading shows the latest command
+in the shared sandbox.
 
 ## Change the example
 
@@ -66,14 +71,8 @@ deletes it in Daytona.
 - [src/app.ts](./src/app.ts) handles the controls and shows the output.
 - [src/presets.ts](./src/presets.ts) holds the two example scripts.
 
-After changing the server code, run `pnpm run build:module`. This keeps
-existing sandboxes and the stored API key. Restart `pnpm run dev` after changing
-the browser code.
-
-To start over, delete your sandboxes first, then run
-`pnpm run build:module:fresh`. **This deletes all data in the local
-`spacetime-daytona-example` database.** Sandboxes still in Daytona are no longer
-tracked; delete them in Daytona.
+For compatible server changes, run `pnpm run build:module`. Restart
+`pnpm run dev` after changing the browser code.
 
 For instructions on adding sandboxes to your own app, see the
 [Daytona package README](../README.md).

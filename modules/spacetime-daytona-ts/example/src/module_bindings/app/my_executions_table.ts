@@ -15,18 +15,14 @@ import {
 
 
 export default __t.row({
-  id: __t.u64().primaryKey(),
+  id: __t.u64(),
   sandboxId: __t.u64().name("sandbox_id"),
-  request: __t.string(),
-  command: __t.string(),
-  sessionId: __t.string().name("session_id"),
-  commandId: __t.option(__t.string()).name("command_id"),
   get state() {
     return DaytonaExecutionState;
   },
   exitCode: __t.option(__t.i32()).name("exit_code"),
-  claim: __t.u64(),
-  checkAt: __t.timestamp().name("check_at"),
   error: __t.option(__t.string()),
-  finishedAt: __t.option(__t.timestamp()).name("finished_at"),
+  finished: __t.bool(),
+  hasOutput: __t.bool().name("has_output"),
+  cancelRequested: __t.bool().name("cancel_requested"),
 });
