@@ -41,9 +41,6 @@ pub fn stream(ctx: &mut ProcedureContext) {
         tx.db.writes().insert(Write { marker: "first".into() });
     });
     let _ = stream.reply();
-    ctx.with_tx(|tx| {
-        tx.db.writes().insert(Write { marker: "old".into() });
-    });
 }
 
 #[procedure]

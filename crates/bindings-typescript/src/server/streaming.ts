@@ -1,4 +1,3 @@
-import type { ChatRequest, ChatStream } from './ai.ts';
 import * as stream from 'spacetime:sys@2.3';
 import {
   decodeResponse,
@@ -16,7 +15,7 @@ declare module './http_internal.ts' {
 
 declare module './ai.ts' {
   interface Ai {
-    chatStream(request: ChatRequest): ChatStream;
+    chatStream(request: import('./ai.ts').ChatRequest): import('./ai.ts').ChatStream;
   }
 }
 
