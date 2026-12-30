@@ -237,9 +237,10 @@ function setStatus(message: string): void {
 }
 
 function scheduleReconnect(): void {
-  if (reconnectTimer) return;
+  if (accessLost || reconnectTimer) return;
   reconnectTimer = window.setTimeout(() => {
     reconnectTimer = null;
+    if (accessLost) return;
     main().catch(err => {
       console.error(err);
       setStatus(errorMessage(err));
@@ -751,7 +752,11 @@ function errorMessage(err: unknown): string {
 
 // Shows the access overlay when an error means the share key no longer works.
 function checkAccessLost(message: string): boolean {
-  if (!/revoked|expired|unknown_key|invalid_key|not_member/i.test(message)) {
+  if (
+    !/world\.access_denied|revoked|expired|unknown_key|invalid_key|not_member/i.test(
+      message
+    )
+  ) {
     return false;
   }
   showAccessRemoved(message);
@@ -861,6 +866,7 @@ function showAccessRemoved(reason: string): void {
     : 'The owner revoked this share link. Colony access is unavailable.';
   overlay.classList.add('show');
   accessLost = true;
+  conn?.disconnect();
   if (keepaliveTimer) {
     window.clearInterval(keepaliveTimer);
     keepaliveTimer = null;
@@ -1133,7 +1139,16 @@ async function main(): Promise<void> {
   setStatus('Connecting');
   config = await loadServerConfig();
   const connection = await connect(config);
-  conn = connection;
+  try {
+    await openColony(connection);
+  } catch (err) {
+    if (mode === 'holder' && checkAccessLost(errorMessage(err))) return;
+    connection.disconnect();
+    throw err;
+  }
+}
+
+async function openColony(connection: DbConnection): Promise<void> {
   myName = loadName();
   myColor = loadColor();
 
@@ -1144,19 +1159,14 @@ async function main(): Promise<void> {
     setStatus('Opening colony');
     // Joining verifies the key, resolves the colony, its grid, and this key's
     // scopes, and registers this connection for presence.
-    const joined = await requireConn()
-      .procedures.joinColony({ key: holderKey })
-      .catch(err => {
-        checkAccessLost(errorMessage(err));
-        throw err;
-      });
+    const joined = await connection.procedures.joinColony({ key: holderKey });
     colonyId = joined.ownerSubject;
     gridId = joined.gridId;
     myScopes = joined.scopes;
   } else {
     mode = 'owner';
     setStatus('Preparing colony');
-    const r = await requireConn().procedures.ensureWorld({});
+    const r = await connection.procedures.ensureWorld({});
     colonyId = String(r.ownerSubject);
     gridId = BigInt(r.gridId);
     myScopes = [SCOPE_VIEW, SCOPE_TERRAFORM, SCOPE_BUILD, SCOPE_PLANT];

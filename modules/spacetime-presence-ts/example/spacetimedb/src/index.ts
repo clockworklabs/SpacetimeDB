@@ -226,7 +226,9 @@ export const leaveServer = spacetimedb.reducer(
     tx.db.serverMember.id.delete(mem.id);
     for (const r of [...tx.db.room.serverId.filter(serverId)]) {
       const rm = findMembership(tx, r.id, userId);
-      if (rm) tx.db.roomMember.id.delete(rm.id);
+      if (!rm) continue;
+      tx.db.roomMember.id.delete(rm.id);
+      removeTypingPresence(tx, r.id, userId);
     }
   }
 );

@@ -1156,6 +1156,7 @@ window.addEventListener('chat:auth', e => {
   const user = e.detail.user || null;
   state.authenticated = Boolean(user);
   state.userId = user?.userId || null;
+  $('status').value = '';
   if (!user && state.activeRoomId !== null) {
     state.activeRoomId = null;
     clearComposerTarget();
@@ -1185,7 +1186,10 @@ $('saveProfileBtn').addEventListener('click', async () => {
     const displayName = $('displayName').value.trim();
     const status = $('status').value;
     if (displayName) await window.chat.setDisplayName(displayName);
-    await window.chat.setStatus(status);
+    if (status) {
+      await window.chat.setStatus(status);
+      $('status').value = '';
+    }
     await window.chat.heartbeat();
     setResult('Profile updated.');
   } catch (err) {
