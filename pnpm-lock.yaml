@@ -1638,13 +1638,13 @@ importers:
     dependencies:
       '@convex-dev/sharded-counter':
         specifier: ^0.2.0
-        version: 0.2.0(convex@1.51.0(react@19.2.4))
+        version: 0.2.0(convex@1.52.0(react@19.2.4))
       convex:
-        specifier: ^1.37.0
-        version: 1.51.0(react@19.2.4)
+        specifier: ^1.52.0
+        version: 1.52.0(react@19.2.4)
       convex-helpers:
-        specifier: ^0.1.0
-        version: 0.1.136(convex@1.51.0(react@19.2.4))(hono@4.13.21)(prettier@3.10.1)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7)
+        specifier: ^0.1.140
+        version: 0.1.140(convex@1.52.0(react@19.2.4))(hono@4.13.21)(prettier@3.10.1)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7)
 
   templates/llm-chat-ts:
     dependencies:
@@ -9121,12 +9121,12 @@ packages:
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
-  convex-helpers@0.1.136:
-    resolution: {integrity: sha512-GoveeoUdEyg0hpCNNAjAimgn4P3mx7f8Yy5oSISck9AquxfL3NbtQesUwhZLrDkCWasK2i1COjb7ZjQseonovA==}
+  convex-helpers@0.1.140:
+    resolution: {integrity: sha512-EUFf8lQGig2OrmA+wSmJpSSj97Z4lyA1EdsqAWpotZMUSSPmeqORaf/rrRkDnajGAVH7rZGxP7eQqU7e3WO2RA==}
     hasBin: true
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
-      convex: ^1.46.0
+      convex: ^1.49.0
       hono: ^4.0.5
       prettier: ^3.0.0
       react: ^17.0.2 || ^18.0.0 || ^19.0.0
@@ -9148,6 +9148,25 @@ packages:
 
   convex@1.51.0:
     resolution: {integrity: sha512-Y5gS+JmT2JBq76S3CrQDrdL/Ijs4ZRKsvz3cu5EmHf/QxW18QrHunb5j9WC6lAbWbWc/gvmqpa5lvXzLXFQVJA==}
+    engines: {node: '>=22.0.0', npm: '>=7.0.0'}
+    hasBin: true
+    peerDependencies:
+      '@auth0/auth0-react': ^2.0.1
+      '@clerk/clerk-react': ^4.12.8 || ^5.0.0
+      '@clerk/react': ^6.4.3
+      react: ^18.0.0 || ^19.0.0-0 || ^19.0.0
+    peerDependenciesMeta:
+      '@auth0/auth0-react':
+        optional: true
+      '@clerk/clerk-react':
+        optional: true
+      '@clerk/react':
+        optional: true
+      react:
+        optional: true
+
+  convex@1.52.0:
+    resolution: {integrity: sha512-2EXZvzLKsXIXqe9nA+1P51aDBw4E1pKIaR6MxrkwVQyqcXpei/6xY804Js60smYjX+bregNbL3LN64OQWyHuHw==}
     engines: {node: '>=22.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
@@ -17238,6 +17257,10 @@ snapshots:
     dependencies:
       convex: 1.51.0(react@19.2.4)
 
+  '@convex-dev/sharded-counter@0.2.0(convex@1.52.0(react@19.2.4))':
+    dependencies:
+      convex: 1.52.0(react@19.2.4)
+
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
@@ -24786,9 +24809,9 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-helpers@0.1.136(convex@1.51.0(react@19.2.4))(hono@4.13.21)(prettier@3.10.1)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7):
+  convex-helpers@0.1.140(convex@1.52.0(react@19.2.4))(hono@4.13.21)(prettier@3.10.1)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7):
     dependencies:
-      convex: 1.51.0(react@19.2.4)
+      convex: 1.52.0(react@19.2.4)
     optionalDependencies:
       hono: 4.13.21
       prettier: 3.10.1
@@ -24797,6 +24820,17 @@ snapshots:
       zod: 4.6.7
 
   convex@1.51.0(react@19.2.4):
+    dependencies:
+      esbuild: 0.27.0
+      prettier: 3.10.1
+      ws: 8.23.0
+    optionalDependencies:
+      react: 19.2.4
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  convex@1.52.0(react@19.2.4):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.10.1
