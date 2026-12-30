@@ -1,5 +1,5 @@
 use crate::sym;
-use crate::util::{check_duplicate, check_duplicate_msg, ident_to_litstr, match_meta, native_test_utils_registration};
+use crate::util::{check_duplicate, check_duplicate_msg, ident_to_litstr, match_meta, preinit};
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::parse::Parser as _;
@@ -18,15 +18,23 @@ enum LifecycleReducer {
     ClientConnected(Span),
     ClientDisconnected(Span),
     Update(Span),
+    AllowFileUpload(Span),
+    AllowFileDelete(Span),
 }
 impl LifecycleReducer {
     fn to_lifecycle_value(&self) -> Option<TokenStream> {
-        let (Self::Init(span) | Self::ClientConnected(span) | Self::ClientDisconnected(span) | Self::Update(span)) =
-            *self;
+        let (Self::Init(span)
+        | Self::ClientConnected(span)
+        | Self::ClientDisconnected(span)
+        | Self::Update(span)
+        | Self::AllowFileUpload(span)
+        | Self::AllowFileDelete(span)) = *self;
         let name = match self {
             Self::Init(_) => "Init",
             Self::ClientConnected(_) => "OnConnect",
             Self::ClientDisconnected(_) => "OnDisconnect",
+            Self::AllowFileUpload(_) => "AllowFileUpload",
+            Self::AllowFileDelete(_) => "AllowFileDelete",
             Self::Update(_) => return None,
         };
         let ident = Ident::new(name, span);
@@ -48,6 +56,8 @@ impl ReducerArgs {
                 sym::client_connected => set_lifecycle(LifecycleReducer::ClientConnected)?,
                 sym::client_disconnected => set_lifecycle(LifecycleReducer::ClientDisconnected)?,
                 sym::update => set_lifecycle(LifecycleReducer::Update)?,
+                sym::allow_file_upload => set_lifecycle(LifecycleReducer::AllowFileUpload)?,
+                sym::allow_file_delete => set_lifecycle(LifecycleReducer::AllowFileDelete)?,
                 sym::name => {
                     check_duplicate(&args.name, &meta)?;
                     args.name = Some(meta.value()?.parse()?);
@@ -149,26 +159,20 @@ pub(crate) fn reducer_impl(args: ReducerArgs, original_function: &ItemFn) -> syn
     }
     .into_iter();
 
-    let register_describer_symbol = format!("__preinit__20_register_describer_{}", reducer_name.value());
-
     let lt_params = &original_function.sig.generics;
     let lt_where_clause = &lt_params.where_clause;
 
-    let generated_describe_function = quote! {
-        #[unsafe(export_name = #register_describer_symbol)]
-        pub extern "C" fn __register_describer() {
-            spacetimedb::rt::register_reducer::<_, #func_name>(#func_name)
-        }
-    };
-    let test_utils_registration = native_test_utils_registration(quote! {
-        __register_describer()
-    });
+    let generated_describe_function = preinit(
+        20,
+        "register_describer",
+        reducer_name.value(),
+        true,
+        quote!(spacetimedb::rt::register_reducer::<_, #func_name>(#func_name)),
+    );
 
     Ok(quote! {
-        const _: () = {
-            #generated_describe_function
-            #test_utils_registration
-        };
+        #generated_describe_function
+
         #[allow(non_camel_case_types)]
         #vis struct #func_name { _never: ::core::convert::Infallible }
         const _: () = {

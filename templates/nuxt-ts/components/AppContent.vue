@@ -57,9 +57,7 @@ let people:
 let isReady:
   | ReturnType<typeof import('spacetimedb/vue').useTable>[1]
   | undefined;
-let addReducer:
-  | ReturnType<typeof import('spacetimedb/vue').useReducer>
-  | undefined;
+let addReducer: ((params: { name: string }) => Promise<void>) | undefined;
 
 if (import.meta.client) {
   try {

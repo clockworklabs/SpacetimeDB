@@ -2,7 +2,7 @@ use spacetimedb_data_structures::error_stream::ErrorStream;
 use spacetimedb_lib::db::raw_def::v10::MethodOrAny;
 use spacetimedb_lib::db::raw_def::v9::{Lifecycle, RawScopedTypeNameV9};
 use spacetimedb_lib::http::ACCEPTABLE_ROUTE_PATH_CHARS_HUMAN_DESCRIPTION;
-use spacetimedb_lib::{ProductType, SumType};
+use spacetimedb_lib::{Hash, ProductType, SumType};
 use spacetimedb_primitives::{ColId, ColList, ColSet};
 use spacetimedb_sats::algebraic_type::fmt::fmt_algebraic_type;
 use spacetimedb_sats::{bsatn::DecodeError, raw_identifier::RawIdentifier, AlgebraicType, AlgebraicTypeRef};
@@ -28,6 +28,12 @@ pub enum ValidationError {
     DuplicateTypeName { name: ScopedTypeName },
     #[error("Multiple reducers defined for lifecycle event {lifecycle:?}")]
     DuplicateLifecycle { lifecycle: Lifecycle },
+    #[error("the {lifecycle:?} reducer `{reducer}` must take exactly one `{expected}`")]
+    FileLifecycleSignature {
+        lifecycle: Lifecycle,
+        reducer: RawIdentifier,
+        expected: &'static str,
+    },
     #[error("module contains invalid identifier: {error}")]
     IdentifierError { error: IdentifierError },
     #[error("table `{}` has unnamed column `{}`, which is forbidden.", column.table, column.column)]
@@ -246,6 +252,8 @@ pub enum ValidationError {
     Environment(#[from] spacetimedb_lib::environment::EnvironmentSchemaError),
     #[error("submodule {namespace:?} cannot declare environment variables")]
     EnvironmentInSubmodule { namespace: String },
+    #[error("submodule def for migration from schema with hash {schema_hash} contains disallowed sections")]
+    InvalidMigrationSubmodule { schema_hash: Hash },
 }
 
 /// A wrapper around an `AlgebraicType` that implements `fmt::Display`.

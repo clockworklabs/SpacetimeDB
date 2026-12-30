@@ -89,7 +89,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -125,7 +125,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -148,8 +148,16 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: cargo-release release crates ${{ github.event.inputs.release_tag }}
 
-  release-csharp:
+  validate-csharp-packages:
     needs: build-cargo-release
+    if: ${{ inputs.release_csharp }}
+    uses: ./.github/workflows/csharp-testing.yml
+    with:
+      use-release-tag: ${{ !inputs.dry_run }}
+      release-tag: ${{ inputs.release_tag }}
+
+  release-csharp:
+    needs: [build-cargo-release, validate-csharp-packages]
     runs-on: spacetimedb-linux
     if: ${{ inputs.release_csharp }}
     env:
@@ -158,14 +166,19 @@ jobs:
       NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
 
     steps:
+      # The runner context isn't available in job-level env, so set the feed path here.
+      - name: Set validated package feed path
+        run: echo "CSHARP_PACKAGE_FEED=$RUNNER_TEMP/validated-csharp-packages" >> "$GITHUB_ENV"
+
       - name: Checkout release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.dry_run && github.sha || github.event.inputs.release_tag }}
+          ref: ${{ needs.validate-csharp-packages.outputs.source-sha }}
+          persist-credentials: false
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -183,7 +196,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          global-json-path: global.json
+          global-json-file: global.json
 
       - name: Install NuGet
         shell: bash
@@ -203,7 +216,7 @@ jobs:
           echo "$PWD" >> $GITHUB_PATH
 
       - name: Setup SSH key for Unity SDK repo
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.UNITY_SDK_DEPLOY_KEY }}
 
@@ -218,6 +231,12 @@ jobs:
           # Verify configuration
           echo "Git URL rewrite config:"
           git config --global --get-regexp url
+
+      - name: Download validated C# packages
+        uses: actions/download-artifact@v4
+        with:
+          name: spacetimedb-testing-packages
+          path: ${{ env.CSHARP_PACKAGE_FEED }}
 
       - name: Run C# SDK release (dry-run)
         if: ${{ inputs.dry_run }}
@@ -244,7 +263,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Rust
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -260,7 +279,7 @@ jobs:
           echo "$PWD/shared-bin" >> "$GITHUB_PATH"
 
       - name: Setup SSH key for C++ SDK repo
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.CPP_SDK_DEPLOY_KEY }}
 
@@ -325,7 +344,7 @@ jobs:
       # The TypeScript package's prepublish hook builds the portable datastore
       # Wasm from source, so npm publishing needs Rust and wasm-bindgen.
       - name: Install Rust toolchain
-        uses: dsherret/rust-toolchain-file@v1
+        uses: dsherret/rust-toolchain-file@3551321aa44dd44a0393eb3b6bdfbc5d25ecf621 # v1
       - name: Set default rust toolchain
         run: rustup default $(rustup show active-toolchain | cut -d' ' -f1)
 
@@ -400,11 +419,11 @@ jobs:
 
         # We need network=host during dry-runs but it's fine during non dry-runs as well
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           driver-opts: network=host
       - name: Login to DockerHub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: ${{ !inputs.dry_run }}
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}

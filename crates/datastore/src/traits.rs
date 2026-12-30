@@ -497,7 +497,7 @@ pub trait MutTx {
 pub struct Metadata {
     /// The stable [`Identity`] of the database.
     pub database_identity: Identity,
-    /// The identity of the database's owner.
+    /// The identity of the database's original publisher, not necessarily its current owner.
     pub owner_identity: Identity,
     /// The hash of the binary module set for the database.
     pub program_hash: Hash,

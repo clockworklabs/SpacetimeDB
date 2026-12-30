@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Identity } from '../src/lib/identity';
 import {
   makeQueryBuilder,
@@ -8,11 +8,14 @@ import {
   not,
   toSql,
   toComparableValue,
+  evaluateBooleanExpr,
+  literal,
+  type BooleanExpr,
 } from '../src/server/query';
 import { ModuleContext, tablesToSchema } from '../src/lib/schema';
 import { table } from '../src/lib/table';
 import { t } from '../src/lib/type_builders';
-import { Timestamp } from '../src';
+import { ConnectionId, Timestamp } from '../src';
 
 const personTable = table(
   {
@@ -66,10 +69,16 @@ const renamedColumnsTable = table(
   }
 );
 
+const sessionsTable = table(
+  { name: 'sessions' },
+  { owner: t.identity(), viewer: t.identity(), connection: t.connectionId() }
+);
+
 const schemaDef = tablesToSchema(new ModuleContext(), {
   person: personTable,
   orders: ordersTable,
   renamedColumns: renamedColumnsTable,
+  sessions: sessionsTable,
 });
 
 describe('Timestamp thing', () => {
@@ -81,6 +90,78 @@ describe('Timestamp thing', () => {
 
     expect(toComparableValue(t1) <= toComparableValue(t2)).toBe(true);
     expect(toComparableValue(t1) >= toComparableValue(t2)).toBe(false);
+  });
+});
+
+describe('client-side ID filters', () => {
+  const low = 0x0fn;
+  const mid = 0xa0n;
+  const high = 1n << 100n;
+  const matches = (
+    build: (row: any) => BooleanExpr<any>,
+    row: Record<string, unknown>
+  ) => {
+    let expr!: BooleanExpr<any>;
+    makeQueryBuilder(schemaDef).sessions.where(cols => (expr = build(cols)));
+    return evaluateBooleanExpr(expr, row);
+  };
+
+  describe.each([
+    ['Identity', 'owner', (value: bigint) => new Identity(value)],
+    ['ConnectionId', 'connection', (value: bigint) => new ConnectionId(value)],
+  ] as const)('%s', (_name, column, make) => {
+    describe.each([
+      ['an instance', (value: bigint) => make(value)],
+      ['a hex string', (value: bigint) => make(value).toHexString()],
+      [
+        'a hex string literal()',
+        (value: bigint) => literal(make(value).toHexString()),
+      ],
+    ])('compared with %s', (_form, operand) => {
+      it.each([low, mid, high])('matches and orders %s', value => {
+        const row = { [column]: make(value) };
+        const compare = (op: string) =>
+          matches(cols => cols[column][op](operand(mid)), row);
+        expect({
+          eq: compare('eq'),
+          ne: compare('ne'),
+          lt: compare('lt'),
+          lte: compare('lte'),
+          gt: compare('gt'),
+          gte: compare('gte'),
+        }).toEqual({
+          eq: value === mid,
+          ne: value !== mid,
+          lt: value < mid,
+          lte: value <= mid,
+          gt: value > mid,
+          gte: value >= mid,
+        });
+      });
+    });
+
+    it('filters by an instance without building hex strings', () => {
+      const rowId = make(mid);
+      const filterId = make(mid);
+      const toHex = vi.spyOn(Object.getPrototypeOf(rowId), 'toHexString');
+      try {
+        expect(
+          matches(cols => cols[column].eq(filterId), { [column]: rowId })
+        ).toBe(true);
+        expect(rowId.isEqual(filterId as any)).toBe(true);
+        expect(rowId.isEqual(make(low) as any)).toBe(false);
+        expect(toHex).not.toHaveBeenCalled();
+      } finally {
+        toHex.mockRestore();
+      }
+    });
+  });
+
+  it('compares two identity columns', () => {
+    const row = { owner: new Identity(mid), viewer: new Identity(mid) };
+    expect(matches(cols => cols.owner.eq(cols.viewer), row)).toBe(true);
+    row.viewer = new Identity(low);
+    expect(matches(cols => cols.owner.eq(cols.viewer), row)).toBe(false);
   });
 });
 

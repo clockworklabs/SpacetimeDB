@@ -73,7 +73,7 @@ import {
 } from './query.ts';
 import type { DbView, ReadonlyDbView } from './db_view.ts';
 import { getErrorConstructor, SenderError } from './errors.ts';
-import { Range, type Bound } from './range.ts';
+import { Range, isRange, type Bound } from './range.ts';
 import { makeRandom, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
 import { hostBackend, type DatastoreBackend } from './backend.ts';
@@ -594,15 +594,17 @@ class ModuleHooksImpl implements ModuleHooks {
     ));
   }
 
-  /** Query builder scoped to the submodule's own tables, with namespace-prefixed
-   *  source names so generated SQL targets the mounted table names. */
+  /** Query builder scoped to the submodule's own tables. Like the db view, it
+   *  names each table by accessor path (`namePrefix` holds accessor keys): the
+   *  host resolves that alias, but not an accessor namespace joined to a
+   *  table's explicit canonical name. */
   #getSubmoduleQueryBuilder(submoduleIdx: number): QueryBuilder<any> {
     const m = this.#flatSubmodules[submoduleIdx];
     return (m.queryBuilder_ ??= makeQueryBuilder({
       tables: Object.fromEntries(
         Object.entries(m.schemaTables).map(([key, def]) => [
           key,
-          { ...def, sourceName: m.namePrefix + def.sourceName },
+          { ...def, sourceName: m.namePrefix + def.accessorName },
         ])
       ),
     }));
@@ -1536,7 +1538,7 @@ export function makeTableView(
       const rawIndex = {
         filter: (range: any): IteratorObject<RowType<any>> => {
           const buf = LEAF_BUF;
-          if (serializeSingleRange && range instanceof Range) {
+          if (serializeSingleRange && isRange(range)) {
             const args = serializeSingleRange(buf, range);
             const iter_id = backend.datastoreIndexScanRangeBsatn(
               index_id,
@@ -1555,7 +1557,7 @@ export function makeTableView(
         },
         delete: (range: any): u32 => {
           const buf = LEAF_BUF;
-          if (serializeSingleRange && range instanceof Range) {
+          if (serializeSingleRange && isRange(range)) {
             const args = serializeSingleRange(buf, range);
             return backend.datastoreDeleteByIndexScanRangeBsatn(
               index_id,
@@ -1605,10 +1607,7 @@ export function makeTableView(
         // Preserve the point-scan path only for complete scalar keys.
         // A complete key with a Range in the final position is still a range
         // scan over that column with equality over the preceding prefix.
-        return (
-          range.length === numColumns &&
-          !(range[range.length - 1] instanceof Range)
-        );
+        return range.length === numColumns && !isRange(range[range.length - 1]);
       };
 
       const serializeRange = (
@@ -1626,7 +1625,7 @@ export function makeTableView(
         const rstartOffset = writer.offset;
         const term = range[range.length - 1];
         const serializeTerm = indexSerializers[range.length - 1];
-        if (term instanceof Range) {
+        if (isRange(term)) {
           const writeBound = (bound: Bound<any>) => {
             const tags = { included: 0, excluded: 1, unbounded: 2 };
             writer.writeU8(tags[bound.tag]);

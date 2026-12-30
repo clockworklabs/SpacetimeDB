@@ -1,6 +1,6 @@
 use super::metrics::{CacheTier, EvictionDirection, FaultSource, Metrics};
 use std::{
-    fmt,
+    fmt, iter, mem,
     num::NonZeroU64,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -9,7 +9,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, MutexGuard, RwLock};
 use spacetimedb_lib::bsatn;
 use spacetimedb_memory_usage::MemoryUsage;
 
@@ -18,7 +18,8 @@ use crate::{
     tiered::{
         error::ObjectStoreError,
         map::{BlobHashWrapper, ObjectKey, ObjectMap, PageHash},
-        BlobHandle, BudgetPermit, ByteBudget, PageHandle,
+        metrics::EnsureLocalOutcome,
+        BlobHandle, BudgetPermit, ByteBudget, EvictionPolicy, PageHandle,
     },
 };
 
@@ -247,36 +248,78 @@ pub type RemoteBackingStore = BackingStore<Box<dyn RemoteStorage>>;
 
 type SharedCatalogEntry = Arc<ObjectSlot>;
 
+/// Whether an owner requires the object to survive eviction to the remote tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskRetention {
+    Evictable,
+    Required,
+}
+
+impl DiskRetention {
+    pub fn is_required(policy: EvictionPolicy) -> bool {
+        Self::from(policy) == Self::Required
+    }
+}
+
+impl From<EvictionPolicy> for DiskRetention {
+    fn from(policy: EvictionPolicy) -> Self {
+        match policy {
+            // Objects may have been stored on disk before changing the cache
+            // policy of a table. It is ok to evict those to the remote tier.
+            EvictionPolicy::Never => Self::Evictable,
+            // If main memory eviction is allowed, the disk copy must stay.
+            EvictionPolicy::Memory => Self::Required,
+            // Object is explicitly evictable.
+            EvictionPolicy::Disk => Self::Evictable,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 enum ObjectOwnership {
     #[default]
     Unreferenced,
     Referenced {
         /// The number of owners of this object.
+        ///
+        /// Owners may not request pinning, so this number can be greater than
+        /// `total_pins`. The owner count is tracked so that we can detect the
+        /// last owner in [Self::release].
         owners: NonZeroU64,
+        /// Sum of all live [DiskObject]s' pin counts.
+        total_pins: u64,
     },
 }
 
 impl ObjectOwnership {
-    fn retain(&mut self) {
+    fn is_pinned(&self) -> bool {
+        matches!(self, Self::Referenced { total_pins: 1.., .. })
+    }
+
+    fn retain(&mut self, pins: u64) {
         *self = match *self {
             Self::Unreferenced => Self::Referenced {
                 owners: NonZeroU64::MIN,
+                total_pins: pins,
             },
-            Self::Referenced { owners } => Self::Referenced {
+            Self::Referenced { owners, total_pins } => Self::Referenced {
                 owners: owners.checked_add(1).expect("owner count overflow"),
+                total_pins: total_pins.checked_add(pins).expect("pin count overflow"),
             },
         };
     }
 
-    fn release(&mut self) -> bool {
-        let Self::Referenced { owners } = *self else {
-            unreachable!("only a registered handle can release ownership")
+    fn release(&mut self, pins: u64) -> bool {
+        let Self::Referenced { owners, total_pins } = *self else {
+            unreachable!("only a registered handle can release pin counts")
         };
+        assert!(total_pins >= pins);
 
         match owners.get() {
             1 => {
-                // The last owner makes the object collectible.
+                // The last owner has released its pins,
+                // so the object becomes unreferenced.
+                assert_eq!(total_pins, pins);
                 *self = Self::Unreferenced;
 
                 true
@@ -284,6 +327,7 @@ impl ObjectOwnership {
             x => {
                 *self = Self::Referenced {
                     owners: NonZeroU64::new(x - 1).unwrap(),
+                    total_pins: total_pins.checked_sub(pins).expect("pin count underflow"),
                 };
 
                 false
@@ -306,32 +350,61 @@ struct ObjectState {
 
 /// Ownership of an object stored in the [LocalBackingStore].
 ///
-/// Tracks the backing lifetime across multiple owners. The final owner release
-/// makes the object eligible for reclamation.
+/// Tracks pins of multiple owners. When pins go to zero, the object can be
+/// evicted to the [RemoteBackingStore].
 #[derive(Debug)]
 pub struct DiskObject {
     key: ObjectKey,
     slot: SharedCatalogEntry,
-    // Shared with [TieredStorage], so the object can signal pending
-    // reclamation.
-    should_reclaim: Arc<AtomicBool>,
+    pins: u64,
+    pending_reclaims: Arc<ReclamationQueue>,
 }
 
 impl DiskObject {
     pub fn key(&self) -> ObjectKey {
         self.key
     }
+
+    pub fn pins(&self) -> u64 {
+        self.pins
+    }
+
+    /// Prevent eviction of this object's local copy.
+    ///
+    /// This only modifies the catalog entry, it is the caller's responsibility
+    /// to actually write the object.
+    pub(crate) fn pin(&mut self) {
+        let pins = self.pins.checked_add(1).expect("pin count overflow");
+        self.set_pins(pins);
+    }
+
+    /// Decrement the pin count for this object.
+    pub(crate) fn unpin(&mut self) {
+        let pins = self.pins.checked_sub(1).expect("pin count underflow");
+        self.set_pins(pins);
+    }
+
+    /// Replace the pin count contribution of this object.
+    ///
+    /// The caller must ensure that the object is live.
+    pub(crate) fn set_pins(&mut self, pins: u64) {
+        let mut state = self.slot.state.lock();
+        state.ownership.release(self.pins);
+        state.ownership.retain(pins);
+        self.pins = pins;
+    }
 }
 
 impl Clone for DiskObject {
     fn clone(&self) -> Self {
         let mut state = self.slot.state.lock();
-        state.ownership.retain();
+        state.ownership.retain(self.pins);
 
         Self {
             key: self.key,
             slot: self.slot.clone(),
-            should_reclaim: self.should_reclaim.clone(),
+            pins: self.pins,
+            pending_reclaims: self.pending_reclaims.clone(),
         }
     }
 }
@@ -339,8 +412,11 @@ impl Clone for DiskObject {
 impl Drop for DiskObject {
     fn drop(&mut self) {
         let mut state = self.slot.state.lock();
-        if state.ownership.release() {
-            self.should_reclaim.store(true, Ordering::Release);
+        if state.ownership.release(self.pins) {
+            self.pending_reclaims.push(ReclamationCandidate {
+                key: self.key,
+                slot: self.slot.clone(),
+            });
         }
     }
 }
@@ -351,7 +427,7 @@ pub struct TieredStorage {
     remote: Option<RemoteBackingStore>,
     access_epoch: AtomicU64,
     catalog: RwLock<ObjectMap<SharedCatalogEntry>>,
-    should_reclaim: Arc<AtomicBool>,
+    pending_reclaims: Arc<ReclamationQueue>,
 }
 
 impl TieredStorage {
@@ -361,7 +437,7 @@ impl TieredStorage {
             remote,
             access_epoch: 1.into(),
             catalog: <_>::default(),
-            should_reclaim: Arc::new(false.into()),
+            pending_reclaims: <_>::default(),
         }
     }
 
@@ -394,10 +470,15 @@ impl TieredStorage {
         maybe_slot.is_some_and(|slot| slot.state.lock().object.is_some())
     }
 
-    pub fn write(&self, object: Object) -> Result<DiskObject, ObjectStoreError> {
+    pub fn write(&self, object: Object, retention: impl Into<DiskRetention>) -> Result<DiskObject, ObjectStoreError> {
         let size = object.size();
         let (key, bytes) = object.into_kv();
         assert_eq!(size, bytes.len() as u64);
+
+        let pins = match retention.into() {
+            DiskRetention::Evictable => 0,
+            DiskRetention::Required => 1,
+        };
 
         // Establish a [DiskObject] owning the object.
         //
@@ -408,7 +489,7 @@ impl TieredStorage {
         //    - increment the slot's `registering` counter (lock-free)
         //    - release the catalog lock
         // 2. Lock the entry slot and:
-        //    - establish ownership
+        //    - establish local pinning requirements
         //    - decrement the `registering` counter
         //    - release the entry slot
         // 3. Move the slot into the `DiskObject` owner
@@ -416,6 +497,8 @@ impl TieredStorage {
         // Concurrent reclamation can't proceed during (1), and will skip the
         // slot before its lock can be acquired in (2).
         // Waiting for the slot lock doesn't require holding the catalog lock.
+        // Concurrent eviction could remove the object if it gets the slot lock
+        // first, but will skip it if we installed local pins in (2).
         let owner = {
             let slot = {
                 let mut catalog = self.catalog.write();
@@ -427,7 +510,7 @@ impl TieredStorage {
             };
             {
                 let mut state = slot.state.lock();
-                state.ownership.retain();
+                state.ownership.retain(pins);
 
                 // Relaxed ordering is sufficient as we hold the slot lock.
                 let prev = slot.registering.fetch_sub(1, Ordering::Relaxed);
@@ -437,7 +520,8 @@ impl TieredStorage {
             DiskObject {
                 key,
                 slot,
-                should_reclaim: self.should_reclaim.clone(),
+                pins,
+                pending_reclaims: self.pending_reclaims.clone(),
             }
         };
 
@@ -500,40 +584,79 @@ impl TieredStorage {
         // If remote storage is configured, promote the object into the local
         // tier.
         if let Some(remote) = &self.remote {
-            let ObjectMetadata { size } = remote.object_store.stat(key)?.ok_or_else(|| not_found(key))?;
-            // Acquire the permit before locking the slot, as eviction may lock
-            // it, too.
-            let permit = self.acquire_local_permit(size)?;
-
-            let mut state = slot.state.lock();
-            let entry = state.object.as_mut().ok_or_else(|| unknown(key))?;
-            // Another reader or writer may have restored the object while we
-            // reserved space.
-            let local = self.local.object_store.read(key)?;
+            let mut promotion =
+                Promotion::prepare(key, &self.local, remote, &slot, |size| self.acquire_local_permit(size))?;
+            let local = promotion.check(|key| self.local.object_store.read(key))?;
             self.metrics()
                 .lookup(key.metric_type(), CacheTier::Disk, local.is_some());
             if let Some(object) = local {
                 *source = Some(FaultSource::Disk);
-                entry.last_access_epoch = self.access_epoch();
+                promotion.set_last_access(self.access_epoch());
+
                 return Ok(object);
             }
-
-            // Fetch the remote object and store it locally.
-            // Hold the entry lock to prevent eviction.
-            let bytes = remote.object_store.read(key)?.ok_or_else(|| not_found(key))?;
-            *source = Some(FaultSource::Remote);
-            self.local
-                .object_store
-                .write(object_from_trusted_bytes(key, bytes.clone()))?;
-            entry.last_access_epoch = self.access_epoch();
-            entry.permit = Some(permit);
-
+            let bytes = promotion.install(source, || Some(self.access_epoch()))?;
             return Ok(bytes);
         }
 
         // Entry is in the catalog, but neither in local nor remote storage.
         // TODO: panic?
         Err(not_found(key))
+    }
+
+    /// Ensure that the previously stored backing `object` is present in the
+    /// local tier.
+    ///
+    /// `object` will be pinned to the local tier, so its lifetime should be
+    /// chosen accordingly -- when preparing a policy change transaction, clone
+    /// the object slot's [DiskObject], so that the pin is valid only for as
+    /// long as `object` is live.
+    ///
+    /// Once pinned, the method checks whether the object is present in local
+    /// storage. If not, the object is fetched from the remote and installed
+    /// locally.
+    ///
+    /// Returns an error if the object needs to be fetched, but remote storage
+    /// is not enabled.
+    ///
+    /// Subject to the local disk budget.
+    pub(crate) fn ensure_local(&self, object: &mut DiskObject) -> Result<(), ObjectStoreError> {
+        let timer = self.metrics().timer();
+        let result = self.ensure_local_tier_inner(object);
+        let outcome = match &result {
+            Ok(outcome) => *outcome,
+            Err(_) => EnsureLocalOutcome::Failed,
+        };
+        self.metrics()
+            .ensure_local(object.key().metric_type(), outcome, timer.nanos());
+
+        result.map(drop)
+    }
+
+    fn ensure_local_tier_inner(&self, object: &mut DiskObject) -> Result<EnsureLocalOutcome, ObjectStoreError> {
+        let key = object.key;
+        let slot = self.catalog.read().get(&key).cloned().ok_or_else(|| unknown(key))?;
+        // Ensure the object can't be evicted.
+        object.pin();
+        // Object is already in the local tier.
+        if self.local.object_store.stat(key)?.is_some() {
+            return Ok(EnsureLocalOutcome::LocalHit);
+        }
+
+        let Some(remote) = &self.remote else {
+            return Err(ObjectStoreError::RemoteDisabled);
+        };
+
+        let promotion = Promotion::prepare(key, &self.local, remote, &slot, |size| self.acquire_local_permit(size))?;
+        if promotion.check(|key| self.local.object_store.stat(key))?.is_some() {
+            return Ok(EnsureLocalOutcome::ConcurrentHit);
+        }
+        // Don't update last access, as we're not requesting access.
+        promotion
+            .install(&mut None, || None)
+            .map(|bytes| EnsureLocalOutcome::Promoted {
+                bytes: bytes.len() as u64,
+            })
     }
 
     /// Trim the local storage to the configured low watermark.
@@ -590,6 +713,10 @@ impl TieredStorage {
                 let last_access_epoch = {
                     // If the slot is locked, don't evict it.
                     let state = slot.state.try_lock()?;
+                    // Nor if the object is pinned.
+                    if state.ownership.is_pinned() {
+                        return None;
+                    }
                     // Filter out empty or non-resident slots.
                     let entry = state.object.as_ref()?;
                     entry.permit.as_ref()?;
@@ -606,6 +733,10 @@ impl TieredStorage {
             let Some(mut state) = slot.state.try_lock() else {
                 continue;
             };
+            // Skip if the object got pinned meanwhile.
+            if state.ownership.is_pinned() {
+                continue;
+            }
             // Stop if we already reached our target.
             if self.local.budget.usage().accounted_bytes <= target_usage {
                 break;
@@ -637,65 +768,84 @@ impl TieredStorage {
     ///
     /// Returns the total number of bytes reclaimed.
     pub fn reclaim(&self) -> Result<u64, ObjectStoreError> {
-        if !self.should_reclaim.swap(false, Ordering::AcqRel) {
-            return Ok(0);
+        let timer = self.metrics().timer();
+        let mut bytes_freed = 0;
+        let mut candidates = self.pending_reclaims.take();
+        if candidates.is_empty() {
+            return Ok(bytes_freed);
         }
 
-        let timer = self.metrics().timer();
-        let result = self
-            .reclaim_inner()
-            .inspect_err(|_| self.should_reclaim.store(true, Ordering::Release));
-        self.metrics().reclamation(timer.nanos(), result.is_ok());
-        result
+        // Impose a stable removal order for fault injection.
+        candidates
+            .sort_unstable_by_key(|candidate| (matches!(candidate.key, ObjectKey::Blob(_)), *candidate.key.as_bytes()));
+
+        {
+            let mut remaining = candidates.drain(..);
+            while let Some(candidate) = remaining.next() {
+                match self.reclaim_one(&candidate) {
+                    Ok(ReclamationAttempt::Done(bytes)) => bytes_freed += bytes,
+                    Ok(ReclamationAttempt::Retry) => self.pending_reclaims.push(candidate),
+                    Err(e) => {
+                        self.pending_reclaims.extend(iter::once(candidate).chain(remaining));
+                        self.pending_reclaims.recycle(candidates);
+                        self.metrics().reclamation(timer.nanos(), false);
+
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        self.pending_reclaims.recycle(candidates);
+        self.metrics().reclamation(timer.nanos(), true);
+
+        Ok(bytes_freed)
     }
 
-    fn reclaim_inner(&self) -> Result<u64, ObjectStoreError> {
+    fn reclaim_one(&self, candidate: &ReclamationCandidate) -> Result<ReclamationAttempt, ObjectStoreError> {
         let mut catalog = self.catalog.write();
-        let mut slots = catalog
-            .iter()
-            .filter_map(|(key, slot)| {
-                if slot.registering.load(Ordering::Acquire) == 0
-                    && let Some(state) = slot.state.try_lock()
-                {
-                    matches!(state.ownership, ObjectOwnership::Unreferenced).then_some((*key, slot.clone()))
-                } else {
-                    // If we skipped an object, register a retry.
-                    self.should_reclaim.store(true, Ordering::Release);
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
-        // Impose a stable removal order for fault injection.
-        slots.sort_unstable_by_key(|(key, _)| (matches!(key, ObjectKey::Blob(_)), *key.as_bytes()));
 
-        let mut freed = 0;
-        for (key, slot) in slots {
-            let Some(mut entry) = slot.state.try_lock() else {
-                self.should_reclaim.store(true, Ordering::Release);
-                continue;
-            };
-            assert_eq!(slot.registering.load(Ordering::Acquire), 0);
-            assert!(matches!(entry.ownership, ObjectOwnership::Unreferenced));
-
-            // SAFETY: No owner needs the bytes. The catalog lock prevents a new
-            // owner from registering until removal completes.
-            unsafe { self.local.object_store.remove(key)? };
-
-            // Release accounted capacity only after the file was removed successfully.
-            if let Some(object) = entry.object.take()
-                && object.permit.is_some()
-            {
-                let bytes = object.size;
-                drop(object);
-                freed += bytes;
-                self.metrics().reclaimed(key.metric_type(), bytes);
-            }
-
-            drop(entry);
-            catalog.remove(&key);
+        // Check that this is still the same slot.
+        let is_current = catalog
+            .get(&candidate.key)
+            .is_some_and(|slot| Arc::ptr_eq(slot, &candidate.slot));
+        if !is_current {
+            return Ok(ReclamationAttempt::Done(0));
         }
 
-        Ok(freed)
+        // Don't wait for a slot lock while holding the catalog lock.
+        let Some(mut state) = candidate.slot.state.try_lock() else {
+            return Ok(ReclamationAttempt::Retry);
+        };
+
+        // Don't reclaim while the slot is being initialized.
+        if candidate.slot.registering.load(Ordering::Acquire) != 0 {
+            return Ok(ReclamationAttempt::Retry);
+        }
+
+        // Ensure the slot hasn't been revived after it was enqueued for
+        // reclamation.
+        if !matches!(state.ownership, ObjectOwnership::Unreferenced) {
+            return Ok(ReclamationAttempt::Done(0));
+        }
+
+        // SAFETY: There are no owners or pending registrations. Holding the
+        // catalog lock prevents new registrations until removal completes.
+        unsafe {
+            self.local.object_store.remove(candidate.key)?;
+        }
+
+        // Release capacity only after successful object store removal.
+        let mut bytes_freed = 0;
+        if let Some(object) = state.object.take()
+            && object.permit.is_some()
+        {
+            bytes_freed = object.size;
+            drop(object);
+            self.metrics().reclaimed(candidate.key.metric_type(), bytes_freed);
+        }
+        catalog.remove(&candidate.key);
+
+        Ok(ReclamationAttempt::Done(bytes_freed))
     }
 
     fn access_epoch(&self) -> u64 {
@@ -706,26 +856,14 @@ impl TieredStorage {
     ///
     /// Tries once to evict objects when permit acquisition fails.
     fn acquire_local_permit(&self, size: u64) -> Result<BudgetPermit, ObjectStoreError> {
-        self.local.budget.acquire(size).or_else(|_| {
+        self.acquire_local_permit_without_eviction(size).or_else(|_| {
             self.trim()?;
-            self.local
-                .budget
-                .acquire(size)
-                .map_err(Box::new)
-                .map_err(ObjectStoreError::from)
+            self.acquire_local_permit_without_eviction(size)
         })
     }
-}
 
-impl MemoryUsage for TieredStorage {
-    fn heap_usage(&self) -> usize {
-        let catalog_bytes = {
-            let catalog = self.catalog.read();
-            catalog.allocation_size() + catalog.len() + (2 * size_of::<usize>() + size_of::<ObjectSlot>())
-        };
-        let reclaim_flag = 2 * size_of::<usize>() + size_of_val(&*self.should_reclaim);
-
-        self.local.heap_usage() + self.remote.heap_usage() + catalog_bytes + reclaim_flag
+    pub(super) fn acquire_local_permit_without_eviction(&self, size: u64) -> Result<BudgetPermit, ObjectStoreError> {
+        self.local.budget.acquire(size).map_err(Into::into)
     }
 }
 
@@ -735,6 +873,102 @@ fn object_from_trusted_bytes(key: ObjectKey, bytes: ObjectBytes) -> Object {
         ObjectKey::Blob(hash) => ObjectInner::Blob { hash, bytes },
     };
     Object { inner }
+}
+
+/// Helper struct for promoting an object from remote to local storage.
+struct Promotion<'a> {
+    key: ObjectKey,
+    permit: BudgetPermit,
+    local: &'a LocalBackingStore,
+    remote: &'a RemoteBackingStore,
+    state: MutexGuard<'a, ObjectState>,
+}
+
+impl<'a> Promotion<'a> {
+    /// Prepare a promotion.
+    ///
+    /// Proceeds as follows:
+    ///
+    /// - Check that the object is present in remote storage
+    ///   and determine its size.
+    /// - Acquire a local storage permit by calling `acquire_permit`.
+    ///   This may trigger eviction.
+    /// - Lock the object slot after possible eviction.
+    ///
+    /// The slot lock is stored in `Self`.
+    fn prepare(
+        key: ObjectKey,
+        local: &'a LocalBackingStore,
+        remote: &'a RemoteBackingStore,
+        slot: &'a ObjectSlot,
+        acquire_permit: impl FnOnce(u64) -> Result<BudgetPermit, ObjectStoreError>,
+    ) -> Result<Self, ObjectStoreError> {
+        let ObjectMetadata { size } = remote.object_store.stat(key)?.ok_or_else(|| not_found(key))?;
+        let permit = acquire_permit(size)?;
+        let state = slot.state.lock();
+        if state.object.is_none() {
+            return Err(unknown(key));
+        }
+
+        Ok(Self {
+            key,
+            permit,
+            local,
+            remote,
+            state,
+        })
+    }
+
+    /// With the slot lock held, run `f`.
+    ///
+    /// To be used for checking if another writer has installed the object
+    /// already, while [Self::prepare] had not already acquired the slot lock.
+    fn check<T>(&self, f: impl FnOnce(ObjectKey) -> Result<T, ObjectStoreError>) -> Result<T, ObjectStoreError> {
+        f(self.key)
+    }
+
+    /// Update the last access of the object.
+    ///
+    /// To be called when [Self::check] is used to short-circuit the promotion,
+    /// but the object should still be marked as accessed.
+    fn set_last_access(&mut self, epoch: u64) {
+        let entry = self
+            .state
+            .object
+            .as_mut()
+            .expect("object presence checked during prepare");
+        entry.last_access_epoch = epoch;
+    }
+
+    /// Fetch the object from the remote and write it to the local storage, then
+    /// install the permit and optionally update the last access epoch.
+    fn install(
+        mut self,
+        source: &mut Option<FaultSource>,
+        access_epoch: impl FnOnce() -> Option<u64>,
+    ) -> Result<ObjectBytes, ObjectStoreError> {
+        let bytes = self
+            .remote
+            .object_store
+            .read(self.key)?
+            .ok_or_else(|| not_found(self.key))?;
+        // Keep the remote source if writing the local copy fails.
+        *source = Some(FaultSource::Remote);
+        self.local
+            .object_store
+            .write(object_from_trusted_bytes(self.key, bytes.clone()))?;
+        let entry = self
+            .state
+            .object
+            .as_mut()
+            .expect("object presence checked during prepare");
+        if let Some(epoch) = access_epoch() {
+            entry.last_access_epoch = epoch;
+        }
+        entry.permit = Some(self.permit);
+
+        Ok(bytes)
+    }
 }
 
 #[cfg(test)]
@@ -796,6 +1030,23 @@ impl TieredStorage {
             fail_reads,
         )
     }
+
+    pub fn reclaim_pending(&self) -> bool {
+        self.pending_reclaims.have_entries.load(Ordering::Acquire)
+    }
+}
+
+impl MemoryUsage for TieredStorage {
+    fn heap_usage(&self) -> usize {
+        // Catalog slots are shared with DiskObject and reclamation candidates,
+        // report them here once.
+        let catalog_bytes = {
+            let catalog = self.catalog.read();
+            catalog.allocation_size() + catalog.len() * (2 * size_of::<usize>() + size_of::<ObjectSlot>())
+        };
+
+        self.local.heap_usage() + self.remote.heap_usage() + catalog_bytes + self.pending_reclaims.heap_usage()
+    }
 }
 
 #[derive(Debug)]
@@ -814,6 +1065,74 @@ fn not_found(key: ObjectKey) -> ObjectStoreError {
 
 fn unknown(key: ObjectKey) -> ObjectStoreError {
     ObjectStoreError::UnknownObject(key)
+}
+
+#[derive(Debug)]
+struct ReclamationCandidate {
+    key: ObjectKey,
+    slot: Arc<ObjectSlot>,
+}
+
+enum ReclamationAttempt {
+    Done(u64),
+    Retry,
+}
+
+#[derive(Debug, Default)]
+struct ReclamationBuffers {
+    current: Vec<ReclamationCandidate>,
+    scratch: Option<Vec<ReclamationCandidate>>,
+}
+
+#[derive(Debug, Default)]
+struct ReclamationQueue {
+    have_entries: AtomicBool,
+    buffers: Mutex<ReclamationBuffers>,
+}
+
+impl ReclamationQueue {
+    fn push(&self, candidate: ReclamationCandidate) {
+        let mut buffers = self.buffers.lock();
+        buffers.current.push(candidate);
+        self.have_entries.store(true, Ordering::Release);
+    }
+
+    fn extend(&self, candidates: impl IntoIterator<Item = ReclamationCandidate>) {
+        let mut buffers = self.buffers.lock();
+        buffers.current.extend(candidates);
+        self.have_entries.store(!buffers.current.is_empty(), Ordering::Release);
+    }
+
+    fn take(&self) -> Vec<ReclamationCandidate> {
+        if !self.have_entries.swap(false, Ordering::AcqRel) {
+            return Vec::new();
+        }
+
+        let mut buffers = self.buffers.lock();
+        let scratch = buffers.scratch.take().unwrap_or_default();
+        mem::replace(&mut buffers.current, scratch)
+    }
+
+    fn recycle(&self, scratch: Vec<ReclamationCandidate>) {
+        assert!(scratch.is_empty());
+
+        let mut buffers = self.buffers.lock();
+        if buffers.scratch.is_none() {
+            buffers.scratch.replace(scratch);
+        }
+    }
+}
+
+impl MemoryUsage for ReclamationQueue {
+    fn heap_usage(&self) -> usize {
+        let capacity = {
+            let buffers = self.buffers.lock();
+            buffers.current.capacity() + buffers.scratch.as_ref().map_or(0, Vec::capacity)
+        };
+
+        // Candidates borrow slots counted through the storage catalog.
+        capacity * size_of::<ReclamationCandidate>()
+    }
 }
 
 #[cfg(test)]
