@@ -2,6 +2,11 @@
 import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
+import {
+  duelSweep,
+  onConnect,
+  onDisconnect,
+} from '../example/spacetimedb/src/index.ts';
 import { TicketStatus } from '../src/submodule/schema.ts';
 import {
   joinQueueForSubject,
@@ -59,6 +64,9 @@ function table(pk, indexes = {}, autoInc = false) {
   };
   for (const [name, columns] of Object.entries(indexes)) {
     api[name] = {
+      delete(prefix) {
+        for (const row of this.filter(prefix)) api.delete(row);
+      },
       filter: prefix =>
         [...rows.values()]
           .filter(row => matches(row, columns, prefix))
@@ -70,7 +78,8 @@ function table(pk, indexes = {}, autoInc = false) {
               if (x > y) return 1;
             }
             return 0;
-          }),
+          })
+          .values(),
     };
   }
   return api;
@@ -273,5 +282,67 @@ assert.equal(target.roomId, undefined);
 const match = rated('league', 'two', 'target');
 assert.equal(room(match.roomId)?.capacity, 2);
 assert.equal(ticket(target.ticketId).roomId, match.roomId);
+
+// A reconnect cancels the old deadline. A second disconnect starts a new one.
+{
+  const forfeitCheck = table('scheduledId', { subject: ['subject'] }, true);
+  const ctx = {
+    ...tx,
+    sender: { toHexString: () => 'pilot' },
+    connectionId: 1n,
+    db: {
+      forfeitCheck,
+      pilotConnection: table('connectionId', { bySubject: ['subject'] }),
+    },
+  };
+  onConnect(ctx);
+  onDisconnect(ctx);
+  assert.equal(forfeitCheck.count(), 1n);
+  ctx.timestamp = new Timestamp(now + 20n * SECOND);
+  ctx.connectionId = 2n;
+  onConnect(ctx);
+  assert.equal(forfeitCheck.count(), 0n);
+  ctx.timestamp = new Timestamp(now + 25n * SECOND);
+  onDisconnect(ctx);
+  const [check] = forfeitCheck.iter();
+  assert.equal(
+    check.scheduledAt.value.microsSinceUnixEpoch,
+    now + 55n * SECOND
+  );
+}
+
+// Check room 201 on the second tick, then revisit room 1 as new rooms arrive.
+{
+  const duel = table('roomId', {
+    byStatusRoom: ['status', 'roomId'],
+    byStatusUpdatedAt: ['status', 'updatedAt'],
+  });
+  const lobbyRoom = table('roomId');
+  let arg = { afterActive: 0n, afterConfiguring: 0n, remaining: 0n };
+  const ctx = {
+    ...tx,
+    db: {
+      lobby: { ...db, lobbyRoom },
+      duel,
+      duelSweepTick: { scheduledId: { update: row => (arg = row) } },
+      duelRoundLog: table('logId'),
+    },
+  };
+  const tick = () => duelSweep(ctx, { arg });
+  const add = roomId => {
+    duel.insert({ roomId, status: { tag: 'Active' } });
+    lobbyRoom.insert({ roomId, status: { tag: 'Active' } });
+  };
+  for (let i = 1n; i <= 201n; i++) add(i);
+  lobbyRoom.roomId.update({ roomId: 201n, status: { tag: 'Closed' } });
+  tick();
+  assert.equal(duel.roomId.find(201n).status.tag, 'Active');
+  lobbyRoom.roomId.update({ roomId: 1n, status: { tag: 'Closed' } });
+  for (let i = 202n; i <= 401n; i++) add(i);
+  tick();
+  assert.equal(duel.roomId.find(201n).status.tag, 'Abandoned');
+  tick();
+  assert.equal(duel.roomId.find(1n).status.tag, 'Abandoned');
+}
 
 process.stdout.write('lobby room tests passed\n');
