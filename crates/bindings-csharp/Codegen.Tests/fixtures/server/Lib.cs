@@ -296,6 +296,14 @@ partial struct BTreeViews
 }
 
 [SpacetimeDB.Table]
+partial struct DirectIndexRow
+{
+    [SpacetimeDB.PrimaryKey]
+    [SpacetimeDB.Index.Direct]
+    public uint Id;
+}
+
+[SpacetimeDB.Table]
 partial struct RegressionMultipleUniqueIndexesHadSameName
 {
     [SpacetimeDB.Unique]
