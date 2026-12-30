@@ -42,6 +42,7 @@ fn cpp_chat_stream() {
     check_gateway(Some((
         ModuleLanguage::Cpp,
         r#"
+#undef SPACETIMEDB_UNSTABLE_FEATURES
 #include "spacetimedb.h"
 using namespace SpacetimeDB;
 SPACETIMEDB_PROCEDURE(std::string, complete, ProcedureContext ctx) {

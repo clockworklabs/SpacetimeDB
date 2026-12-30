@@ -12,6 +12,13 @@ pub struct EcKeyPair {
 }
 
 impl EcKeyPair {
+    pub fn new(public_key_bytes: Vec<u8>, private_key_bytes: Vec<u8>) -> Self {
+        Self {
+            public_key_bytes,
+            private_key_bytes,
+        }
+    }
+
     pub fn generate() -> anyhow::Result<Self> {
         let key = SecretKey::random(&mut rand08::rngs::OsRng);
         Ok(Self {
@@ -35,10 +42,7 @@ impl EcKeyPair {
             Err(err) => Err(err).with_context(|| format!("Unable to read {}", path.display())),
         };
         match (read(public_key_path.as_ref())?, read(private_key_path.as_ref())?) {
-            (Some(public_key_bytes), Some(private_key_bytes)) => Ok(Self {
-                public_key_bytes,
-                private_key_bytes,
-            }),
+            (Some(public), Some(private)) => Ok(Self::new(public, private)),
             (None, None) => {
                 let keys = Self::generate()?;
                 keys.write_to_files(public_key_path, private_key_path)?;
@@ -62,7 +66,9 @@ mod tests {
         let get = || EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key());
 
         let created = get()?;
-        assert_eq!(get()?.private_key_bytes, created.private_key_bytes);
+        let loaded = get()?;
+        assert_eq!(loaded.public_key_bytes, created.public_key_bytes);
+        assert_eq!(loaded.private_key_bytes, created.private_key_bytes);
         std::fs::remove_file(dir.jwt_priv_key())?;
         assert!(get().is_err());
         std::fs::remove_file(dir.jwt_pub_key())?;

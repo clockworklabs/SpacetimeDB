@@ -9,9 +9,7 @@
 #include <spacetimedb/internal/tx_execution.h>
 #include <spacetimedb/random.h> // For StdbRng
 #include <spacetimedb/http.h> // For HttpClient
-#ifdef SPACETIMEDB_UNSTABLE_FEATURES
 #include <spacetimedb/ai.h>
-#endif
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
@@ -31,7 +29,7 @@ namespace SpacetimeDB {
  * Features:
  * - Pure computations with return values
  * - Database access via explicit transactions (ctx.WithTx() or ctx.TryWithTx())
- * - HTTP requests via ctx.http (when SPACETIMEDB_UNSTABLE_FEATURES enabled)
+ * - HTTP and AI requests via ctx.http and ctx.ai outside transactions
  * - UUID generation (ctx.new_uuid_v4(), ctx.new_uuid_v7())
  * 
  * Key differences from ReducerContext:
@@ -75,10 +73,7 @@ public:
     // Always call HTTP before with_tx() or try_with_tx()
     HttpClient http;
 
-#ifdef SPACETIMEDB_UNSTABLE_FEATURES
-    // Model calls, billed to the database's owner. Like http, not allowed inside transactions.
     ai::Ai ai;
-#endif
 
 private:
     // Lazily initialized RNG for UUID generation
