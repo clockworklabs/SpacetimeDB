@@ -47,6 +47,7 @@ export const failures = {
   tooManySteps: 'workflow.too_many_steps',
   resultTooLarge: 'workflow.result_too_large',
   asyncStep: 'workflow.async_step',
+  nestedStep: 'workflow.nested_step',
   replayMismatch: 'workflow.replay_mismatch',
   tooManyBranches: 'workflow.too_many_branches',
   unsupportedValue: 'workflow.unsupported_value',
@@ -1204,6 +1205,7 @@ export function client() {
       );
 
     let cursor = 0;
+    let runningItem = false;
     let done = false;
     const stop = (): never => {
       done = true;
@@ -1223,6 +1225,7 @@ export function client() {
       return stop();
     };
     const replay = (kind: StepKind, name: string, inputs?: string): unknown => {
+      if (runningItem) throw new SenderError(failures.nestedStep);
       if (done) stop();
       const saved = journal[cursor++];
       if (
@@ -1254,6 +1257,7 @@ export function client() {
         ) => T,
         options?: WorkflowStepOptions
       ): WorkflowSettled<T>[] {
+        if (runningItem) throw new SenderError(failures.nestedStep);
         if (done) stop();
         const index = cursor;
         const step = `${PARALLEL_PREFIX}${name}`;
@@ -1302,6 +1306,7 @@ export function client() {
         try {
           // Pass the recorded value so retries also see the same optional fields.
           const input = (decodeResult(claimed.inputs) as I[])[branch];
+          runningItem = true;
           settle({ result: encodeResult(fn(ctx, input, info)) });
         } catch (caught) {
           if (caught instanceof WorkflowSuspended) throw caught;
@@ -1392,12 +1397,23 @@ export function client() {
       return suspend();
     };
 
+    let inStep = false;
+    function invoke(fn: () => unknown): string | undefined {
+      inStep = true;
+      try {
+        return encodeResult(fn());
+      } finally {
+        inStep = false;
+      }
+    }
+
     /** Returns the saved outcome of a step, if it already finished. */
     const replay = (
       kind: StepKind,
       name: string,
       inputs?: string
     ): { value: unknown } | undefined => {
+      if (inStep) throw new SenderError(failures.nestedStep);
       if (suspended) suspend();
       const index = cursor++;
       const saved = journal[index];
@@ -1495,7 +1511,7 @@ export function client() {
         const stepInfo = info(name);
         try {
           const result = commit((tx, claimed) => {
-            const encoded = encodeResult(fn(tx, stepInfo));
+            const encoded = invoke(() => fn(tx, stepInfo));
             // Save the step with its writes, including a cancellation or event.
             const run = tx.db.workflowRun.id.find(runId);
             const cancelled = run?.status.tag === 'Cancelled';
@@ -1527,7 +1543,7 @@ export function client() {
           tx.db.workflowRun.id.update({ ...run, pendingStep: `run:${name}` })
         );
         try {
-          const encoded = encodeResult(fn(ctx, info(name)));
+          const encoded = invoke(() => fn(ctx, info(name)));
           commit((tx, run) => {
             recordAttempt(tx, run, name, 'Ok');
             commitStep(tx, run, name, { kind: 'run', result: encoded });
@@ -1541,9 +1557,16 @@ export function client() {
       sleep(seconds: number): void {
         if (replay('sleep', 'sleep')) return;
         const delay = BigInt(Math.ceil(seconds)) * ONE_SECOND_MICROS;
-        commit((tx, run) =>
-          advance(tx, run, 'sleep', { kind: 'sleep' }, delay)
-        );
+        commit((tx, run) => {
+          const wakeAt = tx.timestamp.microsSinceUnixEpoch + delay;
+          advance(
+            tx,
+            run,
+            'sleep',
+            { kind: 'sleep', result: encodeResult(wakeAt) },
+            delay
+          );
+        });
         suspend();
       },
       waitForEvent<T>(event: WorkflowEvent<T>): T {
@@ -1717,7 +1740,15 @@ export function client() {
       result: undefined,
       updatedAt: ctx.timestamp,
     });
-    schedule(ctx, restarted, 0n);
+    const previous = journal[index - 1];
+    const wakeAt =
+      previous?.kind === 'sleep' ? decodeResult(previous.result) : undefined;
+    const now = ctx.timestamp.microsSinceUnixEpoch;
+    schedule(
+      ctx,
+      restarted,
+      typeof wakeAt === 'bigint' && wakeAt > now ? wakeAt - now : 0n
+    );
     return true;
   }
 

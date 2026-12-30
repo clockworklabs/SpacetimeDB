@@ -158,6 +158,7 @@ export const startDemo = spacetimedb.reducer(
 export const startCrash = spacetimedb.reducer(
   { label: t.string() },
   (ctx, args) => {
+    workflows.requireAdmin(ctx);
     workflows.start(ctx, crash, args);
   }
 );

@@ -165,7 +165,8 @@ Loops, branches, local variables, and `try/catch` work as usual around these:
   attempts of a step. If databases share a provider account, prefix the key
   with the database identity. Writes through `ctx.withTx` commit independently
   of the step.
-- `step.sleep(seconds)` pauses the run. Nothing runs in the meantime.
+- `step.sleep(seconds)` pauses the run. Cancelling and restarting during a sleep
+  preserves the original wake time. Restart from `sleep` to repeat the full delay.
 - `step.waitForEvent(event)` pauses until `sendEvent` delivers `event`, and
   returns the value sent with it. Events that arrive early are kept, oldest
   first, until the run waits for them. Each wait takes one. Use the same event
@@ -221,10 +222,10 @@ A workflow function can stop and run again from the top, after a sleep, an event
 a retry, or a restart. Finished steps do not run again. They return their saved
 results, and the function carries on from the first step that has not finished.
 
-That gives the function three rules:
-
 - Do all work in steps. The function has no `ctx`, so it cannot reach the database
   or the network directly.
+- Call steps from the workflow function. Calling a step inside another step
+  throws `workflow.nested_step`.
 - Make the same step calls each time. Do not branch on `Date.now()` or
   `Math.random()` outside a step. Get those values from a step, so they are saved.
 - Keep step results, arguments, event values, and the returned value small, up
@@ -361,7 +362,7 @@ finished:
   `notAuthorized`, `invalidEvent`, `tooManyEvents`, `cannotRemoveLastAdmin`,
   `unknownStep`, and `restartFromRequired`.
 - `failures` holds the `workflow.*` errors recorded on runs: `stepLost`,
-  `tooManySteps`, `resultTooLarge`, `asyncStep`, `replayMismatch`, `tooManyBranches`,
+  `tooManySteps`, `resultTooLarge`, `asyncStep`, `nestedStep`, `replayMismatch`, `tooManyBranches`,
   `unsupportedValue`, `unknownWorkflow`, and `missingCallback`.
 
 Package entrypoints:

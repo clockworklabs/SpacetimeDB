@@ -591,7 +591,11 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(starts, 1);
   assert.equal(run(id).lastStep, 'sleep');
   assert.equal(run(id).stepCount, 3);
-  advance(59n);
+  advance(20n);
+  workflows.cancel(tx, id);
+  advance(10n);
+  assert.ok(workflows.restart(tx, id));
+  advance(29n);
   assert.equal(starts, 1);
   advance(1n);
   assert.equal(starts, 2);
@@ -691,6 +695,28 @@ assert.ok(admins.has(admin.toHexString()));
   advance(30n);
   assert.equal(statusOf(id), 'Completed');
   assert.equal(run(id).stepCount, 2);
+}
+
+// Nested steps would write the inner result at the outer step's position.
+{
+  reset();
+  const nested = workflows.define(db, 'nested', { args: Args }, step => {
+    step.run('outer', () => step.tx('inner', ctx => logOf(ctx).push('inner')));
+  });
+  const id = workflows.start(tx, nested, { count: 0 });
+  runDue();
+  assert.equal(run(id).error, failures.nestedStep);
+
+  const parallel = workflows.define(db, 'nestedItem', { args: Args }, step => {
+    const [item] = step.runParallel('outer', [1], () =>
+      step.tx('inner', ctx => logOf(ctx).push('inner'))
+    );
+    if (!item.ok) throw new Error(item.error);
+  });
+  const other = workflows.start(tx, parallel, { count: 0 });
+  runDue();
+  assert.equal(run(other).error, failures.nestedStep);
+  assert.deepEqual(appLog, []);
 }
 
 // A throw outside any step fails the run.
