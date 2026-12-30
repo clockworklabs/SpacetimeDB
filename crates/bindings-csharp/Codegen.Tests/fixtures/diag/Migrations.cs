@@ -166,3 +166,25 @@ public static partial class TestMigrationDroppedTypeOutside
 
     public static void Migrate(MigrationContext ctx) { }
 }
+
+// Invalid: Migrate is async, so it could return before it has copied every row.
+[SpacetimeDB.Migration(Hash = "0x000000000000000000000000000000000000000000000000000000000000000b")]
+public static partial class TestMigrationAsyncMigrate
+{
+    internal static partial class Dropped { }
+
+    public static async void Migrate(MigrationContext ctx) =>
+        await System.Threading.Tasks.Task.Yield();
+}
+
+// Invalid: Migrate is async, which only the implementing half of a partial method says.
+[SpacetimeDB.Migration(Hash = "0x000000000000000000000000000000000000000000000000000000000000000c")]
+public static partial class TestMigrationAsyncPartialMigrate
+{
+    internal static partial class Dropped { }
+
+    public static partial void Migrate(MigrationContext ctx);
+
+    public static async partial void Migrate(MigrationContext ctx) =>
+        await System.Threading.Tasks.Task.Yield();
+}

@@ -1275,12 +1275,12 @@ public static partial class TestMigrationWithoutMigrate
                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 {
 */
-      Message: Migration TestMigrationWithoutMigrate must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+      Message: Migration TestMigrationWithoutMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
         Id: STDB0055,
-        Title: Migrations must declare one static void Migrate(MigrationContext ctx) method,
-        MessageFormat: Migration {0} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+        Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -1292,12 +1292,46 @@ public static partial class TestMigrationWithoutMigrate
                       ^^^^^^^
 }
 */
-      Message: Migration TestMigrationWrongMigrateSignature must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+      Message: Migration TestMigrationWrongMigrateSignature must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
         Id: STDB0055,
-        Title: Migrations must declare one static void Migrate(MigrationContext ctx) method,
-        MessageFormat: Migration {0} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.,
+        Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+
+    public static async void Migrate(MigrationContext ctx) =>
+                             ^^^^^^^
+        await System.Threading.Tasks.Task.Yield();
+*/
+      Message: Migration TestMigrationAsyncMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0055,
+        Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {/*
+
+    public static partial void Migrate(MigrationContext ctx);
+                               ^^^^^^^
+
+*/
+      Message: Migration TestMigrationAsyncPartialMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0055,
+        Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
+        MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

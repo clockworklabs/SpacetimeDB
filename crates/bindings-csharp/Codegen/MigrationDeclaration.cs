@@ -264,10 +264,13 @@ internal record MigrationDeclaration
             && declaration.Modifiers.Any(SyntaxKind.PartialKeyword)
         );
 
-    // `MigrationContext` is generated, so only its name is checked.
+    // `MigrationContext` is generated, so only its name is checked. An `async void` method also
+    // returns void, but it can return before it has copied every row, and the old tables would be
+    // deleted. Only the implementing half of a partial method says that it's async.
     private static bool IsMigrate(IMethodSymbol method) =>
         method.IsStatic
         && method.ReturnsVoid
+        && !(method.PartialImplementationPart ?? method).IsAsync
         && !method.IsGenericMethod
         && method.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal
         && method.Parameters is [{ RefKind: RefKind.None, Type.Name: "MigrationContext" }];

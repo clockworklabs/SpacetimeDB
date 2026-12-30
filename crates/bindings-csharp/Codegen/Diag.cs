@@ -519,9 +519,9 @@ internal static class ErrorDescriptor
     )> MigrateSignature =
         new(
             group,
-            "Migrations must declare one static void Migrate(MigrationContext ctx) method",
+            "Migrations must declare one non-async static void Migrate(MigrationContext ctx) method",
             ctx =>
-                $"Migration {ctx.migration.Name} must declare exactly one public or internal static void Migrate(MigrationContext ctx) method.",
+                $"Migration {ctx.migration.Name} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.",
             ctx => (ISymbol?)ctx.migrate ?? ctx.migration
         );
 
