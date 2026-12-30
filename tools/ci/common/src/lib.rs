@@ -5,6 +5,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::path::PathBuf;
 
+pub mod review_tier;
+
 pub fn ensure_repo_root() -> Result<()> {
     if !Path::new("Cargo.toml").exists() {
         bail!("You must execute this command from the SpacetimeDB repository root (where Cargo.toml is located)");

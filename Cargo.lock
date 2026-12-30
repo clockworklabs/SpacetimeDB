@@ -970,13 +970,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "ci-approvals-sync"
+name = "ci-ai-review"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "ci-common",
  "clap 4.5.50",
  "duct",
+ "serde_json",
 ]
 
 [[package]]
