@@ -770,11 +770,11 @@ impl<'cs> ReplayCommittedState<'cs> {
     fn replay_insert(&mut self, table_id: TableId, schema: &Arc<TableSchema>, row: &ProductValue) -> Result<()> {
         // Event table rows in the commitlog are preserved for future replay features
         // but don't rebuild state — event tables have no committed state.
+        // Creating the empty table caches its schema for later rows.
+        let (table, blob_store) = self.get_table_and_blob_store_or_create(table_id, schema);
         if schema.is_event {
             return Ok(());
         }
-
-        let (table, blob_store) = self.get_table_and_blob_store_or_create(table_id, schema);
 
         let (_, row_ref) = match table.insert(blob_store, row) {
             Ok(stuff) => stuff,
@@ -1633,6 +1633,40 @@ mod tests {
             0,
             "replay_insert should be a no-op for event tables"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn commitlog_replay_caches_event_table_schema_without_storing_rows() -> ResultTest<()> {
+        let (live, tx, table_id) = setup_event_table()?;
+        let mut log = mem_log::<Txdata<ProductValue>>(1024 * 1024);
+        append_committed_transaction(&mut log, &commit(&live, tx)?)?;
+
+        let mut tx = begin_mut_tx(&live);
+        // The name is large enough to be stored as a blob if the row were inserted.
+        tx.insert_via_serialize_bsatn(table_id, &u32_str_u32(1, &"x".repeat(2048), 40))?;
+        append_committed_transaction(&mut log, &commit(&live, tx)?)?;
+
+        let recovered = Locking::bootstrap(Identity::ZERO, TieredStorageConfig::new_for_test())?;
+        {
+            let mut replay = recovered.replay(|_| {}, ErrorBehavior::FailFast);
+            log.fold_transactions_from(0, &mut replay)?;
+            let state = replay.committed_state();
+            // Inspect the state before `rebuild_state_after_replay`, which creates any missing tables.
+            assert!(
+                state.get_schema(table_id).is_some(),
+                "replaying an event row should cache the table's schema"
+            );
+            assert_eq!(state.table_row_count(table_id), Some(0));
+        }
+        assert_commitlog_blob_accounting(&live, &log)?;
+
+        // Dropping the table later in the log must also remove the cached table.
+        let mut tx = begin_mut_tx(&live);
+        tx.drop_table(table_id)?;
+        append_committed_transaction(&mut log, &commit(&live, tx)?)?;
+        assert_commitlog_blob_accounting(&live, &log)?;
+
         Ok(())
     }
 
