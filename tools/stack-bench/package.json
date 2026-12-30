@@ -59,8 +59,8 @@
   "dependencies": {
     "eventsource-parser": "3.1.1",
     "playwright": "1.62.1",
-    "semver": "7.7.4",
-    "zod": "4.5.4"
+    "semver": "7.8.6",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

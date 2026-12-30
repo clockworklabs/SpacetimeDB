@@ -19,6 +19,7 @@ jobs:
       pr_author: ${{ steps.resolve.outputs.pr_author }}
       pr_head_ref: ${{ steps.resolve.outputs.pr_head_ref }}
       pr_head_repo: ${{ steps.resolve.outputs.pr_head_repo }}
+      pr_head_sha: ${{ steps.resolve.outputs.pr_head_sha }}
       pr_number: ${{ steps.resolve.outputs.pr_number }}
       pr_title: ${{ steps.resolve.outputs.pr_title }}
       pr_url: ${{ steps.resolve.outputs.pr_url }}
@@ -75,6 +76,7 @@ jobs:
             core.setOutput('pr_author', pr.user?.login || '');
             core.setOutput('pr_head_ref', pr.head?.ref || '');
             core.setOutput('pr_head_repo', headRepo);
+            core.setOutput('pr_head_sha', pr.head?.sha || '');
             core.setOutput('pr_number', String(pr.number));
             core.setOutput('pr_title', pr.title || '');
             core.setOutput('pr_url', pr.html_url || '');
@@ -102,6 +104,9 @@ jobs:
           PR_AUTHOR: ${{ needs.resolvePush.outputs.pr_author }}
           PR_HEAD_REF: ${{ needs.resolvePush.outputs.pr_head_ref }}
           PR_HEAD_REPO: ${{ needs.resolvePush.outputs.pr_head_repo }}
+          PR_HEAD_SHA: ${{ needs.resolvePush.outputs.pr_head_sha }}
+          # The GitHub App that posts the AI review (.github/workflows/ai-review.yml).
+          AI_REVIEWER: clockwork-labs-ai-review[bot]
           PR_IS_EXTERNAL: ${{ needs.resolvePush.outputs.is_external }}
           PR_TITLE: ${{ needs.resolvePush.outputs.pr_title }}
           PR_NUMBER: ${{ needs.resolvePush.outputs.pr_number }}
@@ -113,6 +118,41 @@ jobs:
           if [[ "${PR_IS_EXTERNAL}" == "true" ]]; then
             message+=$'\n'
             message+="External PR source: ${PR_HEAD_REPO}@${PR_HEAD_REF}"
+          fi
+
+          # Say so when a Vibe PR merges, and who approved it. The review tier is the one the AI reviewer
+          # reported for the PR's final commit. The AI reviewer approves only Vibe PRs (see AGENTS.md), so
+          # any other merge that has no approval from a person gets a warning.
+          # A failure here leaves the line out. It does not stop the notification.
+          REVIEW_NOTE="$(
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+              --jq '.[] | {login: .user.login, type: .user.type, state, commit_id, submitted_at, body}' |
+              jq -r -s --arg ai "${AI_REVIEWER}" --arg head "${PR_HEAD_SHA}" '
+                # A later comment does not replace an approval, so only these states decide.
+                def decided: select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED");
+                ([.[] | select(.type == "User") | decided]
+                  | group_by(.login) | map(max_by(.submitted_at)) | map(select(.state == "APPROVED").login)) as $people
+                | [.[] | select(.login == $ai)] as $ai_reviews
+                | ($ai_reviews | map(select(.commit_id == $head)) | max_by(.submitted_at)) as $final
+                | ((($final.body // "") | capture("\\*\\*Review tier:\\*\\* (?<tier>[A-Za-z]+)").tier) // "") as $tier
+                | ($ai_reviews | any(.state == "APPROVED" and .commit_id == $head)) as $ai_approved
+                | ($ai_reviews | any(.state == "APPROVED" and .commit_id != $head)) as $ai_stale
+                | if ($people | length) > 0 then
+                    if ($tier | ascii_downcase) == "vibe" then
+                      "Vibe PR, approved by \($people | join(", "))\(if $ai_approved then " and the AI reviewer" else "" end)."
+                    else empty end
+                  elif $ai_approved and ($tier | ascii_downcase) == "vibe" then
+                    "Vibe PR, approved by the AI reviewer alone. No person approved it."
+                  elif $ai_approved then
+                    "Warning: approved by the AI reviewer alone, and the review tier is not Vibe. No person approved it."
+                  elif $ai_stale then
+                    "Warning: the only approval is from the AI reviewer, for an earlier commit. No person approved it."
+                  else empty end
+              ' || true
+          )"
+          if [[ -n "${REVIEW_NOTE}" ]]; then
+            message+=$'\n'
+            message+="${REVIEW_NOTE}"
           fi
 
           # Note that anything besides success is treated as a failure (e.g. if the check did not run at all, or if it is still pending).

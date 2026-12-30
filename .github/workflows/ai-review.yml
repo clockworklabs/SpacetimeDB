@@ -1,0 +1,125 @@
+name: AI Review
+
+# The automated AI review that the pull request policy asks for. It posts a
+# review with a thread on the line of each finding. The review approves a pull
+# request that changes only Vibe directories and has no blocking finding, which
+# is the one case where the policy needs no human reviewer. On every other pull
+# request it only comments, because GitHub would count its approval as a
+# person's.
+#
+# SECURITY: this workflow uses pull_request_target, so this file and everything
+# under .github/ai-review are taken from the base branch and a pull request
+# cannot change how it is reviewed. The pull request's code is checked out as
+# data in a second directory. No step here builds or runs it: do not add one
+# that runs anything from `pr/`. The model reads it through shell commands, and
+# the prompt tells it to run nothing from the pull request, but the boundary is
+# the sandbox those commands run in: it cannot write, has no network, and
+# cannot read the runner's home directory or the Codex login.
+#
+# The job runs on a dedicated self-hosted runner that holds a Codex login, so it
+# is limited to pull requests from branches of this repository, which only
+# people with write access can push. It never runs for forks.
+#
+# The review is posted by the reviewer's own GitHub App. The App's key is a
+# secret of the `ai-reviewer` environment, which only `master` may use, so the
+# job is limited to pull requests into `master`.
+
+on:
+  pull_request_target:
+    # `edited` is for a pull request that is retargeted to `master`.
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  review:
+    name: AI Review
+    if: >-
+      vars.AI_REVIEW_ENABLED == 'true' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: [self-hosted, spacetimedb-ai-reviewer]
+    environment: ai-reviewer
+    timeout-minutes: 30
+    # On the job, not the workflow, so that an event the `if` above skips, such
+    # as an edit to the description, does not cancel a review that is running.
+    # A push cancels the review of the commit before it, so no tokens go to a
+    # review nobody will read. A rerun does not cancel anything: it waits its
+    # turn, and if the pull request has moved past its commit it stops in
+    # `prepare`, before the model runs.
+    concurrency:
+      group: ai-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: ${{ github.run_attempt == 1 }}
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PR_DIR: ${{ github.workspace }}/pr
+      # Outside the workspace, so that checkout's clean step keeps the build cache.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../ai-review-target
+    steps:
+      - name: Check out the base branch (trusted)
+        uses: actions/checkout@v4
+        with:
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the pull request (untrusted, read as data)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Prepare the review
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          # Read-only, to ask whether this is still the pull request's head.
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: cargo ci other-workflows ai-review prepare
+
+      # No GitHub token is in this step's environment.
+      - name: Review
+        working-directory: trusted
+        # Shorter than the job's limit, so that a model that hangs fails this
+        # step and the steps below still run.
+        timeout-minutes: 20
+        run: cargo ci other-workflows ai-review review
+
+      # The App's key is first used here, after the model has finished.
+      #
+      # This step and the next also run when a step above failed. An approval
+      # from an earlier review must not stand on a commit that got no review,
+      # so `report` withdraws it. A cancelled job is left to the job for the
+      # newer commit, which cancelled it.
+      - name: Get the reviewer App's token
+        id: app-token
+        if: ${{ !cancelled() }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.REVIEWER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Post the review
+        if: ${{ !cancelled() }}
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Both names, because `gh` prefers `GH_TOKEN` and the runner's own
+          # environment must not be able to supply a different identity.
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          REVIEWER_LOGIN: ${{ steps.app-token.outputs.app-slug }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: cargo ci other-workflows ai-review report

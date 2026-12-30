@@ -24,7 +24,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/mongodb",
-        "sourceSha256": "47eda1bae36bf2ea6200c0118460aef13fcdffeae5162d9d2af33255c5418b94"
+        "sourceSha256": "0c828bdbfabdaea06c20b1d4e31b74365e1a4eb1ca1e2efe5b7bb8c953373ec1"
       },
       "mutationManifests": [
         "grader/mutations/mongodb-ecommerce.json"
@@ -53,7 +53,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/postgres",
-        "sourceSha256": "e0ddeae06908b027609953152dc6bbae26a075ef3ff3bc465611953c373f5434"
+        "sourceSha256": "7d7054fbea727497eaf18eeed8fda67471d9c724bcd5c0bd589131c4723c10c0"
       },
       "mutationManifests": [
         "grader/mutations/postgres-ecommerce.json"
@@ -82,7 +82,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/spacetime",
-        "sourceSha256": "a19d665e4a3ce202e109674718a978e22bcb19103a80d407a37d2906f84afacd"
+        "sourceSha256": "53f2f59172d3620844ad1c73ecfd97c6d003923d3156ee5c85ac7a430116acf8"
       },
       "mutationManifests": [
         "grader/mutations/spacetime-ecommerce.json"
@@ -108,7 +108,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/convex",
-        "sourceSha256": "071113766d48c5b1a872b0cc065ff40aa24026fdb6745eb230ef0c8083d1463a"
+        "sourceSha256": "dede6abb0b8ebad0f49555040eb970fc080ef319a5234c1e3480b3e063ec92fc"
       },
       "mutationManifests": [
         "grader/mutations/convex-ecommerce.json"
@@ -134,7 +134,7 @@
       },
       "imported": {
         "path": "reference-apps/ecommerce/supabase",
-        "sourceSha256": "40990eafffa37074184ae26e64536990ffd92340be529615786116173447c422"
+        "sourceSha256": "8f3abc8b720d85024d20c59f68dfbdf1cfa5a664ff3c7c441decae51da3bb112"
       },
       "mutationManifests": [
         "grader/mutations/supabase-ecommerce.json"
