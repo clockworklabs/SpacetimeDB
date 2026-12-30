@@ -1,10 +1,10 @@
-import type { AlgebraicType } from './algebraic_type';
-import type { Typespace } from './autogen/types';
-import BinaryReader from './binary_reader';
-import BinaryWriter from './binary_writer';
-import type { ParamsObj } from './reducers';
-import type { ColumnBuilder, TypeBuilder } from './type_builders';
-import type { CamelCase, SnakeCase } from './type_util';
+import type { AlgebraicType } from './algebraic_type.ts';
+import type { Typespace } from './autogen/types.ts';
+import BinaryReader from './binary_reader.ts';
+import BinaryWriter from './binary_writer.ts';
+import type { ParamsObj } from './reducers.ts';
+import type { ColumnBuilder, TypeBuilder } from './type_builders.ts';
+import type { CamelCase, SnakeCase } from './type_util.ts';
 
 export function deepEqual(obj1: unknown, obj2: unknown): boolean {
   if (obj1 === obj2) return true;
@@ -17,14 +17,12 @@ export function deepEqual(obj1: unknown, obj2: unknown): boolean {
     return false;
   }
 
-  let firstKey = 0;
   if (obj1 instanceof Uint8Array && obj2 instanceof Uint8Array) {
     if (obj1.length !== obj2.length) return false;
     for (let i = 0; i < obj1.length; i++) {
       if (obj1[i] !== obj2[i]) return false;
     }
-    // Typed-array indices precede other enumerable keys and are already equal.
-    firstKey = obj1.length;
+    return true;
   }
 
   const keys1 = Object.keys(obj1);
@@ -33,8 +31,7 @@ export function deepEqual(obj1: unknown, obj2: unknown): boolean {
 
   const values1 = obj1 as Record<string, unknown>;
   const values2 = obj2 as Record<string, unknown>;
-  for (let i = firstKey; i < keys1.length; i++) {
-    const key = keys1[i];
+  for (const key of keys1) {
     if (
       !Object.prototype.propertyIsEnumerable.call(obj2, key) ||
       !deepEqual(values1[key], values2[key])

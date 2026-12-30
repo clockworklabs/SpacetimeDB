@@ -1,5 +1,7 @@
+use crate::migration::MigrationData;
 use crate::sats;
 use crate::sym;
+use crate::util::preinit;
 use crate::util::{check_duplicate, check_duplicate_msg, match_meta, native_test_utils_registration};
 use core::slice;
 use heck::ToSnakeCase;
@@ -23,6 +25,7 @@ pub(crate) struct TableArgs {
     accessor: Ident,
     indices: Vec<IndexArg>,
     event: Option<Span>,
+    cache_policy: Option<Ident>,
 }
 
 enum TableAccess {
@@ -49,6 +52,7 @@ struct ScheduledArg {
 }
 
 struct OutboxArg {
+    span: Span,
     receiver_reducer: Path,
 }
 
@@ -80,7 +84,11 @@ enum IndexType {
 }
 
 impl TableArgs {
-    pub(crate) fn parse(input: TokenStream, struct_ident: &Ident) -> syn::Result<Self> {
+    pub(crate) fn use_call_site_accessor_span(&mut self) {
+        self.accessor.set_span(Span::call_site());
+    }
+
+    pub(crate) fn parse(input: TokenStream, call_site: Span, struct_ident: &Ident) -> syn::Result<Self> {
         let mut access = None;
         let mut scheduled = None;
         let mut outbox = None;
@@ -88,6 +96,7 @@ impl TableArgs {
         let mut name: Option<LitStr> = None;
         let mut indices = Vec::new();
         let mut event = None;
+        let mut cache_policy = None;
         syn::meta::parser(|meta| {
             match_meta!(match meta {
                 sym::public => {
@@ -159,6 +168,18 @@ If you're migrating from SpacetimeDB 1.*, replace `name = {sym}` with `accessor 
                     check_duplicate(&event, &meta)?;
                     event = Some(meta.path.span());
                 }
+                sym::cache_policy => {
+                    check_duplicate(&cache_policy, &meta)?;
+                    let value: Ident = meta.value()?.parse()?;
+                    if value != sym::required_in_memory
+                        && value != sym::required_on_disk
+                        && value != sym::no_requirement
+                    {
+                        return Err(syn::Error::new_spanned(value,
+                            "expected required_in_memory, required_on_disk, or no_requirement"));
+                    }
+                    cache_policy = Some(value);
+                }
             });
             Ok(())
         })
@@ -186,7 +207,7 @@ If you're migrating from SpacetimeDB 1.*, replace `name = {name_str_value:?}` wi
             } else {
                 let table = struct_ident.to_string().to_snake_case();
                 syn::Error::new(
-                    Span::call_site(),
+                    call_site,
                     format_args!("must specify table accessor, e.g. `#[spacetimedb::table(accessor = {table})]"),
                 )
             }
@@ -199,12 +220,14 @@ If you're migrating from SpacetimeDB 1.*, replace `name = {name_str_value:?}` wi
             indices,
             name,
             event,
+            cache_policy,
         })
     }
 }
 
 impl OutboxArg {
     fn parse_meta(meta: ParseNestedMeta) -> syn::Result<Self> {
+        let span = meta.path.span();
         let mut receiver_reducer = None;
 
         meta.parse_nested_meta(|meta| {
@@ -215,7 +238,7 @@ impl OutboxArg {
 
         let receiver_reducer = receiver_reducer
             .ok_or_else(|| meta.error("must specify outbox receiver reducer: outbox(receiver::reducer)"))?;
-        Ok(Self { receiver_reducer })
+        Ok(Self { span, receiver_reducer })
     }
 }
 
@@ -675,9 +698,15 @@ impl ValidatedIndex<'_> {
         vis: &syn::Visibility,
         tablehandle_ident: &Ident,
         primary_key_column: Option<&Column<'_>>,
+        migration: bool,
     ) -> TokenStream {
         let index_ident = self.accessor_name;
         let index_name = &self.index_name;
+        let index_name_for_id = if migration {
+            &*["dropped.", index_name].concat()
+        } else {
+            index_name
+        };
 
         let (typeck_direct_index, is_ranged) = match &self.kind {
             ValidatedIndexType::BTree { .. } => (None, true),
@@ -718,7 +747,7 @@ impl ValidatedIndex<'_> {
                 fn index_id() -> spacetimedb::table::IndexId {
                     static INDEX_ID: std::sync::OnceLock<spacetimedb::table::IndexId> = std::sync::OnceLock::new();
                     *INDEX_ID.get_or_init(|| {
-                        spacetimedb::sys::index_id_from_name(#index_name).unwrap()
+                        spacetimedb::sys::index_id_from_name(#index_name_for_id).unwrap()
                     })
                 }
             }
@@ -881,10 +910,28 @@ fn is_first_appearance(struct_name: &str) -> bool {
     set.insert(struct_name.to_string())
 }
 
-pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::Result<TokenStream> {
+pub(crate) fn table_impl(args: TableArgs, item: &syn::DeriveInput) -> syn::Result<TokenStream> {
     let vis = &item.vis;
-    let sats_ty = sats::sats_type_from_derive(item, quote!(spacetimedb::spacetimedb_lib))?;
 
+    for param in &item.generics.params {
+        let err = |msg| syn::Error::new_spanned(param, msg);
+        match param {
+            syn::GenericParam::Lifetime(_) => {}
+            syn::GenericParam::Type(_) => return Err(err("type parameters are not allowed on tables")),
+            syn::GenericParam::Const(_) => return Err(err("const parameters are not allowed on tables")),
+        }
+    }
+
+    let sats_ty = sats::sats_type_from_derive(item, quote!(spacetimedb::spacetimedb_lib))?;
+    table_impl_inner(args, vis, &sats_ty, None)
+}
+
+pub(crate) fn table_impl_inner(
+    mut args: TableArgs,
+    vis: &syn::Visibility,
+    sats_ty: &sats::SatsType<'_>,
+    migration: Option<&mut MigrationData>,
+) -> syn::Result<TokenStream> {
     let original_struct_ident = sats_ty.ident;
     let table_ident = &args.accessor;
     let explicit_table_name = args.name.as_ref().map(|s| s.value());
@@ -897,27 +944,23 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
         return Err(syn::Error::new(Span::call_site(), "spacetimedb table must be a struct"));
     };
 
-    for param in &item.generics.params {
-        let err = |msg| syn::Error::new_spanned(param, msg);
-        match param {
-            syn::GenericParam::Lifetime(_) => {}
-            syn::GenericParam::Type(_) => return Err(err("type parameters are not allowed on tables")),
-            syn::GenericParam::Const(_) => return Err(err("const parameters are not allowed on tables")),
-        }
-    }
-
+    // During a migration, the host prefixes dropped tables with `dropped.`, so we need to look them up as such.
+    let table_name_for_id = match &migration {
+        Some(_) => &*["dropped.", &table_name].concat(),
+        None => &table_name,
+    };
     let table_id_from_name_func = quote! {
         fn table_id() -> spacetimedb::TableId {
             static TABLE_ID: std::sync::OnceLock<spacetimedb::TableId> = std::sync::OnceLock::new();
             *TABLE_ID.get_or_init(|| {
-                spacetimedb::table_id_from_name(<Self as spacetimedb::table::TableInternal>::TABLE_NAME)
+                spacetimedb::table_id_from_name(#table_name_for_id)
             })
         }
     };
 
     if fields.len() > u16::MAX.into() {
-        return Err(syn::Error::new_spanned(
-            item,
+        return Err(syn::Error::new(
+            sats_ty.data_span,
             "too many columns; the most a table can have is 2^16",
         ));
     }
@@ -1090,7 +1133,14 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
     });
     let index_marker_types: Vec<_> = indices
         .iter()
-        .map(|index| index.marker_type(vis, &tablehandle_ident, primary_key_column.as_ref()))
+        .map(|index| {
+            index.marker_type(
+                vis,
+                &tablehandle_ident,
+                primary_key_column.as_ref(),
+                migration.is_some(),
+            )
+        })
         .collect();
 
     // Generate `integrate_generated_columns`
@@ -1101,7 +1151,7 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
             spacetimedb::table::SequenceTrigger::maybe_decode_into(&mut __row.#field, &mut __generated_cols);
         )
     });
-    let integrate_generated_columns = quote_spanned!(item.span() =>
+    let integrate_generated_columns = quote_spanned!(sats_ty.data_span =>
         fn integrate_generated_columns(__row: &mut #row_type, mut __generated_cols: &[u8]) {
             #(#integrate_gen_col)*
         }
@@ -1179,6 +1229,14 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
         }
     };
 
+    if migration.is_some() {
+        if let Some(scheduled) = &args.scheduled {
+            return Err(syn::Error::new(scheduled.span, "cannot specify schedule in migration"));
+        }
+        if let Some(outbox) = &args.outbox {
+            return Err(syn::Error::new(outbox.span, "cannot specify outbox in migration"));
+        }
+    }
     let (schedule, schedule_typecheck) = args
         .scheduled
         .as_ref()
@@ -1349,6 +1407,21 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
     };
 
     let field_types = fields.iter().map(|f| f.ty).collect::<Vec<_>>();
+    let cache_policy = args.cache_policy.as_ref().map(|policy| {
+        let variant = if policy == sym::required_in_memory {
+            "RequiredInMemory"
+        } else if policy == sym::required_on_disk {
+            "RequiredOnDisk"
+        } else if policy == sym::no_requirement {
+            "NoRequirement"
+        } else {
+            unreachable!("table cache policy was validated during parsing")
+        };
+        let variant = Ident::new(variant, policy.span());
+        quote! {
+            const CACHE_POLICY: spacetimedb::table::TableCachePolicy = spacetimedb::table::TableCachePolicy::#variant;
+        }
+    });
     let tabletype_impl = quote! {
         use spacetimedb::Serialize;
         impl spacetimedb::Table for #tablehandle_ident {
@@ -1364,6 +1437,7 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
             // the default value if not specified is Private
             #(const TABLE_ACCESS: spacetimedb::table::TableAccess = #table_access;)*
             #(#is_event)*
+            #cache_policy
             const UNIQUE_COLUMNS: &'static [u16] = &[#(#unique_col_ids),*];
             const INDEXES: &'static [spacetimedb::table::IndexDesc<'static>] = &[#(#index_descs),*];
             #(const PRIMARY_KEY: Option<u16> = Some(#primary_col_id);)*
@@ -1383,14 +1457,13 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
     let explicit_names_impl =
         generate_explicit_names_impl(&table_name, &tablehandle_ident, &explicit_table_name, &indices);
 
-    let register_describer_symbol = format!("__preinit__20_register_describer_{table_ident}");
-
-    let describe_table_func = quote! {
-        #[unsafe(export_name = #register_describer_symbol)]
-        extern "C" fn __register_describer() {
-            spacetimedb::rt::register_table::<#tablehandle_ident>()
-        }
-    };
+    let describe_table_func = preinit(
+        20,
+        "register_describer",
+        table_ident,
+        false,
+        quote!(spacetimedb::rt::register_table::<#tablehandle_ident>()),
+    );
 
     let table_handle_value = quote! {
         #tablehandle_ident { __backend: self.__table_backend() }
@@ -1558,6 +1631,57 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
         }
     };
 
+    let typechecks = quote! {
+        const _: () = {
+            #(let _ = <#field_types as spacetimedb::rt::TableColumn>::_ITEM;)*
+            #schedule_typecheck
+            #(#outbox_typecheck)*
+            #default_type_check
+        };
+    };
+
+    if let Some(migration) = migration {
+        migration.tablehandle_idents.push(tablehandle_ident.clone());
+        let db_view = &migration.db_view_ident;
+        return Ok(quote! {
+            #typechecks
+
+            #tablehandle_def
+            // #table_query_handle_def
+
+            impl #db_view {
+                #[allow(non_camel_case_types, dead_code)]
+                pub(super) fn #table_ident(&self) -> #tablehandle_ident {
+                    #tablehandle_ident {
+                        __backend: self.db.__table_backend(),
+                    }
+                }
+            }
+
+            const _: () = {
+                impl #tablehandle_ident {
+                    #[inline]
+                    pub fn count(&self) -> u64 {
+                        spacetimedb::table::count::<#tablehandle_ident>()
+                    }
+
+                    #(#index_accessors_ro)*
+                }
+
+                #tabletype_impl
+
+                #explicit_names_impl
+
+                #[allow(non_camel_case_types)]
+                mod __indices {
+                    #[allow(unused)]
+                    use super::*;
+                    #(#index_marker_types)*
+                }
+            };
+        });
+    }
+
     let struct_name = original_struct_ident.to_string();
     let is_first_table = is_first_appearance(&struct_name);
 
@@ -1575,12 +1699,7 @@ pub(crate) fn table_impl(mut args: TableArgs, item: &syn::DeriveInput) -> syn::R
     });
 
     let emission = quote! {
-        const _: () = {
-            #(let _ = <#field_types as spacetimedb::rt::TableColumn>::_ITEM;)*
-            #schedule_typecheck
-            #(#outbox_typecheck)*
-            #default_type_check
-        };
+        #typechecks
 
         #trait_def
         #trait_def_view

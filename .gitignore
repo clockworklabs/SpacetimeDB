@@ -256,9 +256,6 @@ result
 # Python venv directories
 venv/
 
-# Claude Code
-.claude/
-
 # Windows null device artifact
 nul
 
@@ -271,7 +268,10 @@ nul
 
 # AI agent config
 .codex
-.claude
+# Local Claude Code state (the rest of .claude is tracked; see `cargo ci agents-claude-sync`)
+.claude/worktrees/
+.claude/*.lock
+.claude/settings.local.json
 
 # Any local file
 *.local

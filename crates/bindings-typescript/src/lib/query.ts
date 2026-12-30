@@ -1,24 +1,24 @@
-import { ConnectionId } from './connection_id';
-import { Identity } from './identity';
+import { ConnectionId } from './connection_id.ts';
+import { Identity } from './identity.ts';
 import type {
   ColumnIndex,
   IndexColumns,
   IndexOpts,
   UnbrandedIdentity,
-} from './indexes';
-import type { UntypedSchemaDef } from './schema';
-import type { UntypedTableDef } from './table';
-import type { UntypedTableSchema } from './table_schema';
-import { Timestamp } from './timestamp';
+} from './indexes.ts';
+import type { UntypedSchemaDef } from './schema.ts';
+import type { UntypedTableDef } from './table.ts';
+import type { UntypedTableSchema } from './table_schema.ts';
+import { Timestamp } from './timestamp.ts';
 import type {
   ColumnBuilder,
   ColumnMetadata,
   RowBuilder,
   TypeBuilder,
-} from './type_builders';
-import type { Values } from './type_util';
-import type { Bool as SatsBool } from './algebraic_type_variants';
-import { Uuid } from './uuid';
+} from './type_builders.ts';
+import type { Values } from './type_util.ts';
+import type { Bool as SatsBool } from './algebraic_type_variants.ts';
+import { Uuid } from './uuid.ts';
 
 /**
  * Helper to get the set of table names.
@@ -968,24 +968,41 @@ function evaluateData(
   row: Record<string, any>
 ): boolean {
   switch (data.type) {
-    case 'eq':
-      return resolveValue(data.left, row) === resolveValue(data.right, row);
-    case 'ne':
-      return resolveValue(data.left, row) !== resolveValue(data.right, row);
-    case 'gt':
-      return resolveValue(data.left, row) > resolveValue(data.right, row);
-    case 'gte':
-      return resolveValue(data.left, row) >= resolveValue(data.right, row);
-    case 'lt':
-      return resolveValue(data.left, row) < resolveValue(data.right, row);
-    case 'lte':
-      return resolveValue(data.left, row) <= resolveValue(data.right, row);
     case 'and':
       return data.clauses.every(c => evaluateData(c, row));
     case 'or':
       return data.clauses.some(c => evaluateData(c, row));
     case 'not':
       return !evaluateData(data.clause, row);
+    default:
+      return evaluateComparison(data, row);
+  }
+}
+
+function evaluateComparison(
+  data: Extract<BooleanExprData<any>, { left: unknown }>,
+  row: Record<string, any>
+): boolean {
+  const leftValue = resolveValue(data.left, row);
+  const rightValue = resolveValue(data.right, row);
+  // A filter may give an ID as a hex string, which only matches the hex form.
+  const idsAsHex =
+    typeof leftValue === 'string' || typeof rightValue === 'string';
+  const left = toComparableValue(leftValue, idsAsHex);
+  const right = toComparableValue(rightValue, idsAsHex);
+  switch (data.type) {
+    case 'eq':
+      return left === right;
+    case 'ne':
+      return left !== right;
+    case 'gt':
+      return left > right;
+    case 'gte':
+      return left >= right;
+    case 'lt':
+      return left < right;
+    case 'lte':
+      return left <= right;
   }
 }
 
@@ -994,9 +1011,9 @@ function resolveValue(
   row: Record<string, any>
 ): any {
   if (isLiteralExpr(expr)) {
-    return toComparableValue(expr.value);
+    return expr.value;
   }
-  return toComparableValue(row[expr.column]);
+  return row[expr.column];
 }
 
 type TimestampLike = {
@@ -1030,7 +1047,13 @@ function isTimestampLike(value: unknown): value is TimestampLike {
 }
 
 // Exported for tests.
-export function toComparableValue(value: any): any {
+export function toComparableValue(value: any, idsAsHex = false): any {
+  if (!idsAsHex) {
+    if (typeof value?.__identity__ === 'bigint') return value.__identity__;
+    if (typeof value?.__connection_id__ === 'bigint') {
+      return value.__connection_id__;
+    }
+  }
   // Handle `ConnectionId` and `Identity`.
   if (isHexSerializableLike(value)) {
     return value.toHexString();

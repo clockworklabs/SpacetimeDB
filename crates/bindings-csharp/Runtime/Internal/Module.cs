@@ -6,6 +6,19 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using SpacetimeDB;
 using SpacetimeDB.BSATN;
+#if NET10_0_OR_GREATER
+using AnonymousViewContextType = SpacetimeDB.AnonymousViewContext;
+using HandlerContextType = SpacetimeDB.HandlerContext;
+using ProcedureContextType = SpacetimeDB.ProcedureContext;
+using ReducerContextType = SpacetimeDB.ReducerContext;
+using ViewContextType = SpacetimeDB.ViewContext;
+#else
+using AnonymousViewContextType = SpacetimeDB.Internal.IAnonymousViewContext;
+using HandlerContextType = SpacetimeDB.HandlerContextBase;
+using ProcedureContextType = SpacetimeDB.Internal.IProcedureContext;
+using ReducerContextType = SpacetimeDB.Internal.IReducerContext;
+using ViewContextType = SpacetimeDB.Internal.IViewContext;
+#endif
 
 public static class Module
 {
@@ -155,7 +168,10 @@ public static class Module
         //
         // The factory callback will be called with the allocated type reference that can be used for
         // e.g. self-recursion even before the algebraic type itself is constructed.
-        public AlgebraicType.Ref RegisterType<T>(Func<AlgebraicType.Ref, AlgebraicType> makeType)
+        public AlgebraicType.Ref RegisterType<T>(
+            Func<AlgebraicType.Ref, AlgebraicType> makeType,
+            string? sourceName = null
+        )
         {
             if (types.TryGetValue(typeof(T), out var existingTypeRef))
             {
@@ -163,7 +179,7 @@ public static class Module
             }
 
             // Passes types down to register the type reference in the dictionary so that we can resolve it later and to avoid infinite recursion inside `makeType`.
-            return target.RegisterType<T>(types, makeType);
+            return target.RegisterType<T>(types, makeType, sourceName);
         }
     }
 
@@ -310,7 +326,7 @@ public static class Module
         responseBodySink.Write(responseBody);
     }
 
-    public static IReducerContext CreateReducerContext(
+    public static ReducerContextType CreateReducerContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -330,7 +346,7 @@ public static class Module
             0
         );
 
-    public static IReducerContext CreateReducerContext(
+    public static ReducerContextType CreateReducerContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -361,7 +377,7 @@ public static class Module
 #endif
     }
 
-    public static IProcedureContext CreateProcedureContext(
+    public static ProcedureContextType CreateProcedureContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -381,7 +397,7 @@ public static class Module
             0
         );
 
-    public static IProcedureContext CreateProcedureContext(
+    public static ProcedureContextType CreateProcedureContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -404,7 +420,7 @@ public static class Module
 #endif
     }
 
-    public static SpacetimeDB.HandlerContextBase CreateHandlerContext(
+    public static HandlerContextType CreateHandlerContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -425,14 +441,14 @@ public static class Module
 #endif
     }
 
-    public static IViewContext CreateViewContext(
+    public static ViewContextType CreateViewContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
         ulong sender_3
     ) => CreateViewContext(sender_0, sender_1, sender_2, sender_3, 0);
 
-    public static IViewContext CreateViewContext(
+    public static ViewContextType CreateViewContext(
         ulong sender_0,
         ulong sender_1,
         ulong sender_2,
@@ -448,10 +464,10 @@ public static class Module
 #endif
     }
 
-    public static IAnonymousViewContext CreateAnonymousViewContext() =>
+    public static AnonymousViewContextType CreateAnonymousViewContext() =>
         CreateAnonymousViewContext(0);
 
-    public static IAnonymousViewContext CreateAnonymousViewContext(int instanceId)
+    public static AnonymousViewContextType CreateAnonymousViewContext(int instanceId)
     {
 #if NET10_0_OR_GREATER
         return new AnonymousViewContext(LocalReadOnly.ForInstance(instanceId));
@@ -461,23 +477,19 @@ public static class Module
     }
 
 #if NET10_0_OR_GREATER
-    public static int GetInstanceId(Local db) => db.InstanceId;
+    public static int GetInstanceId(Local? db) => db?.InstanceId ?? 0;
 
-    public static int GetInstanceId(LocalReadOnly db) => db.InstanceId;
+    public static int GetInstanceId(LocalReadOnly? db) => db?.InstanceId ?? 0;
 
     public static int GetInstanceId(QueryBuilder from) => from.InstanceId;
 
-    public static int GetInstanceId(IReducerContext context) =>
-        ((ReducerContext)context).ModuleInstanceId;
+    public static int GetInstanceId(ReducerContext context) => context.ModuleInstanceId;
 
-    public static int GetInstanceId(IProcedureContext context) =>
-        ((ProcedureContext)context).ModuleInstanceId;
+    public static int GetInstanceId(ProcedureContext context) => context.ModuleInstanceId;
 
-    public static int GetInstanceId(IViewContext context) =>
-        ((ViewContext)context).ModuleInstanceId;
+    public static int GetInstanceId(ViewContext context) => context.ModuleInstanceId;
 
-    public static int GetInstanceId(IAnonymousViewContext context) =>
-        ((AnonymousViewContext)context).ModuleInstanceId;
+    public static int GetInstanceId(AnonymousViewContext context) => context.ModuleInstanceId;
 #endif
 
     public static void EnsureNoUnreadBytes(MemoryStream stream, string description)
@@ -557,6 +569,13 @@ public partial class Local
 #if NET10_0_OR_GREATER
     internal int InstanceId { get; init; }
 #endif
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+    internal DatabaseAccess? Access { get; init; }
+
+    public Local() { }
+
+    internal Local(DatabaseAccess access) => Access = access;
+#endif
 }
 
 /// <summary>
@@ -575,5 +594,12 @@ public sealed partial class LocalReadOnly
 
     internal static LocalReadOnly ForInstance(int instanceId) =>
         instanceId == 0 ? Root : Instances[instanceId] ??= new() { InstanceId = instanceId };
+#endif
+#if NET10_0_OR_GREATER && !SPACETIMEDB_WASM_RUNTIME
+    internal DatabaseAccess? Access { get; init; }
+
+    public LocalReadOnly() { }
+
+    internal LocalReadOnly(DatabaseAccess access) => Access = access;
 #endif
 }

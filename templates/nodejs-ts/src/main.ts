@@ -57,8 +57,8 @@ function onConnect(
 
       console.log('\nPress Ctrl+C to exit');
     })
-    .onError((_ctx, err) => {
-      console.error('Subscription error:', err);
+    .onError(ctx => {
+      console.error('Subscription error:', ctx.event);
     })
     .subscribeToAllTables();
 

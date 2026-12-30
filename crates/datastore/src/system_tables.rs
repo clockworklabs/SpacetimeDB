@@ -189,7 +189,13 @@ pub fn is_built_in_meta_row(table_id: TableId, row: &ProductValue) -> Result<boo
         | ST_OUTBOUND_STREAM_ID
         | ST_OUTBOUND_MSG_ID
         | ST_INBOUND_STREAM_ID
-        | ST_INBOUND_MSG_ID => false,
+        | ST_INBOUND_MSG_ID
+        | ST_TABLE_CACHE_POLICY_ID
+        | ST_FILE_ID
+        | ST_FILE_STAGED_ID
+        | ST_UPLOAD_ID
+        | ST_FILE_DELETED_ID
+        | ST_FILE_STORAGE_ID => false,
         ST_OUTBOX_ID => {
             let row: StOutboxRow = to_typed_row(row)?;
             table_id_is_reserved(row.table_id)
@@ -217,9 +223,10 @@ pub enum SystemTable {
 
     st_event_table = ST_EVENT_TABLE_ID.0 as _,
     st_outbox = ST_OUTBOX_ID.0 as _,
+    st_table_cache_policy = ST_TABLE_CACHE_POLICY_ID.0 as _,
 }
 
-pub fn system_tables() -> [TableSchema; 26] {
+pub fn system_tables() -> [TableSchema; 32] {
     [
         // The order should match the `id` of the system table, that start with [ST_TABLE_IDX].
         st_table_schema(),
@@ -248,6 +255,12 @@ pub fn system_tables() -> [TableSchema; 26] {
         st_inbound_stream_schema(),
         st_inbound_msg_schema(),
         st_outbox_schema(),
+        st_table_cache_policy_schema(),
+        st_file_schema(),
+        st_file_staged_schema(),
+        st_upload_schema(),
+        st_file_deleted_schema(),
+        st_file_storage_schema(),
     ]
 }
 
@@ -367,6 +380,12 @@ pub(crate) const ST_OUTBOUND_MSG_IDX: usize = 22;
 pub(crate) const ST_INBOUND_STREAM_IDX: usize = 23;
 pub(crate) const ST_INBOUND_MSG_IDX: usize = 24;
 pub(crate) const ST_OUTBOX_IDX: usize = 25;
+pub(crate) const ST_TABLE_CACHE_POLICY_IDX: usize = 26;
+pub(crate) const ST_FILE_IDX: usize = 27;
+pub(crate) const ST_FILE_STAGED_IDX: usize = 28;
+pub(crate) const ST_UPLOAD_IDX: usize = 29;
+pub(crate) const ST_FILE_DELETED_IDX: usize = 30;
+pub(crate) const ST_FILE_STORAGE_IDX: usize = 31;
 
 macro_rules! st_fields_enum {
     ($(#[$attr:meta])* enum $ty_name:ident { $($name:expr, $var:ident = $discr:expr,)* }) => {
@@ -402,9 +421,13 @@ macro_rules! st_fields_enum {
     }
 }
 
+mod cache_policy;
 mod environment;
+mod file;
 mod idc;
+pub use cache_policy::*;
 pub use environment::*;
+pub use file::*;
 pub use idc::*;
 
 // WARNING: For a stable schema, don't change the field names and discriminants.
@@ -765,7 +788,9 @@ fn system_module_def() -> ModuleDef {
         .with_index_no_accessor_name(btree(st_column_accessor_table_alias_cols));
 
     environment::register_table(&mut builder);
+    cache_policy::register_table(&mut builder);
     idc::register_tables(&mut builder);
+    file::register_tables(&mut builder);
 
     let result = builder
         .finish()
@@ -798,6 +823,12 @@ fn system_module_def() -> ModuleDef {
     validate_system_table::<StInboundStreamFields>(&result, ST_INBOUND_STREAM_NAME);
     validate_system_table::<StInboundMsgFields>(&result, ST_INBOUND_MSG_NAME);
     validate_system_table::<StOutboxFields>(&result, ST_OUTBOX_NAME);
+    validate_system_table::<StTableCachePolicyFields>(&result, ST_TABLE_CACHE_POLICY_NAME);
+    validate_system_table::<StFileFields>(&result, ST_FILE_NAME);
+    validate_system_table::<StFileStagedFields>(&result, ST_FILE_STAGED_NAME);
+    validate_system_table::<StUploadFields>(&result, ST_UPLOAD_NAME);
+    validate_system_table::<StFileDeletedFields>(&result, ST_FILE_DELETED_NAME);
+    validate_system_table::<StFileStorageFields>(&result, ST_FILE_STORAGE_NAME);
 
     result
 }
@@ -854,6 +885,11 @@ lazy_static::lazy_static! {
         m.insert("st_inbound_msg_sender_identity_stream_id_seq_key", ConstraintId(31));
         m.insert("st_outbound_msg_stream_id_msg_id_key", ConstraintId(32));
         m.insert("st_outbox_table_id_key", ConstraintId(33));
+        m.insert("st_table_cache_policy_table_id_key", ConstraintId(34));
+        m.insert("st_file_file_id_key", ConstraintId(35));
+        m.insert("st_file_staged_content_hash_key", ConstraintId(36));
+        m.insert("st_upload_sender_idempotency_key_key", ConstraintId(37));
+        m.insert("st_file_deleted_file_id_key", ConstraintId(38));
         m
     };
 }
@@ -900,6 +936,13 @@ lazy_static::lazy_static! {
         m.insert("st_inbound_msg_sender_identity_stream_id_seq_idx_btree", IndexId(35));
         m.insert("st_outbound_msg_stream_id_msg_id_idx_btree", IndexId(36));
         m.insert("st_outbox_table_id_idx_btree", IndexId(37));
+        m.insert("st_table_cache_policy_table_id_idx_btree", IndexId(38));
+        m.insert("st_file_file_id_idx_btree", IndexId(39));
+        m.insert("st_file_content_hash_idx_btree", IndexId(40));
+        m.insert("st_file_staged_content_hash_idx_btree", IndexId(41));
+        m.insert("st_upload_sender_idempotency_key_idx_btree", IndexId(42));
+        m.insert("st_file_deleted_file_id_idx_btree", IndexId(43));
+        m.insert("st_file_deleted_content_hash_idx_btree", IndexId(44));
         m
     };
 }
@@ -1097,6 +1140,12 @@ pub(crate) fn system_table_schema(table_id: TableId) -> Option<TableSchema> {
         ST_INBOUND_STREAM_ID => Some(st_inbound_stream_schema()),
         ST_INBOUND_MSG_ID => Some(st_inbound_msg_schema()),
         ST_OUTBOX_ID => Some(st_outbox_schema()),
+        ST_TABLE_CACHE_POLICY_ID => Some(st_table_cache_policy_schema()),
+        ST_FILE_ID => Some(st_file_schema()),
+        ST_FILE_STAGED_ID => Some(st_file_staged_schema()),
+        ST_UPLOAD_ID => Some(st_upload_schema()),
+        ST_FILE_DELETED_ID => Some(st_file_deleted_schema()),
+        ST_FILE_STORAGE_ID => Some(st_file_storage_schema()),
         _ => None,
     }
 }
@@ -1635,6 +1684,20 @@ impl From<IdentityViaU256> for AlgebraicValue {
     }
 }
 
+/// A wrapper for [`FileId`](spacetimedb_lib::FileId) that acts like [`AlgebraicType::U128`]
+/// for serialization purposes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileIdViaU128(pub spacetimedb_lib::FileId);
+impl_serialize!([] FileIdViaU128, (self, ser) => self.0 .0.serialize(ser));
+impl_deserialize!([] FileIdViaU128, de => <u128>::deserialize(de).map(|id| FileIdViaU128(spacetimedb_lib::FileId(id))));
+impl_st!([] FileIdViaU128, AlgebraicType::U128);
+
+impl From<spacetimedb_lib::FileId> for FileIdViaU128 {
+    fn from(id: spacetimedb_lib::FileId) -> Self {
+        Self(id)
+    }
+}
+
 /// A wrapper for [`Timestamp`] that acts like [`AlgebraicType::I64`] for serialization purposes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TimestampViaI64(pub Timestamp);
@@ -1658,7 +1721,8 @@ impl From<TimestampViaI64> for AlgebraicValue {
 /// SpacetimeDB module associated with the database:
 ///
 /// * `database_identity` is the [`Identity`] of the database.
-/// * `owner_identity` is the [`Identity`] of the owner of the database.
+/// * `owner_identity` is the [`Identity`] of the original publisher of the database,
+///   which is not necessarily its current owner.
 /// * `program_kind` is the [`ModuleKind`] (currently always [`ModuleKind::WASM`]).
 /// * `program_hash` is the [`Hash`] of the raw bytes of the (compiled) module.
 /// * `program_bytes` are the raw bytes of the (compiled) module.
@@ -1695,14 +1759,14 @@ pub fn read_bytes_from_col(row: RowRef<'_>, col: impl StFields) -> Result<Box<[u
 /// Read an [`Identity`] directly from the column `col` in `row`.
 ///
 /// The [`Identity`] is assumed to be stored as a flat byte array.
-pub fn read_identity_from_col(row: RowRef<'_>, col: impl StFields) -> Result<Identity, DatastoreError> {
+pub fn read_identity_from_col(row: &RowRef<'_>, col: impl StFields) -> Result<Identity, DatastoreError> {
     Ok(Identity::from_u256(row.read_col(col.col_id())?))
 }
 
 /// Read a [`Hash`] directly from the column `col` in `row`.
 ///
 /// The [`Hash`] is assumed to be stored as a flat byte array.
-pub fn read_hash_from_col(row: RowRef<'_>, col: impl StFields) -> Result<Hash, DatastoreError> {
+pub fn read_hash_from_col(row: &RowRef<'_>, col: impl StFields) -> Result<Hash, DatastoreError> {
     Ok(Hash::from_u256(row.read_col(col.col_id())?))
 }
 

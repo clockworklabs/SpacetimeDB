@@ -1,4 +1,4 @@
-import { environment, type EnvironmentFor } from './environment';
+import { environment, type EnvironmentFor } from './environment.ts';
 import * as _syscalls2_0 from 'spacetime:sys@2.0';
 import * as _syscalls2_1 from 'spacetime:sys@2.1';
 
@@ -7,7 +7,7 @@ import {
   AlgebraicType,
   ProductType,
   type Deserializer,
-} from '../lib/algebraic_type';
+} from '../lib/algebraic_type.ts';
 import {
   RawModuleDef,
   ViewResultHeader,
@@ -15,69 +15,69 @@ import {
   type RawReducerDefV10,
   type RawTableDefV10,
   type Typespace,
-} from '../lib/autogen/types';
-import { ConnectionId } from '../lib/connection_id';
-import { Identity } from '../lib/identity';
-import { Timestamp } from '../lib/timestamp';
-import { Uuid } from '../lib/uuid';
-import BinaryReader from '../lib/binary_reader';
-import BinaryWriter, { ResizableBuffer } from '../lib/binary_writer';
+} from '../lib/autogen/types.ts';
+import { ConnectionId } from '../lib/connection_id.ts';
+import { Identity } from '../lib/identity.ts';
+import { Timestamp } from '../lib/timestamp.ts';
+import { Uuid } from '../lib/uuid.ts';
+import BinaryReader from '../lib/binary_reader.ts';
+import BinaryWriter, { ResizableBuffer } from '../lib/binary_writer.ts';
 import {
   type Index,
   type IndexVal,
   type PointIndex,
   type RangedIndex,
   type UniqueIndex,
-} from '../lib/indexes';
-import { callProcedure } from './procedures';
-import type { Procedures } from './procedures';
-import type { Reducers } from './reducers';
+} from '../lib/indexes.ts';
+import { callProcedure } from './procedures.ts';
+import type { Procedures } from './procedures.ts';
+import type { Reducers } from './reducers.ts';
 import {
   type HandlerContext,
   Request,
   SyncResponse,
   makeRequest,
-} from './http_handlers';
-import { httpClient, type HttpClient } from './http_internal';
+} from './http_handlers.ts';
+import { httpClient, type HttpClient } from './http_internal.ts';
 import {
   deserializeHeaders,
   deserializeMethod,
   serializeHeaders,
-} from './http_shared';
+} from './http_shared.ts';
 import {
   type AliasViews,
   type AuthCtx,
   type JsonObject,
   type JwtClaims,
   type ReducerCtx as IReducerCtx,
-} from '../lib/reducers';
-import { type UntypedSchemaDef } from '../lib/schema';
+} from '../lib/reducers.ts';
+import { type UntypedSchemaDef } from '../lib/schema.ts';
 import {
   type RowType,
   type Table,
   type TableMethods,
   type UntypedTableDef,
-} from '../lib/table';
-import { bsatnBaseSize, hasOwn } from '../lib/util';
+} from '../lib/table.ts';
+import { bsatnBaseSize, hasOwn } from '../lib/util.ts';
 import {
   type AnonymousViewCtx,
   type AnonViews,
   type ViewCtx,
   type Views,
-} from './views';
+} from './views.ts';
 import {
   isRowTypedQuery,
   makeQueryBuilder,
   toSql,
   type QueryBuilder,
-} from './query';
-import type { DbView, ReadonlyDbView } from './db_view';
-import { getErrorConstructor, SenderError } from './errors';
-import { Range, type Bound } from './range';
-import { makeRandom, type Random } from './rng';
-import type { SubmoduleDispatchInfo, SchemaInner } from './schema';
-import { hostBackend, type DatastoreBackend } from './backend';
-import { HttpRequest, HttpResponse } from '../lib/autogen/types';
+} from './query.ts';
+import type { DbView, ReadonlyDbView } from './db_view.ts';
+import { getErrorConstructor, SenderError } from './errors.ts';
+import { Range, isRange, type Bound } from './range.ts';
+import { makeRandom, type Random } from './rng.ts';
+import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
+import { hostBackend, type DatastoreBackend } from './backend.ts';
+import { HttpRequest, HttpResponse } from '../lib/autogen/types.ts';
 
 const { freeze } = Object;
 
@@ -594,15 +594,17 @@ class ModuleHooksImpl implements ModuleHooks {
     ));
   }
 
-  /** Query builder scoped to the submodule's own tables, with namespace-prefixed
-   *  source names so generated SQL targets the mounted table names. */
+  /** Query builder scoped to the submodule's own tables. Like the db view, it
+   *  names each table by accessor path (`namePrefix` holds accessor keys): the
+   *  host resolves that alias, but not an accessor namespace joined to a
+   *  table's explicit canonical name. */
   #getSubmoduleQueryBuilder(submoduleIdx: number): QueryBuilder<any> {
     const m = this.#flatSubmodules[submoduleIdx];
     return (m.queryBuilder_ ??= makeQueryBuilder({
       tables: Object.fromEntries(
         Object.entries(m.schemaTables).map(([key, def]) => [
           key,
-          { ...def, sourceName: m.namePrefix + def.sourceName },
+          { ...def, sourceName: m.namePrefix + def.accessorName },
         ])
       ),
     }));
@@ -1536,7 +1538,7 @@ export function makeTableView(
       const rawIndex = {
         filter: (range: any): IteratorObject<RowType<any>> => {
           const buf = LEAF_BUF;
-          if (serializeSingleRange && range instanceof Range) {
+          if (serializeSingleRange && isRange(range)) {
             const args = serializeSingleRange(buf, range);
             const iter_id = backend.datastoreIndexScanRangeBsatn(
               index_id,
@@ -1555,7 +1557,7 @@ export function makeTableView(
         },
         delete: (range: any): u32 => {
           const buf = LEAF_BUF;
-          if (serializeSingleRange && range instanceof Range) {
+          if (serializeSingleRange && isRange(range)) {
             const args = serializeSingleRange(buf, range);
             return backend.datastoreDeleteByIndexScanRangeBsatn(
               index_id,
@@ -1605,10 +1607,7 @@ export function makeTableView(
         // Preserve the point-scan path only for complete scalar keys.
         // A complete key with a Range in the final position is still a range
         // scan over that column with equality over the preceding prefix.
-        return (
-          range.length === numColumns &&
-          !(range[range.length - 1] instanceof Range)
-        );
+        return range.length === numColumns && !isRange(range[range.length - 1]);
       };
 
       const serializeRange = (
@@ -1626,7 +1625,7 @@ export function makeTableView(
         const rstartOffset = writer.offset;
         const term = range[range.length - 1];
         const serializeTerm = indexSerializers[range.length - 1];
-        if (term instanceof Range) {
+        if (isRange(term)) {
           const writeBound = (bound: Bound<any>) => {
             const tags = { included: 0, excluded: 1, unbounded: 2 };
             writer.writeU8(tags[bound.tag]);

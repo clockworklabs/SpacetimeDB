@@ -1,4 +1,4 @@
-import { stdbLogger } from './logger';
+import { stdbLogger } from './logger.ts';
 
 async function resolveWS(): Promise<typeof WebSocket> {
   // Browser or Node >= 22 (or any env that exposes global WebSocket)
@@ -26,6 +26,8 @@ async function resolveWS(): Promise<typeof WebSocket> {
   }
 }
 
+export type WebSocketMessage = { data: Uint8Array; receivedAt?: number };
+
 export interface WebSocketAdapter {
   readonly protocol: string;
   /**
@@ -45,7 +47,13 @@ export interface WebSocketAdapter {
 
   set onclose(handler: (ev: CloseEvent) => void);
   set onopen(handler: () => void);
-  set onmessage(handler: (msg: { data: Uint8Array }) => void);
+  /**
+   * `receivedAt` is the `performance.now()` reading (in milliseconds) taken
+   * when the frame arrived on the socket, before any decompression or
+   * queueing. It is optional so existing custom adapters stay valid; when it
+   * is absent, the connection takes its own reading on delivery.
+   */
+  set onmessage(handler: (msg: WebSocketMessage) => void);
   set onerror(handler: (msg: ErrorEvent) => void);
 }
 
@@ -95,12 +103,15 @@ export async function openWebSocket({
 
   const WS = await resolveWS();
 
+  const base = new URL(url.toString());
+  if (!base.pathname.endsWith('/')) base.pathname += '/';
+
   // We swap our original token to a shorter-lived token
   // to avoid sending the original via query params.
   let temporaryAuthToken: string | undefined;
   if (authToken) {
     headers.set('Authorization', `Bearer ${authToken}`);
-    const tokenUrl = new URL('v1/identity/websocket-token', url);
+    const tokenUrl = new URL('v1/identity/websocket-token', base);
     tokenUrl.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
 
     const response = await fetch(tokenUrl, { method: 'POST', headers });
@@ -112,7 +123,7 @@ export async function openWebSocket({
     }
   }
 
-  const databaseUrl = new URL(`v1/database/${nameOrAddress}/subscribe`, url);
+  const databaseUrl = new URL(`v1/database/${nameOrAddress}/subscribe`, base);
   if (temporaryAuthToken) {
     databaseUrl.searchParams.set('token', temporaryAuthToken);
   }
