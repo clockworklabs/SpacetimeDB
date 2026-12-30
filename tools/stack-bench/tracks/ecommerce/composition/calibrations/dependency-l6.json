@@ -21,17 +21,17 @@
       {
         "backend": "mongodb",
         "id": "ecommerce-reference-mongodb",
-        "sourceSha256": "47eda1bae36bf2ea6200c0118460aef13fcdffeae5162d9d2af33255c5418b94"
+        "sourceSha256": "0c828bdbfabdaea06c20b1d4e31b74365e1a4eb1ca1e2efe5b7bb8c953373ec1"
       },
       {
         "backend": "postgres",
         "id": "ecommerce-reference-postgres",
-        "sourceSha256": "e0ddeae06908b027609953152dc6bbae26a075ef3ff3bc465611953c373f5434"
+        "sourceSha256": "7d7054fbea727497eaf18eeed8fda67471d9c724bcd5c0bd589131c4723c10c0"
       },
       {
         "backend": "spacetime",
         "id": "ecommerce-reference-spacetime",
-        "sourceSha256": "a19d665e4a3ce202e109674718a978e22bcb19103a80d407a37d2906f84afacd"
+        "sourceSha256": "53f2f59172d3620844ad1c73ecfd97c6d003923d3156ee5c85ac7a430116acf8"
       }
     ]
   },
@@ -39,19 +39,19 @@
     {
       "backend": "mongodb",
       "path": "grader/mutations/mongodb-ecommerce.json",
-      "sha256": "4bbfc1d27926452269d7dc1d962f058037efa9c5ae0390ef08af3004c24afecc",
+      "sha256": "e1651ab9b9cc1988f6bcb436f4ee54a71c2ed714cdc684b0066be63559657ed6",
       "referenceId": "ecommerce-reference-mongodb"
     },
     {
       "backend": "postgres",
       "path": "grader/mutations/postgres-ecommerce.json",
-      "sha256": "c21ea5cdd4dbedf49a2f03aef6af196b70abec30587cdc99b8ab5f5f8e4d2347",
+      "sha256": "1b2868ab6cd01be499f473466f583233042bc4aacd47636d1f6f03d661b4755d",
       "referenceId": "ecommerce-reference-postgres"
     },
     {
       "backend": "spacetime",
       "path": "grader/mutations/spacetime-ecommerce.json",
-      "sha256": "91e81eda2bb6a9209ab74f97cf670f8f433b1bc7559662c5b48f8a2a9c90125b",
+      "sha256": "e1bbbcdce782638bae819a65a034e0cc3b2020147a0ca1ec689a39c30f376fcf",
       "referenceId": "ecommerce-reference-spacetime"
     }
   ],

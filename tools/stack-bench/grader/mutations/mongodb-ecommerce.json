@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "fixtureSha256": "47eda1bae36bf2ea6200c0118460aef13fcdffeae5162d9d2af33255c5418b94",
+  "fixtureSha256": "0c828bdbfabdaea06c20b1d4e31b74365e1a4eb1ca1e2efe5b7bb8c953373ec1",
   "backend": "mongodb",
   "track": "ecommerce",
   "note": "Mutation definitions for the MongoDB ecommerce reference.",
