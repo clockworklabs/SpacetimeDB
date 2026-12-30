@@ -74,7 +74,7 @@ import {
 import type { DbView, ReadonlyDbView } from './db_view.ts';
 import { getErrorConstructor, SenderError } from './errors.ts';
 import { Range, isRange, type Bound } from './range.ts';
-import { makeRandom, type Random } from './rng.ts';
+import { makeRandom, makeRandomFromSeed, type Random } from './rng.ts';
 import type { SubmoduleDispatchInfo, SchemaInner } from './schema.ts';
 import { hostBackend, type DatastoreBackend } from './backend.ts';
 import { HttpRequest, HttpResponse } from '../lib/autogen/types.ts';
@@ -268,6 +268,35 @@ class AuthCtxImpl implements AuthCtx {
   }
 }
 
+let lastReducerTimestampMicros: bigint | undefined;
+let sameTimestampCallSeq = 0n;
+let sharedUuidCounter: { value: number } | undefined;
+
+function advanceReducerTimestamp(timestamp: Timestamp): bigint {
+  const micros = timestamp.microsSinceUnixEpoch;
+  if (lastReducerTimestampMicros === micros) {
+    sameTimestampCallSeq += 1n;
+  } else {
+    lastReducerTimestampMicros = micros;
+    sameTimestampCallSeq = 0n;
+    sharedUuidCounter = { value: 0 };
+  }
+  return sameTimestampCallSeq;
+}
+
+function mixTimestampAndSeq(timestamp: Timestamp, seq: bigint): bigint {
+  if (seq === 0n) return timestamp.microsSinceUnixEpoch;
+  // Mix timestamp and same-microsecond call sequence with SplitMix64 so
+  // (T, seq) does not trivially collide with (T + k, 0).
+  let s = BigInt.asUintN(
+    64,
+    timestamp.microsSinceUnixEpoch + 0x9e3779b97f4a7c15n * seq
+  );
+  s = BigInt.asUintN(64, (s ^ (s >> 30n)) * 0xbf58476d1ce4e5b9n);
+  s = BigInt.asUintN(64, (s ^ (s >> 27n)) * 0x94d049bb133111ebn);
+  return BigInt.asUintN(64, s ^ (s >> 31n));
+}
+
 // Using a class expression rather than declaration keeps the class out of the
 // type namespace, so that `ReducerCtx` still refers to the interface.
 export const ReducerCtxImpl = class ReducerCtx<
@@ -277,6 +306,7 @@ export const ReducerCtxImpl = class ReducerCtx<
   #identity: Identity | undefined;
   #senderAuth: AuthCtx | undefined;
   #uuidCounter: { value: number } | undefined;
+  #callSeq: bigint;
   #random: Random | undefined;
   #backend: DatastoreBackend;
   sender: Identity;
@@ -300,6 +330,8 @@ export const ReducerCtxImpl = class ReducerCtx<
     this.sender = sender;
     this.timestamp = timestamp;
     this.connectionId = connectionId;
+    this.#callSeq = advanceReducerTimestamp(timestamp);
+    this.#uuidCounter = sharedUuidCounter;
     this.db = dbView as unknown as DbView<SchemaDef>;
     if (isDatastoreBackend(backendOrAsViews)) {
       this.#backend = backendOrAsViews;
@@ -327,7 +359,8 @@ export const ReducerCtxImpl = class ReducerCtx<
     me.#backend = hostBackend;
     me.#senderAuth = undefined;
     me.#random = undefined;
-    me.#uuidCounter = undefined;
+    me.#callSeq = advanceReducerTimestamp(timestamp);
+    me.#uuidCounter = sharedUuidCounter;
     if (dbView !== undefined) {
       me.db = dbView;
     }
@@ -362,7 +395,8 @@ export const ReducerCtxImpl = class ReducerCtx<
       dbView = backendOrDbView;
       asViews = senderAuth as object | undefined;
     }
-    me.#uuidCounter = undefined;
+    me.#callSeq = advanceReducerTimestamp(timestamp);
+    me.#uuidCounter = sharedUuidCounter;
     if (dbView !== undefined) {
       me.db = dbView;
     }
@@ -389,7 +423,9 @@ export const ReducerCtxImpl = class ReducerCtx<
   }
 
   get random() {
-    return (this.#random ??= makeRandom(this.timestamp));
+    return (this.#random ??= makeRandomFromSeed(
+      mixTimestampAndSeq(this.timestamp, this.#callSeq)
+    ));
   }
 
   /**
