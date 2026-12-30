@@ -814,6 +814,22 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(run(done).result, '{"doubled":4}');
 }
 
+// A deployment can remove a callback between cancellation and its scheduled call.
+for (const [workflow, reason] of [
+  ['removed', failures.unknownWorkflow],
+  ['chain', failures.missingCallback],
+] as const) {
+  reset();
+  const id = workflows.start(tx, w.finishes, { count: 1 });
+  workflows.cancel(tx, id);
+  runs.set(id, { ...run(id), workflow });
+  runDue();
+  const attempt = attemptsOf(id).at(-1);
+  assert.equal(attempt?.status.tag, 'GaveUp');
+  assert.equal(attempt?.error, reason);
+  assert.equal(run(id).completing, false);
+}
+
 // A failing onComplete is retried, then given up on.
 {
   reset();

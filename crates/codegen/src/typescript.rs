@@ -330,11 +330,13 @@ impl Lang for TypeScript {
         }
 
         // Import row types for submodule namespace tables (public only)
-        let ns_tables: Vec<_> = module
+        let mut ns_tables: Vec<_> = module
             .all_tables_with_prefix()
             .into_iter()
             .filter(|(prefix, _, table)| !prefix.is_empty() && table.table_access == TableAccess::Public)
             .collect();
+        // `ModuleDef` stores tables in a `HashMap`, so sort them to keep the output the same on every run.
+        ns_tables.sort_by(|(a_path, _, a), (b_path, _, b)| (a_path, &a.accessor_name).cmp(&(b_path, &b.accessor_name)));
         let ns_views: Vec<_> = module
             .all_views_with_prefix()
             .into_iter()
@@ -1352,6 +1354,8 @@ fn write_type_builder<W: Write>(module: &ModuleDef, out: &mut W, ty: &AlgebraicT
         AlgebraicTypeUse::TimeDuration => write!(out, "__t.timeDuration()")?,
         AlgebraicTypeUse::ScheduleAt => write!(out, "__t.scheduleAt()")?,
         AlgebraicTypeUse::Uuid => write!(out, "__t.uuid()")?,
+        AlgebraicTypeUse::FileRef => write_type_builder(module, out, &crate::util::FILE_REF_REPR)?,
+        AlgebraicTypeUse::FileId => write_type_builder(module, out, &crate::util::FILE_ID_REPR)?,
         AlgebraicTypeUse::Option(inner_ty) => {
             write!(out, "__t.option(")?;
             write_type_builder(module, out, inner_ty)?;
@@ -1654,6 +1658,8 @@ fn needs_parens_within_array(ty: &AlgebraicTypeUse) -> bool {
         | AlgebraicTypeUse::Timestamp
         | AlgebraicTypeUse::TimeDuration
         | AlgebraicTypeUse::Uuid
+        | AlgebraicTypeUse::FileRef
+        | AlgebraicTypeUse::FileId
         | AlgebraicTypeUse::Primitive(_)
         | AlgebraicTypeUse::Array(_)
         | AlgebraicTypeUse::Ref(_) // We use the type name for these.
@@ -1681,6 +1687,8 @@ pub fn write_type<W: Write>(
         AlgebraicTypeUse::Timestamp => write!(out, "__Infer<typeof __t.timestamp()>")?,
         AlgebraicTypeUse::TimeDuration => write!(out, "__Infer<typeof __t.timeDuration()>")?,
         AlgebraicTypeUse::Uuid => write!(out, "__Uuid")?,
+        AlgebraicTypeUse::FileRef => write_type(module, out, &crate::util::FILE_REF_REPR, ref_prefix, ref_suffix)?,
+        AlgebraicTypeUse::FileId => write_type(module, out, &crate::util::FILE_ID_REPR, ref_prefix, ref_suffix)?,
         AlgebraicTypeUse::ScheduleAt => write!(
             out,
             "{{ tag: \"Interval\", value: __Infer<typeof __t.timeDuration()> }} | {{ tag: \"Time\", value: __Infer<typeof __t.timestamp()> }}"

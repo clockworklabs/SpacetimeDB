@@ -16,6 +16,7 @@ LICENSE.txt @cloutiertyler @jdetter
 /tools/release/ @bfops @jdetter @cloutiertyler @rekhoff
 /tools/license-check/ @bfops @jdetter @cloutiertyler
 /.github/ @bfops @jdetter @cloutiertyler
+/.github/pull_request_template.md @bfops @jdetter @cloutiertyler @joshua-spacetime
 /.github/workflows/release.yml @bfops @jdetter @cloutiertyler @rekhoff
 
 /.github/CODEOWNERS @cloutiertyler

@@ -178,7 +178,7 @@ spacetime logs
 
 ## Node.js considerations
 
-**Environment variables:** Configure the connection using `SPACETIMEDB_HOST` and `SPACETIMEDB_DB_NAME` environment variables.
+**Environment variables:** Configure the connection using `SPACETIMEDB_HOST` and `SPACETIMEDB_DB_NAME` environment variables. The `dev` and `start` scripts also load them from `.env.local`, where `spacetime dev` records your database's host and name, using Node's `--env-file-if-exists`. Variables set in your shell take precedence over the file.
 
 **Exiting:** Press Ctrl+C to stop the client.
 
@@ -188,7 +188,7 @@ SPACETIMEDB_HOST=ws://localhost:3000 \
 SPACETIMEDB_DB_NAME=my-app \
 npm run start
 
-# Or use a .env file with dotenv
+# Or put them in .env.local, which the dev and start scripts load
 ````
 
 ## Next steps

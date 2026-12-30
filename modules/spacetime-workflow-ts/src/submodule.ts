@@ -50,6 +50,7 @@ export const failures = {
   tooManyBranches: 'workflow.too_many_branches',
   unsupportedValue: 'workflow.unsupported_value',
   unknownWorkflow: 'workflow.unknown_workflow',
+  missingCallback: 'workflow.missing_callback',
 } as const;
 
 /** Thrown inside a workflow function when a step gives up. Safe to catch. */
@@ -892,6 +893,14 @@ export function client() {
         schedule(tx, moved, retryDelayMicros(retry, row.attempt));
       });
 
+    const onComplete = workflow?.onComplete;
+    if (!onComplete) {
+      fail(
+        workflow ? failures.missingCallback : failures.unknownWorkflow,
+        false
+      );
+      return true;
+    }
     if (claimed.lost && run.attempt > retry.maxAttempts) {
       fail(failures.stepLost, false);
       return true;
@@ -900,7 +909,7 @@ export function client() {
       ctx.withTx(tx => {
         const row = current(tx);
         if (!row) return;
-        workflow?.onComplete?.(tx, {
+        onComplete(tx, {
           runId: row.id,
           args: decodeResult(row.args),
           status: row.status.tag as WorkflowOutcome<unknown, unknown>['status'],

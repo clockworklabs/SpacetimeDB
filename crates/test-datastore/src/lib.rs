@@ -4,10 +4,12 @@
 compile_error!("spacetimedb-test-datastore is only supported for native module tests");
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::RangeBounds;
 use std::sync::Arc;
 
 use spacetimedb_datastore::locking_tx_datastore::IndexScanPointOrRange;
+use spacetimedb_datastore::system_tables::{StIndexRow, ST_INDEX_ID};
 use spacetimedb_datastore::{execution_context::Workload, traits::IsolationLevel};
 use spacetimedb_engine::error::{DBError, DatastoreError, IndexError, SequenceError};
 use spacetimedb_engine::relational_db::{tests_utils, MutTx, RelationalDB, Tx};
@@ -20,6 +22,7 @@ use spacetimedb_lib::de::Error as _;
 use spacetimedb_lib::identity::AuthCtx;
 use spacetimedb_lib::metrics::ExecutionMetrics;
 use spacetimedb_lib::query::Delta;
+use spacetimedb_lib::sats::raw_identifier::RawNamespacedIdentifier;
 use spacetimedb_lib::{AlgebraicValue, Identity, ProductValue, RawModuleDef};
 use spacetimedb_primitives::{ColId, IndexId, TableId};
 use spacetimedb_query::estimation::{check_row_limit, estimate_rows_scanned};
@@ -32,14 +35,22 @@ use thiserror::Error;
 #[derive(Debug)]
 pub struct TestDatastore {
     db: Arc<RelationalDB>,
-    module_def: ModuleDef,
+    module_def: Arc<ModuleDef>,
+    index_ids: IndexIds,
 }
 
 /// A single pending mutable transaction for procedure unit tests.
 pub struct TestTransaction {
     db: Arc<RelationalDB>,
+    index_ids: IndexIds,
     tx: RefCell<Option<MutTx>>,
 }
+
+/// Index ids by name, read once after the module's tables are created.
+///
+/// Resolving a name otherwise scans `st_index` on every index access. The ids cannot go stale:
+/// nothing in this crate or in `spacetimedb::test_utils` creates or drops an index afterwards.
+type IndexIds = Arc<HashMap<RawNamespacedIdentifier, IndexId>>;
 
 impl TestDatastore {
     /// Create an in-memory datastore initialized with the tables in `raw`.
@@ -56,7 +67,29 @@ impl TestDatastore {
             Ok::<(), TestDatastoreError>(())
         })?;
 
-        Ok(Self { db, module_def })
+        let index_ids = tests_utils::with_read_only(&db, |tx| {
+            db.iter(tx, ST_INDEX_ID)?
+                .map(|row| {
+                    let row = StIndexRow::try_from(row?)?;
+                    Ok((row.index_name, row.index_id))
+                })
+                .collect::<Result<_, TestDatastoreError>>()
+        })?;
+
+        Ok(Self {
+            db,
+            module_def: Arc::new(module_def),
+            index_ids: Arc::new(index_ids),
+        })
+    }
+
+    /// Copy the committed data into a new in-memory datastore.
+    pub fn fork(&self) -> Result<Self, TestDatastoreError> {
+        Ok(Self {
+            db: Arc::new(tests_utils::TestDB::fork_in_memory(&self.db)?),
+            module_def: self.module_def.clone(),
+            index_ids: self.index_ids.clone(),
+        })
     }
 
     /// The underlying in-memory relational database.
@@ -78,6 +111,9 @@ impl TestDatastore {
 
     /// Resolve an index name to its datastore id.
     pub fn index_id(&self, index_name: &str) -> Result<IndexId, TestDatastoreError> {
+        if let Some(&id) = self.index_ids.get(index_name) {
+            return Ok(id);
+        }
         self.with_auto_commit(|tx| {
             let id = self.db.index_id_from_name(tx, index_name)?;
             id.ok_or_else(|| TestDatastoreError::MissingIndex(index_name.into()))
@@ -104,6 +140,7 @@ impl TestDatastore {
     pub fn begin_mut_tx(&self) -> TestTransaction {
         TestTransaction {
             db: self.db.clone(),
+            index_ids: self.index_ids.clone(),
             tx: RefCell::new(Some(tests_utils::begin_mut_tx(&self.db))),
         }
     }
@@ -427,6 +464,9 @@ impl TestTransaction {
     /// Resolve an index name to its datastore id inside this transaction.
     pub fn index_id(&self, index_name: &str) -> Result<IndexId, TestDatastoreError> {
         self.with_mut_tx(|tx| {
+            if let Some(&id) = self.index_ids.get(index_name) {
+                return Ok(id);
+            }
             let id = self.db.index_id_from_name_mut(tx, index_name)?;
             id.ok_or_else(|| TestDatastoreError::MissingIndex(index_name.into()))
         })
@@ -678,11 +718,93 @@ mod tests {
     }
 
     #[test]
+    fn fork_copies_rows_indexes_and_sequence_cursor() {
+        let source = TestDatastore::from_module_def(counter_module_def()).unwrap();
+        let table = source.table_id("counter").unwrap();
+        let generated_id = |db: &TestDatastore, name: &str| {
+            let row = bsatn::to_vec(&(0_u64, name)).unwrap();
+            let generated = db.insert_bsatn(table, &row).unwrap();
+            bsatn::from_slice::<(u64,)>(&generated).unwrap().0
+        };
+        let first_id = generated_id(&source, "first");
+        let deleted_id = generated_id(&source, "deleted");
+        let deleted = bsatn::to_vec(&(deleted_id, "deleted")).unwrap();
+        let transaction = source.begin_mut_tx();
+        assert_eq!(transaction.delete_row_bsatn(table, &deleted).unwrap(), 1);
+        transaction.commit().unwrap();
+
+        let fork = source.fork().unwrap();
+        assert_eq!(fork.table_id("counter").unwrap(), table);
+        assert_eq!(
+            fork.table_rows_bsatn(table).unwrap(),
+            [bsatn::to_vec(&(first_id, "first")).unwrap()]
+        );
+        let duplicate = bsatn::to_vec(&(first_id, "duplicate key")).unwrap();
+        let error = fork.insert_bsatn(table, &duplicate).unwrap_err();
+        assert_eq!(
+            error.insert_errno_code(),
+            Some(spacetimedb_primitives::errno::UNIQUE_ALREADY_EXISTS.get())
+        );
+
+        let fork_id = generated_id(&fork, "fork only");
+        assert!(fork_id > deleted_id);
+        assert_eq!(source.table_row_count(table).unwrap(), 1);
+        assert_eq!(generated_id(&source, "source only"), fork_id);
+        let fork_row = bsatn::to_vec(&(fork_id, "fork only")).unwrap();
+        assert!(fork.table_rows_bsatn(table).unwrap().contains(&fork_row));
+        assert!(!source.table_rows_bsatn(table).unwrap().contains(&fork_row));
+    }
+
+    #[test]
+    fn fork_returns_error_while_a_mutable_transaction_is_pending() {
+        let source = TestDatastore::from_module_def(raw_module_def()).unwrap();
+        let transaction = source.begin_mut_tx();
+        assert!(source.fork().is_err());
+        transaction.rollback().unwrap();
+        assert!(source.fork().is_ok());
+    }
+
+    #[test]
     fn resolves_tables_and_indexes() {
         let datastore = TestDatastore::from_module_def(raw_module_def()).unwrap();
 
         assert!(datastore.table_id("person").is_ok());
         assert!(datastore.index_id("person_id_idx_btree").is_ok());
+    }
+
+    #[test]
+    fn index_ids_resolve_from_the_map_on_every_path() {
+        let datastore = TestDatastore::from_module_def(raw_module_def()).unwrap();
+        let names = ["person_id_idx_btree", "pet_id_idx_btree"];
+        let uncached = names.map(|name| {
+            datastore
+                .with_auto_commit(|tx| Ok(datastore.db.index_id_from_name(tx, name)?))
+                .unwrap()
+                .unwrap()
+        });
+        assert_ne!(uncached[0], uncached[1]);
+
+        let fork = datastore.fork().unwrap();
+        let tx = datastore.begin_mut_tx();
+        for (name, id) in names.into_iter().zip(uncached) {
+            assert_eq!(datastore.index_ids.get(name), Some(&id));
+            assert_eq!(datastore.index_id(name).unwrap(), id);
+            assert_eq!(tx.index_id(name).unwrap(), id);
+            assert_eq!(fork.index_id(name).unwrap(), id);
+        }
+        assert!(matches!(
+            tx.index_id("missing"),
+            Err(TestDatastoreError::MissingIndex(_))
+        ));
+        tx.commit().unwrap();
+        assert!(matches!(
+            tx.index_id(names[0]),
+            Err(TestDatastoreError::TransactionAlreadyFinished)
+        ));
+        assert!(matches!(
+            datastore.index_id("missing"),
+            Err(TestDatastoreError::MissingIndex(_))
+        ));
     }
 
     #[test]
@@ -787,8 +909,7 @@ mod tests {
         assert!(matches!(err, TestDatastoreError::Query(_)));
     }
 
-    #[test]
-    fn auto_inc_sequences_are_materialized() {
+    fn counter_module_def() -> RawModuleDef {
         let mut builder = RawModuleDefV9Builder::new();
         builder
             .build_table_with_new_type(
@@ -799,7 +920,12 @@ mod tests {
             .with_auto_inc_primary_key(0)
             .with_index_no_accessor_name(btree(0));
 
-        let datastore = TestDatastore::from_module_def(RawModuleDef::V9(builder.finish())).unwrap();
+        RawModuleDef::V9(builder.finish())
+    }
+
+    #[test]
+    fn auto_inc_sequences_are_materialized() {
+        let datastore = TestDatastore::from_module_def(counter_module_def()).unwrap();
         let table_id = datastore.table_id("counter").unwrap();
 
         datastore

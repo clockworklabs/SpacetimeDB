@@ -208,7 +208,9 @@ with your module's context.
 Its writes commit together with the record that it ran, so it takes effect once.
 If it throws, its writes roll back and it is retried like a step, using the
 workflow's `retry` settings. A run is only pruned from the history after its
-`onComplete` has run or given up.
+`onComplete` has run or given up. Keep the workflow and its callback deployed
+until pending calls finish. If either is missing, the attempt records `GaveUp`
+with `workflow.unknown_workflow` or `workflow.missing_callback`.
 
 ## How a run resumes
 

@@ -1,6 +1,6 @@
 {
   "name": "spacetimedb",
-  "version": "2.16.3",
+  "version": "2.19.1",
   "description": "API and ABI bindings for the SpacetimeDB TypeScript module library",
   "homepage": "https://github.com/clockworklabs/SpacetimeDB#readme",
   "bugs": {
@@ -17,7 +17,7 @@
     "type": "git",
     "url": "git+https://github.com/clockworklabs/SpacetimeDB.git"
   },
-  "license": "ISC",
+  "license": "Apache-2.0",
   "author": "Clockwork Labs",
   "type": "module",
   "sideEffects": [
