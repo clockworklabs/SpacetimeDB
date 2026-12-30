@@ -577,27 +577,31 @@ export function sweep(ctx: WriteCtx): void {
 
   // Continue within the same queue before moving to the next queue.
   const after = config.rankedSweepAfter;
+  const afterRating = config.rankedSweepRatingPool;
   const index = ctx.db.lobbyQueueTicket.byQueue;
   const queued = TicketStatus.Queued;
-  const tickets = after
-    ? take(
-        index.filter([
-          queued,
-          true,
-          after.pool,
-          new Range({ tag: 'excluded', value: after.ratingPool }),
-        ]),
-        SWEEP_BATCH
-      )
-    : [];
+  const tickets =
+    after && afterRating
+      ? take(
+          index.filter([
+            queued,
+            true,
+            after,
+            new Range({ tag: 'excluded', value: afterRating }),
+          ]),
+          SWEEP_BATCH
+        )
+      : [];
   if (tickets.length < SWEEP_BATCH) {
-    const pools = new Range(after && { tag: 'excluded', value: after.pool });
+    const pools = new Range(
+      after === undefined ? undefined : { tag: 'excluded', value: after }
+    );
     tickets.push(
       ...take(index.filter([queued, true, pools]), SWEEP_BATCH - tickets.length)
     );
   }
   let matches = 0;
-  let last: typeof after;
+  let last: { pool: string; ratingPool: string } | undefined;
   for (const { pool, ratingPool } of tickets) {
     if (
       ratingPool === undefined ||
@@ -613,12 +617,17 @@ export function sweep(ctx: WriteCtx): void {
     }
     if (matches === SWEEP_BATCH) break;
   }
-  const rankedSweepAfter =
+  const next =
     tickets.length === SWEEP_BATCH || matches === SWEEP_BATCH
       ? last
       : undefined;
-  if (after || rankedSweepAfter)
-    ctx.db.lobbyConfig.singleton.update({ ...config, rankedSweepAfter });
+  if (after || next) {
+    ctx.db.lobbyConfig.singleton.update({
+      ...config,
+      rankedSweepAfter: next?.pool,
+      rankedSweepRatingPool: next?.ratingPool,
+    });
+  }
 
   const retained = olderThan(ctx, config.retentionSeconds);
   for (const status of [TicketStatus.Cancelled, TicketStatus.Expired]) {

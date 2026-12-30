@@ -17,6 +17,11 @@ npm install @spacetimedb/grid
 
 Requires SpacetimeDB SDK, CLI, and server 2.12 or later.
 
+If a test database has stored paths, pause path writes and use the deployed
+module to clear `entity_path` before publishing. Copy any paths you need into
+your own table first. Check that the table is empty, then publish and
+regenerate client bindings. Removing the table disconnects clients.
+
 ## Integrate into an application
 
 Add Grid to your module, then expose operations to create a map and move a

@@ -36,9 +36,8 @@ export const LobbyConfig = __t.object("LobbyConfig", {
   activeTimeoutSeconds: __t.u32(),
   retentionSeconds: __t.u32(),
   updatedAt: __t.timestamp(),
-  get rankedSweepAfter() {
-    return __t.option(LobbyRankedCursor);
-  },
+  rankedSweepAfter: __t.option(__t.string()),
+  rankedSweepRatingPool: __t.option(__t.string()),
 });
 export type LobbyConfig = __Infer<typeof LobbyConfig>;
 
@@ -88,12 +87,6 @@ export const LobbyQueueTicket = __t.object("LobbyQueueTicket", {
   expiresAt: __t.timestamp(),
 });
 export type LobbyQueueTicket = __Infer<typeof LobbyQueueTicket>;
-
-export const LobbyRankedCursor = __t.object("LobbyRankedCursor", {
-  pool: __t.string(),
-  ratingPool: __t.string(),
-});
-export type LobbyRankedCursor = __Infer<typeof LobbyRankedCursor>;
 
 export const LobbyRankedLeaderboard = __t.object("LobbyRankedLeaderboard", {});
 export type LobbyRankedLeaderboard = __Infer<typeof LobbyRankedLeaderboard>;

@@ -15,6 +15,7 @@ export function install(ctx: ReducerModuleCtx) {
       retentionSeconds: 60 * 60,
       updatedAt: ctx.timestamp,
       rankedSweepAfter: undefined,
+      rankedSweepRatingPool: undefined,
     });
   }
   if (ctx.db.lobbyAdminIdentity.identity.find(ctx.sender) == null) {
