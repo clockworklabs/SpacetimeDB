@@ -208,4 +208,18 @@ const gridArgs = {
   assert.equal(tx.db.gridEntity.rows.size, 0);
 }
 
+{
+  const tx = fakeTx();
+  const range = height => {
+    const gridId = createGrid(tx, { ...gridArgs, width: 100, height }, 'alice');
+    return cellsInRange(
+      tx,
+      { gridId, originX: 0, originY: 0, maxCost: 200 },
+      'alice'
+    );
+  };
+  assert.equal(range(50).cells.length, 5_000);
+  throwsCode(() => range(51), 'grid.range_too_large');
+}
+
 process.stdout.write('grid procedure tests passed\n');

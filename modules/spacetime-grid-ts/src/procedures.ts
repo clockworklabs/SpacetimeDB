@@ -335,7 +335,7 @@ export function cellsInRange(
     cost,
     neighbors: c => openNeighbors(grid, c, cost),
     maxCost: args.maxCost,
-    maxExpansions: PATH_MAX_EXPANSIONS,
+    maxExpansions: MAX_RESULT_CELLS,
   });
   if (limitReached || cells.size > MAX_RESULT_CELLS) {
     throw new SenderError(errors.rangeTooLarge);

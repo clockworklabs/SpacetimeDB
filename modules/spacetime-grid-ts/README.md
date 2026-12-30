@@ -194,7 +194,8 @@ To follow a path, call `moveEntity` for each step after the starting cell.
 
 - Args: `gridId`, `originX`, `originY`, `maxCost`.
 - Returns: `{ cells: ReachableCell[] }`.
-- Dijkstra flood-fill from origin out to `maxCost`, which must be at least 0. Useful for movement-range overlays, area-of-effect previews, line-of-sight gates.
+- Set `maxCost` to a movement budget of 0 or more.
+- If more than 5,000 cells are reachable, the helper throws `grid.range_too_large`.
 
 ## Errors
 

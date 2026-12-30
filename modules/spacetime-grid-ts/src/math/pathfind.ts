@@ -110,10 +110,10 @@ export function findPathAstar(opts: PathfindOpts): PathResult {
       const path: Coord[] = [];
       let n: Coord | undefined = cur.node;
       while (n !== undefined) {
-        path.unshift(n);
+        path.push(n);
         n = parent.get(coordKey(n));
       }
-      return { found: true, cells: path, cost: cur.gScore, expanded };
+      return { found: true, cells: path.reverse(), cost: cur.gScore, expanded };
     }
 
     for (const nb of neighbors(cur.node)) {
