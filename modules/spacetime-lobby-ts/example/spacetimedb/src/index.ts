@@ -826,6 +826,8 @@ export const duelSweep = spacetimedb.reducer(
   { onSchedule: duelSweepTick },
   { arg: duelSweepTick.rowType },
   (ctx, { arg }) => {
+    // Use the initial row count so each pass ends as new rooms arrive.
+    const remaining = arg.remaining || ctx.db.duel.count();
     const next = { ...arg };
     for (const [status, cursor] of [
       [DuelStatus.Configuring, 'afterConfiguring'],
@@ -837,7 +839,9 @@ export const duelSweep = spacetimedb.reducer(
         SWEEP_BATCH
       );
       next[cursor] =
-        batch.length === SWEEP_BATCH ? batch[batch.length - 1].roomId : 0n;
+        remaining > BigInt(SWEEP_BATCH) && batch.length === SWEEP_BATCH
+          ? batch[batch.length - 1].roomId
+          : 0n;
       for (const d of batch) {
         const room = roomFor(ctx, d.roomId);
         if (!isOpenRoom(room)) {
@@ -852,10 +856,11 @@ export const duelSweep = spacetimedb.reducer(
       }
     }
 
-    if (
-      next.afterConfiguring !== arg.afterConfiguring ||
-      next.afterActive !== arg.afterActive
-    ) {
+    next.remaining =
+      next.afterConfiguring || next.afterActive
+        ? remaining - BigInt(SWEEP_BATCH)
+        : 0n;
+    if (arg.remaining || next.remaining) {
       ctx.db.duelSweepTick.scheduledId.update(next);
     }
     const config = ctx.db.lobby.lobbyConfig.singleton.find(true);
@@ -888,6 +893,7 @@ export const init = spacetimedb.init(ctx => {
     scheduledId: 0n,
     afterConfiguring: 0n,
     afterActive: 0n,
+    remaining: 0n,
     scheduledAt: ScheduleAt.interval(
       SWEEP_INTERVAL_SECONDS * ONE_SECOND_MICROS
     ),
