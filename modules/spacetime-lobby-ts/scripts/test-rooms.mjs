@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
 import {
+  chooseManeuver,
   duelSweep,
   joinDuelRoom,
   onConnect,
@@ -123,7 +124,11 @@ const db = {
   ),
   lobbyRoomSeat: table(
     'seatId',
-    { byRoom: ['roomId'], byRoomSubject: ['roomId', 'subject'] },
+    {
+      byRoom: ['roomId'],
+      byRoomSubject: ['roomId', 'subject'],
+      bySubject: ['subject'],
+    },
     true
   ),
   lobbySubjectRating: table('ratingId'),
@@ -200,6 +205,21 @@ for (const existing of [false, true]) {
     () => joinDuelRoom(pilot, { roomId: casual.roomId }),
     'duel.room_not_found'
   );
+}
+
+// A move before the sweep must settle an earlier departure first.
+{
+  const pool = 'spaceship_duel';
+  rated(pool, 'carol', pool);
+  const { roomId } = rated(pool, 'dave', pool);
+  for (const subject of ['carol', 'dave'])
+    joinRoomForSubject(tx, { roomId, subject });
+  pilot.db.duel.insert({ roomId, status: { tag: 'Active' }, round: 0 });
+  pilot.db.duelCombatant = table('combatantId');
+  pilot.db.duelRoundLog = table('logId');
+  leaveRoomForSubject(tx, { roomId, subject: 'dave' });
+  chooseManeuver(pilot, { roomId, slot: { tag: 'Primary' } });
+  assert.equal(pilot.db.duel.roomId.find(roomId).winnerSubject, 'carol');
 }
 
 // Expired tickets never match, and the TTL sets the expiry.

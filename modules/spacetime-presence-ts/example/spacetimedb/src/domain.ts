@@ -251,6 +251,7 @@ export function requireRoomAdminOrOwner(
   userId: string
 ) {
   const targetRoom = requireRoom(tx, roomId);
+  requireServerMembership(tx, targetRoom.serverId, userId);
   const server = tx.db.server.id.find(targetRoom.serverId);
   if (
     server?.createdByUserId === userId ||

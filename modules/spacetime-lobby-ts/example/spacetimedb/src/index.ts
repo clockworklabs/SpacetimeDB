@@ -460,17 +460,30 @@ function abandonDuel(ctx: WriteCtx, d: DuelRow, message: string): void {
   log(ctx, d.roomId, d.round, message);
 }
 
-/**
- * Ends an unfinished duel on behalf of `subject`. In an active room the
- * opponent wins and the loss is recorded. A room that is not active yet is
- * left, which abandons it without a rating change.
- */
-function forfeitDuel(ctx: WriteCtx, d: DuelRow, subject: string): void {
+// A pilot who left through the lobby forfeits before any later action.
+function settleForfeit(ctx: WriteCtx, d: DuelRow, resigning?: string): boolean {
   const room = duelRoom(ctx, d.roomId);
-  const opponent = seatsForRoom(ctx, d.roomId).find(
-    seat => seat.subject !== subject
+  if (!isOpenRoom(room)) {
+    abandonDuel(ctx, d, 'Duel abandoned because the room is unavailable.');
+    return true;
+  }
+  if (room?.status.tag === lobby.RoomStatus.Ready.tag) {
+    if (!resigning) return false;
+    lobby.leaveRoomForSubject(ctx.as.lobby, {
+      roomId: d.roomId,
+      subject: resigning,
+    });
+    abandonDuel(ctx, d, 'A pilot left. Duel abandoned.');
+    return true;
+  }
+  const seats = seatsForRoom(ctx, d.roomId);
+  const left = seats.find(
+    seat => seat.status.tag === lobby.SeatStatus.Left.tag
   );
-  if (room?.status.tag === lobby.RoomStatus.Active.tag && opponent) {
+  const subject = left?.subject ?? resigning;
+  if (!subject) return false;
+  const opponent = seats.find(seat => seat.subject !== subject);
+  if (opponent) {
     const name = (s: string) =>
       ctx.db.duelCombatant.combatantId.find(combatantId(d.roomId, s))
         ?.displayName ?? 'A pilot';
@@ -481,12 +494,10 @@ function forfeitDuel(ctx: WriteCtx, d: DuelRow, subject: string): void {
       opponent.subject,
       `${name(subject)} forfeits. ${name(opponent.subject)} wins.`
     );
-    return;
+  } else {
+    abandonDuel(ctx, d, 'A pilot left. Duel abandoned.');
   }
-  if (room?.status.tag === lobby.RoomStatus.Ready.tag) {
-    lobby.leaveRoomForSubject(ctx.as.lobby, { roomId: d.roomId, subject });
-  }
-  abandonDuel(ctx, d, 'A pilot left. Duel abandoned.');
+  return true;
 }
 
 function maybeResolveRound(ctx: WriteCtx, roomId: bigint): void {
@@ -657,7 +668,7 @@ export const selectShip = spacetimedb.reducer({ shipClass }, (ctx, args) => {
 function forfeitOpenDuels(ctx: WriteCtx, subject: string): void {
   for (const combatant of [...ctx.db.duelCombatant.bySubject.filter(subject)]) {
     const d = ctx.db.duel.roomId.find(combatant.roomId);
-    if (d && !isFinished(d)) forfeitDuel(ctx, d, subject);
+    if (d && !isFinished(d)) settleForfeit(ctx, d, subject);
   }
 }
 
@@ -730,7 +741,7 @@ export const chooseManeuver = spacetimedb.reducer(
     const subject = subjectFor(ctx);
     if (!hasSeat(ctx, args.roomId, subject)) fail('not_in_room');
     const d = refreshDuelStatus(ctx, args.roomId);
-    if (isFinished(d)) return;
+    if (isFinished(d) || settleForfeit(ctx, d)) return;
     if (d.status.tag !== DuelStatus.Active.tag) fail('duel_not_ready');
     const round = d.round + 1;
     const combatant = ctx.db.duelCombatant.combatantId.find(
@@ -756,7 +767,7 @@ export const leaveDuel = spacetimedb.reducer(
     const d = ctx.db.duel.roomId.find(args.roomId);
     if (!d || isFinished(d)) return;
     if (!hasSeat(ctx, args.roomId, subject)) fail('not_in_room');
-    forfeitDuel(ctx, d, subject);
+    settleForfeit(ctx, d, subject);
   }
 );
 
@@ -836,18 +847,7 @@ export const duelSweep = spacetimedb.reducer(
         remaining > BigInt(SWEEP_BATCH) && batch.length === SWEEP_BATCH
           ? batch[batch.length - 1].roomId
           : 0n;
-      for (const d of batch) {
-        const room = duelRoom(ctx, d.roomId);
-        if (!isOpenRoom(room)) {
-          abandonDuel(ctx, d, 'The match room is unavailable. Duel abandoned.');
-          continue;
-        }
-        if (room?.status.tag !== lobby.RoomStatus.Active.tag) continue;
-        const left = seatsForRoom(ctx, d.roomId).find(
-          seat => seat.status.tag === lobby.SeatStatus.Left.tag
-        );
-        if (left) forfeitDuel(ctx, d, left.subject);
-      }
+      for (const d of batch) settleForfeit(ctx, d);
     }
 
     next.remaining =
