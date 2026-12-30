@@ -5,9 +5,31 @@ use std::time::{Duration, Instant};
 
 const TYPESCRIPT: &str = r#"
 import { schema, t, errors } from 'spacetimedb/server';
+import 'spacetimedb/server/streaming';
 
 const db = schema({});
 export default db;
+
+export const decode_split_character = db.procedure({}, t.unit(), () => {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const text = 'A\u00a2\u20ac\u{1f30d}B';
+    let decoded = '';
+    for (const byte of new TextEncoder().encode(text)) {
+        decoded += decoder.decode(Uint8Array.of(byte), { stream: true });
+    }
+    if (decoded + decoder.decode() !== text) throw new Error('split character');
+
+    const lossy = new TextDecoder();
+    const tail = Uint8Array.of(0xe2, 0x82);
+    if (lossy.decode(tail, { stream: true }) !== '' || lossy.decode() !== '\ufffd') {
+        throw new Error('incomplete character');
+    }
+    decoder.decode(tail, { stream: true });
+    try { decoder.decode(); }
+    catch (e) { if (e instanceof TypeError) return {}; throw e; }
+    throw new Error('accepted incomplete UTF-8');
+});
+
 export const stream = db.procedure({ url: t.string(), mode: t.string() }, t.unit(), (ctx, { url, mode }) => {
     const response = ctx.http.fetchStreaming(url);
     if (response.status !== 206 || !response.ok || response.headers.get('x-test') !== 'stream') {
@@ -82,7 +104,7 @@ fn exercise(test: &Smoketest) {
                 return;
             }
             if mode != "read" {
-                match socket.read(&mut [0]) {
+                match socket.read(&mut [0u8; 1]) {
                     Ok(0) => (),
                     Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset => (),
                     other => panic!("{mode}: expected the host to close the response, got {other:?}"),
@@ -124,5 +146,6 @@ fn http_streaming_v8() {
         .source(ModuleLanguage::TypeScript, "http-streaming", TYPESCRIPT)
         .run()
         .unwrap();
+    test.call("decode_split_character", &[]).unwrap();
     exercise(&test);
 }

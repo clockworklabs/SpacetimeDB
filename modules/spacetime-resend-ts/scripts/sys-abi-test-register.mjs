@@ -7,7 +7,6 @@ const stubs = {
     'export const moduleHooks = Symbol(); export function row_iter_bsatn_close() {}',
   'spacetime:sys@2.1': 'export {};',
   'spacetime:sys@2.2': 'export function env_get() {}',
-  'spacetime:sys@2.3': 'export {};',
 };
 
 const loaderSource = `

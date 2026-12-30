@@ -524,7 +524,7 @@ function makeHttpClient<S extends UntypedSchemaDef>(
   responder: TestHttpResponder<S> | undefined
 ): HttpClient {
   const encoder = new TextEncoder();
-  const client: HttpClient = {
+  const client = {
     fetch(url: URL | string, init: RequestOptions = {}) {
       if (!responder) {
         throw new Error('no test HTTP responder configured');

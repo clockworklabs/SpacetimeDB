@@ -1002,8 +1002,9 @@ jobs:
             --exclude spacetimedb-smoketests \
             --exclude spacetimedb-sdk \
             --exclude spacetimedb \
+            --features spacetimedb-core/allow_loopback_http_for_tests \
             --archive-file "${RUST_TEST_ARCHIVE}"
-          cargo nextest archive --timings -p spacetimedb --features unstable \
+          cargo nextest archive --timings -p spacetimedb --features unstable,test-utils \
             --archive-file "${RUST_BINDINGS_TEST_ARCHIVE}"
           cargo nextest archive --timings -p spacetimedb-durability --features fallocate \
             --archive-file "${RUST_DURABILITY_TEST_ARCHIVE}"

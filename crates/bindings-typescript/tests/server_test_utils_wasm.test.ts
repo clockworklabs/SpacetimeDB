@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import '../src/server/streaming';
 
 import { ConnectionId, TimeDuration } from '../src';
 import { Range, schema, table, t } from '../src/server';

@@ -13,6 +13,7 @@ use crate::subscription::module_subscription_manager::{from_tx_offset, Transacti
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
 use core::mem;
+use futures::TryFutureExt;
 use http_body_util::BodyExt;
 use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
@@ -1158,7 +1159,8 @@ impl InstanceEnv {
         let response = self.http_response(request, body, super::AbiCall::ProcedureHttpRequest)?;
         let identity = *self.database_identity();
         let running = self.replica_ctx.procedures_running.clone();
-        Ok(async move {
+        // Keep buffered downloads on a Tokio worker.
+        let download = tokio::spawn(async move {
             let (headers, body, _in_progress) = response.await?;
             let bytes = running
                 .run_until_cancelled(body.collect())
@@ -1168,7 +1170,8 @@ impl InstanceEnv {
                 .to_bytes();
             record_response_bytes(&identity, bytes.len());
             Ok((headers, bytes))
-        })
+        });
+        Ok(download.unwrap_or_else(|err| std::panic::resume_unwind(err.into_panic())))
     }
 
     pub(super) async fn http_stream_open(

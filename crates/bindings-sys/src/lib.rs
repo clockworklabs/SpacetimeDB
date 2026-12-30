@@ -1367,6 +1367,36 @@ mod native_link_stubs {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn procedure_http_stream_open(
+        _request_ptr: *const u8,
+        _request_len: u32,
+        _body_ptr: *const u8,
+        _body_len: u32,
+        _out: *mut [u32; 2],
+    ) -> u16 {
+        NOT_IN_TRANSACTION
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn procedure_http_stream_read(_id: u32, _out: *mut BytesSource) -> u16 {
+        NO_SUCH_BYTES
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn procedure_http_stream_close(_id: u32) {}
+
+    #[test]
+    fn native_http_stream_calls_link() {
+        use super::{procedure, Errno};
+        assert!(matches!(
+            procedure::http_stream_open(&[], &[]),
+            Err((Errno::NOT_IN_TRANSACTION, _))
+        ));
+        assert!(matches!(procedure::http_stream_read(1), Err((Errno::NO_SUCH_BYTES, _))));
+        procedure::http_stream_close(1);
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn datastore_index_scan_point_bsatn(
         _index_id: IndexId,
         _point_ptr: *const u8,

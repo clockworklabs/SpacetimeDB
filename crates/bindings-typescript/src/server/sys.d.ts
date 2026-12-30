@@ -123,6 +123,7 @@ declare module 'spacetime:sys@2.0' {
 }
 
 declare module 'spacetime:sys@2.1' {
+  import type { u32, u64 } from 'spacetime:sys@2.0';
   export function datastore_clear(table_id: u32): u64;
 }
 

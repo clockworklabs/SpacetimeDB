@@ -1,7 +1,6 @@
 import BinaryReader from '../lib/binary_reader.ts';
 import BinaryWriter from '../lib/binary_writer.ts';
 import status from 'statuses';
-import * as stream from 'spacetime:sys@2.3';
 import { HttpRequest, HttpResponse } from '../lib/autogen/types.ts';
 import type { TimeDuration } from '../lib/time_duration.ts';
 import { bsatnBaseSize } from '../lib/util.ts';
@@ -36,13 +35,11 @@ export interface RequestOptions {
 
 export interface HttpClient {
   fetch(url: URL | string, init?: RequestOptions): SyncResponse;
-  /** Wait for headers, then read chunks outside transactions. The timeout covers the whole response. */
-  fetchStreaming(url: URL | string, init?: RequestOptions): StreamingResponse;
 }
 
 const requestBaseSize = bsatnBaseSize({ types: [] }, HttpRequest.algebraicType);
 
-function encodeRequest(uri: string, init: RequestOptions = {}) {
+export function encodeRequest(uri: string, init: RequestOptions = {}) {
   const method = serializeMethod(init.method);
   const headers = serializeHeaders(new Headers(init.headers as any));
   const request: HttpRequest = freeze({
@@ -63,7 +60,7 @@ function encodeRequest(uri: string, init: RequestOptions = {}) {
   return [requestBuf.getBuffer(), body] as const;
 }
 
-function decodeResponse(responseBuf: Uint8Array, uri: string) {
+export function decodeResponse(responseBuf: Uint8Array, uri: string) {
   const response = HttpResponse.deserialize(new BinaryReader(responseBuf));
   return {
     type: 'basic' as const,
@@ -134,22 +131,20 @@ export function streamingResponse(
   });
 }
 
-function fetchStreaming(
+export type FetchStreaming = (
   url: URL | string,
   init?: RequestOptions
-): StreamingResponse {
-  const uri = String(url);
-  const [headers, id] = stream.procedure_http_stream_open(
-    ...encodeRequest(uri, init)
-  );
-  return streamingResponse(
-    decodeResponse(headers, uri),
-    () => stream.procedure_http_stream_read(id),
-    () => stream.procedure_http_stream_close(id)
-  );
+) => StreamingResponse;
+
+let fetchStreaming: FetchStreaming;
+
+export function enableStreaming(impl: FetchStreaming) {
+  fetchStreaming = freeze(impl);
 }
 
-freeze(fetch);
-freeze(fetchStreaming);
-
-export const httpClient: HttpClient = freeze({ fetch, fetchStreaming });
+export const httpClient: HttpClient = freeze({
+  fetch: freeze(fetch),
+  get fetchStreaming() {
+    return fetchStreaming;
+  },
+});

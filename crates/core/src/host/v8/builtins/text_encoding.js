@@ -23,6 +23,9 @@ globalThis.TextDecoder = class TextDecoder {
   /** @type {boolean} */
   #fatal;
 
+  /** @type {Uint8Array | undefined} */
+  #pending;
+
   /**
    * @argument {string} label
    * @argument {any} options
@@ -52,13 +55,23 @@ globalThis.TextDecoder = class TextDecoder {
    * @argument {any} input
    * @argument {any} options
    */
-  decode(input, options = {}) {
-    if (options.stream) {
-      throw new TypeError("Option 'stream' not supported");
-    }
+  decode(input = new Uint8Array(), options = {}) {
     if (input instanceof ArrayBuffer || input instanceof SharedArrayBuffer) {
       input = new Uint8Array(input);
     }
-    return utf8_decode(input, this.#fatal);
+    if (this.#pending) {
+      if (!ArrayBuffer.isView(input)) {
+        throw new TypeError("Expected an ArrayBuffer or a view");
+      }
+      const bytes = new Uint8Array(this.#pending.length + input.byteLength);
+      bytes.set(this.#pending);
+      bytes.set(new Uint8Array(input.buffer, input.byteOffset, input.byteLength), this.#pending.length);
+      this.#pending = undefined;
+      input = bytes;
+    }
+    const result = utf8_decode(input, this.#fatal, !!options.stream);
+    if (typeof result === 'string') return result;
+    this.#pending = result[1];
+    return result[0];
   }
 };
