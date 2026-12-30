@@ -22,7 +22,3 @@ print("Saved /tmp/report.txt")`,
 print(Path("/tmp/report.txt").read_text(), end="")`,
   },
 };
-
-export function pythonCommand(code: string): string {
-  return `python3 -c '${code.replace(/'/g, "'\\''")}'`;
-}

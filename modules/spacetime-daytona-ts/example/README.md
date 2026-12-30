@@ -42,7 +42,7 @@ sandboxes.
 
 ## Try it
 
-1. Click **Create sandbox** and wait for **Run** to appear.
+1. Click **Create sandbox** and wait for **Run** to become available.
 2. Click **Run**. The output shows `4 orders`, `25 items`, and
    `Saved /tmp/report.txt`.
 3. Open **Examples**, choose **Read report**, and click **Run**. The output
@@ -60,9 +60,9 @@ deletes it in Daytona.
 
 ## Change the example
 
-- [spacetimedb/src/index.ts](./spacetimedb/src/index.ts) mounts the submodule,
-  sets the snapshot, lifetime, and per-user limit, checks who may use it, and
-  defines the views.
+- [spacetimedb/src/index.ts](./spacetimedb/src/index.ts) configures the
+  sandbox, checks access, and passes your code to `runPython`. Its views
+  show each user their sandbox and commands.
 - [src/app.ts](./src/app.ts) handles the controls and shows the output.
 - [src/presets.ts](./src/presets.ts) holds the two example scripts.
 

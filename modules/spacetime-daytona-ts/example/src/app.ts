@@ -1,7 +1,7 @@
 import '@spacetimedb/example-ui/footer.css';
 import './style.css';
 import { DbConnection, tables } from './module_bindings/app';
-import { presets, pythonCommand } from './presets';
+import { presets } from './presets';
 import { mountFooter } from '@spacetimedb/example-ui';
 
 const create = document.querySelector<HTMLButtonElement>('#create')!;
@@ -37,7 +37,10 @@ function badge(state: string) {
   return element;
 }
 function showError(cause: unknown) {
-  error.textContent = cause instanceof Error ? cause.message : String(cause);
+  const message = cause instanceof Error ? cause.message : String(cause);
+  error.textContent = message.includes('daytona.invalid_command')
+    ? 'Check for null characters or shorten the code to fit the 4 KiB command limit.'
+    : message;
   error.hidden = false;
 }
 
@@ -119,8 +122,6 @@ function render() {
   )
     runHint = 'Wait for the current run to finish.';
   else if (!command.value.trim()) runHint = 'Enter Python code to run.';
-  else if (new TextEncoder().encode(pythonCommand(command.value)).length > 4096)
-    runHint = 'Code is too large. Shorten it before running.';
   run.disabled = busy || Boolean(runHint);
   document.querySelector('#run-hint')!.textContent =
     allowed && !active ? 'A 10-minute sandbox uses Daytona credits.' : runHint;
@@ -128,16 +129,13 @@ function render() {
   if (!sandboxes.length) list.append(node('p', 'No active sandbox.', 'empty'));
   for (const row of sandboxes.slice(0, 1)) {
     const card = node('article', '', 'sandbox');
-    card.append(
-      node('strong', `Sandbox ${row.id}`),
-      node('p', row.remoteId ?? 'Waiting for Daytona', 'muted'),
-      badge(
-        row.deleteRequested && row.state.tag !== 'Deleted'
-          ? 'Deleting'
-          : row.state.tag
-      )
-    );
-    if (row.expiresAt)
+    let status: string = row.state.tag;
+    if (row.state.tag === 'Deleted' && row.error) status = 'Creation failed';
+    else if (row.deleteRequested && row.state.tag !== 'Deleted')
+      status = 'Deleting';
+    card.append(node('strong', `Sandbox ${row.id}`), badge(status));
+    if (row.remoteId) card.append(node('p', row.remoteId, 'muted'));
+    if (row.expiresAt && row.state.tag !== 'Deleted')
       card.append(
         node(
           'p',
@@ -252,10 +250,10 @@ document.querySelector('#run-form')!.addEventListener('submit', event => {
   );
   if (sandbox)
     void action(() =>
-      db.reducers.runCommand({
+      db.reducers.runPython({
         sandboxId: sandbox.id,
         requestKey: crypto.randomUUID(),
-        command: pythonCommand(command.value),
+        code: command.value,
       })
     );
 });

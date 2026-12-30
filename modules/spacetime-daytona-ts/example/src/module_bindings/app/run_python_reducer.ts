@@ -13,5 +13,5 @@ import {
 export default {
   sandboxId: __t.u64(),
   requestKey: __t.string(),
-  command: __t.string(),
+  code: __t.string(),
 };

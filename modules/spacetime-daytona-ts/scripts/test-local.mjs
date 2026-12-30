@@ -165,12 +165,21 @@ try {
     7
   );
 
+  call('python', ['   '], true);
+  call('python', ["'".repeat(1024)], true);
+  call('python', ["print('hello')"]);
+  poll(2);
+  assert.ok(
+    rows('SELECT command FROM daytona.execution').some(
+      ([command]) => command === "python3 -c 'print('\\''hello'\\'')'"
+    )
+  );
   call('mode', ['before_send']);
   call('run', ['uncertain', 'exit 9']);
   poll(3);
   assert.equal(
     rows('SELECT submits FROM remote')[0][0],
-    2,
+    3,
     'unknown request is not retried'
   );
   call('run', ['blocked', 'exit 0'], true);
@@ -246,6 +255,23 @@ try {
   call('remove');
   poll(2);
   assert.equal(rows('SELECT removed FROM remote')[0][0], true);
+  call('mode', ['rejected']);
+  call('create', ['bad-snapshot']);
+  poll();
+  call('create', ['bad-snapshot']);
+  call('mode', ['lost_request']);
+  call('create', ['lost-request']);
+  poll(2);
+  call('create', ['blocked'], true);
+  call('mode', ['expired']);
+  poll();
+  call('mode', ['fill_history']);
+  poll();
+  call('mode', ['normal']);
+  call('create', ['after-expiry']);
+  poll();
+  call('remove');
+  poll(2);
   console.log(
     JSON.stringify({
       database,
@@ -257,11 +283,11 @@ try {
         'output, output ownership, retry, and deletion',
         'scheduler guard',
         'one active command',
-        'zero/nonzero exits',
+        'Python quoting and zero/nonzero exits',
         'lost response recovery',
         'unknown outcome',
         'deletion',
-        'sandbox quota',
+        'sandbox quota after rejection, expiry, and deletion',
         'lost create and delete responses',
         'late create after deletion request',
         'overlapping workers and stale response',

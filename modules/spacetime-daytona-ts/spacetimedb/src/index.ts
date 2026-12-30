@@ -7,6 +7,7 @@ import {
   type TransactionCtx,
 } from 'spacetimedb/server';
 import * as daytona from '@spacetimedb/daytona/submodule';
+import { Timestamp } from 'spacetimedb';
 import { client } from '@spacetimedb/daytona';
 
 const remote = table(
@@ -63,6 +64,14 @@ export const run = db.reducer(
     });
   }
 );
+export const python = db.reducer({ code: t.string() }, (ctx, { code }) => {
+  sandbox.runPython(ctx, {
+    owner: ctx.sender.toHexString(),
+    sandboxId: 1n,
+    requestKey: 'python',
+    code,
+  });
+});
 export const otherOwner = db.reducer(ctx => {
   sandbox.deleteSandbox(ctx, { owner: 'another-owner', sandboxId: 1n });
 });
@@ -102,6 +111,8 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
           return { data, status, lost, hold };
         };
         if (path === '/api/sandbox' && options?.method === 'POST') {
+          if (row.mode === 'rejected') return result({}, 422);
+          if (row.mode === 'lost_request') return result({}, 200, true);
           const input = JSON.parse(options.body!) as {
             labels: Record<string, string>;
           };
@@ -157,7 +168,7 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
           commands.push({
             id,
             command: body.command,
-            exitCode: Number(/exit (\d+)/.exec(body.command)?.[1]),
+            exitCode: Number(/exit (\d+)/.exec(body.command)?.[1] ?? 0),
           });
           return result(
             { cmdId: id },
@@ -222,9 +233,21 @@ export const output = db.procedure(
 // Only this test module advances due times and substitutes the remote service.
 export const poll = db.procedure(t.unit(), ctx => {
   ctx.withTx(tx => {
-    for (const row of tx.as.daytona.db.sandbox.iter()) {
-      if (row.state.tag !== 'Deleted')
-        tx.as.daytona.db.sandbox.id.update({ ...row, checkAt: tx.timestamp });
+    const table = tx.as.daytona.db.sandbox;
+    const mode = tx.db.remote.id.find(0)!.mode;
+    for (const row of table.iter()) {
+      if (row.state.tag !== 'Deleted') {
+        table.id.update({
+          ...row,
+          checkAt: tx.timestamp,
+          expiresAt: mode === 'expired' ? new Timestamp(0n) : row.expiresAt,
+        });
+      }
+    }
+    if (mode === 'fill_history') {
+      const deleted = table.iter().next().value!;
+      for (let i = 0; i < 100; i++)
+        table.insert({ ...deleted, id: 0n, request: 'old-' + i });
     }
     for (const row of tx.as.daytona.db.execution.iter()) {
       if (!row.finishedAt)

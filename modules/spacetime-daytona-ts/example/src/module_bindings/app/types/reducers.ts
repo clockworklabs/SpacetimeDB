@@ -9,9 +9,9 @@ import { type Infer as __Infer } from "spacetimedb";
 import CreateSandboxReducer from "../create_sandbox_reducer";
 import DeleteSandboxReducer from "../delete_sandbox_reducer";
 import GrantAccessReducer from "../grant_access_reducer";
-import RunCommandReducer from "../run_command_reducer";
+import RunPythonReducer from "../run_python_reducer";
 
 export type CreateSandboxParams = __Infer<typeof CreateSandboxReducer>;
 export type DeleteSandboxParams = __Infer<typeof DeleteSandboxReducer>;
 export type GrantAccessParams = __Infer<typeof GrantAccessReducer>;
-export type RunCommandParams = __Infer<typeof RunCommandReducer>;
+export type RunPythonParams = __Infer<typeof RunPythonReducer>;

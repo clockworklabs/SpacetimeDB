@@ -61,10 +61,10 @@ export const createSandbox = spacetimedb.reducer(
     daytonaClient.createSandbox(ctx, { owner: owner(ctx), requestKey });
   }
 );
-export const runCommand = spacetimedb.reducer(
-  { sandboxId: t.u64(), requestKey: t.string(), command: t.string() },
+export const runPython = spacetimedb.reducer(
+  { sandboxId: t.u64(), requestKey: t.string(), code: t.string() },
   (ctx, args) => {
-    daytonaClient.runCommand(ctx, { owner: owner(ctx), ...args });
+    daytonaClient.runPython(ctx, { owner: owner(ctx), ...args });
   }
 );
 export const deleteSandbox = spacetimedb.reducer(
@@ -113,7 +113,8 @@ export const myExecutions = spacetimedb.view(
     for (const row of ctx.db.daytona.sandbox.owner.filter(
       ctx.sender.toHexString()
     )) {
-      rows.push(...ctx.db.daytona.execution.sandboxId.filter(row.id));
+      if (row.state.tag !== 'Deleted')
+        rows.push(...ctx.db.daytona.execution.sandboxId.filter(row.id));
     }
     return rows;
   }

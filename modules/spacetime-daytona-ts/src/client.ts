@@ -8,6 +8,7 @@ import {
 import submodule from './submodule.js';
 import {
   api,
+  quoteArgument,
   shellCommand,
   ProviderError,
   type Http,
@@ -38,6 +39,7 @@ export interface DaytonaConfig<Tx> {
 const SECOND = 1_000_000n;
 const RETENTION = 86_400n * SECOND;
 const MAX_SANDBOXES = 100;
+const MAX_SANDBOX_ROWS = 1000;
 const MAX_EXECUTIONS = 100;
 const later = (now: Timestamp, delay: bigint) =>
   new Timestamp(now.microsSinceUnixEpoch + delay);
@@ -154,13 +156,24 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       const claimed = {
         ...row,
         claim: row.claim + 1n,
-        checkAt: later(tx.timestamp, 60n * SECOND),
       };
       table.id.update({
         ...claimed,
+        checkAt: later(tx.timestamp, 60n * SECOND),
         state: row.state.tag === 'Queued' ? { tag: 'Creating' } : row.state,
+        // Bound name lookups if the create response is lost.
+        expiresAt:
+          row.state.tag === 'Queued'
+            ? later(tx.timestamp, BigInt(row.ttlMinutes) * 60n * SECOND)
+            : row.expiresAt,
       });
-      return claimed;
+      return {
+        ...claimed,
+        expired:
+          row.expiresAt !== undefined &&
+          tx.timestamp.microsSinceUnixEpoch >=
+            row.expiresAt.microsSinceUnixEpoch + 60n * SECOND,
+      };
     });
     if (!claimed) return;
     try {
@@ -168,7 +181,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
         updateSandbox(
           ctx,
           claimed,
-          { state: { tag: 'Deleted' }, error: undefined },
+          { state: { tag: 'Deleted' }, expiresAt: undefined, error: undefined },
           RETENTION
         );
         return;
@@ -185,11 +198,23 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
               )
             : service.sandbox(claimed.remoteId ?? claimed.remoteName);
       } catch (error) {
-        if (missing(error) && claimed.remoteId !== undefined) {
+        const rejected =
+          claimed.state.tag === 'Queued' &&
+          error instanceof ProviderError &&
+          error.status !== undefined &&
+          [400, 401, 403, 404, 422, 429].includes(error.status);
+        const absent =
+          missing(error) && (claimed.remoteId !== undefined || claimed.expired);
+        if (rejected || absent) {
           updateSandbox(
             ctx,
             claimed,
-            { state: { tag: 'Deleted' }, error: undefined },
+            {
+              state: { tag: 'Deleted' },
+              expiresAt: undefined,
+              error:
+                claimed.remoteId === undefined ? errorCode(error) : undefined,
+            },
             RETENTION
           );
           return;
@@ -368,6 +393,56 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     }
   }
 
+  type CommandRequest = {
+    owner: string;
+    sandboxId: bigint;
+    requestKey: string;
+  };
+  function runCommand(
+    tx: Tx,
+    input: CommandRequest & { command: string }
+  ): bigint {
+    const sandbox = owned(tx, input.owner, input.sandboxId);
+    key(input.requestKey);
+    if (
+      !input.command.trim() ||
+      input.command.includes('\0') ||
+      new TextEncoder().encode(input.command).length > 4096
+    )
+      fail('invalid_command');
+    const table = db(tx).execution;
+    const request = JSON.stringify([String(sandbox.id), input.requestKey]);
+    const existing = table.request.find(request);
+    if (existing) {
+      if (existing.command !== input.command) fail('request_key_conflict');
+      return existing.id;
+    }
+    if (sandbox.deleteRequested || sandbox.state.tag !== 'Ready')
+      fail('sandbox_not_ready');
+    let count = 0;
+    for (const row of table.sandboxId.filter(sandbox.id)) {
+      if (!row.finishedAt) fail('command_pending');
+      count++;
+    }
+    if (count >= MAX_EXECUTIONS) fail('history_full');
+    const row = table.insert({
+      id: 0n,
+      sandboxId: sandbox.id,
+      request,
+      command: input.command,
+      sessionId: '',
+      commandId: undefined,
+      state: { tag: 'Queued' },
+      exitCode: undefined,
+      claim: 0n,
+      checkAt: tx.timestamp,
+      error: undefined,
+      finishedAt: undefined,
+    });
+    table.id.update({ ...row, sessionId: `stdb-${row.id}` });
+    return row.id;
+  }
+
   return {
     createSandbox(
       tx: Tx,
@@ -379,11 +454,16 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       const request = JSON.stringify([input.owner, input.requestKey]);
       const existing = table.request.find(request);
       if (existing) return existing.id;
-      if (table.count() >= MAX_SANDBOXES) fail('history_full');
+      if (table.count() >= MAX_SANDBOX_ROWS) fail('history_full');
       let active = 0;
-      for (const row of table.owner.filter(input.owner))
-        if (row.state.tag !== 'Deleted') active++;
-      if (active >= maxOwned) fail('sandbox_limit');
+      let ownerCount = 0;
+      for (const row of table.iter()) {
+        if (row.state.tag === 'Deleted') continue;
+        active++;
+        if (row.owner === input.owner) ownerCount++;
+      }
+      if (active >= MAX_SANDBOXES || ownerCount >= maxOwned)
+        fail('sandbox_limit');
       const row = table.insert({
         id: 0n,
         owner: input.owner,
@@ -406,53 +486,13 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       });
       return row.id;
     },
-    runCommand(
-      tx: Tx,
-      input: {
-        owner: string;
-        sandboxId: bigint;
-        requestKey: string;
-        command: string;
-      }
-    ): bigint {
-      const sandbox = owned(tx, input.owner, input.sandboxId);
-      key(input.requestKey);
-      if (
-        !input.command.trim() ||
-        new TextEncoder().encode(input.command).length > 4096
-      )
-        fail('invalid_command');
-      const table = db(tx).execution;
-      const request = JSON.stringify([String(sandbox.id), input.requestKey]);
-      const existing = table.request.find(request);
-      if (existing) {
-        if (existing.command !== input.command) fail('request_key_conflict');
-        return existing.id;
-      }
-      if (sandbox.deleteRequested || sandbox.state.tag !== 'Ready')
-        fail('sandbox_not_ready');
-      let count = 0;
-      for (const row of table.sandboxId.filter(sandbox.id)) {
-        if (!row.finishedAt) fail('command_pending');
-        count++;
-      }
-      if (count >= MAX_EXECUTIONS) fail('history_full');
-      const row = table.insert({
-        id: 0n,
-        sandboxId: sandbox.id,
-        request,
-        command: input.command,
-        sessionId: '',
-        commandId: undefined,
-        state: { tag: 'Queued' },
-        exitCode: undefined,
-        claim: 0n,
-        checkAt: tx.timestamp,
-        error: undefined,
-        finishedAt: undefined,
+    runCommand,
+    runPython(tx: Tx, input: CommandRequest & { code: string }): bigint {
+      if (!input.code.trim()) fail('invalid_command');
+      return runCommand(tx, {
+        ...input,
+        command: `python3 -c ${quoteArgument(input.code)}`,
       });
-      table.id.update({ ...row, sessionId: `stdb-${row.id}` });
-      return row.id;
     },
     deleteSandbox(tx: Tx, input: { owner: string; sandboxId: bigint }): void {
       const row = owned(tx, input.owner, input.sandboxId);

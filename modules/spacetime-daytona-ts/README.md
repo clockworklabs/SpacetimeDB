@@ -143,7 +143,7 @@ your admins can call.
 The browser uses a sandbox in four steps:
 
 1. Call `createSandbox` and wait for the sandbox's state to become `Ready`.
-2. Call `runCommand`. Use a new request key for each command.
+2. Call `runCommand` or `runPython`. Use a new request key for each command.
 3. Wait for the command's state to become `Succeeded` or `Failed`.
 4. Call `getCommandOutput` to read what it printed.
 
@@ -191,6 +191,9 @@ It returns:
   and returns its ID. The sandbox must be `Ready` with no command still
   running. Calling it again with the same request key and command returns the
   same command.
+- `runPython(tx, { owner, sandboxId, requestKey, code })` runs Python source
+  with `python3 -c` and returns the command ID. The snapshot must include
+  `python3`. The 4 KiB command limit includes the interpreter and shell quoting.
 - `getCommandOutput(ctx, apiKey, { owner, executionId })` returns
   `{ output, truncated }` for a finished command, read from Daytona. Output is
   limited to 16,384 characters and is not stored in SpacetimeDB, so it is gone
@@ -211,13 +214,19 @@ confirm it. The submodule does not repeat the request. Check the sandbox in
 Daytona, or delete it. An `Unknown` command blocks new commands in its sandbox,
 and an `Unknown` sandbox still counts toward its owner's limit.
 
+If Daytona rejects creation, the row becomes `Deleted` with an error. Use a
+new request key to try again. If the response is lost, the submodule looks
+up the sandbox by name. It releases the slot when Daytona reports the
+sandbox missing at least one minute after its expected expiry.
+
 Each command runs in its own `sh` process, so `cd` and exported variables do not
 carry over to the next command. Commands are at most 4 KiB, and request keys at
 most 128 bytes. Quote untrusted values before putting them in a command.
 
-The submodule keeps at most 100 sandboxes and 100 commands per sandbox. Finished
-commands and deleted sandboxes are removed after 24 hours; after that, a reused
-request key creates a new one.
+Each installation allows 100 active sandboxes and 100 commands per sandbox.
+It keeps up to 1,000 sandbox rows, including deleted sandboxes. Cleanup removes
+finished commands and deleted sandboxes after 24 hours. After cleanup, a
+reused request key creates a new sandbox or command.
 
 Errors reach the caller as `daytona.*` codes: `invalid_request_key`,
 `invalid_command`, `request_key_conflict`, `sandbox_limit`, `history_full`,

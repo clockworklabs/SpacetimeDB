@@ -39,10 +39,14 @@ function text(value: unknown, maxLength = 4096): string {
   return value;
 }
 
+export function quoteArgument(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 // Keep exit, exec, and shell options inside a child process so Daytona can
 // record its exit status. Quote the whole command as one POSIX shell argument.
 export function shellCommand(command: string): string {
-  return `sh -c '${command.replace(/'/g, "'\\''")}'`;
+  return `sh -c ${quoteArgument(command)}`;
 }
 
 function command(value: unknown) {
