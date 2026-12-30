@@ -204,7 +204,9 @@ send the API key to a client.
 - `submodule`: returns the mounted submodule from a transaction.
 - `namespace`: a short name for this installation, made of lowercase letters,
   digits, and `-`, starting with a letter, at most 16 characters. Use a
-  different one for each installation in the same database.
+  different one for each installation in the same database. Wait for existing
+  sandboxes to expire before changing the namespace. The submodule checks
+  the namespace on each sandbox to verify ownership.
 - `image`: name or ID of a Daytona v2 Linux image. Include all required tools
   in the image. The sandbox blocks outbound connections.
 - `commandTimeoutSeconds`: time allowed per command, 1 to 3,600 seconds.
