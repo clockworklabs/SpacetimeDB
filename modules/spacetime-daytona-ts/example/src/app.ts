@@ -281,7 +281,11 @@ document.querySelector('#run-form')!.addEventListener('submit', event => {
       pendingRun = undefined;
     });
 });
-db.db.mySandboxes.onInsert(render);
+db.db.mySandboxes.onInsert(() => {
+  // The subscription can confirm creation even if the procedure reply is lost.
+  createKey = undefined;
+  render();
+});
 db.db.mySandboxes.onUpdate(render);
 db.db.mySandboxes.onDelete(render);
 db.db.myExecutions.onInsert(render);
