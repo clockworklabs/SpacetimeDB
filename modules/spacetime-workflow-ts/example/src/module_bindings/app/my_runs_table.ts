@@ -38,4 +38,5 @@ export default __t.row({
   startedAt: __t.timestamp().name("started_at"),
   updatedAt: __t.timestamp().name("updated_at"),
   requiresCompletion: __t.bool().name("requires_completion"),
+  pendingStep: __t.option(__t.string()).name("pending_step"),
 });

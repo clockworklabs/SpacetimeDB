@@ -113,6 +113,7 @@ const runColumns = {
   startedAt: t.timestamp(),
   updatedAt: t.timestamp(),
   requiresCompletion: t.bool().default(false),
+  pendingStep: t.option(t.string()).default(undefined),
 };
 const workflowRun: ReturnType<
   typeof table<typeof runColumns, typeof runOptions>
@@ -968,6 +969,7 @@ export function client() {
     const updated = ctx.db.workflowRun.id.update({
       ...run,
       attempt: 1,
+      pendingStep: undefined,
       stepCount: run.stepCount + 1,
       lastStep: name,
       updatedAt: ctx.timestamp,
@@ -1334,6 +1336,7 @@ export function client() {
     if (!loaded) return;
     const { journal } = loaded;
     const { id: runId, generation, startedBy } = loaded.run;
+    let pendingStep = loaded.run.pendingStep;
     const workflow = defined.get(loaded.run.workflow)!;
     let attempt = loaded.run.attempt;
     let lost = loaded.lost;
@@ -1377,6 +1380,9 @@ export function client() {
       const index = cursor++;
       const saved = journal[index];
       if (!saved) {
+        if (pendingStep !== undefined && pendingStep !== `${kind}:${name}`)
+          failRun(failures.replayMismatch);
+        pendingStep = undefined;
         if (index >= MAX_STEPS) failRun(failures.tooManySteps);
         return undefined;
       }
@@ -1434,7 +1440,12 @@ export function client() {
       }
       commit((tx, run) => {
         recordAttempt(tx, run, name, 'Failed', error);
-        pause(tx, run, {}, retryDelayMicros(retry, attempt));
+        pause(
+          tx,
+          run,
+          { pendingStep: `${kind}:${name}` },
+          retryDelayMicros(retry, attempt)
+        );
       });
       return suspend();
     };
@@ -1492,6 +1503,10 @@ export function client() {
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
         accountForLostAttempt('run', name, retry.maxAttempts);
+        // Record the operation before the provider can receive its request key.
+        commit((tx, run) =>
+          tx.db.workflowRun.id.update({ ...run, pendingStep: `run:${name}` })
+        );
         try {
           const encoded = encodeResult(fn(ctx, info(name)));
           commit((tx, run) => finishStep(tx, run, 'run', name, encoded));
@@ -1582,7 +1597,8 @@ export function client() {
     let result: string | undefined;
     try {
       result = encodeResult(workflow.fn(steps, decodeResult(loaded.run.args)));
-      if (cursor < journal.length) error = failures.replayMismatch;
+      if (cursor < journal.length || pendingStep !== undefined)
+        error = failures.replayMismatch;
     } catch (caught) {
       if (caught instanceof WorkflowSuspended) return;
       error = errorText(caught);
@@ -1660,6 +1676,7 @@ export function client() {
       attempt: 0,
       inFlight: false,
       requiresCompletion: needsCompletion(run),
+      pendingStep: index === run.stepCount ? run.pendingStep : undefined,
       stepCount: index,
       lastStep: journal[index - 1]?.name,
       waitingFor: undefined,
@@ -1746,6 +1763,7 @@ export function client() {
         result: undefined,
         completing: false,
         requiresCompletion: definition.onComplete !== undefined,
+        pendingStep: undefined,
         startedBy: ctx.sender,
         startedAt: ctx.timestamp,
         updatedAt: ctx.timestamp,

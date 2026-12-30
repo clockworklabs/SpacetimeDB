@@ -41,6 +41,7 @@ let completeFailures = 0;
 let declined = false;
 let skipSleep = false;
 let changeKind = false;
+let fetchStep = 'fetch';
 const items: (string | null | undefined)[] = ['a', 'flaky', 'bad', 'slow'];
 
 const logOf = (ctx: unknown) => (ctx as { appLog: string[] }).appLog;
@@ -141,7 +142,7 @@ const w = {
       stepTimeoutSeconds: 5,
     },
     step => {
-      step.run('fetch', (_ctx, run) => {
+      step.run(fetchStep, (_ctx, run) => {
         appLog.push(`fetch:${run.attempt}`);
         keys.push(run.idempotencyKey);
         if (run.attempt === 1) onRun();
@@ -998,6 +999,21 @@ for (const [workflow, reason] of [
   assert.deepEqual(appLog, ['fetch:1']);
   assert.equal(firesOf(id).length, 0);
   assert.equal(attemptsOf(id).length, 0);
+}
+
+// A deployment must not reuse a pending request's key for another operation.
+{
+  reset();
+  const id = workflows.start(tx, w.slowRun, { count: 0 });
+  onRun = () => {
+    throw new Error('no reply');
+  };
+  runDue();
+  fetchStep = 'send';
+  advance(1n);
+  fetchStep = 'fetch';
+  assert.equal(run(id).error, failures.replayMismatch);
+  assert.deepEqual(appLog, ['fetch:1']);
 }
 
 // An attempt that outlives its timeout is retried. Its late result is ignored.

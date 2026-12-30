@@ -293,9 +293,9 @@ ones are removed.
 
 ## Changing a workflow
 
-Before updating a development database, finish any runs that lack saved step
-kinds or parallel inputs. Replaying those runs fails with
-`workflow.replay_mismatch` because a retry could repeat the wrong operation.
+Before updating a development database, pause new work and let all in-flight
+attempts and pending retries finish. Let older runs finish if they lack saved
+step kinds or parallel inputs.
 
 If the update adds `requiresCompletion`, keep the callbacks registered. After
 publishing, set the flag for each active run that uses `onComplete`. Replace
@@ -312,8 +312,9 @@ finished:
 - Renaming, removing, or reordering finished steps fails those runs with
   `workflow.replay_mismatch`. For an incompatible change, add a workflow under a
   new name and keep the old one until its runs finish.
-- Keep the step kind and the order and values of parallel inputs stable.
-  The worker checks them on replay before it calls the next step.
+- Keep the name and kind of a step stable while it can retry. The worker
+  checks both before it reuses a request key. For parallel steps, it also
+  checks the order and values of the inputs.
 - Changing a workflow's arguments does not change the schema. Active runs keep the
   arguments they started with, so add fields as optional.
 - Removing a workflow fails its active runs with `workflow.unknown_workflow`.
