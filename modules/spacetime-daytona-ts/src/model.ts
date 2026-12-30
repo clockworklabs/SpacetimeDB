@@ -86,7 +86,7 @@ const executionColumns = {
   finishedAt: t.timestamp().optional(),
   python: t.bool().default(false),
   cancelRequested: t.bool().default(false),
-  cancelSent: t.bool().default(false),
+  cancelAcknowledged: t.bool().default(false),
 };
 export const execution: ReturnType<
   typeof table<typeof executionColumns, typeof executionOptions>

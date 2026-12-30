@@ -50,7 +50,7 @@ export const Execution = __t.object("Execution", {
   finishedAt: __t.option(__t.timestamp()),
   python: __t.bool(),
   cancelRequested: __t.bool(),
-  cancelSent: __t.bool(),
+  cancelAcknowledged: __t.bool(),
 });
 export type Execution = __Infer<typeof Execution>;
 

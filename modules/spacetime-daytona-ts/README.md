@@ -131,6 +131,7 @@ const sandboxStatus = t.object('SandboxStatus', {
 });
 const runStatus = t.object('RunStatus', {
   id: t.u64(),
+  sandboxId: t.u64(),
   state: executionState,
   error: t.string().optional(),
   hasOutput: t.bool(),
@@ -153,8 +154,14 @@ export const myExecutions = spacetimedb.view(
     )) {
       if (sandbox.state.tag === 'Deleted') continue;
       for (const run of ctx.db.daytona.execution.sandboxId.filter(sandbox.id)) {
-        const { id, state, error, finishedAt, commandId } = run;
-        rows.push({ id, state, error, hasOutput: !!finishedAt && !!commandId });
+        const { id, sandboxId, state, error, finishedAt, commandId } = run;
+        rows.push({
+          id,
+          sandboxId,
+          state,
+          error,
+          hasOutput: !!finishedAt && !!commandId,
+        });
       }
     }
     return rows;
@@ -235,7 +242,9 @@ It returns:
 - `runPython(tx, { owner, sandboxId, requestKey, code })` runs Python source
   with `python3 -c` and returns the command ID. The image needs `python3`.
 - `cancelExecution(tx, { owner, executionId })` stops a queued or running
-  command. The sandbox and its files stay available.
+  command. The sandbox and its files stay available. If Daytona reports a
+  `SIGKILL` and the Stop response was lost, the command shows `Failed` because
+  the cause is uncertain.
 - `getCommandOutput(ctx, apiKey, { owner, executionId })` returns
   `{ output, truncated }` for a finished command, read from Daytona. Output is
   limited to 16,384 characters and is not stored in SpacetimeDB, so it is gone

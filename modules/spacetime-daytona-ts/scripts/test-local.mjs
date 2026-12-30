@@ -272,7 +272,9 @@ try {
   poll(2);
   for (const [mode, expected] of [
     ['normal', 6],
-    ['lost_stop', 6],
+    ['lost_stop', 4],
+    ['delayed_stop', 6],
+    ['missed_stop', 4],
     ['finished_first', 3],
     ['killed_first', 4],
     ['timeout', 4],

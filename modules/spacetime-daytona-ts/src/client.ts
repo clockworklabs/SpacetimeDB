@@ -403,24 +403,24 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       } else {
         command = service.command(base, tag, row.commandId);
       }
-      let stopped = row.cancelSent;
+      let stopped = row.cancelAcknowledged;
       if (row.cancelRequested && !command.terminal) {
-        // Keep the attempt across a lost reply or a worker restart.
+        // Check the claim again before sending Stop.
         if (
           !updateExecution(ctx, row, {
             commandId: command.id,
-            cancelSent: true,
             checkAt: row.checkAt,
           })
         )
           return;
-        stopped = service.cancel(base, tag, command.id);
-        // A different signal can win the race with Stop. Keep Daytona's answer
-        // if the next status check fails.
+        // A repeat Stop can return an empty list after Daytona accepted the first one.
+        stopped =
+          service.cancel(base, tag, command.id) || row.cancelAcknowledged;
         if (
-          !stopped &&
+          stopped &&
+          !row.cancelAcknowledged &&
           !updateExecution(ctx, row, {
-            cancelSent: false,
+            cancelAcknowledged: true,
             checkAt: row.checkAt,
           })
         )
@@ -469,7 +469,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
           error: errorCode(error),
           checkAt: later(
             tx.timestamp,
-            !row.cancelSent && current.cancelSent ? 3n * SECOND : 30n * SECOND
+            current.cancelRequested ? 3n * SECOND : 30n * SECOND
           ),
         });
       });
@@ -517,7 +517,7 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
       command: input.command,
       python,
       cancelRequested: false,
-      cancelSent: false,
+      cancelAcknowledged: false,
       commandId: undefined,
       state: { tag: 'Queued' },
       exitCode: undefined,

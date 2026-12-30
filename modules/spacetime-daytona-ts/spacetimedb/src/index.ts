@@ -195,6 +195,12 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
         }
         if (path.endsWith('/processes:kill')) {
           const process = state.commands.find(c => c.tag === body.tag)!;
+          if (row.mode === 'delayed_stop' || row.mode === 'missed_stop') {
+            const missed = row.mode === 'missed_stop';
+            row.mode = 'killed_first';
+            if (missed) return result({}, 200, true);
+            return result({ processIds: [process.id] });
+          }
           process.state = 'terminal';
           if (row.mode === 'finished_first') {
             process.exitCode = 0;
