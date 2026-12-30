@@ -46,6 +46,15 @@ test('chat sends only the fields given', () => {
   });
 });
 
+test('rejects unsafe seeds before sending a rounded value', () => {
+  const { ai, fetch } = aiWithReply({});
+  const request = { model: 'a/b', messages: [user] };
+  const seed = Number.MAX_SAFE_INTEGER + 1;
+  expect(() => ai.chat({ ...request, seed })).toThrow('safe integer');
+  expect(() => ai.chat({ ...request, extra: { seed } })).toThrow('safe integer');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test('tool calls go back into the conversation', () => {
   const message = {
     role: 'assistant',

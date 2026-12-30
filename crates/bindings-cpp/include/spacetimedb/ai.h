@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -11,9 +12,11 @@
 
 #include "spacetimedb/bsatn/result.h"
 #include "spacetimedb/http.h"
-#include "spacetimedb/json.h"
+#include "spacetimedb/third_party/nlohmann/json.hpp"
 
 namespace SpacetimeDB {
+using Json = nlohmann::ordered_json;
+
 namespace ai {
 
 struct AiError {
@@ -124,84 +127,90 @@ namespace detail {
 
 inline AiError upstream_error(std::string message) { return {"upstream_error", std::move(message)}; }
 
+// Wasm modules have exceptions disabled. Invalid provider data must return an error.
+inline Json parse_json(std::string_view text) {
+    bool too_deep = false;
+    auto result = Json::parse(text, [&](int depth, Json::parse_event_t, Json&) {
+        if (depth >= 32) too_deep = true;
+        return !too_deep;
+    }, false);
+    return too_deep || result.is_discarded() ? Json() : std::move(result);
+}
+
+inline const Json& field(const Json& object, const char* key) {
+    static const Json missing;
+    auto it = object.find(key);
+    return it == object.end() ? missing : *it;
+}
+
+inline std::optional<std::string> text(const Json& value) {
+    if (auto str = value.get_ptr<const std::string*>()) return *str;
+    return std::nullopt;
+}
+
+inline double number(const Json& value, double fallback = 0) {
+    return value.is_number() ? value.get<double>() : fallback;
+}
+
 template <typename T>
 void set_if(Json& object, const char* key, const std::optional<T>& value) {
-    if (value) object.set(key, *value);
-}
-
-template <typename T, typename F>
-Json array_of(const std::vector<T>& values, F to_json) {
-    std::vector<Json> items;
-    for (const auto& value : values) items.push_back(to_json(value));
-    return Json::array(std::move(items));
-}
-
-inline Json strings(const std::vector<std::string>& values) {
-    return array_of(values, [](const std::string& value) { return Json(value); });
-}
-
-inline void add_extra(Json& body, const std::optional<Json>& extra) {
-    if (!extra) return;
-    for (const auto& [name, value] : extra->members()) body.set(name, value);
+    if (value) object[key] = *value;
 }
 
 inline Json message_json(const ChatMessage& message) {
     static const char* const roles[] = {"system", "user", "assistant", "tool"};
-    Json content = message.parts ? *message.parts : message.content ? Json(*message.content) : Json();
-    Json json = Json::object({{"role", roles[static_cast<int>(message.role)]}, {"content", content}});
-    if (!message.tool_calls.empty()) {
-        json.set("tool_calls", array_of(message.tool_calls, [](const ToolCall& call) {
-                     Json function = Json::object({{"name", call.name}, {"arguments", call.arguments}});
-                     return Json::object({{"id", call.id}, {"type", "function"}, {"function", function}});
-                 }));
+    Json json = {{"role", roles[static_cast<int>(message.role)]},
+                 {"content", message.parts ? *message.parts : message.content ? Json(*message.content) : Json()}};
+    for (const auto& call : message.tool_calls) {
+        json["tool_calls"].push_back({{"id", call.id}, {"type", "function"},
+                                      {"function", {{"name", call.name}, {"arguments", call.arguments}}}});
     }
     set_if(json, "tool_call_id", message.tool_call_id);
     return json;
 }
 
 inline Json chat_body(const ChatRequest& request) {
-    Json body = Json::object({{"model", request.model}, {"messages", array_of(request.messages, message_json)}});
+    Json body = {{"model", request.model}, {"messages", Json::array()}};
+    for (const auto& message : request.messages) body["messages"].push_back(message_json(message));
     set_if(body, "temperature", request.temperature);
     set_if(body, "max_completion_tokens", request.max_completion_tokens);
-    if (request.stop) body.set("stop", strings(*request.stop));
+    set_if(body, "stop", request.stop);
     set_if(body, "seed", request.seed);
     if (request.tools) {
-        body.set("tools", array_of(*request.tools, [](const Tool& tool) {
-                     Json function = Json::object({{"name", tool.name}, {"parameters", tool.parameters}});
-                     set_if(function, "description", tool.description);
-                     return Json::object({{"type", "function"}, {"function", function}});
-                 }));
+        body["tools"] = Json::array();
+        for (const auto& tool : *request.tools) {
+            Json function = {{"name", tool.name}, {"parameters", tool.parameters}};
+            set_if(function, "description", tool.description);
+            body["tools"].push_back({{"type", "function"}, {"function", std::move(function)}});
+        }
     }
     if (const auto& choice = request.tool_choice) {
-        Json function = Json::object({{"name", choice->value}});
-        body.set("tool_choice",
-                 choice->is_name ? Json::object({{"type", "function"}, {"function", function}}) : Json(choice->value));
+        body["tool_choice"] = choice->is_name ? Json{{"type", "function"}, {"function", {{"name", choice->value}}}}
+                                              : Json(choice->value);
     }
     set_if(body, "response_format", request.response_format);
-    add_extra(body, request.extra);
+    if (request.extra && request.extra->is_object()) body.update(*request.extra);
     return body;
 }
 
 inline Json embed_body(const EmbedRequest& request) {
-    Json body = Json::object({{"model", request.model}, {"input", strings(request.input)}});
+    Json body = {{"model", request.model}, {"input", request.input}};
     set_if(body, "dimensions", request.dimensions);
-    add_extra(body, request.extra);
+    if (request.extra && request.extra->is_object()) body.update(*request.extra);
     return body;
 }
 
-inline double usage(const Json& body, const char* name) { return body["usage"][name].as_number().value_or(0); }
-
-inline uint64_t token_count(const Json& body, const char* name) {
-    double count = usage(body, name);
+inline uint64_t token_count(const Json& value) {
+    double count = number(value);
     return count > 0 && count < 1e18 ? static_cast<uint64_t>(count) : 0;
 }
 
 inline ChatUsage chat_usage(const Json& body, ChatUsage previous = {}) {
-    const auto& fields = body["usage"];
-    if (!fields["prompt_tokens"].is_null()) previous.prompt_tokens = token_count(body, "prompt_tokens");
-    if (!fields["completion_tokens"].is_null()) previous.completion_tokens = token_count(body, "completion_tokens");
-    if (!fields["energy_tev"].is_null()) previous.energy_tev = usage(body, "energy_tev");
-    if (!fields["billing_pending"].is_null()) previous.billing_pending = fields["billing_pending"].is_true();
+    const auto& fields = field(body, "usage");
+    if (auto& v = field(fields, "prompt_tokens"); !v.is_null()) previous.prompt_tokens = token_count(v);
+    if (auto& v = field(fields, "completion_tokens"); !v.is_null()) previous.completion_tokens = token_count(v);
+    if (auto& v = field(fields, "energy_tev"); !v.is_null()) previous.energy_tev = number(v);
+    if (auto& v = field(fields, "billing_pending"); !v.is_null()) previous.billing_pending = v == true;
     return previous;
 }
 
@@ -213,24 +222,30 @@ inline bool has_output(const ChatReply& reply) {
 }
 
 inline AiResult<ChatReply> parse_chat_reply(Json body) {
-    const auto& choices = body["choices"].items();
-    if (choices.size() != 1 || !choices[0]["message"].is_object()) {
+    const auto& choices = field(body, "choices");
+    if (!choices.is_array() || choices.size() != 1 || !field(choices.front(), "message").is_object()) {
         return AiResult<ChatReply>::err(upstream_error("The provider returned no message."));
     }
-    const Json& message = choices[0]["message"];
+    const auto& choice = choices.front();
+    const auto& message = field(choice, "message");
+    const auto& reason = field(choice, "finish_reason");
     ChatReply reply{
-        .text = message["content"].as_string(),
-        .finish_reason = choices[0]["finish_reason"].as_string().value_or(""),
+        .text = text(field(message, "content")),
+        .finish_reason = text(reason).value_or(""),
         .usage = chat_usage(body),
     };
-    for (const auto& call : message["tool_calls"].items()) {
-        reply.tool_calls.push_back({call["id"].as_string().value_or(""),
-                                    call["function"]["name"].as_string().value_or(""),
-                                    call["function"]["arguments"].as_string().value_or("")});
+    const auto& tools = field(message, "tool_calls");
+    if (!tools.is_null() && !tools.is_array())
+        return AiResult<ChatReply>::err(upstream_error("Invalid tool calls."));
+    for (const auto& call : tools) {
+        const auto& function = field(call, "function");
+        reply.tool_calls.push_back({text(field(call, "id")).value_or(""),
+                                    text(field(function, "name")).value_or(""),
+                                    text(field(function, "arguments")).value_or("")});
     }
-    if (!has_output(reply) || reply.finish_reason == "error" ||
-        (!choices[0]["index"].is_null() && choices[0]["index"].as_number() != 0) ||
-        (!choices[0]["finish_reason"].is_null() && reply.finish_reason.find_first_not_of(" \r\n\t") == std::string::npos))
+    const auto& index = field(choice, "index");
+    if (!has_output(reply) || reply.finish_reason == "error" || (!index.is_null() && index != 0) ||
+        (!reason.is_null() && reply.finish_reason.find_first_not_of(" \r\n\t") == std::string::npos))
         return AiResult<ChatReply>::err(upstream_error("Invalid chat reply."));
     reply.body = std::move(body);
     return AiResult<ChatReply>::ok(std::move(reply));
@@ -238,15 +253,17 @@ inline AiResult<ChatReply> parse_chat_reply(Json body) {
 
 inline AiResult<EmbedReply> parse_embed_reply(Json body) {
     auto error = AiResult<EmbedReply>::err(upstream_error("The provider returned no embeddings."));
-    if (body["data"].items().empty()) return error;
-    EmbedReply reply{.usage = {token_count(body, "prompt_tokens"), usage(body, "energy_tev"), body["usage"]["billing_pending"].is_true()}};
-    for (const auto& item : body["data"].items()) {
-        if (item["embedding"].items().empty()) return error;
+    const auto& data = field(body, "data");
+    if (!data.is_array() || data.empty()) return error;
+    auto usage = chat_usage(body);
+    EmbedReply reply{.usage = {usage.prompt_tokens, usage.energy_tev, usage.billing_pending}};
+    for (const auto& item : data) {
+        const auto& values = field(item, "embedding");
+        if (!values.is_array() || values.empty()) return error;
         std::vector<float> embedding;
-        for (const auto& value : item["embedding"].items()) {
-            auto number = value.as_number();
-            if (!number) return error;
-            embedding.push_back(static_cast<float>(*number));
+        for (const auto& value : values) {
+            if (!value.is_number()) return error;
+            embedding.push_back(value.get<float>());
         }
         reply.embeddings.push_back(std::move(embedding));
     }
@@ -260,7 +277,7 @@ inline HttpRequest make_request(const std::string& path, const Json& body,
     HttpRequest request;
     request.uri = "https://ai.spacetime.internal/v1/" + path;
     request.method = HttpMethod::post();
-    request.body = HttpBody::from_string(body.dump());
+    request.body = HttpBody::from_string(body.dump(-1, ' ', false, Json::error_handler_t::replace));
     if (openrouter_key) {
         request.uri = "https://openrouter.ai/api/v1/" + path;
         request.headers = {{"authorization", "Bearer " + *openrouter_key}, {"content-type", "application/json"}};
@@ -280,19 +297,19 @@ inline std::string openrouter_error_code(double status) {
 }
 
 inline AiError reply_error(const Json& error, uint16_t status_code, bool from_openrouter) {
-    std::string message = error["message"].as_string().value_or("The AI call failed.");
+    std::string message = text(field(error, "message")).value_or("The AI call failed.");
     if (from_openrouter) {
         // OpenRouter can report an error in a 200 reply. Its code is then the real status.
-        double status = error["code"].as_number().value_or(status_code);
+        double status = number(field(error, "code"), status_code);
         return {openrouter_error_code(status), "OpenRouter: " + message};
     }
-    return {error["code"].as_string().value_or("upstream_error"), message};
+    return {text(field(error, "code")).value_or("upstream_error"), message};
 }
 
 inline AiResult<Json> parse_response(const HttpResponse& response, bool from_openrouter) {
-    Json reply = Json::parse(response.body.to_string_utf8_lossy()).value_or(Json());
-    const Json& error = reply["error"];
-    if (response.status_code >= 200 && response.status_code < 300 && !error.is_object()) {
+    Json reply = parse_json(response.body.to_string_utf8_lossy());
+    const Json& error = field(reply, "error");
+    if (response.status_code >= 200 && response.status_code < 300 && reply.is_object() && error.is_null()) {
         return AiResult<Json>::ok(std::move(reply));
     }
     return AiResult<Json>::err(reply_error(error, response.status_code, from_openrouter));
@@ -300,8 +317,8 @@ inline AiResult<Json> parse_response(const HttpResponse& response, bool from_ope
 
 inline std::optional<AiError> check_options(const ChatRequest& request) {
     if (request.extra) {
-        for (const auto& [key, value] : request.extra->members()) {
-            if (key == "stream" || (key == "n" && !value.is_null() && value.as_number() != 1)) {
+        for (const auto& [key, value] : request.extra->items()) {
+            if (key == "stream" || (key == "n" && !value.is_null() && value != 1)) {
                 return AiError{"invalid_request", "Use chat_stream for streaming and request one choice."};
             }
         }
@@ -378,37 +395,43 @@ public:
                 close();
                 break;
             }
-            auto parsed = Json::parse(data);
-            if (!parsed) return fail(detail::upstream_error("Invalid chat event."));
-            reply_.body = std::move(*parsed);
+            reply_.body = detail::parse_json(data);
             const auto& chunk = reply_.body;
-            if (!chunk["error"].is_null()) return fail(detail::reply_error(chunk["error"], 502, direct_));
-            if (chunk["usage"].is_object()) reply_.usage = detail::chat_usage(chunk, reply_.usage);
-            const auto& choices = chunk["choices"].items();
-            if (!chunk["choices"].is_array() || choices.size() > 1)
+            using detail::field;
+            if (!chunk.is_object()) return fail(detail::upstream_error("Invalid chat event."));
+            if (const auto& error = field(chunk, "error"); !error.is_null())
+                return fail(detail::reply_error(error, 502, direct_));
+            reply_.usage = detail::chat_usage(chunk, reply_.usage);
+            const auto& choices = field(chunk, "choices");
+            if (!choices.is_array() || choices.size() > 1)
                 return fail(detail::upstream_error("Invalid chat choice."));
             if (choices.empty()) continue;
             const auto& choice = choices.front();
-            if (!reply_.finish_reason.empty() || !choice.is_object() || (!choice["index"].is_null() && choice["index"].as_number() != 0))
+            const auto& choice_index = field(choice, "index");
+            if (!reply_.finish_reason.empty() || !choice.is_object() || (!choice_index.is_null() && choice_index != 0))
                 return fail(detail::upstream_error("Invalid chat choice."));
-            if (!choice["finish_reason"].is_null()) {
-                auto reason = choice["finish_reason"].as_string().value_or("");
+            if (const auto& finish = field(choice, "finish_reason"); !finish.is_null()) {
+                auto reason = detail::text(finish).value_or("");
                 if (reason == "error" || reason.find_first_not_of(" \r\n\t") == std::string::npos)
                     return fail(detail::upstream_error("Invalid finish reason."));
                 reply_.finish_reason = std::move(reason);
             }
-            const auto& delta = choice["delta"];
-            for (const auto& part : delta["tool_calls"].items()) {
-                auto index = part["index"].as_number().value_or(-1);
+            const auto& delta = field(choice, "delta");
+            const auto& tools = field(delta, "tool_calls");
+            if (!tools.is_null() && !tools.is_array())
+                return fail(detail::upstream_error("Invalid tool calls."));
+            for (const auto& part : tools) {
+                auto index = detail::number(field(part, "index"), -1);
                 if (index < 0 || index > reply_.tool_calls.size() || std::floor(index) != index)
                     return fail(detail::upstream_error("Invalid tool call index."));
                 if (index == reply_.tool_calls.size()) reply_.tool_calls.emplace_back();
                 auto& call = reply_.tool_calls[static_cast<size_t>(index)];
-                call.id += part["id"].as_string().value_or("");
-                call.name += part["function"]["name"].as_string().value_or("");
-                call.arguments += part["function"]["arguments"].as_string().value_or("");
+                const auto& function = field(part, "function");
+                call.id += detail::text(field(part, "id")).value_or("");
+                call.name += detail::text(field(function, "name")).value_or("");
+                call.arguments += detail::text(field(function, "arguments")).value_or("");
             }
-            if (auto text = delta["content"].as_string(); text && !text->empty()) {
+            if (auto text = detail::text(field(delta, "content")); text && !text->empty()) {
                 if (!reply_.text) reply_.text.emplace();
                 *reply_.text += *text;
                 return Next::ok(std::move(text));
@@ -447,7 +470,7 @@ public:
         using Result = AiResult<ChatStream>;
         if (auto error = detail::check_options(request)) return Result::err(*error);
         auto body = detail::chat_body(request);
-        body.set("stream", true);
+        body["stream"] = true;
         auto opened = http_.send_streaming(detail::make_request("chat/completions", body, openrouter_key_));
         if (!opened.is_ok()) return Result::err(detail::upstream_error(opened.error()));
         auto& stream = opened.value();
@@ -471,16 +494,16 @@ public:
                 bytes.append(chunk.value().begin(), chunk.value().end());
                 if (bytes.size() > 1024 * 1024) return Result::err(detail::upstream_error("Response too large."));
             }
-            auto reply = Json::parse(bytes).value_or(Json());
-            return Result::err(detail::reply_error(reply["error"], response.status_code, openrouter_key_.has_value()));
+            auto reply = detail::parse_json(bytes);
+            return Result::err(detail::reply_error(detail::field(reply, "error"), response.status_code, openrouter_key_.has_value()));
         }
         return Result::ok(ChatStream(std::move(stream), openrouter_key_.has_value()));
     }
 
     AiResult<EmbedReply> embed(const EmbedRequest& request) {
         auto body = detail::embed_body(request);
-        const auto& format = body["encoding_format"];
-        if (!format.is_null() && format.as_string() != "float")
+        const auto& format = detail::field(body, "encoding_format");
+        if (!format.is_null() && format != "float")
             return AiResult<EmbedReply>::err({"invalid_request", "Only float embeddings are supported."});
         auto reply = post("embeddings", body);
         return reply.is_ok() ? detail::parse_embed_reply(std::move(reply.unwrap()))

@@ -119,6 +119,9 @@ function chatBody(req: ChatRequest) {
         : tool_choice,
     ...extra,
   };
+  if (body.seed != null && !Number.isSafeInteger(body.seed)) {
+    throw new AiError('invalid_request', 'The seed must be a safe integer.');
+  }
   if ('stream' in body || (body.n != null && body.n !== 1)) {
     throw new AiError(
       'invalid_request',

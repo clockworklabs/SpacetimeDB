@@ -6,11 +6,17 @@
 using namespace SpacetimeDB;
 using namespace SpacetimeDB::ai;
 
-static Json json(std::string_view text) { return Json::parse(text).value(); }
+static Json json(std::string_view text) { return Json::parse(text); }
 
 TEST_CASE(ai_request_has_only_the_fields_set) {
     ChatRequest request{.model = "a/b", .messages = {ChatMessage::user("hi")}};
     ASSERT_EQ(std::string(R"({"model":"a/b","messages":[{"role":"user","content":"hi"}]})"),
+              ai::detail::chat_body(request).dump());
+}
+
+TEST_CASE(ai_preserves_integer_seeds) {
+    ChatRequest request{.model = "a/b", .seed = 9007199254740993LL};
+    ASSERT_EQ(std::string(R"({"model":"a/b","messages":[],"seed":9007199254740993})"),
               ai::detail::chat_body(request).dump());
 }
 
@@ -129,7 +135,7 @@ extern "C" Status procedure_http_request(const uint8_t*, size_t, const uint8_t*,
 }
 
 extern "C" Status procedure_http_stream_open(const uint8_t*, size_t, const uint8_t* body, size_t len, BytesSource out[2]) {
-    ASSERT_TRUE(json(std::string_view(reinterpret_cast<const char*>(body), len))["stream"].is_true());
+    ASSERT_TRUE(json(std::string_view(reinterpret_cast<const char*>(body), len))["stream"] == true);
     ++opens;
     offset = 0;
     out[0] = BytesSource{1};
@@ -173,24 +179,24 @@ TEST_CASE(ai_stream_cases) {
     Ai ai;
     for (bool split_bytes : {false, true}) {
         split = split_bytes;
-        for (const auto& test : fixtures.items()) {
+        for (const auto& test : fixtures) {
             events = ": ping\r\n\r\n";
-            for (const auto& event : test["events"].items()) events += "data: " + event.as_string().value() + "\r\n\r\n";
+            for (const auto& event : test["events"]) events += "data: " + event.get<std::string>() + "\r\n\r\n";
             auto opened = ai.chat_stream({});
             ASSERT_TRUE(opened.is_ok());
             auto stream = std::move(opened.unwrap());
-            if (test["text"].as_string()) {
+            if (test.contains("text")) {
                 auto fragment = stream.next();
                 ASSERT_EQ(std::string("Hi 🌍"), fragment.unwrap().value());
                 if (split) ASSERT_TRUE(offset < events.size());
             }
             auto answer = stream.reply();
-            if (auto error = test["error"].as_string()) {
+            if (test.contains("error")) {
                 ASSERT_TRUE(answer.is_err());
-                ASSERT_EQ(*error, answer.unwrap_err().code);
-            } else if (auto text = test["text"].as_string()) {
+                ASSERT_EQ(test["error"].get<std::string>(), answer.unwrap_err().code);
+            } else if (test.contains("text")) {
                 const auto& reply = answer.unwrap();
-                ASSERT_EQ(*text, reply.text.value());
+                ASSERT_EQ(test["text"].get<std::string>(), reply.text.value());
                 ASSERT_EQ(std::string("{}"), reply.tool_calls.at(0).arguments);
                 ASSERT_EQ(2.0, reply.usage.energy_tev);
                 ASSERT_TRUE(reply.usage.prompt_tokens == 3 && reply.usage.completion_tokens == 4);
@@ -208,10 +214,38 @@ TEST_CASE(ai_rejects_empty_or_failed_replies) {
     ASSERT_TRUE(ai::detail::parse_embed_reply(json(R"({"data":[{"embedding":[]}]})")).is_err());
 }
 
+TEST_CASE(ai_handles_missing_fields_and_malformed_json) {
+    using ai::detail::field;
+    using ai::detail::parse_json;
+    const auto object = parse_json(R"({"text":"\ud83c\udf0d"})");
+    ASSERT_EQ(std::string("🌍"), field(object, "text").get<std::string>());
+    ASSERT_TRUE(field(field(object, "missing"), "nested").is_null());
+    for (auto bad : {"", "{", "[1,]", "true false", "1e999", R"("\ud83dx")", R"("\ude00")"}) {
+        ASSERT_TRUE(parse_json(bad).is_null());
+    }
+}
+
+TEST_CASE(ai_limits_reply_depth) {
+    auto nested = [](int depth) { return std::string(depth, '[') + std::string(depth, ']'); };
+    ASSERT_TRUE(ai::detail::parse_json(nested(32)).is_array());
+    ASSERT_TRUE(ai::detail::parse_json(nested(33)).is_null());
+}
+
 TEST_CASE(ai_rejects_invalid_utf8) {
     for (auto bytes : {"\x80", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82"}) {
-        ASSERT_TRUE(!Json::parse(std::string("\"") + bytes + "\""));
+        ASSERT_TRUE(ai::detail::parse_json(std::string("\"") + bytes + "\"").is_null());
     }
+}
+
+TEST_CASE(ai_rejects_wrong_json_types_without_trapping) {
+    for (auto bad : {"42", "null", R"({"choices":[1]})", R"({"choices":[{"message":{"content":7}}]})",
+                     R"({"choices":[{"message":{"tool_calls":[{"function":false}]}}]})"}) {
+        ASSERT_TRUE(ai::detail::parse_chat_reply(json(bad)).is_err());
+    }
+    events = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[null]}}]}\n\n";
+    json_response = false;
+    auto opened = Ai{}.chat_stream({});
+    ASSERT_TRUE(opened.unwrap().next().is_err());
 }
 
 TEST_CASE(ai_stream_closes_once) {
