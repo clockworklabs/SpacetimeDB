@@ -942,7 +942,8 @@ function joinColony(): void {
     toast('Use a raw key or a share link with #key=...', 'error');
     return;
   }
-  location.href = shareLink(key);
+  history.replaceState(null, '', shareLink(key));
+  location.reload();
 }
 
 function registerUiHandlers(): void {

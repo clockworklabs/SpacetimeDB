@@ -91,6 +91,27 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
     updatedAt: tx.timestamp,
   });
 
+  const row = tx.db.world.insert({
+    ownerSubject,
+    gridId: grid.id,
+    name: 'Colony',
+    createdAt: tx.timestamp,
+    updatedAt: tx.timestamp,
+  });
+  seedGrid(tx, grid.id, ownerSubject);
+  insertEvent(
+    tx,
+    ownerSubject,
+    '',
+    'colony.created',
+    true,
+    'created',
+    'Colony founded'
+  );
+  return row;
+}
+
+function seedGrid(tx: Tx, gridId: bigint, ownerSubject: string): void {
   const seedCells = [
     [2, 1, 'grass'],
     [3, 1, 'grass'],
@@ -104,7 +125,7 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
   for (const [x, y, terrain] of seedCells) {
     tx.db.grid.cellState.insert({
       id: 0n,
-      gridId: grid.id,
+      gridId,
       x,
       y,
       cost: terrainCost[terrain],
@@ -114,7 +135,7 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
 
   tx.db.grid.gridEntity.insert({
     id: 0n,
-    gridId: grid.id,
+    gridId,
     ownerUserId: ownerSubject,
     x: 5,
     y: 3,
@@ -124,35 +145,6 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
     createdAt: tx.timestamp,
     updatedAt: tx.timestamp,
   });
-
-  const row = tx.db.world.insert({
-    ownerSubject,
-    gridId: grid.id,
-    name: 'Colony',
-    createdAt: tx.timestamp,
-    updatedAt: tx.timestamp,
-  });
-  insertEvent(
-    tx,
-    ownerSubject,
-    '',
-    'colony.created',
-    true,
-    'created',
-    'Colony founded'
-  );
-  return row;
-}
-
-function deleteWorldTx(tx: Tx, ownerSubject: string): void {
-  const existing = tx.db.world.ownerSubject.find(ownerSubject);
-  if (!existing) return;
-  gridSubmodule.deleteGrid(
-    tx.as.grid,
-    { gridId: existing.gridId },
-    ownerSubject
-  );
-  tx.db.world.delete(existing);
 }
 
 function insertEvent(
@@ -499,8 +491,16 @@ export const ensureWorld = spacetimedb.procedure(
 
 export const resetWorld = spacetimedb.reducer({}, ctx => {
   const ownerSubject = senderSubject(ctx);
-  deleteWorldTx(ctx, ownerSubject);
-  ensureWorldTx(ctx, ownerSubject);
+  const world = ctx.db.world.ownerSubject.find(ownerSubject);
+  if (world) {
+    // Keep the grid ID so connected clients keep their subscriptions.
+    ctx.db.grid.cellState.gridId.delete(world.gridId);
+    ctx.db.grid.gridEntity.gridId.delete(world.gridId);
+    seedGrid(ctx, world.gridId, ownerSubject);
+    ctx.db.world.ownerSubject.update({ ...world, updatedAt: ctx.timestamp });
+  } else {
+    ensureWorldTx(ctx, ownerSubject);
+  }
   insertEvent(
     ctx,
     ownerSubject,

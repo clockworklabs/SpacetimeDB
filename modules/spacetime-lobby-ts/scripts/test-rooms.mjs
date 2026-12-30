@@ -11,6 +11,7 @@ import {
 } from '../example/spacetimedb/src/index.ts';
 import { TicketStatus } from '../src/submodule/schema.ts';
 import {
+  cancelTicketForSubject,
   joinQueueForSubject,
   joinRankedQueueForSubject,
   joinRoomForSubject,
@@ -155,16 +156,20 @@ throwsCode(
   'lobby.invalid_match_size'
 );
 
+const queued = rated('cancel', ' pilot ');
+cancelTicketForSubject(tx, { ticketId: queued.ticketId, subject: ' pilot ' });
+assert.equal(ticket(queued.ticketId).status.tag, 'Cancelled');
+
 // A ranked match runs, and a player who left still receives the result.
 at(1);
-rated('duel', 'alice');
+rated('duel', ' alice ');
 const duel = rated('duel', 'bob');
 assert.notEqual(duel.roomId, undefined);
-joinRoomForSubject(tx, { roomId: duel.roomId, subject: 'alice' });
+joinRoomForSubject(tx, { roomId: duel.roomId, subject: ' alice ' });
 assert.equal(room(duel.roomId).status.tag, 'Ready');
 joinRoomForSubject(tx, { roomId: duel.roomId, subject: 'bob' });
 assert.equal(room(duel.roomId).status.tag, 'Active');
-leaveRoomForSubject(tx, { roomId: duel.roomId, subject: 'bob' });
+leaveRoomForSubject(tx, { roomId: duel.roomId, subject: ' bob ' });
 assert.equal(room(duel.roomId).status.tag, 'Active');
 reportMatchResult(tx, { roomId: duel.roomId, winnerSubject: 'alice' });
 assert.equal(room(duel.roomId).status.tag, 'Closed');

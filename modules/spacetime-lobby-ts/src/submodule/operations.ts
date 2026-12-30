@@ -86,6 +86,10 @@ function normalizeName(value: string, code: string, max: number): string {
   return out;
 }
 
+function normalizeSubject(subject: string): string {
+  return normalizeName(subject, errors.invalidSubject, MAX_SUBJECT_LENGTH);
+}
+
 function validateAttributesJson(value: string | undefined): string | undefined {
   const out = value?.trim();
   if (!out) return undefined;
@@ -162,7 +166,7 @@ function seatsForRoom(ctx: WriteCtx, roomId: bigint) {
 function findSeat(ctx: WriteCtx, roomId: bigint, subject: string) {
   for (const seat of ctx.db.lobbyRoomSeat.byRoomSubject.filter([
     roomId,
-    subject,
+    normalizeSubject(subject),
   ]))
     return seat;
   return undefined;
@@ -249,11 +253,7 @@ function enqueue(
 ): JoinQueueResult {
   const config = getConfig(ctx);
   const pool = normalizeName(args.pool, errors.invalidPool, MAX_POOL_LENGTH);
-  const subject = normalizeName(
-    args.subject,
-    errors.invalidSubject,
-    MAX_SUBJECT_LENGTH
-  );
+  const subject = normalizeSubject(args.subject);
   const matchSize = args.matchSize;
   if (
     !Number.isInteger(matchSize) ||
@@ -445,7 +445,8 @@ export function cancelTicketForSubject(
   );
   const ticket = ctx.db.lobbyQueueTicket.ticketId.find(ticketId);
   if (!ticket) fail(errors.ticketNotFound);
-  if (ticket.subject !== args.subject) fail(errors.notTicketOwner);
+  if (ticket.subject !== normalizeSubject(args.subject))
+    fail(errors.notTicketOwner);
   if (ticket.status.tag !== TicketStatus.Queued.tag) {
     fail(errors.ticketNotQueued);
   }
@@ -733,11 +734,7 @@ export const setRating: ReducerExport<
 > = spacetimedb.reducer(setRatingArgs, (ctx, args) => {
   requireAdmin(ctx);
   const pool = normalizeName(args.pool, errors.invalidPool, MAX_POOL_LENGTH);
-  const subject = normalizeName(
-    args.subject,
-    errors.invalidSubject,
-    MAX_SUBJECT_LENGTH
-  );
+  const subject = normalizeSubject(args.subject);
   if (args.rating < MIN_RATING || args.rating > MAX_RATING) {
     fail(errors.invalidRating);
   }
