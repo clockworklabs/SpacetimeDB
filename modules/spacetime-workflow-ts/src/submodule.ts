@@ -116,6 +116,14 @@ const workflowRun: ReturnType<
   typeof table<typeof runColumns, typeof runOptions>
 > = table(runOptions, runColumns);
 
+type StepKind = keyof WorkflowSteps<unknown, unknown>;
+type JournalEntry = {
+  kind: StepKind;
+  inputs?: string;
+  result?: string;
+  error?: string;
+};
+
 const journalOptions = { name: 'workflow_journal', public: false } as const;
 const journalColumns = {
   id: t.u64().primaryKey().autoInc(),
@@ -126,6 +134,8 @@ const journalColumns = {
   result: t.option(t.string()),
   /** Why the step gave up, if it did. */
   error: t.option(t.string()),
+  kind: t.string().default(''),
+  inputs: t.option(t.string()).default(undefined),
 };
 const workflowJournal: ReturnType<
   typeof table<typeof journalColumns, typeof journalOptions>
@@ -154,6 +164,7 @@ const branchColumns = {
   done: t.bool(),
   result: t.option(t.string()),
   error: t.option(t.string()),
+  inputs: t.option(t.string()).default(undefined),
 };
 const workflowBranch: ReturnType<
   typeof table<typeof branchColumns, typeof branchOptions>
@@ -482,6 +493,9 @@ function serialize(value: unknown): string | undefined {
     function (this: Record<string, unknown>, key: string) {
       // The raw value, before JSON.stringify applies any toJSON method.
       const item = this[key];
+      if (item === undefined && Array.isArray(this)) {
+        throw new SenderError(`${failures.unsupportedValue}:undefined`);
+      }
       if (typeof item === 'bigint') return { $bigint: item.toString() };
       if (typeof item === 'number' && !Number.isFinite(item)) {
         throw new SenderError(`${failures.unsupportedValue}:${item}`);
@@ -909,13 +923,15 @@ export function client() {
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     name: string,
-    entry: { result?: string; error?: string }
+    entry: JournalEntry
   ): void {
     ctx.db.workflowJournal.insert({
       id: 0n,
       runId: run.id,
       index: run.stepCount,
       name,
+      kind: entry.kind,
+      inputs: entry.inputs,
       result: entry.result,
       error: entry.error,
     });
@@ -926,7 +942,7 @@ export function client() {
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     name: string,
-    entry: { result?: string; error?: string }
+    entry: JournalEntry
   ): void {
     appendJournal(ctx, run, name, entry);
     const updated = ctx.db.workflowRun.id.update({
@@ -944,7 +960,7 @@ export function client() {
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     name: string,
-    entry: { result?: string },
+    entry: JournalEntry,
     delayMicros: bigint
   ): void {
     appendJournal(ctx, run, name, entry);
@@ -1082,7 +1098,17 @@ export function client() {
           : { ok: true, value: decodeResult(b.result) }
       );
     for (const b of all) ctx.db.workflowBranch.delete(b);
-    advance(ctx, run, run.waitingFor!, { result: serialize(results) }, 0n);
+    advance(
+      ctx,
+      run,
+      run.waitingFor!,
+      {
+        kind: 'runParallel',
+        inputs: all[0].inputs,
+        result: serialize(results),
+      },
+      0n
+    );
   }
 
   /** Run one item of a parallel step, by replaying the function up to it. */
@@ -1094,8 +1120,10 @@ export function client() {
     const claimed = ctx.withTx(tx => {
       requireInternal(tx);
       const run = waitingOnBranches(tx, arg.runId, arg.generation);
-      const row = run ? branchRow(tx, run.id, branch) : undefined;
-      if (!run || !row || row.done) return undefined;
+      if (!run) return undefined;
+      const branches = [...tx.db.workflowBranch.runId.filter(run.id)];
+      const row = branches.find(b => b.branch === branch);
+      if (!row || row.done) return undefined;
       if (!defined.has(run.workflow)) {
         finish(
           tx,
@@ -1114,6 +1142,7 @@ export function client() {
       return {
         run,
         row: updated,
+        inputs: branches.find(b => b.branch === 0)?.inputs,
         lost: row.inFlight,
         journal: journalOf(tx, run.id),
       };
@@ -1132,27 +1161,40 @@ export function client() {
       done = true;
       throw new WorkflowSuspended();
     };
-    // Finished steps return their saved results. Anything else means the code
-    // no longer matches this run, so this item gives up.
-    const replay = (name: string): unknown => {
+    const failReplay = () => {
+      ctx.withTx(tx => {
+        const current = waitingOnBranches(tx, run.id, run.generation);
+        if (!current) return;
+        const active = branchRow(tx, run.id, branch);
+        if (active?.inFlight && active.attempt === row.attempt)
+          finish(tx, current, 'Failed', failures.replayMismatch);
+      });
+    };
+    const mismatch = (): never => {
+      failReplay();
+      return stop();
+    };
+    const replay = (kind: StepKind, name: string, inputs?: string): unknown => {
       if (done) stop();
       const saved = journal[cursor++];
-      if (!saved || saved.name !== name) {
-        settle({ error: failures.replayMismatch });
-        stop();
-      }
-      if (saved!.error !== undefined) {
-        throw new WorkflowStepError(name, saved!.error);
-      }
-      return decodeResult(saved!.result);
+      if (
+        !saved ||
+        saved.kind !== kind ||
+        saved.name !== name ||
+        saved.inputs !== inputs
+      )
+        return mismatch();
+      if (saved.error !== undefined)
+        throw new WorkflowStepError(name, saved.error);
+      return decodeResult(saved.result);
     };
     const steps: WorkflowSteps<Tx, WorkflowProcedureCtx<Tx>> = {
-      tx: <T>(name: string) => replay(name) as T,
-      run: <T>(name: string) => replay(name) as T,
-      sleep: () => void replay('sleep'),
+      tx: <T>(name: string) => replay('tx', name) as T,
+      run: <T>(name: string) => replay('run', name) as T,
+      sleep: () => void replay('sleep', 'sleep'),
       waitForEvent: event => {
         requireEvent(event);
-        return eventValue(event, replay(`wait:${event.name}`));
+        return eventValue(event, replay('waitForEvent', `wait:${event.name}`));
       },
       runParallel<I, T>(
         name: string,
@@ -1167,17 +1209,16 @@ export function client() {
         if (done) stop();
         const index = cursor;
         const step = `${PARALLEL_PREFIX}${name}`;
-        if (index < journal.length) {
-          return replay(step) as WorkflowSettled<T>[];
-        }
+        const inputs = encodeResult(items);
+        if (index < journal.length)
+          return replay('runParallel', step, inputs) as WorkflowSettled<T>[];
         if (
           index !== run.stepCount ||
           step !== run.waitingFor ||
+          inputs !== claimed.inputs ||
           branch >= items.length
-        ) {
-          settle({ error: failures.replayMismatch });
-          return stop();
-        }
+        )
+          return mismatch();
         let retry: WorkflowRetry;
         try {
           retry = stepRetry(workflow, name, options);
@@ -1211,7 +1252,9 @@ export function client() {
           startedBy: run.startedBy,
         };
         try {
-          settle({ result: encodeResult(fn(ctx, items[branch], info)) });
+          // Pass the recorded value so retries also see the same optional fields.
+          const input = (decodeResult(claimed.inputs) as I[])[branch];
+          settle({ result: encodeResult(fn(ctx, input, info)) });
         } catch (caught) {
           if (caught instanceof WorkflowSuspended) throw caught;
           const error = errorText(caught);
@@ -1247,7 +1290,7 @@ export function client() {
     } catch {
       // The function stops at this item, or failed before reaching it.
     }
-    if (!done) settle({ error: failures.replayMismatch });
+    if (!done) failReplay();
   }
 
   function runAttempt<Tx extends WorkflowCtx>(
@@ -1297,7 +1340,11 @@ export function client() {
     };
 
     /** Returns the saved outcome of a step, if it already finished. */
-    const replay = (name: string): { value: unknown } | undefined => {
+    const replay = (
+      kind: StepKind,
+      name: string,
+      inputs?: string
+    ): { value: unknown } | undefined => {
       if (suspended) suspend();
       const index = cursor++;
       const saved = journal[index];
@@ -1305,6 +1352,8 @@ export function client() {
         if (index >= MAX_STEPS) failRun(failures.tooManySteps);
         return undefined;
       }
+      if (saved.kind !== kind || saved.inputs !== inputs)
+        failRun(failures.replayMismatch);
       if (saved.name !== name) {
         failRun(`${failures.replayMismatch}:${index}:${saved.name}:${name}`);
       }
@@ -1314,20 +1363,24 @@ export function client() {
       return { value: decodeResult(saved.result) };
     };
 
-    const giveUp = (name: string, error: string): never => {
+    const giveUp = (kind: StepKind, name: string, error: string): never => {
       commit((tx, run) => {
         recordAttempt(tx, run, name, 'GaveUp', error);
-        commitStep(tx, run, name, { error });
+        commitStep(tx, run, name, { kind, error });
       });
       attempt = 1;
       throw new WorkflowStepError(name, error);
     };
 
     /** The first step that has not finished, after a lost attempt. */
-    const accountForLostAttempt = (name: string, limit: number): void => {
+    const accountForLostAttempt = (
+      kind: StepKind,
+      name: string,
+      limit: number
+    ): void => {
       if (!lost) return;
       lost = false;
-      if (attempt > limit) giveUp(name, failures.stepLost);
+      if (attempt > limit) giveUp(kind, name, failures.stepLost);
       commit((tx, run) => {
         recordAttempt(
           tx,
@@ -1340,6 +1393,7 @@ export function client() {
     };
 
     const handleFailure = (
+      kind: StepKind,
       name: string,
       caught: unknown,
       retry: WorkflowRetry
@@ -1348,7 +1402,7 @@ export function client() {
       const error = errorText(caught);
       // A `SenderError` rejects the step's input, so retrying cannot help.
       if (caught instanceof SenderError || attempt >= retry.maxAttempts) {
-        giveUp(name, error);
+        giveUp(kind, name, error);
       }
       commit((tx, run) => {
         recordAttempt(tx, run, name, 'Failed', error);
@@ -1368,11 +1422,12 @@ export function client() {
     const finishStep = (
       tx: WorkflowCtx,
       run: WorkflowRunRow,
+      kind: StepKind,
       name: string,
       result: string | undefined
     ): void => {
       recordAttempt(tx, run, name, 'Ok');
-      commitStep(tx, run, name, { result });
+      commitStep(tx, run, name, { kind, result });
     };
 
     const steps: WorkflowSteps<Tx, WorkflowProcedureCtx<Tx>> = {
@@ -1381,23 +1436,23 @@ export function client() {
         fn: (tx: Tx, run: WorkflowStepInfo) => T,
         options?: WorkflowStepOptions
       ): T {
-        const saved = replay(name);
+        const saved = replay('tx', name);
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
         // Nothing commits if the host stops during a transaction, so a lost
         // attempt is safe to repeat up to the overall limit.
-        accountForLostAttempt(name, MAX_ATTEMPTS);
+        accountForLostAttempt('tx', name, MAX_ATTEMPTS);
         const stepInfo = info(name);
         try {
           const result = commit((tx, run) => {
             const encoded = encodeResult(fn(tx, stepInfo));
-            finishStep(tx, run, name, encoded);
+            finishStep(tx, run, 'tx', name, encoded);
             return encoded;
           });
           attempt = 1;
           return decodeResult(result) as T;
         } catch (caught) {
-          return handleFailure(name, caught, retry);
+          return handleFailure('tx', name, caught, retry);
         }
       },
       run<T>(
@@ -1405,29 +1460,31 @@ export function client() {
         fn: (ctx: WorkflowProcedureCtx<Tx>, run: WorkflowStepInfo) => T,
         options?: WorkflowStepOptions
       ): T {
-        const saved = replay(name);
+        const saved = replay('run', name);
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
-        accountForLostAttempt(name, retry.maxAttempts);
+        accountForLostAttempt('run', name, retry.maxAttempts);
         try {
           const encoded = encodeResult(fn(ctx, info(name)));
-          commit((tx, run) => finishStep(tx, run, name, encoded));
+          commit((tx, run) => finishStep(tx, run, 'run', name, encoded));
           attempt = 1;
           return decodeResult(encoded) as T;
         } catch (caught) {
-          return handleFailure(name, caught, retry);
+          return handleFailure('run', name, caught, retry);
         }
       },
       sleep(seconds: number): void {
-        if (replay('sleep')) return;
+        if (replay('sleep', 'sleep')) return;
         const delay = BigInt(Math.ceil(seconds)) * ONE_SECOND_MICROS;
-        commit((tx, run) => advance(tx, run, 'sleep', {}, delay));
+        commit((tx, run) =>
+          advance(tx, run, 'sleep', { kind: 'sleep' }, delay)
+        );
         suspend();
       },
       waitForEvent<T>(event: WorkflowEvent<T>): T {
         requireEvent(event);
         const name = `wait:${event.name}`;
-        const saved = replay(name);
+        const saved = replay('waitForEvent', name);
         if (saved) return eventValue(event, saved.value);
         const ready = commit((tx, run) => {
           const index = run.pendingEvents.findIndex(e => e.name === event.name);
@@ -1436,7 +1493,10 @@ export function client() {
             const pendingEvents = run.pendingEvents.filter(
               (_, i) => i !== index
             );
-            commitStep(tx, { ...run, pendingEvents }, name, { result: value });
+            commitStep(tx, { ...run, pendingEvents }, name, {
+              kind: 'waitForEvent',
+              result: value,
+            });
             return { value };
           }
           wait(tx, run, event.name);
@@ -1451,23 +1511,32 @@ export function client() {
         items: readonly I[]
       ): WorkflowSettled<T>[] {
         const label = `${PARALLEL_PREFIX}${name}`;
-        const saved = replay(label);
-        if (saved) return saved.value as WorkflowSettled<T>[];
         if (items.length > MAX_BRANCHES) {
           throw new Error(failures.tooManyBranches);
         }
+        const inputs = encodeResult(items);
+        const saved = replay('runParallel', label, inputs);
+        if (saved) return saved.value as WorkflowSettled<T>[];
         if (items.length === 0) {
-          commit((tx, run) => commitStep(tx, run, label, { result: '[]' }));
+          commit((tx, run) =>
+            commitStep(tx, run, label, {
+              kind: 'runParallel',
+              inputs,
+              result: '[]',
+            })
+          );
           attempt = 1;
           return [];
         }
         commit((tx, run) => {
           const waiting = wait(tx, run, label);
-          items.forEach((_item, branch) => {
+          for (const branch of items.keys()) {
             tx.db.workflowBranch.insert({
               id: 0n,
               runId: run.id,
               branch,
+              // Store one copy of the ordered inputs for all branch retries.
+              inputs: branch === 0 ? inputs : undefined,
               attempt: 0,
               inFlight: false,
               done: false,
@@ -1475,7 +1544,7 @@ export function client() {
               error: undefined,
             });
             schedule(tx, waiting, 0n, branch);
-          });
+          }
         });
         return suspend();
       },
@@ -1672,7 +1741,13 @@ export function client() {
         return false;
       }
       if (run.waitingFor === event.name) {
-        advance(ctx, run, `wait:${event.name}`, { result: encoded }, 0n);
+        advance(
+          ctx,
+          run,
+          `wait:${event.name}`,
+          { kind: 'waitForEvent', result: encoded },
+          0n
+        );
         return true;
       }
       if (run.pendingEvents.length >= MAX_PENDING_EVENTS) {

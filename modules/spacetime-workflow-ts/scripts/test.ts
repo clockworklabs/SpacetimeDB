@@ -40,6 +40,8 @@ let completeFailures = 0;
 // The fixable workflow's charge step fails while this is true.
 let declined = false;
 let skipSleep = false;
+let changeKind = false;
+const items: (string | null | undefined)[] = ['a', 'flaky', 'bad', 'slow'];
 
 const logOf = (ctx: unknown) => (ctx as { appLog: string[] }).appLog;
 
@@ -171,7 +173,8 @@ const w = {
     }
   ),
   changing: workflows.define(db, 'changing', { args: Args }, step => {
-    step.tx('one', () => {});
+    if (changeKind) step.run('one', () => {});
+    else step.tx('one', () => {});
     if (skipSleep) return;
     step.sleep(1);
     step.tx('two', () => {});
@@ -243,19 +246,15 @@ const w = {
     },
     (step, args) => {
       const before = step.tx('before', () => args.count);
-      const results = step.runParallel(
-        'fetch',
-        ['a', 'flaky', 'bad', 'slow'],
-        (_ctx, item, run) => {
-          appLog.push(`${item}:${run.attempt}`);
-          keys.push(run.idempotencyKey);
-          if (item === 'flaky' && run.attempt === 1) throw new Error('flaky');
-          if (item === 'bad') throw new SenderError('bad.item');
-          if (item === 'slow' && run.attempt === 1) onRun();
-          if (item === 'slow' && run.attempt === 2) throw new Error('retry');
-          return { $item: item, big: BigInt(before) + 1n };
-        }
-      );
+      const results = step.runParallel('fetch', items, (_ctx, item, run) => {
+        appLog.push(`${item}:${run.attempt}`);
+        keys.push(run.idempotencyKey);
+        if (item === 'flaky' && run.attempt === 1) throw new Error('flaky');
+        if (item === 'bad') throw new SenderError('bad.item');
+        if (item === 'slow' && run.attempt === 1) onRun();
+        if (item === 'slow' && run.attempt === 2) throw new Error('retry');
+        return { $item: item, big: BigInt(before) + 1n };
+      });
       step.tx('after', ctx => {
         logOf(ctx).push(
           results
@@ -1072,6 +1071,13 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(statusOf(id), 'Failed');
   assert.equal(run(id).error, `${failures.replayMismatch}:0:renamed:one`);
 
+  const changed = workflows.start(tx, w.changing, { count: 0 });
+  runDue();
+  changeKind = true;
+  advance(1n);
+  changeKind = false;
+  assert.equal(run(changed).error, failures.replayMismatch);
+
   const shorter = workflows.start(tx, w.changing, { count: 0 });
   runDue();
   skipSleep = true;
@@ -1177,6 +1183,30 @@ assert.ok(admins.has(admin.toHexString()));
     runDue();
   }
   assert.equal(history.size, 1000);
+}
+
+// A retry must use the same input as the first attempt with that key.
+{
+  reset();
+  const id = workflows.start(tx, w.fanOut, { count: 0 });
+  runDue();
+  const calls = keys.length;
+  items.reverse();
+  advance(1n);
+  items.reverse();
+  assert.equal(run(id).error, failures.replayMismatch);
+  assert.equal(keys.length, calls);
+}
+
+// Undefined must not turn into null for another attempt at the same item.
+{
+  reset();
+  items.push(undefined);
+  const id = workflows.start(tx, w.fanOut, { count: 0 });
+  runDue();
+  items.pop();
+  assert.equal(run(id).error, `${failures.unsupportedValue}:undefined`);
+  assert.equal(keys.length, 0);
 }
 
 // Parallel items are all scheduled at once, run separately, and come back in

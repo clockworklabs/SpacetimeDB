@@ -175,7 +175,9 @@ Loops, branches, local variables, and `try/catch` work as usual around these:
   of them and returns `{ ok: true, value }` or `{ ok: false, error }` for each
   item, in item order, so one failure does not stop the others. Each item
   retries and recovers like a `run` step, with its own idempotency key. Up to
-  32 items.
+  32 items. The input list has the same size limit and supported types as
+  a step result. Use `null` for empty items. The worker passes each saved
+  value to the callback, omitting object fields set to `undefined`.
 
 ```ts
 const pages = step.runParallel('fetch', urls, (ctx, url) =>
@@ -289,6 +291,10 @@ ones are removed.
 
 ## Changing a workflow
 
+Before updating a development database, finish any runs that lack saved step
+kinds or parallel inputs. Replaying those runs fails with
+`workflow.replay_mismatch` because a retry could repeat the wrong operation.
+
 A new version of a function has to replay the steps that active runs already
 finished:
 
@@ -296,6 +302,8 @@ finished:
 - Renaming, removing, or reordering finished steps fails those runs with
   `workflow.replay_mismatch`. For an incompatible change, add a workflow under a
   new name and keep the old one until its runs finish.
+- Keep the step kind and the order and values of parallel inputs stable.
+  The worker checks them on replay before it calls the next step.
 - Changing a workflow's arguments does not change the schema. Active runs keep the
   arguments they started with, so add fields as optional.
 - Removing a workflow fails its active runs with `workflow.unknown_workflow`.

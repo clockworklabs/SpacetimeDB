@@ -75,6 +75,7 @@ export const WorkflowBranch = __t.object("WorkflowBranch", {
   done: __t.bool(),
   result: __t.option(__t.string()),
   error: __t.option(__t.string()),
+  inputs: __t.option(__t.string()),
 });
 export type WorkflowBranch = __Infer<typeof WorkflowBranch>;
 
@@ -121,6 +122,8 @@ export const WorkflowJournal = __t.object("WorkflowJournal", {
   name: __t.string(),
   result: __t.option(__t.string()),
   error: __t.option(__t.string()),
+  kind: __t.string(),
+  inputs: __t.option(__t.string()),
 });
 export type WorkflowJournal = __Infer<typeof WorkflowJournal>;
 
