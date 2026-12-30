@@ -193,10 +193,14 @@ const pilot = {
   as: { lobby: tx },
   db: { lobby: db, pilot: table('subject'), duel: table('roomId') },
 };
-throwsCode(
-  () => joinDuelRoom(pilot, { roomId: casual.roomId }),
-  'duel.room_not_found'
-);
+for (const existing of [false, true]) {
+  if (existing)
+    pilot.db.duel.insert({ roomId: casual.roomId, status: { tag: 'Active' } });
+  throwsCode(
+    () => joinDuelRoom(pilot, { roomId: casual.roomId }),
+    'duel.room_not_found'
+  );
+}
 
 // Expired tickets never match, and the TTL sets the expiry.
 at(100);
@@ -347,13 +351,25 @@ assert.equal(ticket(target.ticketId).roomId, match.roomId);
   const tick = () => duelSweep(ctx, { arg });
   const add = roomId => {
     duel.insert({ roomId, status: { tag: 'Active' } });
-    lobbyRoom.insert({ roomId, status: { tag: 'Active' } });
+    lobbyRoom.insert({
+      roomId,
+      pool: 'spaceship_duel',
+      ratingPool: 'spaceship_duel',
+      capacity: 2,
+      status: { tag: 'Active' },
+    });
   };
   for (let i = 1n; i <= 201n; i++) add(i);
-  lobbyRoom.roomId.update({ roomId: 201n, status: { tag: 'Closed' } });
+  lobbyRoom.roomId.update({
+    ...lobbyRoom.roomId.find(201n),
+    status: { tag: 'Closed' },
+  });
   tick();
   assert.equal(duel.roomId.find(201n).status.tag, 'Active');
-  lobbyRoom.roomId.update({ roomId: 1n, status: { tag: 'Closed' } });
+  lobbyRoom.roomId.update({
+    ...lobbyRoom.roomId.find(1n),
+    ratingPool: undefined,
+  });
   for (let i = 202n; i <= 401n; i++) add(i);
   tick();
   assert.equal(duel.roomId.find(201n).status.tag, 'Abandoned');

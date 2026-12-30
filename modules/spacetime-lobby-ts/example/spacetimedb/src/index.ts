@@ -46,10 +46,6 @@ function displaySubject(subject: string): string {
   return `Pilot ${subject.slice(0, 6).toUpperCase()}`;
 }
 
-function isDuelPool(pool: string): boolean {
-  return pool === DUEL_POOL || pool === AI_DUEL_POOL;
-}
-
 function isFinished(d: DuelRow): boolean {
   return (
     d.status.tag === DuelStatus.Complete.tag ||
@@ -190,11 +186,18 @@ function hasSeat(ctx: WriteCtx, roomId: bigint, subject: string): boolean {
   );
 }
 
-function roomFor(ctx: WriteCtx, roomId: bigint) {
-  return ctx.db.lobby.lobbyRoom.roomId.find(roomId);
+function duelRoom(ctx: WriteCtx, roomId: bigint) {
+  const room = ctx.db.lobby.lobbyRoom.roomId.find(roomId);
+  if (
+    room &&
+    (room.pool === DUEL_POOL || room.pool === AI_DUEL_POOL) &&
+    room.ratingPool === room.pool &&
+    room.capacity === MATCH_SIZE
+  )
+    return room;
 }
 
-function isOpenRoom(room: ReturnType<typeof roomFor>): boolean {
+function isOpenRoom(room: ReturnType<typeof duelRoom>): boolean {
   return (
     room?.status.tag === lobby.RoomStatus.Ready.tag ||
     room?.status.tag === lobby.RoomStatus.Active.tag
@@ -205,7 +208,7 @@ function hasOpenSeat(ctx: WriteCtx, subject: string): boolean {
   return [...ctx.db.lobby.lobbyRoomSeat.bySubject.filter(subject)].some(
     seat =>
       seat.status.tag !== lobby.SeatStatus.Left.tag &&
-      isOpenRoom(roomFor(ctx, seat.roomId))
+      isOpenRoom(duelRoom(ctx, seat.roomId))
   );
 }
 
@@ -252,17 +255,9 @@ function ensureCombatant(ctx: WriteCtx, roomId: bigint, subject: string) {
 }
 
 function ensureDuelForRoom(ctx: WriteCtx, roomId: bigint) {
+  if (!isOpenRoom(duelRoom(ctx, roomId))) fail('room_not_found');
   const existing = ctx.db.duel.roomId.find(roomId);
   if (existing) return existing;
-  const room = roomFor(ctx, roomId);
-  if (
-    !room ||
-    !isOpenRoom(room) ||
-    !isDuelPool(room.pool) ||
-    room.ratingPool !== room.pool ||
-    room.capacity !== MATCH_SIZE
-  )
-    fail('room_not_found');
   const seats = seatsForRoom(ctx, roomId);
   if (seats.length !== MATCH_SIZE) fail('room_not_ready');
   const row = {
@@ -449,7 +444,7 @@ function finishDuel(
     updatedAt: ctx.timestamp,
   });
   log(ctx, d.roomId, round, message);
-  if (roomFor(ctx, d.roomId)?.pool === AI_DUEL_POOL) {
+  if (duelRoom(ctx, d.roomId)?.pool === AI_DUEL_POOL) {
     lobby.closeRoom(ctx.as.lobby, d.roomId);
   } else {
     lobby.reportMatchResult(ctx.as.lobby, { roomId: d.roomId, winnerSubject });
@@ -471,7 +466,7 @@ function abandonDuel(ctx: WriteCtx, d: DuelRow, message: string): void {
  * left, which abandons it without a rating change.
  */
 function forfeitDuel(ctx: WriteCtx, d: DuelRow, subject: string): void {
-  const room = roomFor(ctx, d.roomId);
+  const room = duelRoom(ctx, d.roomId);
   const opponent = seatsForRoom(ctx, d.roomId).find(
     seat => seat.subject !== subject
   );
@@ -710,7 +705,6 @@ export const fallbackToAi = spacetimedb.reducer({}, ctx => {
     roomId: result.roomId,
     subject: AI_SUBJECT,
   });
-  ensureDuelForRoom(ctx, result.roomId);
   refreshDuelStatus(ctx, result.roomId);
   log(
     ctx,
@@ -843,9 +837,9 @@ export const duelSweep = spacetimedb.reducer(
           ? batch[batch.length - 1].roomId
           : 0n;
       for (const d of batch) {
-        const room = roomFor(ctx, d.roomId);
+        const room = duelRoom(ctx, d.roomId);
         if (!isOpenRoom(room)) {
-          abandonDuel(ctx, d, 'The match room closed. Duel abandoned.');
+          abandonDuel(ctx, d, 'The match room is unavailable. Duel abandoned.');
           continue;
         }
         if (room?.status.tag !== lobby.RoomStatus.Active.tag) continue;
