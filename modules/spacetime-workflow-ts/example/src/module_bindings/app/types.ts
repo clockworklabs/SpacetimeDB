@@ -76,6 +76,7 @@ export const WorkflowBranch = __t.object("WorkflowBranch", {
   result: __t.option(__t.string()),
   error: __t.option(__t.string()),
   inputs: __t.option(__t.string()),
+  generation: __t.u32(),
 });
 export type WorkflowBranch = __Infer<typeof WorkflowBranch>;
 
@@ -91,6 +92,7 @@ export const WorkflowFire = __t.object("WorkflowFire", {
   runId: __t.u64(),
   generation: __t.u64(),
   branch: __t.option(__t.u32()),
+  branchGeneration: __t.u32(),
 });
 export type WorkflowFire = __Infer<typeof WorkflowFire>;
 

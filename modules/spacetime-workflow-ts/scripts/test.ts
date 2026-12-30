@@ -702,6 +702,28 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(run(thrower).error, 'bug in the function');
 }
 
+// A step can send an event to its own run or cancel it.
+{
+  const notify = workflows.define(
+    db,
+    'notify',
+    { args: t.option(t.string()) },
+    (step, action) => {
+      step.tx('notify', (ctx, { runId }) => {
+        if (action === undefined) workflows.sendEvent(ctx, runId, go);
+        else workflows.cancel(ctx, runId);
+      });
+      step.waitForEvent(go);
+    }
+  );
+  const sent = workflows.start(tx, notify, undefined);
+  const cancelled = workflows.start(tx, notify, 'cancel');
+  runDue();
+  assert.equal(statusOf(sent), 'Completed');
+  assert.equal(statusOf(cancelled), 'Cancelled');
+  assert.equal(run(cancelled).stepCount, 0);
+}
+
 // A waiting run holds no scheduled work and resumes on its event.
 {
   reset();
@@ -1275,12 +1297,20 @@ for (const [workflow, reason] of [
     new Set([0, 1, 2, 3])
   );
 
-  // The slow item outlives its timeout. It returns while the third attempt is queued.
+  // Both fires were dispatched before the slow item claimed its first attempt.
+  const [, backup] = itemFires.filter(fire => fire.branch === 3);
+  now += 5n * SECOND;
+  fires.delete(backup.scheduledId);
+  let callsAfterBackup = 0;
   onRun = () => {
     onRun = () => {};
+    workflowRunAttempt(ctx as never, { arg: backup });
+    callsAfterBackup = keys.length;
+    // The replacement guard can still recover a timed-out attempt.
     advance(5n);
   };
   runDue();
+  assert.equal(callsAfterBackup, 4);
   advance(2n);
   assert.equal(statusOf(id), 'Completed');
   assert.equal(appLog.at(-1), 'a:42,flaky:42,bad.item,slow:42');

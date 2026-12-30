@@ -5,7 +5,7 @@
 import * as assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,6 +197,11 @@ async function stopServer(child) {
 
 let failed = false;
 try {
+  // The overlap test runs three procedures at once, including on small runners.
+  await writeFile(
+    path.join(dataDir, 'config.toml'),
+    '[v8]\nprocedure-instance-pool-size = 3\n'
+  );
   server = startServer();
   await waitForServer(server);
   run([

@@ -355,7 +355,7 @@ function renderMessages(): void {
     message('user', 'You', document.createTextNode(dossier.question)),
   ];
 
-  if (dossier.topics.length > 0) {
+  if (waiting || dossier.topics.length > 0) {
     nodes.push(
       message(
         'assistant',

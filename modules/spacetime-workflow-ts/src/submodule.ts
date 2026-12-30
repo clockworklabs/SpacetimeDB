@@ -152,6 +152,7 @@ const fireColumns = {
   generation: t.u64(),
   /** Set when the fire runs one item of a parallel step. */
   branch: t.option(t.u32()),
+  branchGeneration: t.u32().default(0),
 };
 const workflowFire: ReturnType<
   typeof table<typeof fireColumns, typeof fireOptions>
@@ -168,6 +169,7 @@ const branchColumns = {
   result: t.option(t.string()),
   error: t.option(t.string()),
   inputs: t.option(t.string()).default(undefined),
+  generation: t.u32().default(0),
 };
 const workflowBranch: ReturnType<
   typeof table<typeof branchColumns, typeof branchOptions>
@@ -556,7 +558,7 @@ function encodeResult(value: unknown): string | undefined {
 }
 
 function decodeResult(json: string | undefined): unknown {
-  if (json === undefined) return undefined;
+  if (json === undefined || json === '') return undefined;
   const escaped = json.startsWith(ESCAPED);
   if (escaped) json = json.slice(ESCAPED.length);
   return JSON.parse(json, (_key, item) => {
@@ -698,14 +700,15 @@ export function client() {
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     at: bigint,
-    branch?: number
+    branch?: WorkflowBranchRow
   ): void {
     ctx.db.workflowFire.insert({
       scheduledId: 0n,
       scheduledAt: ScheduleAt.time(at),
       runId: run.id,
       generation: run.generation,
-      branch,
+      branch: branch?.branch,
+      branchGeneration: branch?.generation ?? 0,
     });
   }
 
@@ -713,9 +716,9 @@ export function client() {
   function replaceGuard(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
-    branch?: number
+    branch?: WorkflowBranchRow
   ): void {
-    clearFires(ctx, run.id, branch);
+    clearFires(ctx, run.id, branch?.branch);
     insertFire(
       ctx,
       run,
@@ -732,7 +735,7 @@ export function client() {
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     delayMicros: bigint,
-    branch?: number
+    branch?: WorkflowBranchRow
   ): void {
     const at = ctx.timestamp.microsSinceUnixEpoch + delayMicros;
     insertFire(ctx, run, at, branch);
@@ -1153,7 +1156,8 @@ export function client() {
       if (!run) return undefined;
       const branches = [...tx.db.workflowBranch.runId.filter(run.id)];
       const row = branches.find(b => b.branch === branch);
-      if (!row || row.done) return undefined;
+      if (!row || row.done || row.generation !== arg.branchGeneration)
+        return undefined;
       if (!defined.has(run.workflow)) {
         finish(
           tx,
@@ -1165,10 +1169,11 @@ export function client() {
       }
       const updated = tx.db.workflowBranch.id.update({
         ...row,
+        generation: row.generation + 1,
         attempt: row.attempt + 1,
         inFlight: true,
       });
-      replaceGuard(tx, run, branch);
+      replaceGuard(tx, run, updated);
       return {
         run,
         row: updated,
@@ -1305,9 +1310,13 @@ export function client() {
                 'Failed',
                 error
               );
-              tx.db.workflowBranch.id.update({ ...current, inFlight: false });
+              const queued = tx.db.workflowBranch.id.update({
+                ...current,
+                generation: current.generation + 1,
+                inFlight: false,
+              });
               clearFires(tx, run.id, branch);
-              schedule(tx, run, retryDelayMicros(retry, row.attempt), branch);
+              schedule(tx, run, retryDelayMicros(retry, row.attempt), queued);
             });
           }
         }
@@ -1483,11 +1492,16 @@ export function client() {
         accountForLostAttempt('tx', name, MAX_ATTEMPTS);
         const stepInfo = info(name);
         try {
-          const result = commit((tx, run) => {
-            const encoded = encodeResult(fn(tx, stepInfo));
+          const result = commit(tx => {
+            const value = fn(tx, stepInfo);
+            // The callback can send this run an event or cancel it.
+            const run = current(tx);
+            if (!run) return null;
+            const encoded = encodeResult(value);
             finishStep(tx, run, 'tx', name, encoded);
             return encoded;
           });
+          if (result === null) return suspend();
           attempt = 1;
           return decodeResult(result) as T;
         } catch (caught) {
@@ -1574,10 +1588,11 @@ export function client() {
         commit((tx, run) => {
           const waiting = wait(tx, run, label);
           for (const branch of items.keys()) {
-            tx.db.workflowBranch.insert({
+            const item = tx.db.workflowBranch.insert({
               id: 0n,
               runId: run.id,
               branch,
+              generation: 0,
               // Store one copy of the ordered inputs for all branch retries.
               inputs: branch === 0 ? inputs : undefined,
               attempt: 0,
@@ -1586,7 +1601,7 @@ export function client() {
               result: undefined,
               error: undefined,
             });
-            schedule(tx, waiting, 0n, branch);
+            schedule(tx, waiting, 0n, item);
           }
         });
         return suspend();
@@ -1750,7 +1765,8 @@ export function client() {
       const run = ctx.db.workflowRun.insert({
         id: 0n,
         workflow: workflow.name,
-        args: encodeResult(args) ?? 'null',
+        // JSON encodes the empty string as '""', leaving '' for undefined.
+        args: encodeResult(args) ?? '',
         status: { tag: 'Running' },
         generation: 0n,
         attempt: 0,
