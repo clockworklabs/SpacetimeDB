@@ -800,6 +800,8 @@ assert.ok(admins.has(admin.toHexString()));
   const done = workflows.start(tx, w.finishes, { count: 2 });
   const failed = workflows.start(tx, w.finishes, { count: 99 });
   const cancelled = workflows.start(tx, w.finishes, { count: 5 });
+  // This run started before the workflow had an onComplete callback.
+  runs.set(done, { ...run(done), requiresCompletion: false });
   workflows.cancel(tx, cancelled);
   assert.equal(run(cancelled).completing, true);
   assert.ok(!finished.has(cancelled), 'kept until onComplete runs');
@@ -814,6 +816,7 @@ assert.ok(admins.has(admin.toHexString()));
     assert.equal(firesOf(id).length, 0);
     assert.ok(finished.has(id));
   }
+  assert.equal(run(done).requiresCompletion, true);
   assert.equal(run(done).result, '{"doubled":4}');
 }
 

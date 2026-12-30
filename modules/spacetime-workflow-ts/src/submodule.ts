@@ -803,6 +803,13 @@ export function client() {
     }
   }
 
+  function needsCompletion(run: WorkflowRunRow): boolean {
+    return (
+      run.requiresCompletion ||
+      defined.get(run.workflow)?.onComplete !== undefined
+    );
+  }
+
   function finish(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -816,9 +823,7 @@ export function client() {
     for (const branch of [...ctx.db.workflowBranch.runId.filter(run.id)]) {
       ctx.db.workflowBranch.delete(branch);
     }
-    const completing =
-      run.requiresCompletion ||
-      defined.get(run.workflow)?.onComplete !== undefined;
+    const completing = needsCompletion(run);
     const ended = ctx.db.workflowRun.id.update({
       ...run,
       status: { tag },
@@ -1038,6 +1043,7 @@ export function client() {
     }
     const claimed = ctx.db.workflowRun.id.update({
       ...run,
+      requiresCompletion: needsCompletion(run),
       generation: run.generation + 1n,
       attempt: run.attempt + 1,
       inFlight: true,
@@ -1653,9 +1659,7 @@ export function client() {
       generation: run.generation + 1n,
       attempt: 0,
       inFlight: false,
-      requiresCompletion:
-        run.requiresCompletion ||
-        defined.get(run.workflow)?.onComplete !== undefined,
+      requiresCompletion: needsCompletion(run),
       stepCount: index,
       lastStep: journal[index - 1]?.name,
       waitingFor: undefined,
