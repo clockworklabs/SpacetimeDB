@@ -4,6 +4,7 @@ import { Timestamp } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
 import {
   duelSweep,
+  joinDuelRoom,
   onConnect,
   onDisconnect,
 } from '../example/spacetimedb/src/index.ts';
@@ -169,9 +170,13 @@ throwsCode(
 );
 
 // Unranked rooms close without a rating change.
-joinQueueForSubject(tx, { pool: 'casual', subject: 'carol', matchSize: 2 });
+joinQueueForSubject(tx, {
+  pool: 'spaceship_duel',
+  subject: 'carol',
+  matchSize: 2,
+});
 const casual = joinQueueForSubject(tx, {
-  pool: 'casual',
+  pool: 'spaceship_duel',
   subject: 'dave',
   matchSize: 2,
 });
@@ -180,6 +185,17 @@ joinRoomForSubject(tx, { roomId: casual.roomId, subject: 'dave' });
 throwsCode(
   () => reportMatchResult(tx, { roomId: casual.roomId }),
   'lobby.room_not_ranked'
+);
+
+const pilot = {
+  ...tx,
+  sender: { toHexString: () => 'carol' },
+  as: { lobby: tx },
+  db: { lobby: db, pilot: table('subject'), duel: table('roomId') },
+};
+throwsCode(
+  () => joinDuelRoom(pilot, { roomId: casual.roomId }),
+  'duel.room_not_found'
 );
 
 // Expired tickets never match, and the TTL sets the expiry.
