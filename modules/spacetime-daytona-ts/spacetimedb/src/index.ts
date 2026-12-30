@@ -273,18 +273,13 @@ export const poll = db.procedure(t.unit(), ctx => {
     const table = tx.as.daytona.db.sandbox;
     const mode = tx.db.remote.id.find(0)!.mode;
     for (const row of table.iter()) {
-      if (row.state.tag !== 'Deleted') {
+      if (row.state.tag !== 'Deleted' || mode === 'expire_history') {
         table.id.update({
           ...row,
           checkAt: tx.timestamp,
           expiresAt: mode === 'expired' ? new Timestamp(0n) : row.expiresAt,
         });
       }
-    }
-    if (mode === 'fill_history') {
-      const deleted = table.iter().next().value!;
-      for (let i = 0; i < 100; i++)
-        table.insert({ ...deleted, id: 0n, request: 'old-' + i });
     }
     for (const row of tx.as.daytona.db.execution.iter()) {
       if (!row.finishedAt)

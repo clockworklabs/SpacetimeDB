@@ -36,13 +36,14 @@ From `modules/spacetime-daytona-ts/example`, run:
 
 ```bash
 pnpm install
+pnpm --dir ../../../crates/bindings-typescript run build
 pnpm run build:module
 pnpm run dev
 ```
 
 Open <http://127.0.0.1:8816>. The page shows a `spacetime call` command. Run it
-from the same CLI login you published with, to let that browser create
-sandboxes.
+with the CLI account you used to publish the example. Anyone you authorize
+can spend your Daytona credits and grant access to others.
 
 ## Try it
 
@@ -90,9 +91,8 @@ spacetime publish --server local --env-only spacetime-daytona-example
 
 ## Before deploying
 
-The example only lets identities you have authorized run code, because anyone
-who can run code spends your Daytona credits. Keep a check like that, and
-connect it to your app's user accounts.
+Use your app's account permissions to control who can run code and who can
+grant access.
 
 ## Troubleshooting
 

@@ -300,8 +300,11 @@ try {
   call('create', ['blocked'], true);
   call('mode', ['expired']);
   poll();
-  call('mode', ['fill_history']);
+  assert.ok(rows('SELECT id FROM daytona.execution').length > 0);
+  call('mode', ['expire_history']);
   poll();
+  assert.equal(rows('SELECT id FROM daytona.sandbox').length, 0);
+  assert.equal(rows('SELECT id FROM daytona.execution').length, 0);
   call('mode', ['normal']);
   call('create', ['after-expiry']);
   poll(2);

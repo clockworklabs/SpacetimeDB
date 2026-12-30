@@ -184,7 +184,15 @@ function render() {
     if (canLoad && current) void loadOutput(current.id);
   };
   document.querySelector('#result-meta')!.textContent = current
-    ? `${current.state.tag}${current.exitCode === undefined ? '' : ` · Exit ${current.exitCode}`}`
+    ? [
+        current.state.tag,
+        current.exitCode === undefined ? '' : `Exit ${current.exitCode}`,
+        current.error === 'daytona.command_timeout'
+          ? 'Command timed out'
+          : current.error,
+      ]
+        .filter(Boolean)
+        .join(' · ')
     : '';
   const attempt = `${current?.id}:${current?.state.tag}:${current?.error}:${canLoad}`;
   if (outputAttempt !== attempt) {
@@ -193,9 +201,7 @@ function render() {
     loadingOutput = false;
     retry.hidden = true;
     output.textContent = '';
-    outputStatus.textContent = current
-      ? (current.error ?? '')
-      : 'Run Python to see output.';
+    outputStatus.textContent = current ? '' : 'Run Python to see output.';
     if (canLoad && current) void loadOutput(current.id);
     else if (current?.finished) {
       if (!allowed)
