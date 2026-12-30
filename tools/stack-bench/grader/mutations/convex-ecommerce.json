@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "fixtureSha256": "071113766d48c5b1a872b0cc065ff40aa24026fdb6745eb230ef0c8083d1463a",
+  "fixtureSha256": "dede6abb0b8ebad0f49555040eb970fc080ef319a5234c1e3480b3e063ec92fc",
   "backend": "convex",
   "track": "ecommerce",
   "note": "Native Convex selected-L3 defect controls. Authored coverage is not qualification; every baseline and mutant requires execution against this exact source hash. Recovery controls use real native reconnect callbacks and writes.",

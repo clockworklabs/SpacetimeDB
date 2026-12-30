@@ -5,6 +5,8 @@ edition.workspace = true
 license-file = "LICENSE"
 description = "A command line interface for SpacetimeDB"
 rust-version.workspace = true
+# The review tier marker is for this repository, not for the published crate.
+exclude = [".vibe"]
 
 [features]
 markdown-docs = []
