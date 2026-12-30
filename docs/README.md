@@ -141,6 +141,12 @@ To add a new page after all previous pages, use the smallest multiple of 100 lar
 - Use relative links for linking between documentation pages, as this will ensure
   that links work correctly with versioning and localization.
 
+## Keeping `llms.md` current
+
+`docs/static/llms.md` is generated from the docs build, and the website serves it as `llms.txt`.
+CI's **Docs build** job regenerates it and fails if the committed copy differs. When a docs change
+alters it, run `cargo ci docs` from the repository root and commit the regenerated file.
+
 ## Releasing the Docs
 
 The live documentation at [spacetimedb.com/docs](https://spacetimedb.com/docs) is built and
@@ -165,7 +171,7 @@ git push --force origin origin/master:docs/release
 ### Why the force-push is expected
 
 The **Docs / Update llms files** workflow commits generated `llms.md` output directly onto
-`docs/release`, so that branch always accumulates commits that don't exist on `master`. Those
+`docs/release`, so that branch can accumulate commits that don't exist on `master`. Those
 commits are pure build output and are regenerated automatically after every release push, so
 it is safe — and required — to discard them with a force-push.
 

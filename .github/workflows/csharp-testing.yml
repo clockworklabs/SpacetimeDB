@@ -46,6 +46,8 @@ jobs:
   csharp_testing_native:
     needs: prepare
     name: C# testing native bridge (${{ matrix.rid }})
+    # This value comes from the `platforms` output of the `prepare` job, which is populated from `PLATFORMS` in
+    # tools/ci/commands/csharp-testing-packages/src/main.rs. See the comments there for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -116,6 +118,8 @@ jobs:
   csharp_testing_packages:
     needs: [prepare, csharp_testing_pack]
     name: C# testing package acceptance (${{ matrix.rid }})
+    # This value comes from the `platforms` output of the `prepare` job, which is populated from `PLATFORMS` in
+    # tools/ci/commands/csharp-testing-packages/src/main.rs. See the comments there for why these runners are pinned.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:

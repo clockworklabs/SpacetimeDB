@@ -5,17 +5,24 @@ use ci_common::ensure_repo_root;
 use clap::Parser;
 use duct::cmd;
 
-/// Verify that no npm lockfiles are committed. JavaScript packages in this repository are
-/// installed with pnpm, so a `package-lock.json` is never read and only goes stale, while
-/// Dependabot still reports every vulnerability it pins.
+/// Verify that no npm lockfiles are committed outside StackBench's reference apps. Other JavaScript
+/// packages in this repository are installed with pnpm, so a `package-lock.json` is never read and
+/// only goes stale, while Dependabot still reports every vulnerability it pins.
 #[derive(Parser)]
 struct Cli {}
 
-/// Returns the tracked paths that are npm lockfiles.
+/// StackBench installs its reference apps with `npm ci` in a sandbox that has no pnpm, so
+/// these lockfiles are read. Dependabot still reports what they pin.
+fn is_stack_bench_reference_app(path: &str) -> bool {
+    path.starts_with("tools/stack-bench/reference-apps/")
+}
+
+/// Returns the tracked paths that are npm lockfiles, other than the reference apps'.
 fn npm_lockfiles(tracked: &str) -> Vec<&str> {
     tracked
         .lines()
         .filter(|path| path.rsplit('/').next() == Some("package-lock.json"))
+        .filter(|path| !is_stack_bench_reference_app(path))
         .collect()
 }
 
@@ -27,7 +34,7 @@ fn main() -> Result<()> {
     let tracked = cmd!("git", "ls-files").read()?;
     let lockfiles = npm_lockfiles(&tracked);
     if lockfiles.is_empty() {
-        println!("OK: no package-lock.json files are committed");
+        println!("OK: no package-lock.json files are committed outside StackBench's reference apps");
         return Ok(());
     }
 
@@ -51,6 +58,18 @@ mod tests {
         assert_eq!(
             npm_lockfiles(tracked),
             ["package-lock.json", "templates/a/package-lock.json"]
+        );
+    }
+
+    #[test]
+    fn allows_only_stack_bench_reference_app_lockfiles() {
+        let tracked = "tools/stack-bench/package-lock.json\ntools/stack-bench/reference-apps/a/package-lock.json\ntools/stack-bench/reference-apps-old/package-lock.json\n";
+        assert_eq!(
+            npm_lockfiles(tracked),
+            [
+                "tools/stack-bench/package-lock.json",
+                "tools/stack-bench/reference-apps-old/package-lock.json"
+            ]
         );
     }
 

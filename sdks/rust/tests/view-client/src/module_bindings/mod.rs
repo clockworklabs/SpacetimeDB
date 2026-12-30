@@ -375,6 +375,11 @@ impl DbConnection {
         __sdk::DbConnectionBuilder::new()
     }
 
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+
     /// If any WebSocket messages are waiting, process one of them.
     ///
     /// Returns `true` if a message was processed, or `false` if the queue is empty.
@@ -443,6 +448,22 @@ impl DbConnection {
     /// Run an `async` loop which processes WebSocket messages when polled.
     pub async fn run_async(&self) -> __sdk::Result<()> {
         self.imp.run_async().await
+    }
+
+    /// A snapshot of this connection's network statistics, measured by periodically pinging the server.
+    ///
+    /// Returns `None` until the first Pong arrives, after the connection closes,
+    /// and always when pinging is disabled with [`__sdk::DbConnectionBuilder::with_ping_interval`].
+    pub fn network_stats(&self) -> Option<__sdk::NetworkStats> {
+        self.imp.network_stats()
+    }
+
+    /// Send a single Ping now, and resolve with the timings from its Pong.
+    ///
+    /// The Ping is sent when this method is called, not when the returned future is first polled.
+    /// Resolves to an error if the connection isn't established, or closes before the Pong arrives.
+    pub fn ping(&self) -> impl std::future::Future<Output = __sdk::Result<__sdk::PingResult>> + Send + 'static {
+        self.imp.ping()
     }
 }
 
@@ -597,6 +618,13 @@ impl __sdk::DbContext for EventContext {
 
 impl __sdk::EventContext for EventContext {}
 
+impl EventContext {
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+}
+
 /// An [`__sdk::DbContext`] augmented with a [`__sdk::ReducerEvent`],
 /// passed to on-reducer callbacks.
 pub struct ReducerEventContext {
@@ -677,6 +705,13 @@ impl __sdk::DbContext for ReducerEventContext {
 
 impl __sdk::ReducerEventContext for ReducerEventContext {}
 
+impl ReducerEventContext {
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+}
+
 /// An [`__sdk::DbContext`] passed to procedure callbacks.
 pub struct ProcedureEventContext {
     /// Access to tables defined by the module via extension traits implemented for [`RemoteTables`].
@@ -753,6 +788,13 @@ impl __sdk::DbContext for ProcedureEventContext {
 
 impl __sdk::ProcedureEventContext for ProcedureEventContext {}
 
+impl ProcedureEventContext {
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+}
+
 /// An [`__sdk::DbContext`] passed to [`__sdk::SubscriptionBuilder::on_applied`] and [`SubscriptionHandle::unsubscribe_then`] callbacks.
 pub struct SubscriptionEventContext {
     /// Access to tables defined by the module via extension traits implemented for [`RemoteTables`].
@@ -828,6 +870,13 @@ impl __sdk::DbContext for SubscriptionEventContext {
 }
 
 impl __sdk::SubscriptionEventContext for SubscriptionEventContext {}
+
+impl SubscriptionEventContext {
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+}
 
 /// An [`__sdk::DbContext`] augmented with a [`__sdk::Error`],
 /// passed to [`__sdk::DbConnectionBuilder::on_disconnect`], [`__sdk::DbConnectionBuilder::on_connect_error`] and [`__sdk::SubscriptionBuilder::on_error`] callbacks.
@@ -908,6 +957,13 @@ impl __sdk::DbContext for ErrorContext {
 }
 
 impl __sdk::ErrorContext for ErrorContext {}
+
+impl ErrorContext {
+    /// Uploads and downloads the database's files over HTTP.
+    pub fn files(&self) -> __sdk::Files {
+        self.imp.files()
+    }
+}
 
 impl __sdk::SpacetimeModule for RemoteModule {
     type DbConnection = DbConnection;

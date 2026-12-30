@@ -16,7 +16,7 @@ import {
   FILE_VISIBILITY_OWNER,
   FILE_VISIBILITY_PUBLIC,
 } from './constants.js';
-import { fileSha256Hex } from './hash.js';
+import { prepareFileBytes } from './hash.js';
 import {
   FileValidationError,
   ownerPathKey,
@@ -70,7 +70,7 @@ function requireFile(ctx: FilesCtx, owner: string, path: string) {
 export const uploadFileParams = {
   path: t.string(),
   mimeType: t.string(),
-  bytes: t.array(t.u8()),
+  bytes: t.byteArray(),
   visibility: t.string(),
 };
 
@@ -82,7 +82,9 @@ export interface UploadFileOpts {
 /** Creates or replaces the owner's file at `path`. Returns the file id. */
 export function uploadFile(
   ctx: FilesCtx,
-  args: InferTypeOfParams<typeof uploadFileParams>,
+  args: Omit<InferTypeOfParams<typeof uploadFileParams>, 'bytes'> & {
+    bytes: Uint8Array | number[];
+  },
   owner: string,
   opts: UploadFileOpts = {}
 ): bigint {
@@ -106,7 +108,7 @@ export function uploadFile(
   if (total > BigInt(opts.maxOwnerBytes ?? FILE_OWNER_BYTES_MAX))
     throw new SenderError(errors.quotaExceeded);
 
-  const sha256Hex = fileSha256Hex(args.bytes);
+  const { bytes, sha256Hex } = prepareFileBytes(args.bytes);
   const existing = ctx.db.file.ownerPathKey.find(key);
   if (existing) {
     ctx.db.file.id.update({
@@ -117,7 +119,7 @@ export function uploadFile(
       visibility,
       updatedAt: ctx.timestamp,
     });
-    ctx.db.fileBlob.fileId.update({ fileId: existing.id, bytes: args.bytes });
+    ctx.db.fileBlob.fileId.update({ fileId: existing.id, bytes });
     return existing.id;
   }
   const row = ctx.db.file.insert({
@@ -132,7 +134,7 @@ export function uploadFile(
     createdAt: ctx.timestamp,
     updatedAt: ctx.timestamp,
   });
-  ctx.db.fileBlob.insert({ fileId: row.id, bytes: args.bytes });
+  ctx.db.fileBlob.insert({ fileId: row.id, bytes });
   return row.id;
 }
 
@@ -249,7 +251,7 @@ export const readFileBytesParams = {
 };
 
 export const readFileBytesReturn = t.object('FileBytes', {
-  bytes: t.array(t.u8()),
+  bytes: t.byteArray(),
   mimeType: t.string(),
 });
 
@@ -259,7 +261,7 @@ export function readFileBytes(
   ctx: FilesCtx,
   args: InferTypeOfParams<typeof readFileBytesParams>,
   owner: string
-): { bytes: number[]; mimeType: string } {
+): { bytes: Uint8Array; mimeType: string } {
   owner = validated(() => validateFileOwner(owner));
   const path = validated(() => validateFilePath(args.path));
   const row = requireFile(ctx, owner, path);
