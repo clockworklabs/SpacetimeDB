@@ -101,6 +101,8 @@ const position = table(
 
 Put `[SpacetimeDB.Index.Direct]` on a `byte`, `ushort`, `uint`, or `ulong` field in an in-memory table. Mark the field with `[SpacetimeDB.PrimaryKey]` or `[SpacetimeDB.Unique]`. To convert an existing single-column B-tree, replace its declaration and keep its accessor name. Use the generated `Find` method for point lookups, such as `ctx.Db.Position.Id.Find(id)`.
 
+C# does not yet support direct indexes on enums, including no-payload enums supported by the server.
+
 ```csharp
 [SpacetimeDB.Table(Accessor = "Position", Public = true)]
 public partial struct Position
