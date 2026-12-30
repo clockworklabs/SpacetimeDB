@@ -677,7 +677,9 @@ fn main() -> Result<()> {
         no_std: format!("{no_std_crates}/{}", deep.len()),
     });
 
-    println!("Deep crates measured against contributing/DEEP_DATABASE_STYLE.md. This is a report; nothing is enforced yet.");
+    println!(
+        "Deep crates measured against contributing/DEEP_DATABASE_STYLE.md. This is a report; nothing is enforced yet."
+    );
     println!("Only production code is counted: tests, benches, examples and items marked #[cfg(test)] are skipped.");
     println!();
     print_table(&rows);
