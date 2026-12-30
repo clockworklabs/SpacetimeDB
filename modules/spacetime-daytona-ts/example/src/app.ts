@@ -1,6 +1,7 @@
 import '@spacetimedb/example-ui/footer.css';
 import './style.css';
 import { DbConnection, tables } from './module_bindings/app';
+import { RunSelection } from './selection';
 import { presets } from './presets';
 import { mountFooter } from '@spacetimedb/example-ui';
 
@@ -13,10 +14,7 @@ const connection = document.querySelector<HTMLElement>('#connection')!;
 const output = document.querySelector<HTMLElement>('#output')!;
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!;
 const retry = document.querySelector<HTMLButtonElement>('#retry-output')!;
-let selected: bigint | undefined;
-let pendingRun:
-  | { sandboxId: bigint; requestKey: string; code: string }
-  | undefined;
+const runs = new RunSelection();
 let createKey: string | undefined;
 let ready = false;
 let busy = false;
@@ -66,7 +64,8 @@ const db = DbConnection.builder()
       .onApplied(() => {
         // Only one command can run at a time, so an active command is the newest.
         for (const { id } of ctx.db.myExecutions.iter()) {
-          if (selected === undefined || id > selected) selected = id;
+          if (runs.selected === undefined || id > runs.selected)
+            runs.selected = id;
         }
         ready = true;
         connection.textContent = 'Connected';
@@ -107,7 +106,7 @@ function render() {
   const allowed = ready && db.db.canManage.count() > 0;
   const executions = [...db.db.myExecutions.iter()];
   const current = ready
-    ? executions.find(row => row.id === selected)
+    ? executions.find(row => row.id === runs.selected)
     : undefined;
   const stopping = current && !current.finished && current.cancelRequested;
   const canStop =
@@ -250,15 +249,20 @@ async function action(work: () => Promise<void>) {
 create.onclick = () =>
   void action(async () => {
     createKey ??= crypto.randomUUID();
-    await db.procedures.createSandbox({ requestKey: createKey });
+    try {
+      await db.procedures.createSandbox({ requestKey: createKey });
+    } catch (cause) {
+      if (createKey) throw cause;
+    }
     createKey = undefined;
-    selected = undefined;
-    pendingRun = undefined;
+    runs.reset();
   });
 document.querySelector('#run-form')!.addEventListener('submit', event => {
   event.preventDefault();
   if (run.disabled) return;
-  const current = [...db.db.myExecutions.iter()].find(r => r.id === selected);
+  const current = [...db.db.myExecutions.iter()].find(
+    r => r.id === runs.selected
+  );
   if (current && !current.finished) {
     void action(() => db.reducers.cancelExecution({ executionId: current.id }));
     return;
@@ -268,27 +272,23 @@ document.querySelector('#run-form')!.addEventListener('submit', event => {
   );
   if (sandbox)
     void action(async () => {
-      if (
-        pendingRun?.code !== command.value ||
-        pendingRun.sandboxId !== sandbox.id
-      )
-        pendingRun = {
-          sandboxId: sandbox.id,
-          requestKey: crypto.randomUUID(),
-          code: command.value,
-        };
-      selected = await db.procedures.runPython(pendingRun);
-      pendingRun = undefined;
+      await runs.submit(sandbox.id, command.value, args =>
+        db.procedures.runPython(args)
+      );
     });
 });
 db.db.mySandboxes.onInsert(() => {
   // The subscription can confirm creation even if the procedure reply is lost.
+  if (createKey) error.hidden = true;
   createKey = undefined;
   render();
 });
 db.db.mySandboxes.onUpdate(render);
 db.db.mySandboxes.onDelete(render);
-db.db.myExecutions.onInsert(render);
+db.db.myExecutions.onInsert((_, row) => {
+  if (runs.confirm(row)) error.hidden = true;
+  render();
+});
 db.db.myExecutions.onUpdate(render);
 db.db.myExecutions.onDelete(render);
 db.db.canManage.onInsert(render);

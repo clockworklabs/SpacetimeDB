@@ -63,6 +63,7 @@ export type Operator = __Infer<typeof Operator>;
 export const RunStatus = __t.object("RunStatus", {
   id: __t.u64(),
   sandboxId: __t.u64(),
+  requestKey: __t.string(),
   get state() {
     return DaytonaExecutionState;
   },

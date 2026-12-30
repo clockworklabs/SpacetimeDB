@@ -122,6 +122,7 @@ const sandboxStatus = t.object('SandboxStatus', {
 const runStatus = t.object('RunStatus', {
   id: t.u64(),
   sandboxId: t.u64(),
+  requestKey: t.string(),
   state: executionState,
   exitCode: t.i32().optional(),
   error: t.string().optional(),
@@ -155,6 +156,7 @@ export const myExecutions = spacetimedb.view(
       for (const {
         id,
         sandboxId,
+        request,
         state,
         exitCode,
         error,
@@ -165,6 +167,7 @@ export const myExecutions = spacetimedb.view(
         rows.push({
           id,
           sandboxId,
+          requestKey: JSON.parse(request)[1],
           state,
           exitCode,
           error,
