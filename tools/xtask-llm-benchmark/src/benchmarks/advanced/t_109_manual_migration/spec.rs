@@ -64,9 +64,7 @@ impl Rollback {
             }
             Err(error) => {
                 let reason = format!("{error:#}");
-                if !reason.contains("the migration returned an error") && !reason.contains("negative quantity") {
-                    panic!("unexpected migration failure: {reason}");
-                }
+                let expected = expected_rejection(&reason).expect("unexpected migration publish failure");
                 add(8, -2).expect("old reducer unavailable after migration rejection");
                 let response = reqwest::blocking::Client::new()
                     .post(format!("{}/v1/database/{db}/sql", self.host))
@@ -78,7 +76,7 @@ impl Rollback {
                     .expect("decode rows");
                 original.delete().expect("delete previous schema");
                 let rows = response[0]["rows"].as_array().expect("old rows");
-                reason.contains("negative quantity")
+                expected
                     && rows.len() == 3
                     && [json!([4, 32]), json!([7, -1]), json!([8, -2])]
                         .iter()
@@ -91,4 +89,53 @@ impl Rollback {
             notes: json!({"rejected_and_preserved": pass}),
         }
     }
+}
+
+// Only an explicit rejection earns credit. A Wasm trap also rolls back the transaction.
+fn expected_rejection(reason: &str) -> Option<bool> {
+    for line in reason.lines() {
+        if let Some(message) = line.strip_prefix("Error: the migration returned an error: ") {
+            return Some(message == "negative quantity");
+        }
+        if line.starts_with("Error: Failed to create or update the database: error while executing at wasm backtrace")
+            || line.starts_with("Error: Failed to create or update the database: wasm trap:")
+        {
+            return Some(false);
+        }
+    }
+    None
+}
+
+#[test]
+fn only_an_explicit_negative_quantity_error_passes_rollback() {
+    assert_eq!(
+        expected_rejection("Error: the migration returned an error: negative quantity"),
+        Some(true)
+    );
+    assert_eq!(
+        expected_rejection("Error: the migration returned an error: wrong reason"),
+        Some(false)
+    );
+    assert_eq!(
+        expected_rejection("Error: Failed to create or update the database: error while executing at wasm backtrace:"),
+        Some(false)
+    );
+    assert_eq!(expected_rejection("Error: connection refused"), None);
+}
+
+#[test]
+#[ignore = "requires a local CLI and server and builds two Rust modules"]
+fn migration_trap_fails_only_the_answer_and_deletes_the_database() {
+    let server = spacetimedb_guard::SpacetimeDbGuard::spawn_in_temp_data_dir();
+    let scorer = Rollback {
+        host: server.host_url.clone(),
+        route: "trap-test".into(),
+    };
+    let answer = include_str!("answers/rust.rs");
+    let trap = answer.replace(r#".map_err(|_| "negative quantity")?"#, ".unwrap()");
+    assert_ne!(trap, answer);
+    assert!(!scorer.score(&trap).pass);
+    let db = sanitize_db_name("t_109_manual_migration-trap-test-rollback");
+    let response = reqwest::blocking::get(format!("{}/v1/database/{db}/schema?version=9", server.host_url)).unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
 }

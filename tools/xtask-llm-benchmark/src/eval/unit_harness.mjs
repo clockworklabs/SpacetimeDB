@@ -124,29 +124,43 @@ function run(source) {
         'timeout',
         '--kill-after=2',
         '45',
+        'sh',
+        '-ec',
+        'echo TEST_STARTED; exec "$@"',
+        'sh',
         ...args,
       ],
       options
     );
     if (result.error) {
       removeContainer(name);
+      if (
+        result.error.code === 'ENOBUFS' &&
+        result.stdout?.startsWith('TEST_STARTED\n')
+      ) {
+        console.error('Test output exceeded the limit');
+        return 1;
+      }
       throw result.error;
     }
+    // Docker can exit with the same status as a failed submission.
+    if (
+      !result.stdout.startsWith('TEST_STARTED\n') ||
+      result.status === null ||
+      [125, 126, 127].includes(result.status)
+    )
+      throw new Error(
+        `Test container failed (${result.status}): ${result.stderr}`
+      );
     if (result.status === 0 && result.stdout.trimEnd().endsWith('TEST_OK'))
       return 0;
-    if (![41, 42].includes(result.status)) {
-      throw new Error(
-        language +
-          ' test process exited ' +
-          result.status +
-          ': ' +
-          result.stdout +
-          result.stderr
-      );
+    if (result.status === 42) {
+      if (source === code) console.error(result.stdout, result.stderr);
+      return 42;
     }
-    if (source === code || result.status === 41)
-      console.error(result.stdout, result.stderr);
-    return result.status;
+    const diagnostic = `${language} test process exited ${result.status}: ${result.stdout}${result.stderr}`;
+    console.error(diagnostic);
+    return result.status === 41 ? 41 : 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+#[rustfmt::skip]
 mod candidate;
 mod module_bindings;
 use candidate::ClientApp;

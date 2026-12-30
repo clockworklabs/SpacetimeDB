@@ -100,4 +100,42 @@ mod tests {
         let error = check_typescript_sdk(sdk.path()).unwrap_err();
         assert!(error.to_string().contains("prepare:test-utils-wasm"));
     }
+
+    #[test]
+    #[ignore = "requires the local test images and TypeScript SDK, including Wasm"]
+    fn candidate_crashes_and_timeouts_fail_the_test_without_stopping_the_batch() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/benchmarks/advanced/t_106_reducer_tests");
+        for (lang, source, diagnostic) in [
+            (
+                Lang::TypeScript,
+                r#"throw Error("init failed"); export function check() {}"#,
+                "init failed",
+            ),
+            (Lang::Rust, "pub fn check() { std::process::abort(); }", "exited 134"),
+            (Lang::Rust, "pub fn check() { loop {} }", "exited 124"),
+        ] {
+            let scorer = UnitTests {
+                root: root.clone(),
+                lang,
+            };
+            let score = scorer.score(source);
+            assert!(!score.pass);
+            assert!(score.notes.to_string().contains(diagnostic), "{}", score.notes);
+        }
+
+        // A crash on a faulty module must not earn credit for detecting the fault.
+        let source = std::fs::read_to_string(root.join("answers/rust.rs")).unwrap();
+        let crash = source.replace(
+            "assert_eq!(row.text, text);",
+            "if row.text != text { std::process::abort(); }",
+        );
+        assert_ne!(source, crash);
+        let score = UnitTests { root, lang: Lang::Rust }.score(&crash);
+        assert!(!score.pass);
+        assert!(
+            score.notes.to_string().contains("Missed: ignored edit"),
+            "{}",
+            score.notes
+        );
+    }
 }

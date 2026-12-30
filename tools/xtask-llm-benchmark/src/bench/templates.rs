@@ -381,6 +381,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rust_client_fixture_formats_before_a_candidate_exists() {
+        let fixture = task_dir("advanced", "t_100_client_recovery").join("client/rust");
+        assert!(!fixture.join("candidate.rs").exists());
+        assert!(std::process::Command::new("rustfmt")
+            .arg("--check")
+            .arg(fixture.join("main.rs"))
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    #[test]
     fn nested_fixture_templates_use_the_local_runtime_version() {
         let root = std::env::temp_dir().join(format!("llm-fixtures-{}", std::process::id()));
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
