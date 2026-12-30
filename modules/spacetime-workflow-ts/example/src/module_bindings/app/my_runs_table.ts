@@ -37,4 +37,5 @@ export default __t.row({
   startedBy: __t.identity().name("started_by"),
   startedAt: __t.timestamp().name("started_at"),
   updatedAt: __t.timestamp().name("updated_at"),
+  requiresCompletion: __t.bool().name("requires_completion"),
 });

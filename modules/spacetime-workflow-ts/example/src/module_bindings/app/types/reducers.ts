@@ -15,4 +15,3 @@ export type ApprovePlanParams = __Infer<typeof ApprovePlanReducer>;
 export type CancelDossierParams = __Infer<typeof CancelDossierReducer>;
 export type KeepUpdatedParams = __Infer<typeof KeepUpdatedReducer>;
 export type StartDossierParams = __Infer<typeof StartDossierReducer>;
-

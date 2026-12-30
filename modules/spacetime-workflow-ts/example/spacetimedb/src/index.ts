@@ -206,41 +206,51 @@ const research = workflows.define(
   },
   (step, { dossierId, question, everySeconds }) => {
     const researchAndReport = (topics: string[]) => {
-      const researched = step.runParallel('Research', topics, (ctx, topic) => {
-        const found = searchWikipedia(ctx, topic);
-        const sources = found.map(({ title, url }) => ({ title, url }));
-        const note =
-          found.length === 0
-            ? undefined
-            : summarize(
-                ctx,
-                question,
-                topic,
-                topics.filter(other => other !== topic),
-                found
-              );
-        // Saved now, so the page shows it while other topics are still
-        // running. A retry or a later update replaces the topic's note.
-        ctx.withTx(tx => {
-          const { owner } = tx.db.dossier.id.find(dossierId)!;
-          const key = `${dossierId}:${topic}`;
-          const row = {
-            id: 0n,
-            key,
-            dossierId,
-            owner,
-            topic,
-            summary: note?.text,
-            sources,
-            tokens: note?.tokens ?? 0,
-            savedAt: tx.timestamp,
-          };
-          const saved = tx.db.topicNote.key.find(key);
-          if (saved) tx.db.topicNote.id.update({ ...row, id: saved.id });
-          else tx.db.topicNote.insert(row);
-        });
-        return note ? { summary: note.text, sources } : undefined;
-      });
+      const researched = step.runParallel(
+        'Research',
+        topics,
+        (ctx, topic, { runId }) => {
+          const found = searchWikipedia(ctx, topic);
+          const sources = found.map(({ title, url }) => ({ title, url }));
+          const note =
+            found.length === 0
+              ? undefined
+              : summarize(
+                  ctx,
+                  question,
+                  topic,
+                  topics.filter(other => other !== topic),
+                  found
+                );
+          // Saved now, so the page shows it while other topics are still
+          // running. A retry or a later update replaces the topic's note.
+          ctx.withTx(tx => {
+            const dossier = tx.db.dossier.id.find(dossierId);
+            if (
+              dossier?.runId !== runId ||
+              tx.db.workflowRun.id.find(runId)?.status.tag !== 'Waiting'
+            )
+              return;
+            const { owner } = dossier;
+            const key = `${dossierId}:${topic}`;
+            const row = {
+              id: 0n,
+              key,
+              dossierId,
+              owner,
+              topic,
+              summary: note?.text,
+              sources,
+              tokens: note?.tokens ?? 0,
+              savedAt: tx.timestamp,
+            };
+            const saved = tx.db.topicNote.key.find(key);
+            if (saved) tx.db.topicNote.id.update({ ...row, id: saved.id });
+            else tx.db.topicNote.insert(row);
+          });
+          return note ? { summary: note.text, sources } : undefined;
+        }
+      );
       // A topic that keeps failing is left out. The rest of the report goes on.
       const notes: Note[] = topics.flatMap((topic, i) => {
         const result = researched[i];

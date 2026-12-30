@@ -155,6 +155,7 @@ export const WorkflowRun = __t.object("WorkflowRun", {
   startedBy: __t.identity(),
   startedAt: __t.timestamp(),
   updatedAt: __t.timestamp(),
+  requiresCompletion: __t.bool(),
 });
 export type WorkflowRun = __Infer<typeof WorkflowRun>;
 
@@ -167,4 +168,3 @@ export const WorkflowStatus = __t.enum("WorkflowStatus", {
   Cancelled: __t.unit(),
 });
 export type WorkflowStatus = __Infer<typeof WorkflowStatus>;
-

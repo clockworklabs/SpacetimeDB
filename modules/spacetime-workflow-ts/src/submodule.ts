@@ -23,7 +23,7 @@ const MAX_BACKOFF_SECONDS = 3600;
 const MAX_STEP_TIMEOUT_SECONDS = 86_400;
 const DEFAULT_STEP_TIMEOUT_SECONDS = 300;
 const MAX_STEPS = 10_000;
-const MAX_RESULT_LENGTH = 65_536;
+const MAX_RESULT_BYTES = 65_536;
 const MAX_EVENT_LENGTH = 128;
 const MAX_PENDING_EVENTS = 32;
 const MAX_ERROR_LENGTH = 2048;
@@ -112,6 +112,7 @@ const runColumns = {
   startedBy: t.identity().index(),
   startedAt: t.timestamp(),
   updatedAt: t.timestamp(),
+  requiresCompletion: t.bool().default(false),
 };
 const workflowRun: ReturnType<
   typeof table<typeof runColumns, typeof runOptions>
@@ -544,7 +545,10 @@ function serialize(value: unknown): string | undefined {
 
 function encodeResult(value: unknown): string | undefined {
   const json = serialize(value);
-  if (json !== undefined && json.length > MAX_RESULT_LENGTH) {
+  if (
+    json !== undefined &&
+    new TextEncoder().encode(json).byteLength > MAX_RESULT_BYTES
+  ) {
     throw new SenderError(failures.resultTooLarge);
   }
   return json;
@@ -812,7 +816,9 @@ export function client() {
     for (const branch of [...ctx.db.workflowBranch.runId.filter(run.id)]) {
       ctx.db.workflowBranch.delete(branch);
     }
-    const completing = defined.get(run.workflow)?.onComplete !== undefined;
+    const completing =
+      run.requiresCompletion ||
+      defined.get(run.workflow)?.onComplete !== undefined;
     const ended = ctx.db.workflowRun.id.update({
       ...run,
       status: { tag },
@@ -1106,6 +1112,13 @@ export function client() {
           ? { ok: false, error: b.error }
           : { ok: true, value: decodeResult(b.result) }
       );
+    let result: string | undefined;
+    try {
+      result = encodeResult(results);
+    } catch (error) {
+      finish(ctx, run, 'Failed', errorText(error));
+      return;
+    }
     for (const b of all) ctx.db.workflowBranch.delete(b);
     advance(
       ctx,
@@ -1114,7 +1127,7 @@ export function client() {
       {
         kind: 'runParallel',
         inputs: all[0].inputs,
-        result: serialize(results),
+        result,
       },
       0n
     );
@@ -1640,6 +1653,9 @@ export function client() {
       generation: run.generation + 1n,
       attempt: 0,
       inFlight: false,
+      requiresCompletion:
+        run.requiresCompletion ||
+        defined.get(run.workflow)?.onComplete !== undefined,
       stepCount: index,
       lastStep: journal[index - 1]?.name,
       waitingFor: undefined,
@@ -1706,7 +1722,8 @@ export function client() {
       workflow: WorkflowHandle<Args>,
       args: Args
     ): bigint {
-      if (!defined.has(workflow.name)) {
+      const definition = defined.get(workflow.name);
+      if (!definition) {
         throw new Error(`${failures.unknownWorkflow}:${workflow.name}`);
       }
       const run = ctx.db.workflowRun.insert({
@@ -1724,6 +1741,7 @@ export function client() {
         error: undefined,
         result: undefined,
         completing: false,
+        requiresCompletion: definition.onComplete !== undefined,
         startedBy: ctx.sender,
         startedAt: ctx.timestamp,
         updatedAt: ctx.timestamp,

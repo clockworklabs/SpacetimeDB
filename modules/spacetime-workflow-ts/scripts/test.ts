@@ -270,6 +270,9 @@ const w = {
       logOf(ctx).push(`empty:${results.length}`);
     });
   }),
+  bigFanOut: workflows.define(db, 'bigFanOut', { args: Args }, step => {
+    step.runParallel('big', [1, 2], () => 'é'.repeat(17_000));
+  }),
   wideFanOut: workflows.define(db, 'wideFanOut', { args: Args }, step => {
     step.runParallel(
       'wide',
@@ -814,15 +817,16 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(run(done).result, '{"doubled":4}');
 }
 
-// A deployment can remove a callback between cancellation and its scheduled call.
+// A deployment can remove the callback before or after the run ends.
 for (const [workflow, reason] of [
   ['removed', failures.unknownWorkflow],
   ['chain', failures.missingCallback],
 ] as const) {
   reset();
   const id = workflows.start(tx, w.finishes, { count: 1 });
-  workflows.cancel(tx, id);
+  if (workflow === 'removed') workflows.cancel(tx, id);
   runs.set(id, { ...run(id), workflow });
+  if (run(id).status.tag === 'Running') workflows.cancel(tx, id);
   runDue();
   const attempt = attemptsOf(id).at(-1);
   assert.equal(attempt?.status.tag, 'GaveUp');
@@ -1327,6 +1331,13 @@ for (const [workflow, reason] of [
   runDue();
   assert.equal(statusOf(wide), 'Failed');
   assert.equal(run(wide).error, failures.tooManyBranches);
+
+  const big = workflows.start(tx, w.bigFanOut, { count: 0 });
+  runDue();
+  assert.equal(statusOf(big), 'Failed');
+  assert.equal(run(big).error, failures.resultTooLarge);
+  assert.equal(journalOf(big).length, 0);
+  assert.equal(firesOf(big).length, 0);
 }
 
 // Definitions are checked when the module loads.

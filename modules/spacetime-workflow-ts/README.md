@@ -175,8 +175,8 @@ Loops, branches, local variables, and `try/catch` work as usual around these:
   of them and returns `{ ok: true, value }` or `{ ok: false, error }` for each
   item, in item order, so one failure does not stop the others. Each item
   retries and recovers like a `run` step, with its own idempotency key. Up to
-  32 items. The input list has the same size limit and supported types as
-  a step result. Use `null` for empty items. The worker passes each saved
+  32 items. The input list and the combined result each have a 64 KiB
+  limit after UTF-8 encoding. Use `null` for empty items. The worker passes each saved
   value to the callback, omitting object fields set to `undefined`.
 
 ```ts
@@ -343,7 +343,7 @@ finished:
   `unknownStep`.
 - `failures` holds the `workflow.*` errors recorded on runs: `stepLost`,
   `tooManySteps`, `resultTooLarge`, `asyncStep`, `replayMismatch`, `tooManyBranches`,
-  `unsupportedValue`, and `unknownWorkflow`.
+  `unsupportedValue`, `unknownWorkflow`, and `missingCallback`.
 
 Package entrypoints:
 
