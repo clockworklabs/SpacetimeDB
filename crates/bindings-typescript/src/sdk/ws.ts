@@ -7,14 +7,14 @@ async function resolveWS(): Promise<typeof WebSocket> {
   }
 
   // Node without a global WebSocket: lazily load undici's polyfill.
-  // Import from a variable, with the bundlers' ignore comments, so bundlers
-  // don't prebundle it. Not `new Function`, which a strict CSP forbids.
-  const undici = 'undici';
+  // We're using an unstatable dynamic import so bundlers don't prebundle it.
+  // Keep `import()` inside a string because Hermes (React Native) can't parse it.
+  const dynamicImport = new Function('m', 'return import(m)') as (
+    m: string
+  ) => Promise<any>;
 
   try {
-    const { WebSocket: UndiciWS } = await import(
-      /* webpackIgnore: true */ /* @vite-ignore */ undici
-    );
+    const { WebSocket: UndiciWS } = await dynamicImport('undici');
     return UndiciWS as unknown as typeof WebSocket;
   } catch (err) {
     stdbLogger(
