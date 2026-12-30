@@ -8,6 +8,8 @@ pub type JsonObject = serde_json::Map<String, Json>;
 mod stream;
 pub use stream::ChatStream;
 
+const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
+
 /// Can't be used inside a transaction.
 #[non_exhaustive]
 pub struct Ai {
@@ -32,8 +34,7 @@ impl Ai {
     }
 
     pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
-        check_options(req)?;
-        parse_chat_reply(self.post("chat/completions", chat_body(req))?)
+        parse_chat_reply(self.post("chat/completions", chat_body(req)?)?)
     }
 
     pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
@@ -49,8 +50,7 @@ impl Ai {
 
     /// Reads text as it arrives. The stream owns the response so you can commit between reads.
     pub fn chat_stream(&self, req: &ChatRequest) -> Result<ChatStream, AiError> {
-        check_options(req)?;
-        let mut body = chat_body(req);
+        let mut body = chat_body(req)?;
         body["stream"] = true.into();
         let request = self.request("chat/completions", body)?;
         let response = self
@@ -81,6 +81,7 @@ impl Ai {
             body: Some(body),
             direct,
             pending: Vec::new(),
+            output_bytes: 0,
             reply: ChatReply::default(),
         })
     }
@@ -104,7 +105,11 @@ impl Ai {
         let request = self.request(path, body)?;
         let response = self.http.send(request).map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
-        let reply: Json = serde_json::from_slice(&response.into_body().into_bytes()).unwrap_or_default();
+        let bytes = response.into_body().into_bytes();
+        if self.openrouter_key.is_some() && bytes.len() > MAX_REPLY_BYTES {
+            return Err(upstream_error("Response too large."));
+        }
+        let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
         let error = &reply["error"];
         if status.is_success() && error.is_null() {
             return Ok(reply);
@@ -313,19 +318,7 @@ fn with_extra(mut body: Json, extra: &Option<JsonObject>) -> Json {
     body
 }
 
-fn check_options(req: &ChatRequest) -> Result<(), AiError> {
-    if let Some(extra) = &req.extra {
-        if extra.contains_key("stream") || extra.get("n").is_some_and(|n| !n.is_null() && n.as_f64() != Some(1.0)) {
-            return Err(AiError {
-                code: "invalid_request".into(),
-                message: "Use chat_stream for streaming and request one choice.".into(),
-            });
-        }
-    }
-    Ok(())
-}
-
-fn chat_body(req: &ChatRequest) -> Json {
+fn chat_body(req: &ChatRequest) -> Result<Json, AiError> {
     let tools = req.tools.as_ref().map(|tools| {
         let tools = tools.iter().map(|tool| {
             let function = json!({ "name": tool.name, "description": tool.description, "parameters": tool.parameters });
@@ -350,7 +343,26 @@ fn chat_body(req: &ChatRequest) -> Json {
         "tool_choice": tool_choice,
         "response_format": req.response_format,
     });
-    with_extra(without_nulls(body), &req.extra)
+    let body = with_extra(without_nulls(body), &req.extra);
+    if body.get("stream").is_some() || (!body["n"].is_null() && body["n"].as_f64() != Some(1.0)) {
+        return Err(AiError {
+            code: "invalid_request".into(),
+            message: "Use chat_stream for streaming and request one choice.".into(),
+        });
+    }
+    let choice = &body["tool_choice"];
+    let tools = body["tools"].as_array().into_iter().flatten();
+    if (choice == "required" || choice.is_object())
+        && !tools
+            .filter_map(|t| t["function"]["name"].as_str())
+            .any(|name| !name.trim().is_empty() && (choice == "required" || choice["function"]["name"] == name))
+    {
+        return Err(AiError {
+            code: "invalid_request".into(),
+            message: "Tool choice requires a matching tool.".into(),
+        });
+    }
+    Ok(body)
 }
 
 fn message_json(message: &ChatMessage) -> Json {
@@ -480,7 +492,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            chat_body(&req),
+            chat_body(&req).unwrap(),
             json!({ "model": "a/b", "messages": [{ "role": "user", "content": "hi" }] })
         );
     }
@@ -504,7 +516,7 @@ mod tests {
             extra: json!({ "top_p": 0.5, "seed": 8 }).as_object().cloned(),
         };
         assert_eq!(
-            chat_body(&req),
+            chat_body(&req).unwrap(),
             json!({
                 "model": "a/b",
                 "messages": [{ "role": "tool", "content": "{}", "tool_call_id": "c1" }],

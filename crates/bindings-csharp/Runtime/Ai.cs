@@ -145,6 +145,7 @@ public sealed partial class Ai
 {
     /// <summary>The longest that <c>ctx.Http</c> allows.</summary>
     private static readonly TimeSpan OpenRouterTimeout = TimeSpan.FromSeconds(180);
+    internal const int MaxReplyBytes = 8 * 1024 * 1024;
 
     private readonly HttpClient http;
     private readonly string? openRouterKey;
@@ -214,6 +215,8 @@ public sealed partial class Ai
     {
         var response = http.Send(Request(path, body))
             .UnwrapOrElse(error => throw UpstreamError(error.Message));
+        if (openRouterKey is not null && response.Body.Bytes.Length > MaxReplyBytes)
+            throw UpstreamError("Response too large.");
         JsonNode? reply = null;
         try
         {
@@ -288,7 +291,26 @@ public sealed partial class Ai
             },
             ["response_format"] = request.ResponseFormat?.DeepClone(),
         };
-        return WithExtra(WithoutNulls(body), request.Extra);
+        WithExtra(WithoutNulls(body), request.Extra);
+        var selected = body["tool_choice"];
+        var required = StringOf(selected) == "required";
+        if (required || selected is JsonObject)
+        {
+            static string? ToolName(JsonNode? tool) =>
+                tool is JsonObject obj && obj["function"] is JsonObject fn
+                    ? StringOf(fn["name"])
+                    : null;
+
+            var name = ToolName(selected);
+            if (
+                body["tools"] is not JsonArray available
+                || !available
+                    .Select(ToolName)
+                    .Any(t => !string.IsNullOrWhiteSpace(t) && (required || t == name))
+            )
+                throw new AiError("invalid_request", "Tool choice requires a matching tool.");
+        }
+        return body;
     }
 
     private static JsonObject EmbedBody(EmbedRequest request) =>

@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 
 vi.mock('../src/server/runtime', () => ({ sys: {} }));
 
+import type { JsonObject } from '../src/lib/reducers';
 import { AiError, makeAi } from '../src/server/ai';
 import type { HttpClient } from '../src/server/http_internal';
 import { SyncResponse, Headers } from '../src/server/http_shared';
@@ -51,7 +52,9 @@ test('rejects unsafe seeds before sending a rounded value', () => {
   const request = { model: 'a/b', messages: [user] };
   const seed = Number.MAX_SAFE_INTEGER + 1;
   expect(() => ai.chat({ ...request, seed })).toThrow('safe integer');
-  expect(() => ai.chat({ ...request, extra: { seed } })).toThrow('safe integer');
+  expect(() => ai.chat({ ...request, extra: { seed } })).toThrow(
+    'safe integer'
+  );
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -283,14 +286,25 @@ test('chatStream preserves a JSON error returned with HTTP 200', () => {
   );
 });
 
-test.each<Record<string, number | boolean>>([{ stream: true }, { n: 2 }])(
-  'rejects conflicting options before sending chat (%j)',
-  extra => {
-    const { ai, fetch } = aiWithReply({});
-    expect(() => ai.chat({ model: 'm', messages: [], extra })).toThrow(AiError);
-    expect(fetch).not.toHaveBeenCalled();
-  }
-);
+test.each<JsonObject>([
+  { stream: true },
+  { n: 2 },
+  { tool_choice: 'required', tools: [] },
+  {
+    tool_choice: { type: 'function', function: { name: 'set' } },
+    tools: [{ type: 'function', function: { name: 'get' } }],
+  },
+])('rejects conflicting options before sending chat (%j)', extra => {
+  const { ai, fetch } = aiWithReply({});
+  const req = { model: 'm', messages: [], extra };
+  expect(() => ai.chat(req)).toThrow(AiError);
+  expect(fetch).not.toHaveBeenCalled();
+  const stream = streamAi('');
+  expect(() => stream.ai.openrouter('mine').chatStream(req)).toThrow(
+    expect.objectContaining({ code: 'invalid_request' })
+  );
+  expect(stream.fetchStreaming).not.toHaveBeenCalled();
+});
 test.each(fixtures)('chat stream fixture %#', fixture => {
   const { ai, close } = streamAi(
     ': ping\r\n\r\n' +
@@ -318,6 +332,15 @@ test.each(fixtures)('chat stream fixture %#', fixture => {
   expect(close).toHaveBeenCalledOnce();
 });
 
+test('direct chat rejects oversized replies', () => {
+  const { ai } = aiWithReply({
+    choices: [{ message: { content: 'x'.repeat(8 * 1024 * 1024) } }],
+  });
+  expect(() =>
+    ai.openrouter('mine').chat({ model: 'm', messages: [user] })
+  ).toThrow(expect.objectContaining({ code: 'upstream_error' }));
+});
+
 test('rejects base64 before sending', () => {
   const { ai, fetch } = aiWithReply({});
   expect(() =>
@@ -337,6 +360,42 @@ test('reports malformed UTF-8 in a JSON error as an AI error', () => {
   );
   expect(close).toHaveBeenCalledOnce();
 });
+test.each([
+  ['', 0],
+  ['', 1],
+  ['界', 0],
+  ['界', 1],
+] as const)(
+  'counts text %s and tool calls at the limit plus %i',
+  (text, extra) => {
+    const encoder = new TextEncoder();
+    const json = '{"x":"界"}';
+    let events = '';
+    for (let index = 0; index < 16; index++) {
+      const id = '界' + index;
+      const name = 'get';
+      const bytes = encoder.encode(text + id + name + json).length;
+      const args =
+        json + ' '.repeat(512 * 1024 - bytes + (index === 15 ? extra : 0));
+      const tool = { index, id, function: { name, arguments: args } };
+      const delta = { content: text, tool_calls: [tool] };
+      events += 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n';
+    }
+    events +=
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"界0","function":{"name":"get"}}]},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n';
+    const { ai, close } = streamAi(encoder.encode(events));
+    const stream = ai
+      .openrouter('mine')
+      .chatStream({ model: 'm', messages: [] });
+    if (extra)
+      expect(() => stream.reply()).toThrow(
+        expect.objectContaining({ code: 'upstream_error' })
+      );
+    else expect(stream.reply().tool_calls).toHaveLength(16);
+    expect(close).toHaveBeenCalledOnce();
+  }
+);
+
 test.each([0, 1])('counts event bytes at the limit plus %i', extra => {
   const encoder = new TextEncoder();
   const event =

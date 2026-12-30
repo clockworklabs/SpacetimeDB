@@ -65,12 +65,13 @@ public sealed class ChatStream : IDisposable
     private readonly HttpStream stream;
     private readonly bool direct;
     private readonly IEnumerator<string> events;
-    private readonly List<ToolCall> tools = [];
+    private readonly List<(string Id, string Name, StringBuilder Arguments)> tools = [];
+    private int outputBytes;
     private readonly StringBuilder text = new();
     private ChatUsage usage;
     private string reason = "";
     private JsonObject? last;
-    private bool done;
+    private List<ToolCall>? completedTools;
     private bool closed;
 
     internal ChatStream(HttpStream stream, bool direct)
@@ -124,16 +125,29 @@ public sealed class ChatStream : IDisposable
             return new ChatReply
             {
                 Text = text.Length > 0 ? text.ToString() : null,
-                ToolCalls = tools,
+                ToolCalls = completedTools!,
                 FinishReason = reason,
                 Usage = usage,
                 Body = last,
             };
         });
 
+    // OpenRouter repeats the finish reason in its final usage event.
+    private bool IsFinalUsage(JsonObject choice, string? finish) =>
+        finish == reason
+        && last?["usage"] is JsonObject counts
+        && (
+            counts["cost"]?.GetValueKind() == JsonValueKind.Number
+            || counts["prompt_tokens"]?.GetValueKind() == JsonValueKind.Number
+            || counts["completion_tokens"]?.GetValueKind() == JsonValueKind.Number
+        )
+        && choice["delta"] is JsonObject delta
+        && Ai.StringOf(delta["content"]) == ""
+        && delta.All(field => field.Key is "content" or "role");
+
     private string? Read()
     {
-        if (done)
+        if (completedTools is not null)
             return null;
         try
         {
@@ -142,9 +156,15 @@ public sealed class ChatStream : IDisposable
                 var data = events.Current;
                 if (data == "[DONE]")
                 {
-                    if (reason.Length == 0 || !Ai.HasOutput(text.Length > 0, tools))
+                    var calls = tools.ConvertAll(t => new ToolCall(
+                        t.Id,
+                        t.Name,
+                        t.Arguments.ToString()
+                    ));
+                    if (reason.Length == 0 || !Ai.HasOutput(text.Length > 0, calls))
                         break;
-                    done = true;
+                    completedTools = calls;
+                    tools.Clear();
                     Dispose();
                     return null;
                 }
@@ -159,7 +179,7 @@ public sealed class ChatStream : IDisposable
                 if (
                     choices is null
                     || choices.Count > 1
-                    || (choice is not null && reason.Length > 0)
+                    || (choice is not null && reason.Length > 0 && !IsFinalUsage(choice, finish))
                     || (choices.Count == 1 && choice is null)
                     || (
                         choice?.ContainsKey("index") == true
@@ -178,16 +198,33 @@ public sealed class ChatStream : IDisposable
                     if (index < 0 || index > tools.Count)
                         throw Ai.UpstreamError("Invalid tool call index.");
                     if (index == tools.Count)
-                        tools.Add(new("", "", ""));
+                        tools.Add(("", "", new StringBuilder()));
                     var call = tools[index];
                     var function = part?["function"] as JsonObject;
-                    tools[index] = new(
-                        call.Id + Ai.StringOf(part?["id"]),
-                        call.Name + Ai.StringOf(function?["name"]),
-                        call.Arguments + Ai.StringOf(function?["arguments"])
+                    var id = Ai.StringOf(part?["id"]);
+                    var name = Ai.StringOf(function?["name"]);
+                    if (
+                        (id is { Length: > 0 } && call.Id.Length > 0 && id != call.Id)
+                        || (name is { Length: > 0 } && call.Name.Length > 0 && name != call.Name)
+                    )
+                        throw Ai.UpstreamError("Tool call ID or name changed.");
+                    if (call.Id.Length == 0 && id is not null)
+                        outputBytes += Encoding.UTF8.GetByteCount(id);
+                    if (call.Name.Length == 0 && name is not null)
+                        outputBytes += Encoding.UTF8.GetByteCount(name);
+                    var arguments = Ai.StringOf(function?["arguments"]) ?? "";
+                    outputBytes += Encoding.UTF8.GetByteCount(arguments);
+                    tools[index] = (
+                        call.Id.Length > 0 ? call.Id : id ?? "",
+                        call.Name.Length > 0 ? call.Name : name ?? "",
+                        call.Arguments.Append(arguments)
                     );
                 }
-                if (Ai.StringOf(delta?["content"]) is { Length: > 0 } content)
+                var content = Ai.StringOf(delta?["content"]) ?? "";
+                outputBytes += Encoding.UTF8.GetByteCount(content);
+                if (outputBytes > Ai.MaxReplyBytes)
+                    throw Ai.UpstreamError("Chat output too large.");
+                if (content.Length > 0)
                 {
                     text.Append(content);
                     return content;

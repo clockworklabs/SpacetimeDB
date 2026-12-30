@@ -5,6 +5,7 @@ pub struct ChatStream {
     pub(super) body: Option<StreamingBody>,
     pub(super) direct: bool,
     pub(super) pending: Vec<u8>,
+    pub(super) output_bytes: usize,
     pub(super) reply: ChatReply,
 }
 
@@ -60,12 +61,28 @@ impl ChatStream {
                 .as_array()
                 .ok_or_else(|| upstream_error("Missing chat choices."))?;
             if choices.len() > 1
-                || (!choices.is_empty() && (!choice.is_object() || !self.reply.finish_reason.is_empty()))
+                || (!choices.is_empty() && !choice.is_object())
                 || choice.get("index").is_some_and(|i| i.as_f64() != Some(0.0))
                 || (!choice["finish_reason"].is_null()
                     && choice["finish_reason"].as_str().is_none_or(|s| s.trim().is_empty()))
             {
                 return Err(upstream_error("Invalid chat choice."));
+            }
+            let delta = &choice["delta"];
+            // OpenRouter repeats the finish reason in its final usage event.
+            if !choices.is_empty() && !self.reply.finish_reason.is_empty() {
+                let usage = &chunk["usage"];
+                if choice["finish_reason"] != self.reply.finish_reason
+                    || !(usage["cost"].is_number()
+                        || usage["prompt_tokens"].is_number()
+                        || usage["completion_tokens"].is_number())
+                    || delta["content"] != ""
+                    || !delta
+                        .as_object()
+                        .is_some_and(|d| d.keys().all(|k| matches!(k.as_str(), "content" | "role")))
+                {
+                    return Err(upstream_error("Unexpected choice after finish."));
+                }
             }
             if let Some(reason) = choice["finish_reason"].as_str() {
                 self.reply.finish_reason = reason.to_owned();
@@ -73,7 +90,6 @@ impl ChatStream {
             if chunk["usage"].is_object() {
                 self.reply.usage = chat_usage(&chunk["usage"], self.reply.usage);
             }
-            let delta = &choice["delta"];
             for part in delta["tool_calls"].as_array().into_iter().flatten() {
                 let index = part["index"]
                     .as_u64()
@@ -91,18 +107,28 @@ impl ChatStream {
                     .tool_calls
                     .get_mut(index)
                     .ok_or_else(|| upstream_error("Invalid tool call index."))?;
-                call.id.push_str(part["id"].as_str().unwrap_or_default());
-                call.name
-                    .push_str(part["function"]["name"].as_str().unwrap_or_default());
-                call.arguments
-                    .push_str(part["function"]["arguments"].as_str().unwrap_or_default());
+                for (field, value) in [(&mut call.id, &part["id"]), (&mut call.name, &part["function"]["name"])] {
+                    if let Some(value) = value.as_str().filter(|s| !s.is_empty()) {
+                        if field.is_empty() {
+                            self.output_bytes += value.len();
+                            field.push_str(value);
+                        } else if field != value {
+                            return Err(upstream_error("Tool call ID or name changed."));
+                        }
+                    }
+                }
+                let arguments = part["function"]["arguments"].as_str().unwrap_or_default();
+                self.output_bytes += arguments.len();
+                call.arguments.push_str(arguments);
             }
-            let text = delta["content"]
-                .as_str()
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned);
+            let text = delta["content"].as_str().unwrap_or_default();
+            self.output_bytes += text.len();
+            if self.output_bytes > super::MAX_REPLY_BYTES {
+                return Err(upstream_error("Chat output too large."));
+            }
+            let text = text.to_owned();
             self.reply.body = chunk;
-            if let Some(text) = text {
+            if !text.is_empty() {
                 self.reply.text.get_or_insert_default().push_str(&text);
                 return Ok(Some(text));
             }

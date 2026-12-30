@@ -125,6 +125,8 @@ struct EmbedReply {
 
 namespace detail {
 
+inline constexpr size_t max_reply_bytes = 8 * 1024 * 1024;
+
 inline AiError upstream_error(std::string message) { return {"upstream_error", std::move(message)}; }
 
 // Wasm modules have exceptions disabled. Invalid provider data must return an error.
@@ -307,6 +309,8 @@ inline AiError reply_error(const Json& error, uint16_t status_code, bool from_op
 }
 
 inline AiResult<Json> parse_response(const HttpResponse& response, bool from_openrouter) {
+    if (from_openrouter && response.body.bytes.size() > max_reply_bytes)
+        return AiResult<Json>::err(upstream_error("Response too large."));
     Json reply = parse_json(response.body.to_string_utf8_lossy());
     const Json& error = field(reply, "error");
     if (response.status_code >= 200 && response.status_code < 300 && reply.is_object() && error.is_null()) {
@@ -315,14 +319,20 @@ inline AiResult<Json> parse_response(const HttpResponse& response, bool from_ope
     return AiResult<Json>::err(reply_error(error, response.status_code, from_openrouter));
 }
 
-inline std::optional<AiError> check_options(const ChatRequest& request) {
-    if (request.extra) {
-        for (const auto& [key, value] : request.extra->items()) {
-            if (key == "stream" || (key == "n" && !value.is_null() && value != 1)) {
-                return AiError{"invalid_request", "Use chat_stream for streaming and request one choice."};
-            }
-        }
-    }
+inline std::optional<AiError> check_options(const Json& body) {
+    const auto& n = field(body, "n");
+    if (body.contains("stream") || (!n.is_null() && n != 1))
+        return AiError{"invalid_request", "Use chat_stream for streaming and request one choice."};
+
+    const auto& choice = field(body, "tool_choice");
+    const auto& tools = field(body, "tools");
+    if ((choice == "required" || choice.is_object()) &&
+        (!tools.is_array() || std::none_of(tools.begin(), tools.end(), [&](const Json& tool) {
+            auto name = text(field(field(tool, "function"), "name")).value_or("");
+            return name.find_first_not_of(" \r\n\t") != std::string::npos &&
+                   (choice == "required" || name == text(field(field(choice, "function"), "name")));
+        })))
+        return AiError{"invalid_request", "Tool choice requires a matching tool."};
     return std::nullopt;
 }
 
@@ -333,6 +343,7 @@ class ChatStream {
     HttpStream stream_;
     bool direct_ = false;
     bool done_ = false;
+    size_t output_bytes_ = 0;
     std::string pending_;
     ChatReply reply_;
     using Next = AiResult<std::optional<std::string>>;
@@ -408,15 +419,25 @@ public:
             if (choices.empty()) continue;
             const auto& choice = choices.front();
             const auto& choice_index = field(choice, "index");
-            if (!reply_.finish_reason.empty() || !choice.is_object() || (!choice_index.is_null() && choice_index != 0))
+            if (!choice.is_object() || (!choice_index.is_null() && choice_index != 0))
                 return fail(detail::upstream_error("Invalid chat choice."));
+            const auto& delta = field(choice, "delta");
+            // OpenRouter repeats the finish reason in its final usage event.
+            if (!reply_.finish_reason.empty()) {
+                const auto& usage = field(chunk, "usage");
+                if (field(choice, "finish_reason") != reply_.finish_reason ||
+                    !(field(usage, "cost").is_number() || field(usage, "prompt_tokens").is_number() ||
+                      field(usage, "completion_tokens").is_number()) ||
+                    field(delta, "content") != "" || delta.size() != (delta.contains("role") ? 2u : 1u))
+                    return fail(detail::upstream_error("Unexpected choice after finish."));
+                continue;
+            }
             if (const auto& finish = field(choice, "finish_reason"); !finish.is_null()) {
                 auto reason = detail::text(finish).value_or("");
                 if (reason == "error" || reason.find_first_not_of(" \r\n\t") == std::string::npos)
                     return fail(detail::upstream_error("Invalid finish reason."));
                 reply_.finish_reason = std::move(reason);
             }
-            const auto& delta = field(choice, "delta");
             const auto& tools = field(delta, "tool_calls");
             if (!tools.is_null() && !tools.is_array())
                 return fail(detail::upstream_error("Invalid tool calls."));
@@ -427,11 +448,28 @@ public:
                 if (index == reply_.tool_calls.size()) reply_.tool_calls.emplace_back();
                 auto& call = reply_.tool_calls[static_cast<size_t>(index)];
                 const auto& function = field(part, "function");
-                call.id += detail::text(field(part, "id")).value_or("");
-                call.name += detail::text(field(function, "name")).value_or("");
-                call.arguments += detail::text(field(function, "arguments")).value_or("");
+                auto id = detail::text(field(part, "id")).value_or("");
+                auto name = detail::text(field(function, "name")).value_or("");
+                if ((!id.empty() && !call.id.empty() && id != call.id) ||
+                    (!name.empty() && !call.name.empty() && name != call.name))
+                    return fail(detail::upstream_error("Tool call ID or name changed."));
+                if (call.id.empty()) {
+                    output_bytes_ += id.size();
+                    call.id = std::move(id);
+                }
+                if (call.name.empty()) {
+                    output_bytes_ += name.size();
+                    call.name = std::move(name);
+                }
+                auto arguments = detail::text(field(function, "arguments")).value_or("");
+                output_bytes_ += arguments.size();
+                call.arguments += arguments;
             }
-            if (auto text = detail::text(field(delta, "content")); text && !text->empty()) {
+            auto text = detail::text(field(delta, "content"));
+            if (text) output_bytes_ += text->size();
+            if (output_bytes_ > detail::max_reply_bytes)
+                return fail(detail::upstream_error("Chat output too large."));
+            if (text && !text->empty()) {
                 if (!reply_.text) reply_.text.emplace();
                 *reply_.text += *text;
                 return Next::ok(std::move(text));
@@ -461,15 +499,16 @@ public:
     }
 
     AiResult<ChatReply> chat(const ChatRequest& request) {
-        if (auto error = detail::check_options(request)) return AiResult<ChatReply>::err(*error);
-        auto reply = post("chat/completions", detail::chat_body(request));
+        auto body = detail::chat_body(request);
+        if (auto error = detail::check_options(body)) return AiResult<ChatReply>::err(*error);
+        auto reply = post("chat/completions", body);
         return reply.is_ok() ? detail::parse_chat_reply(std::move(reply.unwrap()))
                              : AiResult<ChatReply>::err(reply.unwrap_err());
     }
     AiResult<ChatStream> chat_stream(const ChatRequest& request) {
         using Result = AiResult<ChatStream>;
-        if (auto error = detail::check_options(request)) return Result::err(*error);
         auto body = detail::chat_body(request);
+        if (auto error = detail::check_options(body)) return Result::err(*error);
         body["stream"] = true;
         auto opened = http_.send_streaming(detail::make_request("chat/completions", body, openrouter_key_));
         if (!opened.is_ok()) return Result::err(detail::upstream_error(opened.error()));

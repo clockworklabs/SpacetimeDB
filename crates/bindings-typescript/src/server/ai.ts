@@ -96,6 +96,7 @@ export interface Ai {
 
 /** The longest that `ctx.http` allows. */
 const OPENROUTER_TIMEOUT = TimeDuration.fromMillis(180_000);
+const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 
 function chatBody(req: ChatRequest) {
   const { extra, messages, tools, tool_choice, ...fields } = req;
@@ -127,6 +128,24 @@ function chatBody(req: ChatRequest) {
       'invalid_request',
       'Use chatStream for streaming and request one choice.'
     );
+  }
+  const choice = body.tool_choice;
+  if (choice === 'required' || (choice && typeof choice === 'object')) {
+    const name =
+      choice === 'required'
+        ? undefined
+        : (choice as { function?: Tool }).function?.name;
+    if (
+      !Array.isArray(body.tools) ||
+      !body.tools.some(tool => {
+        const declared = string(tool?.function?.name);
+        return declared.trim() && (choice === 'required' || declared === name);
+      })
+    )
+      throw new AiError(
+        'invalid_request',
+        'Tool choice requires a matching tool.'
+      );
   }
   return body;
 }
@@ -190,6 +209,11 @@ export function makeAi(
       if (!(e instanceof errors.HttpError)) throw e;
       throw new AiError('upstream_error', e.message);
     }
+    if (
+      openrouterKey !== undefined &&
+      response.bytes().byteLength > MAX_REPLY_BYTES
+    )
+      throw new AiError('upstream_error', 'Response too large.');
     let reply: any;
     try {
       reply = response.json();
@@ -354,6 +378,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
     let text: string | null = null;
     let reason = '';
     const tools: ToolCall[] = [];
+    let outputBytes = 0;
     let usage = {};
     let last;
     try {
@@ -407,8 +432,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
             !Array.isArray(last.choices) ||
             last.choices.length > 1 ||
             (last.choices.length &&
-              (reason ||
-                !choice ||
+              (!choice ||
                 typeof choice !== 'object' ||
                 Array.isArray(choice) ||
                 (choice.index !== undefined && choice.index !== 0))) ||
@@ -416,20 +440,60 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
               !string(choice.finish_reason).trim())
           )
             throw new AiError('upstream_error', 'Invalid chat choice.');
+          const delta = choice?.delta;
+          // OpenRouter repeats the finish reason in its final usage event.
+          if (
+            choice &&
+            reason &&
+            (choice.finish_reason !== reason ||
+              !(
+                typeof last.usage?.cost === 'number' ||
+                typeof last.usage?.prompt_tokens === 'number' ||
+                typeof last.usage?.completion_tokens === 'number'
+              ) ||
+              delta?.content !== '' ||
+              Object.keys(delta).some(
+                key => key !== 'content' && key !== 'role'
+              ))
+          )
+            throw new AiError(
+              'upstream_error',
+              'Unexpected choice after finish.'
+            );
           if (last.usage) usage = { ...usage, ...last.usage };
           reason = string(choice?.finish_reason) || reason;
-          const delta = choice?.delta;
           for (const part of delta?.tool_calls ?? []) {
             const index = part.index;
             if (!Number.isInteger(index) || index < 0 || index > tools.length) {
               throw new AiError('upstream_error', 'Invalid tool call index.');
             }
             const call = (tools[index] ??= { id: '', name: '', arguments: '' });
-            call.id += string(part.id);
-            call.name += string(part.function?.name);
-            call.arguments += string(part.function?.arguments);
+            const id = string(part.id);
+            const name = string(part.function?.name);
+            if (
+              (id && call.id && id !== call.id) ||
+              (name && call.name && name !== call.name)
+            )
+              throw new AiError(
+                'upstream_error',
+                'Tool call ID or name changed.'
+              );
+            if (id && !call.id) {
+              outputBytes += encoder.encode(id).byteLength;
+              call.id = id;
+            }
+            if (name && !call.name) {
+              outputBytes += encoder.encode(name).byteLength;
+              call.name = name;
+            }
+            const args = string(part.function?.arguments);
+            outputBytes += encoder.encode(args).byteLength;
+            call.arguments += args;
           }
           const content = string(delta?.content);
+          if (content) outputBytes += encoder.encode(content).byteLength;
+          if (outputBytes > MAX_REPLY_BYTES)
+            throw new AiError('upstream_error', 'Chat output too large.');
           if (content) {
             text = (text ?? '') + content;
             yield content;

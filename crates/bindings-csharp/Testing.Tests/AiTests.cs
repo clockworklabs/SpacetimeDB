@@ -65,6 +65,80 @@ public class AiTests
     }
 
     [Fact]
+    public void DirectChatRejectsOversizedReplies()
+    {
+        var reply =
+            new string(' ', 8 * 1024 * 1024) + """{"choices":[{"message":{"content":"hi"}}]}""";
+        var result = Call(reply, ai => ai.OpenRouter("mine").Chat(Hi));
+        Assert.Equal("upstream_error", result.Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Fact]
+    public void StreamAssemblesInterleavedToolArguments()
+    {
+        const string start =
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"get","arguments":"{\"x\":\""}},{"index":1,"id":"b","function":{"name":"set","arguments":"{\"y\":\""}}]}}]}""";
+        const string part =
+            """{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"b"}},{"index":0,"function":{"arguments":"界"}}]}}]}""";
+        const string end =
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}},{"index":1,"function":{"arguments":"\"}"}}]},"finish_reason":"tool_calls"}]}""";
+        var events =
+            $"data: {start}\n\n"
+            + string.Concat(Enumerable.Repeat($"data: {part}\n\n", 4096))
+            + $"data: {end}\n\ndata: [DONE]\n\n";
+        using var chat = Call(events, ai => ai.ChatStream(Hi)).UnwrapOrThrow();
+        var tools = chat.Reply().UnwrapOrThrow().ToolCalls;
+        Assert.Equal(
+            new ToolCall("a", "get", "{\"x\":\"" + new string('界', 4096) + "\"}"),
+            tools[0]
+        );
+        Assert.Equal(
+            new ToolCall("b", "set", "{\"y\":\"" + new string('b', 4096) + "\"}"),
+            tools[1]
+        );
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("", 1)]
+    [InlineData("界", 0)]
+    [InlineData("界", 1)]
+    public void StreamLimitsTotalOutputBytes(string text, int extra)
+    {
+        var events = new System.Text.StringBuilder();
+        for (var i = 0; i < 16; i++)
+        {
+            const string json = """{"x":"界"}""";
+            var id = $"界{i}";
+            const string name = "get";
+            var bytes = System.Text.Encoding.UTF8.GetByteCount(text + id + name + json);
+            var args = json + new string(' ', 512 * 1024 - bytes + (i == 15 ? extra : 0));
+            var tool = new
+            {
+                index = i,
+                id,
+                function = new { name, arguments = args },
+            };
+            var delta = new { content = text, tool_calls = new[] { tool } };
+            var data = System.Text.Json.JsonSerializer.Serialize(
+                new { choices = new[] { new { delta } } }
+            );
+            events.Append($"data: {data}\n\n");
+        }
+        events.Append(
+            """data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"界0","function":{"name":"get"}}]},"finish_reason":"tool_calls"}]}"""
+                + "\n\ndata: [DONE]\n\n"
+        );
+        using var chat = Call(events.ToString(), ai => ai.OpenRouter("mine").ChatStream(Hi))
+            .UnwrapOrThrow();
+        var result = chat.Reply();
+        if (extra == 0)
+            Assert.Equal(16, result.UnwrapOrThrow().ToolCalls.Count);
+        else
+            Assert.Equal("upstream_error", result.Match<string?>(_ => null, e => e.Code));
+    }
+
+    [Fact]
     public void SplitUtf8AndEarlyDispose()
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(
@@ -144,6 +218,10 @@ public class AiTests
     [Theory]
     [InlineData("{\"stream\":true}")]
     [InlineData("{\"n\":2}")]
+    [InlineData("""{"tool_choice":"required","tools":[]}""")]
+    [InlineData(
+        """{"tool_choice":{"type":"function","function":{"name":"set"}},"tools":[{"type":"function","function":{"name":"get"}}]}"""
+    )]
     public void InvalidOptionsFailBeforeSending(string extra)
     {
         var request = new ChatRequest
@@ -154,6 +232,8 @@ public class AiTests
         };
         var result = Call("{}", ai => ai.Chat(request));
         Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
+        var stream = Call("{}", ai => ai.OpenRouter("mine").ChatStream(request));
+        Assert.Equal("invalid_request", stream.Match<string?>(_ => null, e => e.Code));
         Assert.Null(sent);
     }
 

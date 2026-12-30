@@ -1085,7 +1085,8 @@ fn ai_calls_with_your_own_key_go_to_openrouter() {
     use spacetimedb::http::{Body, Response, Timeout};
 
     let test = spacetimedb::test_utils::TestContext::new().expect("test context should initialize");
-    let chat = |key: &str, status: u16, reply: &'static str| {
+    let chat = |key: &str, status: u16, reply: &str| {
+        let reply = reply.to_owned();
         let procedure = test
             .procedure_context_builder(TestAuth::internal())
             .http(move |_test, request| {
@@ -1093,7 +1094,10 @@ fn ai_calls_with_your_own_key_go_to_openrouter() {
                 assert_eq!(request.headers()["authorization"], "Bearer my-key");
                 assert_eq!(request.headers()["content-type"], "application/json");
                 assert!(request.extensions().get::<Timeout>().is_some());
-                Ok(Response::builder().status(status).body(Body::from(reply)).unwrap())
+                Ok(Response::builder()
+                    .status(status)
+                    .body(Body::from(reply.clone()))
+                    .unwrap())
             })
             .build();
         procedure.ai.openrouter(key).chat(&ChatRequest {
@@ -1105,6 +1109,8 @@ fn ai_calls_with_your_own_key_go_to_openrouter() {
 
     let reply = chat("my-key", 200, r#"{"choices":[{"message":{"content":"hi"}}]}"#).unwrap();
     assert_eq!(reply.text.as_deref(), Some("hi"));
+    let oversized = " ".repeat(8 * 1024 * 1024) + r#"{"choices":[{"message":{"content":"hi"}}]}"#;
+    assert_eq!(chat("my-key", 200, &oversized).unwrap_err().code, "upstream_error");
     let refused = chat("my-key", 401, r#"{"error":{"code":401,"message":"no"}}"#).unwrap_err();
     assert_eq!(refused.to_string(), "invalid_key: OpenRouter: no");
     let failed_after_start = chat("my-key", 200, r#"{"error":{"code":429,"message":"slow down"}}"#).unwrap_err();
@@ -1352,6 +1358,8 @@ fn shared_chat_stream_cases() {
             let reply = reply.unwrap();
             if let Some(text) = case["text"].as_str() {
                 assert_eq!(reply.text.as_deref(), Some(text));
+                assert_eq!(reply.tool_calls[0].id, "a");
+                assert_eq!(reply.tool_calls[0].name, "get");
                 assert_eq!(reply.tool_calls[0].arguments, "{}");
                 assert_eq!(reply.usage.energy_tev, 2.0);
                 assert_eq!((reply.usage.prompt_tokens, reply.usage.completion_tokens), (3, 4));
@@ -1369,12 +1377,61 @@ fn shared_chat_stream_cases() {
         ..Default::default()
     };
     assert_eq!(ctx.ai.embed(&base64).unwrap_err().code, "invalid_request");
-    for extra in [serde_json::json!({"stream":true}), serde_json::json!({"n":2})] {
+    for extra in [
+        serde_json::json!({"stream":true}),
+        serde_json::json!({"n":2}),
+        serde_json::json!({"tool_choice":"required","tools":[]}),
+        serde_json::json!({"tool_choice":{"type":"function","function":{"name":"set"}},
+            "tools":[{"type":"function","function":{"name":"get"}}]}),
+    ] {
         let req = ChatRequest {
             extra: extra.as_object().cloned(),
             ..Default::default()
         };
         assert_eq!(ctx.ai.chat(&req).err().unwrap().code, "invalid_request");
+        assert_eq!(
+            ctx.ai.openrouter("mine").chat_stream(&req).err().unwrap().code,
+            "invalid_request"
+        );
+    }
+}
+
+#[cfg(feature = "unstable")]
+#[test]
+fn ai_stream_limits_total_output_bytes() {
+    use spacetimedb::ai::{json, ChatRequest};
+    use spacetimedb::http::{Body, Response};
+    let test = spacetimedb::test_utils::TestContext::new().unwrap();
+    for (text, extra) in [("", 0), ("", 1), ("界", 0), ("界", 1)] {
+        let mut events = String::new();
+        for index in 0..16 {
+            let mut arguments = r#"{"x":"界"}"#.to_owned();
+            let id = format!("界{index}");
+            let name = "get";
+            let bytes = 512 * 1024 - text.len() - id.len() - name.len();
+            arguments.push_str(&" ".repeat(bytes - arguments.len() + if index == 15 { extra } else { 0 }));
+            let tool = json!({"index":index,"id":id,"function":{"name":name,"arguments":arguments}});
+            let event = json!({"choices":[{"delta":{"content":text,"tool_calls":[tool]}}]});
+            events.push_str(&format!("data: {event}\n\n"));
+        }
+        let repeated = json!({"index":0,"id":"界0","function":{"name":"get"}});
+        let finish = json!({"choices":[{"delta":{"tool_calls":[repeated]},"finish_reason":"tool_calls"}]});
+        events.push_str(&format!("data: {finish}\n\ndata: [DONE]\n\n"));
+        let ctx = test
+            .procedure_context_builder(TestAuth::internal())
+            .http(move |_, _| Ok(Response::builder().body(Body::from(events.clone())).unwrap()))
+            .build();
+        let result = ctx
+            .ai
+            .openrouter("mine")
+            .chat_stream(&ChatRequest::default())
+            .unwrap()
+            .reply();
+        if extra == 0 {
+            assert_eq!(result.unwrap().tool_calls.len(), 16);
+        } else {
+            assert_eq!(result.unwrap_err().code, "upstream_error");
+        }
     }
 }
 

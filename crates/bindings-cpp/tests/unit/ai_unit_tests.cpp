@@ -109,6 +109,13 @@ TEST_CASE(ai_own_key_goes_to_openrouter) {
     }
 }
 
+TEST_CASE(ai_direct_reply_size_limit) {
+    HttpResponse response{200, HttpVersion::Http11, {}, HttpBody::from_string("{}")};
+    response.body.bytes.resize(8 * 1024 * 1024 + 1, ' ');
+    auto result = ai::detail::parse_response(response, true);
+    ASSERT_EQ(std::string("upstream_error"), result.unwrap_err().code);
+}
+
 TEST_CASE(ai_openrouter_errors_have_our_codes) {
     auto error = [](uint16_t status, const char* body) {
         HttpResponse response{status, HttpVersion::Http11, {}, HttpBody::from_string(body)};
@@ -197,6 +204,8 @@ TEST_CASE(ai_stream_cases) {
             } else if (test.contains("text")) {
                 const auto& reply = answer.unwrap();
                 ASSERT_EQ(test["text"].get<std::string>(), reply.text.value());
+                ASSERT_EQ(std::string("a"), reply.tool_calls.at(0).id);
+                ASSERT_EQ(std::string("get"), reply.tool_calls.at(0).name);
                 ASSERT_EQ(std::string("{}"), reply.tool_calls.at(0).arguments);
                 ASSERT_EQ(2.0, reply.usage.energy_tev);
                 ASSERT_TRUE(reply.usage.prompt_tokens == 3 && reply.usage.completion_tokens == 4);
@@ -205,6 +214,31 @@ TEST_CASE(ai_stream_cases) {
             }
         }
     }
+}
+
+TEST_CASE(ai_stream_limits_total_output_bytes) {
+    split = false;
+    json_response = false;
+    auto opened = Ai{}.openrouter("mine").chat_stream({});
+    auto& stream = opened.unwrap();
+    // Feed one event at a time so the test fits in the module's 16 MiB memory.
+    for (int i = 0; i < 32; ++i) {
+        std::string args = R"({"x":"界"})";
+        auto id = "界" + std::to_string(i);
+        std::string name = "get";
+        args.resize(256 * 1024 - 1 - id.size() - name.size(), ' ');
+        Json tool = {{"index", i}, {"id", id}, {"function", {{"name", name}, {"arguments", args}}}};
+        events = R"(data: {"choices":[{"delta":{"content":".","tool_calls":[)" + tool.dump() + "]}}]}\n\n";
+        if (i == 0) {
+            events = R"(data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"界0","function":{"name":"get"}}]}}]})"
+                     "\n\n" + events;
+        }
+        offset = 0;
+        ASSERT_EQ(std::string("."), stream.next().unwrap().value());
+    }
+    events = R"(data: {"choices":[{"delta":{"content":"."}}]})" "\n\n";
+    offset = 0;
+    ASSERT_EQ(std::string("upstream_error"), stream.next().unwrap_err().code);
 }
 
 TEST_CASE(ai_rejects_empty_or_failed_replies) {
@@ -262,9 +296,13 @@ TEST_CASE(ai_stream_closes_once) {
 
 TEST_CASE(ai_invalid_options_fail_before_sending) {
     auto before = opens;
-    for (auto extra : {json(R"({"stream":true})"), json(R"({"n":2})")}) {
+    for (auto extra : {json(R"({"stream":true})"), json(R"({"n":2})"),
+                       json(R"({"tool_choice":"required","tools":[]})"),
+                       json(R"({"tool_choice":"required","tools":[{"type":"function","function":{"name":" "}}]})"),
+                       json(R"({"tool_choice":{"type":"function","function":{"name":"set"}},"tools":[{"type":"function","function":{"name":"get"}}]})")}) {
         ChatRequest request{.extra = extra};
-        auto result = Ai{}.chat_stream(request);
+        ASSERT_EQ(std::string("invalid_request"), Ai{}.chat(request).unwrap_err().code);
+        auto result = Ai{}.openrouter("mine").chat_stream(request);
         ASSERT_EQ(std::string("invalid_request"), result.unwrap_err().code);
     }
     EmbedRequest base64{.extra = json(R"({"encoding_format":"base64"})")};
