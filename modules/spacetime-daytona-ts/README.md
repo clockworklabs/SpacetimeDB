@@ -219,7 +219,10 @@ send the API key to a client.
   `daytona.app`. Override the list
   only after checking the new origin with Daytona, and never from client input.
 
-Invalid options fail module loading with `daytona.invalid_config`.
+An invalid namespace, an empty image name, or an out-of-range limit causes
+`daytona.invalid_config` at module load. Before sending a command, the worker
+checks the sandbox's toolbox origin. If the origin is outside the allowed list,
+the command stays `Queued` with `daytona.untrusted_toolbox` in `error`.
 
 It returns:
 
