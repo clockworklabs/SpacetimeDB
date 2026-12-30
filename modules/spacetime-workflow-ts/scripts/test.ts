@@ -919,6 +919,17 @@ for (const [workflow, reason] of [
   assert.equal(run(id).completing, false);
 }
 
+// The host stopped after claiming the last attempt, before onComplete committed.
+{
+  reset();
+  const id = workflows.start(tx, w.finishes, { count: 2 });
+  workflows.cancel(tx, id);
+  runs.set(id, { ...run(id), inFlight: true, attempt: 2 });
+  runDue();
+  assert.deepEqual(appLog, ['Cancelled:2:undefined:undefined']);
+  assert.equal(run(id).attempt, 2);
+}
+
 // A failing onComplete is retried, then given up on.
 {
   reset();
@@ -1110,6 +1121,30 @@ for (const [workflow, reason] of [
   runDue();
   assert.equal(statusOf(id), 'Completed');
   assert.equal(keys[1], keys[0]);
+}
+
+// Restart a cancelled event wait without retrying a handled failure.
+{
+  reset();
+  const recover = workflows.define(db, 'recover', { args: Args }, step => {
+    try {
+      step.run('primary', () => {
+        if (++starts === 1) throw new SenderError('offline');
+      });
+    } catch {
+      step.waitForEvent(go);
+    }
+  });
+  const id = workflows.start(tx, recover, { count: 0 });
+  runDue();
+  workflows.cancel(tx, id);
+  assert.ok(workflows.restart(tx, id));
+  runDue();
+  assert.equal(run(id).waitingFor, 'go');
+  workflows.sendEvent(tx, id, go);
+  runDue();
+  assert.equal(statusOf(id), 'Completed');
+  assert.equal(starts, 1);
 }
 
 // The primary failure stays in the journal while the fallback is pending.

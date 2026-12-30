@@ -842,9 +842,6 @@ export function client() {
       generation: run.generation + 1n,
       attempt: completing ? 0 : run.attempt,
       inFlight: false,
-      pendingStep: run.waitingFor?.startsWith(PARALLEL_PREFIX)
-        ? run.waitingFor
-        : run.pendingStep,
       waitingFor: undefined,
       error,
       result,
@@ -860,7 +857,7 @@ export function client() {
     ctx: WorkflowProcedureCtx<Tx>,
     arg: WorkflowFireRow
   ): boolean {
-    const claimed = ctx.withTx(tx => {
+    const run = ctx.withTx(tx => {
       requireInternal(tx);
       const run = tx.db.workflowRun.id.find(arg.runId);
       if (run?.status.tag === 'Running' || run?.status.tag === 'Waiting') {
@@ -870,16 +867,16 @@ export function client() {
       const updated = tx.db.workflowRun.id.update({
         ...run,
         generation: run.generation + 1n,
-        attempt: run.attempt + 1,
+        // The callback writes and the completion flag commit together.
+        attempt: run.inFlight ? run.attempt : run.attempt + 1,
         inFlight: true,
         updatedAt: tx.timestamp,
       });
       replaceGuard(tx, updated);
-      return { run: updated, lost: run.inFlight };
+      return updated;
     });
-    if (claimed === undefined) return false;
-    if (claimed === null) return true;
-    const { run } = claimed;
+    if (run === undefined) return false;
+    if (run === null) return true;
     const workflow = defined.get(run.workflow);
     const retry = workflow?.options.retry ?? NO_RETRY;
     const current = (tx: WorkflowCtx) => {
@@ -925,10 +922,6 @@ export function client() {
         workflow ? failures.missingCallback : failures.unknownWorkflow,
         false
       );
-      return true;
-    }
-    if (claimed.lost && run.attempt > retry.maxAttempts) {
-      fail(failures.stepLost, false);
       return true;
     }
     try {
@@ -1004,7 +997,12 @@ export function client() {
     pause(
       ctx,
       run,
-      { attempt: 0, stepCount: run.stepCount + 1, lastStep: name },
+      {
+        attempt: 0,
+        pendingStep: undefined,
+        stepCount: run.stepCount + 1,
+        lastStep: name,
+      },
       delayMicros
     );
   }
@@ -1013,7 +1011,8 @@ export function client() {
   function wait(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
-    waitingFor: string
+    waitingFor: string,
+    pendingStep = waitingFor
   ): WorkflowRunRow {
     clearFires(ctx, run.id);
     return ctx.db.workflowRun.id.update({
@@ -1023,6 +1022,7 @@ export function client() {
       attempt: 0,
       inFlight: false,
       waitingFor,
+      pendingStep,
       updatedAt: ctx.timestamp,
     });
   }
@@ -1587,7 +1587,7 @@ export function client() {
             });
             return { value };
           }
-          wait(tx, run, event.name);
+          wait(tx, run, event.name, `waitForEvent:${name}`);
           return undefined;
         });
         if (!ready) return suspend();

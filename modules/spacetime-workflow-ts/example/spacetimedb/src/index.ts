@@ -379,7 +379,9 @@ export const approvePlan = spacetimedb.reducer(
     ) {
       throw new SenderError('This plan is no longer waiting for approval');
     }
-    const plan = topics.map(topic => topic.trim()).filter(Boolean);
+    const plan = [
+      ...new Set(topics.map(topic => topic.trim()).filter(Boolean)),
+    ];
     if (
       plan.length === 0 ||
       plan.length > MAX_TOPICS ||
