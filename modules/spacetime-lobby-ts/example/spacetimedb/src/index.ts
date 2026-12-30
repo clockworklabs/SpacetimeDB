@@ -255,9 +255,16 @@ function ensureDuelForRoom(ctx: WriteCtx, roomId: bigint) {
   const existing = ctx.db.duel.roomId.find(roomId);
   if (existing) return existing;
   const room = roomFor(ctx, roomId);
-  if (!room || !isDuelPool(room.pool)) fail('room_not_found');
+  if (
+    !room ||
+    !isOpenRoom(room) ||
+    !isDuelPool(room.pool) ||
+    room.ratingPool !== room.pool ||
+    room.capacity !== MATCH_SIZE
+  )
+    fail('room_not_found');
   const seats = seatsForRoom(ctx, roomId);
-  if (seats.length < MATCH_SIZE) fail('room_not_ready');
+  if (seats.length !== MATCH_SIZE) fail('room_not_ready');
   const row = {
     roomId,
     status: DuelStatus.Configuring,
@@ -267,7 +274,7 @@ function ensureDuelForRoom(ctx: WriteCtx, roomId: bigint) {
     updatedAt: ctx.timestamp,
   };
   ctx.db.duel.insert(row);
-  for (const seat of seats.slice(0, MATCH_SIZE)) {
+  for (const seat of seats) {
     ensureCombatant(ctx, roomId, seat.subject);
   }
   log(ctx, roomId, 0, 'Match found. Pilots are docking into the arena.');
@@ -765,10 +772,9 @@ function isConnected(ctx: WriteCtx, subject: string): boolean {
 
 export const onConnect = spacetimedb.clientConnected(ctx => {
   if (!ctx.connectionId) return;
-  ctx.db.pilotConnection.insert({
-    connectionId: ctx.connectionId,
-    subject: subjectFor(ctx),
-  });
+  const subject = subjectFor(ctx);
+  ctx.db.forfeitCheck.subject.delete(subject);
+  ctx.db.pilotConnection.insert({ connectionId: ctx.connectionId, subject });
 });
 
 // When a pilot's last connection closes, a forfeit check runs after a grace
@@ -819,9 +825,20 @@ export const forfeitDisconnected = spacetimedb.reducer(
 export const duelSweep = spacetimedb.reducer(
   { onSchedule: duelSweepTick },
   { arg: duelSweepTick.rowType },
-  ctx => {
-    for (const status of [DuelStatus.Configuring, DuelStatus.Active]) {
-      for (const d of take(ctx.db.duel.byStatus.filter(status), SWEEP_BATCH)) {
+  (ctx, { arg }) => {
+    const next = { ...arg };
+    for (const [status, cursor] of [
+      [DuelStatus.Configuring, 'afterConfiguring'],
+      [DuelStatus.Active, 'afterActive'],
+    ] as const) {
+      const rooms = new Range({ tag: 'excluded', value: arg[cursor] });
+      const batch = take(
+        ctx.db.duel.byStatusRoom.filter([status, rooms]),
+        SWEEP_BATCH
+      );
+      next[cursor] =
+        batch.length === SWEEP_BATCH ? batch[batch.length - 1].roomId : 0n;
+      for (const d of batch) {
         const room = roomFor(ctx, d.roomId);
         if (!isOpenRoom(room)) {
           abandonDuel(ctx, d, 'The match room closed. Duel abandoned.');
@@ -835,6 +852,12 @@ export const duelSweep = spacetimedb.reducer(
       }
     }
 
+    if (
+      next.afterConfiguring !== arg.afterConfiguring ||
+      next.afterActive !== arg.afterActive
+    ) {
+      ctx.db.duelSweepTick.scheduledId.update(next);
+    }
     const config = ctx.db.lobby.lobbyConfig.singleton.find(true);
     if (!config) return;
     const retained = new Range<Timestamp>(undefined, {
@@ -863,6 +886,8 @@ export const init = spacetimedb.init(ctx => {
   seedCatalog(ctx);
   ctx.db.duelSweepTick.insert({
     scheduledId: 0n,
+    afterConfiguring: 0n,
+    afterActive: 0n,
     scheduledAt: ScheduleAt.interval(
       SWEEP_INTERVAL_SECONDS * ONE_SECOND_MICROS
     ),

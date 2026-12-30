@@ -122,7 +122,11 @@ export const duel = table(
     name: 'duel',
     public: false,
     indexes: [
-      { accessor: 'byStatus', algorithm: 'btree', columns: ['status'] },
+      {
+        accessor: 'byStatusRoom',
+        algorithm: 'btree',
+        columns: ['status', 'roomId'],
+      },
       {
         accessor: 'byStatusUpdatedAt',
         algorithm: 'btree',
@@ -222,7 +226,7 @@ export const forfeitCheck = table(
   {
     scheduledId: t.u64().primaryKey().autoInc(),
     scheduledAt: t.scheduleAt(),
-    subject: t.string(),
+    subject: t.string().index(),
   }
 );
 
@@ -231,6 +235,8 @@ export const duelSweepTick = table(
   {
     scheduledId: t.u64().primaryKey().autoInc(),
     scheduledAt: t.scheduleAt(),
+    afterConfiguring: t.u64().default(0n),
+    afterActive: t.u64().default(0n),
   }
 );
 

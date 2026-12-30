@@ -77,6 +77,8 @@ export type DuelStatus = __Infer<typeof DuelStatus>;
 export const DuelSweepTick = __t.object("DuelSweepTick", {
   scheduledId: __t.u64(),
   scheduledAt: __t.scheduleAt(),
+  afterConfiguring: __t.u64(),
+  afterActive: __t.u64(),
 });
 export type DuelSweepTick = __Infer<typeof DuelSweepTick>;
 
