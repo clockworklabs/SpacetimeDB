@@ -724,19 +724,14 @@ export function client() {
     });
   }
 
-  /** Keep one fire that recovers the current attempt if the host stops. */
+  /** Replace the current attempt's recovery fires. */
   function replaceGuard(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
     branch?: WorkflowBranchRow
   ): void {
     clearFires(ctx, run.id, branch?.branch);
-    insertFire(
-      ctx,
-      run,
-      ctx.timestamp.microsSinceUnixEpoch + stepTimeoutMicros(run),
-      branch
-    );
+    schedule(ctx, run, stepTimeoutMicros(run), branch);
   }
 
   /**
@@ -977,7 +972,7 @@ export function client() {
     });
   }
 
-  /** Save a finished step and carry on to the next one in this attempt. */
+  /** Save the result in the same transaction as the step's writes. */
   function commitStep(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -987,13 +982,13 @@ export function client() {
     appendJournal(ctx, run, name, entry);
     const updated = ctx.db.workflowRun.id.update({
       ...run,
-      attempt: 1,
+      attempt: run.completing ? run.attempt : 1,
       pendingStep: undefined,
       stepCount: run.stepCount + 1,
       lastStep: name,
       updatedAt: ctx.timestamp,
     });
-    replaceGuard(ctx, updated);
+    if (updated.status.tag === 'Running') replaceGuard(ctx, updated);
   }
 
   /** Save a step that ends this attempt, and run the function again later. */
@@ -1485,17 +1480,6 @@ export function client() {
       startedBy,
     });
 
-    const finishStep = (
-      tx: WorkflowCtx,
-      run: WorkflowRunRow,
-      kind: StepKind,
-      name: string,
-      result: string | undefined
-    ): void => {
-      recordAttempt(tx, run, name, 'Ok');
-      commitStep(tx, run, name, { kind, result });
-    };
-
     const steps: WorkflowSteps<Tx, WorkflowProcedureCtx<Tx>> = {
       tx<T>(
         name: string,
@@ -1510,14 +1494,17 @@ export function client() {
         accountForLostAttempt('tx', name, MAX_ATTEMPTS);
         const stepInfo = info(name);
         try {
-          const result = commit(tx => {
-            const value = fn(tx, stepInfo);
-            // The callback can send this run an event or cancel it.
-            const run = current(tx);
-            if (!run) return null;
-            const encoded = encodeResult(value);
-            finishStep(tx, run, 'tx', name, encoded);
-            return encoded;
+          const result = commit((tx, claimed) => {
+            const encoded = encodeResult(fn(tx, stepInfo));
+            // Save the step with its writes, including a cancellation or event.
+            const run = tx.db.workflowRun.id.find(runId);
+            const cancelled = run?.status.tag === 'Cancelled';
+            const expected = cancelled ? generation + 1n : generation;
+            if (run?.generation !== expected)
+              throw new SenderError(failures.replayMismatch);
+            recordAttempt(tx, claimed, name, 'Ok');
+            commitStep(tx, run, name, { kind: 'tx', result: encoded });
+            return cancelled ? null : encoded;
           });
           if (result === null) return suspend();
           attempt = 1;
@@ -1541,7 +1528,10 @@ export function client() {
         );
         try {
           const encoded = encodeResult(fn(ctx, info(name)));
-          commit((tx, run) => finishStep(tx, run, 'run', name, encoded));
+          commit((tx, run) => {
+            recordAttempt(tx, run, name, 'Ok');
+            commitStep(tx, run, name, { kind: 'run', result: encoded });
+          });
           attempt = 1;
           return decodeResult(encoded) as T;
         } catch (caught) {
@@ -1717,6 +1707,7 @@ export function client() {
       inFlight: false,
       requiresCompletion: needsCompletion(run),
       pendingStep: from === undefined ? pendingStep : undefined,
+      pendingEvents: from === undefined ? run.pendingEvents : [],
       restartCount:
         from === undefined ? run.restartCount : run.restartCount + 1n,
       stepCount: index,

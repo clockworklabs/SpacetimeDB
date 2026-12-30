@@ -704,6 +704,7 @@ assert.ok(admins.has(admin.toHexString()));
 
 // A step can send an event to its own run or cancel it.
 {
+  reset();
   const notify = workflows.define(
     db,
     'notify',
@@ -711,17 +712,31 @@ assert.ok(admins.has(admin.toHexString()));
     (step, action) => {
       step.tx('notify', (ctx, { runId }) => {
         if (action === undefined) workflows.sendEvent(ctx, runId, go);
-        else workflows.cancel(ctx, runId);
+        else {
+          logOf(ctx).push('charged');
+          workflows.cancel(ctx, runId);
+        }
       });
       step.waitForEvent(go);
-    }
+    },
+    (ctx, { status }) => logOf(ctx).push(status)
   );
   const sent = workflows.start(tx, notify, undefined);
   const cancelled = workflows.start(tx, notify, 'cancel');
   runDue();
   assert.equal(statusOf(sent), 'Completed');
   assert.equal(statusOf(cancelled), 'Cancelled');
-  assert.equal(run(cancelled).stepCount, 0);
+  assert.equal(attemptsOf(cancelled).at(-1)?.attempt, 1);
+  assert.ok(workflows.restart(tx, cancelled));
+  workflows.sendEvent(tx, cancelled, go);
+  runDue();
+  assert.deepEqual([...appLog].sort(), [
+    'Cancelled',
+    'Completed',
+    'Completed',
+    'charged',
+  ]);
+  assert.equal(statusOf(cancelled), 'Completed');
 }
 
 // A waiting run holds no scheduled work and resumes on its event.
@@ -980,9 +995,12 @@ for (const [workflow, reason] of [
   });
   const id = workflows.start(tx, send, { count: 0 });
   workflows.sendEvent(tx, id, answer, 1);
+  workflows.sendEvent(tx, id, answer, 1);
   runDue();
   workflows.cancel(tx, id);
   workflows.restart(tx, id, 0);
+  runDue();
+  assert.equal(run(id).waitingFor, 'answer');
   workflows.sendEvent(tx, id, answer, 2);
   runDue();
   assert.equal(new Set(keys).size, 4);
@@ -1115,7 +1133,9 @@ for (const [workflow, reason] of [
   const id = workflows.start(tx, w.slowRun, { count: 0 });
   onRun = () => {
     onRun = () => {};
-    advance(5n);
+    // The host consumed the first recovery fire but stopped before claiming it.
+    fires.delete(firesOf(id)[0].scheduledId);
+    advance(10n);
   };
   runDue();
   assert.deepEqual(appLog, ['fetch:1', 'fetch:2', 'after']);

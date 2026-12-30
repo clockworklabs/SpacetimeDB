@@ -277,8 +277,8 @@ workflows.restart(ctx, runId, 0); // from the first step
   only once across restarts.
 - In the checkout example, a failed charge releases the stock. Restart from
   `reserve` to reserve the stock again before retrying the charge.
-- Steps from that point run again, including sleeps, and waits need their events
-  again. A sleep is named `sleep`, and a wait is `wait:<event>`.
+- Passing `from` clears queued events. Send each event again when the run
+  reaches its wait. Use `sleep` or `wait:<event>` to restart at a sleep or wait.
 - `onComplete` runs again when the restarted run ends.
 
 ## Reading progress
