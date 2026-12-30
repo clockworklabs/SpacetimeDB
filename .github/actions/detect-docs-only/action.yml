@@ -1,8 +1,8 @@
 name: Detect docs-only changes
 description: >-
   Report whether every file this event changes is documentation or agent
-  guidance that no build or test reads: docs/, contributing/, skills/, the agent
-  plugins, .agents/, and Markdown files at the repository root. Crate READMEs are not
+  guidance that no build or test reads: docs/, skills/, the agent plugins,
+  .agents/, and Markdown files at the repository root. Crate READMEs are not
   included, because some are compiled as doc tests, and neither are docs pages
   whose code a test builds and runs. Requires a prior checkout.
 outputs:
@@ -56,7 +56,7 @@ runs:
             run_everything "Tests run the code in ${path}"
           fi
           case "${path}" in
-            "" | docs/* | contributing/* | skills/* | codex-plugin/* | .claude-plugin/* | .agents/*) ;;
+            "" | docs/* | skills/* | codex-plugin/* | .claude-plugin/* | .agents/*) ;;
             # Markdown only at the root: crate READMEs can be compiled as doc tests.
             */*) run_everything "Changes outside the docs, such as ${path}" ;;
             *.md) ;;

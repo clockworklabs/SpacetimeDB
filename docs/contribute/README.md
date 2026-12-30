@@ -11,4 +11,4 @@ Engineering docs for people and agents working on this repository.
 
 - Docs for users of Spacetime go in `docs/docs/`.
 - Docs about one crate or tool go beside that code.
-- Docs about the whole repository go in `contributing/`.
+- Docs about the whole repository go in `docs/contribute/`.
