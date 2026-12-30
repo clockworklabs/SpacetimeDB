@@ -83,4 +83,15 @@ describe('hexStringToUint8Array', () => {
     );
     expect(() => hexStringToU128('0x123')).toThrow(/even number/i);
   });
+
+  test('Identity and ConnectionId ignore surrounding newlines', () => {
+    const identity = '0x' + '1'.repeat(64);
+    const connectionId = '0x' + '2'.repeat(32);
+    expect(Identity.fromString(`\n${identity}\n`)).toEqual(
+      Identity.fromString(identity)
+    );
+    expect(ConnectionId.fromString(`\n${connectionId}\n`)).toEqual(
+      ConnectionId.fromString(connectionId)
+    );
+  });
 });

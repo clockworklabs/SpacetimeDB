@@ -68,8 +68,10 @@ export function uint8ArrayToU256(array: Uint8Array): bigint {
 }
 
 export function hexStringToUint8Array(str: string): Uint8Array {
-  const hasPrefix = str.startsWith('0x') || str.startsWith('0X');
-  const hex = hasPrefix ? str.slice(2) : str;
+  // IDs read from files or pasted often carry surrounding whitespace.
+  const trimmed = str.trim();
+  const hasPrefix = trimmed.startsWith('0x') || trimmed.startsWith('0X');
+  const hex = hasPrefix ? trimmed.slice(2) : trimmed;
   if (hasPrefix && hex.length === 0) {
     throw new Error('Invalid hex string: expected hex digits after prefix');
   }
