@@ -18,7 +18,7 @@ SpacetimeDB can store binary data directly in table columns, making it suitable 
 
 ## Reusable File Packages (TypeScript)
 
-Use [Files](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-files-ts) for database-backed uploads, listing, and download routes. Its limits are package-specific: files are at most 4 MB, with a default total quota of 100 MB per owner.
+Use [Files](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-files-ts) for database-backed uploads, listing, and download routes. Pass a `Uint8Array` directly to the TypeScript `uploadFile` helper. It also accepts a `number[]` and converts it to a `Uint8Array` before hashing and storing the file. Its limits are package-specific: files are at most 4 MB, with a default total quota of 100 MB per owner.
 
 Use [S3](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-s3-ts) when file bytes should go directly between the browser and a private S3 bucket. SpacetimeDB stores ownership and upload state; a scheduled reconciliation procedure completes interrupted uploads and deletes. Follow its bucket and initialization requirements, derive ownership on the server, and never expose AWS credentials to clients. Use a dedicated bucket prefix: reconciliation removes objects the database does not know about, so restoring an older database backup can delete newer files under that prefix.
 
