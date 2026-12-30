@@ -1,0 +1,5 @@
+Write a SpacetimeDB unit test in Rust for the supplied module. Define pub fn check() in a child module of the supplied crate root. You may import from super. The spacetimedb crate has test-utils enabled. Panic on failure. Use the SDK test utilities. No live server, network or external test framework.
+
+Use a controlled clock and call the scheduled reducer directly as the database. Check that a live reservation remains before its deadline and expires exactly at the deadline. Verify that a cancelled reservation does not expire even after its deadline. Check stored state. Do not sleep.
+
+The test must pass on this module and detect incorrect implementations of each required behavior.

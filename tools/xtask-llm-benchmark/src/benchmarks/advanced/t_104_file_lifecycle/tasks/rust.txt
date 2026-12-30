@@ -1,0 +1,11 @@
+Implement a SpacetimeDB module in Rust for named text files. Store the bytes in native file storage. Store the file reference as a hex string.
+
+TABLE
+- note (public): name: String primary key, reference: String
+
+REDUCERS
+- save(name: String, text: String, abort: bool): create or replace a UTF-8 text/plain file. Delete the old file when replacing it. If abort is true, fail and leave all files and rows unchanged.
+- duplicate(name: String, destination: String): copy a file under an unused name with a distinct reference. Reject an existing destination.
+- remove(name: String): delete the file and row.
+
+Reject a missing source for duplicate or remove. Removing or replacing the original must not affect its copy.

@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!sdks/rust/
+!tools/xtask-llm-benchmark/src/eval/native/
+**/target
+**/node_modules
+**/bin/Release
+**/bin/Debug
+**/obj
+**/.git
+**/.env*
+crates/bindings-typescript
+crates/smoketests

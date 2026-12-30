@@ -1,0 +1,15 @@
+Write a SpacetimeDB backend module in C# that sends and receives messages between databases through outboxes, not HTTP.
+
+Generated bindings in the Receiver namespace supply Receiver.Identity and Receiver.Reducers.Receive for the root reducer Receive(body: string, reject: bool).
+
+Public tables (the first field is the auto-increment primary key):
+- Receipt: Id: ulong, Body: string, Sender: Identity
+- Outgoing: Id: ulong, Target: Receiver.Identity (the target column), Body: string, Reject: bool. This is an outbox targeting Receive.
+- DeliveryResult: Id: ulong, Body: string, Succeeded: bool
+
+Reducers:
+- Receive(body, reject): Insert a receipt with the calling identity. When reject is true, fail with "receiver rejected" and leave no receipt.
+- SendMessage(target, body, reject, abort): Enqueue one outgoing row. When abort is true, fail with "sender rejected". The entire send must roll back: no remote call, result or outbox row.
+- OnDelivery: An outbox result callback. Insert exactly one DeliveryResult with the delivered row's Body. Succeeded is true only for a successful receiver result. Let the host remove the outbox row.
+
+Successful remote calls must commit once. A receiver failure must produce a failed callback result, not a receipt. The sending database must stay usable after either failure.

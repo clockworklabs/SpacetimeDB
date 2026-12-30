@@ -1,0 +1,24 @@
+use spacetimedb::{Identity, ReducerContext, Table};
+
+#[spacetimedb::table(accessor = note)]
+pub struct Note {
+    #[primary_key]
+    id: u32,
+    owner: Identity,
+    text: String,
+}
+
+#[spacetimedb::reducer]
+pub fn save(ctx: &ReducerContext, id: u32, text: String) -> Result<(), String> {
+    if let Some(mut row) = ctx.db.note().id().find(id) {
+        let owner = row.owner;
+        row.text = text;
+        ctx.db.note().id().update(row);
+        if owner != ctx.sender() {
+            return Err("not owner".into());
+        }
+    } else {
+        ctx.db.note().insert(Note { id, owner: ctx.sender(), text });
+    }
+    Ok(())
+}

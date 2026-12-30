@@ -3,13 +3,31 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SANDBOX, removeContainer, startTransport } from './client_transport.mjs';
+import {
+  SANDBOX,
+  removeContainer,
+  startTransport,
+} from './client_transport.mjs';
 
 const [host, database, language, outputDirectory] = process.argv.slice(2);
-assert.ok(['typescript', 'csharp'].includes(language));
+assert.ok(['typescript', 'csharp', 'rust'].includes(language));
+const [image, ...program] = {
+  typescript: ['node:22-bookworm-slim', 'node', '/app/client.cjs'],
+  csharp: [
+    'mcr.microsoft.com/dotnet/runtime:10.0',
+    'dotnet',
+    '/app/client.dll',
+  ],
+  rust: [
+    'llm-eval-rust',
+    'sh',
+    '-ec',
+    'rustc --edition=2024 -L dependency="$DEPS" --extern spacetimedb_sdk=$(echo "$DEPS"/libspacetimedb_sdk-*.rlib) --extern serde_json=$(echo "$DEPS"/libserde_json-*.rlib) main.rs -o /tmp/client && exec /tmp/client',
+  ],
+}[language];
 const containerName = `llm-client-${randomUUID()}`;
 const transport = await startTransport(host, database);
-// Only compiled client files enter the container. No checkout, keys, host environment,
+// Only the client project enters the container. No checkout, keys, host environment,
 // Docker socket, or writable host mount is available to generated code.
 const child = spawn(
   'docker',
@@ -22,20 +40,17 @@ const child = spawn(
     '--pids-limit=128',
     '--memory=1g',
     '--cpus=2',
-    '--tmpfs=/tmp:rw,nosuid,size=64m',
+    '--tmpfs=/tmp:rw,exec,nosuid,size=512m',
     `--network=container:${transport.name}`,
     '--mount',
     `type=bind,source=${outputDirectory},target=/app,readonly`,
     '--workdir=/app',
-    language === 'typescript'
-      ? 'node:22-bookworm-slim'
-      : 'mcr.microsoft.com/dotnet/runtime:10.0',
+    image,
     // The container also expires if the outer scorer is killed before its finally block.
     'timeout',
     '--kill-after=5',
     '150',
-    language === 'typescript' ? 'node' : 'dotnet',
-    language === 'typescript' ? '/app/client.cjs' : '/app/client.dll',
+    ...program,
   ],
   { stdio: ['pipe', 'pipe', 'pipe'] }
 );
@@ -94,7 +109,7 @@ async function rpc(command, extra = {}) {
       new Promise((_, reject) => {
         timer = setTimeout(
           () => reject(failure ?? new Error(`client RPC timeout: ${command}`)),
-          10000
+          command === 'start' && language === 'rust' ? 45000 : 10000
         );
       }),
     ]);
@@ -225,7 +240,11 @@ try {
   // With no call in flight, an outage must not change the last outcome.
   transport.setOnline(false);
   const down = await until(s => !s.ready);
-  assert.equal(down.outcome, 'committed', 'no call was in flight during this outage');
+  assert.equal(
+    down.outcome,
+    'committed',
+    'no call was in flight during this outage'
+  );
 
   await assertNotReadyBeforeApply(() => transport.setOnline(true));
   const back = await until(s => s.ready && s.value === 18);
@@ -238,7 +257,7 @@ try {
   assert.equal(stopped.ready, false);
   assert.equal(stopped.changes, 4, 'stopped client kept receiving updates');
   // A correct C# client still shows this connection open. The cause is not known yet.
-  if (language === 'typescript') {
+  if (language !== 'csharp') {
     const closing = Date.now() + 10000;
     while (transport.openSockets() > 0 && Date.now() < closing) await sleep(50);
     assert.equal(transport.openSockets(), 0, 'stop must close the connection');

@@ -1,0 +1,5 @@
+[
+  ["silent rejection","row.Text = text;","if (!row.Owner.Equals(ctx.Sender)) return; row.Text = text;"],
+  ["ignored edit","ctx.Db.Note.Id.Update(row);",""],
+  ["unauthorized edit","!row.Owner.Equals(ctx.Sender)","false"]
+]

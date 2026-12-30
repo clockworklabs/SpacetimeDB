@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "benchmark-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+spacetimedb = { path = "../../../../../crates/bindings", features = ["test-utils", "unstable"] }
+spacetimedb-sdk = { path = "../../../../../sdks/rust" }
+
+[profile.dev]
+debug = 0

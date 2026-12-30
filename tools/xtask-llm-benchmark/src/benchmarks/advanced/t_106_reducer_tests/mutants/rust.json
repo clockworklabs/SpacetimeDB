@@ -1,0 +1,5 @@
+[
+  ["silent rejection","let owner = row.owner;","if row.owner != ctx.sender() { return Ok(()); } let owner = row.owner;"],
+  ["ignored edit","row.text = text;",""],
+  ["unauthorized edit","owner != ctx.sender()","false"]
+]

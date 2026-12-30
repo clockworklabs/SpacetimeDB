@@ -1,0 +1,9 @@
+Implement a SpacetimeDB module in TypeScript for live notifications.
+
+TABLE
+- notice (public event table): message: string
+
+REDUCER
+- emit(message: string, abort: boolean): emit one notice with the given message. If abort is true, fail with "cancelled".
+
+Current subscribers must receive each committed notice exactly once and no cancelled notices. Do not store notices or replay them to new subscribers.

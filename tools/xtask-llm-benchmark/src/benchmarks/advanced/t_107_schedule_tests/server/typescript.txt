@@ -1,0 +1,17 @@
+import { schema, table, t } from 'spacetimedb/server';
+
+const timer = table({}, { scheduledId: t.u64().primaryKey().autoInc(), scheduledAt: t.scheduleAt() });
+const db = schema({
+  timer,
+  reservation: table({}, {
+    id: t.u32().primaryKey(), deadline: t.timestamp(), cancelled: t.bool(), expired: t.bool()
+  }),
+});
+export default db;
+export const expire = db.reducer({ onSchedule: timer }, { timer: timer.rowType }, ctx => {
+  for (const row of ctx.db.reservation.iter()) {
+    if (!row.cancelled && ctx.timestamp.microsSinceUnixEpoch >= row.deadline.microsSinceUnixEpoch) {
+      ctx.db.reservation.id.update({ ...row, expired: true });
+    }
+  }
+});

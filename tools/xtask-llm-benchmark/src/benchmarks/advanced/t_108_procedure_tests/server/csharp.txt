@@ -1,0 +1,25 @@
+using SpacetimeDB;
+
+public static partial class Module
+{
+    [Table(Accessor = "Failure")]
+    public partial struct Failure
+    {
+        [PrimaryKey, AutoInc] public ulong Id;
+        public Timestamp At;
+    }
+
+    [Procedure]
+    public static void Probe(ProcedureContext ctx)
+    {
+        var ok = ctx.Http.Get("https://example.invalid/status").Match(
+            response => response.StatusCode is >= 200 and < 300,
+            error => false);
+        if (!ok)
+            ctx.WithTx(tx =>
+            {
+                tx.Db.Failure.Insert(new Failure { At = tx.Timestamp });
+                return true;
+            });
+    }
+}

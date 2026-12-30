@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestoreSources>/sdk/lib</RestoreSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="/sdk/lib/SpacetimeDB.*Runtime.dll" />
+    <Reference Include="/sdk/lib/SpacetimeDB.Testing.dll" />
+    <Analyzer Include="/sdk/lib/SpacetimeDB.*Codegen.dll" />
+  </ItemGroup>
+</Project>

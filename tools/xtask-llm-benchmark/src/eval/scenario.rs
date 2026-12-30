@@ -309,6 +309,10 @@ impl Scenario {
 
     /// Event tables need a binary WebSocket protocol, so this subscribes through the CLI.
     pub fn watch_update(&self, query: &str, action: impl FnOnce() -> Result<()>) -> Result<String> {
+        self.watch_subscription(query, action).map(|(_, update)| update)
+    }
+
+    pub fn watch_subscription(&self, query: &str, action: impl FnOnce() -> Result<()>) -> Result<(String, String)> {
         use std::io::{BufRead, BufReader, Read};
         let mut child = super::scorer_command(Some(&self.server))
             .args([
@@ -332,9 +336,10 @@ impl Scenario {
         let result = action();
         let mut update = String::new();
         stdout.read_to_string(&mut update)?;
-        let _ = child.wait();
+        let status = child.wait()?;
         result?;
-        Ok(update)
+        ensure!(status.success(), "subscription exited with {status}");
+        Ok((initial, update))
     }
 
     pub fn eventually(&self, check: impl Fn() -> Result<()>) -> Result<()> {

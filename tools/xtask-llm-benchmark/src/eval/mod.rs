@@ -6,6 +6,7 @@ pub mod scorers;
 pub mod spec;
 mod sql_fmt;
 mod types;
+pub mod unit;
 mod utils;
 pub use lang::Lang;
 

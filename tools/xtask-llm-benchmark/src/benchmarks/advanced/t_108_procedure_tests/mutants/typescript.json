@@ -1,0 +1,6 @@
+[
+  ["wrong endpoint","/status","/other"],
+  ["logged success","if (!ok)","if (true)"],
+  ["ignored 503",").ok;",").ok || true;"],
+  ["ignored transport failure","catch {\n    ok = false;","catch {\n    ok = true;"]
+]

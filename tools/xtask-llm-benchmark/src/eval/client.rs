@@ -39,15 +39,19 @@ fn run(cmd: Command, cwd: &Path) -> Result<String> {
 
 /// Fail setup before any model request if the client sandbox is unavailable.
 pub(crate) fn check_runtime(lang: Lang) -> Result<()> {
-    // C# also uses the fixed Node relay, with no network interface or host listener.
-    if lang == Lang::CSharp {
+    // All clients use the fixed Node relay.
+    if lang != Lang::TypeScript {
         check_runtime(Lang::TypeScript)?;
     }
     let (image, executable, argument) = match lang {
         Lang::TypeScript => ("node:22-bookworm-slim", "node", "--version"),
         Lang::CSharp => ("mcr.microsoft.com/dotnet/runtime:10.0", "dotnet", "--list-runtimes"),
-        Lang::Rust => anyhow::bail!("Rust client recovery is not supported"),
+        Lang::Rust => ("llm-eval-rust", "rustc", "--version"),
     };
+    check_image(image, executable, argument)
+}
+
+pub(super) fn check_image(image: &str, executable: &str, argument: &str) -> Result<()> {
     let mut command = Command::new("docker");
     command.args([
         "run",
@@ -109,7 +113,9 @@ impl ClientCheck {
                     run(build, &project)?;
                     command.arg("csharp").arg(project.join("bin/Release/net10.0"));
                 }
-                Lang::Rust => anyhow::bail!("Rust client recovery is not supported by this eval"),
+                Lang::Rust => {
+                    command.arg("rust").arg(&project);
+                }
             }
             let output = run(command, &project)?;
             ensure!(

@@ -1,0 +1,22 @@
+use spacetimedb::{ProcedureContext, Table, Timestamp};
+
+#[spacetimedb::table(accessor = failure)]
+pub struct Failure {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    at: Timestamp,
+}
+
+#[spacetimedb::procedure]
+pub fn probe(ctx: &mut ProcedureContext) -> Result<(), String> {
+    let ok = ctx.http.get("https://example.invalid/status")
+        .is_ok_and(|reply| reply.status().is_success());
+    if !ok {
+        ctx.try_with_tx(|tx| {
+            tx.db.failure().insert(Failure { id: 0, at: tx.timestamp });
+            Ok::<(), String>(())
+        })?;
+    }
+    Ok(())
+}

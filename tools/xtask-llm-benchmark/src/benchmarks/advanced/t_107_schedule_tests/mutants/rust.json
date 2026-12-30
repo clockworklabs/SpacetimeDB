@@ -1,0 +1,5 @@
+[
+  ["early expiry","ctx.timestamp >= row.deadline","true"],
+  ["late expiry",">=",">"],
+  ["cancelled reservation","!row.cancelled && ",""]
+]

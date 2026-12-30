@@ -14,7 +14,7 @@ pub fn materialize_project(
     llm_code: &str,
 ) -> Result<PathBuf> {
     let task_root = task_dir(category, task);
-    // Client evals supply a fixed server; model output is compiled by the client scorer.
+    // Client and test tasks supply a fixed server. Their scorer compiles the submission.
     let fixed_server = task_root.join("server").join(format!("{lang}.txt"));
     let server_source = fixed_server
         .is_file()
@@ -57,6 +57,7 @@ pub(crate) fn materialize_client(lang: &str, category: &str, task: &str, route: 
     let source = task_dir(category, task).join("client").join(lang);
     copy_tree_with_templates(&source, &out)?;
     match lang {
+        "rust" => fs::write(out.join("candidate.rs"), normalize_source(code))?,
         "typescript" => {
             fs::write(out.join("candidate.ts"), normalize_source(code))?;
         }
@@ -361,7 +362,7 @@ pub(crate) fn strip_code_fences(input: &str) -> String {
     trimmed.trim().to_owned()
 }
 
-fn normalize_source(input: &str) -> String {
+pub(crate) fn normalize_source(input: &str) -> String {
     let mut out = strip_code_fences(input).replace("\r\n", "\n");
     out = out.trim_end().to_string();
     out.push('\n');

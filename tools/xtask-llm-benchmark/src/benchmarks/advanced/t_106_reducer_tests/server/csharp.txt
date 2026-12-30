@@ -1,0 +1,24 @@
+using SpacetimeDB;
+
+public static partial class Module
+{
+    [Table(Accessor = "Note")]
+    public partial struct Note
+    {
+        [PrimaryKey] public uint Id;
+        public Identity Owner;
+        public string Text;
+    }
+
+    [Reducer]
+    public static void Save(ReducerContext ctx, uint id, string text)
+    {
+        if (ctx.Db.Note.Id.Find(id) is Note row)
+        {
+            row.Text = text;
+            ctx.Db.Note.Id.Update(row);
+            if (!row.Owner.Equals(ctx.Sender)) throw new System.Exception("not owner");
+        }
+        else ctx.Db.Note.Insert(new Note { Id = id, Owner = ctx.Sender, Text = text });
+    }
+}

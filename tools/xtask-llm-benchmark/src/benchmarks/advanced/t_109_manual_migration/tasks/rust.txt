@@ -1,0 +1,5 @@
+Update this SpacetimeDB module in Rust. The current schema hash is 0xf495dad60c7c5af2f5668e5b8aecf0d83a8c753bc36e6db4a1d5bb39e544b38f.
+
+Write a manual migration that changes the public item table's quantity from i32 to u64. Keep id: u32 as the primary key. Preserve every ID and quantity, including zeros. If any quantity is negative, fail the migration with "negative quantity". The previous module and its data must remain usable.
+
+Replace the old reducers with add(id: u32, quantity: u64). It inserts a new item with the given values. Return one file including the inline migration declarations.

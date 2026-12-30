@@ -1,0 +1,6 @@
+[
+  ["wrong endpoint","/status","/other"],
+  ["logged success","if (!ok)","if (true)"],
+  ["ignored 503","response.StatusCode is >= 200 and < 300","true"],
+  ["ignored transport failure","error => false","error => true"]
+]

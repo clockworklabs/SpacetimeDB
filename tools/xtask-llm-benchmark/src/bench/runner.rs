@@ -1290,6 +1290,9 @@ pub async fn build_goldens_only_for_lang(
     {
         tokio::task::spawn_blocking(move || crate::eval::client::check_runtime(lang)).await??;
     }
+    if tasks.iter().any(|task| task.root.join("mutants").is_dir()) {
+        tokio::task::spawn_blocking(move || crate::eval::unit::check_runtime(lang)).await??;
+    }
     let runner = TaskRunner::new(
         PathBuf::from(bench_root),
         SpacetimeRustPublisher,

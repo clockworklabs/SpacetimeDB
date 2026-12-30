@@ -1,0 +1,27 @@
+use spacetimedb::{ReducerContext, ScheduleAt, Table, Timestamp};
+
+#[spacetimedb::table(accessor = reservation)]
+pub struct Reservation {
+    #[primary_key]
+    id: u32,
+    deadline: Timestamp,
+    cancelled: bool,
+    expired: bool,
+}
+
+#[spacetimedb::table(accessor = timer, scheduled(expire))]
+pub struct Timer {
+    #[primary_key]
+    #[auto_inc]
+    scheduled_id: u64,
+    scheduled_at: ScheduleAt,
+}
+
+#[spacetimedb::reducer]
+pub fn expire(ctx: &ReducerContext, _timer: Timer) {
+    for row in ctx.db.reservation().iter() {
+        if !row.cancelled && ctx.timestamp >= row.deadline {
+            ctx.db.reservation().id().update(Reservation { expired: true, ..row });
+        }
+    }
+}

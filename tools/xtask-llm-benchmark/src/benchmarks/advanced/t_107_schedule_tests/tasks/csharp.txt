@@ -1,0 +1,5 @@
+Write a SpacetimeDB unit test in C# for the supplied module. Define public static class Tests with public static void Check() in the global namespace. The supplied module and SpacetimeDB.Testing are available. Throw on failure. Use the SDK test utilities. No live server, network or external test framework.
+
+Use a controlled clock and call the scheduled reducer directly as the database. Check that a live reservation remains before its deadline and expires exactly at the deadline. Verify that a cancelled reservation does not expire even after its deadline. Check stored state. Do not sleep.
+
+The test must pass on this module and detect incorrect implementations of each required behavior.

@@ -1,0 +1,6 @@
+[
+  ["wrong endpoint","/status","/other"],
+  ["logged success","if !ok","if true"],
+  ["ignored 503",".is_ok_and(|reply| reply.status().is_success())",".is_ok()"],
+  ["ignored transport failure",".is_ok_and(|reply| reply.status().is_success())",".ok().is_none_or(|reply| reply.status().is_success())"]
+]

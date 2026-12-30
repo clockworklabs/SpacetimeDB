@@ -1,0 +1,10 @@
+Implement a SpacetimeDB module in Rust for single-use file claims.
+
+Accept native uploads only for text/plain files of at most 1024 bytes. Record the file ID and the caller's identity in pending. Reject other uploads without adding a row.
+
+TABLES
+- pending (private): file: FileId primary key, owner: Identity
+- attachment (public): reference: String primary key, owner: Identity
+
+REDUCERS
+- claim(reference: String): accept a valid file reference in hex only from the original uploader. Check the entire reference. Remove the pending row and add an attachment for that reference and owner. Reject invalid references, other callers and repeat claims without changing either table.

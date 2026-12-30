@@ -1,0 +1,5 @@
+[
+  ["silent rejection","if (row) {","if (row) { if (!row.owner.isEqual(ctx.sender)) return;"],
+  ["ignored edit","ctx.db.note.id.update({ ...row, text });",""],
+  ["unauthorized edit","!row.owner.isEqual(ctx.sender)","false"]
+]
