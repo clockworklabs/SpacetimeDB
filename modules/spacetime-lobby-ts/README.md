@@ -169,8 +169,8 @@ A scheduled sweep runs every 15 seconds and handles up to 500 rows per step:
 - ranked pools with queued tickets are matched again
 - `Ready` rooms whose seats are not all joined within `readyTimeoutSeconds`
   (default 120) become `Abandoned`, and joins after that time fail
-- `Active` rooms not closed within `activeTimeoutSeconds` (default six hours)
-  become `Abandoned`
+- the sweep marks `Active` rooms as `Abandoned` after `activeTimeoutSeconds`
+  (default six hours). You can submit results until the sweep closes the room.
 - cancelled and expired tickets, closed and abandoned rooms with their seats
   and tickets, and match results are deleted after `retentionSeconds`
   (default one hour)

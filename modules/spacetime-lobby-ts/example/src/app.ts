@@ -35,7 +35,9 @@ let conn: DbConnection | null = null;
 let me = '';
 let selectedShip: ShipClass = 'Interceptor';
 let screenOverride: 'setup' | null = null;
-let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let fallback:
+  | { ticketId: string; timer: ReturnType<typeof setTimeout> }
+  | undefined;
 let autoJoinedRoom: string | null = null;
 let playedRoomId: string | null = null;
 let arenaSignature = '';
@@ -165,25 +167,23 @@ function defaultDisplayName(): string {
   return me ? `Pilot ${me.slice(0, 6).toUpperCase()}` : 'Pilot';
 }
 
-function clearFallbackTimer(): void {
-  if (fallbackTimer == null) return;
-  clearTimeout(fallbackTimer);
-  fallbackTimer = null;
-}
-
-function scheduleAiFallback(): void {
-  clearFallbackTimer();
-  fallbackTimer = setTimeout(async () => {
-    fallbackTimer = null;
-    const ticket = latestTicket();
-    if (!ticket || ticket.status.tag !== 'Queued') return;
+function syncAiFallback(ticket?: LobbyTicket): void {
+  if (fallback?.ticketId === ticket?.ticketId) return;
+  clearTimeout(fallback?.timer);
+  fallback = undefined;
+  if (!ticket) return;
+  const createdAt = Number(ticket.createdAt.microsSinceUnixEpoch / 1000n);
+  const elapsed = Math.max(0, Date.now() - createdAt);
+  const delay = Math.max(0, MATCH_FALLBACK_MS - elapsed);
+  const timer = setTimeout(async () => {
     try {
       showToast('No rival found. Launching vs Arena AI.');
       await requireConn().reducers.fallbackToAi({});
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     }
-  }, MATCH_FALLBACK_MS);
+  }, delay);
+  fallback = { ticketId: ticket.ticketId, timer };
 }
 
 function setScreen(id: 'setupScreen' | 'waitingScreen' | 'duelScreen'): void {
@@ -880,9 +880,13 @@ function render(): void {
   ) {
     playedRoomId = duel.roomId.toString();
   }
-  if (ticket?.status.tag !== 'Queued' || duel || activeRoom())
-    clearFallbackTimer();
-  setScreen(desiredScreen());
+  const screen = desiredScreen();
+  syncAiFallback(
+    screen === 'waitingScreen' && ticket?.pool === RATING_POOL
+      ? ticket
+      : undefined
+  );
+  setScreen(screen);
 }
 
 function registerRowCallbacks(): void {
@@ -964,7 +968,6 @@ function registerUiHandlers(): void {
       });
       await requireConn().reducers.findDuel({});
       showToast('Looking for match.');
-      scheduleAiFallback();
     } catch (err) {
       showToast(errorMessage(err), 'error');
     }
@@ -999,7 +1002,6 @@ function registerUiHandlers(): void {
       autoJoinedRoom = null;
       await requireConn().reducers.findDuel({});
       showToast('Looking for match.');
-      scheduleAiFallback();
     } catch (err) {
       showToast(errorMessage(err), 'error');
     }
@@ -1009,7 +1011,6 @@ function registerUiHandlers(): void {
     render();
   });
   $('cancelSearch').addEventListener('click', async () => {
-    clearFallbackTimer();
     screenOverride = 'setup';
     render();
     for (const ticket of rows(ticketsTable()).filter(
