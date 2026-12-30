@@ -50,6 +50,11 @@ above.
 ### Defining a workflow
 
 ```ts
+const shipped = workflows.defineEvent(
+  'shipped',
+  value => typeof value === 'string'
+);
+
 const checkout = workflows.define(
   db,
   'checkout',
@@ -63,14 +68,18 @@ const checkout = workflows.define(
     let receiptId: string;
     try {
       receiptId = step.run('charge', (ctx, run) =>
-        chargeCard(ctx, orderId, run.idempotencyKey)
+        chargeCard(
+          ctx,
+          orderId,
+          `${ctx.databaseIdentity.toHexString()}:${run.idempotencyKey}`
+        )
       );
     } catch (error) {
       step.tx('release', ctx => releaseStock(ctx, orderId));
       throw error;
     }
 
-    const tracking = step.waitForEvent<string>('shipped');
+    const tracking = step.waitForEvent(shipped);
     step.sleep(7 * 24 * 60 * 60);
     step.tx('review', ctx => queueReview(ctx, orderId, tracking));
     return { receiptId };
@@ -131,7 +140,7 @@ export const markShipped = db.reducer(
   { orderId: t.u64(), tracking: t.string() },
   (ctx, { orderId, tracking }) => {
     const order = requireWarehouse(ctx, orderId);
-    workflows.sendEvent(ctx, order.runId, 'shipped', tracking);
+    workflows.sendEvent(ctx, order.runId, shipped, tracking);
   }
 );
 ```
@@ -153,13 +162,14 @@ Loops, branches, local variables, and `try/catch` work as usual around these:
 - `step.run(name, (ctx, run) => result)` runs in a procedure, so it can make HTTP
   requests and call `ctx.withTx`. It can run more than once, so outside calls must
   be safe to repeat. Pass `run.idempotencyKey`, which stays the same across
-  attempts of a step. Writes made through `ctx.withTx` are committed even if the
-  step later fails.
+  attempts of a step. If databases share a provider account, prefix the key
+  with the database identity. Writes through `ctx.withTx` commit independently
+  of the step.
 - `step.sleep(seconds)` pauses the run. Nothing runs in the meantime.
 - `step.waitForEvent(event)` pauses until `sendEvent` delivers `event`, and
   returns the value sent with it. Events that arrive early are kept, oldest
-  first, until the run waits for them. Each wait takes one. Pass the expected
-  type, as in `step.waitForEvent<string[]>('approved')`. It is not checked.
+  first, until the run waits for them. Each wait takes one. Use the same event
+  definition to send and receive the value.
 - `step.runParallel(name, items, (ctx, item, run) => result)` runs the function
   once per item, each in its own procedure, at the same time. It waits for all
   of them and returns `{ ok: true, value }` or `{ ok: false, error }` for each
@@ -243,15 +253,16 @@ After you fix what failed a run, `restart` runs it again from a step. Steps
 before it keep their saved results, so they do not run again:
 
 ```ts
-workflows.restart(ctx, runId); // from the step that failed the run
-workflows.restart(ctx, runId, 'charge'); // from the first step named 'charge'
+workflows.restart(ctx, runId);
+workflows.restart(ctx, runId, 'reserve');
 workflows.restart(ctx, runId, 0); // from the first step
 ```
 
 - Only `Failed` and `Cancelled` runs restart, after their `onComplete` has run.
-- Without a step, it starts from the step that gave up and failed the run. If the
-  function failed outside a step, or the run was cancelled, it continues after the
-  last saved step.
+- By default, a restart retries the last saved step if it failed. Otherwise,
+  it continues after that step.
+- In the checkout example, a failed charge releases the stock. Restart from
+  `reserve` to reserve the stock again before retrying the charge.
 - Steps from that point run again, including sleeps, and waits need their events
   again. A sleep is named `sleep`, and a wait is `wait:<event>`.
 - `onComplete` runs again when the restarted run ends.
@@ -303,6 +314,8 @@ finished:
   from the host's `init` reducer.
 - `start(ctx, handle, args)` starts a run and returns its id without an
   authorization check. Call it from host reducers that authorize the caller.
+- `defineEvent(name, validate?)` declares an event once. The type guard checks
+  the value on send and replay. Omit it for an event without a value.
 - `sendEvent(ctx, runId, event, value?)` delivers an event and its value without
   an authorization check. It returns `false` if the run is unknown or finished.
 - `restart(ctx, runId, from?)` runs a failed or cancelled run again from a step

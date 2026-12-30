@@ -21,6 +21,11 @@ const MIN_UPDATE_SECONDS = 60;
 const MAX_UPDATE_SECONDS = 7 * 24 * 60 * 60;
 
 const workflows = client();
+const planApproved = workflows.defineEvent(
+  'plan-approved',
+  (value): value is string[] =>
+    Array.isArray(value) && value.every(topic => typeof topic === 'string')
+);
 
 const source = t.object('Source', { title: t.string(), url: t.string() });
 
@@ -297,7 +302,7 @@ const research = workflows.define(
       });
     });
     // Approving sends the plan, which may have been edited.
-    researchAndReport(step.waitForEvent<string[]>('plan-approved'));
+    researchAndReport(step.waitForEvent(planApproved));
   }
 );
 
@@ -348,7 +353,9 @@ export const approvePlan = spacetimedb.reducer(
   { dossierId: t.u64(), topics: t.array(t.string()) },
   (ctx, { dossierId, topics }) => {
     const row = requireOwnedDossier(ctx, dossierId);
-    if (ctx.db.workflowRun.id.find(row.runId)?.waitingFor !== 'plan-approved') {
+    if (
+      ctx.db.workflowRun.id.find(row.runId)?.waitingFor !== planApproved.name
+    ) {
       throw new SenderError('This plan is no longer waiting for approval');
     }
     const plan = topics.map(topic => topic.trim()).filter(Boolean);
@@ -362,7 +369,7 @@ export const approvePlan = spacetimedb.reducer(
       );
     }
     ctx.db.dossier.id.update({ ...row, topics: plan });
-    workflows.sendEvent(ctx, row.runId, 'plan-approved', plan);
+    workflows.sendEvent(ctx, row.runId, planApproved, plan);
   }
 );
 

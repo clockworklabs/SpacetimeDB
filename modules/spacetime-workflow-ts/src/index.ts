@@ -4,6 +4,7 @@ export {
   failures,
   WorkflowStepError,
   type WorkflowCtx,
+  type WorkflowEvent,
   type WorkflowBranchRow,
   type WorkflowFireRow,
   type WorkflowFunctionExport,

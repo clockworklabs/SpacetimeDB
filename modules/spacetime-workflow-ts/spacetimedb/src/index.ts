@@ -3,6 +3,7 @@ import { Identity, Timestamp } from 'spacetimedb';
 import { client } from '@spacetimedb/workflow';
 
 const workflows = client();
+const proceed = workflows.defineEvent('go', value => typeof value === 'string');
 const { workflowRun, workflowHistory } = workflows.tables;
 
 const stepLog = table(
@@ -54,7 +55,7 @@ const demo = workflows.define(
       return { big: 7n, text: 'saved', at: ctx.timestamp, who: ctx.sender };
     });
     step.sleep(1);
-    const go = step.waitForEvent<string>('go');
+    const go = step.waitForEvent(proceed);
     step.tx('finish', (ctx, run) => {
       ctx.db.stepLog.insert({
         id: 0n,
@@ -169,9 +170,9 @@ export const startOverlap = spacetimedb.reducer(
 );
 
 export const sendRunEvent = spacetimedb.reducer(
-  { runId: t.u64(), event: t.string() },
-  (ctx, { runId, event }) => {
-    workflows.sendEvent(ctx, runId, event, `${event}:value`);
+  { runId: t.u64(), value: t.string() },
+  (ctx, { runId, value }) => {
+    workflows.sendEvent(ctx, runId, proceed, value);
   }
 );
 

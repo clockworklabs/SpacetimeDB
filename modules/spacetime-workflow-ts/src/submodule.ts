@@ -122,7 +122,7 @@ const journalColumns = {
   runId: t.u64().index(),
   index: t.u32(),
   name: t.string(),
-  /** The step's JSON result, if it returned one. */
+  /** The step's encoded result, if it returned one. */
   result: t.option(t.string()),
   /** Why the step gave up, if it did. */
   error: t.option(t.string()),
@@ -351,6 +351,16 @@ export interface WorkflowStepInfo {
   readonly startedBy: Identity;
 }
 
+export interface WorkflowEvent<T> {
+  readonly name: string;
+  readonly validate: (value: unknown) => value is T;
+}
+
+function eventValue<T>(event: WorkflowEvent<T>, value: unknown): T {
+  if (!event.validate(value)) throw new SenderError(errors.invalidEvent);
+  return value;
+}
+
 /** Runs and remembers steps. Passed to every workflow function. */
 export interface WorkflowSteps<Tx, Proc> {
   /**
@@ -372,9 +382,8 @@ export interface WorkflowSteps<Tx, Proc> {
   sleep(seconds: number): void;
   /**
    * Pause until `sendEvent` delivers `event`, and return the value sent with it.
-   * The value's type is not checked.
    */
-  waitForEvent<T = unknown>(event: string): T;
+  waitForEvent<T>(event: WorkflowEvent<T>): T;
   /**
    * Run `fn` once per item, each in its own procedure, at the same time. Waits
    * for all of them and returns their outcomes in item order. Each item retries
@@ -459,13 +468,15 @@ const SPACETIME_TYPES = [
   ['$uuid', Uuid, '__uuid__'],
 ] as const;
 
-/** Encodes a step result, rejecting values that would not come back the same. */
-function encodeResult(value: unknown): string | undefined {
+// Distinguish escaped keys from a literal $object field in plain JSON.
+const ESCAPED = 'v1:';
+function serialize(value: unknown): string | undefined {
   if (
     typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
   ) {
     throw new SenderError(failures.asyncStep);
   }
+  let escaped = false;
   const json = JSON.stringify(
     value,
     function (this: Record<string, unknown>, key: string) {
@@ -481,6 +492,19 @@ function encodeResult(value: unknown): string | undefined {
       if (item === null || typeof item !== 'object') return item;
       if (Array.isArray(item)) return item;
       const fields = Object.keys(item);
+      const proto = Object.getPrototypeOf(item);
+      if (proto === Object.prototype || proto === null) {
+        // Escape user keys that overlap the tags for saved values.
+        if (fields.some(field => field.startsWith('$'))) {
+          escaped = true;
+          return {
+            $object: Object.entries(item).filter(
+              ([, value]) => value !== undefined
+            ),
+          };
+        }
+        return item;
+      }
       const only = (item as Record<string, unknown>)[fields[0]];
       if (fields.length === 1 && typeof only === 'bigint') {
         const known = SPACETIME_TYPES.find(
@@ -488,8 +512,6 @@ function encodeResult(value: unknown): string | undefined {
         );
         if (known) return { [known[0]]: only.toString() };
       }
-      const proto = Object.getPrototypeOf(item);
-      if (proto === Object.prototype || proto === null) return item;
       if (item instanceof Uint8Array && proto === Uint8Array.prototype) {
         return {
           $bytes: Array.from(item, b => b.toString(16).padStart(2, '0')).join(
@@ -502,6 +524,11 @@ function encodeResult(value: unknown): string | undefined {
       );
     }
   );
+  return escaped ? ESCAPED + json : json;
+}
+
+function encodeResult(value: unknown): string | undefined {
+  const json = serialize(value);
   if (json !== undefined && json.length > MAX_RESULT_LENGTH) {
     throw new SenderError(failures.resultTooLarge);
   }
@@ -510,10 +537,14 @@ function encodeResult(value: unknown): string | undefined {
 
 function decodeResult(json: string | undefined): unknown {
   if (json === undefined) return undefined;
+  const escaped = json.startsWith(ESCAPED);
+  if (escaped) json = json.slice(ESCAPED.length);
   return JSON.parse(json, (_key, item) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       return item;
     }
+    if (escaped && Array.isArray(item.$object))
+      return Object.fromEntries(item.$object);
     if (typeof item.$bigint === 'string') return BigInt(item.$bigint);
     if (typeof item.$bytes === 'string') {
       return Uint8Array.from(item.$bytes.match(/../g) ?? [], (h: string) =>
@@ -586,6 +617,38 @@ function validate(
 /** Create the workflow tables and the functions that manage them. */
 export function client() {
   const defined = new Map<string, Defined>();
+  const events = new Map<string, WorkflowEvent<unknown>>();
+
+  function requireEvent(event: WorkflowEvent<unknown>): void {
+    if (events.get(event.name) !== event)
+      throw new SenderError(errors.invalidEvent);
+  }
+
+  function defineEvent(name: string): WorkflowEvent<void>;
+  function defineEvent<T>(
+    name: string,
+    validate: (value: unknown) => value is T
+  ): WorkflowEvent<T>;
+  function defineEvent(
+    name: string,
+    validate?: WorkflowEvent<unknown>['validate']
+  ): WorkflowEvent<unknown> {
+    if (
+      !name ||
+      name.length > MAX_EVENT_LENGTH ||
+      name.startsWith(PARALLEL_PREFIX) ||
+      events.has(name)
+    ) {
+      throw new SenderError(errors.invalidEvent);
+    }
+    const event: WorkflowEvent<unknown> = {
+      name,
+      validate: validate ?? (value => value === undefined),
+    };
+    events.set(name, event);
+    return event;
+  }
+
   const tables: WorkflowTables = {
     workflowRun,
     workflowJournal,
@@ -985,13 +1048,14 @@ export function client() {
     runId: bigint,
     generation: bigint,
     branch: number,
+    attempt: number,
     outcome: { result?: string; error?: string }
   ): void {
     const run = waitingOnBranches(ctx, runId, generation);
     if (!run) return;
     const rows = [...ctx.db.workflowBranch.runId.filter(runId)];
     const row = rows.find(b => b.branch === branch);
-    if (!row || row.done) return;
+    if (!row?.inFlight || row.attempt !== attempt) return;
     clearFires(ctx, runId, branch);
     const label = `${run.waitingFor!.slice(PARALLEL_PREFIX.length)} #${branch + 1}`;
     recordAttempt(
@@ -1014,19 +1078,11 @@ export function client() {
       .sort((a, b) => a.branch - b.branch)
       .map(b =>
         b.error !== undefined
-          ? JSON.stringify({ ok: false, error: b.error })
-          : b.result === undefined
-            ? '{"ok":true}'
-            : `{"ok":true,"value":${b.result}}`
+          ? { ok: false, error: b.error }
+          : { ok: true, value: decodeResult(b.result) }
       );
     for (const b of all) ctx.db.workflowBranch.delete(b);
-    advance(
-      ctx,
-      run,
-      run.waitingFor!,
-      { result: `[${results.join(',')}]` },
-      0n
-    );
+    advance(ctx, run, run.waitingFor!, { result: serialize(results) }, 0n);
   }
 
   /** Run one item of a parallel step, by replaying the function up to it. */
@@ -1067,7 +1123,7 @@ export function client() {
     const workflow = defined.get(run.workflow)!;
     const settle = (outcome: { result?: string; error?: string }) =>
       ctx.withTx(tx =>
-        settleBranch(tx, run.id, run.generation, branch, outcome)
+        settleBranch(tx, run.id, run.generation, branch, row.attempt, outcome)
       );
 
     let cursor = 0;
@@ -1094,7 +1150,10 @@ export function client() {
       tx: <T>(name: string) => replay(name) as T,
       run: <T>(name: string) => replay(name) as T,
       sleep: () => void replay('sleep'),
-      waitForEvent: <T>(event: string) => replay(`wait:${event}`) as T,
+      waitForEvent: event => {
+        requireEvent(event);
+        return eventValue(event, replay(`wait:${event.name}`));
+      },
       runParallel<I, T>(
         name: string,
         items: readonly I[],
@@ -1164,6 +1223,8 @@ export function client() {
           } else {
             ctx.withTx(tx => {
               if (!waitingOnBranches(tx, run.id, run.generation)) return;
+              const current = branchRow(tx, run.id, branch);
+              if (!current?.inFlight || current.attempt !== row.attempt) return;
               recordAttempt(
                 tx,
                 { ...run, attempt: row.attempt },
@@ -1171,10 +1232,7 @@ export function client() {
                 'Failed',
                 error
               );
-              const current = branchRow(tx, run.id, branch);
-              if (current && !current.done) {
-                tx.db.workflowBranch.id.update({ ...current, inFlight: false });
-              }
+              tx.db.workflowBranch.id.update({ ...current, inFlight: false });
               clearFires(tx, run.id, branch);
               schedule(tx, run, retryDelayMicros(retry, row.attempt), branch);
             });
@@ -1366,12 +1424,13 @@ export function client() {
         commit((tx, run) => advance(tx, run, 'sleep', {}, delay));
         suspend();
       },
-      waitForEvent<T>(event: string): T {
-        const name = `wait:${event}`;
+      waitForEvent<T>(event: WorkflowEvent<T>): T {
+        requireEvent(event);
+        const name = `wait:${event.name}`;
         const saved = replay(name);
-        if (saved) return saved.value as T;
+        if (saved) return eventValue(event, saved.value);
         const ready = commit((tx, run) => {
-          const index = run.pendingEvents.findIndex(e => e.name === event);
+          const index = run.pendingEvents.findIndex(e => e.name === event.name);
           if (index >= 0) {
             const { value } = run.pendingEvents[index];
             const pendingEvents = run.pendingEvents.filter(
@@ -1380,12 +1439,12 @@ export function client() {
             commitStep(tx, { ...run, pendingEvents }, name, { result: value });
             return { value };
           }
-          wait(tx, run, event);
+          wait(tx, run, event.name);
           return undefined;
         });
         if (!ready) return suspend();
         attempt = 1;
-        return decodeResult(ready.value) as T;
+        return eventValue(event, decodeResult(ready.value));
       },
       runParallel<I, T>(
         name: string,
@@ -1426,6 +1485,7 @@ export function client() {
     let result: string | undefined;
     try {
       result = encodeResult(workflow.fn(steps, decodeResult(loaded.run.args)));
+      if (cursor < journal.length) error = failures.replayMismatch;
     } catch (caught) {
       if (caught instanceof WorkflowSuspended) return;
       error = errorText(caught);
@@ -1482,7 +1542,6 @@ export function client() {
     }
     const journal = journalOf(ctx, runId);
     const last = journal.at(-1);
-    // By default, retry the step that gave up and failed the run.
     const index =
       from === undefined
         ? last?.error !== undefined
@@ -1516,6 +1575,7 @@ export function client() {
 
   return {
     tables,
+    defineEvent,
     /**
      * Register the scheduled procedure that runs workflows. Call after
      * `schema()` and export the result.
@@ -1598,26 +1658,21 @@ export function client() {
      * active run that is not waiting for it yet keeps it until it does. Returns
      * false if the run is unknown or finished. The caller authorizes.
      */
-    sendEvent(
+    sendEvent<T>(
       ctx: WorkflowCtx,
       runId: bigint,
-      event: string,
-      value?: unknown
+      event: WorkflowEvent<T>,
+      ...[value]: [T] extends [void] ? [] : [value: NoInfer<T>]
     ): boolean {
-      if (
-        event.length === 0 ||
-        event.length > MAX_EVENT_LENGTH ||
-        event.startsWith(PARALLEL_PREFIX)
-      ) {
-        throw new SenderError(errors.invalidEvent);
-      }
+      requireEvent(event);
       const encoded = encodeResult(value);
+      eventValue(event, decodeResult(encoded));
       const run = ctx.db.workflowRun.id.find(runId);
       if (run?.status.tag !== 'Running' && run?.status.tag !== 'Waiting') {
         return false;
       }
-      if (run.waitingFor === event) {
-        advance(ctx, run, `wait:${event}`, { result: encoded }, 0n);
+      if (run.waitingFor === event.name) {
+        advance(ctx, run, `wait:${event.name}`, { result: encoded }, 0n);
         return true;
       }
       if (run.pendingEvents.length >= MAX_PENDING_EVENTS) {
@@ -1625,7 +1680,10 @@ export function client() {
       }
       ctx.db.workflowRun.id.update({
         ...run,
-        pendingEvents: [...run.pendingEvents, { name: event, value: encoded }],
+        pendingEvents: [
+          ...run.pendingEvents,
+          { name: event.name, value: encoded },
+        ],
       });
       return true;
     },
@@ -1636,8 +1694,8 @@ export function client() {
     cancel,
     /**
      * Run a failed or cancelled run again from a step, given by its position or
-     * the first step with that name. Saved steps before it are kept. Defaults to
-     * the step that failed the run. Returns false if the run is not failed or
+     * the first step with that name. By default, retry the last saved step if
+     * it failed, or resume after it. Returns false if the run is not failed or
      * cancelled, or its `onComplete` has not run yet. The caller authorizes.
      */
     restart,

@@ -39,10 +39,20 @@ let onRun: () => void = () => {};
 let completeFailures = 0;
 // The fixable workflow's charge step fails while this is true.
 let declined = false;
+let skipSleep = false;
 
 const logOf = (ctx: unknown) => (ctx as { appLog: string[] }).appLog;
 
 const workflows = client();
+const go = workflows.defineEvent('go');
+const answer = workflows.defineEvent(
+  'answer',
+  value => typeof value === 'number'
+);
+const opened = workflows.defineEvent(
+  'opened',
+  value => value instanceof Timestamp
+);
 const db = schema({ ...workflows.tables });
 const workflowRunAttempt = workflows.workflowProcedure(db);
 
@@ -115,7 +125,7 @@ const w = {
     throw new Error('bug in the function');
   }),
   waits: workflows.define(db, 'waits', { args: Args }, step => {
-    step.waitForEvent('go');
+    step.waitForEvent(go);
     step.tx('resumed', ctx => {
       logOf(ctx).push('resumed');
     });
@@ -162,12 +172,15 @@ const w = {
   ),
   changing: workflows.define(db, 'changing', { args: Args }, step => {
     step.tx('one', () => {});
+    if (skipSleep) return;
     step.sleep(1);
     step.tx('two', () => {});
   }),
   results: workflows.define(db, 'results', { args: Args }, step => {
     const value = step.tx('value', () => ({
       big: 12345678901234567890n,
+      price: { $bigint: '42', currency: 'USD', note: undefined },
+      tag: { $bytes: 'ff' },
       list: [1, 'two', { nested: 3n }],
       at: new Timestamp(5n),
       took: new TimeDuration(6n),
@@ -176,11 +189,15 @@ const w = {
       id: new Uuid(9n),
       bytes: new Uint8Array([0, 15, 255]),
     }));
+    const data = step.tx('data', () => ({ $object: [['id', 7]] }));
     const empty = step.tx('empty', () => {});
     step.sleep(1);
     step.tx('check', ctx => {
       logOf(ctx).push(`${value.big}:${value.list.length}:${empty}`);
       // Saved before the sleep, so these come back from the journal.
+      assert.deepEqual(value.price, { $bigint: '42', currency: 'USD' });
+      assert.deepEqual(data, { $object: [['id', 7]] });
+      assert.deepEqual(value.tag, { $bytes: 'ff' });
       assert.ok(value.at instanceof Timestamp);
       assert.equal(value.at.microsSinceUnixEpoch, 5n);
       assert.ok(value.took instanceof TimeDuration);
@@ -221,7 +238,7 @@ const w = {
     'fanOut',
     {
       args: Args,
-      retry: { maxAttempts: 2, backoffSeconds: 1 },
+      retry: { maxAttempts: 3, backoffSeconds: 1 },
       stepTimeoutSeconds: 5,
     },
     (step, args) => {
@@ -235,13 +252,14 @@ const w = {
           if (item === 'flaky' && run.attempt === 1) throw new Error('flaky');
           if (item === 'bad') throw new SenderError('bad.item');
           if (item === 'slow' && run.attempt === 1) onRun();
-          return { item, big: BigInt(before) + 1n };
+          if (item === 'slow' && run.attempt === 2) throw new Error('retry');
+          return { $item: item, big: BigInt(before) + 1n };
         }
       );
       step.tx('after', ctx => {
         logOf(ctx).push(
           results
-            .map(r => (r.ok ? `${r.value.item}:${r.value.big}` : r.error))
+            .map(r => (r.ok ? `${r.value.$item}:${r.value.big}` : r.error))
             .join(',')
         );
       });
@@ -262,12 +280,12 @@ const w = {
   }),
   // The first answer arrives before the wait, the second during it.
   answers: workflows.define(db, 'answers', { args: Args }, step => {
-    const first = step.waitForEvent<{ at: Timestamp }>('answer');
-    const second = step.waitForEvent<number>('answer');
+    const first = step.waitForEvent(opened);
+    const second = step.waitForEvent(answer);
     step.sleep(1);
     step.tx('log', ctx => {
       logOf(ctx).push(
-        `${first.at instanceof Timestamp}:${first.at.microsSinceUnixEpoch}:${second}`
+        `${first instanceof Timestamp}:${first.microsSinceUnixEpoch}:${second}`
       );
     });
   }),
@@ -317,14 +335,19 @@ const w = {
   badOptions: workflows.define(db, 'badOptions', { args: Args }, step => {
     step.tx('bad', () => {}, { retry: { maxAttempts: 0, backoffSeconds: 1 } });
   }),
-  fixable: workflows.define(db, 'fixable', { args: Args }, step => {
+  fixable: workflows.define(db, 'fixable', { args: Args }, (step, args) => {
     step.tx('reserve', ctx => {
       logOf(ctx).push('reserve');
     });
-    step.run('charge', () => {
-      appLog.push('charge');
-      if (declined) throw new Error('card declined');
-    });
+    try {
+      step.run('charge', () => {
+        appLog.push('charge');
+        if (declined) throw new Error('card declined');
+      });
+    } catch (error) {
+      if (args.count) step.tx('release', ctx => logOf(ctx).push('release'));
+      throw error;
+    }
     step.tx('ship', ctx => {
       logOf(ctx).push('ship');
     });
@@ -588,6 +611,8 @@ assert.ok(admins.has(admin.toHexString()));
   reset();
   const id = workflows.start(tx, w.results, { count: 0 });
   runDue();
+  const saved = journalOf(id).find(row => row.name === 'data')!;
+  journal.set(saved.id, { ...saved, result: '{"$object":[["id",7]]}' });
   advance(1n);
   assert.deepEqual(appLog, ['12345678901234567890:3:undefined']);
   assert.equal(statusOf(id), 'Completed');
@@ -682,19 +707,19 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(statusOf(id), 'Waiting');
   assert.equal(run(id).waitingFor, 'go');
   assert.equal(firesOf(id).length, 0);
-  assert.equal(workflows.sendEvent(tx, id, 'other'), true);
+  assert.equal(workflows.sendEvent(tx, id, answer, 1), true);
   assert.equal(statusOf(id), 'Waiting');
-  assert.equal(workflows.sendEvent(tx, id, 'go'), true);
+  assert.equal(workflows.sendEvent(tx, id, go), true);
   runDue();
   assert.deepEqual(appLog, ['resumed']);
   assert.equal(statusOf(id), 'Completed');
-  assert.equal(workflows.sendEvent(tx, id, 'go'), false);
-  assert.equal(workflows.sendEvent(tx, 12345n, 'go'), false);
-  assert.throws(() => workflows.sendEvent(tx, id, ''), {
+  assert.equal(workflows.sendEvent(tx, id, go), false);
+  assert.equal(workflows.sendEvent(tx, 12345n, go), false);
+  assert.throws(() => workflows.defineEvent(''), {
     message: errors.invalidEvent,
   });
   // A parallel step's internal event name cannot be sent.
-  assert.throws(() => workflows.sendEvent(tx, id, 'parallel:fetch'), {
+  assert.throws(() => workflows.defineEvent('parallel:fetch'), {
     message: errors.invalidEvent,
   });
 }
@@ -703,8 +728,8 @@ assert.ok(admins.has(admin.toHexString()));
 {
   reset();
   const id = workflows.start(tx, w.waits, { count: 0 });
-  assert.equal(workflows.sendEvent(tx, id, 'go'), true);
-  assert.equal(workflows.sendEvent(tx, id, 'go'), true);
+  assert.equal(workflows.sendEvent(tx, id, go), true);
+  assert.equal(workflows.sendEvent(tx, id, go), true);
   assert.deepEqual(
     run(id).pendingEvents.map(e => e.name),
     ['go', 'go']
@@ -719,8 +744,8 @@ assert.ok(admins.has(admin.toHexString()));
   );
 
   const capped = workflows.start(tx, w.waits, { count: 0 });
-  for (let i = 0; i < 32; i++) workflows.sendEvent(tx, capped, `event${i}`);
-  assert.throws(() => workflows.sendEvent(tx, capped, 'one-too-many'), {
+  for (let i = 0; i < 32; i++) workflows.sendEvent(tx, capped, go);
+  assert.throws(() => workflows.sendEvent(tx, capped, go), {
     message: errors.tooManyEvents,
   });
   workflows.cancel(tx, capped);
@@ -730,17 +755,41 @@ assert.ok(admins.has(admin.toHexString()));
 {
   reset();
   const id = workflows.start(tx, w.answers, { count: 0 });
-  workflows.sendEvent(tx, id, 'answer', { at: new Timestamp(5n) });
+  workflows.sendEvent(tx, id, opened, new Timestamp(5n));
   runDue();
   assert.equal(run(id).waitingFor, 'answer');
-  workflows.sendEvent(tx, id, 'answer', 7);
+  assert.throws(
+    // @ts-expect-error The sender must supply a number.
+    () => workflows.sendEvent(tx, id, answer, false),
+    { message: errors.invalidEvent }
+  );
+  const note = workflows.defineEvent(
+    'note',
+    (value): value is { note: unknown } =>
+      typeof value === 'object' && value !== null && 'note' in value
+  );
+  assert.throws(() => workflows.sendEvent(tx, id, note, { note: undefined }), {
+    message: errors.invalidEvent,
+  });
+  workflows.sendEvent(tx, id, answer, 7);
   runDue();
   advance(1n);
   assert.deepEqual(appLog, ['true:5:7']);
   assert.equal(statusOf(id), 'Completed');
-  assert.throws(() => workflows.sendEvent(tx, id, 'answer', new Map()), {
-    message: `${failures.unsupportedValue}:Map`,
-  });
+}
+
+// A saved event must still match the current definition when the run resumes.
+{
+  reset();
+  const id = workflows.start(tx, w.answers, { count: 0 });
+  workflows.sendEvent(tx, id, opened, new Timestamp(5n));
+  workflows.sendEvent(tx, id, answer, 7);
+  runDue();
+  const saved = journalOf(id).find(row => row.name === 'wait:answer')!;
+  journal.set(saved.id, { ...saved, result: '"seven"' });
+  advance(1n);
+  assert.equal(run(id).error, errors.invalidEvent);
+  assert.deepEqual(appLog, []);
 }
 
 // onComplete runs once after a run ends, with its result or error.
@@ -859,18 +908,25 @@ assert.ok(admins.has(admin.toHexString()));
 {
   reset();
   declined = true;
-  const id = workflows.start(tx, w.fixable, { count: 0 });
+  const id = workflows.start(tx, w.fixable, { count: 1 });
   runDue();
   assert.throws(() => workflows.restart(tx, id, 'missing'), {
     message: errors.unknownStep,
   });
-  assert.throws(() => workflows.restart(tx, id, 3), {
+  assert.throws(() => workflows.restart(tx, id, 4), {
     message: errors.unknownStep,
   });
   declined = false;
   assert.equal(workflows.restart(tx, id, 'reserve'), true);
   runDue();
-  assert.deepEqual(appLog, ['reserve', 'charge', 'reserve', 'charge', 'ship']);
+  assert.deepEqual(appLog, [
+    'reserve',
+    'charge',
+    'release',
+    'reserve',
+    'charge',
+    'ship',
+  ]);
   assert.equal(statusOf(id), 'Completed');
 }
 
@@ -1015,6 +1071,13 @@ assert.ok(admins.has(admin.toHexString()));
   advance(1n);
   assert.equal(statusOf(id), 'Failed');
   assert.equal(run(id).error, `${failures.replayMismatch}:0:renamed:one`);
+
+  const shorter = workflows.start(tx, w.changing, { count: 0 });
+  runDue();
+  skipSleep = true;
+  advance(1n);
+  skipSleep = false;
+  assert.equal(run(shorter).error, failures.replayMismatch);
 }
 
 // Oversized, async, and unsupported results give up without retrying.
@@ -1132,6 +1195,10 @@ assert.ok(admins.has(admin.toHexString()));
   sender = admin;
   assert.equal(statusOf(id), 'Waiting');
   assert.equal(run(id).waitingFor, 'parallel:fetch');
+  assert.throws(
+    () => workflows.sendEvent(tx, id, { ...go, name: 'parallel:fetch' }),
+    { message: errors.invalidEvent }
+  );
   const itemFires = firesOf(id).filter(fire => fire.branch !== undefined);
   assert.equal(itemFires.length, 8, 'every item is scheduled at once');
   assert.deepEqual(
@@ -1139,13 +1206,13 @@ assert.ok(admins.has(admin.toHexString()));
     new Set([0, 1, 2, 3])
   );
 
-  // The slow item outlives its timeout. Its retry wins, its late result is ignored.
+  // The slow item outlives its timeout. It returns while the third attempt is queued.
   onRun = () => {
     onRun = () => {};
     advance(5n);
   };
   runDue();
-  advance(1n);
+  advance(2n);
   assert.equal(statusOf(id), 'Completed');
   assert.equal(appLog.at(-1), 'a:42,flaky:42,bad.item,slow:42');
   assert.ok((appLog as string[]).includes('flaky:2'), 'the flaky item retried');
@@ -1154,7 +1221,7 @@ assert.ok(admins.has(admin.toHexString()));
     1,
     'a SenderError item does not retry'
   );
-  assert.ok((appLog as string[]).includes('slow:2'));
+  assert.ok((appLog as string[]).includes('slow:3'));
   assert.equal(
     new Set(keys).size,
     4,
@@ -1169,8 +1236,26 @@ assert.ok(admins.has(admin.toHexString()));
   assert.deepEqual(failed, [
     'fetch #2 Failed flaky',
     'fetch #3 GaveUp bad.item',
+    'fetch #4 Failed retry',
     `fetch #4 Failed ${failures.stepLost}`,
   ]);
+}
+
+// A late failure must leave the replacement attempt on its original schedule.
+{
+  reset();
+  const id = workflows.start(tx, w.fanOut, { count: 0 });
+  let pending: Fire[] = [];
+  onRun = () => {
+    advance(5n);
+    pending = firesOf(id);
+    throw new Error('late');
+  };
+  runDue();
+  assert.ok(pending.length);
+  assert.deepEqual(firesOf(id), pending);
+  advance(2n);
+  assert.equal(statusOf(id), 'Completed');
 }
 
 // Cancelling during a parallel step drops the items and their late results.
