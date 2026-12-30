@@ -1,7 +1,9 @@
 import * as assert from 'node:assert/strict';
+import { Request } from 'spacetimedb/server';
+import { serveFile } from '../src/handlers';
 import { prepareFileBytes } from '../src/hash';
 import { responseHeaders } from '../src/headers';
-import type { uploadFile } from '../src/submodule';
+import type { FilesHandlerCtx, uploadFile } from '../src/submodule';
 import { queryParam } from '../src/query';
 import {
   ownerPathKey,
@@ -46,13 +48,32 @@ assert.throws(
   /files\.invalid_mime_type/
 );
 
-const served = (mimeType: string) =>
-  responseHeaders({ mimeType, size: 1n, sha256Hex: 'x', visibility: 'public' });
+const file = {
+  mimeType: 'image/png',
+  size: 1n,
+  sha256Hex: 'x',
+  visibility: 'public',
+};
+const tx = { db: { file: { id: { find: () => file } } } };
+const ctx = {
+  withTx: <T>(read: (transaction: typeof tx) => T) => read(tx),
+} as unknown as FilesHandlerCtx;
+const request = new Request('/files?id=1', {
+  headers: { 'if-none-match': '"x"' },
+});
+const cached = serveFile(ctx, request);
+assert.equal(cached.status, 304);
+assert.equal(cached.headers.get('cache-control'), 'public, no-cache');
+file.visibility = 'owner';
+assert.equal(serveFile(ctx, request).status, 403);
+const authorized = serveFile(ctx, request, () => true);
+assert.equal(authorized.status, 304);
+assert.equal(authorized.headers.get('cache-control'), 'private, no-store');
+
+const served = (mimeType: string) => responseHeaders({ ...file, mimeType });
 assert.equal(served('image/png')['content-disposition'], undefined);
 for (const mimeType of ['text/html', 'image/svg+xml', 'application/pdf']) {
   assert.equal(served(mimeType)['content-disposition'], 'attachment');
 }
 assert.equal(served('image/png')['x-content-type-options'], 'nosniff');
 assert.equal(served('text/html')['content-security-policy'], 'sandbox');
-
-console.log('files tests passed');

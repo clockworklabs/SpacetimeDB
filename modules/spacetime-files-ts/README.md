@@ -165,8 +165,9 @@ export const router = spacetimedb.httpRouter(
   access there.
 - Returns 404 for an unknown file.
 - Sends `etag: "<sha256Hex>"` and honors `If-None-Match` with 304.
-- Sets `cache-control: public, max-age=300, must-revalidate` for public files
-  and `private, max-age=60, must-revalidate` for others.
+- Public files use `Cache-Control: public, no-cache`. The browser must
+  check with the server before reusing a cached response. Private files use
+  `private, no-store`.
 - Sends `x-content-type-options: nosniff` and
   `content-security-policy: sandbox`. PNG, JPEG, GIF, WebP, and AVIF images
   render inline; every other type is sent with `content-disposition:
