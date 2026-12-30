@@ -5,20 +5,21 @@
 // `'unsafe-eval'`, Cloudflare Workers, and Node with
 // `--disallow-code-generation-from-strings`. In those we fall back to closures.
 //
-// We probe once and cache the answer, because under a CSP every failed
-// attempt also fires a `securitypolicyviolation` report.
+// Probe if a "no" isn't cached, because a "yes" can go stale since
+// Cloudflare Workers allow `Function` during startup but forbid it in
+// request handlers. Caching the "no" means at most one
+// CSP `securitypolicyviolation` report.
 let allowed: boolean | undefined;
 
 export function canCompileFunctions(): boolean {
-  if (allowed === undefined) {
-    try {
-      Function('');
-      allowed = true;
-    } catch {
-      allowed = false;
-    }
+  if (allowed !== undefined) return allowed;
+  try {
+    Function('');
+    return true;
+  } catch {
+    allowed = false;
+    return false;
   }
-  return allowed;
 }
 
 /**
