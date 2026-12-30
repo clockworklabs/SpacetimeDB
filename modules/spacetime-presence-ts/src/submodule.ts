@@ -1,3 +1,4 @@
+export { presenceMember } from './tables.js';
 export { default } from './submodule/index.js';
 export { install } from './submodule/install.js';
 export {

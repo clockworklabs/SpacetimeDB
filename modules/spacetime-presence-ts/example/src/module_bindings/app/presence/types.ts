@@ -49,6 +49,17 @@ export const PresenceHeartbeatResult = __t.object("PresenceHeartbeatResult", {
 });
 export type PresenceHeartbeatResult = __Infer<typeof PresenceHeartbeatResult>;
 
+export const PresenceMember = __t.object("PresenceMember", {
+  key: __t.string(),
+  scope: __t.string(),
+  subject: __t.string(),
+  status: __t.string(),
+  activity: __t.option(__t.string()),
+  payloadJson: __t.option(__t.string()),
+  joinedAt: __t.timestamp(),
+});
+export type PresenceMember = __Infer<typeof PresenceMember>;
+
 export const PresenceOnline = __t.object("PresenceOnline", {});
 export type PresenceOnline = __Infer<typeof PresenceOnline>;
 

@@ -157,7 +157,7 @@ export function registerChatViews(spacetimedb: SpacetimeDb) {
 
   const myPresenceEntries = spacetimedb.view(
     { name: 'my_presence_entries', public: true },
-    t.array(presence.presenceEntry.rowType),
+    t.array(presence.presenceMember),
     ctx => {
       const out = [];
       for (const userId of myVisibleUserIds(ctx)) {

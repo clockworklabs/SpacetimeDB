@@ -19,7 +19,7 @@ export default __t.row({
   prefix: __t.string(),
   ownerSubject: __t.string().name("owner_subject"),
   name: __t.string(),
-  scopesJson: __t.string().name("scopes_json"),
+  scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()).name("metadata_json"),
   get status() {
     return ApiKeyStatus;

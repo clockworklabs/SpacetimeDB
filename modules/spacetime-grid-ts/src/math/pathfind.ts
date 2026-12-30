@@ -6,7 +6,7 @@ import { coordKey } from './coords.js';
 
 export type PathResult =
   | { found: true; cells: Coord[]; cost: number; expanded: number }
-  | { found: false; expanded: number };
+  | { found: false; limitReached: boolean; expanded: number };
 
 export interface PathfindOpts {
   start: Coord;
@@ -98,12 +98,12 @@ export function findPathAstar(opts: PathfindOpts): PathResult {
 
   let expanded = 0;
   while (open.size > 0) {
-    if (expanded >= cap) break;
     const cur = open.pop()!;
     const curKey = coordKey(cur.node);
 
     // Skip stale heap entries (a better path landed after this one was pushed).
     if (cur.gScore > (gScore.get(curKey) ?? Infinity)) continue;
+    if (expanded >= cap) return { found: false, limitReached: true, expanded };
     expanded++;
 
     if (curKey === goalKey) {
@@ -133,7 +133,7 @@ export function findPathAstar(opts: PathfindOpts): PathResult {
     }
   }
 
-  return { found: false, expanded };
+  return { found: false, limitReached: false, expanded };
 }
 
 export interface DijkstraOpts {

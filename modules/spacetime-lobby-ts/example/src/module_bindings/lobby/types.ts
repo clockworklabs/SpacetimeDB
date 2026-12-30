@@ -36,6 +36,7 @@ export const LobbyConfig = __t.object("LobbyConfig", {
   activeTimeoutSeconds: __t.u32(),
   retentionSeconds: __t.u32(),
   updatedAt: __t.timestamp(),
+  rankedSweepAfter: __t.option(__t.string()),
 });
 export type LobbyConfig = __Infer<typeof LobbyConfig>;
 

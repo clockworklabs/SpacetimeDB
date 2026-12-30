@@ -4,7 +4,6 @@ import {
   SCOPE_TERRAFORM,
   SCOPE_VIEW,
   hasScope,
-  parseScopes,
   roleLabel,
 } from '../spacetimedb/src/roles';
 
@@ -14,7 +13,6 @@ export {
   SCOPE_TERRAFORM,
   SCOPE_VIEW,
   hasScope,
-  parseScopes,
   roleLabel,
 };
 
@@ -66,14 +64,13 @@ export type PresenceEntry = {
   subject: string;
   status: string;
   payloadJson?: string;
-  lastSeenAt: TimestampLike;
 };
 export type ApiKeySummary = {
   keyId: string;
   prefix: string;
   ownerSubject: string;
   name: string;
-  scopesJson: string;
+  scopes: string[];
   metadataJson?: string;
   status: EnumTag<'Active' | 'Revoked' | 'Expired'>;
   createdAt: TimestampLike;

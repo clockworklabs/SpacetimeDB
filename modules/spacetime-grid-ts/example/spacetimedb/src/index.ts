@@ -542,6 +542,7 @@ export const moveUnit = spacetimedb.procedure(
         },
         userId
       );
+      if (path.limitReached) throwSenderError('grid.path_search_limit');
       if (!path.found)
         throwSenderError(`grid.no_path_to:${args.toX},${args.toY}`);
       if (path.cost > type.movement)

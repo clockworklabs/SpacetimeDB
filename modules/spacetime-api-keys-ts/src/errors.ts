@@ -11,7 +11,7 @@ export const errors = {
   invalidOwnerSubject: 'api_keys.invalid_owner_subject',
   invalidAction: 'api_keys.invalid_action',
   invalidRequiredScope: 'api_keys.invalid_required_scope',
-  invalidScopesJson: 'api_keys.invalid_scopes_json',
+  invalidScopes: 'api_keys.invalid_scopes',
   invalidMetadataJson: 'api_keys.invalid_metadata_json',
   invalidExpiresInSeconds: 'api_keys.invalid_expires_in_seconds',
   activeKeyLimitReached: 'api_keys.active_key_limit_reached',

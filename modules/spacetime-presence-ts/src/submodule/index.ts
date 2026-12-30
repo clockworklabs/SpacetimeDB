@@ -20,7 +20,11 @@ import {
   updatePresenceConfig,
   upsertPresence,
 } from '../presence.js';
-import { presenceConfigRow, presenceEntryRow } from '../tables.js';
+import {
+  presenceConfigRow,
+  presenceEntryRow,
+  presenceMember,
+} from '../tables.js';
 
 const presenceEntryOptions = { name: 'presence_entry', public: false };
 export const presenceEntry: ReturnType<
@@ -191,8 +195,8 @@ export const updateConfig: ReducerExport<
   updatePresenceConfig(ctx, args);
 });
 
-const presenceOnlineResult: ArrayBuilder<typeof presenceEntry.rowType> =
-  t.array(presenceEntry.rowType);
+const presenceOnlineResult: ArrayBuilder<typeof presenceMember> =
+  t.array(presenceMember);
 /** Up to 1,000 global presence entries, including their activity and payload. */
 export const presenceOnline: ViewExport<
   (

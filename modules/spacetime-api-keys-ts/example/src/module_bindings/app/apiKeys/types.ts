@@ -16,7 +16,7 @@ export const ApiKey = __t.object("ApiKey", {
   hash: __t.string(),
   ownerSubject: __t.string(),
   name: __t.string(),
-  scopesJson: __t.string(),
+  scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()),
   get status() {
     return ApiKeyStatus;
@@ -51,7 +51,7 @@ export const ApiKeyCreateResult = __t.object("ApiKeyCreateResult", {
   prefix: __t.string(),
   ownerSubject: __t.string(),
   name: __t.string(),
-  scopesJson: __t.string(),
+  scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()),
   get status() {
     return ApiKeyStatus;
@@ -74,7 +74,7 @@ export const ApiKeySummary = __t.object("ApiKeySummary", {
   prefix: __t.string(),
   ownerSubject: __t.string(),
   name: __t.string(),
-  scopesJson: __t.string(),
+  scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()),
   get status() {
     return ApiKeyStatus;

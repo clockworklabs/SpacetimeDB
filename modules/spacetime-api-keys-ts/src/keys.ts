@@ -68,22 +68,14 @@ export function matchesApiKeyHash(key: string, expectedHex: string): boolean {
 }
 
 export function hasScope(
-  scopesJson: string,
+  scopes: readonly string[],
   requiredScope: string | undefined
 ): boolean {
   if (!requiredScope) return true;
-  let scopes: unknown;
-  try {
-    scopes = JSON.parse(scopesJson);
-  } catch {
-    return false;
-  }
-  if (!Array.isArray(scopes)) return false;
   return scopes.some(
     scope =>
-      typeof scope === 'string' &&
-      (scope === '*' ||
-        scope === requiredScope ||
-        (scope.endsWith(':*') && requiredScope.startsWith(scope.slice(0, -1))))
+      scope === '*' ||
+      scope === requiredScope ||
+      (scope.endsWith(':*') && requiredScope.startsWith(scope.slice(0, -1)))
   );
 }

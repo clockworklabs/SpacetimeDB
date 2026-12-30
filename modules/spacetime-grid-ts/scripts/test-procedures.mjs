@@ -135,6 +135,14 @@ const gridArgs = {
     'alice'
   );
   assert.equal(path.found, false);
+  assert.equal(path.limitReached, false);
+  const limited = computePath(
+    tx,
+    { gridId, startX: 1, startY: 1, endX: 1, endY: 0, maxExpansions: 1 },
+    'alice'
+  );
+  assert.equal(limited.found, false);
+  assert.equal(limited.limitReached, true);
   moveEntity(tx, { entityId: mover, toX: 1, toY: 0 }, 'alice');
   assert.equal(tx.db.gridEntity.id.find(mover).y, 0);
   throwsCode(

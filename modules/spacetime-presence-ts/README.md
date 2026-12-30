@@ -49,7 +49,7 @@ export const roomHeartbeat = spacetimedb.reducer(
 
 export const myRoomPresence = spacetimedb.view(
   { name: 'my_room_presence', public: true },
-  t.array(presence.presenceEntry.rowType),
+  t.array(presence.presenceMember),
   ctx =>
     roomIdsFor(ctx).flatMap(roomId => [
       ...ctx.db.presence.presenceEntry.scope.filter(`room:${roomId}`),
@@ -82,7 +82,11 @@ Submodule operations:
 
 - `heartbeat({ status, activity, payloadJson, ttlSeconds })` records the
   caller's presence in the global scope, keyed by its identity.
-- `clear_presence()` removes the caller's global presence.
+- `clear_presence()` removes the caller's global presence across all tabs.
+  Use it for an explicit sign-out. When a tab closes, let the entry expire
+  after the last tab stops sending heartbeats.
+- Use `presenceMember` in roster views. It omits heartbeat timestamps so clients
+  receive updates when a member joins, leaves, or changes their status or activity.
 - `presence_online`: public view of up to 1,000 global presence entries,
   including their `activity` and `payloadJson`. Do not store secrets or
   private application data in those fields. Views cannot read the clock, so an

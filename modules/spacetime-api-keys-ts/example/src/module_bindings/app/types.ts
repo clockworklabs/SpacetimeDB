@@ -78,11 +78,11 @@ export type GridEntity = __Infer<typeof GridEntity>;
 export const JoinColonyResult = __t.object("JoinColonyResult", {
   ownerSubject: __t.string(),
   gridId: __t.u64(),
-  scopesJson: __t.string(),
+  scopes: __t.array(__t.string()),
 });
 export type JoinColonyResult = __Infer<typeof JoinColonyResult>;
 
-export const PresenceEntry = __t.object("PresenceEntry", {
+export const PresenceMember = __t.object("PresenceMember", {
   key: __t.string(),
   scope: __t.string(),
   subject: __t.string(),
@@ -90,11 +90,8 @@ export const PresenceEntry = __t.object("PresenceEntry", {
   activity: __t.option(__t.string()),
   payloadJson: __t.option(__t.string()),
   joinedAt: __t.timestamp(),
-  lastSeenAt: __t.timestamp(),
-  expiresAt: __t.timestamp(),
-  updatedAt: __t.timestamp(),
 });
-export type PresenceEntry = __Infer<typeof PresenceEntry>;
+export type PresenceMember = __Infer<typeof PresenceMember>;
 
 export const World = __t.object("World", {
   ownerSubject: __t.string(),

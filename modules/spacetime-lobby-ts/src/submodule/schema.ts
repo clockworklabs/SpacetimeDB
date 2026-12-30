@@ -74,6 +74,7 @@ const lobbyConfigColumns = {
   /** Finished tickets, rooms, seats, and results are deleted after this. */
   retentionSeconds: t.u32(),
   updatedAt: t.timestamp(),
+  rankedSweepAfter: t.option(t.string()).default(undefined),
 };
 export const lobbyConfig: ReturnType<
   typeof table<typeof lobbyConfigColumns, typeof lobbyConfigOptions>
@@ -126,7 +127,7 @@ const lobbyQueueTicketOptions = {
     {
       accessor: 'byQueue',
       algorithm: 'btree',
-      columns: ['pool', 'status', 'ranked', 'matchSize', 'createdAt'],
+      columns: ['status', 'ranked', 'pool', 'matchSize', 'createdAt'],
     } as const,
     {
       accessor: 'byStatusExpiresAt',

@@ -35,7 +35,6 @@ import {
   colorFor,
   paintLinePoints,
   parsePresencePayload,
-  parseScopes,
   permissionsFor,
   roleLabel,
   safePresenceColor,
@@ -536,12 +535,11 @@ function renderKeys(): void {
   }
   $('keyList').innerHTML = active
     .map(key => {
-      const scopes = parseScopes(key.scopesJson);
       return `
       <article class="key-card" data-key="${escapeHtml(key.keyId)}">
         <div class="key-top">
           <b>${escapeHtml(key.name)}</b>
-          <span class="key-role">${escapeHtml(roleLabel(scopes))}</span>
+          <span class="key-role">${escapeHtml(roleLabel(key.scopes))}</span>
         </div>
         <div class="key-meta">${escapeHtml(key.prefix)}</div>
         <div class="key-actions">
@@ -792,7 +790,7 @@ async function createKey(): Promise<void> {
   try {
     const result = await requireConn().procedures.apiKeys.createApiKey({
       name,
-      scopesJson: JSON.stringify(role.scopes),
+      scopes: role.scopes,
       metadataJson: JSON.stringify({ role: role.id }),
       expiresInSeconds: undefined,
       keyPrefix: undefined,
@@ -907,11 +905,6 @@ function startPresence(): void {
   sendBeat();
   if (keepaliveTimer) window.clearInterval(keepaliveTimer);
   keepaliveTimer = window.setInterval(sendBeat, KEEPALIVE_MS);
-  // Best effort: the page is gone before a result could arrive, and the
-  // presence TTL removes the entry if this call is lost.
-  window.addEventListener('beforeunload', () => {
-    void conn?.reducers.presenceLeave({ scope: colonyId });
-  });
 }
 
 function tileFromEvent(
@@ -1158,7 +1151,7 @@ async function main(): Promise<void> {
       });
     colonyId = joined.ownerSubject;
     gridId = joined.gridId;
-    myScopes = parseScopes(joined.scopesJson);
+    myScopes = joined.scopes;
   } else {
     mode = 'owner';
     setStatus('Preparing colony');

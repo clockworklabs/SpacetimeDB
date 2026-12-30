@@ -376,13 +376,13 @@ export const deleteRoom = spacetimedb.reducer(
 const attachmentInput = t.object('AttachmentInput', {
   mimeType: t.string(),
   filename: t.option(t.string()),
-  bytes: t.array(t.u8()),
+  bytes: t.byteArray(),
 });
 
 const attachmentFileResult = t.object('AttachmentFileResult', {
   filename: t.option(t.string()),
   mimeType: t.string(),
-  bytes: t.array(t.u8()),
+  bytes: t.byteArray(),
 });
 
 export const getAttachmentFile = spacetimedb.procedure(

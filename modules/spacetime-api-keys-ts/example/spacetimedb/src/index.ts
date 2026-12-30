@@ -30,7 +30,6 @@ import {
   SCOPE_PLANT,
   SCOPE_TERRAFORM,
   SCOPE_VIEW,
-  parseScopes,
   roleLabel,
 } from './roles';
 
@@ -454,16 +453,7 @@ function verifyKey(
     }
     return { allowed: false, reason: result.reason } as const;
   }
-  if (!result.ownerSubject || !result.keyId || !result.prefix) {
-    return { allowed: false, reason: 'missing_owner' } as const;
-  }
-  return {
-    allowed: true,
-    keyId: result.keyId,
-    keyPrefix: result.prefix,
-    ownerSubject: result.ownerSubject,
-    scopesJson: result.scopesJson ?? '[]',
-  } as const;
+  return result;
 }
 
 function handleAuthedWorldAction(
@@ -475,7 +465,7 @@ function handleAuthedWorldAction(
     tx: Tx,
     ownerSubject: string,
     keyPrefix: string,
-    scopesJson: string
+    scopes: string[]
   ) => unknown
 ): SyncResponse {
   try {
@@ -489,7 +479,7 @@ function handleAuthedWorldAction(
       }
       return {
         ok: true,
-        value: fn(tx, auth.ownerSubject, auth.keyPrefix, auth.scopesJson),
+        value: fn(tx, auth.ownerSubject, auth.prefix, auth.scopes),
       };
     });
     if (out?.error) return errorResponse(out.error, out.status);
@@ -579,7 +569,7 @@ export const joinColony = spacetimedb.procedure(
   t.object('JoinColonyResult', {
     ownerSubject: t.string(),
     gridId: t.u64(),
-    scopesJson: t.string(),
+    scopes: t.array(t.string()),
   }),
   (ctx, args) => {
     // A denial returns from the transaction so its usage row and feed event
@@ -591,7 +581,7 @@ export const joinColony = spacetimedb.procedure(
       const member = {
         memberKey: `${senderSubject(ctx)}/${auth.ownerSubject}`,
         keyId: auth.keyId,
-        prefix: auth.keyPrefix,
+        prefix: auth.prefix,
       };
       if (tx.db.colonyMember.memberKey.find(member.memberKey)) {
         tx.db.colonyMember.memberKey.update(member);
@@ -602,7 +592,7 @@ export const joinColony = spacetimedb.procedure(
         result: {
           ownerSubject: auth.ownerSubject,
           gridId: w.gridId,
-          scopesJson: auth.scopesJson,
+          scopes: auth.scopes,
         },
       };
     });
@@ -629,7 +619,7 @@ function presenceRole(ctx: Tx, scope: string): string {
   ) {
     throw new SenderError('presence.key_expired');
   }
-  return roleLabel(parseScopes(key.scopesJson));
+  return roleLabel(key.scopes);
 }
 
 export const presenceHeartbeat = spacetimedb.reducer(
@@ -676,17 +666,6 @@ export const presenceHeartbeat = spacetimedb.reducer(
       }),
       ttlSeconds: PRESENCE_TTL_SECONDS,
     });
-  }
-);
-
-export const presenceLeave = spacetimedb.reducer(
-  { scope: t.string() },
-  (ctx, args) => {
-    presence.removePresence(
-      ctx.as.presence,
-      args.scope.trim(),
-      senderSubject(ctx)
-    );
   }
 );
 
@@ -741,7 +720,7 @@ export const colonyEntities = spacetimedb.view(
 
 export const colonyPresence = spacetimedb.view(
   { name: 'colony_presence', public: true },
-  t.array(presence.presenceEntry.rowType),
+  t.array(presence.presenceMember),
   ctx => {
     const out = [];
     for (const w of ctx.db.world.iter()) {
@@ -764,12 +743,12 @@ export const colonySnapshot = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_VIEW,
     'snapshot',
-    (tx, ownerSubject, _keyPrefix, scopesJson) => {
+    (tx, ownerSubject, _keyPrefix, scopes) => {
       const snapshot = readWorldSnapshot(tx, ownerSubject);
       // The holder learns which world it is (owner subject + grid id) and what
       // this key can do (scopes) in one call, so it can subscribe and enable
       // only the allowed tools.
-      return { ...snapshot, ownerSubject, scopesJson };
+      return { ...snapshot, ownerSubject, scopes };
     }
   )
 );

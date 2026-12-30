@@ -191,7 +191,8 @@ For multi-step movement, drive sequential `moveEntity` calls from `computePath` 
 ### `computePath`
 
 - Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `storeFor` (entity id), `maxExpansions` (default 50,000).
-- Returns: `PathResult { found, cells: PathCell[], cost, expanded }`.
+- Returns: `PathResult { found, limitReached, cells: PathCell[], cost, expanded }`.
+- If `limitReached` is true, the search stopped before it could determine whether a path exists.
 - A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a kind-aware distance heuristic. Diagonal steps never cut a blocked corner.
 - When `storeFor` is set and a path is found, writes / overwrites the `entityPath` row for that entity.
 

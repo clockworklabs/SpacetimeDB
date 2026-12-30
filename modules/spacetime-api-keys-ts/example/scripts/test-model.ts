@@ -7,7 +7,6 @@ import {
   colorFor,
   paintLinePoints,
   parsePresencePayload,
-  parseScopes,
   permissionsFor,
   roleLabel,
   safePresenceColor,
@@ -30,9 +29,6 @@ assert.equal(safePresenceCoordinate(4.5, -1, 13), 4.5);
 assert.equal(safePresenceCoordinate(Infinity, -1, 13), 0);
 assert.equal(safePresenceCoordinate(99, -1, 13), 13);
 
-assert.deepEqual(parseScopes('["colony:view", 7]'), ['colony:view', '7']);
-assert.deepEqual(parseScopes('{"scope":"colony:view"}'), []);
-assert.deepEqual(parseScopes('invalid'), []);
 assert.equal(roleLabel([]), 'Viewer');
 assert.equal(roleLabel([SCOPE_TERRAFORM]), 'Terraformer');
 assert.equal(roleLabel([SCOPE_BUILD]), 'Builder');

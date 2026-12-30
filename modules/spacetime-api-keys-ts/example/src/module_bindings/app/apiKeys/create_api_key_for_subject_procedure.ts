@@ -17,7 +17,7 @@ import {
 export const params = {
   ownerSubject: __t.string(),
   name: __t.string(),
-  scopesJson: __t.string(),
+  scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()),
   expiresInSeconds: __t.option(__t.u32()),
   keyPrefix: __t.option(__t.string()),

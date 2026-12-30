@@ -87,10 +87,15 @@ const config = {
   retentionSeconds: 3600,
 };
 const db = {
-  lobbyConfig: { singleton: { find: () => config } },
+  lobbyConfig: {
+    singleton: {
+      find: () => config,
+      update: row => Object.assign(config, row),
+    },
+  },
   lobbyQueueTicket: table('ticketId', {
     bySubjectStatus: ['subject', 'status'],
-    byQueue: ['pool', 'status', 'ranked', 'matchSize', 'createdAt'],
+    byQueue: ['status', 'ranked', 'pool', 'matchSize', 'createdAt'],
     byStatusExpiresAt: ['status', 'expiresAt'],
     byStatusUpdatedAt: ['status', 'updatedAt'],
   }),
@@ -203,6 +208,14 @@ assert.deepEqual(paired.map(t => t.subject).sort(), ['p1000', 'p1150']);
 
 // The sweep matches players whose bands widened while nobody joined.
 at(300);
+for (let i = 0; i < 500; i++) {
+  joinQueueForSubject(tx, {
+    subject: `user${i}`,
+    pool: `casual${i}`,
+    matchSize: 2,
+    ttlSeconds: 300,
+  });
+}
 db.lobbySubjectRating.insert({ ratingId: '5:elo3005:p1300', rating: 1300 });
 rated('elo300', 'p1000');
 rated('elo300', 'p1300');
@@ -214,6 +227,17 @@ assert.equal(
   ).length,
   2
 );
+
+// Busy ranked pools cannot keep later pools out of the next sweep.
+for (let i = 0; i < 500; i++) rated(`a${i}`, `player${i}`);
+db.lobbySubjectRating.insert({ ratingId: '4:last3:far', rating: 1150 });
+const waiting = rated('last', 'near');
+rated('last', 'far');
+at(355);
+sweep(tx);
+at(370);
+sweep(tx);
+assert.equal(ticket(waiting.ticketId).status.tag, 'Matched');
 
 // A join after the ready timeout fails, even before the sweep abandons the room.
 at(400);

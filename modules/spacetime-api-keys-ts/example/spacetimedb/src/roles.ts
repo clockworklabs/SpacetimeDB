@@ -8,15 +8,6 @@ export const SCOPE_TERRAFORM = 'colony:terraform';
 export const SCOPE_BUILD = 'colony:build';
 export const SCOPE_PLANT = 'colony:plant';
 
-export function parseScopes(json: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function hasScope(scopes: string[], scope: string): boolean {
   return (
     scopes.includes('*') ||

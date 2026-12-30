@@ -62,6 +62,7 @@ export const pathCell = t.object('PathCell', { x: t.i32(), y: t.i32() });
 
 export const pathResult = t.object('PathResult', {
   found: t.bool(),
+  limitReached: t.bool(),
   cells: t.array(pathCell),
   cost: t.i32(),
   expanded: t.i32(),

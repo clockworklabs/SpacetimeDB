@@ -191,9 +191,9 @@ function attemptMatch(
   const limit = ranked ? MAX_MATCH_CANDIDATES : matchSize;
   const queued = [];
   for (const ticket of ctx.db.lobbyQueueTicket.byQueue.filter([
-    pool,
     TicketStatus.Queued,
     ranked,
+    pool,
     matchSize,
     new Range(),
   ])) {
@@ -571,25 +571,37 @@ export function sweep(ctx: WriteCtx): void {
     });
   }
 
-  const rankedPools = new Set<string>();
-  for (const ticket of take(
-    ctx.db.lobbyQueueTicket.byStatusExpiresAt.filter([
+  // Resume after the last pool so a full batch cannot starve later pools.
+  const after = config.rankedSweepAfter;
+  const tickets = take(
+    ctx.db.lobbyQueueTicket.byQueue.filter([
       TicketStatus.Queued,
-      new Range(),
+      true,
+      new Range(
+        after === undefined ? undefined : { tag: 'excluded', value: after }
+      ),
     ]),
     SWEEP_BATCH
-  )) {
-    if (ticket.ranked) rankedPools.add(ticket.pool);
-  }
+  );
   let matches = 0;
-  for (const pool of rankedPools) {
+  let lastPool: string | undefined;
+  for (const { pool } of tickets) {
+    if (pool === lastPool) continue;
+    lastPool = pool;
     while (
       matches < SWEEP_BATCH &&
       attemptMatch(ctx, pool, RANKED_MATCH_SIZE, true) !== undefined
     ) {
       matches++;
     }
+    if (matches === SWEEP_BATCH) break;
   }
+  const rankedSweepAfter =
+    tickets.length === SWEEP_BATCH || matches === SWEEP_BATCH
+      ? lastPool
+      : undefined;
+  if (rankedSweepAfter !== after)
+    ctx.db.lobbyConfig.singleton.update({ ...config, rankedSweepAfter });
 
   const retained = olderThan(ctx, config.retentionSeconds);
   for (const status of [TicketStatus.Cancelled, TicketStatus.Expired]) {

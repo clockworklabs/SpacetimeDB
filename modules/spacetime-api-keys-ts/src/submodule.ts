@@ -7,7 +7,6 @@ export {
   apiKeyStatus,
   apiKeySummary,
   apiKeyUsage,
-  apiKeyVerifyResult,
   t,
 } from './submodule/schema.js';
 export { install } from './submodule/install.js';

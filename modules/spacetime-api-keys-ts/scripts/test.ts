@@ -33,9 +33,9 @@ assert.equal(matchesApiKeyHash(key, hash), true);
 assert.equal(matchesApiKeyHash(`${key}x`, hash), false);
 assert.equal(matchesApiKeyHash(key, 'not-hex'), false);
 
-assert.equal(hasScope('["files:*","jobs:read"]', 'files:write'), true);
-assert.equal(hasScope('["files:*","jobs:read"]', 'jobs:read'), true);
-assert.equal(hasScope('["files:*","jobs:read"]', 'admin:write'), false);
-assert.equal(hasScope('not-json', 'files:read'), false);
+assert.equal(hasScope(['files:*', 'jobs:read'], 'files:write'), true);
+assert.equal(hasScope(['files:*', 'jobs:read'], 'jobs:read'), true);
+assert.equal(hasScope(['files:*', 'jobs:read'], 'admin:write'), false);
+assert.equal(hasScope([], 'files:read'), false);
 
 console.log('api-keys tests passed');

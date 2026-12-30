@@ -145,7 +145,7 @@ export type MyServers = __Infer<typeof MyServers>;
 export const MyThreadMessages = __t.object("MyThreadMessages", {});
 export type MyThreadMessages = __Infer<typeof MyThreadMessages>;
 
-export const PresenceEntry = __t.object("PresenceEntry", {
+export const PresenceMember = __t.object("PresenceMember", {
   key: __t.string(),
   scope: __t.string(),
   subject: __t.string(),
@@ -153,11 +153,8 @@ export const PresenceEntry = __t.object("PresenceEntry", {
   activity: __t.option(__t.string()),
   payloadJson: __t.option(__t.string()),
   joinedAt: __t.timestamp(),
-  lastSeenAt: __t.timestamp(),
-  expiresAt: __t.timestamp(),
-  updatedAt: __t.timestamp(),
 });
-export type PresenceEntry = __Infer<typeof PresenceEntry>;
+export type PresenceMember = __Infer<typeof PresenceMember>;
 
 export const Room = __t.object("Room", {
   id: __t.u64(),

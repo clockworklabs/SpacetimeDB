@@ -93,7 +93,7 @@ const create = (extra = {}) =>
   createApiKeyInTx(tx, {
     ownerSubject: 'owner',
     name: 'k',
-    scopesJson: '["files:*"]',
+    scopes: [' files:* ', 'files:*'],
     ...extra,
   });
 
@@ -102,7 +102,17 @@ const test = create({ keyPrefix: 'stdb_test' });
 const rotated = rotateApiKeyInTx(tx, { keyId: test.keyId });
 assert.match(rotated.key, /^stdb_test_[0-9a-f]{64}$/);
 assert.equal(verifyApiKey(tx, { key: test.key }).reason, 'unknown_key');
-assert.equal(verifyApiKey(tx, { key: rotated.key }).allowed, true);
+const access = verifyApiKey(tx, {
+  key: rotated.key,
+  requiredScope: 'files:read',
+});
+assert.equal(access.allowed, true);
+assert.deepEqual(access.scopes, ['files:*']);
+assert.equal(access.ownerSubject, 'owner');
+assert.equal(
+  verifyApiKey(tx, { key: rotated.key, requiredScope: 'admin' }).reason,
+  'scope_denied'
+);
 
 // Malformed keys and unknown prefixes leave no audit row.
 const usageBefore = db.apiKeyUsage.rows.size;

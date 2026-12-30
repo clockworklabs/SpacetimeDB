@@ -72,7 +72,7 @@ export const uploadWithApiKey = spacetimedb.procedure(
         requiredScope: 'files:write',
         action: 'upload_file',
       });
-      if (!access.allowed || !access.ownerSubject) return undefined;
+      if (!access.allowed) return undefined;
       return writeAuthorizedFile(
         tx,
         access.ownerSubject,
@@ -118,7 +118,7 @@ to its holder directly; do not log it.
 ```ts
 const { key } = await conn.procedures.apiKeys.createApiKey({
   name: 'Deploy Bot',
-  scopesJson: JSON.stringify(['files:read', 'files:write']),
+  scopes: ['files:read', 'files:write'],
   metadataJson: JSON.stringify({ environment: 'prod' }),
   expiresInSeconds: 60 * 60 * 24 * 90,
   keyPrefix: 'stdb_live',
@@ -147,7 +147,8 @@ const { key } = await conn.procedures.apiKeys.createApiKey({
 `createApiKeyInTx`, `rotateApiKeyInTx`, `revokeApiKeyInTx`, and `verifyApiKey`
 take `tx.as.apiKeys` and run in the caller's transaction. Rotation and
 revocation accept an `ownerSubject` so hosts can manage keys for application
-user IDs. Every failure throws a code from the exported `errors` object.
+user IDs. Check `result.allowed` after verification. On success, use `result.ownerSubject`
+and `result.scopes`. On denial, `result.reason` explains why.
 
 Each owner may have up to 50 active, unexpired keys. Expiration may be set up to
 10 years from creation or rotation.

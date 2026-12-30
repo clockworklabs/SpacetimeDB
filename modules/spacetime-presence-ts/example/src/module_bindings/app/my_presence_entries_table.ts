@@ -18,7 +18,4 @@ export default __t.row({
   activity: __t.option(__t.string()),
   payloadJson: __t.option(__t.string()).name("payload_json"),
   joinedAt: __t.timestamp().name("joined_at"),
-  lastSeenAt: __t.timestamp().name("last_seen_at"),
-  expiresAt: __t.timestamp().name("expires_at"),
-  updatedAt: __t.timestamp().name("updated_at"),
 });

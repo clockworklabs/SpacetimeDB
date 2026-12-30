@@ -53,7 +53,7 @@ type ApiKeyRow = Infer<typeof apiKey.rowType>;
 export type CreateApiKeyArgs = {
   ownerSubject: string;
   name: string;
-  scopesJson: string;
+  scopes: string[];
   metadataJson?: string | undefined;
   expiresInSeconds?: number | undefined;
   keyPrefix?: string | undefined;
@@ -65,15 +65,17 @@ export type VerifyApiKeyArgs = {
   action?: string | undefined;
 };
 
-export type ApiKeyVerifyResult = {
-  allowed: boolean;
-  reason: string;
-  keyId: string | undefined;
-  prefix: string | undefined;
-  ownerSubject: string | undefined;
-  scopesJson: string | undefined;
-  metadataJson: string | undefined;
-};
+export type ApiKeyVerifyResult =
+  | {
+      allowed: true;
+      reason: 'allowed';
+      keyId: string;
+      prefix: string;
+      ownerSubject: string;
+      scopes: string[];
+      metadataJson: string | undefined;
+    }
+  | { allowed: false; reason: string; prefix: string | undefined };
 
 function throwSenderError(message: string): never {
   throw new SenderError(message);
@@ -134,49 +136,23 @@ function normalizeAction(
   return value;
 }
 
-function normalizeRequiredScope(
-  requiredScope: string | undefined
-): string | undefined {
-  if (requiredScope === undefined) return undefined;
-  const value = requiredScope.trim();
-  if (
-    value.length === 0 ||
-    value.length > MAX_SCOPE_LENGTH ||
-    !/^[A-Za-z0-9:_*.-]+$/.test(value)
-  ) {
-    throwSenderError(errors.invalidRequiredScope);
+function normalizeScope(raw: string, error: string): string {
+  const value = raw.trim();
+  if (value.length > MAX_SCOPE_LENGTH || !/^[A-Za-z0-9:_*.-]+$/.test(value)) {
+    throwSenderError(error);
   }
   return value;
 }
 
-function normalizeScopesJson(scopesJson: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(scopesJson);
-  } catch {
-    throwSenderError(errors.invalidScopesJson);
+function normalizeScopes(scopes: string[]): string[] {
+  if (!scopes.length || scopes.length > MAX_SCOPES) {
+    throwSenderError(errors.invalidScopes);
   }
-  if (!Array.isArray(parsed)) throwSenderError(errors.invalidScopesJson);
-  if (parsed.length === 0 || parsed.length > MAX_SCOPES) {
-    throwSenderError(errors.invalidScopesJson);
-  }
-  const seen = new Set<string>();
-  const scopes: string[] = [];
-  for (const raw of parsed) {
-    if (typeof raw !== 'string') throwSenderError(errors.invalidScopesJson);
-    const scope = raw.trim();
-    if (scope.length === 0 || scope.length > MAX_SCOPE_LENGTH) {
-      throwSenderError(errors.invalidScopesJson);
-    }
-    if (!/^[A-Za-z0-9:_*.-]+$/.test(scope)) {
-      throwSenderError(errors.invalidScopesJson);
-    }
-    if (!seen.has(scope)) {
-      seen.add(scope);
-      scopes.push(scope);
-    }
-  }
-  return JSON.stringify(scopes);
+  return [
+    ...new Set(
+      scopes.map(scope => normalizeScope(scope, errors.invalidScopes))
+    ),
+  ];
 }
 
 function normalizeMetadataJson(
@@ -238,7 +214,7 @@ function toSummary(row: ApiKeyRow) {
     prefix: row.prefix,
     ownerSubject: row.ownerSubject,
     name: row.name,
-    scopesJson: row.scopesJson,
+    scopes: row.scopes,
     metadataJson: row.metadataJson,
     status: row.status,
     createdAt: row.createdAt,
@@ -255,7 +231,7 @@ function toCreateResult(row: ApiKeyRow, key: string) {
     prefix: row.prefix,
     ownerSubject: row.ownerSubject,
     name: row.name,
-    scopesJson: row.scopesJson,
+    scopes: row.scopes,
     metadataJson: row.metadataJson,
     status: row.status,
     createdAt: row.createdAt,
@@ -290,7 +266,7 @@ function recordUsage(
 export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
   const ownerSubject = normalizeOwnerSubject(args.ownerSubject);
   const name = normalizeName(args.name);
-  const scopesJson = normalizeScopesJson(args.scopesJson);
+  const scopes = normalizeScopes(args.scopes);
   const metadataJson = normalizeMetadataJson(args.metadataJson);
   const expiresAt = expiresAtFromSeconds(ctx, args.expiresInSeconds);
   const keyPrefix = normalizeKeyPrefix(args.keyPrefix);
@@ -312,7 +288,7 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
     hash: hashApiKey(key),
     ownerSubject,
     name,
-    scopesJson,
+    scopes,
     metadataJson,
     status: ApiKeyStatus.Active,
     createdAt: ctx.timestamp,
@@ -345,22 +321,17 @@ function denied(
   }
 ): ApiKeyVerifyResult {
   if (args.record !== false) recordUsage(ctx, { ...args, allowed: false });
-  return {
-    allowed: false,
-    reason: args.reason,
-    keyId: undefined,
-    prefix: args.prefix,
-    ownerSubject: undefined,
-    scopesJson: undefined,
-    metadataJson: undefined,
-  };
+  return { allowed: false, reason: args.reason, prefix: args.prefix };
 }
 
 export function verifyApiKey(
   ctx: WriteCtx,
   args: VerifyApiKeyArgs
 ): ApiKeyVerifyResult {
-  const requiredScope = normalizeRequiredScope(args.requiredScope);
+  const requiredScope =
+    args.requiredScope === undefined
+      ? undefined
+      : normalizeScope(args.requiredScope, errors.invalidRequiredScope);
   const action = normalizeAction(args.action, requiredScope);
   const key = args.key.trim();
   if (key.length === 0 || key.length > MAX_RAW_KEY_LENGTH) {
@@ -407,7 +378,7 @@ export function verifyApiKey(
       reason: 'expired',
     });
   }
-  if (!hasScope(row.scopesJson, requiredScope)) {
+  if (!hasScope(row.scopes, requiredScope)) {
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
@@ -434,7 +405,7 @@ export function verifyApiKey(
     keyId: row.keyId,
     prefix: row.prefix,
     ownerSubject: row.ownerSubject,
-    scopesJson: row.scopesJson,
+    scopes: row.scopes,
     metadataJson: row.metadataJson,
   };
 }
@@ -524,7 +495,7 @@ export function rotateApiKeyInTx(
 
 const createApiKeyArgs = {
   name: t.string(),
-  scopesJson: t.string(),
+  scopes: t.array(t.string()),
   metadataJson: t.option(t.string()),
   expiresInSeconds: t.option(t.u32()),
   keyPrefix: t.option(t.string()),
@@ -536,23 +507,15 @@ export const createApiKey: ProcedureExport<
 > = spacetimedb.procedure(createApiKeyArgs, apiKeyCreateResult, (ctx, args) =>
   ctx.withTx(tx =>
     createApiKeyInTx(tx, {
+      ...args,
       ownerSubject: ctx.sender.toHexString(),
-      name: args.name,
-      scopesJson: args.scopesJson,
-      metadataJson: args.metadataJson,
-      expiresInSeconds: args.expiresInSeconds,
-      keyPrefix: args.keyPrefix,
     })
   )
 );
 
 const createApiKeyForSubjectArgs = {
   ownerSubject: t.string(),
-  name: t.string(),
-  scopesJson: t.string(),
-  metadataJson: t.option(t.string()),
-  expiresInSeconds: t.option(t.u32()),
-  keyPrefix: t.option(t.string()),
+  ...createApiKeyArgs,
 };
 export const createApiKeyForSubject: ProcedureExport<
   typeof spacetimedb.schemaType,

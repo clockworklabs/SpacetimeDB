@@ -1,6 +1,6 @@
 import { t } from 'spacetimedb/server';
 
-export const presenceEntryRow = {
+const memberColumns = {
   key: t.string().primaryKey(),
   scope: t.string().index(),
   subject: t.string().index(),
@@ -8,6 +8,11 @@ export const presenceEntryRow = {
   activity: t.option(t.string()),
   payloadJson: t.option(t.string()),
   joinedAt: t.timestamp().index(),
+};
+
+export const presenceMember = t.row('PresenceMember', memberColumns);
+export const presenceEntryRow = {
+  ...memberColumns,
   lastSeenAt: t.timestamp().index(),
   expiresAt: t.timestamp().index(),
   updatedAt: t.timestamp(),

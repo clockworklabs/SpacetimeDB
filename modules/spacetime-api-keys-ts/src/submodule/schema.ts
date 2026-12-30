@@ -47,7 +47,7 @@ const apiKeyColumns = {
   hash: t.string(),
   ownerSubject: t.string(),
   name: t.string(),
-  scopesJson: t.string(),
+  scopes: t.array(t.string()),
   metadataJson: t.option(t.string()),
   status: apiKeyStatus,
   createdAt: t.timestamp(),
@@ -121,7 +121,7 @@ export const apiKeySummary = t.object('ApiKeySummary', {
   prefix: t.string(),
   ownerSubject: t.string(),
   name: t.string(),
-  scopesJson: t.string(),
+  scopes: t.array(t.string()),
   metadataJson: t.option(t.string()),
   status: apiKeyStatus,
   createdAt: t.timestamp(),
@@ -136,7 +136,7 @@ export const apiKeyCreateResult = t.object('ApiKeyCreateResult', {
   prefix: t.string(),
   ownerSubject: t.string(),
   name: t.string(),
-  scopesJson: t.string(),
+  scopes: t.array(t.string()),
   metadataJson: t.option(t.string()),
   status: apiKeyStatus,
   createdAt: t.timestamp(),
@@ -152,16 +152,6 @@ export const apiKeyUsageSummary = t.object('ApiKeyUsageSummary', {
   allowed: t.bool(),
   reason: t.string(),
   usedAt: t.timestamp(),
-});
-
-export const apiKeyVerifyResult = t.object('ApiKeyVerifyResult', {
-  allowed: t.bool(),
-  reason: t.string(),
-  keyId: t.option(t.string()),
-  prefix: t.option(t.string()),
-  ownerSubject: t.option(t.string()),
-  scopesJson: t.option(t.string()),
-  metadataJson: t.option(t.string()),
 });
 
 const tables: {

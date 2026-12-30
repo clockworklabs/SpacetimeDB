@@ -311,7 +311,7 @@ export function computePath(
     maxExpansions,
   });
   if (!result.found) {
-    return { found: false, cells: [], cost: 0, expanded: result.expanded };
+    return { ...result, cells: [], cost: 0 };
   }
   if (result.cells.length > MAX_RESULT_CELLS) {
     throw new SenderError(errors.pathTooLong);
@@ -329,12 +329,7 @@ export function computePath(
     writeEntityPath(tx, args.storeFor, grid.id, result.cells, result.cost);
   }
 
-  return {
-    found: true,
-    cells: result.cells,
-    cost: result.cost,
-    expanded: result.expanded,
-  };
+  return { ...result, limitReached: false };
 }
 
 export const cellsInRangeParams = {
