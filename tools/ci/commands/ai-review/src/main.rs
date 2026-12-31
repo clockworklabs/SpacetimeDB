@@ -10,19 +10,21 @@
 //!   then runs it again to check each finding it called blocking.
 //! - `report` posts those findings as a pull request review, with a thread on
 //!   the line of each finding, the way a person's review would. The review
-//!   approves a pull request that changes only Vibe directories and has no
-//!   blocking finding, and only comments on any other.
+//!   approves a pull request that changes only Vibe files and has no blocking
+//!   finding, and only comments on any other.
 //!
 //! They are separate commands so that the workflow can run them as separate
 //! steps: only `report` is given a GitHub token, so the token does not exist
 //! on the machine while the model is reading the pull request.
+//!
+//! A repository can also list single files as Vibe in `.github/ai-review/vibe-files`,
+//! for a directory that holds files of different tiers side by side.
 //!
 //! Everything the model reads from the pull request is untrusted, so `report`
 //! treats the model's output as data and refuses to post anything that looks
 //! like a credential.
 
 use anyhow::{bail, ensure, Context, Result};
-use ci_common::ensure_repo_root;
 use ci_common::review_tier::{tier_of, Tier};
 use clap::{Parser, Subcommand};
 use duct::cmd;
@@ -38,6 +40,8 @@ const MARKER: &str = "<!-- ai-review -->";
 /// A file `prepare` leaves in the output directory when the pull request has
 /// moved past the commit this job is for. The later steps then do nothing.
 const SUPERSEDED: &str = "superseded";
+/// Files that are Vibe without a marker in their directory, one pattern a line.
+const VIBE_FILES: &str = ".github/ai-review/vibe-files";
 /// GitHub rejects a comment body over 65536 characters.
 const MAX_COMMENT_CHARS: usize = 60_000;
 
@@ -170,19 +174,15 @@ fn prepare() -> Result<()> {
     // pull request cannot lower its own tier by adding one. A pull request
     // takes the highest tier among the files it changes.
     let root = Path::new(".");
+    let vibe_files = read_vibe_files(root)?;
     let tier = files
         .iter()
-        .map(|file| tier_of(root, Path::new(file).parent().unwrap_or(Path::new(""))))
+        .map(|file| file_tier(root, file, &vibe_files))
         .max()
         .unwrap_or(Tier::Core);
     // Markers decide how much review a pull request gets, so changing one
-    // always needs a person. Any part of the path counts, so that a directory
-    // with a marker's name is flagged as well.
-    let touches_marker = files.iter().any(|file| {
-        Path::new(file)
-            .components()
-            .any(|part| matches!(part.as_os_str().to_str(), Some(".deep" | ".vibe")))
-    });
+    // always needs a person. The list of Vibe files decides the same thing.
+    let touches_marker = files.iter().any(|file| is_tier_file(file));
 
     let model = fs::read_to_string(".github/ai-review/model")?.trim().to_owned();
     ensure!(
@@ -233,6 +233,61 @@ fn prepare() -> Result<()> {
 
     println!("tier={} files={} model={model}", tier.name(), files.len());
     Ok(())
+}
+
+/// The patterns in `VIBE_FILES`, or none if the repository has no such file.
+/// Blank lines and lines that start with `#` are skipped.
+fn read_vibe_files(root: &Path) -> Result<Vec<String>> {
+    let path = root.join(VIBE_FILES);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
+    let patterns: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    for pattern in &patterns {
+        // A `*` in a directory name could reach a directory nobody had in mind.
+        let directory = pattern.rsplit_once('/').map_or("", |(directory, _)| directory);
+        ensure!(
+            !pattern.starts_with('/') && !directory.contains('*') && pattern.matches('*').count() <= 1,
+            "{VIBE_FILES}: {pattern:?} must be a path from the repository root with at most one `*`, in the file name"
+        );
+    }
+    Ok(patterns)
+}
+
+/// The tier of one changed file. The list of Vibe files only lowers Core: a
+/// `.deep` marker above a file still wins.
+fn file_tier(root: &Path, file: &str, vibe_files: &[String]) -> Tier {
+    match tier_of(root, Path::new(file).parent().unwrap_or(Path::new(""))) {
+        Tier::Core if vibe_files.iter().any(|pattern| matches_pattern(pattern, file)) => Tier::Vibe,
+        tier => tier,
+    }
+}
+
+/// Whether `file` matches `pattern`, where a `*` stands for any characters
+/// except `/`.
+fn matches_pattern(pattern: &str, file: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == file,
+        Some((before, after)) => file
+            .strip_prefix(before)
+            .and_then(|rest| rest.strip_suffix(after))
+            .is_some_and(|middle| !middle.contains('/')),
+    }
+}
+
+/// Does this file decide how much review a pull request gets? Any part of the
+/// path counts, so that a directory with a marker's name is flagged as well.
+fn is_tier_file(file: &str) -> bool {
+    file == VIBE_FILES
+        || Path::new(file)
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some(".deep" | ".vibe")))
 }
 
 /// For each file, the ranges of new-side line numbers that are inside a hunk
@@ -636,7 +691,7 @@ fn review_body(review: &Value, meta: &Value, findings: &[Value], general: &[&Val
         }
     }
     let decision = if approved {
-        "This pull request changes only Vibe directories and has no blocking findings, so this review approves it. \
+        "This pull request changes only Vibe files and has no blocking findings, so this review approves it. \
          The approval is for this commit."
     } else if meta["tier"] == Tier::Vibe.name() && meta["touches_marker"] == false {
         "This review does not approve the pull request, because of its blocking findings."
@@ -951,7 +1006,12 @@ fn post_review(out: &Path, target: Option<(&str, &str, &str)>) -> Result<bool> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    ensure_repo_root()?;
+    // The files this reads are relative to the checkout of the base branch,
+    // which can be a repository other than SpacetimeDB.
+    ensure!(
+        Path::new(".github/ai-review/model").exists(),
+        "run this from the root of a repository that has a .github/ai-review directory"
+    );
     match cli.command {
         Command::Prepare => prepare(),
         Command::Review => review(),
@@ -991,6 +1051,33 @@ mod tests {
     #[test]
     fn a_change_to_a_marker_is_never_approved() {
         assert!(!approves(&meta("vibe", true), &[]));
+    }
+
+    #[test]
+    fn a_listed_file_is_vibe_and_its_neighbors_are_not() {
+        let root = Path::new("/nonexistent");
+        let list = ["inventory/group_vars/*_staging.yaml".to_owned()];
+        let tier = |file| file_tier(root, file, &list);
+        assert_eq!(tier("inventory/group_vars/maincloud_staging.yaml"), Tier::Vibe);
+        assert_eq!(tier("inventory/group_vars/maincloud_live.yaml"), Tier::Core);
+        assert_eq!(tier("inventory/group_vars/live/x_staging.yaml"), Tier::Core);
+        assert_eq!(tier("other/inventory/group_vars/maincloud_staging.yaml"), Tier::Core);
+        assert_eq!(tier("inventory/group_vars/maincloud_staging.yaml.j2"), Tier::Core);
+    }
+
+    #[test]
+    fn a_pattern_needs_all_of_its_text() {
+        assert!(!matches_pattern("a_*_a", "a_a"));
+        assert!(matches_pattern("a_*_a", "a_b_a"));
+        assert!(matches_pattern("staging.yaml", "staging.yaml"));
+        assert!(!matches_pattern("staging.yaml", "live.yaml"));
+    }
+
+    #[test]
+    fn changing_what_is_vibe_needs_a_person() {
+        assert!(is_tier_file(".github/ai-review/vibe-files"));
+        assert!(is_tier_file("docs/.vibe"));
+        assert!(!is_tier_file("docs/README.md"));
     }
 
     #[test]
