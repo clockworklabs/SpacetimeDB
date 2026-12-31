@@ -151,7 +151,9 @@ Defaults support compatible addition of a newly appended field. Do not apply `[D
 
 ## Indexes
 
-Write the index attribute fully qualified: `[SpacetimeDB.Index.BTree]`. Prefer inline for single-column; multi-column uses struct-level:
+For point lookups on dense, sequential keys in an in-memory table, use `[SpacetimeDB.Index.Direct]` on a single `byte`, `ushort`, `uint`, or `ulong` field marked `[PrimaryKey]` or `[Unique]`. Use `Find` for lookups. For sparse keys or range scans, use a B-tree.
+
+Write the B-tree attribute fully qualified: `[SpacetimeDB.Index.BTree]`. Prefer inline for single-column; multi-column uses struct-level:
 
 ```csharp
 // Inline (preferred for single-column):
