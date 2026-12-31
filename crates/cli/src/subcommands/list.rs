@@ -1,9 +1,9 @@
 use crate::common_args;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
 use crate::util;
-use crate::util::get_login_token_or_log_in;
 use crate::util::ResponseExt;
 use crate::util::UNSTABLE_WARNING;
+use crate::util::{get_auth_header, send_with_auth, IfLoggedOut};
 use crate::Config;
 use anyhow::Context;
 use clap::{Arg, ArgMatches, Command};
@@ -57,19 +57,24 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         .map(|s| s.as_str())
         .or(config_server.as_deref());
 
-    let token = get_login_token_or_log_in(&mut config, server, !force).await?;
-    let identity = util::decode_identity(&token)?;
+    let auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server,
+            interactive: !force,
+        },
+    )
+    .await?;
+    let identity = util::decode_identity(auth_header.token().context("not logged in")?)?;
 
     let client = reqwest::Client::new();
-    let res = client
-        .get(format!(
-            "{}/v1/identity/{}/databases",
-            config.get_host_url(server)?,
-            identity
-        ))
-        .bearer_auth(token)
-        .send()
-        .await?;
+    let request = client.get(format!(
+        "{}/v1/identity/{}/databases",
+        config.get_host_url(server)?,
+        identity
+    ));
+    let res = send_with_auth(request, &auth_header).await?;
 
     let result: DatabasesResult = res
         .json_or_error()

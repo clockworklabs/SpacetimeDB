@@ -2,7 +2,7 @@ use crate::api::{build_client, Connection};
 use crate::common_args;
 use crate::config::Config;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
-use crate::util::{auth_header_from_saved_token, database_identity, ResponseExt, UNSTABLE_WARNING};
+use crate::util::{database_identity, get_auth_header, send_with_auth, IfLoggedOut, ResponseExt, UNSTABLE_WARNING};
 use anyhow::Context;
 use clap::{Arg, ArgMatches};
 use spacetimedb_lib::Identity;
@@ -27,7 +27,7 @@ pub fn cli() -> clap::Command {
         .after_help("Run `spacetime help mcp` for more detailed information.\n")
 }
 
-pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     eprintln!("{UNSTABLE_WARNING}\n");
 
     let database = args.get_one::<String>("database");
@@ -44,7 +44,7 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
 
     let conn = Connection {
         host: config.get_host_url(server)?,
-        auth_header: auth_header_from_saved_token(&config, anon_identity),
+        auth_header: get_auth_header(&mut config, anon_identity, IfLoggedOut::Anonymous).await?,
         database_identity: match database {
             Some(database) => database_identity(&config, database, server).await?,
             None => Identity::ZERO,
@@ -52,7 +52,7 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         database: database.cloned().unwrap_or_default(),
     };
 
-    let client = build_client(&conn);
+    let client = build_client();
     let url = match database {
         Some(_) => conn.db_uri("mcp"),
         None => conn.host_uri("mcp"),
@@ -65,11 +65,11 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         if line.trim().is_empty() {
             continue;
         }
-        let response = client
+        let request = client
             .post(url.as_str())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(line)
-            .send()
+            .body(line);
+        let response = send_with_auth(request, &conn.auth_header)
             .await
             .with_context(|| format!("could not reach the SpacetimeDB host at {}", conn.host))?;
         // a notification answered with empty 202 body

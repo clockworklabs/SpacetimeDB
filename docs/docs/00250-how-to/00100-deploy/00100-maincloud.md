@@ -120,11 +120,13 @@ The database dashboard gives you access to:
 
 ## Resident memory limits
 
-Maincloud's standard resident memory limit is **24 GiB per database**. Your database may have a different configured limit. This budget governs memory used by the database's storage engine and applies regardless of which cache policies your tables use.
+Maincloud limits the resident memory of each database to **1 GiB on the Free tier** and **24 GiB on paid plans**. Your database may have a different configured limit. This budget governs the memory used by the database's storage engine.
 
-When an operation would exceed the memory budget, SpacetimeDB can make room by paging data to local disk or object storage, depending on the table's cache policy and the available storage tiers. If it can't free enough memory, the operation fails with `Database resident memory budget exceeded`. The database stays running and can still serve reads and other operations that have enough memory to finish.
+When an operation would exceed the memory budget, SpacetimeDB can make room by paging data to local disk or object storage, but only from tables whose cache policy is `required_on_disk` or `no_requirement`. Tables with the default `required_in_memory` policy always keep all of their data in memory. If it can't free enough memory, the operation fails with `Database resident memory budget exceeded`. The database stays running and can still serve reads and other operations that have enough memory to finish.
 
-For ways to free up memory, see [Troubleshooting](../00050-troubleshooting.md#database-resident-memory-budget-exceeded). To configure which storage tiers a table can use, see [Table Storage and Cache Policies](../../00200-core-concepts/00300-tables/00700-storage-and-cache-policies.md).
+To store more data than your limit allows, give large tables, or tables whose older rows are rarely read, a `required_on_disk` or `no_requirement` cache policy so that their colder data can be paged out of memory. You can also delete data you no longer need, or upgrade to a paid plan.
+
+For all of Maincloud's limits, see [Limits](../../00300-resources/00500-limits.md). For ways to free up memory, see [Troubleshooting](../00050-troubleshooting.md#database-resident-memory-budget-exceeded). To configure which storage tiers a table can use, see [Table Storage and Cache Policies](../../00200-core-concepts/00300-tables/00700-storage-and-cache-policies.md).
 
 ## Database Lifecycle
 

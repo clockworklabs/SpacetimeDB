@@ -53,16 +53,14 @@ impl NpmRelease {
         }
 
         let mut cmd = Command::new("pnpm");
-        // The publish step here runs from a directory that doesn't have a clean git worktree
+        // The publish step here runs from a detached head without a clean git worktree,
         // so we disable pnpm's default git cleanliness/branch checks otherwise this will fail.
-        // We need --no-git-checks because otherwise the workflow will complain that we're not
-        // on the main/master branch (we're in a detached HEAD state at this point).
-        // ERR_PNPM_GIT_UNKNOWN_BRANCH The Git HEAD may not attached to any branch, but your "publish-branch" is set to "master|main".
+        cmd.env("npm_config_git_checks", "false");
         if self.dry_run {
             // --force is required to override the "package already exists" complaint
-            cmd.args(["publish", "--dry-run", "--force", "--no-git-checks"]);
+            cmd.args(["publish", "--dry-run", "--force"]);
         } else {
-            cmd.args(["publish", "--no-git-checks"]);
+            cmd.args(["publish"]);
         }
         cmd.current_dir(sdk_dir);
         util::print_command(&cmd);

@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::edit_distance::{edit_distance, find_best_match_for_name};
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_optional_database_parts};
 use crate::util::UNSTABLE_WARNING;
-use crate::util::{database_identity, get_auth_header};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut};
 use anyhow::{bail, Context, Error};
 use clap::{Arg, ArgMatches};
 use convert_case::{Case, Casing};
@@ -86,7 +86,15 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), Error> {
     let mut config = config;
     let conn = crate::api::Connection {
         host: config.get_host_url(resolved_server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, resolved_server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server: resolved_server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, &resolved.database, resolved_server).await?,
         database: resolved.database.clone(),
     };
@@ -126,6 +134,27 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), Error> {
                     [b'0', b'x', ..] => format!("[\"{argument}\"]"),
                     [b'c', b'2', b'0', b'0', ..] => format!("[\"0x{argument}\"]"),
                     _ => argument.to_string(),
+                }
+            }
+            // Accept a `FileRef`'s text form, with or without `0x`, as an Identity's is accepted.
+            AlgebraicType::Product(p) if p.is_file_ref() => {
+                let argument = argument.trim_matches('"');
+                match argument.as_bytes() {
+                    [b'0', b'x', ..] => format!("[\"{argument}\"]"),
+                    hex if hex.len() == 64 && hex.iter().all(u8::is_ascii_hexdigit) => format!("[\"0x{argument}\"]"),
+                    _ => argument.to_string(),
+                }
+            }
+            // Accept a `FileId` in hex after `0x`, as SQL prints it, or as a decimal integer.
+            AlgebraicType::Product(p) if p.is_file_id() => {
+                let argument = argument.trim_matches('"');
+                let id = match argument.strip_prefix("0x") {
+                    Some(hex) => u128::from_str_radix(hex, 16),
+                    None => argument.parse(),
+                };
+                match id {
+                    Ok(id) => format!("[{id}]"),
+                    Err(_) => argument.to_string(),
                 }
             }
             AlgebraicType::String if !argument.starts_with('\"') || !argument.ends_with('\"') => {
@@ -344,6 +373,8 @@ mod write_type {
         match ty {
             p if p.is_identity() => write!(out, "Identity")?,
             p if p.is_connection_id() => write!(out, "ConnectionId")?,
+            p if p.is_file_ref() => write!(out, "FileRef")?,
+            p if p.is_file_id() => write!(out, "FileId")?,
             p if p.is_schedule_at() => write!(out, "ScheduleAt")?,
             AlgebraicType::Sum(sum_type) => {
                 if let Some(inner_ty) = sum_type.as_option() {

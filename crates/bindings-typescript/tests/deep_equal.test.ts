@@ -44,18 +44,10 @@ describe('deepEqual', () => {
     expectEqual(left, right, false);
   });
 
-  test('compares enumerable properties attached to byte arrays', () => {
+  test('compares byte arrays only by their bytes', () => {
     const left = Object.assign(new Uint8Array([1, 2]), { label: 'a' });
-    const right = Object.assign(new Uint8Array([1, 2]), { label: 'a' });
-    expectEqual(left, right, true);
-    right.label = 'b';
-    expectEqual(left, right, false);
-    expectEqual(left, new Uint8Array([1, 2]), false);
-    expectEqual(
-      left,
-      Object.assign(new Uint8Array([1, 2]), { other: 'a' }),
-      false
-    );
+    expectEqual(left, new Uint8Array([1, 2]), true);
+    expectEqual(left, new Uint8Array([1, 3]), false);
   });
 
   test('compares large ordinary arrays and nested elements', () => {

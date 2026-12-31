@@ -7,7 +7,8 @@ async function resolveWS(): Promise<typeof WebSocket> {
   }
 
   // Node without a global WebSocket: lazily load undici's polyfill.
-  // Use an unstatable dynamic import so bundlers don't prebundle it.
+  // We're using an unstatable dynamic import so bundlers don't prebundle it.
+  // Keep `import()` inside a string because Hermes (React Native) can't parse it.
   const dynamicImport = new Function('m', 'return import(m)') as (
     m: string
   ) => Promise<any>;
@@ -25,6 +26,8 @@ async function resolveWS(): Promise<typeof WebSocket> {
     throw err;
   }
 }
+
+export type WebSocketMessage = { data: Uint8Array; receivedAt?: number };
 
 export interface WebSocketAdapter {
   readonly protocol: string;
@@ -45,7 +48,13 @@ export interface WebSocketAdapter {
 
   set onclose(handler: (ev: CloseEvent) => void);
   set onopen(handler: () => void);
-  set onmessage(handler: (msg: { data: Uint8Array }) => void);
+  /**
+   * `receivedAt` is the `performance.now()` reading (in milliseconds) taken
+   * when the frame arrived on the socket, before any decompression or
+   * queueing. It is optional so existing custom adapters stay valid; when it
+   * is absent, the connection takes its own reading on delivery.
+   */
+  set onmessage(handler: (msg: WebSocketMessage) => void);
   set onerror(handler: (msg: ErrorEvent) => void);
 }
 

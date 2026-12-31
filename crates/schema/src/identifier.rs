@@ -85,7 +85,7 @@ impl Identifier {
     /// Prefer [`Identifier::new`]. This exists only for names that were already
     /// validated on the way in and are being reconstructed from storage or from
     /// the wire; using it anywhere else defeats the point of the type.
-    pub fn new_unsafe_assume_valid(name: RawIdentifier) -> Self {
+    pub const fn new_unsafe_assume_valid(name: RawIdentifier) -> Self {
         Self { id: name }
     }
 
@@ -242,6 +242,12 @@ impl NamespacedIdentifier {
             [single] => Some(single),
             _ => None,
         }
+    }
+
+    /// Appends `path` to the end of the namespace portion of this path, before the local name.
+    pub fn append_namespace(&self, path: &NamespacePath) -> Self {
+        let (local, namespace) = self.segments.split_last().expect("never empty");
+        Self::from_segments([namespace, path.segments(), std::slice::from_ref(local)].concat())
     }
 }
 
