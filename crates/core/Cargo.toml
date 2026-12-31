@@ -142,5 +142,8 @@ jsonwebtoken.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { workspace = true, features = ["mman"] }
+
 [lints]
 workspace = true
