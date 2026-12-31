@@ -1,4 +1,4 @@
-use crate::credentials::{self, revoke_refresh_token, LoginMethod, CLI_TOKENS_URL};
+use crate::credentials::{self, revoke_refresh_token, LoginMethod, StoredLogin, CLI_TOKENS_URL};
 use crate::util::decode_identity;
 use crate::Config;
 use anyhow::Context as _;
@@ -58,15 +58,17 @@ pub async fn clear_legacy_login(config: &mut Config, host: &str) {
 /// Revokes the refresh token on the website that issued it, unless it came from
 /// `login --token` and so may be used elsewhere, deletes the credentials file, and
 /// removes the tokens in `cli.toml`, invalidating a legacy web session on `host`.
-/// Returns whether there was a login. Fails if the credentials file could not be
-/// deleted, since later commands would still use it.
+/// Returns whether there was a login. Fails if the credentials file could not be read
+/// or deleted, since later commands would still use it. Leaves a file that the CLI did
+/// not write, which commands ignore.
 pub async fn ensure_logged_out(config: &mut Config, host: &Url) -> anyhow::Result<bool> {
     let mut logged_in = false;
     let mut identity = None;
 
     let file = config.credentials_file();
-    match file.load() {
-        Ok(Some(credentials)) => {
+    // Reported below, once the tokens in `cli.toml` are cleared too.
+    let delete_result = match file.read() {
+        Ok(StoredLogin::Credentials(credentials)) => {
             logged_in = true;
             identity = credentials
                 .access_token
@@ -85,12 +87,16 @@ pub async fn ensure_logged_out(config: &mut Config, host: &Url) -> anyhow::Resul
                     "The token you logged in with still works, since it may be used elsewhere. Revoke it at {CLI_TOKENS_URL}."
                 ),
             }
+            file.delete()
         }
-        Ok(None) => {}
-        Err(e) => eprintln!("Warning: {e:#}"),
-    }
-    // Reported below, once the tokens in `cli.toml` are cleared too.
-    let delete_result = file.delete();
+        Ok(StoredLogin::Expired) => file.delete(),
+        Ok(StoredLogin::None) => Ok(()),
+        Ok(StoredLogin::Unrecognized) => {
+            eprintln!("Ignoring invalid credentials file {}.", file.path().display());
+            Ok(())
+        }
+        Err(e) => Err(e),
+    };
 
     if let Some(token) = config.spacetimedb_token() {
         logged_in = true;

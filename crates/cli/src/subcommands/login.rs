@@ -83,6 +83,10 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         return login_with_token(&mut config, &host, token).await;
     }
 
+    if server_issued_login.is_none() {
+        // Before logging out, which can lose a server-issued token.
+        config.credentials_file().ensure_ours()?;
+    }
     ensure_logged_out(&mut config, &host).await?;
 
     if let Some(server) = server_issued_login {
@@ -100,6 +104,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
 /// issued by spacetimedb.com is saved as a server-issued token.
 async fn login_with_token(config: &mut Config, host: &Url, token: &str) -> anyhow::Result<()> {
     if token.starts_with(REFRESH_TOKEN_PREFIX) {
+        config.credentials_file().ensure_ours()?;
         let mut credentials = credentials_from_refresh_token(host.as_str(), token).await?;
         match config.credentials_file().load()? {
             // Already logged in with this token: logging out could revoke it.
@@ -203,6 +208,8 @@ pub async fn spacetimedb_login_and_save(
         return Ok(token);
     }
 
+    // Before the website issues a token that could not be saved.
+    config.credentials_file().ensure_ours()?;
     let credentials = web_login(host, open_browser).await?;
     save_credentials(config, &credentials).await
 }
@@ -384,6 +391,46 @@ mod tests {
 
         let host = Url::parse("http://127.0.0.1:1/").unwrap();
         assert!(ensure_logged_out(&mut config, &host).await.is_err());
+    }
+
+    /// `--config-path` can point into another application's directory.
+    #[tokio::test]
+    async fn unrecognized_credentials_file_is_kept() {
+        let (host, requests) = stub_server(None).await;
+        let host = Url::parse(&host).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(&dir);
+        let path = config.credentials_file().path().to_owned();
+        let contents = "[registry]\ntoken = \"secret\"\n";
+        std::fs::write(&path, contents).unwrap();
+        config.set_spacetimedb_token("server-issued".to_owned());
+
+        // Neither login may lose the current one.
+        let error = login_with_token(&mut config, &host, REFRESH_TOKEN).await.unwrap_err();
+        assert!(error.to_string().contains("was not written by"), "{error}");
+        let error = spacetimedb_login_and_save(&mut config, &host, false, false)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("was not written by"), "{error}");
+        assert!(config.spacetimedb_token().is_some());
+        assert!(paths(&requests).is_empty());
+
+        assert!(ensure_logged_out(&mut config, &host).await.unwrap());
+        assert_eq!(config.spacetimedb_token(), None);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+    }
+
+    #[tokio::test]
+    async fn logout_clears_an_expired_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(&dir);
+        let file = config.credentials_file();
+        file.expire_legacy_login().unwrap();
+        assert_eq!(file.read().unwrap(), credentials::StoredLogin::Expired);
+
+        let host = Url::parse("http://127.0.0.1:1/").unwrap();
+        ensure_logged_out(&mut config, &host).await.unwrap();
+        assert_eq!(file.read().unwrap(), credentials::StoredLogin::None);
     }
 
     /// `spacetime init` logs in without logging out first.

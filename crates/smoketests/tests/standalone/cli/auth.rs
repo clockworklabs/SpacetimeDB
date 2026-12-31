@@ -86,10 +86,13 @@ fn cli_list_with_unusable_login_fails_on_eof() {
     let legacy_token = "e30.eyJpc3MiOiJodHRwczovL2F1dGguc3BhY2V0aW1lZGIuY29tIiwic3ViIjoidXNlciJ9.c2ln";
     fs::write(&test.config_path, format!("spacetimedb_token = \"{legacy_token}\"\n")).unwrap();
 
-    let output = test.spacetime_cmd(&["list", "--server", &test.server_url]);
+    // Running the script again must fail too.
+    for _ in 0..2 {
+        let output = test.spacetime_cmd(&["list", "--server", &test.server_url]);
 
-    assert!(!output.status.success(), "{}", output_stdout(&output));
-    assert!(read_config(&test).get("spacetimedb_token").is_none());
+        assert!(!output.status.success(), "{}", output_stdout(&output));
+        assert!(read_config(&test).get("spacetimedb_token").is_none());
+    }
 }
 
 fn assert_list_creates_server_issued_identity(extra_args: &[&str]) {

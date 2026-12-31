@@ -137,8 +137,20 @@ impl CredentialsFile {
         }
     }
 
+    /// Fails if the file was not written by the CLI, for example because `--config-path`
+    /// points into another application's directory. It must not be overwritten or deleted.
+    pub fn ensure_ours(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.read()? != StoredLogin::Unrecognized,
+            "{} was not written by the SpacetimeDB CLI. Move or delete it, or use another `--config-path`.",
+            self.0.display()
+        );
+        Ok(())
+    }
+
     pub fn save(&self, credentials: &Credentials) -> anyhow::Result<()> {
         let _lock = self.lock()?;
+        self.ensure_ours()?;
         self.write(credentials)
     }
 
@@ -148,6 +160,7 @@ impl CredentialsFile {
             return Ok(());
         }
         let _lock = self.lock()?;
+        self.ensure_ours()?;
         match std::fs::remove_file(&self.0) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 Err(e).with_context(|| format!("could not delete {}", self.0.display()))
@@ -178,6 +191,17 @@ impl CredentialsFile {
             StoredLogin::Credentials(credentials) if credentials.refresh_token == refresh_token => {
                 self.write(&ExpiredLogin { login_expired: true })
             }
+            _ => Ok(()),
+        }
+    }
+
+    /// Marks a login in `cli.toml` from an older CLI as [`StoredLogin::Expired`], unless
+    /// there is a newer login.
+    pub fn expire_legacy_login(&self) -> anyhow::Result<()> {
+        let _lock = self.lock()?;
+        self.ensure_ours()?;
+        match self.read()? {
+            StoredLogin::None => self.write(&ExpiredLogin { login_expired: true }),
             _ => Ok(()),
         }
     }

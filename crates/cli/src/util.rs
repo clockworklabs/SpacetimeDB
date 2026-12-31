@@ -313,8 +313,15 @@ const LEGACY_LOGIN_REMOVED: &str = "You were logged in by an older version of th
 
 async fn saved_login(config: &mut Config) -> anyhow::Result<SavedLogin> {
     if credentials::is_legacy_login(config) {
+        let server_issued = config
+            .spacetimedb_token()
+            .is_some_and(|token| !credentials::is_spacetimedb_com_token(token));
+        if !server_issued {
+            // Before clearing the login, so that an interrupted command does not lose it.
+            config.credentials_file().expire_legacy_login()?;
+        }
         crate::logout::clear_legacy_login(config, DEFAULT_AUTH_HOST).await;
-        if config.spacetimedb_token().is_none() {
+        if !server_issued {
             return Ok(SavedLogin::Expired(LEGACY_LOGIN_REMOVED));
         }
     }
