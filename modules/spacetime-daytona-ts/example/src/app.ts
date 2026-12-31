@@ -1,19 +1,19 @@
-import '@spacetimedb/example-ui/footer.css';
 import './style.css';
 import { DbConnection, tables } from './module_bindings/app';
+import type { RunStatus, SandboxStatus } from './module_bindings/app/types';
 import { RunSelection } from './selection';
 import { presets } from './presets';
-import { mountFooter } from '@spacetimedb/example-ui';
 
-const create = document.querySelector<HTMLButtonElement>('#create')!;
-const run = document.querySelector<HTMLButtonElement>('#run')!;
-const command = document.querySelector<HTMLTextAreaElement>('#command')!;
-const error = document.querySelector<HTMLElement>('#error')!;
-const list = document.querySelector<HTMLElement>('#sandboxes')!;
-const connection = document.querySelector<HTMLElement>('#connection')!;
-const output = document.querySelector<HTMLElement>('#output')!;
-const outputStatus = document.querySelector<HTMLElement>('#output-status')!;
-const retry = document.querySelector<HTMLButtonElement>('#retry-output')!;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const create = $<HTMLButtonElement>('create');
+const remove = $<HTMLButtonElement>('delete');
+const run = $<HTMLButtonElement>('run');
+const command = $<HTMLTextAreaElement>('command');
+const error = $('error');
+const connection = $('connection');
+const output = $('output');
+const retry = $<HTMLButtonElement>('retry-output');
 const runs = new RunSelection();
 let createKey: string | undefined;
 let ready = false;
@@ -21,30 +21,14 @@ let busy = false;
 let outputAttempt = '';
 let outputRequest = 0;
 let loadingOutput = false;
+let outputTruncated = false;
 command.value = presets.report.code;
-mountFooter(document.querySelector<HTMLElement>('.shell')!);
 
-function node<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  text: string,
-  className = ''
-) {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  element.className = className;
-  return element;
-}
-function badge(state: string) {
-  const element = node('span', state, 'badge');
-  element.dataset.state = state;
-  return element;
-}
 function showError(cause: unknown) {
   const message = cause instanceof Error ? cause.message : String(cause);
   error.textContent = message.includes('daytona.invalid_command')
     ? 'Check for null characters or shorten the code to fit the 4 KiB command limit.'
     : message;
-  error.hidden = false;
 }
 
 const config: { spacetimeUri: string; databaseName: string } = await (
@@ -57,7 +41,7 @@ const db = DbConnection.builder()
   .withToken(localStorage.getItem(tokenKey) ?? undefined)
   .onConnect((ctx, identity, token) => {
     localStorage.setItem(tokenKey, token);
-    document.querySelector('#grant')!.textContent =
+    $('grant').textContent =
       `spacetime call --server ${config.spacetimeUri.replace(/^ws/, 'http')} ${config.databaseName} grant_access '"${identity.toHexString()}"'`;
     ctx
       .subscriptionBuilder()
@@ -68,7 +52,6 @@ const db = DbConnection.builder()
             runs.selected = id;
         }
         ready = true;
-        connection.textContent = 'Connected';
         connection.hidden = true;
         render();
       })
@@ -89,89 +72,74 @@ const db = DbConnection.builder()
   .build();
 
 for (const [id, preset] of Object.entries(presets)) {
-  document.querySelector<HTMLButtonElement>(`#load-${id}`)!.onclick = () => {
+  $(`load-${id}`).onclick = () => {
     command.value = preset.code;
-    document.querySelector<HTMLDetailsElement>('#examples')!.open = false;
     render();
     command.focus();
   };
 }
 command.oninput = () => render();
 
+function sandboxRows() {
+  return [...db.db.mySandboxes.iter()].sort((a, b) => (a.id > b.id ? -1 : 1));
+}
+
+function sandboxLabel(
+  active: SandboxStatus | undefined,
+  latest: SandboxStatus | undefined
+) {
+  if (!active) return latest?.error ? `Creation failed: ${latest.error}` : '';
+  if (active.deleteRequested || active.state.tag === 'Deleting')
+    return 'Deleting sandbox';
+  if (active.state.tag === 'Unavailable') return 'Sandbox unavailable';
+  if (active.state.tag === 'Unknown')
+    return 'Sandbox state unknown. Check it in Daytona.';
+  if (active.state.tag !== 'Ready') return 'Creating sandbox';
+  return active.expiresAt
+    ? `Expires at ${active.expiresAt.toDate().toLocaleTimeString([], { timeStyle: 'short' })}`
+    : '';
+}
+
 function render() {
-  const sandboxes = [...db.db.mySandboxes.iter()].sort((a, b) =>
-    a.id > b.id ? -1 : 1
-  );
+  const sandboxes = sandboxRows();
   const active = sandboxes.find(row => row.state.tag !== 'Deleted');
   const allowed = ready && db.db.canManage.count() > 0;
   const executions = [...db.db.myExecutions.iter()];
   const current = ready
     ? executions.find(row => row.id === runs.selected)
     : undefined;
-  const stopping = current && !current.finished && current.cancelRequested;
+  const usable = active?.state.tag === 'Ready' && !active.deleteRequested;
+  const running = executions.some(
+    row =>
+      row.sandboxId === active?.id &&
+      (!row.finished || row.state.tag === 'Unknown')
+  );
   const canStop =
     current && !current.finished && current.state.tag !== 'Unknown';
-  run.textContent = canStop ? 'Stop' : 'Run';
-  document.querySelector<HTMLElement>('#access')!.hidden = !ready || allowed;
-  create.disabled = !allowed || busy || Boolean(active);
+  const tooLong = new TextEncoder().encode(command.value).length > 4096;
+
+  $('access').hidden = !ready || allowed;
+  if (ready) $('workspace').hidden = !allowed;
+  $('sandbox').textContent = sandboxLabel(active, sandboxes[0]);
+  $('hint').textContent = !active
+    ? 'Uses Daytona credits for 10 minutes'
+    : tooLong
+      ? 'Shorten the code to 4 KiB or less'
+      : '';
   create.hidden = Boolean(active);
+  create.disabled = busy || !ready;
+  remove.hidden = !allowed || !active;
+  remove.disabled = busy || Boolean(active?.deleteRequested);
   run.hidden = !active;
-  let runHint = '';
-  if (!ready) runHint = 'Connect to SpacetimeDB to run Python.';
-  else if (!allowed) runHint = 'Authorize this browser to run Python.';
-  else if (!active) runHint = 'Create a sandbox to run Python.';
-  else if (active.deleteRequested) runHint = 'Sandbox deletion is in progress.';
-  else if (
-    active.state.tag === 'Unknown' ||
-    executions.some(
-      row => row.sandboxId === active.id && row.state.tag === 'Unknown'
-    )
-  )
-    runHint = 'The outcome is unknown. Check this sandbox in Daytona.';
-  else if (active.state.tag !== 'Ready')
-    runHint = `Sandbox is ${active.state.tag.toLowerCase()}. Wait for Ready.`;
-  else if (executions.some(row => row.sandboxId === active.id && !row.finished))
-    runHint = 'Wait for the current run to finish.';
-  else if (!command.value.trim()) runHint = 'Enter Python code to run.';
-  else if (new TextEncoder().encode(command.value).length > 4096)
-    runHint = 'Shorten the Python code to 4 KiB or less.';
-  if (canStop && allowed && active && !active.deleteRequested)
-    runHint = stopping ? 'Stopping…' : '';
-  run.disabled = busy || Boolean(runHint);
-  document.querySelector('#run-hint')!.textContent =
-    allowed && !active ? 'A 10-minute sandbox uses Daytona credits.' : runHint;
-  list.replaceChildren();
-  if (!sandboxes.length) list.append(node('p', 'No active sandbox.', 'empty'));
-  for (const row of sandboxes.slice(0, 1)) {
-    const card = node('article', '', 'sandbox');
-    let status: string = row.state.tag;
-    if (row.state.tag === 'Deleted' && row.error) status = 'Creation failed';
-    else if (row.deleteRequested && row.state.tag !== 'Deleted')
-      status = 'Deleting';
-    card.append(node('strong', `Sandbox ${row.id}`), badge(status));
-    if (row.expiresAt && row.state.tag !== 'Deleted')
-      card.append(
-        node(
-          'p',
-          `Expires ${row.expiresAt.toDate().toLocaleTimeString()}`,
-          'muted'
-        )
-      );
-    if (row.error) card.append(node('p', row.error, 'muted'));
-    if (row.state.tag !== 'Deleted') {
-      const remove = node('button', 'Delete sandbox', 'danger');
-      remove.disabled = busy || !allowed || row.deleteRequested;
-      remove.onclick = () => {
-        if (
-          confirm('Delete this sandbox and its files? Running work will stop.')
-        ) {
-          void action(() => db.reducers.deleteSandbox({ sandboxId: row.id }));
-        }
-      };
-      card.append(remove);
-    }
-    list.append(card);
-  }
+  run.textContent = canStop ? 'Stop' : 'Run';
+  run.disabled =
+    busy ||
+    !ready ||
+    !usable ||
+    (canStop
+      ? current.cancelRequested
+      : running || tooLong || !command.value.trim());
+
   const parent = sandboxes.find(row => row.id === current?.sandboxId);
   const canLoad =
     allowed &&
@@ -185,52 +153,54 @@ function render() {
   retry.onclick = () => {
     if (canLoad && current) void loadOutput(current.id);
   };
-  document.querySelector('#result-meta')!.textContent = current
-    ? [
-        current.state.tag,
-        current.exitCode === undefined ? '' : `Exit ${current.exitCode}`,
-        current.error === 'daytona.command_timeout'
-          ? 'Command timed out'
-          : current.error,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
   const attempt = `${current?.id}:${current?.state.tag}:${current?.error}:${canLoad}`;
   if (outputAttempt !== attempt) {
     outputAttempt = attempt;
     outputRequest++;
     loadingOutput = false;
+    outputTruncated = false;
     retry.hidden = true;
     output.textContent = '';
-    outputStatus.textContent = current ? '' : 'Run Python to see output.';
     if (canLoad && current) void loadOutput(current.id);
-    else if (current?.finished) {
-      if (!allowed)
-        output.textContent =
-          'Connect with an authorized identity to load output.';
-      else if (parent?.state.tag === 'Deleted' || parent?.deleteRequested)
-        output.textContent =
-          'This sandbox was deleted or is being deleted. Its output is no longer available.';
-      else output.textContent = 'This run has no command log to load.';
-    }
+    else if (current?.finished)
+      output.textContent = current.hasOutput
+        ? 'The output was deleted with its sandbox.'
+        : 'This run has no output.';
   }
+  const failed = current?.finished && current.state.tag !== 'Succeeded';
+  $('result-meta').className = failed ? 'failed' : '';
+  $('result-meta').textContent = resultLabel(current);
+}
+
+function resultLabel(current: RunStatus | undefined): string {
+  if (!current) return '';
+  if (current.state.tag === 'Unknown')
+    return 'Outcome unknown. Check the sandbox in Daytona.';
+  if (!current.finished)
+    return current.cancelRequested ? 'Stopping' : 'Running';
+  if (current.state.tag === 'Succeeded')
+    return outputTruncated ? 'Output shortened' : '';
+  if (current.error === 'daytona.command_timeout') return 'Timed out';
+  return (
+    current.error ??
+    (current.exitCode === undefined
+      ? current.state.tag
+      : `Exit code ${current.exitCode}`)
+  );
 }
 
 async function loadOutput(id: bigint) {
   if (loadingOutput) return;
   const request = ++outputRequest;
   loadingOutput = true;
-  outputStatus.textContent = 'Loading output';
   retry.hidden = true;
   try {
     const result = await db.procedures.getCommandOutput({ executionId: id });
     if (request !== outputRequest) return;
     output.textContent = result.output || '(No output)';
-    outputStatus.textContent = result.truncated ? 'Output truncated' : '';
+    outputTruncated = result.truncated;
   } catch (cause) {
     if (request !== outputRequest) return;
-    outputStatus.textContent = 'Output unavailable';
     output.textContent = cause instanceof Error ? cause.message : String(cause);
     retry.hidden = false;
   } finally {
@@ -243,7 +213,7 @@ async function loadOutput(id: bigint) {
 
 async function action(work: () => Promise<void>) {
   busy = true;
-  error.hidden = true;
+  error.textContent = '';
   render();
   try {
     await work();
@@ -265,7 +235,15 @@ create.onclick = () =>
     createKey = undefined;
     runs.reset();
   });
-document.querySelector('#run-form')!.addEventListener('submit', event => {
+remove.onclick = () => {
+  const active = sandboxRows().find(row => row.state.tag !== 'Deleted');
+  if (
+    active &&
+    confirm('Delete this sandbox and its files? Running work will stop.')
+  )
+    void action(() => db.reducers.deleteSandbox({ sandboxId: active.id }));
+};
+$('run-form').addEventListener('submit', event => {
   event.preventDefault();
   if (run.disabled) return;
   const current = [...db.db.myExecutions.iter()].find(
@@ -287,14 +265,14 @@ document.querySelector('#run-form')!.addEventListener('submit', event => {
 });
 db.db.mySandboxes.onInsert(() => {
   // The subscription can confirm creation even if the procedure reply is lost.
-  if (createKey) error.hidden = true;
+  if (createKey) error.textContent = '';
   createKey = undefined;
   render();
 });
 db.db.mySandboxes.onUpdate(render);
 db.db.mySandboxes.onDelete(render);
 db.db.myExecutions.onInsert((_, row) => {
-  if (runs.confirm(row)) error.hidden = true;
+  if (runs.confirm(row)) error.textContent = '';
   render();
 });
 db.db.myExecutions.onUpdate(render);

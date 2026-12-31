@@ -27,11 +27,6 @@ $env:DAYTONA_API_KEY = '...'
 
 In bash, use `export DAYTONA_API_KEY=...`.
 
-If you used the earlier Daytona API, delete your old sandboxes in Daytona.
-Set the API key as above. In the next step, replace `pnpm run build:module`
-with `pnpm run build:module:fresh`. **This deletes all data in the local
-`spacetime-daytona-example` database.**
-
 From `modules/spacetime-daytona-ts/example`, run:
 
 ```bash
@@ -50,14 +45,14 @@ can spend your Daytona credits and grant access to others.
 1. Click **Create sandbox** and wait for **Run** to become available.
 2. Click **Run**. The output shows `4 orders`, `25 items`, and
    `Saved /tmp/report.txt`.
-3. Open **Examples**, choose **Read report**, and click **Run**. The output
+3. Click **Read report**, then **Run**. The output
    shows the report saved by the first run: files stay in the sandbox between
    runs.
 4. Edit the code and run it again. Try `raise ValueError("Try another input")`
    to see a failed run and Python's error.
 5. Run `import time; time.sleep(30)` and click **Stop**. Your report stays in the sandbox.
-6. Open **Sandbox**, click **Delete sandbox**, and confirm. Wait for `Deleted`,
-   then check in Daytona that the sandbox is gone.
+6. Click **Delete sandbox** and confirm. When **Create sandbox** returns, check
+   in Daytona that the sandbox is gone.
 
 Daytona blocks outbound connections and deletes the sandbox after 10 minutes.
 Commands time out after 60 seconds. Tabs with the same identity share a
@@ -100,9 +95,9 @@ grant access.
   page.
 - **`daytona.http_401` or `daytona.http_403`:** check the API key and its
   permissions, then publish it again with `--env-only`.
-- **The output didn't load:** click **Retry output**. This reads the output
+- **The output didn't load:** click **Retry**. This reads the output
   again without running the code again.
-- **A sandbox or run shows `Unknown`:** Daytona may have done the work, but
+- **The page says a sandbox or run is unknown:** Daytona may have done the work, but
   SpacetimeDB couldn't confirm it. Check the sandbox in Daytona before running
   the code again, or delete the sandbox.
 - **`daytona.untrusted_toolbox`:** Daytona returned a command address the
