@@ -199,7 +199,9 @@ export const TOOLS: Tool[] = [
 ];
 export const REMOVE_GLYPH =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
-export const CLIENT_NATURE = new Set(['tree', 'boulder']);
+export function isStructure(kind: string): boolean {
+  return TOOLS.some(tool => tool.group === 'structure' && tool.kind === kind);
+}
 
 export function variantIndex(x: number, y: number, n: number): number {
   const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;

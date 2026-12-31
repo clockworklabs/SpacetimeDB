@@ -27,7 +27,7 @@ import {
   ROLES,
   TOOLS,
   REMOVE_GLYPH,
-  CLIENT_NATURE,
+  isStructure,
   variantIndex,
   clamp,
   colorFor,
@@ -601,7 +601,7 @@ async function removeAt(x: number, y: number): Promise<void> {
   lastRoad = null;
   const ent = entityAt(x, y);
   try {
-    if (ent && CLIENT_NATURE.has(ent.kind)) {
+    if (ent && !isStructure(ent.kind)) {
       if (!canPlant()) throw new Error('scope_denied');
       await mutate('clear', { x, y });
     } else if (ent) {

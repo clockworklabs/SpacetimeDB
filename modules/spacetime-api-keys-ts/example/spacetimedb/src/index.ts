@@ -371,7 +371,7 @@ function doClear(
   assertInBounds(x, y);
   const w = ensureWorldTx(tx, ownerSubject);
   const entity = findEntityAt(tx, w.gridId, x, y);
-  if (!entity || !NATURE_KINDS.has(entity.kind))
+  if (!entity || STRUCTURE_KINDS.has(entity.kind))
     throw new SenderError(`world.nothing_to_clear:${x},${y}`);
   tx.db.grid.gridEntity.delete(entity);
   insertEvent(

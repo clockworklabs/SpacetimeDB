@@ -5,6 +5,7 @@ import {
   SCOPE_TERRAFORM,
   clamp,
   colorFor,
+  isStructure,
   paintLinePoints,
   parsePresencePayload,
   patchCorners,
@@ -17,6 +18,9 @@ import {
   toolAllowedFor,
   worldPixelSize,
 } from '../src/model';
+
+assert.equal(isStructure('dome'), true);
+assert.equal(isStructure('tree'), false);
 
 const pond = (x: number, y: number) =>
   y === 0 && (x === 0 || x === 1) ? 'water' : 'regolith';
