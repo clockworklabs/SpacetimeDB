@@ -33,29 +33,27 @@ Open <http://127.0.0.1:8806>.
 ## Try it
 
 1. Ask a question and press Enter.
-2. When the plan appears, the run stops and waits. Edit, add or remove topics
-   if you like, then click **Approve plan**.
+2. When the plan appears, the run waits for you. Edit, add, or remove topics if
+   you like, then click **Approve plan**.
 3. While the notes are appearing, stop the `spacetime start` terminal with
    Ctrl+C, then start it again.
 4. The page reconnects, and the run picks up where it stopped, within about
    30 seconds. A message shows how many finished steps were kept and how many
-   tokens were not spent again.
+   tokens that saved.
 5. Click **Update daily** under the report. The run sleeps until the next day,
-   using nothing while it waits, then researches the plan again and replaces the
-   report.
+   then researches the plan again and replaces the report.
 6. Open the page in a second window to watch the same run live.
 
 ## How it works
 
 The whole job is one function, in
-[spacetimedb/src/index.ts](./spacetimedb/src/index.ts). The model's plan decides
-how many topics it researches, and `step.runParallel` researches them all at the
-same time, each in its own procedure. A topic that keeps failing is left out,
-and the report goes on without it.
+[spacetimedb/src/index.ts](./spacetimedb/src/index.ts). `step.runParallel`
+researches the topics in the plan at the same time, each in its own procedure. A
+topic that keeps failing is left out of the report.
 
 Each `step.run` and `step.tx` saves its result. After the restart, the function
-runs again from the top, gets those saved results back without repeating the
-work, and carries on from the first step that had not finished.
+runs again from the top, reads the saved results, and carries on from the first
+step that had not finished.
 
 A run can save 10,000 steps, enough for about 2,000 updates. When the run
 reaches that limit, click **Update daily** again to start a new run.
@@ -92,5 +90,7 @@ credits. Add sign-in and a usage limit before exposing it publicly.
   restart `pnpm run dev`.
 - **Saving the API key fails on startup:** use the CLI account that published the
   database.
-- **The report misses things:** search only covers Wikipedia introductions, so
+- **The report misses things:** it only searches Wikipedia introductions, so
   questions on broad topics work best.
+- **Updates stop on their own:** a daily update that keeps failing ends the
+  updates and keeps the last report. Click **Update daily** to start again.

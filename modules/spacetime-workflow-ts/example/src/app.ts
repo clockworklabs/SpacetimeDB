@@ -163,7 +163,6 @@ function topicList(
   return list;
 }
 
-// Drafts survive re-renders.
 const drafts = new Map<bigint, string[]>();
 const MAX_TOPICS = 8;
 

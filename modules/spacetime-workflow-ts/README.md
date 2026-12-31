@@ -27,7 +27,7 @@ admin, and register the procedure that runs workflows:
 
 ```ts
 import { schema, t } from 'spacetimedb/server';
-import { client } from '@spacetimedb/workflow';
+import { client, WorkflowStepError } from '@spacetimedb/workflow';
 
 const workflows = client();
 
@@ -75,6 +75,7 @@ const checkout = workflows.define(
         )
       );
     } catch (error) {
+      if (!(error instanceof WorkflowStepError)) throw error;
       step.tx('release', ctx => releaseStock(ctx, orderId));
       throw error;
     }
@@ -176,10 +177,10 @@ Use loops, branches, and local variables around these as usual. In a `catch`,
   once per item, each in its own procedure, at the same time. It waits for all
   of them and returns `{ ok: true, value }` or `{ ok: false, error }` for each
   item, in item order, so one failure does not stop the others. Each item
-  retries and recovers like a `run` step, with its own idempotency key. Up to
-  32 items. The input list and the combined result each have a 64 KiB
-  limit after UTF-8 encoding. Use `null` for empty items. The worker passes each saved
-  value to the callback, omitting object fields set to `undefined`.
+  retries and recovers like a `run` step, with its own idempotency key. It takes
+  up to 32 items. The input list and the combined result can each be up to
+  64 KiB. Use `null` for empty items. Object fields set to `undefined` are left
+  out of the value your function receives.
 
 ```ts
 const pages = step.runParallel('fetch', urls, (ctx, url) =>
@@ -226,15 +227,14 @@ for (;;) {
 `Failed`, or `Cancelled`), `result`, and `error`. It runs in its own transaction,
 with your module's context.
 
-Use a synchronous `onComplete` callback. Returning a promise rolls back the
-callback's writes and records `workflow.async_step`.
+The callback must be synchronous. Returning a promise rolls back its writes and
+records `workflow.async_step`.
 
-If the callback throws, Spacetime rolls back its writes. The workflow retries
-the callback according to its `retry` settings unless it threw a `SenderError`.
-Runs stay in the history until `onComplete` succeeds or gives up.
-Keep the workflow and its callback deployed
-until pending calls finish. If either is missing, the attempt records `GaveUp`
-with `workflow.unknown_workflow` or `workflow.missing_callback`.
+If the callback throws, its writes roll back. It is retried with the workflow's
+`retry` settings, unless it threw a `SenderError`. A run stays in the history
+until `onComplete` succeeds or gives up. Keep the workflow and its callback
+deployed until pending calls finish. If either is missing, the attempt records
+`GaveUp` with `workflow.unknown_workflow` or `workflow.missing_callback`.
 
 ## How a run resumes
 
@@ -309,7 +309,7 @@ The `workflowRun` table holds each run's `workflow` name, `status`, `lastStep`,
 `stepCount`, `attempt`, `waitingFor`, `error`, `result`, and `startedBy`.
 `completing` is true until its `onComplete` has run. A run is `Waiting` while it
 waits for an event, or for parallel items, when `waitingFor` is
-`parallel:<name>`. Its tables are private, so expose what your users need
+`parallel:<name>`. The tables are private, so expose what your users need
 through a view:
 
 ```ts
@@ -346,8 +346,8 @@ finished:
 - `client()` returns `tables`, `workflowProcedure`, `define`, `install`,
   `start`, `sendEvent`, `cancel`, `restart`, `requireAdmin`, `views`, and
   `reducers`.
-- `workflowProcedure(schema)` registers the scheduled procedure that runs
-  workflows. Export its result.
+- `workflowProcedure(schema)` returns the scheduled procedure that runs
+  workflows, for your module to export.
 - `define(schema, name, { args, retry?, stepTimeoutSeconds? }, fn, onComplete?)`
   adds a workflow and returns its handle. It throws if the name is taken or an
   option is out of range.
