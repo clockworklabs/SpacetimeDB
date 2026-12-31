@@ -233,10 +233,10 @@ input {
 
 .entity {
   position: absolute;
-  inset: 12%;
+  inset: 6%;
 }
 .entity.dome {
-  inset: 4%;
+  inset: 0;
 }
 .entity.road {
   inset: 0;
@@ -245,79 +245,6 @@ input {
   width: 100%;
   height: 100%;
   display: block;
-}
-.entity.road .road-center {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 38%;
-  height: 38%;
-  transform: translate(-50%, -50%);
-  background: #4a4f56;
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
-}
-.entity.road .road-arm {
-  position: absolute;
-  background: #4a4f56;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-}
-.entity.road .road-arm.n {
-  left: 50%;
-  top: 0;
-  width: 38%;
-  height: 52%;
-  transform: translateX(-50%);
-}
-.entity.road .road-arm.s {
-  left: 50%;
-  bottom: 0;
-  width: 38%;
-  height: 52%;
-  transform: translateX(-50%);
-}
-.entity.road .road-arm.e {
-  right: 0;
-  top: 50%;
-  width: 52%;
-  height: 38%;
-  transform: translateY(-50%);
-}
-.entity.road .road-arm.w {
-  left: 0;
-  top: 50%;
-  width: 52%;
-  height: 38%;
-  transform: translateY(-50%);
-}
-.entity.road .road-arm.n::after,
-.entity.road .road-arm.s::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 12%;
-  bottom: 12%;
-  width: 2px;
-  transform: translateX(-50%);
-  background: repeating-linear-gradient(
-    rgba(240, 220, 180, 0.4) 0 5px,
-    transparent 5px 11px
-  );
-}
-.entity.road .road-arm.e::after,
-.entity.road .road-arm.w::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 12%;
-  right: 12%;
-  height: 2px;
-  transform: translateY(-50%);
-  background: repeating-linear-gradient(
-    90deg,
-    rgba(240, 220, 180, 0.4) 0 5px,
-    transparent 5px 11px
-  );
 }
 .deny-pop {
   position: absolute;

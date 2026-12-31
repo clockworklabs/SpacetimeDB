@@ -183,8 +183,6 @@ export function toolAllowedFor(
   return permissions.build || permissions.plant;
 }
 
-export const ROAD_GLYPH =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3v18M18 3v18M12 5v3M12 12v3M12 19v1"/></svg>';
 export const TOOLS: Tool[] = [
   { id: 'regolith', group: 'surface', kind: 'regolith', label: 'Bare' },
   { id: 'rock', group: 'surface', kind: 'rock', label: 'Rock' },
@@ -202,38 +200,6 @@ export const TOOLS: Tool[] = [
 export const REMOVE_GLYPH =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
 export const CLIENT_NATURE = new Set(['tree', 'boulder']);
-
-const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <path d="M6 71 A44 13 0 0 0 94 71 L94 79 A44 13 0 0 1 6 79 Z" fill="#aeb6bd" stroke="#20242a" stroke-width="1.6" stroke-linejoin="round"/>
-  <ellipse cx="50" cy="71" rx="44" ry="13" fill="#ccd3d9" stroke="#20242a" stroke-width="1.6"/>
-  <path d="M12 69 A38 38 0 0 1 88 69 Z" fill="rgba(190,238,250,0.5)" stroke="#3a63c0" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M12 69 A38 11 0 0 0 88 69" fill="none" stroke="#3a63c0" stroke-width="1.2"/>
-  <ellipse cx="50" cy="58" rx="33" ry="8.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <ellipse cx="50" cy="47" rx="25" ry="6.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <ellipse cx="50" cy="36" rx="14" ry="5" fill="rgba(190,238,250,0.7)" stroke="#3a63c0" stroke-width="1.4"/>
-  <path d="M50 69 L50 36" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <path d="M18 64 Q30 47 37 38" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <path d="M82 64 Q70 47 63 38" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <path d="M32 68 Q41 49 44.5 36.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-  <path d="M68 68 Q59 49 55.5 36.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
-</svg>`;
-
-const POD_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="podg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ecf1"/><stop offset="1" stop-color="#8a97a2"/></linearGradient></defs><ellipse cx="50" cy="86" rx="30" ry="7" fill="rgba(0,0,0,0.28)"/><path d="M28 84 V52 a22 22 0 0 1 44 0 V84 Z" fill="url(#podg)" stroke="#454f58" stroke-width="2.5" stroke-linejoin="round"/><path d="M28 70 H72" stroke="#454f58" stroke-width="1.6"/><circle cx="50" cy="47" r="9" fill="#bdf0ff" stroke="#2c8aab" stroke-width="2.2"/><circle cx="47" cy="44" r="3" fill="#ffffff" opacity="0.85"/><path d="M43 84 V75 a7 7 0 0 1 14 0 V84 Z" fill="#59646f"/></svg>`;
-
-const SOLAR_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="52" cy="88" rx="24" ry="6" fill="rgba(0,0,0,0.25)"/><path d="M50 60 L50 85" stroke="#59636d" stroke-width="5"/><path d="M20 40 L66 30 L80 54 L34 64 Z" fill="#22437f" stroke="#5b86cc" stroke-width="2.4" stroke-linejoin="round"/><path d="M35.5 37 L49.5 58 M50 34.5 L64 55 M27 47 L73 42" stroke="#4066ad" stroke-width="1.5" fill="none"/></svg>`;
-
-// Picked by tile position so every viewer sees the same one.
-export const TREE_SVGS = [
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="88" rx="20" ry="6" fill="rgba(0,0,0,0.25)"/><rect x="45" y="58" width="10" height="30" rx="3" fill="#6f4a29"/><rect x="45" y="58" width="4" height="30" rx="2" fill="#8a5f38"/><ellipse cx="50" cy="42" rx="27" ry="25" fill="#469a3f" stroke="#2f7a30" stroke-width="2"/><ellipse cx="42" cy="35" rx="11" ry="9" fill="#83d472" opacity="0.9"/></svg>`,
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="90" rx="18" ry="5" fill="rgba(0,0,0,0.25)"/><rect x="45" y="74" width="10" height="16" rx="2" fill="#6f4a29"/><path d="M50 18 L67 48 L33 48 Z" fill="#57ac4d" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/><path d="M50 36 L72 66 L28 66 Z" fill="#4b9f43" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/><path d="M50 52 L77 80 L23 80 Z" fill="#3f8f3a" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="88" rx="20" ry="6" fill="rgba(0,0,0,0.25)"/><rect x="46" y="60" width="8" height="28" rx="3" fill="#6f4a29"/><circle cx="40" cy="46" r="15" fill="#3f8f3a"/><circle cx="61" cy="44" r="16" fill="#4fa447"/><circle cx="50" cy="34" r="15" fill="#57ac4d"/><circle cx="45" cy="33" r="6" fill="#8bd67a" opacity="0.85"/></svg>`,
-];
-
-export const BOULDER_SVGS = [
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="82" rx="27" ry="7" fill="rgba(0,0,0,0.25)"/><path d="M22 72 Q17 50 34 43 Q47 31 65 40 Q85 47 81 65 Q79 79 57 80 Q33 81 22 72 Z" fill="#8b9199" stroke="#474d53" stroke-width="2.4" stroke-linejoin="round"/><path d="M34 43 Q47 31 65 40 Q71 44 70 53 Q52 57 40 52 Q31 49 34 43 Z" fill="#aab0b7" opacity="0.75"/><path d="M57 80 Q77 77 81 65 Q83 73 76 79 Q68 82 57 80 Z" fill="#585e65" opacity="0.6"/></svg>`,
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="52" cy="84" rx="28" ry="7" fill="rgba(0,0,0,0.25)"/><path d="M46 74 Q40 56 54 50 Q66 44 78 54 Q86 62 80 72 Q70 80 58 79 Q48 79 46 74 Z" fill="#8b9199" stroke="#474d53" stroke-width="2.2" stroke-linejoin="round"/><path d="M20 78 Q16 66 27 62 Q37 58 44 66 Q48 72 42 78 Q32 82 24 80 Q20 80 20 78 Z" fill="#7d838a" stroke="#474d53" stroke-width="2.2" stroke-linejoin="round"/><path d="M54 50 Q66 44 78 54 Q82 58 80 63 Q66 66 56 61 Q50 56 54 50 Z" fill="#aab0b7" opacity="0.7"/></svg>`,
-  `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="80" rx="30" ry="7" fill="rgba(0,0,0,0.25)"/><path d="M16 70 Q14 58 30 55 Q50 50 70 55 Q86 58 84 68 Q82 76 60 77 Q34 78 22 74 Q16 73 16 70 Z" fill="#8b9199" stroke="#474d53" stroke-width="2.3" stroke-linejoin="round"/><path d="M30 55 Q50 50 70 55 Q78 57 76 62 Q52 65 36 62 Q28 59 30 55 Z" fill="#aab0b7" opacity="0.7"/></svg>`,
-];
 
 export function variantIndex(x: number, y: number, n: number): number {
   const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
@@ -355,9 +321,3 @@ export function paintLinePoints(
   }
   return points;
 }
-
-export const ENTITY_SVG: Record<string, string> = {
-  dome: DOME_SVG,
-  pod: POD_SVG,
-  solar: SOLAR_SVG,
-};

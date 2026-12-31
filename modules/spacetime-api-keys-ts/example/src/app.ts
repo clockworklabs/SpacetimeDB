@@ -4,6 +4,7 @@ import {
   tables,
   type ErrorContext,
 } from './module_bindings/app/index.ts';
+import { entityArt } from './art';
 import { parseShareKey, shareKeyFromHash } from './share-key';
 
 import {
@@ -24,14 +25,10 @@ import {
   SCOPE_BUILD,
   SCOPE_PLANT,
   ROLES,
-  ROAD_GLYPH,
   TOOLS,
   REMOVE_GLYPH,
   CLIENT_NATURE,
-  TREE_SVGS,
-  BOULDER_SVGS,
   variantIndex,
-  ENTITY_SVG,
   clamp,
   colorFor,
   paintLinePoints,
@@ -386,20 +383,8 @@ function flashTile(
 }
 
 // Roads link only where they were drawn.
-function entitySpan(entity: GridEntity): string {
-  if (entity.kind === 'road') {
-    const own = entity.label ?? '';
-    const arms = ['n', 's', 'e', 'w'].filter(d => own.includes(d));
-    return `<span class="entity road">${arms.map(a => `<i class="road-arm ${a}"></i>`).join('')}<i class="road-center"></i></span>`;
-  }
-  if (entity.kind === 'tree')
-    return `<span class="entity tree">${TREE_SVGS[variantIndex(entity.x, entity.y, TREE_SVGS.length)]}</span>`;
-  if (entity.kind === 'boulder')
-    return `<span class="entity boulder">${BOULDER_SVGS[variantIndex(entity.x, entity.y, BOULDER_SVGS.length)]}</span>`;
-  const svg = ENTITY_SVG[entity.kind];
-  if (svg)
-    return `<span class="entity ${escapeHtml(entity.kind)}">${svg}</span>`;
-  return `<span class="entity ${escapeHtml(entity.kind)}"></span>`;
+function entitySpan({ kind, x, y, label }: GridEntity): string {
+  return `<span class="entity ${escapeHtml(kind)}">${entityArt(kind, x, y, label ?? '')}</span>`;
 }
 
 function renderGrid(): void {
@@ -435,13 +420,7 @@ function renderGrid(): void {
 function toolIcon(tool: Tool): string {
   if (tool.group === 'surface') return `<i class="tile ${tool.kind}"></i>`;
   if (tool.group === 'remove') return `<i>${REMOVE_GLYPH}</i>`;
-  const art: Record<string, string> = {
-    ...ENTITY_SVG,
-    road: ROAD_GLYPH,
-    tree: TREE_SVGS[0],
-    boulder: BOULDER_SVGS[0],
-  };
-  return `<i>${art[tool.id]}</i>`;
+  return `<i>${entityArt(tool.id)}</i>`;
 }
 
 function renderToolbar(): void {
