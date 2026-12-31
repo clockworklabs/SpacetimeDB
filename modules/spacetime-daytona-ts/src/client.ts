@@ -1,17 +1,17 @@
-import { Timestamp, type Identity } from 'spacetimedb';
+import type { Identity, Timestamp } from 'spacetimedb';
 import {
-  Range,
   SenderError,
   type InferSchema,
   type ReducerCtx,
 } from 'spacetimedb/server';
 import submodule from './submodule.js';
-import { api, ProviderError, type Http, type RemoteSandbox } from './api.js';
-import type { Sandbox, Execution } from './model.js';
+import { api, type Http } from './api.js';
+import type { Sandbox } from './model.js';
+import { createReconciler, errorCode, later, RETENTION } from './reconcile.js';
 
 export type DaytonaTx = ReducerCtx<InferSchema<typeof submodule>>;
-type HostTx = { timestamp: Timestamp; databaseIdentity: Identity };
-type Procedure<Tx> = {
+export type HostTx = { timestamp: Timestamp; databaseIdentity: Identity };
+export type Procedure<Tx> = {
   sender: Identity;
   databaseIdentity: Identity;
   http: Http;
@@ -30,15 +30,9 @@ export interface DaytonaConfig<Tx> {
   toolboxOrigins?: string[];
 }
 
-const SECOND = 1_000_000n;
-const RETENTION = 86_400n * SECOND;
 const MAX_SANDBOXES = 8;
 const MAX_SANDBOX_ROWS = 1000;
 const MAX_EXECUTIONS = 100;
-const later = (now: Timestamp, delay: bigint) =>
-  new Timestamp(now.microsSinceUnixEpoch + delay);
-const due = (now: Timestamp) =>
-  new Range<Timestamp>(null, { tag: 'included', value: now });
 function fail(code: string): never {
   throw new SenderError(`daytona.${code}`);
 }
@@ -46,22 +40,6 @@ function key(value: string): void {
   if (!value || new TextEncoder().encode(value).length > 128)
     fail('invalid_request_key');
 }
-function errorCode(error: unknown): string {
-  return error instanceof ProviderError
-    ? error.message
-    : 'daytona.operation_failed';
-}
-function rejected(error: unknown): boolean {
-  return (
-    error instanceof ProviderError &&
-    error.status !== undefined &&
-    [400, 401, 403, 404, 422, 429].includes(error.status)
-  );
-}
-function missing(error: unknown): boolean {
-  return error instanceof ProviderError && error.status === 404;
-}
-
 /** Host reducers authorize callers and supply the owner key. */
 export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
   const timeout = config.commandTimeoutSeconds ?? 60;
@@ -82,398 +60,15 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
     throw new Error('daytona.invalid_config');
   }
   const db = (tx: Tx) => config.submodule(tx).db;
+  const { reconcileSandbox, reconcileExecution, verify } = createReconciler(
+    config,
+    timeout
+  );
+
   function owned(tx: Tx, owner: string, id: bigint): Sandbox {
     const row = db(tx).sandbox.id.find(id);
     if (!row || row.owner !== owner) fail('sandbox_not_found');
     return row;
-  }
-
-  function labels(ctx: { databaseIdentity: Identity }, row: Sandbox) {
-    return {
-      database: ctx.databaseIdentity.toHexString(),
-      installation: config.namespace,
-      request: row.remoteName,
-    };
-  }
-
-  function verify(
-    ctx: { databaseIdentity: Identity },
-    row: Sandbox,
-    remote: RemoteSandbox
-  ): void {
-    for (const [key, value] of Object.entries(labels(ctx, row))) {
-      if (remote.labels[key] !== value)
-        throw new ProviderError('ownership_mismatch');
-    }
-    if (row.remoteId !== undefined && row.remoteId !== remote.id)
-      throw new ProviderError('ownership_mismatch');
-  }
-
-  function updateSandbox(
-    ctx: Procedure<Tx>,
-    claimed: Sandbox,
-    patch: Partial<Sandbox>,
-    delay = 10n * SECOND
-  ) {
-    ctx.withTx(tx => {
-      const row = db(tx).sandbox.id.find(claimed.id);
-      if (row?.claim !== claimed.claim) return;
-      db(tx).sandbox.id.update({
-        ...row,
-        ...patch,
-        checkAt: later(tx.timestamp, delay),
-      });
-    });
-  }
-  function updateExecution(
-    ctx: Procedure<Tx>,
-    claimed: Execution,
-    patch: Partial<Execution>,
-    finished = false
-  ) {
-    return ctx.withTx(tx => {
-      const row = db(tx).execution.id.find(claimed.id);
-      if (row?.claim !== claimed.claim) return false;
-      db(tx).execution.id.update({
-        ...row,
-        ...patch,
-        finishedAt: finished ? tx.timestamp : row.finishedAt,
-        checkAt:
-          patch.checkAt ??
-          later(tx.timestamp, finished ? RETENTION : 3n * SECOND),
-      });
-      return true;
-    });
-  }
-
-  function reconcileSandbox(
-    ctx: Procedure<Tx>,
-    service: ReturnType<typeof api>
-  ): void {
-    const claimed = ctx.withTx(tx => {
-      const table = db(tx).sandbox;
-      let row: Sandbox | undefined;
-      let removed = 0;
-      for (const candidate of table.checkAt.filter(due(tx.timestamp))) {
-        if (candidate.state.tag === 'Deleted') {
-          if (removed++ >= 8) break;
-          for (const execution of db(tx).execution.sandboxId.filter(
-            candidate.id
-          ))
-            db(tx).execution.id.delete(execution.id);
-          table.id.delete(candidate.id);
-        } else {
-          row = candidate;
-          break;
-        }
-      }
-      if (!row) return undefined;
-      const claimed = {
-        ...row,
-        claim: row.claim + 1n,
-      };
-      table.id.update({
-        ...claimed,
-        checkAt: later(tx.timestamp, 60n * SECOND),
-        state: row.state.tag === 'Queued' ? { tag: 'Creating' } : row.state,
-        // Bound name lookups if the create response is lost.
-        expiresAt:
-          row.state.tag === 'Queued'
-            ? later(tx.timestamp, BigInt(row.ttlMinutes) * 60n * SECOND)
-            : row.expiresAt,
-      });
-      return {
-        ...claimed,
-        expired:
-          row.expiresAt !== undefined &&
-          tx.timestamp.microsSinceUnixEpoch >=
-            row.expiresAt.microsSinceUnixEpoch + 60n * SECOND,
-      };
-    });
-    if (!claimed) return;
-    try {
-      if (claimed.state.tag === 'Queued' && claimed.deleteRequested) {
-        updateSandbox(
-          ctx,
-          claimed,
-          { state: { tag: 'Deleted' }, expiresAt: undefined, error: undefined },
-          RETENTION
-        );
-        return;
-      }
-      let remote: RemoteSandbox;
-      if (claimed.state.tag === 'Queued') {
-        let remoteId: string;
-        try {
-          remoteId = service.create(
-            claimed.remoteName,
-            labels(ctx, claimed),
-            claimed.image,
-            claimed.ttlMinutes
-          );
-        } catch (error) {
-          if (!rejected(error)) throw error;
-          updateSandbox(
-            ctx,
-            claimed,
-            {
-              state: { tag: 'Deleted' },
-              error: errorCode(error),
-              expiresAt: undefined,
-            },
-            RETENTION
-          );
-          return;
-        }
-        updateSandbox(
-          ctx,
-          claimed,
-          { remoteId, state: { tag: 'Creating' } },
-          0n
-        );
-        return;
-      }
-      try {
-        remote = claimed.remoteId
-          ? service.sandbox(claimed.remoteId)
-          : service.find(labels(ctx, claimed));
-      } catch (error) {
-        if (!missing(error) || (!claimed.remoteId && !claimed.expired))
-          throw error;
-        updateSandbox(
-          ctx,
-          claimed,
-          {
-            state: { tag: 'Deleted' },
-            expiresAt: undefined,
-            error: claimed.remoteId ? undefined : errorCode(error),
-          },
-          RETENTION
-        );
-        return;
-      }
-      verify(ctx, claimed, remote);
-      const terminal =
-        remote.state === 'destroyed' || remote.state === 'deleted';
-      if (terminal) {
-        updateSandbox(
-          ctx,
-          claimed,
-          { remoteId: remote.id, state: { tag: 'Deleted' }, error: undefined },
-          RETENTION
-        );
-        return;
-      }
-      if (claimed.deleteRequested) {
-        service.delete(remote.id);
-        updateSandbox(ctx, claimed, {
-          remoteId: remote.id,
-          state: { tag: 'Deleting' },
-          error: undefined,
-        });
-        return;
-      }
-      const expiry =
-        remote.expiresAt === undefined ? NaN : Date.parse(remote.expiresAt);
-      updateSandbox(
-        ctx,
-        claimed,
-        {
-          remoteId: remote.id,
-          expiresAt: Number.isFinite(expiry)
-            ? new Timestamp(BigInt(expiry) * 1000n)
-            : undefined,
-          state: {
-            tag:
-              remote.state === 'running'
-                ? 'Ready'
-                : remote.state === 'pending' ||
-                    remote.state === 'starting' ||
-                    remote.state === 'creating' ||
-                    remote.state === 'queued'
-                  ? 'Creating'
-                  : 'Unavailable',
-          },
-          error: undefined,
-        },
-        remote.state === 'running' ? 30n * SECOND : 3n * SECOND
-      );
-    } catch (error) {
-      updateSandbox(
-        ctx,
-        claimed,
-        { state: { tag: 'Unknown' }, error: errorCode(error) },
-        30n * SECOND
-      );
-    }
-  }
-
-  function reconcileExecution(
-    ctx: Procedure<Tx>,
-    service: ReturnType<typeof api>
-  ): void {
-    const work = ctx.withTx(tx => {
-      const table = db(tx).execution;
-      let row: Execution | undefined;
-      let removed = 0;
-      for (const candidate of table.checkAt.filter(due(tx.timestamp))) {
-        if (!candidate.finishedAt) {
-          row = candidate;
-          break;
-        }
-        table.id.delete(candidate.id);
-        if (++removed >= 100) break;
-      }
-      if (!row) return undefined;
-      const sandbox = db(tx).sandbox.id.find(row.sandboxId);
-      const claimed = {
-        ...row,
-        claim: row.claim + 1n,
-        checkAt: later(tx.timestamp, 60n * SECOND),
-      };
-      table.id.update(claimed);
-      return { row: claimed, sandbox };
-    });
-    if (!work) return;
-    const { row, sandbox } = work;
-    if (!sandbox || sandbox.state.tag === 'Deleted') {
-      updateExecution(
-        ctx,
-        row,
-        { state: { tag: 'Unknown' }, error: 'daytona.sandbox_deleted' },
-        true
-      );
-      return;
-    }
-    if (sandbox.deleteRequested || !sandbox.remoteId) {
-      updateExecution(ctx, row, {});
-      return;
-    }
-    try {
-      const remote = service.sandbox(sandbox.remoteId);
-      verify(ctx, sandbox, remote);
-      if (remote.state !== 'running') {
-        updateExecution(ctx, row, { error: 'daytona.sandbox_not_ready' });
-        return;
-      }
-      const base = service.toolbox(remote);
-      const tag = `stdb-${row.id}`;
-      let command;
-      if (row.state.tag === 'Queued') {
-        // Only the worker which commits this transition may submit the command.
-        const submit = ctx.withTx(tx => {
-          const current = db(tx).execution.id.find(row.id);
-          const parent = db(tx).sandbox.id.find(row.sandboxId);
-          if (
-            current?.claim !== row.claim ||
-            current.state.tag !== 'Queued' ||
-            !parent ||
-            parent.deleteRequested ||
-            parent.state.tag !== 'Ready'
-          )
-            return false;
-          db(tx).execution.id.update({
-            ...current,
-            state: { tag: 'Submitting' },
-          });
-          return true;
-        });
-        if (!submit) {
-          updateExecution(ctx, row, {});
-          return;
-        }
-        try {
-          command = service.submit(
-            base,
-            tag,
-            row.command,
-            row.python,
-            timeout * 1000
-          );
-        } catch (error) {
-          if (!rejected(error)) throw error;
-          updateExecution(
-            ctx,
-            row,
-            { state: { tag: 'Failed' }, error: errorCode(error) },
-            true
-          );
-          return;
-        }
-      } else {
-        command = service.command(base, tag, row.commandId);
-      }
-      let stopped = row.cancelAcknowledged;
-      if (row.cancelRequested && !command.terminal) {
-        // Check the claim again before sending Stop.
-        if (
-          !updateExecution(ctx, row, {
-            commandId: command.id,
-            checkAt: row.checkAt,
-          })
-        )
-          return;
-        // A repeat Stop can return an empty list after Daytona accepted the first one.
-        stopped =
-          service.cancel(base, tag, command.id) || row.cancelAcknowledged;
-        if (
-          stopped &&
-          !row.cancelAcknowledged &&
-          !updateExecution(ctx, row, {
-            cancelAcknowledged: true,
-            checkAt: row.checkAt,
-          })
-        )
-          return;
-        command = service.command(base, tag, command.id);
-      }
-      let state: Execution['state'];
-      if (!command.terminal) state = { tag: 'Running' };
-      else if (
-        command.reason === 'signaled' &&
-        command.signal === 'SIGKILL' &&
-        stopped
-      )
-        state = { tag: 'Cancelled' };
-      else if (
-        command.exitCode !== 0 ||
-        command.reason === 'timed_out' ||
-        command.reason === 'signaled'
-      )
-        state = { tag: 'Failed' };
-      else state = { tag: 'Succeeded' };
-      updateExecution(
-        ctx,
-        row,
-        {
-          commandId: command.id,
-          exitCode: command.exitCode,
-          error:
-            command.reason === 'timed_out'
-              ? 'daytona.command_timeout'
-              : undefined,
-          state,
-        },
-        command.terminal
-      );
-    } catch (error) {
-      ctx.withTx(tx => {
-        const current = db(tx).execution.id.find(row.id);
-        if (current?.claim !== row.claim) return;
-        db(tx).execution.id.update({
-          ...current,
-          state:
-            current.state.tag === 'Submitting'
-              ? { tag: 'Unknown' }
-              : current.state,
-          error: errorCode(error),
-          checkAt: later(
-            tx.timestamp,
-            current.cancelRequested ? 3n * SECOND : 30n * SECOND
-          ),
-        });
-      });
-    }
   }
 
   type CommandRequest = {
