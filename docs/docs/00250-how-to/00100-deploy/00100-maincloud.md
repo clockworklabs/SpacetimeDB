@@ -44,6 +44,27 @@ To clear all data and start fresh:
 spacetime publish my-database --server maincloud --delete-data
 ```
 
+## Publishing from CI
+
+`spacetime login` needs a browser. In CI, log in with a token instead:
+
+1. Create a token under [Settings → CLI Tokens](https://spacetimedb.com/settings/cli-tokens). Name it after the pipeline that will use it, so you can revoke it on its own. The website shows the token only once.
+2. Store it as a secret in your CI provider.
+3. Log in with it before you publish. For example, in GitHub Actions, with a secret named `SPACETIMEDB_TOKEN`:
+
+```yaml
+- name: Publish to Maincloud
+  env:
+    SPACETIMEDB_TOKEN: ${{ secrets.SPACETIMEDB_TOKEN }}
+  run: |
+    spacetime login --token "$SPACETIMEDB_TOKEN"
+    spacetime publish my-database --server maincloud --yes=remote
+```
+
+`--yes=remote` skips the confirmation to publish to a remote server. A publish that would break clients or delete data still fails instead of going ahead.
+
+A token expires after two years, or after a year without use. The CLI prints a warning during the last 14 days before the two-year expiry. Several jobs can use the same token, and `spacetime logout` does not revoke it. To revoke it, use the CLI Tokens page.
+
 ## Connecting Clients to Maincloud
 
 To connect your client application to a module running on Maincloud, use `https://maincloud.spacetimedb.com` as the host URL and pass the database name to `withDatabaseName` / `WithDatabaseName`:

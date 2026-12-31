@@ -205,7 +205,7 @@ pub enum IfLoggedOut<'a> {
 }
 
 /// The token to send: an access token from spacetimedb.com, refreshed if needed, or
-/// the token in `cli.toml`. This is the only way commands get a token.
+/// a server-issued token. This is the only way commands get a token.
 pub async fn get_auth_header(
     config: &mut Config,
     anon_identity: bool,
@@ -244,7 +244,7 @@ pub async fn get_auth_header(
 #[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
-    /// Where to refresh `token` if SpacetimeDB rejects it. `None` for a token from `cli.toml`.
+    /// Where to refresh `token` if SpacetimeDB rejects it. `None` for a server-issued token.
     credentials: Option<CredentialsFile>,
 }
 impl AuthHeader {
@@ -255,11 +255,16 @@ impl AuthHeader {
         }
     }
 
-    fn from_cli_toml(token: String) -> Self {
+    fn server_issued(token: String) -> Self {
         Self {
             token: Some(token),
             credentials: None,
         }
+    }
+
+    /// Whether the token is an access token from a spacetimedb.com login.
+    pub fn is_spacetimedb_com(&self) -> bool {
+        self.credentials.is_some()
     }
 
     pub fn with_token(&self, token: String) -> Self {
@@ -303,7 +308,23 @@ enum SavedLogin {
     Expired(&'static str),
 }
 
-async fn saved_login(config: &Config) -> anyhow::Result<SavedLogin> {
+const LEGACY_LOGIN_REMOVED: &str = "You were logged in by an older version of the CLI, \
+    whose tokens cannot be revoked. That login has been removed. Run `spacetime login` to log in again.";
+
+async fn saved_login(config: &mut Config) -> anyhow::Result<SavedLogin> {
+    if credentials::is_legacy_login(config) {
+        let server_issued = config
+            .spacetimedb_token()
+            .is_some_and(|token| !credentials::is_spacetimedb_com_token(token));
+        if !server_issued {
+            // Before clearing the login, so that an interrupted command does not lose it.
+            config.credentials_file().expire_legacy_login()?;
+        }
+        crate::logout::clear_legacy_login(config, DEFAULT_AUTH_HOST).await;
+        if !server_issued {
+            return Ok(SavedLogin::Expired(LEGACY_LOGIN_REMOVED));
+        }
+    }
     match credentials::access_token(&config.credentials_file()).await {
         Ok(Some(token)) => return Ok(SavedLogin::Token(AuthHeader::spacetimedb_com(config, token))),
         Ok(None) => {}
@@ -315,14 +336,15 @@ async fn saved_login(config: &Config) -> anyhow::Result<SavedLogin> {
         Err(e) => return Err(e.into()),
     }
     Ok(match config.spacetimedb_token() {
-        Some(token) => SavedLogin::Token(AuthHeader::from_cli_toml(token.clone())),
+        Some(token) => SavedLogin::Token(AuthHeader::server_issued(token.clone())),
         None => SavedLogin::LoggedOut,
     })
 }
 
 /// Whether there is a saved login, without contacting the website.
 pub fn is_logged_in(config: &Config) -> bool {
-    config.spacetimedb_token().is_some() || matches!(config.credentials_file().load(), Ok(Some(_)))
+    !credentials::is_legacy_login(config)
+        && (config.spacetimedb_token().is_some() || matches!(config.credentials_file().load(), Ok(Some(_))))
 }
 
 pub const VALID_PROTOCOLS: [&str; 2] = ["http", "https"];
@@ -510,7 +532,7 @@ fn confirm_spacetimedb_com_login(question: &str) -> anyhow::Result<bool> {
 async fn log_in_with_spacetimedb_com(config: &mut Config) -> anyhow::Result<AuthHeader> {
     let host = Url::parse(DEFAULT_AUTH_HOST)?;
     let token = spacetimedb_login_and_save(config, &host, false, true).await?;
-    Ok(AuthHeader::from_cli_toml(token))
+    Ok(AuthHeader::spacetimedb_com(config, token))
 }
 
 async fn log_in(config: &mut Config, target_server: Option<&str>, interactive: bool) -> anyhow::Result<AuthHeader> {
@@ -546,7 +568,7 @@ async fn log_in(config: &mut Config, target_server: Option<&str>, interactive: b
         );
         let host = Url::parse(&config.get_host_url(target_server)?)?;
         let token = spacetimedb_login_and_save(config, &host, true, true).await?;
-        Ok(AuthHeader::from_cli_toml(token))
+        Ok(AuthHeader::server_issued(token))
     }
 }
 
@@ -799,11 +821,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn cli_toml_token_is_not_retried() {
+    async fn server_issued_token_is_not_retried() {
         let (host, requests) = stub_server(None).await;
         let dir = tempfile::tempdir().unwrap();
         let _credentials = credentials_file(&dir, &host);
-        let auth = AuthHeader::from_cli_toml("server-issued".to_owned());
+        let auth = AuthHeader::server_issued("server-issued".to_owned());
 
         let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
         let response = send_with_auth(request, &auth).await.unwrap();
