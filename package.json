@@ -50,6 +50,7 @@
       "ws@8": "^8.23.0",
       "websocket-driver@0": "^0.8.2",
       "tar@7": "^8.1.6",
+      "node-gyp@12": "^13.2.0",
       "node-forge@1": "^1.6.0",
       "http-cache-semantics@4": "^4.3.0",
       "parse5@7": "^8.1.1",
