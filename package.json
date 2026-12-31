@@ -29,7 +29,7 @@
     "rimraf": "^6.0.1",
     "typescript": "~5.6.2",
     "typescript-eslint": "^8.18.2",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -46,6 +46,8 @@
       "remark-mdx-frontmatter@1>toml": "^5.0.1",
       "@vanilla-extract/integration@6>vite": "^6.4.4",
       "vite-node@1>vite": "^6.4.4",
+      "@remix-run/dev>esbuild": "^0.25.0",
+      "@vanilla-extract/integration@6>esbuild": "^0.25.0",
       "cross-spawn@7": "^7.1.0",
       "ws@8": "^8.23.0",
       "websocket-driver@0": "^0.8.2"
