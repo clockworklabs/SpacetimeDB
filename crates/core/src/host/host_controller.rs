@@ -238,7 +238,7 @@ pub(crate) struct HostRuntimes {
     module_http: ModuleHttpConfig,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct HostRuntimeConfig {
     pub wasm: WasmConfig,
     pub v8: V8Config,
@@ -1150,7 +1150,7 @@ impl<F: Fn() + Send + Sync + 'static> ModuleLauncher<F> {
             self.relational_db,
             self.bsatn_rlb_pool,
             self.memory_observer,
-            self.runtimes.module_http,
+            self.runtimes.module_http.clone(),
         )
         .await
         .map(Arc::new)?;
