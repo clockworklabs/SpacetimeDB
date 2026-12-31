@@ -1264,6 +1264,43 @@ for (const [workflow, reason] of [
   assert.deepEqual(requests, [1, 2]);
 }
 
+// Replay time does not count toward the timeout of an external call.
+for (const kind of ['run', 'runParallel'] as const) {
+  let requests = 0;
+  const slowReplay = workflows.define(
+    db,
+    `slowReplay:${kind}`,
+    { args: Args, stepTimeoutSeconds: 5 },
+    (step, { count }) => {
+      step.tx('prepare', () => {});
+      // A parallel item replays the function after the run dispatches it.
+      if (++starts === (kind === 'run' ? 1 : 2)) advance(2n);
+      const request = () => {
+        requests++;
+        advance(BigInt(count));
+      };
+      if (kind === 'run') step.run('fetch', request);
+      else step.runParallel('fetch', [1], request);
+    }
+  );
+  for (const [seconds, error] of [
+    [4, undefined],
+    [5, failures.stepLost],
+  ] as const) {
+    reset();
+    requests = 0;
+    const id = workflows.start(tx, slowReplay, { count: seconds });
+    runDue();
+    assert.equal(requests, 1);
+    assert.deepEqual(
+      attemptsOf(id)
+        .filter(row => row.step !== 'prepare')
+        .map(row => row.error),
+      [error]
+    );
+  }
+}
+
 // A lost `run` with no attempts left gives up, which fails an uncaught run.
 {
   reset();

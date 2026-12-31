@@ -1288,11 +1288,12 @@ export function client() {
               failures.stepLost
             );
           }
-          tx.db.workflowBranch.id.update({
+          const updated = tx.db.workflowBranch.id.update({
             ...current,
             attempt,
             inFlight: true,
           });
+          replaceGuard(tx, run, updated);
           return true;
         });
         if (!started) return stop();
@@ -1517,12 +1518,13 @@ export function client() {
         commit((tx, run) => {
           if (run.inFlight)
             recordAttempt(tx, run, name, 'Failed', failures.stepLost);
-          tx.db.workflowRun.id.update({
+          const updated = tx.db.workflowRun.id.update({
             ...run,
             pendingStep: `run:${name}`,
             attempt,
             inFlight: true,
           });
+          replaceGuard(tx, updated);
         });
         try {
           const encoded = invoke(() => fn(ctx, info(name)));

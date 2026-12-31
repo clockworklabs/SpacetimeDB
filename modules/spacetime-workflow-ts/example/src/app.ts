@@ -79,12 +79,11 @@ function isBusy(
   return run?.status.tag === 'Running' && run.lastStep !== 'sleep';
 }
 
-function untilLabel(at: { microsSinceUnixEpoch: bigint }): string {
-  const minutes = Math.max(
-    1,
-    Math.round((Number(at.microsSinceUnixEpoch / 1000n) - Date.now()) / 60_000)
-  );
-  return minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 60)}h`;
+function timeLabel(at: { microsSinceUnixEpoch: bigint }): string {
+  return new Date(Number(at.microsSinceUnixEpoch / 1000n)).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 }
 
 function renderList(): void {
@@ -289,14 +288,10 @@ function reportActions(
   }
   const notes: string[] = [];
   if (dossier.reportedAt) {
-    notes.push(
-      `Updated ${new Date(
-        Number(dossier.reportedAt.microsSinceUnixEpoch / 1000n)
-      ).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
-    );
+    notes.push(`Updated ${timeLabel(dossier.reportedAt)}`);
   }
   if (dossier.updateEverySeconds > 0 && dossier.nextUpdateAt) {
-    notes.push(`next update in ${untilLabel(dossier.nextUpdateAt)}`);
+    notes.push(`next update ${timeLabel(dossier.nextUpdateAt)}`);
   }
   if (notes.length > 0) {
     actions.append(element('span', 'report-meta', notes.join('  ·  ')));
