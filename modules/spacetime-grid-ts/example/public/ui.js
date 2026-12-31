@@ -399,9 +399,7 @@ function renderMatch() {
   const type = unit && state.unitTypes.find(t => t.typeId === unit.typeId);
   $('selected-unit').innerHTML = type
     ? `<div class="unit-card">${unitSvg(type.typeId, MINE)}<dl class="stats">${unitStats(type, unit)}</dl></div>`
-    : myTurn
-      ? '<p>Select a unit on the map.</p>'
-      : '';
+    : '';
 
   drawBoard(grid, state.entities, state.cells, state.units, my);
 

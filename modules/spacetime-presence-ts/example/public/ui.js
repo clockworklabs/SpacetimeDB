@@ -505,8 +505,8 @@ function renderRooms() {
     .join('');
 }
 
-function emptyState(title, action = '') {
-  return `<li class="empty-state"><p>${escapeHtml(title)}</p>${action}</li>`;
+function emptyState(content) {
+  return `<li class="empty-state">${content}</li>`;
 }
 
 function renderMessages() {
@@ -516,12 +516,10 @@ function renderMessages() {
   if (!room) {
     if (!activeServer()) {
       ul.innerHTML = emptyState(
-        'Create or join a server to start chatting.',
         '<button type="button" class="btn primary" data-empty="server">Add a server</button>'
       );
     } else if (roomsInServer(state.activeServerId).length === 0) {
       ul.innerHTML = emptyState(
-        'This server has no channels.',
         '<button type="button" class="btn primary" data-empty="room">Create a channel</button>'
       );
     } else ul.innerHTML = emptyState('Choose a channel.');

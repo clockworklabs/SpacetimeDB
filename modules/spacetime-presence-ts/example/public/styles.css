@@ -449,9 +449,6 @@ small {
 .message-scroll .messages:has(.empty-state) {
   margin: auto;
 }
-.empty-state .btn {
-  margin-top: 14px;
-}
 
 .msg {
   position: relative;

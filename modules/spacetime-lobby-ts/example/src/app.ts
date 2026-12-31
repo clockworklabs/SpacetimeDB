@@ -660,13 +660,11 @@ function renderArena(): void {
   );
   setText(
     'duelHint',
-    complete
+    complete || choosing
       ? ''
-      : choosing
-        ? 'Choose a maneuver'
-        : duel?.status.tag === 'Active'
-          ? 'Waiting for your opponent'
-          : 'Waiting for both pilots to join'
+      : duel?.status.tag === 'Active'
+        ? 'Waiting for your opponent'
+        : 'Waiting for both pilots to join'
   );
 
   $('forfeitDuel').hidden = complete;
