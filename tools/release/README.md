@@ -218,21 +218,25 @@ The Docker release job automatically:
 To run the Docker release workflow in non-dry-run mode, you need to configure the following in your GitHub repository:
 
 **Variables** (Settings → Secrets and variables → Actions → Variables):
-- `DOCKERHUB_USERNAME`: Your DockerHub username
+- `RELEASE_DOCKERHUB_USERNAME`: Your DockerHub username
 
 **Secrets** (Settings → Secrets and variables → Actions → Secrets):
-- `DOCKERHUB_TOKEN`: Your DockerHub access token (create one at https://hub.docker.com/settings/security)
+- `RELEASE_DOCKERHUB_TOKEN`: Your DockerHub access token (create one at https://hub.docker.com/settings/security)
 
 For the crates.io release workflow:
 
 **Secrets**:
-- `CARGO_REGISTRY_TOKEN`: Your crates.io API token (create one at https://crates.io/settings/tokens)
-  - Permissions: The token must be able to publish crates and add crate owners. You must be an owner of all crates that you are publishing otherwise you will get an error when you go to publish.
+- `RELEASE_CARGO_REGISTRY_TOKEN`: Your crates.io API token (create one at https://crates.io/settings/tokens)
+  - Permissions: The token must have these scopes, listed explicitly:
+    - `change-owners`
+    - `publish-new`
+    - `publish-update`
+  - You must be an owner of all crates that you are publishing otherwise you will get an error when you go to publish.
 
 For the C# SDK release workflow (NuGet + Unity):
 
 **Secrets**:
-- `NUGET_API_KEY`: Your NuGet API key (create one at https://www.nuget.org/account/apikeys)
+- `RELEASE_NUGET_API_KEY`: Your NuGet API key (create one at https://www.nuget.org/account/apikeys)
   - Permissions: Just the `push` permission. It is recommended that you scope your token to just the required packages. You can also use wildcards here like `SpacetimeDB.*`.
 
 For the NPM release workflow:
