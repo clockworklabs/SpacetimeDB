@@ -80,7 +80,7 @@ export const NAME_KEY = 'colony.name';
 export const COLOR_KEY = 'colony.color';
 export const TILE_SIZE = 78;
 export const PAD = 26;
-export const MIN_ZOOM = 0.5;
+export const MIN_ZOOM = 0.3;
 export const MAX_ZOOM = 2.6;
 export const ZOOM_STEP = 1.18;
 export const HEARTBEAT_MS = 80;
@@ -135,31 +135,31 @@ export const ROLES: Array<{
     id: 'viewer',
     name: 'Viewer',
     scopes: [SCOPE_VIEW],
-    blurb: 'Can look around, cannot change anything.',
+    blurb: 'Look around',
   },
   {
     id: 'terraformer',
     name: 'Terraformer',
     scopes: [SCOPE_VIEW, SCOPE_TERRAFORM],
-    blurb: 'Can reshape the surface.',
+    blurb: 'Change terrain',
   },
   {
     id: 'builder',
     name: 'Builder',
     scopes: [SCOPE_VIEW, SCOPE_BUILD],
-    blurb: 'Can place structures and roads.',
+    blurb: 'Place structures',
   },
   {
     id: 'planter',
     name: 'Planter',
     scopes: [SCOPE_VIEW, SCOPE_PLANT],
-    blurb: 'Can plant and clear greenery.',
+    blurb: 'Place trees and boulders',
   },
   {
     id: 'collaborator',
     name: 'Collaborator',
     scopes: [SCOPE_VIEW, SCOPE_TERRAFORM, SCOPE_BUILD, SCOPE_PLANT],
-    blurb: 'Can do everything.',
+    blurb: 'All of these',
   },
 ];
 
@@ -183,18 +183,8 @@ export function toolAllowedFor(
   return permissions.build || permissions.plant;
 }
 
-export const STRUCT_GLYPH: Record<string, string> = {
-  dome: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18a9 9 0 0 1 18 0z"/><path d="M2 18h20"/><path d="M12 9v9M6.5 12.5l11 0"/></svg>',
-  pod: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 19v-7a6 6 0 0 1 12 0v7z"/><circle cx="12" cy="11" r="2"/><path d="M5 19h14"/></svg>',
-  solar:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="7" width="18" height="8" rx="1"/><path d="M7 7v8M11 7v8M15 7v8M12 15v4"/></svg>',
-  road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3v18M18 3v18M12 5v3M12 12v3M12 19v1"/></svg>',
-  tree: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M12 13v8"/></svg>',
-  shrub:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17a4 4 0 0 1 .5-7.5A4 4 0 0 1 15 8a3.5 3.5 0 0 1 2 6.5"/><path d="M12 21v-7"/></svg>',
-  boulder:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 17l3-8 5-2 6 4 2 6z"/></svg>',
-};
+export const ROAD_GLYPH =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3v18M18 3v18M12 5v3M12 12v3M12 19v1"/></svg>';
 export const TOOLS: Tool[] = [
   { id: 'regolith', group: 'surface', kind: 'regolith', label: 'Bare' },
   { id: 'rock', group: 'surface', kind: 'rock', label: 'Rock' },
@@ -211,7 +201,7 @@ export const TOOLS: Tool[] = [
 ];
 export const REMOVE_GLYPH =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
-export const CLIENT_NATURE = new Set(['tree', 'shrub', 'boulder']);
+export const CLIENT_NATURE = new Set(['tree', 'boulder']);
 
 const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <path d="M6 71 A44 13 0 0 0 94 71 L94 79 A44 13 0 0 1 6 79 Z" fill="#aeb6bd" stroke="#20242a" stroke-width="1.6" stroke-linejoin="round"/>
@@ -248,6 +238,24 @@ export const BOULDER_SVGS = [
 export function variantIndex(x: number, y: number, n: number): number {
   const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
   return h % n;
+}
+
+// Rounds only the outside corners, so equal neighbors join into one patch.
+export function patchCorners(
+  x: number,
+  y: number,
+  terrainAt: (x: number, y: number) => string
+): string {
+  const same = (dx: number, dy: number) =>
+    terrainAt(x + dx, y + dy) === terrainAt(x, y);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]
+    .map(([dx, dy]) => (same(dx, 0) || same(0, dy) ? '0' : '38%'))
+    .join(' ');
 }
 
 const PRESENCE_PALETTE = [

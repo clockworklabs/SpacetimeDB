@@ -7,6 +7,7 @@ import {
   colorFor,
   paintLinePoints,
   parsePresencePayload,
+  patchCorners,
   permissionsFor,
   roleLabel,
   safePresenceColor,
@@ -16,6 +17,11 @@ import {
   toolAllowedFor,
   worldPixelSize,
 } from '../src/model';
+
+const pond = (x: number, y: number) =>
+  y === 0 && (x === 0 || x === 1) ? 'water' : 'regolith';
+assert.equal(patchCorners(0, 0, pond), '38% 0 0 38%');
+assert.equal(patchCorners(1, 0, pond), '0 38% 38% 0');
 
 assert.equal(safePresenceColor('#59C6D6'), '#59c6d6');
 assert.equal(safePresenceColor('" onload="alert(1)', '#59c6d6'), '#59c6d6');

@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import express, { type Request, type Response } from 'express';
 import dotenv from 'dotenv';
+import { exampleUiAssetsDir } from '@spacetimedb/example-ui/server';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,6 +133,7 @@ app.all('/api/colony/:action', async (req: Request, res: Response) => {
   }
 });
 
+app.use('/assets', express.static(exampleUiAssetsDir));
 app.use(express.static(path.join(__dirname, 'public')));
 
 try {

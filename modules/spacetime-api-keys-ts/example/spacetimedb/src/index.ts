@@ -53,7 +53,7 @@ const terrainCost: Record<string, number> = {
 const validTerrain = new Set([DEFAULT_TERRAIN, ...Object.keys(terrainCost)]);
 
 const STRUCTURE_KINDS = new Set(['dome', 'pod', 'solar', 'road']);
-const NATURE_KINDS = new Set(['tree', 'shrub', 'boulder']);
+const NATURE_KINDS = new Set(['tree', 'boulder']);
 
 export const init = spacetimedb.init(ctx => {
   apiKeys.install(ctx.as.apiKeys);

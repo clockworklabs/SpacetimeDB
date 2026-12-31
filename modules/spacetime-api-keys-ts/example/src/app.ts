@@ -1,3 +1,4 @@
+import '@spacetimedb/example-ui/styles.css';
 import {
   DbConnection,
   tables,
@@ -23,7 +24,7 @@ import {
   SCOPE_BUILD,
   SCOPE_PLANT,
   ROLES,
-  STRUCT_GLYPH,
+  ROAD_GLYPH,
   TOOLS,
   REMOVE_GLYPH,
   CLIENT_NATURE,
@@ -35,6 +36,7 @@ import {
   colorFor,
   paintLinePoints,
   parsePresencePayload,
+  patchCorners,
   permissionsFor,
   roleLabel,
   safePresenceColor,
@@ -106,11 +108,13 @@ function escapeHtml(value: string): string {
     .replaceAll('"', '&quot;');
 }
 
-function toast(message: string, kind: 'ok' | 'error' = 'ok'): void {
+let toastTimer: number | undefined;
+function showError(message: string): void {
   const el = $('toast');
   el.textContent = message;
-  el.className = `toast show ${kind === 'error' ? 'error' : ''}`;
-  window.setTimeout(() => el.classList.remove('show'), 2800);
+  el.classList.add('show');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), 4000);
 }
 
 function tokenKey(): string {
@@ -147,10 +151,6 @@ function presenceRows(): PresenceEntry[] {
 }
 function apiKeyRows(): ApiKeySummary[] {
   return [...requireConn().db.apiKeys.myApiKeys.iter()];
-}
-
-function myRole(): string {
-  return mode === 'owner' ? 'Owner' : roleLabel(myScopes);
 }
 
 function canTerraform(): boolean {
@@ -226,11 +226,8 @@ function connect(cfg: ServerConfig): Promise<DbConnection> {
 }
 
 function setStatus(message: string): void {
-  const el = $('connChip');
-  const connected = message === 'Connected';
-  el.dataset.state = connected ? 'connected' : 'connecting';
-  el.hidden = connected;
-  el.innerHTML = `<span class="dot"></span>${escapeHtml(connected ? '' : message.toLowerCase())}`;
+  $('connection').textContent = message;
+  $('connection').hidden = message === 'Connected';
 }
 
 function scheduleReconnect(): void {
@@ -301,7 +298,6 @@ function entityAt(x: number, y: number): GridEntity | undefined {
 function applyViewportTransform(): void {
   $('gridStage').style.transform =
     `translate(${viewX}px, ${viewY}px) scale(${viewScale})`;
-  $('zoomLabel').textContent = `${Math.round(viewScale * 100)}%`;
 }
 
 function resetViewport(
@@ -371,7 +367,7 @@ function flashTile(
   x: number,
   y: number,
   kind: 'allow' | 'deny',
-  denyText = 'DENIED'
+  denyText = 'Denied'
 ): void {
   const tile = tileAt(x, y);
   if (!tile) return;
@@ -394,16 +390,16 @@ function entitySpan(entity: GridEntity): string {
   if (entity.kind === 'road') {
     const own = entity.label ?? '';
     const arms = ['n', 's', 'e', 'w'].filter(d => own.includes(d));
-    return `<span class="entity road" title="road">${arms.map(a => `<i class="road-arm ${a}"></i>`).join('')}<i class="road-center"></i></span>`;
+    return `<span class="entity road">${arms.map(a => `<i class="road-arm ${a}"></i>`).join('')}<i class="road-center"></i></span>`;
   }
   if (entity.kind === 'tree')
-    return `<span class="entity tree" title="tree">${TREE_SVGS[variantIndex(entity.x, entity.y, TREE_SVGS.length)]}</span>`;
+    return `<span class="entity tree">${TREE_SVGS[variantIndex(entity.x, entity.y, TREE_SVGS.length)]}</span>`;
   if (entity.kind === 'boulder')
-    return `<span class="entity boulder" title="boulder">${BOULDER_SVGS[variantIndex(entity.x, entity.y, BOULDER_SVGS.length)]}</span>`;
+    return `<span class="entity boulder">${BOULDER_SVGS[variantIndex(entity.x, entity.y, BOULDER_SVGS.length)]}</span>`;
   const svg = ENTITY_SVG[entity.kind];
   if (svg)
-    return `<span class="entity ${escapeHtml(entity.kind)}" title="${escapeHtml(entity.kind)}">${svg}</span>`;
-  return `<span class="entity ${escapeHtml(entity.kind)}" title="${escapeHtml(entity.label ?? entity.kind)}"></span>`;
+    return `<span class="entity ${escapeHtml(entity.kind)}">${svg}</span>`;
+  return `<span class="entity ${escapeHtml(entity.kind)}"></span>`;
 }
 
 function renderGrid(): void {
@@ -419,7 +415,7 @@ function renderGrid(): void {
     for (let x = 0; x < width; x++) {
       const terrain = terrainFor(x, y);
       const entity = entityRows.find(e => e.x === x && e.y === y);
-      html += `<button class="tile ${terrain}" data-x="${x}" data-y="${y}" aria-label="${terrain} tile ${x},${y}" title="${terrain} ${x},${y}">${entity ? entitySpan(entity) : ''}</button>`;
+      html += `<button class="tile ${terrain}" data-ground="${variantIndex(x, y, 7)}" style="--corners: ${patchCorners(x, y, terrainFor)}" data-x="${x}" data-y="${y}" aria-label="${terrain} tile ${x},${y}">${entity ? entitySpan(entity) : ''}</button>`;
     }
   }
   worldGrid.innerHTML = html;
@@ -436,36 +432,35 @@ function renderGrid(): void {
   }
 }
 
+function toolIcon(tool: Tool): string {
+  if (tool.group === 'surface') return `<i class="tile ${tool.kind}"></i>`;
+  if (tool.group === 'remove') return `<i>${REMOVE_GLYPH}</i>`;
+  const art: Record<string, string> = {
+    ...ENTITY_SVG,
+    road: ROAD_GLYPH,
+    tree: TREE_SVGS[0],
+    boulder: BOULDER_SVGS[0],
+  };
+  return `<i>${art[tool.id]}</i>`;
+}
+
 function renderToolbar(): void {
-  if (mode === 'holder' && !canTerraform() && !canBuild() && !canPlant()) {
-    $('toolbar').innerHTML =
-      '<span class="toolbar-empty">View only. This key cannot change the colony.</span>';
-    return;
-  }
-  const groups: Array<{ key: ToolGroup; tools: Tool[] }> = [
-    { key: 'surface', tools: TOOLS.filter(t => t.group === 'surface') },
-    { key: 'structure', tools: TOOLS.filter(t => t.group === 'structure') },
-    { key: 'nature', tools: TOOLS.filter(t => t.group === 'nature') },
-    { key: 'remove', tools: TOOLS.filter(t => t.group === 'remove') },
-  ];
-  let html = '';
-  for (const g of groups) {
-    const inner = g.tools
-      .map(tool => {
-        const allowed = toolAllowed(tool);
-        const face =
-          tool.group === 'surface'
-            ? `<span class="swatch tile ${tool.kind}" style="--tile:22px"></span>`
-            : tool.group === 'remove'
-              ? `<span class="glyph">${REMOVE_GLYPH}</span>`
-              : `<span class="glyph">${STRUCT_GLYPH[tool.kind ?? ''] ?? tool.label}</span>`;
-        return `<button class="tool ${selectedTool === tool.id ? 'on' : ''}" data-tool="${tool.id}" ${allowed ? '' : 'disabled'} title="${tool.label}">${face}<span class="name">${tool.label}</span></button>`;
-      })
-      .join('');
-    html += `<div class="tool-group">${inner}</div>`;
-  }
   const bar = $('toolbar');
-  bar.innerHTML = html;
+  const groups: ToolGroup[] = ['surface', 'structure', 'nature', 'remove'];
+  bar.innerHTML =
+    groups
+      .map(group => TOOLS.filter(t => t.group === group && toolAllowed(t)))
+      .filter(tools => tools.length)
+      .map(
+        tools =>
+          `<div class="tool-group">${tools
+            .map(
+              tool =>
+                `<button class="tool" type="button" data-tool="${tool.id}" aria-pressed="${selectedTool === tool.id}">${toolIcon(tool)}${tool.label}</button>`
+            )
+            .join('')}</div>`
+      )
+      .join('') || '<p>This link is view only.</p>';
   bar.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTool = btn.dataset.tool ?? selectedTool;
@@ -475,23 +470,9 @@ function renderToolbar(): void {
   });
 }
 
-function renderRoleBanner(): void {
-  const banner = $('roleBanner');
-  if (mode === 'owner') {
-    banner.hidden = true;
-    return;
-  }
-  banner.hidden = false;
-  const role = myRole();
-  const viewOnly = role === 'Viewer';
-  banner.className = `role-banner glass ${viewOnly ? 'view-only' : ''}`;
-  const swatch = document.createElement('span');
-  swatch.className = 'swatch';
-  swatch.style.color = myColor;
-  const roleName = document.createElement('b');
-  roleName.textContent = role;
-  banner.replaceChildren(swatch, 'Joined as ', roleName);
-  if (viewOnly) banner.append(' (view only)');
+function renderRole(): void {
+  $('role').hidden = mode === 'owner';
+  $('role').textContent = roleLabel(myScopes);
 }
 
 function renderFeed(): void {
@@ -500,17 +481,18 @@ function renderFeed(): void {
       bv = b.createdAt.microsSinceUnixEpoch;
     return av > bv ? -1 : av < bv ? 1 : 0;
   });
-  $('eventFeed').innerHTML = ordered.length
-    ? ordered
-        .map(
-          row => `
-    <article class="event ${row.allowed ? '' : 'denied'}">
-      <b>${escapeHtml(row.message)}</b>
-      <small>${escapeHtml(row.action)} | ${row.allowed ? 'allowed' : escapeHtml(row.reason)}${row.keyPrefix ? ` | ${escapeHtml(row.keyPrefix)}` : ''}</small>
-    </article>`
-        )
-        .join('')
-    : '<p class="feed-empty">Nothing yet. Start building.</p>';
+  const keyNames = new Map(
+    mode === 'owner' ? apiKeyRows().map(key => [key.prefix, key.name]) : []
+  );
+  $('eventFeed').innerHTML = ordered
+    .map(
+      row => `
+    <div class="${row.allowed ? '' : 'denied'}">
+      ${escapeHtml(row.allowed ? row.message : `Denied: ${row.action}`)}
+      <small>${escapeHtml(keyNames.get(row.keyPrefix) ?? row.keyPrefix)}</small>
+    </div>`
+    )
+    .join('');
 }
 
 function renderKeys(): void {
@@ -518,27 +500,19 @@ function renderKeys(): void {
   const keys = apiKeyRows()
     .filter(k => k.ownerSubject === colonyId)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const active = keys.filter(k => k.status.tag === 'Active');
-  if (!active.length) {
-    $('keyList').innerHTML =
-      '<p class="key-empty">No share links yet. Pick a role above and create one.</p>';
-    return;
-  }
-  $('keyList').innerHTML = active
-    .map(key => {
-      return `
-      <article class="key-card" data-key="${escapeHtml(key.keyId)}">
-        <div class="key-top">
-          <b>${escapeHtml(key.name)}</b>
-          <span class="key-role">${escapeHtml(roleLabel(key.scopes))}</span>
+  $('keyList').innerHTML = keys
+    .filter(key => key.status.tag === 'Active')
+    .map(
+      key => `
+      <div class="key">
+        <b>${escapeHtml(key.name)}</b>
+        <small>${escapeHtml(roleLabel(key.scopes))}</small>
+        <div>
+          <button class="btn" data-rotate="${escapeHtml(key.keyId)}">New link</button>
+          <button class="btn danger" data-revoke="${escapeHtml(key.keyId)}">Revoke</button>
         </div>
-        <div class="key-meta">${escapeHtml(key.prefix)}</div>
-        <div class="key-actions">
-          <button data-rotate="${escapeHtml(key.keyId)}">New link</button>
-          <button data-revoke="${escapeHtml(key.keyId)}">Revoke</button>
-        </div>
-      </article>`;
-    })
+      </div>`
+    )
     .join('');
   $('keyList')
     .querySelectorAll<HTMLButtonElement>('[data-rotate]')
@@ -555,7 +529,7 @@ function renderKeys(): void {
 function renderWorld(): void {
   renderGrid();
   renderToolbar();
-  renderRoleBanner();
+  renderRole();
   renderFeed();
   renderKeys();
   renderPresence();
@@ -563,17 +537,14 @@ function renderWorld(): void {
 
 function renderPresence(): void {
   const people = presenceRows();
-  const rosterHtml = people.length
-    ? people
-        .map(p => {
-          const payload = parsePresencePayload(p.payloadJson);
-          const isMe = p.subject === identityHex;
-          const color = safePresenceColor(payload.color, colorFor(p.subject));
-          return `<div class="roster-row"><span class="swatch" style="color:${color}"></span><b>${escapeHtml(payload.name || 'Someone')}${isMe ? ' (you)' : ''}</b><small>${escapeHtml(payload.role || '')}</small></div>`;
-        })
-        .join('')
-    : '<p class="roster-empty">Nobody here yet.</p>';
-  $('roster').innerHTML = rosterHtml;
+  $('roster').innerHTML = people
+    .filter(p => p.subject !== identityHex)
+    .map(p => {
+      const payload = parsePresencePayload(p.payloadJson);
+      const color = safePresenceColor(payload.color, colorFor(p.subject));
+      return `<div><i class="swatch" style="background:${color}"></i><b>${escapeHtml(payload.name)}</b><small>${escapeHtml(payload.role)}</small></div>`;
+    })
+    .join('');
   $('rosterCount').textContent = String(people.length || 1);
 
   const layer = $('cursorLayer');
@@ -587,7 +558,7 @@ function renderPresence(): void {
     const top = PAD + payload.cy * TILE_SIZE;
     html += `<div class="cursor" style="left:${left}px;top:${top}px">
       <svg viewBox="0 0 24 24" fill="${color}" stroke="rgba(0,0,0,.5)" stroke-width="1"><path d="M5 3l14 8-6 1.5L10 20z"/></svg>
-      <span class="tag" style="background:${color}">${escapeHtml(payload.name || 'Someone')}</span>
+      <span style="background:${color}">${escapeHtml(payload.name)}</span>
     </div>`;
   }
   layer.innerHTML = html;
@@ -601,11 +572,7 @@ async function applyTool(x: number, y: number): Promise<void> {
     return;
   }
   if (!toolAllowed(tool)) {
-    flashTile(x, y, 'deny', 'NO ACCESS');
-    toast(
-      `This key cannot ${tool.group === 'surface' ? 'terraform' : tool.group === 'structure' ? 'build' : 'plant'} here.`,
-      'error'
-    );
+    flashTile(x, y, 'deny', 'No access');
     return;
   }
 
@@ -645,10 +612,9 @@ async function applyTool(x: number, y: number): Promise<void> {
       x,
       y,
       'deny',
-      denied ? 'NO ACCESS' : occupied ? 'BLOCKED' : 'FAILED'
+      denied ? 'No access' : occupied ? 'Blocked' : 'Failed'
     );
-    if (denied) toast('This key cannot do that here.', 'error');
-    else if (!occupied) toast(message, 'error');
+    if (!denied && !occupied) showError(message);
   }
 }
 
@@ -670,8 +636,7 @@ async function removeAt(x: number, y: number): Promise<void> {
   } catch (err) {
     const message = errorMessage(err);
     const denied = /scope|denied|forbidden|401|403/i.test(message);
-    flashTile(x, y, 'deny', denied ? 'NO ACCESS' : 'FAILED');
-    if (denied) toast('This key cannot remove that here.', 'error');
+    flashTile(x, y, 'deny', denied ? 'No access' : 'Failed');
   }
 }
 
@@ -754,8 +719,8 @@ let selectedRole = 'collaborator';
 function renderRoleGrid(): void {
   $('roleGrid').innerHTML = ROLES.map(
     role => `
-    <button class="role-opt ${selectedRole === role.id ? 'on' : ''}" data-role="${role.id}">
-      <b>${role.name}</b><small>${role.blurb}</small>
+    <button class="role-opt" type="button" role="radio" aria-checked="${selectedRole === role.id}" data-role="${role.id}">
+      ${role.name}<small>${role.blurb}</small>
     </button>`
   ).join('');
   $('roleGrid')
@@ -787,34 +752,31 @@ async function createKey(): Promise<void> {
       keyPrefix: undefined,
     });
     if (input) input.value = '';
-    showLink(name, result.key);
-    toast(`${name} link created`);
+    showLink(result.key);
     renderKeys();
   } catch (err) {
-    toast(errorMessage(err), 'error');
+    showError(errorMessage(err));
   }
 }
 
-function showLink(label: string, secret: string): void {
+function showLink(secret: string): void {
   const box = $('linkBox');
   const link = shareLink(secret);
   box.hidden = false;
   box.innerHTML = `
-    <div class="lh">${escapeHtml(label)} link. Anyone with it gets this access. Copy it now.</div>
-    <div class="link-row">
-      <code class="link-code">${escapeHtml(link)}</code>
-      <button class="primary" id="copyFreshLink" type="button" style="height:auto;padding:0 13px">Copy</button>
-    </div>`;
-  box
-    .querySelector<HTMLButtonElement>('#copyFreshLink')
-    ?.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(link);
-        toast('Link copied');
-      } catch {
-        toast('Copy failed. Select the text manually.', 'error');
-      }
-    });
+    <p>Copy it now. It is shown once.</p>
+    <input readonly aria-label="Share link" value="${escapeHtml(link)}" />
+    <button class="btn primary" type="button">Copy</button>`;
+  const copy = box.querySelector('button')!;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = 'Copied';
+    } catch {
+      box.querySelector('input')!.select();
+      showError('Copy failed. Copy the selected link yourself.');
+    }
+  });
 }
 
 async function rotateKey(keyId: string): Promise<void> {
@@ -825,11 +787,10 @@ async function rotateKey(keyId: string): Promise<void> {
       expiresInSeconds: undefined,
       keyPrefix: undefined,
     });
-    showLink(result.name ?? 'New', result.key);
-    toast('Replacement link issued. Previous link revoked.');
+    showLink(result.key);
     renderKeys();
   } catch (err) {
-    toast(errorMessage(err), 'error');
+    showError(errorMessage(err));
   }
 }
 
@@ -837,9 +798,8 @@ async function revokeKey(keyId: string): Promise<void> {
   if (!keyId) return;
   try {
     await requireConn().reducers.apiKeys.revokeApiKey({ keyId });
-    toast('Access revoked');
   } catch (err) {
-    toast(errorMessage(err), 'error');
+    showError(errorMessage(err));
   }
 }
 
@@ -849,8 +809,8 @@ function showAccessRemoved(reason: string): void {
   $('overlayTitle').textContent = expired ? 'Link expired' : 'Access removed';
   $('overlayText').textContent = expired
     ? 'This share link has expired. Ask the owner for a new one.'
-    : 'The owner revoked this share link. Colony access is unavailable.';
-  overlay.classList.add('show');
+    : 'The owner revoked this share link.';
+  overlay.hidden = false;
   accessLost = true;
   conn?.disconnect();
   if (keepaliveTimer) {
@@ -910,8 +870,6 @@ function applyAtTile(x: number, y: number, remove: boolean): void {
   else void applyTool(x, y);
 }
 
-// Fills the gaps when the pointer moves fast.
-
 function toggle(id: string, others: string[]): void {
   const panel = $(id);
   const open = panel.hidden;
@@ -923,12 +881,12 @@ function toggle(id: string, others: string[]): void {
 function joinColony(): void {
   const raw = ($('joinInput') as HTMLInputElement).value.trim();
   if (!raw) {
-    toast('Paste a share link or key first', 'error');
+    showError('Paste a share link or key first');
     return;
   }
   const key = parseShareKey(raw);
   if (!key) {
-    toast('Use a raw key or a share link with #key=...', 'error');
+    showError('Use a raw key or a share link with #key=...');
     return;
   }
   history.replaceState(null, '', shareLink(key));
@@ -1061,7 +1019,6 @@ function registerUiHandlers(): void {
     localStorage.setItem(COLOR_KEY, myColor);
     sendBeat();
     renderPresence();
-    renderRoleBanner();
   });
   nameInput.addEventListener('input', () => {
     myName = nameInput.value.trim() || `Settler-${identityHex.slice(-4)}`;
@@ -1077,17 +1034,15 @@ function registerUiHandlers(): void {
   $('resetWorld').addEventListener('click', async () => {
     try {
       await requireConn().reducers.resetWorld({});
-      toast('Colony reset');
     } catch (err) {
-      toast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   });
   $('clearEvents').addEventListener('click', async () => {
     try {
       await requireConn().reducers.clearWorldEvents({});
-      toast('Log cleared');
     } catch (err) {
-      toast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   });
 
@@ -1110,10 +1065,7 @@ function registerUiHandlers(): void {
 
 function applyModeChrome(): void {
   $('shareBtn').hidden = mode !== 'owner';
-  $('drawerFoot').style.display = mode === 'owner' ? '' : 'none';
-  if (mode === 'holder') {
-    $('sharePanel').hidden = true;
-  }
+  $('drawerFoot').hidden = mode !== 'owner';
 }
 
 async function main(): Promise<void> {
@@ -1172,5 +1124,5 @@ async function openColony(connection: DbConnection): Promise<void> {
 main().catch(err => {
   console.error(err);
   setStatus(errorMessage(err));
-  toast(errorMessage(err), 'error');
+  showError(errorMessage(err));
 });
