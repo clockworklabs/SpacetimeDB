@@ -15,7 +15,7 @@ use spacetimedb::auth::JwtKeys;
 use spacetimedb::energy::FunctionBudget;
 use spacetimedb::identity::Identity;
 use spacetimedb_data_structures::map::HashMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::{log_and_500, ControlStateDelegate, NodeDelegate};
@@ -115,6 +115,12 @@ impl From<SpacetimeAuth> for ConnectionAuthCtx {
 
 use jsonwebtoken;
 
+// TimestampSeconds rounds to the nearest second, which can put iat in the future.
+fn jwt_issue_time(now: SystemTime) -> SystemTime {
+    let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
 pub struct TokenClaims {
     pub issuer: Box<str>,
     pub subject: Box<str>,
@@ -156,7 +162,7 @@ impl TokenClaims {
         signer: &impl TokenSigner,
         expiry: Option<Duration>,
     ) -> Result<(SpacetimeIdentityClaims, String), JwtError> {
-        let iat = SystemTime::now();
+        let iat = jwt_issue_time(SystemTime::now());
         let exp = expiry.map(|dur| iat + dur);
         let claims = SpacetimeIdentityClaims {
             identity: self.id(),
@@ -206,15 +212,24 @@ impl SpacetimeAuth {
         )
     }
 
-    // Sign a new token with the same claims and a new expiry.
+    // Sign a short-lived copy of this token that we will be able to verify.
     // Note that this will not change the issuer, so the private_key might not match.
-    // We do this to create short-lived tokens that we will be able to verify.
+    // The copy expires within `expiry`, but never after the original: re-signing a copy
+    // can't renew a token forever. Keep the historical `iat` behavior (the re-sign time).
     pub fn re_sign_with_expiry(
         &self,
         signer: &impl TokenSigner,
         expiry: Duration,
     ) -> Result<(SpacetimeIdentityClaims, String), JwtError> {
-        TokenClaims::from(self.clone()).encode_and_sign_with_expiry(signer, Some(expiry))
+        let iat = jwt_issue_time(SystemTime::now());
+        let cap = iat + expiry;
+        let claims = SpacetimeIdentityClaims {
+            iat,
+            exp: Some(self.claims.exp.map_or(cap, |exp| exp.min(cap))),
+            ..self.claims.clone()
+        };
+        let token = signer.sign(&claims)?;
+        Ok((claims, token))
     }
 }
 
@@ -301,10 +316,11 @@ mod tests {
             extra: None,
         };
         let id = claims.id();
-        let (_, token) = claims.encode_and_sign(&kp.private)?;
+        let (issued, token) = claims.encode_and_sign(&kp.private)?;
         let decoded = kp.public.validate_token(&token).await?;
 
         assert_eq!(decoded.identity, id);
+        assert_eq!(decoded.iat, issued.iat);
         Ok(())
     }
 
@@ -372,6 +388,74 @@ mod tests {
             .map(|s| s.to_string())
             .collect::<HashSet<String>>();
         assert_eq!(keys, expected_keys);
+        Ok(())
+    }
+
+    // Re-signing cannot extend expiration, even when a longer lifetime is requested.
+    #[tokio::test]
+    async fn re_sign_never_extends_a_token() -> Result<(), anyhow::Error> {
+        let kp = JwtKeys::generate()?;
+        let claims = TokenClaims::new("localhost".into(), "test-subject".into());
+        let re_sign = |token: String, claims, lifetime| {
+            crate::auth::SpacetimeAuth::new(SpacetimeCreds::from_signed_token(token), claims)?
+                .re_sign_with_expiry(&kp.private, std::time::Duration::from_secs(lifetime))
+                .map_err(|e| anyhow!("{e}"))
+        };
+
+        let (_, token) = claims.encode_and_sign_with_expiry(&kp.private, Some(std::time::Duration::from_secs(30)))?;
+        let original = kp.public.validate_token(&token).await?;
+        let (_, copy) = re_sign(token, original.clone(), 60)?;
+        let copy = kp.public.validate_token(&copy).await?;
+        assert_eq!(copy.exp, original.exp);
+
+        // A token without an expiry gets one, 60 seconds out.
+        let (_, token) = claims.encode_and_sign(&kp.private)?;
+        let original = kp.public.validate_token(&token).await?;
+        let (_, copy_token) = re_sign(token.clone(), original.clone(), 60)?;
+        let copy = kp.public.validate_token(&copy_token).await?;
+        assert_eq!(copy.exp.unwrap().duration_since(copy.iat)?.as_secs(), 60);
+
+        // Requesting a longer lifetime makes this fail on the old implementation
+        // deterministically, without needing to sleep across a JWT whole-second boundary.
+        let (_, again) = re_sign(copy_token, copy.clone(), 120)?;
+        let again = kp.public.validate_token(&again).await?;
+        assert_eq!(again.exp, copy.exp);
+
+        // Keeping the non-expiring original still allows new temporary credentials.
+        let (_, fresh) = re_sign(token, original, 120)?;
+        let fresh = kp.public.validate_token(&fresh).await?;
+        assert!(fresh.exp > copy.exp);
+        Ok(())
+    }
+
+    #[test]
+    fn jwt_issue_time_rounds_down_at_half_a_second() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(super::jwt_issue_time(second + Duration::from_millis(500)), second);
+    }
+
+    #[tokio::test]
+    async fn re_sign_preserves_issue_time_behavior_and_caps_long_lived_tokens() -> Result<(), anyhow::Error> {
+        use spacetimedb::auth::token_validation::TokenSigner;
+        use std::time::{Duration, SystemTime};
+
+        let kp = JwtKeys::generate()?;
+        let (mut original, _) = TokenClaims::new("localhost".into(), "test-subject".into())
+            .encode_and_sign_with_expiry(&kp.private, Some(Duration::from_secs(3600)))?;
+        original.iat = SystemTime::now() - Duration::from_secs(3600);
+        let token = kp.private.sign(&original)?;
+        let auth = crate::auth::SpacetimeAuth::new(SpacetimeCreds::from_signed_token(token), original.clone())?;
+        let before = super::jwt_issue_time(SystemTime::now());
+        let (copy, token) = auth.re_sign_with_expiry(&kp.private, Duration::from_secs(60))?;
+        assert!(copy.iat >= before && copy.iat <= SystemTime::now());
+        assert_eq!(copy.exp, Some(copy.iat + Duration::from_secs(60)));
+        assert!(copy.exp < original.exp);
+        let decoded = kp.public.validate_token(&token).await?;
+        assert!(decoded.iat > original.iat);
+        assert_eq!(decoded.iat, copy.iat);
+        assert_eq!(decoded.exp.unwrap().duration_since(decoded.iat)?.as_secs(), 60);
         Ok(())
     }
 
