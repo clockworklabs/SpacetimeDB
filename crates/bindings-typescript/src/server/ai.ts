@@ -1,11 +1,7 @@
 import type { JsonObject, JsonValue } from '../lib/reducers.ts';
 import { TimeDuration } from '../lib/time_duration.ts';
 import { errors } from './errors.ts';
-import type {
-  FetchStreaming,
-  HttpClient,
-  StreamingResponse,
-} from './http_internal.ts';
+import type { HttpClient, StreamingResponse } from './http_internal.ts';
 
 export type ChatRequest = {
   model: string;
@@ -89,6 +85,7 @@ export class AiError extends Error {
 /** Throws {@link AiError}. */
 export interface Ai {
   chat(req: ChatRequest): ChatReply;
+  chatStream(req: ChatRequest): ChatStream;
   embed(req: EmbedRequest): EmbedReply;
   /** Calls OpenRouter directly with your own key. These calls cost no energy. */
   openrouter(apiKey: string): Ai;
@@ -175,10 +172,7 @@ function openrouterErrorCode(status: number): string {
   }
 }
 
-export function makeAi(
-  http: HttpClient & { fetchStreaming?: FetchStreaming },
-  openrouterKey?: string
-): Ai {
+export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
   function request(
     path: string,
     body: object
@@ -231,11 +225,6 @@ export function makeAi(
       return chatReply(body);
     },
     chatStream(req: ChatRequest): ChatStream {
-      if (!http.fetchStreaming)
-        throw new AiError(
-          'invalid_request',
-          "Import 'spacetimedb/server/streaming' to use chatStream."
-        );
       const args = request('chat/completions', {
         ...chatBody(req),
         stream: true,

@@ -1,3 +1,4 @@
+import * as stream from 'spacetime:sys@2.3';
 import BinaryReader from '../lib/binary_reader.ts';
 import BinaryWriter from '../lib/binary_writer.ts';
 import status from 'statuses';
@@ -35,11 +36,13 @@ export interface RequestOptions {
 
 export interface HttpClient {
   fetch(url: URL | string, init?: RequestOptions): SyncResponse;
+  /** Read chunks outside transactions with one timeout for the entire response. */
+  fetchStreaming(url: URL | string, init?: RequestOptions): StreamingResponse;
 }
 
 const requestBaseSize = bsatnBaseSize({ types: [] }, HttpRequest.algebraicType);
 
-export function encodeRequest(uri: string, init: RequestOptions = {}) {
+function encodeRequest(uri: string, init: RequestOptions = {}) {
   const method = serializeMethod(init.method);
   const headers = serializeHeaders(new Headers(init.headers as any));
   const request: HttpRequest = freeze({
@@ -60,7 +63,7 @@ export function encodeRequest(uri: string, init: RequestOptions = {}) {
   return [requestBuf.getBuffer(), body] as const;
 }
 
-export function decodeResponse(responseBuf: Uint8Array, uri: string) {
+function decodeResponse(responseBuf: Uint8Array, uri: string) {
   const response = HttpResponse.deserialize(new BinaryReader(responseBuf));
   return {
     type: 'basic' as const,
@@ -131,20 +134,19 @@ export function streamingResponse(
   });
 }
 
-export type FetchStreaming = (
-  url: URL | string,
-  init?: RequestOptions
-) => StreamingResponse;
-
-let fetchStreaming: FetchStreaming;
-
-export function enableStreaming(impl: FetchStreaming) {
-  fetchStreaming = freeze(impl);
+function fetchStreaming(url: URL | string, init?: RequestOptions) {
+  const uri = String(url);
+  const [headers, id] = stream.procedure_http_stream_open(
+    ...encodeRequest(uri, init)
+  );
+  return streamingResponse(
+    decodeResponse(headers, uri),
+    () => stream.procedure_http_stream_read(id),
+    () => stream.procedure_http_stream_close(id)
+  );
 }
 
 export const httpClient: HttpClient = freeze({
   fetch: freeze(fetch),
-  get fetchStreaming() {
-    return fetchStreaming;
-  },
+  fetchStreaming: freeze(fetchStreaming),
 });

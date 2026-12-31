@@ -238,11 +238,7 @@ export default defineConfig([
 
   // Server subpath (SSR / node-friendly): dist/server/index.mjs
   {
-    entry: {
-      index: 'src/server/index.ts',
-      streaming: 'src/server/streaming.ts',
-    },
-    splitting: true,
+    entry: { index: 'src/server/index.ts' },
     format: 'esm',
     target: 'esnext',
     outDir: 'dist/server',
@@ -257,7 +253,7 @@ export default defineConfig([
         '(globalThis.window=globalThis.window||globalThis));',
     },
     treeshake: {
-      moduleSideEffects: ['src/server/polyfills.ts', 'src/server/streaming.ts'],
+      moduleSideEffects: ['src/server/polyfills.ts'],
     },
     external: ['undici', /^spacetime:sys.*$/],
     noExternal: ['object-inspect', 'base64-js', 'statuses', 'pure-rand'],

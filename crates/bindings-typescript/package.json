@@ -21,9 +21,7 @@
   "author": "Clockwork Labs",
   "type": "module",
   "sideEffects": [
-    "./src/server/polyfills.ts",
-    "./src/server/streaming.ts",
-    "./dist/server/streaming.mjs"
+    "./src/server/polyfills.ts"
   ],
   "scripts": {
     "build:js": "tsup",
@@ -80,11 +78,6 @@
       "import": "./dist/server/index.mjs",
       "require": "./dist/server/index.cjs",
       "default": "./dist/server/index.mjs"
-    },
-    "./server/streaming": {
-      "types": "./dist/server/streaming.d.ts",
-      "import": "./dist/server/streaming.mjs",
-      "default": "./dist/server/streaming.mjs"
     },
     "./server/test-utils": {
       "types": "./dist/server/test-utils/index.d.ts",
