@@ -612,6 +612,47 @@ describe('DbConnection', () => {
     expect(wsAdapter.closed).toBeFalsy();
   });
 
+  test('passes the error to a two-argument subscription error callback', async () => {
+    const wsAdapter = new WebsocketTestAdapter();
+    const client = DbConnection.builder()
+      .withUri('ws://127.0.0.1:1234')
+      .withDatabaseName('db')
+      .withWSFn(wsAdapter.openWebSocket)
+      .build();
+
+    await client['wsPromise'];
+    wsAdapter.acceptConnection();
+    wsAdapter.sendToClient(
+      ServerMessage.InitialConnection({
+        identity: anIdentity,
+        token: 'a-token',
+        connectionId: ConnectionId.random(),
+      })
+    );
+
+    const onErrorPromise = new Deferred<void>();
+    client
+      .subscriptionBuilder()
+      .onError((ctx, error: Error) => {
+        expect(error.message).toEqual('test subscription error');
+        expect(error).toBe(ctx.event);
+        onErrorPromise.resolve();
+      })
+      .subscribe('SELECT * FROM user');
+
+    await Promise.resolve();
+    const { requestId, querySetId } = getLastSubscribeMessageInfo(wsAdapter);
+    wsAdapter.sendToClient(
+      ServerMessage.SubscriptionError({
+        requestId,
+        querySetId: { id: querySetId },
+        error: 'test subscription error',
+      })
+    );
+
+    await onErrorPromise.promise;
+  });
+
   test('subscribe() accepts a query-builder callback and sends the built SQL', async () => {
     const wsAdapter = new WebsocketTestAdapter();
     const client = DbConnection.builder()
