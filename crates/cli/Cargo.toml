@@ -73,6 +73,7 @@ url.workspace = true
 walkdir.workspace = true
 wasmbin.workspace = true
 webbrowser.workspace = true
+whoami.workspace = true
 clap-markdown.workspace = true
 git2.workspace = true
 glob.workspace = true

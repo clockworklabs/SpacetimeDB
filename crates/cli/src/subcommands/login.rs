@@ -102,7 +102,11 @@ async fn register_server_key(config: &Config, host: &Url, session_token: &str) -
     let response = reqwest::Client::new()
         .post(host.join("ai/v1/keys")?)
         .bearer_auth(session_token)
-        .json(&serde_json::json!({ "public_key_pem": String::from_utf8(keys.public_key_bytes)?, "proof": proof }))
+        .json(&serde_json::json!({
+            "public_key_pem": String::from_utf8(keys.public_key_bytes)?,
+            "proof": proof,
+            "machine": whoami::hostname().unwrap_or_else(|_| "Unknown".into()),
+        }))
         .timeout(Duration::from_secs(10))
         .send()
         .await?;

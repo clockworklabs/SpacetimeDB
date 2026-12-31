@@ -8448,6 +8448,7 @@ dependencies = [
  "walkdir",
  "wasmbin",
  "webbrowser",
+ "whoami",
  "windows-sys 0.59.0",
  "xmltree",
 ]
