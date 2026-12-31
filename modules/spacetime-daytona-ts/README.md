@@ -1,13 +1,13 @@
 # @spacetimedb/daytona
 
 Let users run commands in temporary Daytona sandboxes from your SpacetimeDB
-application. Daytona provides the Linux machine. SpacetimeDB keeps track of who
-owns each sandbox, which commands ran, and whether they succeeded.
+application. Daytona provides the Linux machine, and SpacetimeDB keeps track of
+who owns each sandbox, which commands ran, and whether they succeeded.
 
 Each request is saved in the database first, and a scheduled procedure sends it
 to Daytona. If the server restarts or a request to Daytona fails, the submodule
-checks the result with Daytona before it takes further action. Your app decides who
-can create sandboxes and run commands.
+checks the result with Daytona before it takes further action. Your app decides
+who can create sandboxes and run commands.
 
 ## Install
 
@@ -201,8 +201,8 @@ Add others from a reducer that only allowed identities can call, as the
 [example](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-daytona-ts/example/spacetimedb/src/index.ts)
 does with `grantAccess`. Anyone you allow can then allow others.
 
-Always set the owner on the server. Never take it from the browser, and never
-send the API key to a client.
+Always set the owner on the server, and keep the API key out of anything a
+client can read.
 
 ## API
 
@@ -214,8 +214,8 @@ send the API key to a client.
   different one for each installation in the same database. Wait for existing
   sandboxes to expire before changing the namespace. The submodule checks
   the namespace on each sandbox to verify ownership.
-- `image`: name or ID of a Daytona v2 Linux image. Include all required tools
-  in the image. The sandbox blocks outbound connections.
+- `image`: name or ID of a Daytona v2 Linux image. The sandbox blocks outbound
+  connections, so the image must include every tool your commands need.
 - `commandTimeoutSeconds`: time allowed per command, 1 to 3,600 seconds.
   The default is 60 seconds.
 - `ttlMinutes`: how long a sandbox lives, 1 to 60. Daytona deletes it after
@@ -223,8 +223,8 @@ send the API key to a client.
 - `maxSandboxesPerOwner`: 1 to 8 (default 2). A sandbox counts until it is `Deleted`.
 - `toolboxOrigins`: the HTTPS origins allowed to receive the API key when
   running commands. By default the client accepts regional Daytona proxies under
-  `daytona.app`. Override the list
-  only after checking the new origin with Daytona, and never from client input.
+  `daytona.app`. Check a new origin with Daytona before you add it, and keep
+  client input out of this list.
 
 An invalid namespace, an empty image name, or an out-of-range limit causes
 `daytona.invalid_config` at module load. Before sending a command, the worker
@@ -252,8 +252,8 @@ It returns:
 - `deleteSandbox(tx, { owner, sandboxId })` stops new commands at once.
   `reconcile` deletes the sandbox in Daytona.
 - `reconcile(ctx, apiKey)` sends queued requests to Daytona and checks on ones
-  that were interrupted. Run it on a schedule. Each run handles at most one
-  sandbox and one command.
+  that were interrupted. Each call handles at most one sandbox and one command,
+  so run it on a schedule.
 
 A sandbox's `state` is `Queued`, `Creating`, `Ready`, `Unavailable`, `Unknown`,
 `Deleting`, or `Deleted`. A command's `state` is `Queued`, `Submitting`,

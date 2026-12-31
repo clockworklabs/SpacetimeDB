@@ -1,7 +1,7 @@
 {
   "name": "@spacetimedb/daytona",
   "version": "0.1.0",
-  "description": "Owned Daytona sandboxes and tracked commands for SpacetimeDB.",
+  "description": "Run commands in temporary Daytona sandboxes from SpacetimeDB.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./src/index.ts",
