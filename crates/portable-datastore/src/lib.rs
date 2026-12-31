@@ -295,7 +295,7 @@ impl PortableDatastore {
         self.with_tx_mut(tx, |tx| {
             let row_ty = self.datastore.row_type_for_table_mut_tx(tx, table_id)?;
             let rows = decode_relation(&row_ty, relation)?;
-            Ok(self.datastore.delete_by_rel_mut_tx(tx, table_id, rows))
+            Ok(self.datastore.delete_by_rel_mut_tx(tx, table_id, rows)?)
         })
     }
 
@@ -309,7 +309,7 @@ impl PortableDatastore {
         self.with_tx_mut(tx, |tx| {
             let (table_id, _, iter) = tx.index_scan_point(index_id, point)?;
             let rows_to_delete = iter.map(row_result_to_row_pointer).collect::<Result<Vec<_>, _>>()?;
-            Ok(self.datastore.delete_mut_tx(tx, table_id, rows_to_delete))
+            Ok(self.datastore.delete_mut_tx(tx, table_id, rows_to_delete)?)
         })
     }
 
@@ -333,7 +333,7 @@ impl PortableDatastore {
                     iter.map(row_result_to_row_pointer).collect::<Result<Vec<_>, _>>()?
                 }
             };
-            Ok(self.datastore.delete_mut_tx(tx, table_id, rows_to_delete))
+            Ok(self.datastore.delete_mut_tx(tx, table_id, rows_to_delete)?)
         })
     }
 

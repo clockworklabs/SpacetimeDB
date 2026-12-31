@@ -699,18 +699,25 @@ pub trait MutTxDatastore: TxDatastore + MutTx {
         table_id: TableId,
         row_id: &'a Self::RowId,
     ) -> Result<Option<Self::RowRef<'a>>>;
+    /// Deletes the rows at `row_ids` and returns how many were present.
+    ///
+    /// Stops at the first error, such as exceeding a tiered-storage limit,
+    /// leaving earlier deletes applied, so the caller must abort `tx` on `Err`.
     fn delete_mut_tx<'a>(
         &'a self,
         tx: &'a mut Self::MutTx,
         table_id: TableId,
         row_ids: impl IntoIterator<Item = Self::RowId>,
-    ) -> u32;
+    ) -> Result<u32>;
+    /// Deletes the rows equal to those in `relation` and returns how many were present.
+    ///
+    /// Stops at the first error, like [`Self::delete_mut_tx`].
     fn delete_by_rel_mut_tx(
         &self,
         tx: &mut Self::MutTx,
         table_id: TableId,
         relation: impl IntoIterator<Item = ProductValue>,
-    ) -> u32;
+    ) -> Result<u32>;
     /// Inserts `row`, encoded in BSATN, into the table identified by `table_id`.
     ///
     /// Returns the list of columns with sequence-trigger values that were replaced with generated ones
