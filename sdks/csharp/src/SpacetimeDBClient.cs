@@ -31,7 +31,11 @@ namespace SpacetimeDB
         (TimeSpan Min, TimeSpan Max) reconnectDelays = (ReconnectPolicy.DefaultMinDelay, ReconnectPolicy.DefaultMaxDelay);
         Func<Task<string>>? tokenProvider;
         TimeSpan pingInterval = NetworkStatsTracker.DefaultPingInterval;
-        TimeSpan pingTimeout = NetworkStatsTracker.DefaultPingTimeout;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        TimeSpan? pingTimeout = NetworkStatsTracker.DefaultPingTimeout;
+#else
+        TimeSpan? pingTimeout;
+#endif
 
         public DbConnection Build()
         {
@@ -134,10 +138,10 @@ namespace SpacetimeDB
 
         /// <summary>
         /// Sets how long the periodic Pings may go unanswered before the connection is treated as lost.
-        /// Defaults to 10 seconds.
+        /// Defaults to 10 seconds in Unity WebGL players. Other builds have no timeout unless this is called.
         ///
-        /// Only takes effect in Unity WebGL players, as the browser's WebSocket can't detect a silently
-        /// failed network itself.
+        /// Pongs queue behind other data from the server, so allow for the time your largest
+        /// subscription takes to download on a slow connection.
         ///
         /// Once the oldest unanswered Ping is older than this timeout (or than four RFC 6298
         /// retransmission timeouts, if that is longer) and at least one Ping has been sent since it,
@@ -204,7 +208,7 @@ namespace SpacetimeDB
         internal void AddOnConnectError(Action<Exception, NextReconnect?> cb);
         internal void AddOnDisconnect(Action<Exception?, NextReconnect?> cb);
         internal void ConfigureReconnect(bool enabled, Func<Task<string>>? provider, TimeSpan minDelay, TimeSpan maxDelay);
-        internal void ConfigurePings(TimeSpan interval, TimeSpan timeout);
+        internal void ConfigurePings(TimeSpan interval, TimeSpan? timeout);
         bool IsReconnecting { get; }
         internal bool AutomaticReconnectEnabled { get; }
 
@@ -316,9 +320,8 @@ namespace SpacetimeDB
 
         // Pings: periodic ones on a timer driven by FrameTick, and on-demand ones from Ping().
         private TimeSpan pingInterval = NetworkStatsTracker.DefaultPingInterval;
-#if UNITY_WEBGL && !UNITY_EDITOR
-        private TimeSpan pingTimeout = NetworkStatsTracker.DefaultPingTimeout;
-#endif
+        // Null if unanswered Pings never close the connection.
+        private TimeSpan? pingTimeout;
         private long nextPingAt;
         // Incremented with Interlocked, as Ping() may run on any thread. The Ping's request ID is
         // this as a uint: Interlocked has no uint overload on .NET Standard 2.1.
@@ -774,12 +777,10 @@ namespace SpacetimeDB
             reconnectMaxDelay = maxDelay;
         }
 
-        void IDbConnection.ConfigurePings(TimeSpan interval, TimeSpan timeout)
+        void IDbConnection.ConfigurePings(TimeSpan interval, TimeSpan? timeout)
         {
             pingInterval = interval;
-#if UNITY_WEBGL && !UNITY_EDITOR
             pingTimeout = timeout;
-#endif
         }
 
         private WebSocket CreateWebSocket()
@@ -1599,25 +1600,26 @@ namespace SpacetimeDB
             {
                 return;
             }
-#if UNITY_WEBGL && !UNITY_EDITOR
-            // The browser's WebSocket has no dead-connection check of its own. A silently failed network
-            // leaves it open with nothing arriving, so the only sign is Pings going unanswered.
-            bool unresponsive;
-            double waitedUs;
-            lock (stats.NetworkTracker)
+            // A silently failed network can leave the socket open, or stall only what we send while the
+            // server's messages keep arriving, so the reliable sign is Pings going unanswered.
+            if (pingTimeout is TimeSpan timeout)
             {
-                var nowUs = NetworkStatsTracker.Micros(Stopwatch.GetTimestamp());
-                unresponsive = stats.NetworkTracker.IsUnresponsive(nowUs, pingTimeout.TotalMilliseconds * 1000);
-                waitedUs = stats.NetworkTracker.PongWaitUs(nowUs);
+                bool unresponsive;
+                double waitedUs;
+                lock (stats.NetworkTracker)
+                {
+                    var nowUs = NetworkStatsTracker.Micros(Stopwatch.GetTimestamp());
+                    unresponsive = stats.NetworkTracker.IsUnresponsive(nowUs, timeout.TotalMilliseconds * 1000);
+                    waitedUs = stats.NetworkTracker.PongWaitUs(nowUs);
+                }
+                if (unresponsive)
+                {
+                    var waitedMs = Math.Round(waitedUs / 1000);
+                    Log.Warn($"No Pong for {waitedMs} ms; closing the connection.");
+                    HandleSocketFailure(new SpacetimeDBException($"Connection unresponsive: no Pong for {waitedMs} ms."));
+                    return;
+                }
             }
-            if (unresponsive)
-            {
-                var waitedMs = Math.Round(waitedUs / 1000);
-                Log.Warn($"No Pong for {waitedMs} ms; closing the connection.");
-                HandleSocketFailure(new SpacetimeDBException($"Connection unresponsive: no Pong for {waitedMs} ms."));
-                return;
-            }
-#endif
             SendPeriodicPing();
         }
 
