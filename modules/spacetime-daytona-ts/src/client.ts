@@ -381,7 +381,10 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
           });
           return true;
         });
-        if (!submit) return;
+        if (!submit) {
+          updateExecution(ctx, row, {});
+          return;
+        }
         try {
           command = service.submit(
             base,

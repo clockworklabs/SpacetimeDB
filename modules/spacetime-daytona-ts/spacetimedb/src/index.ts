@@ -158,6 +158,10 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
               : [{ id: 'remote-1', name: state.labels.request }],
           });
         if (path.startsWith('/sandboxes')) {
+          if (row.mode === 'brief_outage') {
+            row.mode = 'normal';
+            return result({}, 503);
+          }
           if (row.removed) return result({}, 404);
           return result(
             {

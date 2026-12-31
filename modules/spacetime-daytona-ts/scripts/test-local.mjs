@@ -289,6 +289,19 @@ try {
   call('run', ['next', 'exit 0']);
   poll(2);
   assert.equal(latest()[0][0], 3);
+
+  call('run', ['outage', 'exit 0']);
+  call('mode', ['brief_outage']);
+  poll();
+  const [[, [checkAt]]] = rows(
+    'SELECT state, checkAt FROM daytona.execution'
+  ).filter(([state]) => state[0] === 0);
+  assert.ok(
+    Number(checkAt) / 1000 - Date.now() < 10_000,
+    'a queued command retries soon after an outage'
+  );
+  poll(2);
+  assert.equal(latest()[0][0], 3);
   call('remove');
   poll(2);
   call('mode', ['rejected']);
@@ -332,6 +345,7 @@ try {
         'late create after deletion request',
         'overlapping workers and stale response',
         'host crash after command acceptance',
+        'queued command after a brief outage',
       ],
     })
   );
