@@ -309,7 +309,8 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
 }
 
 /// Handles a schema served without its column and index accessors, as older servers serve it.
-/// C# fails.
+/// C# fails: its dropped tables find the old indexes by names built from the column accessors,
+/// so index lookups can fail when canonical names differ from accessors. Rust only warns.
 fn without_accessor_names(language: ModuleLanguage) -> anyhow::Result<()> {
     if language == ModuleLanguage::Csharp {
         anyhow::bail!(
