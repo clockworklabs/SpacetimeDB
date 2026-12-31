@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 const TYPESCRIPT: &str = r#"
 import { schema, t, errors } from 'spacetimedb/server';
-import 'spacetimedb/server/streaming';
 
 const db = schema({});
 export default db;
