@@ -2,7 +2,8 @@ use spacetimedb_smoketests::{random_string, require_dotnet, ModuleLanguage, Smok
 use std::fs;
 
 /// A module with one table. v1's `points` is a `uint`, and v2 widens it to a `ulong`, which the
-/// automatic migration can't do. `ByPoints` is an index whose accessor isn't its column's name.
+/// automatic migration can't do. `Id` has a direct index, and `ByPoints` is an index whose
+/// accessor isn't its column's name.
 fn csharp_module(points_type: &str) -> String {
     format!(
         r#"
@@ -11,6 +12,7 @@ fn csharp_module(points_type: &str) -> String {
 public partial struct Score
 {{
     [SpacetimeDB.PrimaryKey]
+    [SpacetimeDB.Index.Direct]
     public uint Id;
     public {points_type} Points;
 }}

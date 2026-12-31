@@ -173,13 +173,30 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
         .collect();
     let auto_inc_cols: HashSet<ColId> = table.sequences.values().map(|s| s.column).collect();
 
-    // C# can only declare B-tree indexes: on their column when they have one, and otherwise on
-    // the struct. Other indexes are left out, which only means `Migrate` can't look rows up by them.
-    let mut column_indexes = HashSet::new();
+    // C# declares B-tree indexes on their column when they have one, and otherwise on the struct,
+    // and direct indexes on their column. It can't declare other indexes, such as hash indexes,
+    // so they're left out, which only means `Migrate` can't look rows up by them.
+    let mut column_indexes: BTreeMap<ColId, String> = BTreeMap::new();
     let mut table_indexes = vec![];
     for index in table.indexes.values().sorted_by_key(|index| &index.name) {
-        let IndexAlgorithm::BTree(algorithm) = &index.algorithm else {
-            continue;
+        let accessor = index.accessor_name.as_deref();
+        let algorithm = match &index.algorithm {
+            IndexAlgorithm::BTree(algorithm) => algorithm,
+            IndexAlgorithm::Direct(algorithm) => {
+                let col = algorithm.column;
+                if col.idx() >= table.columns.len() {
+                    continue;
+                }
+                let attr = match accessor {
+                    Some(accessor) if accessor != &*table.columns[col.idx()].accessor_name => {
+                        format!("[SpacetimeDB.Index.Direct(Accessor = \"{accessor}\")]")
+                    }
+                    _ => "[SpacetimeDB.Index.Direct]".to_owned(),
+                };
+                column_indexes.insert(col, attr);
+                continue;
+            }
+            _ => continue,
         };
         let cols = &algorithm.columns;
         // Indexes added by the automatic migration come from the new schema,
@@ -187,7 +204,6 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
         if cols.iter().any(|col| col.idx() >= table.columns.len()) {
             continue;
         }
-        let accessor = index.accessor_name.as_deref();
         // An index on one column goes on the column, which names it after the column,
         // unless the module gave it another accessor.
         if let Some(col) = cols.as_singleton()
@@ -195,7 +211,7 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
         {
             // A unique column already gets a B-tree index from its `[SpacetimeDB.Unique]` attribute.
             if !unique_cols.contains(&col) {
-                column_indexes.insert(col);
+                column_indexes.insert(col, "[SpacetimeDB.Index.BTree]".to_owned());
             }
             continue;
         }
@@ -235,8 +251,8 @@ fn define_table(module: &ModuleDef, out: &mut Indenter, table: &TableDef, struct
             if auto_inc_cols.contains(&col) {
                 writeln!(out, "[SpacetimeDB.AutoInc]");
             }
-            if column_indexes.contains(&col) {
-                writeln!(out, "[SpacetimeDB.Index.BTree]");
+            if let Some(index) = column_indexes.get(&col) {
+                writeln!(out, "{index}");
             }
             writeln!(
                 out,

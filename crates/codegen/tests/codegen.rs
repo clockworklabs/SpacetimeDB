@@ -483,6 +483,44 @@ fn test_codegen_migration_keeps_single_column_index_accessors() {
     );
 }
 
+/// A direct index stays a direct index, with the accessor the module gave it, so `Migrate` looks
+/// rows up by the index the old table has.
+#[test]
+fn test_codegen_csharp_migration_keeps_direct_indexes() {
+    use spacetimedb_lib::db::raw_def::v9::direct;
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    builder
+        .build_table_with_new_type(
+            "player",
+            ProductType::from([("id", AlgebraicType::U32), ("rank", AlgebraicType::U16)]),
+            true,
+        )
+        .with_primary_key(0)
+        .with_unique_constraint(0)
+        .with_unique_constraint(1)
+        .with_index(direct(0), "player_id_idx_direct", "id")
+        .with_index(direct(1), "player_rank_idx_direct", "ByRank")
+        .finish();
+    let old: ModuleDef = builder.finish().try_into().unwrap();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let dropped = DroppedSchema::new(&old, &new).unwrap();
+
+    let files = generate_migration_files(&dropped, "Migrations");
+    let code = &files[0].file.code;
+    assert!(
+        code.contains("[SpacetimeDB.PrimaryKey]\n            [SpacetimeDB.Index.Direct]\n            public uint id;"),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "[SpacetimeDB.Unique]\n            [SpacetimeDB.Index.Direct(Accessor = \"ByRank\")]\n            public ushort rank;"
+        ),
+        "{code}"
+    );
+}
+
 /// The C# migration for `module-test` migrated to an empty schema: `Dropped.g.cs` declares every
 /// table and the types they use, and `Migrate.cs` has a check for each.
 #[test]
