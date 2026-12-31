@@ -121,11 +121,7 @@ function render() {
   $('access').hidden = !ready || allowed;
   if (ready) $('workspace').hidden = !allowed;
   $('sandbox').textContent = sandboxLabel(active, sandboxes[0]);
-  $('hint').textContent = !active
-    ? 'Uses Daytona credits for 10 minutes'
-    : tooLong
-      ? 'Shorten the code to 4 KiB or less'
-      : '';
+  $('hint').textContent = tooLong ? 'Shorten the code to 4 KiB or less' : '';
   create.hidden = Boolean(active);
   create.disabled = busy || !ready;
   remove.hidden = !allowed || !active;
