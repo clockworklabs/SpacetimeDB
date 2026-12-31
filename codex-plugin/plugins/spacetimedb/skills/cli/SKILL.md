@@ -200,7 +200,7 @@ spacetime logout
 
 ### SpacetimeAuth Management (2.13+)
 
-`spacetime auth` manages SpacetimeAuth settings; it is not a replacement for `spacetime login`. Log in and publish the database to Maincloud first. `enable` turns SpacetimeAuth on and creates a default client; the other commands need it. If the CLI has no `auth enable`, upgrade it or use the dashboard. Pass the database **name**, not its identity. For example:
+`spacetime auth` manages SpacetimeAuth settings; it is not a replacement for `spacetime login`. Log in and publish the database to Maincloud first. `enable` turns SpacetimeAuth on and creates a default client; the other commands need it, and those that set, create or get something offer to enable it when run in a terminal. If the CLI has no `auth enable`, upgrade it or use the dashboard. Pass the database **name**, not its identity. For example:
 
 ```bash
 spacetime auth enable my-database
