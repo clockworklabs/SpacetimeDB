@@ -94,8 +94,10 @@ function callModel(ctx: Ctx, system: string, prompt: string): ModelReply {
     maxTokens: 800,
   });
   if (!result.ok) throw new Error(`Model request failed: ${result.error.kind}`);
+  const text = result.response.text?.trim();
+  if (!text) throw new Error('The model returned no text');
   return {
-    text: result.response.text ?? '',
+    text,
     tokens: result.response.usage.totalTokens,
   };
 }
