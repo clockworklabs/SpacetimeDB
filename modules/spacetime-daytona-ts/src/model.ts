@@ -77,6 +77,9 @@ const executionColumns = {
   sandboxId: t.u64().index('btree'),
   request: t.string().unique(),
   command: t.string(),
+  python: t.bool(),
+  cancelRequested: t.bool(),
+  cancelAcknowledged: t.bool(),
   commandId: t.string().optional(),
   state: executionState,
   exitCode: t.i32().optional(),
@@ -84,9 +87,6 @@ const executionColumns = {
   checkAt: t.timestamp().index('btree'),
   error: t.string().optional(),
   finishedAt: t.timestamp().optional(),
-  python: t.bool().default(false),
-  cancelRequested: t.bool().default(false),
-  cancelAcknowledged: t.bool().default(false),
 };
 export const execution: ReturnType<
   typeof table<typeof executionColumns, typeof executionOptions>

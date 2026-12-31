@@ -39,6 +39,9 @@ export const Execution = __t.object("Execution", {
   sandboxId: __t.u64(),
   request: __t.string(),
   command: __t.string(),
+  python: __t.bool(),
+  cancelRequested: __t.bool(),
+  cancelAcknowledged: __t.bool(),
   commandId: __t.option(__t.string()),
   get state() {
     return DaytonaExecutionState;
@@ -48,9 +51,6 @@ export const Execution = __t.object("Execution", {
   checkAt: __t.timestamp(),
   error: __t.option(__t.string()),
   finishedAt: __t.option(__t.timestamp()),
-  python: __t.bool(),
-  cancelRequested: __t.bool(),
-  cancelAcknowledged: __t.bool(),
 });
 export type Execution = __Infer<typeof Execution>;
 
@@ -73,3 +73,4 @@ export const Sandbox = __t.object("Sandbox", {
   createdAt: __t.timestamp(),
 });
 export type Sandbox = __Infer<typeof Sandbox>;
+
