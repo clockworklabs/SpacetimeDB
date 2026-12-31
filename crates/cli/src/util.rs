@@ -175,37 +175,47 @@ pub fn add_auth_header_opt(mut builder: RequestBuilder, auth_header: &AuthHeader
     builder
 }
 
-/// Gets the `auth_header` for a request to the server depending on how you want
-/// to identify yourself.  If you specify `anon_identity = true` then no
-/// `auth_header` is returned. If you specify an identity this function will try
-/// to find the identity in the config file. If no identity can be found, the
-/// program will `exit(1)`. If you do not specify an identity this function will
-/// either get the default identity if one exists or create and save a new
-/// default identity returning the one that was just created.
-///
-/// # Arguments
-///  * `config` - The config file reference
-///  * `anon_identity` - Whether or not to just use an anonymous identity (no identity)
-///  * `identity_or_name` - The identity to try to lookup, which is typically provided from the command line
+/// Sends `builder` with `auth_header`.
+pub async fn send_with_auth(builder: RequestBuilder, auth_header: &AuthHeader) -> anyhow::Result<reqwest::Response> {
+    Ok(add_auth_header_opt(builder, auth_header).send().await?)
+}
+
+/// What [`get_auth_header`] does when there is no saved login.
+#[derive(Debug, Clone, Copy)]
+pub enum IfLoggedOut<'a> {
+    /// Return no token.
+    Anonymous,
+    /// Ask to log in with spacetimedb.com, or else create a server-issued identity
+    /// on `server`. Without `interactive`, creates the server-issued identity.
+    LogIn { server: Option<&'a str>, interactive: bool },
+}
+
+/// The token to send to SpacetimeDB. This is the only way commands get one.
 pub async fn get_auth_header(
     config: &mut Config,
     anon_identity: bool,
-    target_server: Option<&str>,
-    interactive: bool,
+    if_logged_out: IfLoggedOut<'_>,
 ) -> anyhow::Result<AuthHeader> {
-    let token = if anon_identity {
-        None
-    } else {
-        Some(get_login_token_or_log_in(config, target_server, interactive).await?)
+    if anon_identity {
+        return Ok(AuthHeader::default());
+    }
+    let token = match (config.spacetimedb_token(), if_logged_out) {
+        (Some(token), _) => Some(token.clone()),
+        (None, IfLoggedOut::Anonymous) => None,
+        (None, IfLoggedOut::LogIn { server, interactive }) => Some(log_in(config, server, interactive).await?),
     };
     Ok(AuthHeader { token })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AuthHeader {
     token: Option<String>,
 }
 impl AuthHeader {
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
     pub fn to_header(&self) -> Option<http::HeaderValue> {
         self.token.as_ref().map(|token| {
             let mut val = http::HeaderValue::try_from(["Bearer ", token].concat()).unwrap();
@@ -215,13 +225,9 @@ impl AuthHeader {
     }
 }
 
-pub fn auth_header_from_saved_token(config: &Config, anon_identity: bool) -> AuthHeader {
-    let token = if anon_identity {
-        None
-    } else {
-        config.spacetimedb_token().cloned()
-    };
-    AuthHeader { token }
+/// Whether there is a saved login.
+pub fn is_logged_in(config: &Config) -> bool {
+    config.spacetimedb_token().is_some()
 }
 
 pub const VALID_PROTOCOLS: [&str; 2] = ["http", "https"];
@@ -388,7 +394,7 @@ impl YesOrNo {
     }
 }
 
-pub fn decode_identity(token: &String) -> anyhow::Result<String> {
+pub fn decode_identity(token: &str) -> anyhow::Result<String> {
     // Here, we manually extract and decode the claims from the json web token.
     // We do this without using the `jsonwebtoken` crate because it doesn't seem to have a way to skip signature verification.
     // But signature verification would require getting the public key from a server, and we don't necessarily want to do that.
@@ -405,15 +411,7 @@ pub fn decode_identity(token: &String) -> anyhow::Result<String> {
     Ok(claims_data.identity.to_string())
 }
 
-pub async fn get_login_token_or_log_in(
-    config: &mut Config,
-    target_server: Option<&str>,
-    interactive: bool,
-) -> anyhow::Result<String> {
-    if let Some(token) = config.spacetimedb_token() {
-        return Ok(token.clone());
-    }
-
+async fn log_in(config: &mut Config, target_server: Option<&str>, interactive: bool) -> anyhow::Result<String> {
     let full_login = interactive
         && YesOrNo::new(
             // It would be "ideal" if we could print the `spacetimedb.com` by deriving it from the `default_auth_host` constant,

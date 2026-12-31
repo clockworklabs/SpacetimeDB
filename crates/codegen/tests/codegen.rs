@@ -489,6 +489,35 @@ fn submodule_names_use_canonical_wire_names_and_accessor_paths() {
 }
 
 #[test]
+fn typescript_submodule_tables_are_sorted() {
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    // Enough tables that an unsorted order is very unlikely to pass by chance.
+    let names = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"];
+    let mut submodule = RawModuleDefV10Builder::new();
+    for name in names.iter().rev() {
+        submodule
+            .build_table_with_new_type(*name, ProductType::from([("id", AlgebraicType::U64)]), true)
+            .finish();
+    }
+    let mut root = RawModuleDefV10Builder::new();
+    root.add_submodule("lib", submodule.finish());
+    let module: ModuleDef = root.finish().try_into().unwrap();
+
+    let index = generate(&module, &TypeScript::default(), &CodegenOptions::default())
+        .into_iter()
+        .find(|file| file.filename == "index.ts")
+        .unwrap()
+        .code;
+    let entries: Vec<_> = index
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.ends_with(": __table({"))
+        .collect();
+    assert_eq!(entries, names.map(|name| format!("\"lib.{name}\": __table({{")));
+}
+
+#[test]
 fn csharp_client_for_typescript_submodule_compiles_and_runs() {
     let typescript = compiled_typescript_module();
     compile_csharp_client(
