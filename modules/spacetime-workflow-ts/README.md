@@ -270,9 +270,10 @@ A run can have up to 10,000 steps. Each sleep and wait counts as one.
   `stepTimeoutSeconds` (default 300). A `tx` step never committed, so it
   repeats. A `run` step counts this against `maxAttempts`, because its outside
   calls may have happened.
-- A `run` step that runs longer than the timeout also gets another attempt. Its
-  late result is ignored, but its outside calls still happened, so set the
-  timeout above your slowest step.
+- A `run` step that runs longer than the timeout also gets another attempt. Once
+  that attempt starts, the late result is ignored, but its outside calls still
+  happened, so set the timeout above your slowest step. The new attempt needs a
+  free procedure instance. If the slow step finishes first, its result counts.
 - A long-running procedure delays other scheduled work in the same module.
 
 ## Restarting a run
