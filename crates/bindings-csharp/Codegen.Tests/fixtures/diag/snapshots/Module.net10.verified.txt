@@ -649,7 +649,7 @@ public partial struct TestOutboxParamIssues
       Message: Dropped table DroppedScheduled can't be scheduled. A migration only reads the old schema's tables.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0057,
+        Id: STDB0058,
         Title: Dropped tables can't be scheduled,
         MessageFormat: Dropped table {0} can't be scheduled. A migration only reads the old schema's tables.,
         Category: SpacetimeDB,
@@ -666,7 +666,7 @@ public partial struct TestOutboxParamIssues
       Message: Field Value of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0058,
+        Id: STDB0059,
         Title: Dropped table columns can't have default values,
         MessageFormat: Field {0} of a dropped table has a default value. Default values only apply to inserts, and dropped tables are read-only.,
         Category: SpacetimeDB,
@@ -683,7 +683,7 @@ public partial struct TestOutboxParamIssues
       Message: Table TableOutsideDropped is declared in migration TestMigrationDroppedContents but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0060,
+        Id: STDB0061,
         Title: Tables in a migration must be declared inside its Dropped class,
         MessageFormat: Table {0} is declared in migration {1} but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.,
         Category: SpacetimeDB,
@@ -700,7 +700,7 @@ public partial struct TestOutboxParamIssues
       Message: Field Kind of a dropped table uses TestMigrationNewKind, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of TestMigrationNewKind inside Dropped.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0059,
+        Id: STDB0060,
         Title: Dropped table columns can only use types declared inside Dropped,
         MessageFormat: Field {0} of a dropped table uses {1}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {2} inside Dropped.,
         Category: SpacetimeDB,
@@ -717,7 +717,7 @@ public partial struct TestOutboxParamIssues
       Message: Field Kinds of a dropped table uses TestMigrationNewKind, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of TestMigrationNewKind inside Dropped.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0059,
+        Id: STDB0060,
         Title: Dropped table columns can only use types declared inside Dropped,
         MessageFormat: Field {0} of a dropped table uses {1}, which is declared outside the migration's Dropped class. Old rows would be read as the new schema's type. Declare the old schema's version of {2} inside Dropped.,
         Category: SpacetimeDB,
@@ -946,7 +946,7 @@ public partial struct TestOutboxWithFields
       Message: View DroppedView can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
@@ -1065,7 +1065,7 @@ public partial struct TestOutboxWithFields
       Message: Reducer DroppedReducer can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
@@ -1125,7 +1125,7 @@ public partial struct TestOutboxWithFields
       Message: Procedure DroppedProcedure can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
@@ -1142,7 +1142,7 @@ public partial struct TestOutboxWithFields
       Message: HTTP handler DroppedHttpHandler can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
@@ -1159,7 +1159,7 @@ public partial struct TestOutboxWithFields
       Message: HTTP router DroppedHttpRouter can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,
@@ -1176,7 +1176,7 @@ public static partial class TestMigrationInvalidHash
       Message: Migration hash "95a00106bdf5bd06" must be 0x followed by the 64 hex digits of the old schema's hash.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0052,
+        Id: STDB0053,
         Title: Invalid migration hash,
         MessageFormat: Migration hash "{0}" must be 0x followed by the 64 hex digits of the old schema's hash.,
         Category: SpacetimeDB,
@@ -1193,7 +1193,7 @@ public partial class TestMigrationNotStatic
       Message: Migration TestMigrationNotStatic must be a static partial class.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0053,
+        Id: STDB0054,
         Title: Migrations must be static partial classes,
         MessageFormat: Migration {0} must be a static partial class.,
         Category: SpacetimeDB,
@@ -1210,7 +1210,7 @@ public static class TestMigrationNotPartial
       Message: Migration TestMigrationNotPartial must be a static partial class.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0053,
+        Id: STDB0054,
         Title: Migrations must be static partial classes,
         MessageFormat: Migration {0} must be a static partial class.,
         Category: SpacetimeDB,
@@ -1227,7 +1227,7 @@ public static partial class TestMigrationWithoutDropped
       Message: Migration TestMigrationWithoutDropped must declare the tables it reads in a nested internal or public static partial class Dropped.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0054,
+        Id: STDB0055,
         Title: Migrations must declare an internal or public static partial Dropped class,
         MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
         Category: SpacetimeDB,
@@ -1244,7 +1244,7 @@ public static partial class TestMigrationWithoutDropped
       Message: Migration TestMigrationDroppedNotStaticPartial must declare the tables it reads in a nested internal or public static partial class Dropped.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0054,
+        Id: STDB0055,
         Title: Migrations must declare an internal or public static partial Dropped class,
         MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
         Category: SpacetimeDB,
@@ -1261,7 +1261,7 @@ public static partial class TestMigrationWithoutDropped
       Message: Migration TestMigrationDroppedPrivate must declare the tables it reads in a nested internal or public static partial class Dropped.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0054,
+        Id: STDB0055,
         Title: Migrations must declare an internal or public static partial Dropped class,
         MessageFormat: Migration {0} must declare the tables it reads in a nested internal or public static partial class Dropped.,
         Category: SpacetimeDB,
@@ -1278,7 +1278,7 @@ public static partial class TestMigrationWithoutMigrate
       Message: Migration TestMigrationWithoutMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0055,
+        Id: STDB0056,
         Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
         MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
@@ -1295,7 +1295,7 @@ public static partial class TestMigrationWithoutMigrate
       Message: Migration TestMigrationWrongMigrateSignature must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0055,
+        Id: STDB0056,
         Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
         MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
@@ -1312,7 +1312,7 @@ public static partial class TestMigrationWithoutMigrate
       Message: Migration TestMigrationAsyncMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0055,
+        Id: STDB0056,
         Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
         MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
@@ -1329,7 +1329,7 @@ public static partial class TestMigrationWithoutMigrate
       Message: Migration TestMigrationAsyncPartialMigrate must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0055,
+        Id: STDB0056,
         Title: Migrations must declare one non-async static void Migrate(MigrationContext ctx) method,
         MessageFormat: Migration {0} must declare exactly one public or internal, non-async static void Migrate(MigrationContext ctx) method.,
         Category: SpacetimeDB,
@@ -1436,7 +1436,7 @@ public static partial class TestMigrationWithoutMigrate
       Message: Client visibility filter DroppedFilter can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
       Severity: Error,
       Descriptor: {
-        Id: STDB0056,
+        Id: STDB0057,
         Title: A migration's Dropped class only declares tables and types,
         MessageFormat: {0} {1} can't be declared inside a migration's Dropped class, which only declares the old schema's tables and types.,
         Category: SpacetimeDB,

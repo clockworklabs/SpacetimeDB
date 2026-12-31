@@ -3323,7 +3323,7 @@ namespace SpacetimeDB.Internal.TableHandles
             SpacetimeDB.BSATN.ITypeRegistrar registrar
         ) =>
             new(
-                SourceName: nameof(DirectIndexRow),
+                SourceName: "DirectIndexRow",
                 ProductTypeRef: (uint)
                     new global::DirectIndexRow.BSATN().GetAlgebraicType(registrar).Ref_,
                 PrimaryKey: [0],
@@ -3335,13 +3335,7 @@ namespace SpacetimeDB.Internal.TableHandles
                         Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.Direct(0)
                     ),
                 ],
-                Constraints:
-                [
-                    global::SpacetimeDB.Internal.ITableView<
-                        DirectIndexRow,
-                        global::DirectIndexRow
-                    >.MakeUniqueConstraint(0),
-                ],
+                Constraints: [global::SpacetimeDB.Internal.TableDefs.MakeUniqueConstraint(0)],
                 Sequences: [],
                 TableType: SpacetimeDB.Internal.TableType.User,
                 TableAccess: SpacetimeDB.Internal.TableAccess.Private,
