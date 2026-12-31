@@ -46,7 +46,7 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_databases` | none | the databases **you own**, with identity and names |
-| `get_schema` | `database` | tables and reducers as JSON |
+| `get_schema` | `database`, optional `kind`, `name`, `json` | the describe listing, or part of it |
 | `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
 | `ping` | optional `message` | a health check |
@@ -90,17 +90,24 @@ else, so the `concepts` skill still governs:
    missing. Access depends on your identity, so do not assume a private table is readable.
 4. **Tool errors come back in band.** A failed reducer or a bad query returns a result with
    `isError: true` and the message as text, not a transport failure. Read the text before retrying.
+5. **`call` runs reducers only.** `get_schema` lists procedures too, but `call` answers a procedure
+   name with `no such reducer`. Only the owner can call a function tagged `[private]`, and nobody
+   can call a lifecycle reducer.
 
 ## Inspecting a database
 
 ```
 list_databases {}
 get_schema     { "database": "mydb" }
+get_schema     { "database": "mydb", "kind": "tables" }
+get_schema     { "database": "mydb", "kind": "reducers", "name": "send_message" }
 sql            { "database": "mydb", "sql": "SELECT * FROM message" }
 call           { "database": "mydb", "reducer": "send_message", "args": ["hello"] }
 ```
 
-Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
+Pass `"confirmed": true` to `sql` to wait for a durably confirmed read. `get_schema` without `kind`
+lists the whole module, `kind` is one of `tables`, `views`, `reducers`, `procedures`, `routes`, `env`
+or `types`, and `"json": true` returns the raw module definition instead of the listing.
 
 ## Troubleshooting
 
@@ -110,6 +117,7 @@ Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
 | `unknown tool: list_databases` | The server is scoped to one database already |
 | `` `x` not found `` | No such database on this server, or a name where an identity was meant |
 | `no such table: x` | The table is private, or you are querying the wrong database |
+| `no such reducer: x` | Nothing in `get_schema` has that name, check the listing for the spelling. From `call`, without a name, the reducer is missing, private, or a procedure |
 | No `spacetimedb` tools at all | No MCP server is connected. Use the CLI instead (`cli` skill) |
 
 `spacetime mcp` is UNSTABLE and subject to breaking changes. If a client cannot start it, fall back
