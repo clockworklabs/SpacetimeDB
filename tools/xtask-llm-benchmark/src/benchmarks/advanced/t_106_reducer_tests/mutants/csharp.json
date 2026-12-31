@@ -1,5 +1,7 @@
 [
   ["silent rejection","row.Text = text;","if (!row.Owner.Equals(ctx.Sender)) return; row.Text = text;"],
   ["ignored edit","ctx.Db.Note.Id.Update(row);",""],
-  ["unauthorized edit","!row.Owner.Equals(ctx.Sender)","false"]
+  ["unauthorized edit","!row.Owner.Equals(ctx.Sender)","false"],
+  ["wrong text on create","Owner = ctx.Sender, Text = text","Owner = ctx.Sender, Text = \"\""],
+  ["lost owner","ctx.Db.Note.Id.Update(row);","ctx.Db.Note.Id.Update(row with { Owner = default });"]
 ]

@@ -94,7 +94,7 @@ Compare scores only for the same task set and grader version.
 | 102 | Caller error message |
 | 103 | File upload limits, ownership and single-use claims (Rust) |
 | 104 | File creation, independent copies, replacement, rollback and deletion (Rust) |
-| 106 | Tests for reducer authorization and rollback |
+| 106 | Tests for reducer authorization |
 | 107 | Tests for scheduled expiry at the deadline and cancellation |
 | 108 | Tests for HTTP responses, transport errors and database writes |
 | 109 | Manual migration from signed to unsigned quantities and rollback on invalid data (Rust) |

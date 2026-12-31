@@ -2,5 +2,8 @@
   ["wrong endpoint","/status","/other"],
   ["logged success","if (!ok)","if (true)"],
   ["ignored 503","response.StatusCode is >= 200 and < 300","true"],
-  ["ignored transport failure","error => false","error => true"]
+  ["ignored transport failure","error => false","error => true"],
+  ["duplicate request","var ok = ","ctx.Http.Get(\"https://example.invalid/status\"); var ok = "],
+  ["duplicate failure","tx.Db.Failure.Insert(","tx.Db.Failure.Insert(new Failure { At = tx.Timestamp }); tx.Db.Failure.Insert("],
+  ["failed procedure","                return true;\n            });","                return true;\n            });\n        if (!ok) throw new System.Exception(\"failed\");"]
 ]

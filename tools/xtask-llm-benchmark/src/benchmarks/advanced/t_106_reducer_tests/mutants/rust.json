@@ -1,5 +1,7 @@
 [
   ["silent rejection","let owner = row.owner;","if row.owner != ctx.sender() { return Ok(()); } let owner = row.owner;"],
   ["ignored edit","row.text = text;",""],
-  ["unauthorized edit","owner != ctx.sender()","false"]
+  ["unauthorized edit","owner != ctx.sender()","false"],
+  ["wrong text on create","owner: ctx.sender(), text }","owner: ctx.sender(), text: String::new() }"],
+  ["lost owner","row.text = text;","row.text = text; row.owner = Identity::ZERO;"]
 ]
