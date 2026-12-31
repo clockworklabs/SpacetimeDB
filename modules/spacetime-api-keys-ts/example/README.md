@@ -80,10 +80,8 @@ Add read-access checks if your app needs private resources.
 After changing server code, run `pnpm run build:module`. Restart
 `pnpm run dev` after changing browser code or `.env`.
 
-If your local database stores scopes as JSON, use a fresh database for the
-array schema. To reset the example, run `pnpm run build:module:fresh`.
-**This deletes all data in
-the local `spacetime-api-keys-example` database.**
+To start over, run `pnpm run build:module:fresh`. **This deletes all data in the
+local `spacetime-api-keys-example` database.**
 
 To use the submodule in your own app, see the
 [package integration guide](../README.md#integrate-into-an-application).

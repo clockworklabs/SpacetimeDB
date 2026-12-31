@@ -73,8 +73,8 @@ const lobbyConfigColumns = {
   /** Finished rows are deleted after this. */
   retentionSeconds: t.u32(),
   updatedAt: t.timestamp(),
-  rankedSweepAfter: t.option(t.string()).default(undefined),
-  rankedSweepRatingPool: t.option(t.string()).default(undefined),
+  rankedSweepAfter: t.option(t.string()),
+  rankedSweepRatingPool: t.option(t.string()),
 };
 export const lobbyConfig: ReturnType<
   typeof table<typeof lobbyConfigColumns, typeof lobbyConfigOptions>

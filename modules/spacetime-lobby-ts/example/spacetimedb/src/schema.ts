@@ -235,9 +235,9 @@ export const duelSweepTick = table(
   {
     scheduledId: t.u64().primaryKey().autoInc(),
     scheduledAt: t.scheduleAt(),
-    afterConfiguring: t.u64().default(0n),
-    afterActive: t.u64().default(0n),
-    remaining: t.u64().default(0n),
+    afterConfiguring: t.u64(),
+    afterActive: t.u64(),
+    remaining: t.u64(),
   }
 );
 
