@@ -1,0 +1,20 @@
+import { schema, table, t } from 'spacetimedb/server';
+
+const db = schema({
+  failure: table({}, { id: t.u64().primaryKey().autoInc(), at: t.timestamp() }),
+});
+export default db;
+export const probe = db.procedure(t.unit(), ctx => {
+  let ok = false;
+  try {
+    ok = ctx.http.fetch('https://example.invalid/status').ok;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    ctx.withTx(tx => {
+      tx.db.failure.insert({ id: 0n, at: tx.timestamp });
+    });
+  }
+  return {};
+});

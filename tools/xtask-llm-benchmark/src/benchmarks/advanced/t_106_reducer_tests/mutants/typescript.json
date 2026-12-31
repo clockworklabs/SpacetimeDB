@@ -1,0 +1,8 @@
+[
+  ["silent rejection","if (row) {","if (row) { if (!row.owner.isEqual(ctx.sender)) return;"],
+  ["ignored edit","ctx.db.note.id.update({ ...row, text });",""],
+  ["unauthorized edit","!row.owner.isEqual(ctx.sender)","false"],
+  ["wrong text on create","owner: ctx.sender, text }","owner: ctx.sender, text: '' }"],
+  ["lost owner","{ ...row, text }","{ ...row, text, owner: ctx.databaseIdentity }"],
+  ["wrong owner on create","ctx.db.note.id.update({ ...row, text });\n    if (!row.owner.isEqual(ctx.sender)) throw new SenderError('not owner');\n  } else {\n    ctx.db.note.insert({ id, owner: ctx.sender, text }","if (row.owner.isEqual(ctx.databaseIdentity)) row.owner = ctx.sender; ctx.db.note.id.update({ ...row, text });\n    if (!row.owner.isEqual(ctx.sender)) throw new SenderError('not owner');\n  } else {\n    ctx.db.note.insert({ id, owner: ctx.databaseIdentity, text }"]
+]

@@ -64,13 +64,18 @@ Rules:\n\
 
         // TASK: identical in both modes; API details must come from DOCS in Knowledge mode.
         // In Conformance mode we keep it the same—to measure formatting discipline separately in scoring.
+        let file_rule = if self.instructions.contains("\nMODULE UNDER TEST:\n") {
+            "Single test file. Do not repeat the module or include a main function."
+        } else {
+            "Single file. No extra modules, tests, mains, or commentary."
+        };
         let dynamic = format!(
             "<<<TASK START>>>\n\
 Task ({task_id}):\n{instructions}\n\n\
 HARD CONSTRAINTS:\n\
 - Use valid SpacetimeDB {version} syntax for {lang}.\n\
 - Output RAW SOURCE ONLY (no markdown/fences/backticks/quotes).\n\
-- Single file. No extra modules, tests, mains, or commentary.\n\
+- {file_rule}\n\
 - Use EXACT identifiers from the TASK; do not rename or re-case anything.\n\
 <<<TASK END>>>",
             task_id = self.task_id,
@@ -106,6 +111,11 @@ pub fn make_prompt_from_task(spec_file: &str, task_id: &str, lang: Lang) -> Resu
 
     let mut instructions =
         std::fs::read_to_string(&tasks_file).with_context(|| format!("read {}", tasks_file.display()))?;
+    if task_root.join("mutants").is_dir() {
+        let module = task_root.join("server").join(format!("{}.txt", lang.as_str()));
+        instructions.push_str("\n\nMODULE UNDER TEST:\n");
+        instructions.push_str(&std::fs::read_to_string(module)?);
+    }
     if let Some(setup_file) = find_setup_file(task_root, lang) {
         let setup_source =
             std::fs::read_to_string(&setup_file).with_context(|| format!("read {}", setup_file.display()))?;
@@ -163,6 +173,40 @@ mod tests {
         let task = &built.segments[0].text;
         let expected = format!("SpacetimeDB {} syntax", super::spacetimedb_version());
         assert!(task.contains(&expected), "prompt missing '{expected}': {task}");
+    }
+
+    #[test]
+    fn test_writing_tasks_supply_only_the_original_module() {
+        for task in ["t_106_reducer_tests", "t_107_schedule_tests", "t_108_procedure_tests"] {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/benchmarks/advanced")
+                .join(task);
+            for lang in [Lang::Rust, Lang::CSharp, Lang::TypeScript] {
+                let spec = dir.join("spec.rs");
+                let prompt = super::make_prompt_from_task(spec.to_str().unwrap(), task, lang).unwrap();
+                let built = prompt.build_segmented("no_context", "");
+                let text = &built.segments[0].text;
+                assert!(text.contains("Single test file"));
+                assert!(!text.contains("No extra modules, tests"));
+                let module = std::fs::read_to_string(dir.join(format!("server/{}.txt", lang.as_str()))).unwrap();
+                let instructions = std::fs::read_to_string(dir.join(format!("tasks/{}.txt", lang.as_str()))).unwrap();
+                assert_eq!(
+                    prompt.instructions,
+                    format!("{instructions}\n\nMODULE UNDER TEST:\n{module}")
+                );
+                let faults = std::fs::read_to_string(dir.join(format!("mutants/{}.json", lang.as_str()))).unwrap();
+                let faults: Vec<[String; 3]> = serde_json::from_str(&faults).unwrap();
+                assert!(!faults.is_empty());
+                for [label, before, after] in faults {
+                    assert_ne!(before, after);
+                    assert_eq!(
+                        module.replace("\r\n", "\n").matches(&before).count(),
+                        1,
+                        "{task}: {label}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,34 @@
+using SpacetimeDB;
+
+public static partial class Module
+{
+    [Table(Accessor = "Reservation")]
+    public partial struct Reservation
+    {
+        [PrimaryKey] public uint Id;
+        public Timestamp Deadline;
+        public bool Cancelled;
+        public bool Expired;
+    }
+
+    [Table(Accessor = "Timer", Scheduled = nameof(Expire), ScheduledAt = nameof(ScheduledAt))]
+    public partial struct Timer
+    {
+        [PrimaryKey, AutoInc] public ulong ScheduledId;
+        public ScheduleAt ScheduledAt;
+    }
+
+    [Reducer]
+    public static void Expire(ReducerContext ctx, Timer timer)
+    {
+        foreach (var row in ctx.Db.Reservation.Iter())
+        {
+            if (!row.Cancelled && ctx.Timestamp.MicrosecondsSinceUnixEpoch >= row.Deadline.MicrosecondsSinceUnixEpoch)
+            {
+                var updated = row;
+                updated.Expired = true;
+                ctx.Db.Reservation.Id.Update(updated);
+            }
+        }
+    }
+}

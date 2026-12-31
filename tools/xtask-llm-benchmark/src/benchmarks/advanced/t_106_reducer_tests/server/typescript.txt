@@ -1,0 +1,14 @@
+import { schema, table, t, SenderError } from 'spacetimedb/server';
+const db = schema({ note: table({}, {
+  id: t.u32().primaryKey(), owner: t.identity(), text: t.string()
+}) });
+export default db;
+export const save = db.reducer({ id: t.u32(), text: t.string() }, (ctx, { id, text }) => {
+  const row = ctx.db.note.id.find(id);
+  if (row) {
+    ctx.db.note.id.update({ ...row, text });
+    if (!row.owner.isEqual(ctx.sender)) throw new SenderError('not owner');
+  } else {
+    ctx.db.note.insert({ id, owner: ctx.sender, text });
+  }
+});

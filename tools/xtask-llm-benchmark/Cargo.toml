@@ -9,6 +9,7 @@ default-run = "llm_benchmark"
 workspace = true
 
 [dependencies]
+tempfile.workspace = true
 spacetimedb.workspace = true
 spacetimedb-guard.workspace = true
 spacetimedb-data-structures.workspace = true

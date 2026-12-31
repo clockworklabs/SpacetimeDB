@@ -76,6 +76,90 @@ mod advanced_t_094_multi_session_presence {
 
 #[allow(dead_code)]
 #[allow(clippy::all)]
+mod advanced_t_095_parameterized_views {
+    include!("../benchmarks/advanced/t_095_parameterized_views/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_096_timed_rate_limit {
+    include!("../benchmarks/advanced/t_096_timed_rate_limit/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_097_seat_waitlist {
+    include!("../benchmarks/advanced/t_097_seat_waitlist/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_098_nested_submodules {
+    include!("../benchmarks/advanced/t_098_nested_submodules/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_099_inter_database {
+    include!("../benchmarks/advanced/t_099_inter_database/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_100_client_recovery {
+    include!("../benchmarks/advanced/t_100_client_recovery/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_101_environment_config {
+    include!("../benchmarks/advanced/t_101_environment_config/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_103_file_ownership {
+    include!("../benchmarks/advanced/t_103_file_ownership/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_104_file_lifecycle {
+    include!("../benchmarks/advanced/t_104_file_lifecycle/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_106_reducer_tests {
+    include!("../benchmarks/advanced/t_106_reducer_tests/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_107_schedule_tests {
+    include!("../benchmarks/advanced/t_107_schedule_tests/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_108_procedure_tests {
+    include!("../benchmarks/advanced/t_108_procedure_tests/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_109_manual_migration {
+    include!("../benchmarks/advanced/t_109_manual_migration/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
+mod advanced_t_110_event_delivery {
+    include!("../benchmarks/advanced/t_110_event_delivery/spec.rs");
+}
+
+#[allow(dead_code)]
+#[allow(clippy::all)]
 mod auth_t_026_auth_identity_check {
     include!("../benchmarks/auth/t_026_auth_identity_check/spec.rs");
 }
@@ -601,6 +685,20 @@ pub fn resolve_by_path(task_root: &Path) -> Result<fn() -> BenchmarkSpec> {
         ("advanced", "t_092_procedure_cache") => advanced_t_092_procedure_cache::spec,
         ("advanced", "t_093_permission_revocation") => advanced_t_093_permission_revocation::spec,
         ("advanced", "t_094_multi_session_presence") => advanced_t_094_multi_session_presence::spec,
+        ("advanced", "t_095_parameterized_views") => advanced_t_095_parameterized_views::spec,
+        ("advanced", "t_096_timed_rate_limit") => advanced_t_096_timed_rate_limit::spec,
+        ("advanced", "t_097_seat_waitlist") => advanced_t_097_seat_waitlist::spec,
+        ("advanced", "t_098_nested_submodules") => advanced_t_098_nested_submodules::spec,
+        ("advanced", "t_099_inter_database") => advanced_t_099_inter_database::spec,
+        ("advanced", "t_100_client_recovery") => advanced_t_100_client_recovery::spec,
+        ("advanced", "t_101_environment_config") => advanced_t_101_environment_config::spec,
+        ("advanced", "t_103_file_ownership") => advanced_t_103_file_ownership::spec,
+        ("advanced", "t_104_file_lifecycle") => advanced_t_104_file_lifecycle::spec,
+        ("advanced", "t_106_reducer_tests") => advanced_t_106_reducer_tests::spec,
+        ("advanced", "t_107_schedule_tests") => advanced_t_107_schedule_tests::spec,
+        ("advanced", "t_108_procedure_tests") => advanced_t_108_procedure_tests::spec,
+        ("advanced", "t_109_manual_migration") => advanced_t_109_manual_migration::spec,
+        ("advanced", "t_110_event_delivery") => advanced_t_110_event_delivery::spec,
         ("auth", "t_026_auth_identity_check") => auth_t_026_auth_identity_check::spec,
         ("auth", "t_027_private_vs_public_table") => auth_t_027_private_vs_public_table::spec,
         ("auth", "t_041_registered_user_gate") => auth_t_041_registered_user_gate::spec,

@@ -1,0 +1,9 @@
+[
+  ["wrong endpoint","/status","/other"],
+  ["logged success","if (!ok)","if (true)"],
+  ["ignored 503",").ok;",").ok || true;"],
+  ["ignored transport failure","catch {\n    ok = false;","catch {\n    ok = true;"],
+  ["duplicate request","let ok = false;","let ok = false; try { ctx.http.fetch('https://example.invalid/status'); } catch {}"],
+  ["duplicate failure","tx.db.failure.insert(","tx.db.failure.insert({ id: 0n, at: tx.timestamp }); tx.db.failure.insert("],
+  ["failed procedure","  return {};","  if (!ok) throw Error('failed');\n  return {};"]
+]

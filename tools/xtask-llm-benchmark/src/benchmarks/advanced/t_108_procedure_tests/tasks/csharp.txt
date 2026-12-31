@@ -1,0 +1,5 @@
+Write a SpacetimeDB unit test in C# for the supplied module. Define public static class Tests with public static void Check() in the global namespace. The supplied module and SpacetimeDB.Testing are available. Throw on failure. Use the SDK test utilities. No live server, network or external test framework.
+
+Use a mock HTTP responder to verify that each probe requests https://example.invalid/status once. Cover HTTP 200, HTTP 503 and a transport error. Verify that the procedure completes in all three cases. Check that it adds no failure row on success and exactly one on each failure.
+
+The test must pass on this module and detect incorrect implementations of each required behavior.

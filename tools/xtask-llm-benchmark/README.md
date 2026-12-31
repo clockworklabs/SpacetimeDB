@@ -1,8 +1,8 @@
 # LLM benchmark validation
 
-The normal suite contains 96 tasks. The 12 `advanced` tasks are included by default,
-in all three languages and in both context modes. They are also included in the
-normal website task catalog. `--categories advanced` is only a development filter.
+Default selection runs every task that has a prompt for the requested language, in
+both context modes. All of them are in the normal website task catalog.
+`--categories advanced` is only a development filter.
 
 Provider errors or missing response content reject the whole model/language/mode
 batch after retries. No partial scores from that batch are uploaded. Other models
@@ -13,8 +13,8 @@ A provider rejecting the content also scores: the task fails all of its checks, 
 no retry. The batch still completes and uploads.
 
 C# uses a fresh server per model batch. Each active task publishes its own reference
-database and deletes it after scoring or a provider failure. This bounds live C#
-references by task concurrency, rather than loading all 96 before model generation.
+database and deletes it after scoring or a provider failure. Only active C# tasks
+keep a reference database open.
 `--goldens-only` also validates and deletes each C# reference/candidate pair before
 starting the next task. Rust and TypeScript keep their batched reference builds.
 Cleanup errors block the batch, but completed scoring remains in the local record.
@@ -67,6 +67,9 @@ write failure blocks upload. This does not resume or upload partial runs.
 
 ## New behavioral tasks
 
+The suite has 110 tasks. Rust has 109, C# has 107 and TypeScript has 107.
+Compare scores only for the same task set and grader version.
+
 | ID | Contract checked |
 | --- | --- |
 | 083 | Two-product reservation, rollback, conflicting replay, concurrent last-unit claims |
@@ -81,6 +84,26 @@ write failure blocks upload. This does not resume or upload partial runs.
 | 092 | Procedure cache, exact composite key, TTL, upstream failure and zero-TTL bypass |
 | 093 | Private source tables, owner checks, live permission revocation and reconnect |
 | 094 | Real multi-connection presence, partial disconnect and reconnect |
+| 095 | Parameterized per-user views, separate argument sets, live moves and access isolation |
+| 096 | Server-clock token bucket, refill, request replay and concurrent admission |
+| 097 | Seat allocation, FIFO waitlist, cancellation, rejoin and concurrent promotion |
+| 098 | Nested independent submodules and cross-instance transaction rollback (C# on .NET 10 and TypeScript) |
+| 099 | Two-database outbox delivery, sender rollback, receiver failure and result callbacks |
+| 100 | SDK client cache recovery, lost call results and no unsafe retry |
+| 101 | Typed environment declarations read from reducers and views, with hidden published values |
+| 102 | Caller error message |
+| 103 | File upload limits, ownership and single-use claims (Rust) |
+| 104 | File creation, independent copies, replacement, rollback and deletion (Rust) |
+| 106 | Tests for reducer authorization |
+| 107 | Tests for scheduled expiry at the deadline and cancellation |
+| 108 | Tests for HTTP responses, transport errors and database writes |
+| 109 | Manual migration from signed to unsigned quantities and rollback on invalid data (Rust) |
+| 110 | Live events without replay or delivery after rollback |
+
+For tasks 106 to 108, the model writes tests for a supplied module. The grader
+runs each test against the original module and then changes one behavior at a
+time. The test must pass on the original and fail on every changed version.
+A build failure or timeout does not count as finding a bug.
 
 Pagination checks
 correctness, not index scan cost. Backfill checks an online data migration
@@ -91,7 +114,12 @@ client SDK cache code. Cache calls use a local HTTP fixture, never a paid servic
 The existing transfer (055), aggregate (065), projection (068), presence (070),
 and webhook (078) graders also have stronger checks. Task 065 now requires public
 `set_sale` and `remove_sale` reducers, so a hard-coded `exercise` result cannot pass.
-Scores from this suite are not directly comparable with the older 83-task suite.
+Scores are not directly comparable with older versions of the suite.
+
+Task 100 asks for client code against a fixed server, with supplied bindings and the
+local SDK. A relay lets a non-idempotent reducer commit, hides its reply, then drops
+the connection. Generated clients run in Docker and can reach only the task's database
+through that relay.
 
 ## Check reference implementations without model calls or uploads
 
@@ -103,7 +131,19 @@ cargo build --release -p spacetimedb-cli -p spacetimedb-standalone --features sp
 dotnet pack -c Release crates/bindings-csharp/BSATN.Runtime
 dotnet pack -c Release crates/bindings-csharp/Runtime
 pnpm --dir crates/bindings-typescript build
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version =0.2.104
+pnpm --dir crates/bindings-typescript prepare:test-utils-wasm
+docker build -f tools/xtask-llm-benchmark/src/eval/native/Dockerfile --target rust -t llm-eval-rust .
+docker build -f tools/xtask-llm-benchmark/src/eval/native/Dockerfile --target csharp -t llm-eval-csharp .
+docker pull node:22-bookworm-slim
+docker pull mcr.microsoft.com/dotnet/runtime:10.0
+node --test tools/xtask-llm-benchmark/src/eval/client_transport.test.mjs
 ```
+
+Client and unit test checks need Node.js 22 or newer and a Linux Docker daemon.
+Match the wasm-bindgen CLI version to Cargo.lock. Rebuild the images after SDK
+changes. The test containers have no network access.
 
 Run this command once per language (`rust`, `csharp`, `typescript`):
 
@@ -113,7 +153,7 @@ cargo run -p xtask-llm-benchmark --bin llm_benchmark --locked -- run --lang rust
 
 The command publishes disposable local databases and runs the real graders. It
 makes no model requests and uploads no scores or catalog. Omitting `--tasks`
-validates all 96 reference tasks. Keep the weekly action disabled until these
+validates all reference tasks for that language. Keep the weekly action disabled until these
 checks pass and the branch is reviewed.
 
 The scenario grader checks explicit expected rows, including intermediate state,
@@ -124,3 +164,12 @@ Scheduled-callback checks accept native private-function rejection as well as an
 explicit scheduler-identity error, then verify actual scheduled effects.
 All network calls have timeouts, and local fixture/socket resources are closed on
 failure as well as success.
+
+## Supplied bindings
+
+The small interface projects in tasks 099 and 100 are inputs to the CLI generator.
+They are not model answers. Regenerate 099 with `spacetime generate --bindings module`
+for all three languages (use `--namespace Receiver` for C#). Regenerate 100 with client bindings for all three languages
+(use `--import-extension js` for TypeScript). Keep their generated output in the
+task's `fixtures/<language>/src/receiver` (`fixtures/csharp/Receiver` for C#) or `client/<language>/module_bindings`
+directory. Do not hand-edit generated bindings.

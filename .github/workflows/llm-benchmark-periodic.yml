@@ -147,7 +147,6 @@ jobs:
           dotnet pack -c Release crates/bindings-csharp/Runtime
 
       - name: Set up Node.js
-        if: matrix.lang == 'typescript'
         uses: actions/setup-node@v4
         with:
           # Minimum 22.x release with the eMudhra CA fix.
@@ -166,6 +165,25 @@ jobs:
 
       - name: Build llm-benchmark tool
         run: cargo install --path tools/xtask-llm-benchmark --locked
+
+      - name: Prepare client and unit test checks
+        env:
+          BENCH_LANGUAGE: ${{ matrix.lang }}
+        run: |
+          docker pull node:22-bookworm-slim
+          if [ "$BENCH_LANGUAGE" = typescript ]; then
+            rustup target add wasm32-unknown-unknown
+            version=$(awk '/^name = "wasm-bindgen"$/ {getline; print $3}' Cargo.lock | tr -d '"')
+            cargo install --locked wasm-bindgen-cli --version "=$version"
+            pnpm --dir crates/bindings-typescript prepare:test-utils-wasm
+          else
+            docker build -f tools/xtask-llm-benchmark/src/eval/native/Dockerfile \
+              --target "$BENCH_LANGUAGE" -t "llm-eval-$BENCH_LANGUAGE" .
+          fi
+          if [ "$BENCH_LANGUAGE" = csharp ]; then
+            docker pull mcr.microsoft.com/dotnet/runtime:10.0
+          fi
+          node --test tools/xtask-llm-benchmark/src/eval/client_transport.test.mjs
 
       - name: Build SpacetimeDB server for benchmark harness
         run: |

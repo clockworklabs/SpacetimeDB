@@ -1,0 +1,5 @@
+Write a SpacetimeDB unit test in C# for the supplied module. Define public static class Tests with public static void Check() in the global namespace. The supplied module and SpacetimeDB.Testing are available. Throw on failure. Use the SDK test utilities. No live server, network or external test framework.
+
+Use two distinct authenticated clients. Verify that a caller can create a note and update its text. Check the owner and text after each call. Verify that an edit by the other client is rejected.
+
+The test must pass on this module and detect incorrect implementations of each required behavior.
