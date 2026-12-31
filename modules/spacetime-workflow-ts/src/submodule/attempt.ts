@@ -40,11 +40,14 @@ export function createAttempt(
     pause,
     recordAttempt,
     replaceGuard,
-    schedule,
     wait,
   } = runs;
   const complete = createCompletion(defined, runs);
-  const runBranch = createParallel(defined, requireEvent, runs);
+  const { runBranch, startBranches } = createParallel(
+    defined,
+    requireEvent,
+    runs
+  );
 
   function runAttempt<Tx extends WorkflowCtx>(
     ctx: WorkflowProcedureCtx<Tx>,
@@ -297,25 +300,9 @@ export function createAttempt(
           attempt = 1;
           return [];
         }
-        commit((tx, run) => {
-          const waiting = wait(tx, run, label);
-          for (const branch of items.keys()) {
-            const item = tx.db.workflowBranch.insert({
-              id: 0n,
-              runId: run.id,
-              branch,
-              generation: 0,
-              // One copy serves every item.
-              inputs: branch === 0 ? inputs : undefined,
-              attempt: 0,
-              inFlight: false,
-              done: false,
-              result: undefined,
-              error: undefined,
-            });
-            schedule(tx, waiting, 0n, item);
-          }
-        });
+        commit((tx, run) =>
+          startBranches(tx, run, label, inputs, items.length)
+        );
         return suspend();
       },
     };

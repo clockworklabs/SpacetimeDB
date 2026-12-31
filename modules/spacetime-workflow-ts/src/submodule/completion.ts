@@ -24,29 +24,35 @@ export function createCompletion(
     schedule,
   } = runs;
 
+  /** Returns undefined if the run has not finished, or null if it is not due. */
+  function claimCompletion(
+    ctx: WorkflowCtx,
+    arg: WorkflowFireRow
+  ): WorkflowRunRow | null | undefined {
+    requireInternal(ctx);
+    const run = ctx.db.workflowRun.id.find(arg.runId);
+    if (run?.status.tag === 'Running' || run?.status.tag === 'Waiting') {
+      return undefined;
+    }
+    if (!run?.completing || run.generation !== arg.generation) return null;
+    const claimed = ctx.db.workflowRun.id.update({
+      ...run,
+      generation: run.generation + 1n,
+      // A lost attempt committed nothing, so it does not count.
+      attempt: run.inFlight ? run.attempt : run.attempt + 1,
+      inFlight: true,
+      updatedAt: ctx.timestamp,
+    });
+    replaceGuard(ctx, claimed);
+    return claimed;
+  }
+
   /** Returns false if the run has not finished. */
   function complete<Tx extends WorkflowCtx>(
     ctx: WorkflowProcedureCtx<Tx>,
     arg: WorkflowFireRow
   ): boolean {
-    const run = ctx.withTx(tx => {
-      requireInternal(tx);
-      const run = tx.db.workflowRun.id.find(arg.runId);
-      if (run?.status.tag === 'Running' || run?.status.tag === 'Waiting') {
-        return undefined;
-      }
-      if (!run?.completing || run.generation !== arg.generation) return null;
-      const updated = tx.db.workflowRun.id.update({
-        ...run,
-        generation: run.generation + 1n,
-        // A lost attempt committed nothing, so it does not count.
-        attempt: run.inFlight ? run.attempt : run.attempt + 1,
-        inFlight: true,
-        updatedAt: tx.timestamp,
-      });
-      replaceGuard(tx, updated);
-      return updated;
-    });
+    const run = ctx.withTx(tx => claimCompletion(tx, arg));
     if (run === undefined) return false;
     if (run === null) return true;
     const workflow = defined.get(run.workflow);

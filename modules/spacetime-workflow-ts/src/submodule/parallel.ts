@@ -40,6 +40,7 @@ export function createParallel(
     replaceGuard,
     requireInternal,
     schedule,
+    wait,
     wasReplaced,
   } = runs;
 
@@ -116,51 +117,126 @@ export function createParallel(
     );
   }
 
+  function startBranches(
+    ctx: WorkflowCtx,
+    run: WorkflowRunRow,
+    label: string,
+    inputs: string | undefined,
+    count: number
+  ): void {
+    const waiting = wait(ctx, run, label);
+    for (let branch = 0; branch < count; branch++) {
+      const row = ctx.db.workflowBranch.insert({
+        id: 0n,
+        runId: run.id,
+        branch,
+        generation: 0,
+        attempt: 0,
+        inFlight: false,
+        done: false,
+        // One copy serves every item.
+        inputs: branch === 0 ? inputs : undefined,
+        result: undefined,
+        error: undefined,
+      });
+      schedule(ctx, waiting, 0n, row);
+    }
+  }
+
+  function claimBranch(ctx: WorkflowCtx, arg: WorkflowFireRow, branch: number) {
+    requireInternal(ctx);
+    const run = waitingOnBranches(ctx, arg.runId, arg.generation);
+    if (!run) return undefined;
+    const branches = [...ctx.db.workflowBranch.runId.filter(run.id)];
+    const row = branches.find(b => b.branch === branch);
+    if (!row || row.done || row.generation !== arg.branchGeneration)
+      return undefined;
+    if (wasReplaced(ctx, arg)) return undefined;
+    if (!defined.has(run.workflow)) {
+      finish(ctx, run, 'Failed', `${failures.unknownWorkflow}:${run.workflow}`);
+      return undefined;
+    }
+    const claimed = ctx.db.workflowBranch.id.update({
+      ...row,
+      generation: row.generation + 1,
+    });
+    replaceGuard(ctx, run, claimed);
+    return {
+      run,
+      row: claimed,
+      inputs: branches.find(b => b.branch === 0)?.inputs,
+      journal: journalOf(ctx, run.id),
+    };
+  }
+
+  function currentBranch(
+    ctx: WorkflowCtx,
+    claimed: WorkflowBranchRow
+  ): WorkflowBranchRow | undefined {
+    const row = ctx.db.workflowBranch.id.find(claimed.id);
+    return row && !row.done && row.generation === claimed.generation
+      ? row
+      : undefined;
+  }
+
+  /** Returns false if the claim is no longer current. */
+  function startBranchAttempt(
+    ctx: WorkflowCtx,
+    run: WorkflowRunRow,
+    claimed: WorkflowBranchRow,
+    info: WorkflowStepInfo
+  ): boolean {
+    const row = currentBranch(ctx, claimed);
+    if (!row) return false;
+    if (row.inFlight) {
+      recordAttempt(
+        ctx,
+        { ...run, attempt: row.attempt },
+        info.step,
+        'Failed',
+        failures.stepLost
+      );
+    }
+    const started = ctx.db.workflowBranch.id.update({
+      ...row,
+      attempt: info.attempt,
+      inFlight: true,
+    });
+    replaceGuard(ctx, run, started);
+    return true;
+  }
+
+  function retryBranch(
+    ctx: WorkflowCtx,
+    run: WorkflowRunRow,
+    claimed: WorkflowBranchRow,
+    info: WorkflowStepInfo,
+    error: string,
+    delayMicros: bigint
+  ): void {
+    const row = currentBranch(ctx, claimed);
+    if (!row) return;
+    const { attempt, step } = info;
+    recordAttempt(ctx, { ...run, attempt }, step, 'Failed', error);
+    const queued = ctx.db.workflowBranch.id.update({
+      ...row,
+      generation: row.generation + 1,
+      inFlight: false,
+    });
+    clearFires(ctx, run.id, row.branch);
+    schedule(ctx, run, delayMicros, queued);
+  }
+
   /** Replays the function up to this item. */
   function runBranch<Tx extends WorkflowCtx>(
     ctx: WorkflowProcedureCtx<Tx>,
     arg: WorkflowFireRow,
     branch: number
   ): void {
-    const claimed = ctx.withTx(tx => {
-      requireInternal(tx);
-      const run = waitingOnBranches(tx, arg.runId, arg.generation);
-      if (!run) return undefined;
-      const branches = [...tx.db.workflowBranch.runId.filter(run.id)];
-      const row = branches.find(b => b.branch === branch);
-      if (!row || row.done || row.generation !== arg.branchGeneration)
-        return undefined;
-      if (wasReplaced(tx, arg)) return undefined;
-      if (!defined.has(run.workflow)) {
-        finish(
-          tx,
-          run,
-          'Failed',
-          `${failures.unknownWorkflow}:${run.workflow}`
-        );
-        return undefined;
-      }
-      const updated = tx.db.workflowBranch.id.update({
-        ...row,
-        generation: row.generation + 1,
-      });
-      replaceGuard(tx, run, updated);
-      return {
-        run,
-        row: updated,
-        inputs: branches.find(b => b.branch === 0)?.inputs,
-        journal: journalOf(tx, run.id),
-      };
-    });
+    const claimed = ctx.withTx(tx => claimBranch(tx, arg, branch));
     if (!claimed) return;
     const { run, row, journal } = claimed;
     const workflow = defined.get(run.workflow)!;
-    const currentBranch = (tx: WorkflowCtx) => {
-      const active = tx.db.workflowBranch.id.find(row.id);
-      return active && !active.done && active.generation === row.generation
-        ? active
-        : undefined;
-    };
     const settle = (outcome: { result?: string; error?: string }) =>
       ctx.withTx(tx => settleBranch(tx, run.id, run.generation, row, outcome));
 
@@ -174,7 +250,7 @@ export function createParallel(
     const failReplay = () => {
       ctx.withTx(tx => {
         const current = waitingOnBranches(tx, run.id, run.generation);
-        if (current && currentBranch(tx))
+        if (current && currentBranch(tx, row))
           finish(tx, current, 'Failed', failures.replayMismatch);
       });
     };
@@ -236,40 +312,20 @@ export function createParallel(
           settle({ error: errorText(caught) });
           return stop();
         }
-        const label = `${name} #${branch + 1}`;
         if (row.inFlight && row.attempt >= retry.maxAttempts) {
           settle({ error: failures.stepLost });
           return stop();
         }
         const attempt = row.attempt + 1;
-        const started = ctx.withTx(tx => {
-          const current = currentBranch(tx);
-          if (!current) return false;
-          if (current.inFlight) {
-            recordAttempt(
-              tx,
-              { ...run, attempt: current.attempt },
-              label,
-              'Failed',
-              failures.stepLost
-            );
-          }
-          const updated = tx.db.workflowBranch.id.update({
-            ...current,
-            attempt,
-            inFlight: true,
-          });
-          replaceGuard(tx, run, updated);
-          return true;
-        });
-        if (!started) return stop();
         const info: WorkflowStepInfo = {
           runId: run.id,
-          step: label,
+          step: `${name} #${branch + 1}`,
           attempt,
           idempotencyKey: `${stepKey(run, index)}:${branch}`,
           startedBy: run.startedBy,
         };
+        if (!ctx.withTx(tx => startBranchAttempt(tx, run, row, info)))
+          return stop();
         try {
           // Retries must see the same optional fields.
           const input = (decodeResult(claimed.inputs) as I[])[branch];
@@ -281,24 +337,8 @@ export function createParallel(
           if (caught instanceof SenderError || attempt >= retry.maxAttempts) {
             settle({ error });
           } else {
-            ctx.withTx(tx => {
-              const current = currentBranch(tx);
-              if (!current) return;
-              recordAttempt(
-                tx,
-                { ...run, attempt },
-                info.step,
-                'Failed',
-                error
-              );
-              const queued = tx.db.workflowBranch.id.update({
-                ...current,
-                generation: current.generation + 1,
-                inFlight: false,
-              });
-              clearFires(tx, run.id, branch);
-              schedule(tx, run, retryDelayMicros(retry, attempt), queued);
-            });
+            const delay = retryDelayMicros(retry, attempt);
+            ctx.withTx(tx => retryBranch(tx, run, row, info, error, delay));
           }
         }
         return stop();
@@ -313,5 +353,5 @@ export function createParallel(
     if (!done) failReplay();
   }
 
-  return runBranch;
+  return { runBranch, startBranches };
 }
