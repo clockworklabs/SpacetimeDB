@@ -94,6 +94,43 @@ fn test_call_reducer_procedure() {
     assert_eq!(msg.trim(), r#"["World"]"#);
 }
 
+/// Check calling a procedure logs no error, while calling an unknown name still does
+#[test]
+fn test_call_procedure_logs_no_missing_reducer_error() {
+    let test = Smoketest::builder()
+        .precompiled_module("call-reducer-procedure")
+        .build();
+
+    // Call the HTTP route directly: the CLI rejects unknown names before calling it.
+    let identity = test.database_identity.as_ref().unwrap();
+    let call = |name: &str| {
+        test.api_call_json("POST", &format!("/v1/database/{identity}/call/{name}"), "[]")
+            .unwrap()
+    };
+
+    let response = call("return_person");
+    assert!(
+        response.is_success(),
+        "procedure call failed: {}",
+        response.text().unwrap()
+    );
+    let logs = test.logs(100).unwrap();
+    assert!(
+        !logs.iter().any(|line| line.contains("nonexistent")),
+        "Calling a procedure should not log a missing reducer error. Logs:\n{}",
+        logs.join("\n")
+    );
+
+    assert_eq!(call("non_existent").status_code, 404);
+    let logs = test.logs(100).unwrap();
+    assert!(
+        logs.iter()
+            .any(|line| line.contains("External attempt to call nonexistent reducer \"non_existent\"")),
+        "Calling an unknown name should still log an error. Logs:\n{}",
+        logs.join("\n")
+    );
+}
+
 /// Tests that both reducers and procedures that take a [spacetimedb::Identity]
 /// argument can be called using any of the various encodings for that type.
 #[test]
