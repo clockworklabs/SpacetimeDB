@@ -92,7 +92,7 @@ impl ClientApi {
         self.send(request).await
     }
 
-    /// Sends a request built from this client.
+    /// Sends a request built from this client, retrying once with a refreshed token on 401.
     pub async fn send(&self, request: RequestBuilder) -> anyhow::Result<reqwest::Response> {
         send_with_auth(request, &self.con.auth_header).await
     }

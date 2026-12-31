@@ -1,12 +1,15 @@
 use crate::api::{build_client, Connection};
 use crate::common_args;
 use crate::config::Config;
+use crate::credentials::AccessTokenError;
 use crate::subcommands::db_arg_resolution::resolve_config_server;
-use crate::util::{database_identity, get_auth_header, send_with_auth, IfLoggedOut, ResponseExt, UNSTABLE_WARNING};
+use crate::util::{
+    database_identity, get_auth_header, send_with_auth, AuthHeader, IfLoggedOut, ResponseExt, UNSTABLE_WARNING,
+};
 use anyhow::Context;
 use clap::{Arg, ArgMatches};
 use spacetimedb_lib::Identity;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Stdout};
 
 pub fn cli() -> clap::Command {
     clap::Command::new("mcp")
@@ -29,6 +32,7 @@ pub fn cli() -> clap::Command {
 
 pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     eprintln!("{UNSTABLE_WARNING}\n");
+    crate::credentials::set_long_running();
 
     let database = args.get_one::<String>("database");
     let anon_identity = args.get_flag("anon_identity");
@@ -44,7 +48,8 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
 
     let conn = Connection {
         host: config.get_host_url(server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, IfLoggedOut::Anonymous).await?,
+        // Fetched for each request instead, since access tokens expire.
+        auth_header: AuthHeader::default(),
         database_identity: match database {
             Some(database) => database_identity(&config, database, server).await?,
             None => Identity::ZERO,
@@ -61,17 +66,36 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
+    // A rejected login is deleted, so remember that there was one: without it, later
+    // requests would silently be sent without a token.
+    let mut had_login = false;
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {
             continue;
         }
+        let auth_header = match get_auth_header(&mut config, anon_identity, IfLoggedOut::AnonymousUnlessExpired).await {
+            Ok(header) if had_login && header.token().is_none() => Err(AccessTokenError::LoginExpired.into()),
+            result => result,
+        };
+        had_login |= !matches!(&auth_header, Ok(header) if header.token().is_none());
+        let auth_header = match auth_header {
+            Ok(header) => header,
+            Err(e) => {
+                reply_login_error(&mut stdout, &line, &e).await?;
+                continue;
+            }
+        };
         let request = client
             .post(url.as_str())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(line);
-        let response = send_with_auth(request, &conn.auth_header)
-            .await
-            .with_context(|| format!("could not reach the SpacetimeDB host at {}", conn.host))?;
+            .body(line.clone());
+        let response = match send_with_auth(request, &auth_header).await {
+            Err(e) if e.is::<AccessTokenError>() => {
+                reply_login_error(&mut stdout, &line, &e).await?;
+                continue;
+            }
+            result => result.with_context(|| format!("could not reach the SpacetimeDB host at {}", conn.host))?,
+        };
         // a notification answered with empty 202 body
         if response.status() == reqwest::StatusCode::ACCEPTED {
             continue;
@@ -83,4 +107,46 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     }
 
     Ok(())
+}
+
+/// Answers `request` with `error`, so the agent sees why instead of the permission
+/// errors it would get without a token.
+async fn reply_login_error(stdout: &mut Stdout, request: &str, error: &anyhow::Error) -> anyhow::Result<()> {
+    eprintln!("{error:#}");
+    if let Some(response) = error_response(request, error) {
+        stdout.write_all(format!("{response}\n").as_bytes()).await?;
+        stdout.flush().await?;
+    }
+    Ok(())
+}
+
+/// A JSON-RPC error answering `request`, or `None` if it is a notification, which has no `id`.
+fn error_response(request: &str, error: &anyhow::Error) -> Option<serde_json::Value> {
+    let request: serde_json::Value = serde_json::from_str(request).ok()?;
+    let id = request.get("id")?;
+    Some(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": -32000, "message": format!("{error:#}") },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_error_answers_requests_only() {
+        let error = AccessTokenError::LoginExpired.into();
+        let response = error_response(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#, &error).unwrap();
+        assert_eq!(response["id"], 7);
+        assert!(response["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("spacetime login"));
+        assert_eq!(
+            error_response(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &error),
+            None
+        );
+    }
 }
