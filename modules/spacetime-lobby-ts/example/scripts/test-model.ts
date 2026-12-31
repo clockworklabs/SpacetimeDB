@@ -68,6 +68,10 @@ assert.equal(
 );
 assert.equal(selectActiveRoom(rooms, ticketDuel, currentTicket), rooms[1]);
 assert.equal(selectActiveRoom(rooms, undefined, undefined), undefined);
+for (const tag of ['Closed', 'Abandoned']) {
+  const ended = { ...room(20n), status: { tag } };
+  assert.equal(selectActiveRoom([ended], undefined, currentTicket), undefined);
+}
 
 assert.equal(
   selectLobbyScreen({

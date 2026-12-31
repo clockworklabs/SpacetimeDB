@@ -16,6 +16,7 @@ import {
 
 export default {
   roomId: __t.u64(),
+  round: __t.u32(),
   get slot() {
     return ManeuverSlot;
   },

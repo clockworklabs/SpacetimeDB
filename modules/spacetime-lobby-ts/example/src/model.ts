@@ -166,7 +166,11 @@ export function selectActiveRoom(
     return rooms.find(room => room.roomId === duel.roomId);
   }
   if (ticket?.roomId === undefined) return undefined;
-  return rooms.find(room => room.roomId === ticket.roomId);
+  return rooms.find(
+    room =>
+      room.roomId === ticket.roomId &&
+      (room.status.tag === 'Ready' || room.status.tag === 'Active')
+  );
 }
 
 export function selectLobbyScreen(input: {

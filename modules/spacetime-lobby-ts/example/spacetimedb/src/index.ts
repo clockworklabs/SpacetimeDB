@@ -108,7 +108,7 @@ function choiceFor(
   return ctx.db.duelManeuver.choiceId.find(choiceId(roomId, round, subject));
 }
 
-function upsertManeuverChoice(
+function insertManeuverChoice(
   ctx: WriteCtx,
   roomId: bigint,
   round: number,
@@ -116,21 +116,16 @@ function upsertManeuverChoice(
   slot: ManeuverSlotValue,
   ship: ShipClassValue
 ) {
-  const id = choiceId(roomId, round, subject);
   const maneuver = maneuverFor(ctx, ship, slot);
-  const row = {
-    choiceId: id,
+  ctx.db.duelManeuver.insert({
+    choiceId: choiceId(roomId, round, subject),
     roomId,
     round,
     subject,
     slot,
     maneuverId: maneuver.maneuverId,
     chosenAt: ctx.timestamp,
-  };
-  if (ctx.db.duelManeuver.choiceId.find(id))
-    ctx.db.duelManeuver.choiceId.update(row);
-  else ctx.db.duelManeuver.insert(row);
-  return row;
+  });
 }
 
 function seedCatalog(ctx: WriteCtx): void {
@@ -411,7 +406,7 @@ function ensureAiChoice(
   const ai = combatants.find(c => c.subject === AI_SUBJECT);
   if (!ai || choiceFor(ctx, roomId, round, AI_SUBJECT)) return;
   const slots = Object.values(ManeuverSlot);
-  upsertManeuverChoice(
+  insertManeuverChoice(
     ctx,
     roomId,
     round,
@@ -727,7 +722,7 @@ export const joinDuelRoom = spacetimedb.reducer(
 );
 
 export const chooseManeuver = spacetimedb.reducer(
-  { roomId: t.u64(), slot: maneuverSlot },
+  { roomId: t.u64(), round: t.u32(), slot: maneuverSlot },
   (ctx, args) => {
     const subject = subjectFor(ctx);
     if (!hasSeat(ctx, args.roomId, subject)) fail('not_in_room');
@@ -735,11 +730,14 @@ export const chooseManeuver = spacetimedb.reducer(
     if (isFinished(d) || settleForfeit(ctx, d)) return;
     if (d.status.tag !== DuelStatus.Active.tag) fail('duel_not_ready');
     const round = d.round + 1;
+    // A double-click can arrive after the first click ended the round.
+    if (args.round !== round || choiceFor(ctx, args.roomId, round, subject))
+      return;
     const combatant = ctx.db.duelCombatant.combatantId.find(
       combatantId(args.roomId, subject)
     );
     if (!combatant) fail('combatant_missing');
-    upsertManeuverChoice(
+    insertManeuverChoice(
       ctx,
       args.roomId,
       round,

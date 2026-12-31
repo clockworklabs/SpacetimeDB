@@ -222,8 +222,28 @@ for (const existing of [false, true]) {
   pilot.db.duelCombatant = table('combatantId');
   pilot.db.duelRoundLog = table('logId');
   leaveRoomForSubject(tx, { roomId, subject: 'dave' });
-  chooseManeuver(pilot, { roomId, slot: { tag: 'Primary' } });
+  chooseManeuver(pilot, { roomId, round: 1, slot: { tag: 'Primary' } });
   assert.equal(pilot.db.duel.roomId.find(roomId).winnerSubject, 'carol');
+}
+
+// Repeated and late moves change nothing.
+{
+  const pool = 'spaceship_duel';
+  rated(pool, 'carol', pool);
+  const { roomId } = rated(pool, 'dave', pool);
+  for (const subject of ['carol', 'dave'])
+    joinRoomForSubject(tx, { roomId, subject });
+  pilot.db.duel.insert({ roomId, status: { tag: 'Active' }, round: 1 });
+  const choice = {
+    choiceId: `${roomId}:2:carol`,
+    roomId,
+    slot: { tag: 'Primary' },
+  };
+  pilot.db.duelManeuver = table('choiceId');
+  pilot.db.duelManeuver.insert(choice);
+  for (const round of [1, 2])
+    chooseManeuver(pilot, { roomId, round, slot: { tag: 'Defensive' } });
+  assert.deepEqual([...pilot.db.duelManeuver.iter()], [choice]);
 }
 
 // Expired tickets never match.

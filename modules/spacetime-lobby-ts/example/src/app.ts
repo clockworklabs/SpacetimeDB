@@ -979,6 +979,7 @@ function registerUiHandlers(): void {
     try {
       await requireConn().reducers.chooseManeuver({
         roomId: duel.roomId,
+        round: duel.round + 1,
         slot: { tag: btn.dataset.slot as ManeuverSlot },
       });
     } catch (err) {
