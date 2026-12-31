@@ -79,18 +79,20 @@ textarea:focus {
     flex-basis 0.18s ease,
     width 0.18s ease;
 }
-.sidebar.collapsed {
-  width: 48px;
-  flex: 0 0 48px;
-}
-.sidebar.collapsed .brand,
-.sidebar.collapsed .sidebar-new,
-.sidebar.collapsed .threads {
-  display: none;
-}
-.sidebar.collapsed .sidebar-head {
-  padding: 8px;
-  justify-content: center;
+@media (min-width: 721px) {
+  .sidebar.collapsed {
+    width: 48px;
+    flex: 0 0 48px;
+  }
+  .sidebar.collapsed .brand,
+  .sidebar.collapsed .sidebar-new,
+  .sidebar.collapsed .threads {
+    display: none;
+  }
+  .sidebar.collapsed .sidebar-head {
+    padding: 8px;
+    justify-content: center;
+  }
 }
 .sidebar-head {
   padding: 10px 12px;
@@ -609,8 +611,7 @@ textarea:focus {
     margin: 8px auto;
     height: calc(100dvh - 16px);
   }
-  .sidebar,
-  .sidebar.collapsed {
+  .sidebar {
     width: 100%;
     flex: 1 1 auto;
   }

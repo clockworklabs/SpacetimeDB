@@ -1284,6 +1284,41 @@ for (const kind of ['run', 'runParallel'] as const) {
   }
 }
 
+// A recovery fire dispatched during replay arrives after the call starts.
+for (const kind of ['run', 'runParallel'] as const) {
+  reset();
+  let requests = 0;
+  let late: Fire[] = [];
+  const lateFire = workflows.define(
+    db,
+    `lateFire:${kind}`,
+    { args: Args, stepTimeoutSeconds: 5 },
+    step => {
+      step.tx('prepare', () => {});
+      if (++starts === (kind === 'run' ? 1 : 2)) {
+        now += 5n * SECOND;
+        late = [...fires.values()].slice(0, 1);
+        for (const fire of late) fires.delete(fire.scheduledId);
+      }
+      const request = () => {
+        requests++;
+        const previous = sender;
+        sender = databaseIdentity;
+        for (const arg of late) workflowRunAttempt(ctx as never, { arg });
+        sender = previous;
+      };
+      if (kind === 'run') step.run('fetch', request);
+      else step.runParallel('fetch', [1], request);
+    }
+  );
+  const id = workflows.start(tx, lateFire, { count: 0 });
+  runDue();
+  assert.equal(late.length, 1);
+  assert.equal(requests, 1);
+  assert.equal(statusOf(id), 'Completed');
+  assert.ok(attemptsOf(id).every(row => row.error === undefined));
+}
+
 // A lost `run` with no attempts left gives up, which fails an uncaught run.
 {
   reset();

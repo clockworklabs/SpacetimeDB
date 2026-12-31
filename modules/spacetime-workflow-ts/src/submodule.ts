@@ -687,6 +687,12 @@ export function client() {
     schedule(ctx, run, stepTimeoutMicros(run), branch);
   }
 
+  /** Only a fire dispatched before `replaceGuard` finds both new fires waiting. */
+  function wasReplaced(ctx: WorkflowCtx, arg: WorkflowFireRow): boolean {
+    const fires = [...ctx.db.workflowFire.runId.filter(arg.runId)];
+    return fires.filter(fire => fire.branch === arg.branch).length === 2;
+  }
+
   // The host deletes a fire before calling it. The second fire covers a host
   // that stops in between.
   function schedule(
@@ -999,6 +1005,7 @@ export function client() {
     if (run?.status.tag !== 'Running' || run.generation !== arg.generation) {
       return undefined;
     }
+    if (wasReplaced(ctx, arg)) return undefined;
     if (!defined.has(run.workflow)) {
       finish(ctx, run, 'Failed', `${failures.unknownWorkflow}:${run.workflow}`);
       return undefined;
@@ -1111,6 +1118,7 @@ export function client() {
       const row = branches.find(b => b.branch === branch);
       if (!row || row.done || row.generation !== arg.branchGeneration)
         return undefined;
+      if (wasReplaced(tx, arg)) return undefined;
       if (!defined.has(run.workflow)) {
         finish(
           tx,
