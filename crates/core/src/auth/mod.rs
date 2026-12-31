@@ -67,7 +67,7 @@ mod idc_tests {
         let forged = jsonwebtoken::encode(
             &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
             &claims,
-            &EncodingKey::from_secret(&keys.public_pem),
+            &EncodingKey::from_secret(&keys.public_pem)?,
         )?;
         assert!(idc::verify(&keys.public, &forged, receiver).is_err());
         Ok(())

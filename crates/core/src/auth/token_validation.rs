@@ -440,9 +440,9 @@ mod tests {
         let claims = serde_json::json!({"iss": "test", "sub": "subject", "iat": 0});
         let kp = JwtKeys::generate()?;
         let secret = b"a shared secret long enough for HS512 signing and verification........";
-        let keys = [DecodingKey::from_secret(secret), kp.public];
+        let keys = [DecodingKey::from_secret(secret)?, kp.public];
         for alg in [Algorithm::HS256, Algorithm::HS384, Algorithm::HS512] {
-            let token = jsonwebtoken::encode(&Header::new(alg), &claims, &EncodingKey::from_secret(secret))?;
+            let token = jsonwebtoken::encode(&Header::new(alg), &claims, &EncodingKey::from_secret(secret)?)?;
             for key in &keys {
                 let err = key.validate_token(&token).await.unwrap_err();
                 assert!(
@@ -483,7 +483,7 @@ mod tests {
                     kid,
                     ..Header::new(alg)
                 };
-                let token = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(secret))?;
+                let token = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(secret)?)?;
                 assert!(validator.validate_token(&token).await.is_err());
             }
         }
