@@ -1,182 +1,123 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="A SpacetimeDB chat example with authentication, presence, typing indicators, rooms, and unread counts."
+      content="A SpacetimeDB chat example with online status, typing indicators, and unread messages."
     />
+    <link rel="icon" href="/assets/logo.svg" />
     <title>SpacetimeDB Chat</title>
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./chat.css" />
   </head>
   <body>
-    <div id="bootSplash" class="boot-splash">
-      <svg viewBox="0 0 497 332" width="84" height="56" aria-hidden="true">
-        <path
-          d="M316 166c0 37.3-30.2 67.5-67.5 67.5S181 203.3 181 166s30.2-67.5 67.5-67.5S316 128.7 316 166z"
-          stroke="currentColor"
-          stroke-width="5"
-          fill="none"
-        />
-        <path
-          d="M270 246c-40-3-79-21-96-48l-26 7c19 52 75 81 130 67s89-69 80-123l-27 7c6 40-19 79-61 90z"
-          fill="currentColor"
-        />
-        <path
-          d="M227 86c40-11 81 11 96 48l27-7c-19-52-75-81-130-67s-89 69-80 124l27-7c-6-40 19-79 60-91z"
-          fill="currentColor"
-        />
-      </svg>
-      <span class="boot-splash-label">SpacetimeDB Chat</span>
-    </div>
+    <main id="authView" class="auth-shell" hidden>
+      <div id="auth-panel"></div>
+    </main>
 
-    <div class="app signed-out loading">
-      <main class="shell signed-out">
-        <section class="anon-view">
-          <div class="anon-body">
-            <div id="auth-panel"></div>
-          </div>
-        </section>
+    <div id="chatView" class="shell" hidden>
+      <header class="topnav">
+        <div class="brand">
+          <a
+            href="https://spacetimedb.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
+          /></a>
+          <span class="brand-sub">Chat</span>
+        </div>
+        <span id="connection" role="status" hidden>Reconnecting</span>
+        <button
+          id="openUserMenuBtn"
+          class="btn"
+          type="button"
+          aria-haspopup="true"
+        >
+          <span id="myStatus" class="pip"></span><span id="userName"></span>
+        </button>
+        <form id="userMenu" class="menu user-menu" hidden>
+          <label for="displayName">Display name</label>
+          <input id="displayName" maxlength="32" required />
+          <label for="status">Status</label>
+          <select id="status">
+            <option value="online">Online</option>
+            <option value="away">Away</option>
+            <option value="dnd">Do not disturb</option>
+            <option value="invisible">Invisible</option>
+          </select>
+          <button class="btn primary">Save</button>
+          <button id="authLogoutBtn" class="btn" type="button">Sign out</button>
+        </form>
+      </header>
 
-        <aside class="rail">
-          <button
-            id="homeBtn"
-            class="rail-icon rail-home"
-            type="button"
-            title="SpacetimeDB Chat"
-          >
-            <svg
-              viewBox="0 0 497 332"
-              width="28"
-              height="20"
-              aria-hidden="true"
-            >
-              <path
-                d="M316 166c0 37.3-30.2 67.5-67.5 67.5S181 203.3 181 166s30.2-67.5 67.5-67.5S316 128.7 316 166z"
-                stroke="currentColor"
-                stroke-width="5"
-                fill="none"
-              />
-              <path
-                d="M270 246c-40-3-79-21-96-48l-26 7c19 52 75 81 130 67s89-69 80-123l-27 7c6 40-19 79-61 90z"
-                fill="currentColor"
-              />
-              <path
-                d="M227 86c40-11 81 11 96 48l27-7c-19-52-75-81-130-67s-89 69-80 124l27-7c-6-40 19-79 60-91z"
-                fill="currentColor"
-              />
-            </svg>
-          </button>
-          <div class="rail-divider"></div>
-          <ul id="serverRail" class="rail-list"></ul>
+      <main id="workspace" class="workspace">
+        <nav class="rail" aria-label="Servers">
+          <ul id="serverRail"></ul>
           <button
             id="createServerBtn"
-            class="rail-create"
+            class="server"
             type="button"
-            title="Create server"
-            aria-label="Create server"
+            title="Add a server"
+            aria-label="Add a server"
           >
             +
           </button>
-        </aside>
+        </nav>
 
         <section class="sidebar">
-          <header class="sidebar-head" id="sidebarHead">
-            <div class="sidebar-head-text" id="serverHeadBtn">
-              <span class="workspace-name" id="activeServerName"
-                >SpacetimeDB</span
-              >
-              <svg
-                class="workspace-chevron"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                width="18"
-                height="18"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-            <div id="serverMenu" class="server-menu" hidden>
-              <button type="button" data-srv-action="rename">
-                Rename server
-              </button>
-              <button type="button" data-srv-action="delete" class="danger">
-                Delete server
-              </button>
-              <button type="button" data-srv-action="leave">
-                Leave server
-              </button>
-            </div>
-          </header>
-
-          <div class="channels-scroll">
-            <ul id="roomList" class="rooms"></ul>
+          <button
+            id="serverHeadBtn"
+            class="server-head"
+            type="button"
+            aria-haspopup="true"
+          >
+            <span id="activeServerName"></span
+            ><svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+          <div id="serverMenu" class="menu server-menu" hidden>
+            <button type="button" data-srv-action="rename">
+              Rename server
+            </button>
+            <button type="button" data-srv-action="delete" class="danger">
+              Delete server
+            </button>
+            <button type="button" data-srv-action="leave" class="danger">
+              Leave server
+            </button>
           </div>
-
-          <footer class="user-panel">
-            <button id="openAuthBtn" class="btn primary block">Sign In</button>
-            <div id="openUserMenuBtn" class="user-bar hidden">
-              <div class="user-bar-info">
-                <span id="userAvatar" class="user-avatar"></span>
-                <div class="user-bar-text">
-                  <span id="userBarName" class="user-bar-name"></span>
-                  <span class="user-bar-status">Online</span>
-                </div>
-              </div>
-              <div class="user-bar-actions">
-                <button
-                  class="head-icon"
-                  id="userSettingsCog"
-                  title="User Settings"
-                  aria-label="Settings"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    width="18"
-                    height="18"
-                  >
-                    <circle cx="12" cy="12" r="3" />
-                    <path
-                      d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-                    />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </footer>
+          <div id="roomList" class="rooms"></div>
         </section>
 
-        <div class="chat-column">
+        <section class="chat">
           <header class="channel-header">
-            <div class="channel-header-left">
-              <span id="channelHashIcon" class="channel-hash-lg">#</span>
-              <span id="roomTitle" class="channel-name"></span>
-            </div>
-            <div class="channel-header-right">
+            <button
+              id="toggleNavBtn"
+              class="icon-btn"
+              type="button"
+              title="Channels"
+              aria-label="Channels"
+            >
+              <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <h1 id="roomTitle"></h1>
+            <div id="channelTools" class="channel-tools">
               <button
                 id="togglePinnedBtn"
-                class="head-icon"
+                class="icon-btn"
+                type="button"
                 title="Pinned messages"
-                aria-label="Pinned"
+                aria-label="Pinned messages"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  width="20"
-                  height="20"
-                >
+                <svg viewBox="0 0 24 24" class="icon solid" aria-hidden="true">
                   <path
                     d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5l-3 3v2h6v6h2v-6h6v-2z"
                   />
@@ -184,382 +125,276 @@
               </button>
               <button
                 id="toggleMembersBtn"
-                class="head-icon"
+                class="icon-btn"
+                type="button"
                 title="Members"
-                aria-label="Toggle members"
+                aria-label="Members"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  width="20"
-                  height="20"
-                >
+                <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
                   <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
                   <circle cx="9" cy="7" r="4" />
                   <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
                   <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
               </button>
-              <form id="searchForm" class="channel-search">
+              <form id="searchForm" class="search" role="search">
+                <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
                 <input
                   id="searchInput"
-                  type="text"
+                  type="search"
                   aria-label="Search messages"
                   placeholder="Search"
                   maxlength="200"
                 />
-                <button type="submit" class="search-submit" aria-label="Search">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    width="14"
-                    height="14"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                </button>
               </form>
             </div>
           </header>
-          <div class="chat-body">
-            <section class="main">
-              <div id="messageScroll" class="message-scroll">
-                <ul id="messageList" class="messages"></ul>
-              </div>
-              <div id="pinnedPanel" class="header-overlay" hidden>
-                <header class="overlay-head">
-                  <span>Pinned Messages</span>
-                  <button
-                    class="overlay-close"
-                    id="closePinnedBtn"
-                    aria-label="Close"
-                  >
-                    ×
-                  </button>
-                </header>
-                <ul id="pinnedList" class="overlay-list"></ul>
-              </div>
-              <div id="searchPanel" class="header-overlay" hidden>
-                <header class="overlay-head">
-                  <span id="searchHead">Search results</span>
-                  <button
-                    class="overlay-close"
-                    id="closeSearchBtn"
-                    aria-label="Close"
-                  >
-                    ×
-                  </button>
-                </header>
-                <ul id="searchList" class="overlay-list"></ul>
-              </div>
-              <div id="threadPanel" class="header-overlay thread-panel" hidden>
-                <header class="overlay-head">
-                  <span id="threadHead">Thread</span>
-                  <button
-                    class="overlay-close"
-                    id="closeThreadBtn"
-                    aria-label="Close"
-                  >
-                    ×
-                  </button>
-                </header>
-                <div id="threadRoot" class="thread-root"></div>
-                <ul id="threadList" class="thread-messages"></ul>
-                <form id="threadComposer" class="thread-composer">
-                  <input
-                    id="threadInput"
-                    type="text"
-                    aria-label="Thread reply"
-                    maxlength="2000"
-                    placeholder="Reply in thread"
-                  />
-                  <button type="submit" class="btn primary">Send</button>
-                </form>
-              </div>
-              <div id="typingLine" class="typing"></div>
-              <div
-                id="pendingAttachments"
-                class="pending-attachments"
-                hidden
-              ></div>
-              <div id="replyPreview" class="composer-reply hidden">
-                <span
-                  id="replyPreviewLabel"
-                  class="composer-reply-label"
-                ></span>
-                <span id="replyPreviewText" class="composer-reply-text"></span>
-                <button
-                  type="button"
-                  id="cancelReplyBtn"
-                  class="composer-reply-cancel"
-                  title="Cancel reply"
-                  aria-label="Cancel reply"
-                >
-                  x
-                </button>
-              </div>
-              <div
-                id="composerRateLimit"
-                class="composer-rate-limit"
-                hidden
-              ></div>
-              <div id="composerRow" class="composer">
-                <input
-                  id="attachInput"
-                  type="file"
-                  aria-label="Attach files"
-                  multiple
-                  hidden
-                />
-                <button
-                  type="button"
-                  id="attachBtn"
-                  class="composer-attach"
-                  title="Attach files"
-                  aria-label="Attach files"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    width="18"
-                    height="18"
-                  >
-                    <path
-                      d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
-                    />
-                  </svg>
-                </button>
-                <input
-                  id="messageInput"
-                  aria-label="Message"
-                  placeholder="Message"
-                  maxlength="2000"
-                />
-                <button
-                  type="button"
-                  id="sendBtn"
-                  class="composer-send"
-                  title="Send"
-                  aria-label="Send"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    width="16"
-                    height="16"
-                  >
-                    <path d="M2 21l21-9L2 3v7l15 2-15 2z" />
-                  </svg>
-                </button>
-              </div>
-            </section>
-
-            <aside class="members" id="membersPanel">
-              <span id="memberCount" hidden></span>
-              <div class="member-scroll">
-                <ul id="memberList" class="member-list"></ul>
-              </div>
-            </aside>
+          <div id="messageScroll" class="message-scroll">
+            <ul id="messageList" class="messages"></ul>
           </div>
-        </div>
+          <aside id="pinnedPanel" class="side-panel" hidden>
+            <header>
+              <h2>Pinned messages</h2>
+              <button
+                class="icon-btn"
+                id="closePinnedBtn"
+                type="button"
+                title="Close"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </header>
+            <ul id="pinnedList" class="messages"></ul>
+          </aside>
+          <aside id="searchPanel" class="side-panel" hidden>
+            <header>
+              <h2 id="searchHead"></h2>
+              <button
+                class="icon-btn"
+                id="closeSearchBtn"
+                type="button"
+                title="Close"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </header>
+            <ul id="searchList" class="messages"></ul>
+          </aside>
+          <aside id="threadPanel" class="side-panel" hidden>
+            <header>
+              <h2>Thread</h2>
+              <button
+                class="icon-btn"
+                id="closeThreadBtn"
+                type="button"
+                title="Close"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </header>
+            <div id="threadRoot" class="thread-root"></div>
+            <ul id="threadList" class="messages"></ul>
+            <form id="threadComposer" class="composer">
+              <input
+                id="threadInput"
+                aria-label="Thread reply"
+                maxlength="2000"
+                placeholder="Reply in thread"
+              />
+              <button class="icon-btn" title="Send" aria-label="Send">
+                <svg viewBox="0 0 24 24" class="icon solid" aria-hidden="true">
+                  <path d="M2 21l21-9L2 3v7l15 2-15 2z" />
+                </svg>
+              </button>
+            </form>
+          </aside>
+          <footer id="composerArea">
+            <div id="typingLine" class="typing"></div>
+            <div id="replyPreview" class="composer-context" hidden>
+              <strong id="replyPreviewLabel"></strong>
+              <span id="replyPreviewText"></span>
+              <button
+                id="cancelReplyBtn"
+                class="icon-btn"
+                type="button"
+                title="Cancel"
+                aria-label="Cancel"
+              >
+                ×
+              </button>
+            </div>
+            <div id="pendingAttachments" class="pending" hidden></div>
+            <form id="composerRow" class="composer">
+              <input id="attachInput" type="file" multiple hidden />
+              <button
+                id="attachBtn"
+                class="icon-btn"
+                type="button"
+                title="Attach files"
+                aria-label="Attach files"
+              >
+                <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+                  <path
+                    d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                  />
+                </svg>
+              </button>
+              <input
+                id="messageInput"
+                aria-label="Message"
+                maxlength="2000"
+                autocomplete="off"
+              />
+              <button
+                id="sendBtn"
+                class="icon-btn"
+                title="Send"
+                aria-label="Send"
+              >
+                <svg viewBox="0 0 24 24" class="icon solid" aria-hidden="true">
+                  <path d="M2 21l21-9L2 3v7l15 2-15 2z" />
+                </svg>
+              </button>
+            </form>
+          </footer>
+        </section>
+
+        <aside id="membersPanel" class="members" aria-label="Members">
+          <ul id="memberList"></ul>
+        </aside>
       </main>
     </div>
 
-    <div
-      id="createServerModal"
-      class="modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="createServerTitle"
-    >
-      <section class="modal-card">
-        <header class="modal-head">
-          <h3 id="createServerTitle">Add a server</h3>
-          <button id="closeCreateServerBtn" class="btn tiny ghost">
-            Close
-          </button>
-        </header>
-        <div class="modal-body">
-          <input
-            id="serverNameInput"
-            aria-label="Server name"
-            placeholder="server name"
-            maxlength="64"
-          />
-          <div class="modal-actions">
-            <button id="createServerSubmitBtn" class="btn primary">
-              Create
-            </button>
-          </div>
-          <h4>Join a server</h4>
-          <ul id="serverDirectoryList" class="directory-list"></ul>
+    <dialog id="createServerModal" aria-labelledby="createServerTitle">
+      <header>
+        <h2 id="createServerTitle">Add a server</h2>
+        <button
+          class="icon-btn"
+          id="closeCreateServerBtn"
+          type="button"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </header>
+      <form id="createServerForm" class="inline-form">
+        <input
+          id="serverNameInput"
+          aria-label="Server name"
+          placeholder="New server name"
+          maxlength="64"
+          required
+        />
+        <button class="btn primary">Create</button>
+      </form>
+      <ul id="serverDirectoryList" class="directory"></ul>
+    </dialog>
+
+    <dialog id="renameServerModal" aria-labelledby="renameServerTitle">
+      <header>
+        <h2 id="renameServerTitle">Rename server</h2>
+        <button
+          class="icon-btn"
+          id="closeRenameServerBtn"
+          type="button"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </header>
+      <form id="renameServerForm" class="inline-form">
+        <input
+          id="renameServerInput"
+          aria-label="Server name"
+          maxlength="64"
+          required
+        />
+        <button class="btn primary">Save</button>
+      </form>
+    </dialog>
+
+    <dialog id="createRoomModal" aria-labelledby="createRoomTitle">
+      <header>
+        <h2 id="createRoomTitle">Create a channel</h2>
+        <button
+          class="icon-btn"
+          id="closeCreateRoomBtn"
+          type="button"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </header>
+      <form id="createRoomForm">
+        <label for="roomName">Name</label>
+        <input id="roomName" maxlength="64" required />
+        <label for="roomCategory">Category (optional)</label>
+        <input id="roomCategory" maxlength="64" />
+        <label class="check"
+          ><input id="roomPrivate" type="checkbox" />Private</label
+        >
+        <button class="btn primary">Create</button>
+      </form>
+    </dialog>
+
+    <dialog id="channelSettingsModal" aria-labelledby="channelSettingsTitle">
+      <header>
+        <h2 id="channelSettingsTitle">Channel settings</h2>
+        <button
+          class="icon-btn"
+          id="closeChannelSettingsBtn"
+          type="button"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </header>
+      <form id="channelSettingsForm">
+        <label for="csName">Name</label>
+        <input id="csName" maxlength="64" required />
+        <label for="csCategory">Category (optional)</label>
+        <input id="csCategory" maxlength="64" />
+        <label class="check"
+          ><input id="csPrivate" type="checkbox" />Private</label
+        >
+        <div id="csAddMemberRow" class="inline-form">
+          <select id="csAddMember" aria-label="Person to add"></select>
+          <button id="csAddMemberBtn" class="btn" type="button">Add</button>
         </div>
-      </section>
-    </div>
+        <button class="btn primary">Save</button>
+        <button id="csDeleteBtn" class="btn danger" type="button">
+          Delete channel
+        </button>
+      </form>
+    </dialog>
 
-    <div
-      id="renameServerModal"
-      class="modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="renameServerTitle"
-    >
-      <section class="modal-card">
-        <header class="modal-head">
-          <h3 id="renameServerTitle">Rename server</h3>
-          <button id="closeRenameServerBtn" class="btn tiny ghost">
-            Close
-          </button>
-        </header>
-        <div class="modal-body">
-          <input
-            id="renameServerInput"
-            aria-label="Server name"
-            placeholder="server name"
-            maxlength="64"
-          />
-          <div class="modal-actions">
-            <button id="renameServerSubmitBtn" class="btn primary">Save</button>
-          </div>
-        </div>
-      </section>
-    </div>
+    <dialog id="imageLightbox" class="lightbox" aria-label="Image preview">
+      <header>
+        <h2 id="imageLightboxCaption"></h2>
+        <button
+          class="icon-btn"
+          id="imageLightboxClose"
+          type="button"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </header>
+      <img id="imageLightboxImg" alt="" />
+    </dialog>
 
-    <div
-      id="createRoomModal"
-      class="modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="createRoomTitle"
-    >
-      <section class="modal-card">
-        <header class="modal-head">
-          <h3 id="createRoomTitle">Create channel</h3>
-          <button id="closeCreateRoomBtn" class="btn tiny ghost">Close</button>
-        </header>
-        <div class="modal-body">
-          <input
-            id="roomName"
-            aria-label="Channel name"
-            placeholder="channel-name"
-            maxlength="64"
-          />
-          <input
-            id="roomCategory"
-            aria-label="Channel category"
-            placeholder="category (optional)"
-            maxlength="64"
-          />
-          <select id="roomPrivacy" aria-label="Channel privacy">
-            <option value="public">public</option>
-            <option value="private">private</option>
-          </select>
-          <div class="modal-actions">
-            <button id="createRoomBtn" class="btn primary">Create</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <div
-      id="channelSettingsModal"
-      class="modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="channelSettingsTitle"
-    >
-      <section class="modal-card">
-        <header class="modal-head">
-          <h3 id="channelSettingsTitle">Channel settings</h3>
-          <button id="closeChannelSettingsBtn" class="btn tiny ghost">
-            Close
-          </button>
-        </header>
-        <div class="modal-body">
-          <input
-            id="csName"
-            aria-label="Channel name"
-            placeholder="channel-name"
-            maxlength="64"
-          />
-          <input
-            id="csCategory"
-            aria-label="Channel category"
-            placeholder="category (optional)"
-            maxlength="64"
-          />
-          <select id="csPrivacy" aria-label="Channel privacy">
-            <option value="public">public</option>
-            <option value="private">private</option>
-          </select>
-          <div id="csAddMemberRow" class="modal-actions">
-            <select id="csAddMember" aria-label="Server member to add"></select>
-            <button id="csAddMemberBtn" class="btn">Add to channel</button>
-          </div>
-          <div class="modal-actions">
-            <button id="csSaveBtn" class="btn primary">Save</button>
-            <button id="csDeleteBtn" class="btn danger">Delete channel</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <div id="userMenu" class="user-menu" hidden>
-      <div class="user-menu-row">
-        <label for="displayName">Display name</label>
-        <input id="displayName" placeholder="display name" maxlength="32" />
-      </div>
-      <div class="user-menu-row">
-        <label for="status">Status</label>
-        <select id="status">
-          <option value="">Keep current status</option>
-          <option value="online">online</option>
-          <option value="away">away</option>
-          <option value="dnd">dnd</option>
-          <option value="invisible">invisible</option>
-        </select>
-      </div>
-      <button id="saveProfileBtn" class="btn block">Save</button>
-      <div class="user-menu-sep"></div>
-      <button id="authLogoutBtn" class="btn block danger">Logout</button>
-    </div>
-
-    <div
-      id="imageLightbox"
-      class="image-lightbox"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Image preview"
-    >
-      <button
-        id="imageLightboxClose"
-        class="image-lightbox-close"
-        type="button"
-        aria-label="Close image preview"
-      >
-        x
-      </button>
-      <figure class="image-lightbox-frame">
-        <img id="imageLightboxImg" alt="" />
-        <figcaption
-          id="imageLightboxCaption"
-          class="image-lightbox-caption"
-        ></figcaption>
-      </figure>
-    </div>
+    <div id="toast" class="toast" role="alert"></div>
 
     <script type="module" src="/app.js"></script>
     <script type="module" src="./ui.js"></script>

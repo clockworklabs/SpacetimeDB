@@ -79,18 +79,7 @@ declare global {
       searchMessages: (roomId: bigint, query: string) => Promise<unknown[]>;
       setActiveRoom: (roomId: bigint | null) => void;
       heartbeat: () => Promise<void>;
-      signup: (args: {
-        email: string;
-        password: string;
-        name?: string;
-      }) => Promise<void>;
-      login: (args: { email: string; password: string }) => Promise<void>;
       logout: () => Promise<void>;
-      oauthStart: (provider: 'google' | 'github') => void;
-      forgotPassword: (email: string) => Promise<void>;
-      resetPassword: (token: string, newPassword: string) => Promise<void>;
-      requestEmailVerify: () => Promise<void>;
-      setProfile: (args: { name?: string; image?: string }) => Promise<void>;
     };
   }
 }
@@ -559,6 +548,7 @@ function installApi(): void {
       return requireConn().reducers.leaveServer({ serverId });
     },
     setActiveServer: (serverId: bigint | null) => {
+      if (serverId === activeServerId) return;
       activeServerId = serverId;
       activeRoomId = null;
       emitPresenceState();
@@ -662,8 +652,6 @@ function installApi(): void {
     heartbeat: () => {
       return requireConn().reducers.heartbeat({});
     },
-    signup,
-    login,
     logout: async () => {
       try {
         await conn?.reducers.auth.unlinkConnection({});
@@ -678,18 +666,6 @@ function installApi(): void {
         /* Storage can be unavailable. */
       }
       window.location.reload();
-    },
-    oauthStart,
-    forgotPassword,
-    resetPassword,
-    requestEmailVerify: async () => {
-      await callJson('/auth/email/verify-request', {});
-    },
-    setProfile: args => {
-      return requireConn().reducers.auth.updateProfile({
-        name: args.name,
-        image: args.image,
-      });
     },
   };
 }

@@ -34,6 +34,13 @@ const REACTIONS = [
   { id: 'fire', label: '\u{1F525}' },
 ];
 
+const STATUS_LABELS = {
+  online: 'Online',
+  away: 'Away',
+  dnd: 'Do not disturb',
+  offline: 'Offline',
+};
+
 let typingTimer = null;
 let typingRoomId = null;
 let lastTypingUpdate = 0;
@@ -44,6 +51,7 @@ let editTargetId = null;
 let activeThreadRootMessageId = null;
 let threadEditTargetId = null;
 let composerRateLimitTimer = null;
+let openedServerId = null;
 const ATT_MAX_BYTES = 4_000_000;
 const ATT_MAX_COUNT = 5;
 const attachmentBlobUrls = new Map();
@@ -86,19 +94,11 @@ async function hydrateAttachmentImages(root = document) {
   }
 }
 
-function closeImageLightbox() {
-  const box = $('imageLightbox');
-  box.classList.remove('open');
-  $('imageLightboxImg').removeAttribute('src');
-  $('imageLightboxCaption').textContent = '';
-}
-
 function showImageLightbox(src, name) {
   $('imageLightboxImg').src = src;
-  $('imageLightboxImg').alt = name || 'attachment';
-  $('imageLightboxCaption').textContent = name || '';
-  $('imageLightbox').classList.add('open');
-  $('imageLightboxClose').focus();
+  $('imageLightboxImg').alt = name;
+  $('imageLightboxCaption').textContent = name;
+  $('imageLightbox').showModal();
 }
 
 async function openAttachmentPreview(button) {
@@ -111,7 +111,7 @@ async function openAttachmentPreview(button) {
     showImageLightbox(src, name);
   } catch (err) {
     console.warn('attachment preview failed', err);
-    setResult('Image preview failed.', false);
+    showError('Image preview failed.');
   }
 }
 
@@ -121,65 +121,33 @@ document.addEventListener('click', e => {
   e.preventDefault();
   openAttachmentPreview(button);
 });
-$('imageLightboxClose').addEventListener('click', closeImageLightbox);
-$('imageLightbox').addEventListener('click', e => {
-  if (e.target === $('imageLightbox')) closeImageLightbox();
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && $('imageLightbox').classList.contains('open')) {
-    closeImageLightbox();
-  }
-});
+$('imageLightboxClose').addEventListener('click', () =>
+  $('imageLightbox').close()
+);
 
-function focusAuthPanel() {
-  document.querySelector('#auth-panel input')?.focus();
-}
-
-function setResult(text, ok = true) {
-  if (!text) return;
-  const host =
-    document.getElementById('toastHost') ||
-    (() => {
-      const d = document.createElement('div');
-      d.id = 'toastHost';
-      d.className = 'toast-host';
-      document.body.appendChild(d);
-      return d;
-    })();
-  const el = document.createElement('div');
-  el.className = 'toast' + (ok ? '' : ' error');
-  el.textContent = text;
-  host.appendChild(el);
-  setTimeout(() => {
-    el.classList.add('hide');
-    setTimeout(() => el.remove(), 250);
-  }, 2200);
+let toastTimer = null;
+function showError(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4000);
 }
 function reportAsync(label, promise) {
   Promise.resolve(promise).catch(err =>
-    setResult(`${label} failed: ${err.message ?? err}`, false)
+    showError(`${label} failed: ${err.message ?? err}`)
   );
 }
 function resetAtMs(row) {
   return Number(row.resetAt.microsSinceUnixEpoch) / 1000;
 }
 function currentSendLimit() {
-  if (!state.authenticated || !activeRoom()) return null;
+  if (!activeRoom()) return null;
   const row = (state.rateLimitStatus || []).find(
     r => r.scope === 'chat.send_message'
   );
   if (!row || row.remaining > 0) return null;
   const remainingSeconds = Math.ceil((resetAtMs(row) - Date.now()) / 1000);
   return remainingSeconds > 0 ? { ...row, remainingSeconds } : null;
-}
-function renderComposerRateLimit() {
-  const el = $('composerRateLimit');
-  if (!el) return;
-  const limited = currentSendLimit();
-  el.hidden = !limited;
-  el.textContent = limited
-    ? `Rate limited. Try again in ${limited.remainingSeconds}s.`
-    : '';
 }
 function updateRateLimitTicker() {
   const limited = currentSendLimit();
@@ -190,78 +158,40 @@ function updateRateLimitTicker() {
     composerRateLimitTimer = null;
   }
 }
-function renderUserBar() {
-  if (!state.authenticated) return;
+function renderUser() {
   const me = userByUserId().get(state.userId);
-  const label = me?.displayName || state.userEmail;
-  const avatarSeed = label || '?';
-  $('userBarName').textContent = label;
-  $('userAvatar').textContent = (avatarSeed[0] || '?').toUpperCase();
-  const dn = $('displayName');
-  if (dn && document.activeElement !== dn) dn.value = me?.displayName || '';
+  const status = statusOf(state.userId, globalPresenceBySubject());
+  $('userName').textContent = me?.displayName || state.userEmail;
+  $('myStatus').className = `pip ${status}`;
+  if (!$('userMenu').hidden) return;
+  $('displayName').value = me?.displayName || '';
+  $('status').value = status === 'offline' ? 'invisible' : status;
 }
 
-function setAuthedUi(user) {
-  const openBtn = $('openAuthBtn');
-  const userBar = $('openUserMenuBtn');
-  const shell = document.querySelector('.shell');
-  const app = document.querySelector('.app');
-  if (user) {
-    openBtn.classList.add('hidden');
-    userBar.classList.remove('hidden');
-    state.userEmail = user.email || '';
-    renderUserBar();
-    shell.classList.remove('signed-out');
-    app.classList.remove('signed-out');
-  } else {
-    openBtn.classList.remove('hidden');
-    userBar.classList.add('hidden');
-    $('userBarName').textContent = '';
-    $('userAvatar').textContent = '';
-    state.userEmail = '';
-    shell.classList.add('signed-out');
-    app.classList.add('signed-out');
-    closeUserMenu();
-  }
-}
 function updateComposerState() {
   const room = activeRoom();
-  const enabled = state.authenticated && Boolean(room);
-  const sendLimited = Boolean(currentSendLimit());
-  $('messageInput').disabled = !enabled || sendLimited;
-  $('sendBtn').disabled = !enabled || sendLimited;
-  $('sendBtn').title = sendLimited ? 'Rate limited' : 'Send';
-  $('attachBtn').disabled = !enabled || sendLimited;
-  $('composerRow').classList.toggle('rate-limited', sendLimited);
-  $('threadInput').disabled = sendLimited;
-  $('threadComposer').querySelector('button').disabled = sendLimited;
-  $('saveProfileBtn').disabled = !state.authenticated;
-  $('displayName').disabled = !state.authenticated;
-  $('status').disabled = !state.authenticated;
-  $('typingLine').classList.toggle('hidden', !state.authenticated);
-  $('composerRow').classList.toggle('hidden', !state.authenticated);
-  if (!enabled) clearComposerTarget();
-  else renderComposerReply();
-  $('toggleMembersBtn').classList.toggle('hidden', !room);
-  $('membersPanel').classList.toggle('no-room', !room);
-  if (!state.authenticated)
-    $('messageInput').placeholder = 'Sign in to send messages';
-  else if (!room) $('messageInput').placeholder = 'Select a channel';
-  else $('messageInput').placeholder = `Message #${room.name}`;
-  renderComposerRateLimit();
+  const limit = currentSendLimit();
+  $('composerArea').hidden = !room;
+  $('channelTools').hidden = !room;
+  $('membersPanel').hidden = !room;
+  for (const id of ['messageInput', 'sendBtn', 'attachBtn', 'threadInput'])
+    $(id).disabled = Boolean(limit);
+  if (room) {
+    $('messageInput').placeholder = limit
+      ? `Sending too fast. Try again in ${limit.remainingSeconds}s.`
+      : `Message #${room.name}`;
+    renderComposerReply();
+  } else clearComposerTarget();
   updateRateLimitTicker();
-}
-function requireAuthAction() {
-  if (state.authenticated) return true;
-  focusAuthPanel();
-  setResult('Sign in to continue.', false);
-  return false;
 }
 function microsToDate(micros) {
   return new Date(Number(micros) / 1000);
 }
 function fmtTime(ts) {
-  return microsToDate(ts.microsSinceUnixEpoch).toLocaleTimeString();
+  return microsToDate(ts.microsSinceUnixEpoch).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 function editIcon() {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -285,8 +215,7 @@ function renderComposerReply() {
     const valid = Boolean(
       target && activeRoom() && target.roomId === activeRoom().id
     );
-    preview.classList.toggle('hidden', !valid);
-    preview.classList.toggle('editing', true);
+    preview.hidden = !valid;
     if (valid) {
       $('replyPreviewLabel').textContent = 'Editing message';
       $('replyPreviewText').textContent = messageSummary(target);
@@ -295,11 +224,10 @@ function renderComposerReply() {
     }
     return;
   }
-  preview.classList.toggle('editing', false);
   const target = replyTargetId === null ? null : messageById(replyTargetId);
   const room = activeRoom();
   const valid = Boolean(target && room && target.roomId === room.id);
-  preview.classList.toggle('hidden', !valid);
+  preview.hidden = !valid;
   if (!valid) return;
   $('replyPreviewLabel').textContent =
     `Replying to ${messageAuthorName(target)}`;
@@ -316,8 +244,7 @@ function setReplyTarget(messageId) {
 }
 function clearReplyTarget() {
   replyTargetId = null;
-  $('replyPreview').classList.remove('editing');
-  $('replyPreview').classList.add('hidden');
+  $('replyPreview').hidden = true;
 }
 function setEditTarget(messageId) {
   const target = messageById(messageId);
@@ -333,8 +260,7 @@ function setEditTarget(messageId) {
 }
 function clearEditTarget() {
   editTargetId = null;
-  $('replyPreview').classList.remove('editing');
-  $('replyPreview').classList.add('hidden');
+  $('replyPreview').hidden = true;
 }
 function clearComposerTarget() {
   clearReplyTarget();
@@ -356,6 +282,15 @@ function openThread(rootMessageId) {
   $('threadPanel').hidden = false;
   $('threadInput').focus();
 }
+function messagePreview(message, users, attachments = '') {
+  const name = messageAuthorName(message, users);
+  return `${avatarSwatch(message.authorUserId, name)}
+    <div class="msg-col">
+      <div class="msg-head"><strong>${escapeHtml(name)}</strong><time>${fmtTime(message.createdAt)}</time></div>
+      <div class="msg-body">${escapeHtml(message.content)}${message.editedAt ? '<small>(edited)</small>' : ''}</div>
+      ${attachments}
+    </div>`;
+}
 function renderThreadPanel() {
   const panel = $('threadPanel');
   if (activeThreadRootMessageId === null) {
@@ -372,40 +307,19 @@ function renderThreadPanel() {
   const threadMessages = threadMessagesForRoot(root.id);
   if (threadEditTargetId !== null && !threadMessageById(threadEditTargetId))
     clearThreadEditTarget();
-  $('threadHead').textContent = `Thread in #${room.name}`;
-  $('threadRoot').innerHTML = `
-    <div class="thread-root-label">Original message</div>
-    <div class="overlay-msg-head">
-      <span class="overlay-msg-author">${escapeHtml(messageAuthorName(root, users))}</span>
-      <span class="overlay-msg-time">${fmtTime(root.createdAt)}</span>
-    </div>
-    <div class="overlay-msg-body">${escapeHtml(messageSummary(root))}</div>
-  `;
-  $('threadList').innerHTML =
-    threadMessages.length === 0
-      ? '<li class="overlay-empty">No thread replies yet.</li>'
-      : threadMessages
-          .map(
-            m => `
-      <li class="thread-msg" data-thread-message-id="${m.id.toString()}">
-        <div class="thread-msg-head">
-          <span class="thread-msg-author">${escapeHtml(messageAuthorName(m, users))}</span>
-          <span class="thread-msg-time">${fmtTime(m.createdAt)}</span>
-          ${m.editedAt ? '<span class="edited-tag">(edited)</span>' : ''}
-          ${
-            canEditMessage(m) || canDeleteMessage(m)
-              ? `<span class="thread-msg-actions">
-            ${canEditMessage(m) ? `<button type="button" data-thread-edit="${m.id.toString()}" title="Edit" aria-label="Edit">${editIcon()}</button>` : ''}
-            ${canDeleteMessage(m) ? `<button type="button" data-thread-delete="${m.id.toString()}" class="danger" title="Delete" aria-label="Delete">${deleteIcon()}</button>` : ''}
-          </span>`
-              : ''
-          }
+  $('threadRoot').innerHTML = messagePreview(root, users);
+  $('threadList').innerHTML = threadMessages
+    .map(
+      m => `
+      <li class="msg">
+        ${messagePreview(m, users)}
+        <div class="msg-toolbar">
+          ${canEditMessage(m) ? `<button type="button" data-thread-edit="${m.id}" title="Edit" aria-label="Edit">${editIcon()}</button>` : ''}
+          ${canDeleteMessage(m) ? `<button type="button" data-thread-delete="${m.id}" title="Delete" aria-label="Delete">${deleteIcon()}</button>` : ''}
         </div>
-        <div class="thread-msg-body">${escapeHtml(m.content)}</div>
-      </li>
-    `
-          )
-          .join('');
+      </li>`
+    )
+    .join('');
   $('threadList')
     .querySelectorAll('[data-thread-edit]')
     .forEach(btn => {
@@ -423,7 +337,7 @@ function renderThreadPanel() {
             BigInt(btn.dataset.threadDelete)
           );
         } catch (err) {
-          setResult(`thread delete failed: ${err.message ?? err}`, false);
+          showError(`thread delete failed: ${err.message ?? err}`);
         }
       });
     });
@@ -444,60 +358,47 @@ function clearThreadEditTarget() {
     input.placeholder = 'Reply in thread';
   }
 }
-function bindRoomActions(container) {
-  container.querySelectorAll('[data-room-id]').forEach(node => {
-    node.addEventListener('click', async e => {
-      const target = e.target.closest('[data-action]') || e.target;
-      const roomId = BigInt(node.dataset.roomId);
-      if (target?.dataset?.action === 'leave') {
-        if (!requireAuthAction()) return;
-        try {
-          await window.chat.leaveRoom(roomId);
-          if (state.activeRoomId === roomId) {
-            state.activeRoomId = null;
-            clearComposerTarget();
-            closeThreadPanel();
-            window.chat.setActiveRoom(null);
-          }
-        } catch (err) {
-          console.error('leaveRoom failed', err);
-          setResult(`leave failed: ${err.message ?? err}`, false);
-        }
-        return;
-      }
-      if (target?.dataset?.action === 'settings') {
-        e.stopPropagation();
-        if (!requireAuthAction()) return;
-        openChannelSettings(roomId);
-        return;
-      }
-      if (!requireAuthAction()) return;
-      const joined = new Set(myMemberships().map(x => x.toString()));
-      if (!joined.has(roomId.toString())) {
-        try {
-          await window.chat.joinRoom(roomId);
-        } catch (err) {
-          console.error('joinRoom failed', err);
-          setResult(`open failed: ${err.message ?? err}`, false);
-          return;
-        }
-      }
-      if (state.activeRoomId && state.activeRoomId !== roomId) {
-        stopTypingNow();
-        clearComposerTarget();
-        closeThreadPanel();
-      }
-      state.activeRoomId = roomId;
-      window.chat.setActiveRoom(roomId);
-      try {
-        await window.chat.markRoomRead(roomId);
-      } catch (err) {
-        console.warn('markRoomRead failed', err);
-      }
-      renderAll();
-    });
-  });
+async function openRoom(roomId) {
+  try {
+    if (!myMemberships().includes(roomId)) await window.chat.joinRoom(roomId);
+  } catch (err) {
+    showError(`open failed: ${err.message ?? err}`);
+    return;
+  }
+  leaveActiveRoom();
+  window.chat.setActiveRoom(roomId);
+  $('workspace').classList.remove('nav-open');
+  window.chat
+    .markRoomRead(roomId)
+    .catch(err => console.warn('markRoomRead failed', err));
 }
+function leaveActiveRoom() {
+  stopTypingNow();
+  clearComposerTarget();
+  closeThreadPanel();
+  closePinnedPanel();
+  closeSearchPanel();
+}
+
+$('roomList').addEventListener('click', async e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  if (button.dataset.action === 'create') {
+    openCreateRoomModal();
+    return;
+  }
+  const roomId = BigInt(button.dataset.roomId);
+  if (button.dataset.action === 'open') openRoom(roomId);
+  else if (button.dataset.action === 'settings') openChannelSettings(roomId);
+  else {
+    try {
+      await window.chat.leaveRoom(roomId);
+      if (state.activeRoomId === roomId) window.chat.setActiveRoom(null);
+    } catch (err) {
+      showError(`leave failed: ${err.message ?? err}`);
+    }
+  }
+});
 
 function renderMessageAttachments(
   messageId,
@@ -528,10 +429,9 @@ function hueFromString(s) {
   }
   return Math.abs(h) % 360;
 }
-function avatarSwatch(seed, label, sizePx) {
-  const hue = hueFromString(seed || '?');
+function avatarSwatch(seed, label) {
   const text = (label || '?').trim().charAt(0).toUpperCase() || '?';
-  return `<span class="avatar" style="--av-bg: hsl(${hue} 60% 42%); --av-size: ${sizePx}px;">${escapeHtml(text)}</span>`;
+  return `<span class="avatar" style="background: hsl(${hueFromString(seed)} 45% 38%)">${escapeHtml(text)}</span>`;
 }
 
 function renderServerRail() {
@@ -542,7 +442,7 @@ function renderServerRail() {
     .map(s => {
       const initials = (s.name || '?').trim().slice(0, 2).toUpperCase() || '?';
       const isActive = state.activeServerId === s.id;
-      return `<li><button class="server-pill${isActive ? ' active' : ''}" data-server-id="${s.id.toString()}" title="${escapeHtml(s.name)}">${escapeHtml(initials)}</button></li>`;
+      return `<li><button class="server" type="button" aria-pressed="${isActive}" data-server-id="${s.id.toString()}" title="${escapeHtml(s.name)}">${escapeHtml(initials)}</button></li>`;
     })
     .join('');
   rail.querySelectorAll('[data-server-id]').forEach(btn => {
@@ -556,144 +456,83 @@ function renderServerRail() {
 
 function renderSidebarHead() {
   const srv = activeServer();
-  const nameEl = $('activeServerName');
-  if (nameEl)
-    nameEl.textContent = srv
-      ? srv.name
-      : state.authenticated && myServers().length === 0
-        ? 'No server'
-        : 'SpacetimeDB';
-  $('sidebarHead').classList.toggle('hidden', !state.authenticated);
+  $('workspace').classList.toggle('no-server', !srv);
+  $('activeServerName').textContent = srv?.name ?? '';
+  const owner = Boolean(srv) && amServerOwner(srv.id);
+  for (const button of $('serverMenu').children)
+    button.hidden = (button.dataset.srvAction === 'leave') === owner;
 }
 
+const LOCK_ICON =
+  '<svg viewBox="0 0 24 24" class="icon" role="img" aria-label="Private"><title>Private</title><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const SETTINGS_ICON =
+  '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+
 function renderRooms() {
-  const roomList = $('roomList');
   const latestByRoom = latestMessageByRoom();
   const myCursor = myReadCursorByRoom();
-
-  const visibleRooms =
-    state.activeServerId !== null ? roomsInServer(state.activeServerId) : [];
-
-  const grouped = new Map();
-  for (const r of visibleRooms) {
-    const cat =
-      r.category && r.category.trim() ? r.category.trim() : 'Text Channels';
-    if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat).push(r);
-  }
-  const catNames = [...grouped.keys()].sort((a, b) => {
-    if (a === 'Text Channels') return -1;
-    if (b === 'Text Channels') return 1;
-    return a.localeCompare(b);
-  });
-
   const joined = new Set(myMemberships());
-  const renderRow = r => {
-    const latest = latestByRoom.get(r.id);
-    const read = myCursor.get(r.id) ?? 0n;
-    const unread = latest ? latest.id > read : false;
-    const lockIcon = r.isPrivate
-      ? '<span class="lock-icon" title="private">🔒</span>'
-      : '';
-    const canEdit = canModerateRoom(r);
-    const gearSvg =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-    const settingsBtn = canEdit
-      ? `<button class="btn tiny ghost" data-action="settings" title="Channel settings" aria-label="Channel settings">${gearSvg}</button>`
-      : '';
-    const leaveBtn =
-      !canEdit && joined.has(r.id)
-        ? '<button class="btn tiny ghost" data-action="leave" title="Leave channel">×</button>'
+  const grouped = new Map();
+  for (const room of roomsInServer(state.activeServerId)) {
+    const category = room.category?.trim() || '';
+    grouped.set(category, [...(grouped.get(category) ?? []), room]);
+  }
+
+  const renderRow = room => {
+    const latest = latestByRoom.get(room.id);
+    const unread =
+      state.activeRoomId !== room.id &&
+      Boolean(latest) &&
+      latest.id > (myCursor.get(room.id) ?? 0n);
+    const action = canModerateRoom(room)
+      ? `<button class="icon-btn" type="button" data-action="settings" data-room-id="${room.id}" title="Channel settings" aria-label="Channel settings">${SETTINGS_ICON}</button>`
+      : joined.has(room.id)
+        ? `<button class="icon-btn" type="button" data-action="leave" data-room-id="${room.id}" title="Leave channel" aria-label="Leave channel">×</button>`
         : '';
-    const action = `${settingsBtn}${leaveBtn}`;
-    const badge = unread ? '<span class="unread-dot"></span>' : '';
-    return `<li class="room-row${state.activeRoomId === r.id ? ' active' : ''}${unread ? ' has-unread' : ''}" data-room-id="${r.id.toString()}" data-action="open">
-      <span class="channel-hash">#</span>
-      <span class="room-name">${escapeHtml(r.name)}</span>
-      ${lockIcon}${badge}
-      <span class="row-actions">${action}</span>
+    return `<li class="room${state.activeRoomId === room.id ? ' active' : ''}${unread ? ' unread' : ''}">
+      <button class="room-open" type="button" data-action="open" data-room-id="${room.id}"><span>#</span>${escapeHtml(room.name)}${room.isPrivate ? LOCK_ICON : ''}</button>
+      ${action}
     </li>`;
   };
 
-  if (state.activeServerId === null) {
-    if (myServers().length === 0) {
-      roomList.innerHTML = `<div class="sidebar-empty">
-        <p>No servers yet.</p>
-        <button type="button" class="btn primary block" id="sidebarCreateFirstServer">Add a server</button>
-      </div>`;
-      $('sidebarCreateFirstServer')?.addEventListener(
-        'click',
-        openCreateServerModal
-      );
-    } else {
-      roomList.innerHTML = `<div class="sidebar-empty"><p>Pick a server on the left.</p></div>`;
-    }
-    return;
-  }
-  if (visibleRooms.length === 0) {
-    roomList.innerHTML = `<div class="sidebar-empty">
-      <p>No channels in this server yet.</p>
-      <button type="button" class="btn primary block" id="sidebarCreateFirst">Create a channel</button>
-    </div>`;
-    $('sidebarCreateFirst')?.addEventListener('click', openCreateRoomModal);
-    return;
-  }
-
-  const sections = catNames
-    .map(cat => {
-      const rows = grouped.get(cat).map(renderRow).join('');
-      return `<details class="category" open>
-      <summary class="category-header">
-        <span class="category-chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
-        <span class="category-name">${escapeHtml(cat.toUpperCase())}</span>
-        <button type="button" class="category-add" title="Create channel" aria-label="Create channel">+</button>
-      </summary>
-      <ul class="category-rooms">${rows}</ul>
-    </details>`;
-    })
+  $('roomList').innerHTML = [...grouped]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([category, rooms], index) => `
+      <h2>${escapeHtml(category || 'Channels')}${index === 0 ? '<button class="icon-btn" type="button" data-action="create" title="Create a channel" aria-label="Create a channel">+</button>' : ''}</h2>
+      <ul>${rooms.map(renderRow).join('')}</ul>`
+    )
     .join('');
+}
 
-  roomList.innerHTML = sections;
-  bindRoomActions(roomList);
+function emptyState(title, action = '') {
+  return `<li class="empty-state"><p>${escapeHtml(title)}</p>${action}</li>`;
 }
 
 function renderMessages() {
   const room = activeRoom();
   const ul = $('messageList');
-  if (!state.authenticated) {
-    ul.innerHTML = '';
-    return;
-  }
+  $('roomTitle').textContent = room ? `# ${room.name}` : '';
   if (!room) {
-    const mine = myServers();
-    if (mine.length === 0) {
-      ul.innerHTML = `<li class="empty-state"><h3>Welcome</h3><p>Create or join a server to start chatting.</p><button type="button" class="btn primary" id="emptyCreateBtn">Add a server</button></li>`;
-      $('emptyCreateBtn')?.addEventListener('click', openCreateServerModal);
-      $('roomTitle').textContent = '';
-    } else if (state.activeServerId === null) {
-      ul.innerHTML = `<li class="empty-state"><h3>Pick a server</h3><p>Choose a server on the left.</p></li>`;
-      $('roomTitle').textContent = '';
+    if (!activeServer()) {
+      ul.innerHTML = emptyState(
+        'Create or join a server to start chatting.',
+        '<button type="button" class="btn primary" data-empty="server">Add a server</button>'
+      );
     } else if (roomsInServer(state.activeServerId).length === 0) {
-      ul.innerHTML = `<li class="empty-state"><h3>No channels yet</h3><p>Create a channel to start chatting in this server.</p><button type="button" class="btn primary" id="emptyCreateRoomBtn">Create a channel</button></li>`;
-      $('emptyCreateRoomBtn')?.addEventListener('click', openCreateRoomModal);
-      $('roomTitle').textContent = '';
-    } else {
-      ul.innerHTML = `<li class="empty-state"><h3>No channel selected</h3><p>Pick a channel on the left to start.</p></li>`;
-      $('roomTitle').textContent = 'Select a channel';
-    }
-    const hash = document.getElementById('channelHashIcon');
-    if (hash) hash.hidden = true;
+      ul.innerHTML = emptyState(
+        'This server has no channels.',
+        '<button type="button" class="btn primary" data-empty="room">Create a channel</button>'
+      );
+    } else ul.innerHTML = emptyState('Choose a channel.');
     return;
   }
-  const hashEl = document.getElementById('channelHashIcon');
-  if (hashEl) hashEl.hidden = false;
-  $('roomTitle').textContent = room.name;
   const users = userByUserId();
   const roomMessages = state.messages
     .filter(m => m.roomId === room.id)
     .slice(-300);
   if (roomMessages.length === 0) {
-    ul.innerHTML = `<li class="empty-state"><h3>Welcome to #${escapeHtml(room.name)}!</h3><p>This is the start of the #${escapeHtml(room.name)} channel.</p></li>`;
+    ul.innerHTML = emptyState('No messages yet.');
     return;
   }
 
@@ -735,7 +574,7 @@ function renderMessages() {
       const chips = [...byEmoji.entries()]
         .map(
           ([emoji, meta]) =>
-            `<button class="react-btn${meta.mine ? ' mine' : ''}" data-react="${emoji}" data-mid="${m.id.toString()}">${chipMap.get(emoji) || emoji} <span>${meta.count}</span></button>`
+            `<button class="reaction" type="button" aria-pressed="${meta.mine}" data-react="${emoji}" data-mid="${m.id.toString()}">${chipMap.get(emoji) || emoji} <span>${meta.count}</span></button>`
         )
         .join('');
       const reactionRow = chips ? `<div class="react-row">${chips}</div>` : '';
@@ -761,7 +600,7 @@ function renderMessages() {
       const threadMessages = threadMessagesForRoot(m.id);
       const hasThread = threadMessages.length > 0;
       const threadPill = hasThread
-        ? `<button type="button" class="thread-pill" data-thread="${m.id.toString()}">${threadMessages.length} thread ${threadMessages.length === 1 ? 'reply' : 'replies'}</button>`
+        ? `<button type="button" class="thread-link" data-thread="${m.id.toString()}">${threadMessages.length} ${threadMessages.length === 1 ? 'reply' : 'replies'}</button>`
         : '';
       const replySvg =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>';
@@ -782,36 +621,20 @@ function renderMessages() {
       ${canDeleteMessage(m) ? `<button data-delete="${m.id.toString()}" title="Delete" aria-label="Delete">${deleteIcon()}</button>` : ''}
     </div>`;
       const pinnedMarker = isPinned
-        ? `<span class="pinned-marker">${pinSvg}pinned</span>`
+        ? `<span class="pinned" title="Pinned">${pinSvg}</span>`
         : '';
 
-      if (chunkStart) {
-        return `<li class="msg chunk-start${isPinned ? ' pinned' : ''}" data-message-id="${m.id.toString()}">
-        ${avatarSwatch(authorId, name, 36)}
+      return `<li class="msg${chunkStart ? ' first' : ''}" data-message-id="${m.id}">
+        ${chunkStart ? avatarSwatch(authorId, name) : `<time>${fmtTime(m.createdAt)}</time>`}
         <div class="msg-col">
-          <div class="msg-head">
-            <span class="msg-author">${escapeHtml(name)}</span>
-            <span class="msg-time">${fmtTime(m.createdAt)}</span>
-            ${pinnedMarker}
-          </div>
+          ${chunkStart ? `<div class="msg-head"><strong>${escapeHtml(name)}</strong><time>${fmtTime(m.createdAt)}</time></div>` : ''}
           ${replyRef}
-          <div class="msg-body">${escapeHtml(m.content)}${editedTag}</div>
+          <div class="msg-body">${escapeHtml(m.content)}${editedTag}${pinnedMarker}</div>
           ${renderMessageAttachments(m.id, groupedAtts)}
           ${reactionRow}${threadPill}
         </div>
         ${toolbar}
       </li>`;
-      }
-      return `<li class="msg chunk-cont${isPinned ? ' pinned' : ''}" data-message-id="${m.id.toString()}">
-      <span class="msg-stamp-rail" title="${fmtTime(m.createdAt)}"></span>
-      <div class="msg-col">
-        ${replyRef}
-        <div class="msg-body">${escapeHtml(m.content)}${editedTag}${pinnedMarker}</div>
-        ${renderMessageAttachments(m.id, groupedAtts)}
-        ${reactionRow}${threadPill}
-      </div>
-      ${toolbar}
-    </li>`;
     })
     .join('');
   ul.innerHTML = html;
@@ -819,25 +642,22 @@ function renderMessages() {
 
   ul.querySelectorAll('[data-react]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (!requireAuthAction()) return;
       const mid = BigInt(btn.dataset.mid);
       const emoji = btn.dataset.react;
       try {
         reportAsync('reaction', window.chat.toggleReaction(mid, emoji));
       } catch (err) {
-        setResult(`reaction failed: ${err.message ?? err}`, false);
+        showError(`reaction failed: ${err.message ?? err}`);
       }
     });
   });
   ul.querySelectorAll('[data-reply]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (!requireAuthAction()) return;
       setReplyTarget(BigInt(btn.dataset.reply));
     });
   });
   ul.querySelectorAll('[data-thread]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (!requireAuthAction()) return;
       openThread(BigInt(btn.dataset.thread));
     });
   });
@@ -852,31 +672,28 @@ function renderMessages() {
   });
   ul.querySelectorAll('[data-pin]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (!requireAuthAction()) return;
       const mid = BigInt(btn.dataset.pin);
       const isPinned = btn.classList.contains('active');
       try {
         if (isPinned) reportAsync('unpin', window.chat.unpinMessage(mid));
         else reportAsync('pin', window.chat.pinMessage(mid));
       } catch (err) {
-        setResult(`pin failed: ${err.message ?? err}`, false);
+        showError(`pin failed: ${err.message ?? err}`);
       }
     });
   });
   ul.querySelectorAll('[data-edit]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (!requireAuthAction()) return;
       setEditTarget(BigInt(btn.dataset.edit));
     });
   });
   ul.querySelectorAll('[data-delete]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!requireAuthAction()) return;
       if (!confirm('Delete this message?')) return;
       try {
         await window.chat.deleteMessage(BigInt(btn.dataset.delete));
       } catch (err) {
-        setResult(`delete failed: ${err.message ?? err}`, false);
+        showError(`delete failed: ${err.message ?? err}`);
       }
     });
   });
@@ -890,37 +707,22 @@ function closeSearchPanel() {
   $('searchList').innerHTML = '';
 }
 function renderPinnedPanel() {
-  const room = activeRoom();
-  const list = $('pinnedList');
-  if (!room) {
-    list.innerHTML = '<li class="overlay-empty">No channel selected.</li>';
-    return;
-  }
   const users = userByUserId();
-  const pinned = state.messages
-    .filter(m => m.roomId === room.id && m.pinnedAt)
-    .sort((a, b) =>
-      a.pinnedAt.microsSinceUnixEpoch < b.pinnedAt.microsSinceUnixEpoch ? 1 : -1
-    );
-  if (pinned.length === 0) {
-    list.innerHTML =
-      '<li class="overlay-empty">No pinned messages in this channel.</li>';
-    return;
-  }
-  const groupedAtts = attachmentsByMessage();
-  list.innerHTML = pinned
-    .map(m => {
-      return `<li class="overlay-msg" data-mid="${m.id.toString()}">
-      <div class="overlay-msg-head">
-        <span class="overlay-msg-author">${escapeHtml(messageAuthorName(m, users))}</span>
-        <span class="overlay-msg-time">${fmtTime(m.createdAt)}</span>
-      </div>
-      <div class="overlay-msg-body">${escapeHtml(m.content)}</div>
-      ${renderMessageAttachments(m.id, groupedAtts)}
-    </li>`;
-    })
-    .join('');
-  hydrateAttachmentImages(list);
+  const attachments = attachmentsByMessage();
+  $('pinnedList').innerHTML =
+    state.messages
+      .filter(m => m.roomId === state.activeRoomId && m.pinnedAt)
+      .sort((a, b) =>
+        a.pinnedAt.microsSinceUnixEpoch < b.pinnedAt.microsSinceUnixEpoch
+          ? 1
+          : -1
+      )
+      .map(
+        m =>
+          `<li class="msg">${messagePreview(m, users, renderMessageAttachments(m.id, attachments))}</li>`
+      )
+      .join('') || emptyState('No pinned messages.');
+  hydrateAttachmentImages($('pinnedList'));
 }
 $('togglePinnedBtn').addEventListener('click', () => {
   if ($('pinnedPanel').hidden) {
@@ -935,7 +737,6 @@ $('closePinnedBtn').addEventListener('click', closePinnedPanel);
 
 $('searchForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (!requireAuthAction()) return;
   const room = activeRoom();
   if (!room) return;
   const q = $('searchInput').value.trim();
@@ -944,31 +745,19 @@ $('searchForm').addEventListener('submit', async e => {
     return;
   }
   closePinnedPanel();
-  $('searchHead').textContent =
-    `Search: "${q.length > 30 ? q.slice(0, 30) + '…' : q}"`;
-  $('searchList').innerHTML = '<li class="overlay-empty">Searching…</li>';
+  $('searchHead').textContent = `Search: ${q}`;
+  $('searchList').innerHTML = '';
   $('searchPanel').hidden = false;
   try {
     const results = await window.chat.searchMessages(room.id, q);
     const users = userByUserId();
-    if (!results || results.length === 0) {
-      $('searchList').innerHTML = '<li class="overlay-empty">No matches.</li>';
-      return;
-    }
-    $('searchList').innerHTML = results
-      .map(m => {
-        return `<li class="overlay-msg" data-mid="${m.id.toString()}">
-        <div class="overlay-msg-head">
-          <span class="overlay-msg-author">${escapeHtml(messageAuthorName(m, users))}</span>
-          <span class="overlay-msg-time">${fmtTime(m.createdAt)}</span>
-        </div>
-        <div class="overlay-msg-body">${escapeHtml(m.content)}</div>
-      </li>`;
-      })
-      .join('');
-  } catch (err) {
     $('searchList').innerHTML =
-      `<li class="overlay-empty">Error: ${escapeHtml(err.message ?? String(err))}</li>`;
+      results
+        .map(m => `<li class="msg">${messagePreview(m, users)}</li>`)
+        .join('') || emptyState('No matches.');
+  } catch (err) {
+    closeSearchPanel();
+    showError(`search failed: ${err.message ?? err}`);
   }
 });
 $('closeSearchBtn').addEventListener('click', closeSearchPanel);
@@ -990,52 +779,35 @@ function renderTyping() {
 }
 
 function renderMembers() {
-  const room = activeRoom();
-  const list = $('memberList');
-  if (!state.authenticated) {
-    list.innerHTML = '<li class="empty">Sign in to view members.</li>';
-    return;
-  }
-  if (!room) {
-    list.innerHTML = '<li class="empty">Select a channel.</li>';
-    return;
-  }
   const presenceMap = globalPresenceBySubject();
-  const usersByUid = userByUserId();
-  const rows = roomMembers(room.id)
+  const users = userByUserId();
+  const rows = roomMembers(state.activeRoomId)
     .map(m => ({
       userId: m.userId,
-      name: usersByUid.get(m.userId)?.displayName || m.userId.slice(-6),
+      name: users.get(m.userId)?.displayName || m.userId.slice(-6),
       status: statusOf(m.userId, presenceMap),
-      mine: m.userId === state.userId,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
-
-  const online = rows.filter(m => m.status !== 'offline');
-  const offline = rows.filter(m => m.status === 'offline');
-
-  const renderRow =
-    m => `<li class="member-row${m.status === 'offline' ? ' offline' : ''}">
-    <span class="member-avatar-wrap">
-      ${avatarSwatch(m.userId, m.name, 32)}
-      <span class="presence-pip ${m.status}"></span>
-    </span>
-    <span class="member-name">${escapeHtml(m.name)}${m.mine ? " <span class='member-you'>(you)</span>" : ''}</span>
-  </li>`;
-
-  const sections = [];
-  if (online.length)
-    sections.push(
-      `<li class="member-section">Online (${online.length})</li>`,
-      ...online.map(renderRow)
+  const section = (label, members) =>
+    members.length
+      ? `<li><h2>${label} (${members.length})</h2></li>${members
+          .map(
+            m => `<li class="member ${m.status}">
+              <span class="member-avatar">${avatarSwatch(m.userId, m.name)}<span class="pip ${m.status}" title="${STATUS_LABELS[m.status]}"></span></span>
+              ${escapeHtml(m.name)}
+            </li>`
+          )
+          .join('')}`
+      : '';
+  $('memberList').innerHTML =
+    section(
+      'Online',
+      rows.filter(m => m.status !== 'offline')
+    ) +
+    section(
+      'Offline',
+      rows.filter(m => m.status === 'offline')
     );
-  if (offline.length)
-    sections.push(
-      `<li class="member-section">Offline (${offline.length})</li>`,
-      ...offline.map(renderRow)
-    );
-  list.innerHTML = sections.join('');
-  $('memberCount').textContent = `${rows.length}`;
 }
 
 function scrollMessagesToBottom() {
@@ -1043,15 +815,12 @@ function scrollMessagesToBottom() {
   node.scrollTop = node.scrollHeight;
 }
 function renderServerDirectory() {
-  $('serverDirectoryList').innerHTML =
-    state.directory.length === 0
-      ? '<li class="empty">No other servers yet.</li>'
-      : state.directory
-          .map(
-            s =>
-              `<li><span>${escapeHtml(s.name)}</span><button type="button" class="btn tiny" data-join-server="${s.id.toString()}">Join</button></li>`
-          )
-          .join('');
+  $('serverDirectoryList').innerHTML = state.directory
+    .map(
+      s =>
+        `<li><span>${escapeHtml(s.name)}</span><button type="button" class="btn" data-join-server="${s.id}">Join</button></li>`
+    )
+    .join('');
 }
 function renderAll() {
   renderServerRail();
@@ -1061,7 +830,7 @@ function renderAll() {
   renderMessages();
   renderTyping();
   renderMembers();
-  renderUserBar();
+  renderUser();
   updateComposerState();
   renderThreadPanel();
   if (!$('pinnedPanel').hidden) renderPinnedPanel();
@@ -1081,7 +850,6 @@ function escapeHtml(s) {
 }
 
 async function scheduleTyping() {
-  if (!state.authenticated) return;
   const room = activeRoom();
   if (!room) return;
   if (typingRoomId !== room.id) stopTypingNow();
@@ -1110,25 +878,24 @@ async function stopTypingNow() {
   }
 }
 
-function dismissBootSplash() {
-  const splash = document.getElementById('bootSplash');
-  const app = document.querySelector('.app');
-  if (app) app.classList.remove('loading');
-  if (splash) {
-    splash.classList.add('fading');
-    setTimeout(() => splash.remove(), 250);
-  }
+// Hidden until the session is known, so a signed-in user never sees the sign-in card.
+let sessionKnown = false;
+function showView() {
+  if (!sessionKnown) return;
+  $('authView').hidden = state.authenticated;
+  $('chatView').hidden = !state.authenticated;
 }
-window.addEventListener('chat:ready', dismissBootSplash);
-// Fallback in case chat:ready never fires.
-setTimeout(dismissBootSplash, 4000);
+window.addEventListener('chat:ready', () => {
+  sessionKnown = true;
+  showView();
+});
 
 window.addEventListener('chat:conn', e => {
-  const { state, detail } = e.detail;
-  for (const pill of [$('conn'), $('connAnon')]) {
-    if (!pill) continue;
-    pill.innerHTML = `<span class="conn-dot"></span><span>${state === 'connected' ? 'connected' : detail || state}</span>`;
-    pill.className = `conn ${state === 'connected' ? 'good' : 'bad'}`;
+  const failed = e.detail.state === 'error';
+  $('connection').hidden = !failed;
+  if (failed) {
+    sessionKnown = true;
+    showView();
   }
 });
 
@@ -1147,92 +914,64 @@ window.addEventListener('chat:data', e => {
       return; // setActiveServer fires emitData → another chat:data event will refresh
     }
   }
+  if (state.activeServerId !== openedServerId) {
+    const [first] = roomsInServer(state.activeServerId);
+    if (first || state.activeServerId === null)
+      openedServerId = state.activeServerId;
+    if (first && state.activeRoomId === null) openRoom(first.id);
+  }
+  const scroller = $('messageScroll');
+  const atBottom =
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
   renderAll();
-  if (roomChanged) scrollMessagesToBottom();
+  if (roomChanged || atBottom) scrollMessagesToBottom();
 });
 
 window.addEventListener('chat:auth', e => {
-  const user = e.detail.user || null;
+  const { user } = e.detail;
   state.authenticated = Boolean(user);
   state.userId = user?.userId || null;
-  $('status').value = '';
-  if (!user && state.activeRoomId !== null) {
-    state.activeRoomId = null;
-    clearComposerTarget();
-    closeThreadPanel();
-    window.chat.setActiveRoom(null);
-  }
-  setAuthedUi(user);
+  state.userEmail = user?.email || '';
+  if (!user) window.chat?.setActiveRoom(null);
+  showView();
   renderAll();
 });
 
-$('openAuthBtn').addEventListener('click', () => {
-  focusAuthPanel();
-});
+$('authLogoutBtn').addEventListener('click', () =>
+  reportAsync('sign out', window.chat.logout())
+);
 
-$('authLogoutBtn').addEventListener('click', async () => {
+$('userMenu').addEventListener('submit', async e => {
+  e.preventDefault();
   try {
-    await window.chat.logout();
-    setResult('Signed out.');
-  } catch (err) {
-    setResult(`logout failed: ${err.message ?? err}`, false);
-  }
-});
-
-$('saveProfileBtn').addEventListener('click', async () => {
-  if (!requireAuthAction()) return;
-  try {
-    const displayName = $('displayName').value.trim();
-    const status = $('status').value;
-    if (displayName) await window.chat.setDisplayName(displayName);
-    if (status) {
-      await window.chat.setStatus(status);
-      $('status').value = '';
-    }
+    await window.chat.setDisplayName($('displayName').value.trim());
+    await window.chat.setStatus($('status').value);
     await window.chat.heartbeat();
-    setResult('Profile updated.');
+    $('userMenu').hidden = true;
   } catch (err) {
-    setResult(`profile update failed: ${err.message ?? err}`, false);
+    showError(`profile update failed: ${err.message ?? err}`);
   }
 });
+
+for (const [button, modal] of [
+  ['closeCreateServerBtn', 'createServerModal'],
+  ['closeRenameServerBtn', 'renameServerModal'],
+  ['closeCreateRoomBtn', 'createRoomModal'],
+  ['closeChannelSettingsBtn', 'channelSettingsModal'],
+])
+  $(button).addEventListener('click', () => $(modal).close());
 
 function openCreateRoomModal() {
-  if (!requireAuthAction()) return;
-  if (state.activeServerId === null) {
-    openCreateServerModal();
-    return;
-  }
-  $('createRoomModal').classList.add('open');
-  $('roomName').focus();
+  $('createRoomForm').reset();
+  $('createRoomModal').showModal();
 }
-function closeCreateRoomModal() {
-  $('createRoomModal').classList.remove('open');
-  $('roomName').value = '';
-  $('roomCategory').value = '';
-}
-$('openCreateRoomBtn')?.addEventListener('click', openCreateRoomModal);
-$('closeCreateRoomBtn')?.addEventListener('click', closeCreateRoomModal);
-$('createRoomModal')?.addEventListener('click', e => {
-  if (e.target.id === 'createRoomModal') closeCreateRoomModal();
-});
-document.getElementById('roomList')?.addEventListener('click', e => {
-  if (e.target.closest('.category-add')) {
-    e.preventDefault();
-    e.stopPropagation();
-    openCreateRoomModal();
-  }
-});
 
-$('createRoomBtn').addEventListener('click', async () => {
-  if (!requireAuthAction()) return;
+$('createRoomForm').addEventListener('submit', async e => {
+  e.preventDefault();
   const serverId = state.activeServerId;
-  if (serverId === null) {
-    setResult('Pick a server first.', false);
-    return;
-  }
   const name = $('roomName').value.trim();
   if (!name) return;
-  const isPrivate = $('roomPrivacy').value === 'private';
+  const isPrivate = $('roomPrivate').checked;
   const category = $('roomCategory').value.trim() || undefined;
   const beforeIds = new Set(state.rooms.map(r => r.id.toString()));
   const waitForRoom = e => {
@@ -1245,52 +984,42 @@ $('createRoomBtn').addEventListener('click', async () => {
     );
     if (!match) return;
     window.removeEventListener('chat:data', waitForRoom);
-    if (state.activeRoomId && state.activeRoomId !== match.id) {
-      stopTypingNow();
-      clearComposerTarget();
-      closeThreadPanel();
-    }
-    state.activeRoomId = match.id;
-    window.chat.setActiveRoom(match.id);
+    openRoom(match.id);
   };
   window.addEventListener('chat:data', waitForRoom);
   try {
     await window.chat.createRoom(serverId, name, isPrivate, category);
-    closeCreateRoomModal();
+    $('createRoomModal').close();
   } catch (err) {
     window.removeEventListener('chat:data', waitForRoom);
-    setResult(`create room failed: ${err.message ?? err}`, false);
+    showError(`create room failed: ${err.message ?? err}`);
   }
 });
 
 function openCreateServerModal() {
-  if (!requireAuthAction()) return;
-  $('createServerModal').classList.add('open');
-  $('serverNameInput').focus();
+  $('createServerForm').reset();
+  $('createServerModal').showModal();
 }
-function closeCreateServerModal() {
-  $('createServerModal').classList.remove('open');
-  $('serverNameInput').value = '';
-}
-$('createServerBtn')?.addEventListener('click', openCreateServerModal);
-$('closeCreateServerBtn')?.addEventListener('click', closeCreateServerModal);
-$('createServerModal')?.addEventListener('click', e => {
-  if (e.target.id === 'createServerModal') closeCreateServerModal();
+$('createServerBtn').addEventListener('click', openCreateServerModal);
+$('messageList').addEventListener('click', e => {
+  const target = e.target.closest('[data-empty]')?.dataset.empty;
+  if (target === 'server') openCreateServerModal();
+  else if (target === 'room') openCreateRoomModal();
 });
 $('serverDirectoryList').addEventListener('click', async e => {
   const btn = e.target.closest('[data-join-server]');
-  if (!btn || !requireAuthAction()) return;
+  if (!btn) return;
   const serverId = BigInt(btn.dataset.joinServer);
   try {
     await window.chat.joinServer(serverId);
-    closeCreateServerModal();
+    $('createServerModal').close();
     window.chat.setActiveServer(serverId);
   } catch (err) {
-    setResult(`join failed: ${err.message ?? err}`, false);
+    showError(`join failed: ${err.message ?? err}`);
   }
 });
-$('createServerSubmitBtn')?.addEventListener('click', async () => {
-  if (!requireAuthAction()) return;
+$('createServerForm').addEventListener('submit', async e => {
+  e.preventDefault();
   const name = $('serverNameInput').value.trim();
   if (!name) return;
   const waitForServer = e => {
@@ -1304,85 +1033,50 @@ $('createServerSubmitBtn')?.addEventListener('click', async () => {
   window.addEventListener('chat:data', waitForServer);
   try {
     await window.chat.createServer(name);
-    closeCreateServerModal();
+    $('createServerModal').close();
   } catch (err) {
     window.removeEventListener('chat:data', waitForServer);
-    setResult(`create server failed: ${err.message ?? err}`, false);
+    showError(`create server failed: ${err.message ?? err}`);
   }
 });
 
-function openRenameServerModal() {
+$('renameServerForm').addEventListener('submit', async e => {
+  e.preventDefault();
   const srv = activeServer();
-  if (!srv) return;
-  $('renameServerInput').value = srv.name;
-  $('renameServerModal').classList.add('open');
-  $('renameServerInput').focus();
-}
-function closeRenameServerModal() {
-  $('renameServerModal').classList.remove('open');
-  $('renameServerInput').value = '';
-}
-$('closeRenameServerBtn')?.addEventListener('click', closeRenameServerModal);
-$('renameServerModal')?.addEventListener('click', e => {
-  if (e.target.id === 'renameServerModal') closeRenameServerModal();
-});
-$('renameServerSubmitBtn')?.addEventListener('click', async () => {
-  const srv = activeServer();
-  if (!srv) {
-    closeRenameServerModal();
-    return;
-  }
   const name = $('renameServerInput').value.trim();
-  if (!name || name === srv.name) {
-    closeRenameServerModal();
-    return;
-  }
   try {
-    await window.chat.renameServer(srv.id, name);
-    closeRenameServerModal();
+    if (srv && name && name !== srv.name)
+      await window.chat.renameServer(srv.id, name);
+    $('renameServerModal').close();
   } catch (err) {
-    setResult(`rename failed: ${err.message ?? err}`, false);
+    showError(`rename failed: ${err.message ?? err}`);
   }
 });
 
-function toggleServerMenu(force) {
-  const menu = $('serverMenu');
-  if (!menu) return;
-  if (force === false || !menu.hidden) menu.hidden = true;
-  else menu.hidden = false;
+for (const [button, menu] of [
+  ['serverHeadBtn', 'serverMenu'],
+  ['openUserMenuBtn', 'userMenu'],
+]) {
+  $(button).addEventListener('click', () => {
+    $(menu).hidden = !$(menu).hidden;
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest(`#${menu}, #${button}`)) $(menu).hidden = true;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') $(menu).hidden = true;
+  });
 }
-$('serverHeadBtn')?.addEventListener('click', e => {
-  e.stopPropagation();
-  if (!state.activeServerId) {
-    if (state.authenticated) openCreateServerModal();
-    return;
-  }
-  toggleServerMenu();
-});
-document.addEventListener('click', e => {
-  const menu = $('serverMenu');
-  if (!menu || menu.hidden) return;
-  if (e.target.closest('#serverMenu') || e.target.closest('#serverHeadBtn'))
-    return;
-  toggleServerMenu(false);
-});
-$('serverMenu')?.addEventListener('click', async e => {
+$('serverMenu').addEventListener('click', async e => {
   const action = e.target.closest('[data-srv-action]')?.dataset.srvAction;
   if (!action) return;
-  toggleServerMenu(false);
+  $('serverMenu').hidden = true;
   const srv = activeServer();
   if (!srv) return;
   if (action === 'rename') {
-    if (!amServerOwner(srv.id)) {
-      setResult('Only the owner can rename.', false);
-      return;
-    }
-    openRenameServerModal();
+    $('renameServerInput').value = srv.name;
+    $('renameServerModal').showModal();
   } else if (action === 'delete') {
-    if (!amServerOwner(srv.id)) {
-      setResult('Only the owner can delete.', false);
-      return;
-    }
     if (
       !confirm(
         `Delete server "${srv.name}"? This removes all channels and messages.`
@@ -1393,19 +1087,15 @@ $('serverMenu')?.addEventListener('click', async e => {
       await window.chat.deleteServer(srv.id);
       window.chat.setActiveServer(null);
     } catch (err) {
-      setResult(`delete failed: ${err.message ?? err}`, false);
+      showError(`delete failed: ${err.message ?? err}`);
     }
   } else if (action === 'leave') {
-    if (amServerOwner(srv.id)) {
-      setResult("Owners can't leave; delete the server instead.", false);
-      return;
-    }
     if (!confirm(`Leave "${srv.name}"?`)) return;
     try {
       await window.chat.leaveServer(srv.id);
       window.chat.setActiveServer(null);
     } catch (err) {
-      setResult(`leave failed: ${err.message ?? err}`, false);
+      showError(`leave failed: ${err.message ?? err}`);
     }
   }
 });
@@ -1416,12 +1106,8 @@ function openChannelSettings(roomId) {
   if (!room) return;
   csRoomId = roomId;
   $('csName').value = room.name;
-  $('csName').disabled = false;
   $('csCategory').value = room.category || '';
-  $('csPrivacy').value = room.isPrivate ? 'private' : 'public';
-  $('csPrivacy').disabled = false;
-  $('csDeleteBtn').disabled = false;
-  $('csDeleteBtn').title = '';
+  $('csPrivate').checked = room.isPrivate;
   // Private rooms gain members only through this list.
   const inRoom = new Set(roomMembers(roomId).map(m => m.userId));
   const users = userByUserId();
@@ -1435,18 +1121,13 @@ function openChannelSettings(roomId) {
         `<option value="${escapeHtml(m.userId)}">${escapeHtml(users.get(m.userId)?.displayName || m.userId.slice(-6))}</option>`
     )
     .join('');
-  $('channelSettingsModal').classList.add('open');
-  $('csName').focus();
+  $('channelSettingsModal').showModal();
 }
 function closeChannelSettings() {
-  csRoomId = null;
-  $('channelSettingsModal').classList.remove('open');
+  $('channelSettingsModal').close();
 }
-$('closeChannelSettingsBtn')?.addEventListener('click', closeChannelSettings);
-$('channelSettingsModal')?.addEventListener('click', e => {
-  if (e.target.id === 'channelSettingsModal') closeChannelSettings();
-});
-$('csSaveBtn')?.addEventListener('click', async () => {
+$('channelSettingsForm').addEventListener('submit', async e => {
+  e.preventDefault();
   if (csRoomId === null) return;
   const room = state.rooms.find(r => r.id === csRoomId);
   if (!room) {
@@ -1455,7 +1136,7 @@ $('csSaveBtn')?.addEventListener('click', async () => {
   }
   const newName = $('csName').value.trim();
   const newCategory = $('csCategory').value.trim() || undefined;
-  const newPrivate = $('csPrivacy').value === 'private';
+  const newPrivate = $('csPrivate').checked;
   try {
     if (newName && newName !== room.name)
       await window.chat.renameRoom(csRoomId, newName);
@@ -1465,21 +1146,20 @@ $('csSaveBtn')?.addEventListener('click', async () => {
       await window.chat.setRoomPrivacy(csRoomId, newPrivate);
     closeChannelSettings();
   } catch (err) {
-    setResult(`save failed: ${err.message ?? err}`, false);
+    showError(`save failed: ${err.message ?? err}`);
   }
 });
-$('csAddMemberBtn')?.addEventListener('click', async () => {
+$('csAddMemberBtn').addEventListener('click', async () => {
   const userId = $('csAddMember').value;
   if (csRoomId === null || !userId) return;
   try {
     await window.chat.addRoomMember(csRoomId, userId);
     closeChannelSettings();
-    setResult('Member added.');
   } catch (err) {
-    setResult(`add member failed: ${err.message ?? err}`, false);
+    showError(`add member failed: ${err.message ?? err}`);
   }
 });
-$('csDeleteBtn')?.addEventListener('click', async () => {
+$('csDeleteBtn').addEventListener('click', async () => {
   if (csRoomId === null) return;
   const room = state.rooms.find(r => r.id === csRoomId);
   if (!room) return;
@@ -1489,62 +1169,17 @@ $('csDeleteBtn')?.addEventListener('click', async () => {
     const deletedId = csRoomId;
     await window.chat.deleteRoom(deletedId);
     closeChannelSettings();
-    if (state.activeRoomId === deletedId) {
-      state.activeRoomId = null;
-      clearComposerTarget();
-      closeThreadPanel();
-      window.chat.setActiveRoom(null);
-    }
+    if (state.activeRoomId === deletedId) window.chat.setActiveRoom(null);
   } catch (err) {
-    setResult(`delete failed: ${err.message ?? err}`, false);
-  }
-});
-
-function openUserMenu() {
-  $('userMenu').hidden = false;
-}
-function closeUserMenu() {
-  $('userMenu').hidden = true;
-}
-function toggleUserMenu(e) {
-  e.stopPropagation();
-  if ($('userMenu').hidden) openUserMenu();
-  else closeUserMenu();
-}
-$('openUserMenuBtn')?.addEventListener('click', toggleUserMenu);
-document.addEventListener('click', e => {
-  const menu = $('userMenu');
-  if (!menu || menu.hidden) return;
-  if (menu.contains(e.target)) return;
-  if (e.target.closest('#openUserMenuBtn')) return;
-  closeUserMenu();
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    closeUserMenu();
-    closeCreateRoomModal();
-    closeChannelSettings();
-    closeCreateServerModal();
-    closeRenameServerModal();
-    toggleServerMenu(false);
+    showError(`delete failed: ${err.message ?? err}`);
   }
 });
 
 $('toggleMembersBtn').addEventListener('click', () => {
-  $('membersPanel').classList.toggle('collapsed');
+  $('workspace').classList.toggle('members-toggled');
 });
-
-$('homeBtn').addEventListener('click', () => {
-  if (!state.authenticated) {
-    focusAuthPanel();
-    return;
-  }
-  const mine = myServers();
-  if (mine.length === 0) {
-    openCreateServerModal();
-    return;
-  }
-  window.chat.setActiveServer(mine[0].id);
+$('toggleNavBtn').addEventListener('click', () => {
+  $('workspace').classList.toggle('nav-open');
 });
 
 function renderPendingAtts() {
@@ -1555,32 +1190,12 @@ function renderPendingAtts() {
     return;
   }
   root.hidden = false;
-  root.replaceChildren();
-  for (const attachment of pendingAtts) {
-    const item = document.createElement('div');
-    item.className = 'pending-att';
-    item.dataset.pid = String(attachment.id);
-
-    const isImage = attachment.mimeType.startsWith('image/');
-    const preview = document.createElement('div');
-    preview.className = 'pending-att-preview';
-    preview.textContent = isImage ? 'Image' : 'File';
-    item.append(preview);
-
-    const metadata = document.createElement('div');
-    metadata.className = 'pending-att-meta';
-    metadata.textContent = `${attachment.name} - ${fmtBytes(attachment.bytes.length)}`;
-    item.append(metadata);
-
-    const removeButton = document.createElement('button');
-    removeButton.type = 'button';
-    removeButton.className = 'pending-att-x';
-    removeButton.dataset.remove = String(attachment.id);
-    removeButton.setAttribute('aria-label', 'Remove');
-    removeButton.textContent = '×';
-    item.append(removeButton);
-    root.append(item);
-  }
+  root.innerHTML = pendingAtts
+    .map(
+      a =>
+        `<span>${escapeHtml(a.name)} <small>${fmtBytes(a.bytes.length)}</small><button class="icon-btn" type="button" data-remove="${a.id}" title="Remove" aria-label="Remove ${escapeHtml(a.name)}">×</button></span>`
+    )
+    .join('');
   root.querySelectorAll('[data-remove]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = Number(btn.dataset.remove);
@@ -1597,22 +1212,20 @@ async function readFileAsBytes(file) {
   return new Uint8Array(buf);
 }
 
-$('attachBtn')?.addEventListener('click', () => {
-  if (!requireAuthAction()) return;
+$('attachBtn').addEventListener('click', () => {
   $('attachInput').click();
 });
-$('attachInput')?.addEventListener('change', async e => {
+$('attachInput').addEventListener('change', async e => {
   const files = [...(e.target.files || [])];
   e.target.value = '';
   for (const f of files) {
     if (pendingAtts.length >= ATT_MAX_COUNT) {
-      setResult(`Max ${ATT_MAX_COUNT} attachments.`, false);
+      showError(`Max ${ATT_MAX_COUNT} attachments.`);
       break;
     }
     if (f.size > ATT_MAX_BYTES) {
-      setResult(
-        `${f.name}: too large (${fmtBytes(f.size)} > ${fmtBytes(ATT_MAX_BYTES)}).`,
-        false
+      showError(
+        `${f.name}: too large (${fmtBytes(f.size)} > ${fmtBytes(ATT_MAX_BYTES)}).`
       );
       continue;
     }
@@ -1626,7 +1239,7 @@ $('attachInput')?.addEventListener('change', async e => {
         bytes,
       });
     } catch (err) {
-      setResult(`${f.name}: read failed - ${err.message ?? err}`, false);
+      showError(`${f.name}: read failed - ${err.message ?? err}`);
     }
   }
   renderPendingAtts();
@@ -1638,21 +1251,8 @@ function clearPendingAtts() {
 }
 
 async function sendCurrentMessage() {
-  if (!state.authenticated) {
-    console.warn('send blocked: not authenticated');
-    focusAuthPanel();
-    return;
-  }
   const room = activeRoom();
-  if (!room) {
-    console.warn(
-      'send blocked: no active room (activeRoomId=',
-      state.activeRoomId,
-      ')'
-    );
-    setResult('Select a room first.', false);
-    return;
-  }
+  if (!room) return;
   if (currentSendLimit()) {
     updateComposerState();
     return;
@@ -1667,7 +1267,7 @@ async function sendCurrentMessage() {
       clearPendingAtts();
     } catch (err) {
       console.error('editMessage failed', err);
-      setResult(`edit failed: ${err.message ?? err}`, false);
+      showError(`edit failed: ${err.message ?? err}`);
     }
     return;
   }
@@ -1692,11 +1292,14 @@ async function sendCurrentMessage() {
     scrollMessagesToBottom();
   } catch (err) {
     console.error('sendMessage failed', err);
-    setResult(`send failed: ${err.message ?? err}`, false);
+    showError(`send failed: ${err.message ?? err}`);
   }
 }
 
-$('sendBtn').addEventListener('click', sendCurrentMessage);
+$('composerRow').addEventListener('submit', e => {
+  e.preventDefault();
+  sendCurrentMessage();
+});
 $('cancelReplyBtn').addEventListener('click', () => {
   clearComposerTarget();
   $('messageInput').value = '';
@@ -1704,7 +1307,6 @@ $('cancelReplyBtn').addEventListener('click', () => {
 $('closeThreadBtn').addEventListener('click', closeThreadPanel);
 $('threadComposer').addEventListener('submit', async e => {
   e.preventDefault();
-  if (!requireAuthAction()) return;
   if (activeThreadRootMessageId === null) return;
   if (currentSendLimit()) {
     updateComposerState();
@@ -1722,13 +1324,7 @@ $('threadComposer').addEventListener('submit', async e => {
     $('threadInput').value = '';
   } catch (err) {
     console.error('sendThreadMessage failed', err);
-    setResult(`thread send failed: ${err.message ?? err}`, false);
-  }
-});
-$('messageInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendCurrentMessage();
+    showError(`thread send failed: ${err.message ?? err}`);
   }
 });
 $('messageInput').addEventListener('input', scheduleTyping);
