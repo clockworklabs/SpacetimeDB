@@ -26,8 +26,8 @@ instead of shell commands. If the client exposes `spacetimedb` tools, use them f
 reads or changes a running database.
 
 Check the tool list before deciding they are missing. The tools are passive: they appear as
-`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.sql`, `spacetimedb.call`, and
-`spacetimedb.ping`, and nothing announces them.
+`spacetimedb.list_databases`, `spacetimedb.get_schema`, `spacetimedb.query`, `spacetimedb.execute_sql`,
+`spacetimedb.call`, and `spacetimedb.ping`, and nothing announces them.
 
 ## Which to reach for
 
@@ -47,7 +47,8 @@ destructive ones. When no MCP client is attached, the equivalent CLI commands ar
 | --- | --- | --- |
 | `list_databases` | none | the databases **you own**, with identity and names |
 | `get_schema` | `database` | tables and reducers as JSON |
-| `sql` | `database`, `sql`, optional `confirmed` | rows as JSON |
+| `query` | `database`, `sql`, optional `confirmed` | rows as JSON; read-only, so writes are refused |
+| `execute_sql` | `database`, `sql` | SQL writes (INSERT, UPDATE, DELETE, SET); needs ownership |
 | `call` | `database`, `reducer`, optional `args` (JSON array) | the reducer outcome |
 | `ping` | optional `message` | a health check |
 
@@ -62,14 +63,14 @@ A server is either host-wide or scoped to one database. Do not assume which:
 `database` argument, a name or an identity, and `list_databases` is offered:
 
 ```json
-{ "name": "sql", "arguments": { "database": "mydb", "sql": "SELECT * FROM message" } }
+{ "name": "query", "arguments": { "database": "mydb", "sql": "SELECT * FROM message" } }
 ```
 
 **Scoped** (`spacetime mcp <database>`, or `POST /v1/database/<db>/mcp`). The connection fixes the
 database, so there is no `database` argument and no `list_databases`:
 
 ```json
-{ "name": "sql", "arguments": { "sql": "SELECT * FROM message" } }
+{ "name": "query", "arguments": { "sql": "SELECT * FROM message" } }
 ```
 
 When `spacetime mcp` runs inside a project with a `spacetime.json` that has a single unambiguous
@@ -83,10 +84,10 @@ else, so the `concepts` skill still governs:
 
 1. **Reducers are the write path.** Use `call` to change data. It runs in a transaction that either
    fully commits or fully rolls back.
-2. **SQL writes require ownership.** `sql` reads public tables; writing through it needs you to own
-   the database. Prefer `call`.
+2. **SQL writes require ownership.** `query` reads public tables and never writes. `execute_sql` runs
+   SQL writes and needs you to own the database. Prefer `call`.
 3. **Private tables are not client-readable.** `get_schema` still shows a private table's
-   declaration, so a `no such table` error from `sql` usually means the table is private rather than
+   declaration, so a `no such table` error from `query` usually means the table is private rather than
    missing. Access depends on your identity, so do not assume a private table is readable.
 4. **Tool errors come back in band.** A failed reducer or a bad query returns a result with
    `isError: true` and the message as text, not a transport failure. Read the text before retrying.
@@ -96,11 +97,11 @@ else, so the `concepts` skill still governs:
 ```
 list_databases {}
 get_schema     { "database": "mydb" }
-sql            { "database": "mydb", "sql": "SELECT * FROM message" }
+query          { "database": "mydb", "sql": "SELECT * FROM message" }
 call           { "database": "mydb", "reducer": "send_message", "args": ["hello"] }
 ```
 
-Pass `"confirmed": true` to `sql` to wait for a durably confirmed read.
+Pass `"confirmed": true` to `query` to wait for a durably confirmed read.
 
 ## Troubleshooting
 
