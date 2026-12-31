@@ -231,8 +231,7 @@ function provider(ctx: ProcedureCtx<Schema>): Http {
           state.commands.find(c => c.id === path.split('/').at(-1)) ?? {}
         );
       });
-      // Hold an accepted command outside its transaction until the test releases
-      // the response or stops the host. Other procedures can still make progress.
+      // Hold the command until the test releases it or stops the host.
       if (outcome.hold) {
         while (
           ctx.withTx(tx => tx.db.remote.id.find(0)!.mode === 'hold_reply')

@@ -233,8 +233,7 @@ try {
     'first worker accepted command',
     () => rows('SELECT submits FROM remote')[0][0] === beforeOverlap + 1
   );
-  // poll advances the lease, so a second worker takes over while the first
-  // response remains blocked. It must recover, not submit the command again.
+  // The second worker must recover the command, not submit it again.
   poll();
   call('mode', ['normal']);
   assert.equal((await firstWorker)[0], 0);

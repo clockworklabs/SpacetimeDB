@@ -22,8 +22,7 @@ function loadEnv(pathname: string, override: boolean): void {
   }
 }
 
-// Shared env supplies defaults; example-local env wins for app settings.
-// Explicit process environment has highest priority.
+// Process environment wins, then the local file, then the shared one.
 loadEnv(path.resolve(__dirname, '..', '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '.env'), true);
