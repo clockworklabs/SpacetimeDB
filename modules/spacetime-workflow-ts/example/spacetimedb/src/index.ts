@@ -39,7 +39,6 @@ const dossier = table(
     topics: t.array(t.string()),
     planTokens: t.u32(),
     report: t.option(t.string()),
-    /** The report cites these as [1], [2], and so on. */
     reportSources: t.array(source),
     reportedAt: t.option(t.timestamp()),
     /** 0 when the dossier is not kept up to date. */
@@ -136,7 +135,7 @@ function searchWikipedia(ctx: Ctx, topic: string): Source[] {
     };
     error?: { code: string };
   };
-  // Errors such as rate limits come back as 200. Throwing retries the topic.
+  // Rate limits come back as 200. Throwing retries the topic.
   if (error) throw new Error(`Wikipedia returned ${error.code}`);
   return (query?.pages ?? []).map(page => ({
     title: page.title,
@@ -197,11 +196,10 @@ const research = workflows.define(
     args: t.object('ResearchArgs', {
       dossierId: t.u64(),
       question: t.string(),
-      /** 0 for a new dossier. Otherwise, update it this often. */
+      /** 0 for a new dossier. */
       everySeconds: t.u32(),
     }),
     retry: { maxAttempts: 3, backoffSeconds: 5 },
-    // Longer than the slowest model call.
     stepTimeoutSeconds: 30,
   },
   (step, { dossierId, question, everySeconds }) => {
@@ -222,8 +220,7 @@ const research = workflows.define(
                   topics.filter(other => other !== topic),
                   found
                 );
-          // Saved now, so the page shows it while other topics are still
-          // running. A retry or a later update replaces the topic's note.
+          // Shows this note while other topics are still running.
           ctx.withTx(tx => {
             const dossier = tx.db.dossier.id.find(dossierId);
             if (
@@ -251,7 +248,6 @@ const research = workflows.define(
           return note ? { summary: note.text, sources } : undefined;
         }
       );
-      // A topic that keeps failing is left out. The rest of the report goes on.
       const notes: Note[] = topics.flatMap((topic, i) => {
         const result = researched[i];
         return result.ok && result.value ? [{ topic, ...result.value }] : [];
@@ -259,7 +255,6 @@ const research = workflows.define(
       if (notes.length === 0) {
         throw new Error('Could not find any sources for this question');
       }
-      // Number every source once, in note order, for the report to cite.
       const cited = notes
         .flatMap(note => note.sources)
         .filter((s, i, all) => all.findIndex(o => o.url === s.url) === i);
@@ -278,7 +273,6 @@ const research = workflows.define(
       });
     };
 
-    // An update run reuses the approved plan. A new dossier asks for one.
     if (everySeconds > 0) {
       const topics = step.tx(
         'Read the plan',
@@ -311,7 +305,6 @@ const research = workflows.define(
         planTokens: plan.tokens,
       });
     });
-    // Approving sends the plan, which may have been edited.
     researchAndReport(step.waitForEvent(planApproved));
   },
   (ctx, { runId, args, status }) => {

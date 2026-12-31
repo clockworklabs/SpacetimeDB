@@ -1,7 +1,4 @@
-// Integration test for @spacetimedb/workflow. Runs an isolated SpacetimeDB
-// instance so force-stopping it cannot disturb another server. Covers rollback,
-// retries, sleep, events, onComplete, parallel items, and a host killed in the
-// middle of a step.
+// Runs its own server so killing it cannot disturb another one.
 import * as assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -199,7 +196,6 @@ async function stopServer(child) {
 
 let failed = false;
 try {
-  // The overlap test runs three procedures at once, including on small runners.
   await writeFile(
     path.join(dataDir, 'config.toml'),
     '[v8]\nprocedure-instance-pool-size = 3\n'
@@ -216,8 +212,6 @@ try {
     database,
   ]);
 
-  // Two failures roll back their writes, then the run sleeps and waits. The
-  // last step reads a result saved before the sleep.
   call('start_demo', JSON.stringify('demo'), '2');
   const waiting = await poll('the demo run to wait for its event', () => {
     const latest = latestRun();
@@ -231,7 +225,6 @@ try {
   );
   call('send_run_event', String(waiting.id), JSON.stringify('go:value'));
   await pollRun(waiting.id, 'Completed');
-  // onComplete runs in its own procedure after the run finishes.
   const completed = await poll('the demo onComplete', () => {
     const rows = stepLog(waiting.id);
     return rows.at(-1)?.step === 'onComplete' ? rows : undefined;
@@ -244,7 +237,6 @@ try {
     ]
   );
 
-  // Parallel items run at the same time, and their results come back in order.
   call('start_overlap', JSON.stringify('overlap'));
   const overlap = await poll('the parallel run to complete', () => {
     const latest = latestRun();
@@ -257,8 +249,6 @@ try {
     '0,1,2'
   );
 
-  // The first attempt is still running when the host is killed. The restarted
-  // host retries it and the run finishes.
   call('start_crash', JSON.stringify('crash'));
   const crashing = await poll('the crash step to start', () => {
     const latest = latestRun();

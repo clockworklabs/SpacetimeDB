@@ -26,14 +26,12 @@ export const init = spacetimedb.init(ctx => {
 
 function blockUntilHostStops(): never {
   for (;;) {
-    // The recovery test kills the isolated host after observing the marker
-    // written before this point.
+    // The test kills the host here.
   }
 }
 
 export const workflowRunAttempt = workflows.workflowProcedure(spacetimedb);
 
-// Covers retries, rollback, results, sleep, events, and onComplete.
 const demo = workflows.define(
   spacetimedb,
   'demo',
@@ -50,7 +48,6 @@ const demo = workflows.define(
         attempt: run.attempt,
         note: run.idempotencyKey,
       });
-      // The insert above must roll back with the failed attempt.
       if (run.attempt <= args.failTimes) throw new Error('flaky.failure');
       return { big: 7n, text: 'saved', at: ctx.timestamp, who: ctx.sender };
     });
@@ -62,7 +59,6 @@ const demo = workflows.define(
         runId: run.runId,
         step: run.step,
         attempt: run.attempt,
-        // Read after a sleep and an event, so it came from the saved result.
         note: `${value.text}:${value.big + 1n}:${value.at instanceof Timestamp}:${value.who instanceof Identity}:${go}`,
       });
     });
@@ -79,7 +75,6 @@ const demo = workflows.define(
   }
 );
 
-// Blocks until the recovery test kills the host.
 const crash = workflows.define(
   spacetimedb,
   'crash',
@@ -105,7 +100,7 @@ const crash = workflows.define(
   }
 );
 
-// Each item waits until all have started, so it only finishes if they overlap.
+// Finishes only if the items overlap.
 const overlap = workflows.define(
   spacetimedb,
   'overlap',

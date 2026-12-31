@@ -23,8 +23,7 @@ function loadEnv(pathname: string, override: boolean): void {
   }
 }
 
-// Shared env supplies defaults; example-local env wins for app settings.
-// Explicit process environment has highest priority.
+// Process environment wins, then the local file, then the shared one.
 loadEnv(path.resolve(__dirname, '..', '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '.env'), true);
@@ -35,8 +34,6 @@ const STDB_URI = process.env.STDB_URI ?? 'ws://127.0.0.1:3000';
 const STDB_SERVER = process.env.STDB_SERVER ?? 'http://127.0.0.1:3000';
 const DB_NAME = process.env.SPACETIMEDB_DB_NAME ?? 'spacetime-workflow-example';
 
-// Store the key as the database's environment variable. This updates the
-// stored value without republishing the module.
 if (process.env.OPENROUTER_API_KEY?.trim()) {
   const result = spawnSync(
     'spacetime',

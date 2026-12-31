@@ -16,10 +16,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 
 let conn: DbConnection | null = null;
 let activeId: bigint | null = null;
-// Phones show one screen at a time: the list, or a dossier.
 let view: 'list' | 'chat' = 'chat';
 let selectNext = false;
-// Rendering replaces the messages, so remember which step lists are open.
 const openSteps = new Set<bigint>();
 
 function element<T extends keyof HTMLElementTagNameMap>(
@@ -69,7 +67,6 @@ function runOf(dossier: { runId: bigint }) {
   return [...conn!.db.myRuns.iter()].find(row => row.id === dossier.runId);
 }
 
-// Busy unless it waits for approval, or sleeps until its next update.
 function isBusy(
   run:
     | { status: { tag: string }; waitingFor?: string; lastStep?: string }
@@ -137,7 +134,6 @@ function stepLines(
     .join('\n');
 }
 
-// While research runs, each topic shows its latest attempt.
 function topicList(
   topics: string[],
   steps?: { step: string; status: { tag: string }; error?: string }[]
@@ -165,7 +161,7 @@ function topicList(
   return list;
 }
 
-// The plan can be edited until it is approved. Drafts survive re-renders.
+// Drafts survive re-renders.
 const drafts = new Map<bigint, string[]>();
 const MAX_TOPICS = 8;
 
@@ -212,7 +208,6 @@ function planEditor(dossier: { id: bigint; topics: string[] }): Node[] {
   return [...rows, actions];
 }
 
-// Turns [n] in the report into links to its numbered sources.
 function citedText(
   text: string,
   sources: { title: string; url: string }[]
@@ -315,10 +310,8 @@ function renderMessages(): void {
 
   const run = runOf(dossier);
   const status = run?.status.tag;
-  // The run also waits while its topics are researched in parallel.
   const waiting = run?.waitingFor === 'plan-approved';
   const running = isBusy(run);
-  // Topics finish in any order. Show them in the plan's order.
   const notes = [...conn!.db.myNotes.iter()]
     .filter(row => row.dossierId === dossier.id)
     .sort(
@@ -341,7 +334,6 @@ function renderMessages(): void {
       : [])
   );
 
-  // An update round starts after its scheduling step.
   const roundStart =
     steps.findLast(row => row.step === 'Schedule the next update')?.id ?? 0n;
   const currentRound = steps.filter(row => row.id > roundStart);
@@ -475,7 +467,6 @@ function connect(config: ServerConfig): void {
     setConnected(false);
     setTimeout(() => connect(config), RECONNECT_MILLIS);
   };
-  // The token keeps your dossiers yours across reloads and server restarts.
   DbConnection.builder()
     .withUri(config.spacetimeUri)
     .withDatabaseName(config.databaseName)

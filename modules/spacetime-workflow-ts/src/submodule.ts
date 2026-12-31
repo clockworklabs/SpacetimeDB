@@ -91,15 +91,12 @@ const pendingEvent = t.object('WorkflowPendingEvent', {
 const runOptions = { name: 'workflow_run', public: false } as const;
 const runColumns = {
   id: t.u64().primaryKey().autoInc(),
-  /** The name given to `define`. */
   workflow: t.string(),
-  /** The run's arguments, saved like step results. */
   args: t.string(),
   status,
   /** Changes when an attempt starts or the run pauses, so older ones stop. */
   generation: t.u64(),
   attempt: t.u32(),
-  /** An attempt has started and has not recorded its result. */
   inFlight: t.bool(),
   stepCount: t.u32(),
   lastStep: t.option(t.string()),
@@ -107,7 +104,6 @@ const runColumns = {
   /** Events sent before the run waited for them, oldest first. */
   pendingEvents: t.array(pendingEvent),
   error: t.option(t.string()),
-  /** What the workflow function returned, saved like step results. */
   result: t.option(t.string()),
   /** The run finished and its `onComplete` has not run yet. */
   completing: t.bool(),
@@ -136,9 +132,7 @@ const journalColumns = {
   runId: t.u64().index(),
   index: t.u32(),
   name: t.string(),
-  /** The step's encoded result, if it returned one. */
   result: t.option(t.string()),
-  /** Why the step gave up, if it did. */
   error: t.option(t.string()),
   kind: t.string().default(''),
   inputs: t.option(t.string()).default(undefined),
@@ -239,7 +233,6 @@ type WorkflowFinishedRow = Infer<typeof workflowFinished.rowType>;
 export type WorkflowHistoryRow = Infer<typeof workflowHistory.rowType>;
 type AdminRow = Infer<typeof workflowAdminIdentity.rowType>;
 
-/** The workflow tables of a host view context. */
 export interface WorkflowViewCtx {
   readonly sender: Identity;
   readonly db: {
@@ -259,7 +252,6 @@ type TimeIndex<Row> = {
   filter(range: Range<Timestamp>): IteratorObject<Row, undefined>;
 };
 
-/** A host transaction context whose schema includes `workflows.tables`. */
 export interface WorkflowCtx {
   readonly sender: Identity;
   readonly senderAuth: { readonly isInternal: boolean };
@@ -321,7 +313,6 @@ export interface WorkflowCtx {
   };
 }
 
-/** A host procedure context whose schema includes `workflows.tables`. */
 export interface WorkflowProcedureCtx<Tx extends WorkflowCtx = WorkflowCtx> {
   withTx<T>(body: (tx: Tx) => T): T;
 }
@@ -332,31 +323,24 @@ export interface WorkflowRetry {
   backoffSeconds: number;
 }
 
-/** Overrides the workflow's options for one step. */
 export interface WorkflowStepOptions {
   retry?: WorkflowRetry;
 }
 
 export interface WorkflowOptions<Args extends VariantsObj[string]> {
-  /** The run's arguments. Saved like step results. */
   args: Args;
-  /** Attempts per step. Defaults to one attempt with no retry. */
+  /** Defaults to one attempt. */
   retry?: WorkflowRetry;
-  /**
-   * How long to wait for an attempt before treating it as lost and starting
-   * another. Set it above the slowest `run` step. Defaults to 300.
-   */
+  /** Set above the slowest `run` step. Defaults to 300. */
   stepTimeoutSeconds?: number;
 }
 
-/** Returned by `define`. Pass it to `start`. */
 export interface WorkflowHandle<Args> {
   readonly name: string;
-  /** Carries the argument type. Never set. */
+  /** Type only. */
   readonly __args?: Args;
 }
 
-/** Identifies the current attempt of a step. */
 export interface WorkflowStepInfo {
   readonly runId: bigint;
   readonly step: string;
@@ -377,12 +361,8 @@ function eventValue<T>(event: WorkflowEvent<T>, value: unknown): T {
   return value;
 }
 
-/** Runs and remembers steps. Passed to every workflow function. */
 export interface WorkflowSteps<Tx, Proc> {
-  /**
-   * Run `fn` in one transaction and save its result. Its writes and the saved
-   * result commit together. `fn` must not call outside services.
-   */
+  /** Run `fn` in the transaction that saves its result. No outside calls. */
   tx<T>(
     name: string,
     fn: (ctx: Tx, run: WorkflowStepInfo) => T,
@@ -394,17 +374,9 @@ export interface WorkflowSteps<Tx, Proc> {
     fn: (ctx: Proc, run: WorkflowStepInfo) => T,
     options?: WorkflowStepOptions
   ): T;
-  /** Pause for `seconds`. Nothing runs in the meantime. */
   sleep(seconds: number): void;
-  /**
-   * Pause until `sendEvent` delivers `event`, and return the value sent with it.
-   */
   waitForEvent<T>(event: WorkflowEvent<T>): T;
-  /**
-   * Run `fn` once per item, each in its own procedure, at the same time. Waits
-   * for all of them and returns their outcomes in item order. Each item retries
-   * like a `run` step. Up to 32 items.
-   */
+  /** Run up to 32 items at the same time. Outcomes keep item order. */
   runParallel<I, T>(
     name: string,
     items: readonly I[],
@@ -413,7 +385,6 @@ export interface WorkflowSteps<Tx, Proc> {
   ): WorkflowSettled<T>[];
 }
 
-/** The outcome of one item of a parallel step. */
 export type WorkflowSettled<T> =
   | { ok: true; value: T }
   | { ok: false; error: string };
@@ -424,33 +395,23 @@ export type WorkflowFunction<Args, Result, Tx, Proc> = (
   args: Args
 ) => Result;
 
-/** How a run ended. Passed to `onComplete`. */
 export interface WorkflowOutcome<Args, Result> {
   readonly runId: bigint;
   readonly args: Args;
   readonly status: 'Completed' | 'Failed' | 'Cancelled';
-  /** What the function returned, if it completed. */
   readonly result: Result | undefined;
   readonly error: string | undefined;
 }
 
-/**
- * Runs once in its own transaction after a run finishes. Retried like a step if
- * it throws.
- */
+/** Runs in its own transaction after a run finishes. Retried if it throws. */
 export type WorkflowOnComplete<Args, Result, Tx> = (
   ctx: Tx,
   outcome: WorkflowOutcome<Args, Result>
 ) => void;
 
-/** The scheduled function that runs workflows. */
 export type WorkflowFunctionExport<Ctx> = ModuleExport &
   ((ctx: Ctx, args: { arg: WorkflowFireRow }) => unknown);
 
-/**
- * The host schema returned by `schema()`. Handler contexts are inferred from
- * its reducer and procedure exports.
- */
 export interface WorkflowSchema<
   Tx extends WorkflowCtx = WorkflowCtx,
   Proc extends WorkflowProcedureCtx<Tx> = WorkflowProcedureCtx<Tx>,
@@ -478,9 +439,7 @@ function errorText(error: unknown): string {
   return text.slice(0, MAX_ERROR_LENGTH);
 }
 
-// SpacetimeDB values, found by their single bigint field rather than
-// instanceof, because the server and client bundles each have their own copy
-// of these classes. They come back as the classes exported by 'spacetimedb'.
+// Matched by field: the server and client bundles have separate class copies.
 const SPACETIME_TYPES = [
   ['$timestamp', Timestamp, '__timestamp_micros_since_unix_epoch__'],
   ['$duration', TimeDuration, '__time_duration_micros__'],
@@ -614,7 +573,6 @@ function validateRetry(
   return { maxAttempts, backoffSeconds };
 }
 
-/** A step's retry settings: its own, else the workflow's. */
 function stepRetry(
   workflow: Defined,
   step: string,
@@ -646,7 +604,6 @@ function validate(
   }
 }
 
-/** Create the workflow tables and the functions that manage them. */
 export function client() {
   const defined = new Map<string, Defined>();
   const events = new Map<string, WorkflowEvent<unknown>>();
@@ -697,7 +654,6 @@ export function client() {
         DEFAULT_STEP_TIMEOUT_SECONDS
     ) * ONE_SECOND_MICROS;
 
-  /** Remove a run's fires, or only one parallel item's. */
   function clearFires(ctx: WorkflowCtx, runId: bigint, branch?: number): void {
     for (const fire of [...ctx.db.workflowFire.runId.filter(runId)]) {
       if (branch === undefined || fire.branch === branch) {
@@ -722,7 +678,6 @@ export function client() {
     });
   }
 
-  /** Replace the current attempt's recovery fires. */
   function replaceGuard(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -732,10 +687,8 @@ export function client() {
     schedule(ctx, run, stepTimeoutMicros(run), branch);
   }
 
-  /**
-   * The host deletes a scheduled procedure's row before calling it. The second
-   * row keeps the run alive if the host stops before the first one is claimed.
-   */
+  // The host deletes a fire before calling it. The second fire covers a host
+  // that stops in between.
   function schedule(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -779,12 +732,10 @@ export function client() {
     });
   }
 
-  /** Only the scheduler may run the workflow procedure. */
   function requireInternal(ctx: WorkflowCtx): void {
     if (!ctx.senderAuth.isInternal) throw new SenderError(errors.notAuthorized);
   }
 
-  /** Mark a finished run for pruning, oldest first. */
   function retire(ctx: WorkflowCtx, runId: bigint): void {
     const finished = ctx.db.workflowFinished;
     if (finished.count() >= MAX_ROWS) {
@@ -804,7 +755,6 @@ export function client() {
     );
   }
 
-  /** Delete a run's saved steps from `index` on. */
   function deleteJournal(ctx: WorkflowCtx, runId: bigint, index: number): void {
     for (const entry of [...ctx.db.workflowJournal.runId.filter(runId)]) {
       if (entry.index >= index) ctx.db.workflowJournal.delete(entry);
@@ -848,7 +798,7 @@ export function client() {
     else retire(ctx, run.id);
   }
 
-  /** Run a finished run's `onComplete`. Returns false if it has not finished. */
+  /** Returns false if the run has not finished. */
   function complete<Tx extends WorkflowCtx>(
     ctx: WorkflowProcedureCtx<Tx>,
     arg: WorkflowFireRow
@@ -863,7 +813,7 @@ export function client() {
       const updated = tx.db.workflowRun.id.update({
         ...run,
         generation: run.generation + 1n,
-        // The callback writes and the completion flag commit together.
+        // A lost attempt committed nothing, so it does not count.
         attempt: run.inFlight ? run.attempt : run.attempt + 1,
         inFlight: true,
         updatedAt: tx.timestamp,
@@ -962,7 +912,6 @@ export function client() {
     });
   }
 
-  /** Save the result in the same transaction as the step's writes. */
   function commitStep(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -982,7 +931,7 @@ export function client() {
     if (updated.status.tag === 'Running') replaceGuard(ctx, updated);
   }
 
-  /** Save a step that ends this attempt, and run the function again later. */
+  /** Save a step, then rerun the function after `delayMicros`. */
   function advance(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -1004,7 +953,7 @@ export function client() {
     );
   }
 
-  /** Make the run wait for `waitingFor`, with nothing scheduled. */
+  /** Wait with nothing scheduled. */
   function wait(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -1024,7 +973,7 @@ export function client() {
     });
   }
 
-  /** Stop this attempt and run the function again after `delayMicros`. */
+  /** Rerun the function after `delayMicros`. */
   function pause(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -1044,7 +993,6 @@ export function client() {
     schedule(ctx, moved, delayMicros);
   }
 
-  /** Start an attempt by loading the steps that already finished. */
   function claim(ctx: WorkflowCtx, arg: WorkflowFireRow) {
     requireInternal(ctx);
     const run = ctx.db.workflowRun.id.find(arg.runId);
@@ -1076,7 +1024,6 @@ export function client() {
     );
   }
 
-  /** The run, if it is still waiting on this parallel step. */
   function waitingOnBranches(
     ctx: WorkflowCtx,
     runId: bigint,
@@ -1090,7 +1037,7 @@ export function client() {
       : undefined;
   }
 
-  /** Record one item's outcome. The last item saves them all and wakes the run. */
+  /** The last item to finish wakes the run. */
   function settleBranch(
     ctx: WorkflowCtx,
     runId: bigint,
@@ -1150,7 +1097,7 @@ export function client() {
     );
   }
 
-  /** Run one item of a parallel step, by replaying the function up to it. */
+  /** Replays the function up to this item. */
   function runBranch<Tx extends WorkflowCtx>(
     ctx: WorkflowProcedureCtx<Tx>,
     arg: WorkflowFireRow,
@@ -1274,7 +1221,6 @@ export function client() {
           settle({ error: failures.stepLost });
           return stop();
         }
-        // Replay can time out before the item starts.
         const attempt = row.attempt + 1;
         const started = ctx.withTx(tx => {
           const current = currentBranch(tx);
@@ -1305,7 +1251,7 @@ export function client() {
           startedBy: run.startedBy,
         };
         try {
-          // Pass the recorded value so retries also see the same optional fields.
+          // Retries must see the same optional fields.
           const input = (decodeResult(claimed.inputs) as I[])[branch];
           runningItem = true;
           settle({ result: encodeResult(fn(ctx, input, info)) });
@@ -1342,7 +1288,7 @@ export function client() {
     try {
       workflow.fn(steps, decodeResult(run.args));
     } catch {
-      // The function stops at this item, or failed before reaching it.
+      // The function stops at this item.
     }
     if (!done) failReplay();
   }
@@ -1373,13 +1319,13 @@ export function client() {
         : undefined;
     };
 
-    // Remembered so a function that catches the pause still stops here.
+    // Stops a function that catches the pause.
     const suspend = (): never => {
       suspended = true;
       throw new WorkflowSuspended();
     };
 
-    /** Commit in a transaction, or stop if this attempt is no longer current. */
+    /** Stops if this attempt is no longer current. */
     const commit = <T>(body: (tx: Tx, run: WorkflowRunRow) => T): T => {
       const committed = ctx.withTx(tx => {
         const run = current(tx);
@@ -1403,7 +1349,6 @@ export function client() {
       }
     }
 
-    /** Returns the saved outcome of a step, if it already finished. */
     const replay = (
       kind: StepKind,
       name: string,
@@ -1448,7 +1393,7 @@ export function client() {
     ): never => {
       if (caught instanceof WorkflowSuspended) throw caught;
       const error = errorText(caught);
-      // A `SenderError` rejects the step's input, so retrying cannot help.
+      // Retrying cannot fix rejected input.
       if (caught instanceof SenderError || attempt >= retry.maxAttempts) {
         giveUp(kind, name, error);
       }
@@ -1485,7 +1430,7 @@ export function client() {
         try {
           const result = commit((tx, claimed) => {
             const encoded = invoke(() => fn(tx, stepInfo));
-            // Save the step with its writes, including a cancellation or event.
+            // The step can cancel its run or send it an event.
             const run = tx.db.workflowRun.id.find(runId);
             const cancelled = run?.status.tag === 'Cancelled';
             const expected = cancelled ? generation + 1n : generation;
@@ -1510,7 +1455,6 @@ export function client() {
         const saved = replay('run', name);
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
-        // A restart during replay must leave this attempt available.
         if (attempt > retry.maxAttempts) {
           attempt--;
           giveUp('run', name, failures.stepLost);
@@ -1608,7 +1552,7 @@ export function client() {
               runId: run.id,
               branch,
               generation: 0,
-              // Store one copy of the ordered inputs for all branch retries.
+              // One copy serves every item.
               inputs: branch === 0 ? inputs : undefined,
               attempt: 0,
               inFlight: false,
@@ -1739,10 +1683,7 @@ export function client() {
   return {
     tables,
     defineEvent,
-    /**
-     * Register the scheduled procedure that runs workflows. Call after
-     * `schema()` and export the result.
-     */
+    /** Call after `schema()` and export the result. */
     workflowProcedure<
       Tx extends WorkflowCtx,
       Proc extends WorkflowProcedureCtx<Tx>,
@@ -1757,10 +1698,7 @@ export function client() {
         }
       );
     },
-    /**
-     * Add a workflow when the module loads. The schema types its step contexts.
-     * Do not export the returned handle from the module's entry file.
-     */
+    /** Do not export the handle from the module's entry file. */
     define<
       Tx extends WorkflowCtx,
       Proc extends WorkflowProcedureCtx<Tx>,
@@ -1781,11 +1719,11 @@ export function client() {
       });
       return { name };
     },
-    /** Call from your module's init reducer to make the publisher an admin. */
+    /** Call from `init`. Makes the publisher an admin. */
     install(ctx: WorkflowCtx): void {
       addAdmin(ctx, ctx.sender);
     },
-    /** Start a run and return its id. The caller authorizes. */
+    /** Returns the run id. Does not check permissions. */
     start<Args>(
       ctx: WorkflowCtx,
       workflow: WorkflowHandle<Args>,
@@ -1822,9 +1760,8 @@ export function client() {
       return run.id;
     },
     /**
-     * Deliver an event, with an optional value that `waitForEvent` returns. An
-     * active run that is not waiting for it yet keeps it until it does. Returns
-     * false if the run is unknown or finished. The caller authorizes.
+     * Saves the event until the run waits for it. Returns false if the run is
+     * unknown or finished. Does not check permissions.
      */
     sendEvent<T>(
       ctx: WorkflowCtx,
@@ -1861,28 +1798,22 @@ export function client() {
       });
       return true;
     },
-    /**
-     * Stop an active run. Returns false if it already finished. The caller
-     * authorizes.
-     */
+    /** Returns false if the run already finished. Does not check permissions. */
     cancel,
     /**
-     * Run a failed or cancelled run again from a step, given by its position or
-     * the first step with that name. An interrupted parallel step requires an
-     * explicit position. Returns false if the run is not failed or
-     * cancelled, or its `onComplete` has not run yet. The caller authorizes.
+     * `from` is a step position or name. A parallel step needs its position.
+     * Returns false unless the run failed or was cancelled and its `onComplete`
+     * has run. Does not check permissions.
      */
     restart,
     requireAdmin,
     views: {
-      /** The latest runs, newest first. */
       workflowRunsAdmin(ctx: WorkflowViewCtx): WorkflowRunRow[] {
         if (!isAdmin(ctx)) return [];
         return [...ctx.db.workflowRun.iter()]
           .sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0))
           .slice(0, MAX_ROWS);
       },
-      /** Retained step attempts, newest first. */
       workflowHistoryAdmin(ctx: WorkflowViewCtx): WorkflowHistoryRow[] {
         if (!isAdmin(ctx)) return [];
         return [

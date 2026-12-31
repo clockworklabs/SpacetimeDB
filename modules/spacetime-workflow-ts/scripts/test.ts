@@ -30,14 +30,11 @@ let now = 10n * SECOND;
 
 const Args = t.object('TestArgs', { count: t.u32() });
 
-// Reruns count how many times each workflow function starts.
 const appLog: string[] = [];
 const keys: string[] = [];
 let starts = 0;
 let onRun: () => void = () => {};
-// onComplete throws while this is above zero.
 let completeFailures = 0;
-// The fixable workflow's charge step fails while this is true.
 let declined = false;
 let skipSleep = false;
 let changeKind = false;
@@ -112,7 +109,6 @@ const w = {
       });
     }
   }),
-  // Swallowing the pause signal must not let the function run on.
   swallows: workflows.define(db, 'swallows', { args: Args }, step => {
     try {
       step.sleep(30);
@@ -198,7 +194,6 @@ const w = {
     step.sleep(1);
     step.tx('check', ctx => {
       logOf(ctx).push(`${value.big}:${value.list.length}:${empty}`);
-      // Saved before the sleep, so these come back from the journal.
       assert.deepEqual(value.price, { $bigint: '42', currency: 'USD' });
       assert.deepEqual(data, { $object: [['id', 7]] });
       assert.deepEqual(value.tag, { $bytes: 'ff' });
@@ -224,7 +219,6 @@ const w = {
     } catch (error) {
       appLog.push((error as Error).message);
     }
-    // Values that would not come back as the same type are refused.
     for (const value of [new Map(), { when: new Date(0) }, NaN]) {
       try {
         step.tx('unsupported', () => value);
@@ -236,7 +230,6 @@ const w = {
   loops: workflows.define(db, 'loops', { args: Args }, step => {
     for (;;) step.tx('again', () => {});
   }),
-  // Item "flaky" fails once, item "bad" always fails, item "slow" calls onRun.
   fanOut: workflows.define(
     db,
     'fanOut',
@@ -281,7 +274,6 @@ const w = {
       () => 1
     );
   }),
-  // The first answer arrives before the wait, the second during it.
   answers: workflows.define(db, 'answers', { args: Args }, step => {
     const first = step.waitForEvent(opened);
     const second = step.waitForEvent(answer);
@@ -292,7 +284,6 @@ const w = {
       );
     });
   }),
-  // A count of 99 fails the run.
   finishes: workflows.define(
     db,
     'finishes',
@@ -310,7 +301,6 @@ const w = {
       );
     }
   ),
-  // The workflow does not retry, but some of its steps do.
   mixed: workflows.define(db, 'mixed', { args: Args }, step => {
     step.run(
       'flaky',
@@ -357,7 +347,6 @@ const w = {
   }),
 };
 
-// Steps, results, and arguments are typed.
 {
   const typed = client();
   const typedDb = schema({ ...typed.tables });
@@ -418,8 +407,7 @@ const ctx = {
   get databaseIdentity() {
     return databaseIdentity;
   },
-  // As in the SDK's AuthCtxImpl.forSender, unless a test marks the caller
-  // external, like a container presenting the database's identity.
+  // Matches AuthCtxImpl.forSender in the SDK.
   get senderAuth() {
     return { isInternal: !external && sender.isEqual(databaseIdentity) };
   },
@@ -529,7 +517,6 @@ const ctx = {
       count: () => BigInt(admins.size),
     },
   },
-  // Like the host, a throwing body leaves nothing behind.
   withTx<T>(body: (tx: never) => T): T {
     const tables = [runs, journal, fires, branches, finished, history] as Map<
       bigint,
@@ -597,8 +584,7 @@ const reset = () => {
 workflows.install(tx);
 assert.ok(admins.has(admin.toHexString()));
 
-// Steps run in order, pass results along, and sleep without running early. The
-// function only reruns after the sleep, not after every step.
+// Steps run in order and the function only reruns after the sleep.
 {
   reset();
   const id = workflows.start(tx, w.chain, { count: 0 });
@@ -802,7 +788,6 @@ assert.ok(admins.has(admin.toHexString()));
   assert.throws(() => workflows.defineEvent(''), {
     message: errors.invalidEvent,
   });
-  // A parallel step's internal event name cannot be sent.
   assert.throws(() => workflows.defineEvent('parallel:fetch'), {
     message: errors.invalidEvent,
   });
@@ -821,7 +806,6 @@ assert.ok(admins.has(admin.toHexString()));
   runDue();
   assert.deepEqual(appLog, ['resumed']);
   assert.equal(statusOf(id), 'Completed');
-  // Each wait takes one event, oldest first.
   assert.deepEqual(
     run(id).pendingEvents.map(e => e.name),
     ['go']
@@ -998,7 +982,6 @@ for (const [workflow, reason] of [
   advance(1n);
   assert.deepEqual(appLog, ['flaky:1', 'flaky:2', 'flaky:3', 'a:1']);
   advance(1n);
-  // The item succeeds on its second attempt. The last step has one attempt.
   assert.deepEqual(appLog, ['flaky:1', 'flaky:2', 'flaky:3', 'a:1', 'a:2']);
   assert.equal(statusOf(id), 'Failed');
   assert.equal(run(id).error, 'no retry');
@@ -1366,8 +1349,7 @@ for (const kind of ['run', 'runParallel'] as const) {
   assert.equal(statusOf(id), 'Completed');
 }
 
-// If the host stops before claiming a fire, the second fire runs it and no
-// attempt is counted as lost.
+// The second fire runs an attempt the host never claimed.
 {
   reset();
   const id = workflows.start(tx, w.slowRun, { count: 0 });
@@ -1430,7 +1412,6 @@ for (const kind of ['run', 'runParallel'] as const) {
   runDue();
   assert.equal(statusOf(id), 'Failed');
   assert.equal(run(id).error, failures.tooManySteps);
-  // A failed run keeps its steps, so it can be restarted.
   assert.equal(journalOf(id).length, 10_000);
 }
 
@@ -1442,7 +1423,6 @@ for (const kind of ['run', 'runParallel'] as const) {
   assert.throws(() => workflowRunAttempt(ctx as never, { arg: fire }), {
     message: errors.notAuthorized,
   });
-  // The database's identity alone is not enough: the call must be internal.
   sender = databaseIdentity;
   external = true;
   assert.throws(() => workflowRunAttempt(ctx as never, { arg: fire }), {
@@ -1543,13 +1523,11 @@ for (const kind of ['run', 'runParallel'] as const) {
   assert.equal(keys.length, 0);
 }
 
-// Parallel items are all scheduled at once, run separately, and come back in
-// item order. Failures are returned, not thrown, and the run carries on.
+// Parallel items run separately and return failures in item order.
 {
   reset();
   const id = workflows.start(tx, w.fanOut, { count: 41 });
   now += SECOND;
-  // Run only the main fire: it saves `before`, then hands off to the items.
   const [main] = firesOf(id).sort((a, b) =>
     Number(a.scheduledId - b.scheduledId)
   );
@@ -1579,7 +1557,6 @@ for (const kind of ['run', 'runParallel'] as const) {
     onRun = () => {};
     workflowRunAttempt(ctx as never, { arg: backup });
     callsAfterBackup = keys.length;
-    // The replacement guard can still recover a timed-out attempt.
     advance(5n);
   };
   runDue();
