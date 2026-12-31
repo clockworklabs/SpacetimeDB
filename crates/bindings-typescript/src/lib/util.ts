@@ -43,9 +43,11 @@ export function deepEqual(obj1: unknown, obj2: unknown): boolean {
 }
 
 export function uint8ArrayToHexString(array: Uint8Array): string {
-  return Array.prototype.map
-    .call(array.reverse(), x => ('00' + x.toString(16)).slice(-2))
-    .join('');
+  let hex = '';
+  for (let i = array.length - 1; i >= 0; i--) {
+    hex += array[i].toString(16).padStart(2, '0');
+  }
+  return hex;
 }
 
 export function uint8ArrayToU128(array: Uint8Array): bigint {
@@ -63,14 +65,28 @@ export function uint8ArrayToU256(array: Uint8Array): bigint {
 }
 
 export function hexStringToUint8Array(str: string): Uint8Array {
-  if (str.startsWith('0x')) {
-    str = str.slice(2);
+  // IDs read from files or pasted often carry surrounding whitespace.
+  const trimmed = str.trim();
+  const hasPrefix = trimmed.startsWith('0x') || trimmed.startsWith('0X');
+  const hex = hasPrefix ? trimmed.slice(2) : trimmed;
+  if (hasPrefix && hex.length === 0) {
+    throw new Error('Invalid hex string: expected hex digits after prefix');
   }
-  const matches = str.match(/.{1,2}/g) || [];
-  const data = Uint8Array.from(
-    matches.map((byte: string) => parseInt(byte, 16))
-  );
-  return data.reverse();
+  if (!/^[0-9a-fA-F]*$/.test(hex)) {
+    throw new Error('Invalid hex string: contains non-hex characters');
+  }
+  if (hex.length % 2 !== 0) {
+    throw new Error(
+      `Invalid hex string: expected an even number of hex digits, got ${hex.length}`
+    );
+  }
+  const byteLength = hex.length / 2;
+  const data = new Uint8Array(byteLength);
+  for (let i = 0; i < byteLength; i++) {
+    const hexIndex = (byteLength - 1 - i) * 2;
+    data[i] = parseInt(hex.slice(hexIndex, hexIndex + 2), 16);
+  }
+  return data;
 }
 
 export function hexStringToU128(str: string): bigint {
