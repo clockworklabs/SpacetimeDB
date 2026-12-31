@@ -18,7 +18,7 @@ tokio.workspace = true
 zstd-framed.workspace = true
 
 [dev-dependencies]
-tempdir.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
