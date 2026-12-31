@@ -255,6 +255,10 @@ export interface WorkflowViewCtx {
   };
 }
 
+type TimeIndex<Row> = {
+  filter(range: Range<Timestamp>): IteratorObject<Row, undefined>;
+};
+
 /** A host transaction context whose schema includes `workflows.tables`. */
 export interface WorkflowCtx {
   readonly sender: Identity;
@@ -286,6 +290,7 @@ export interface WorkflowCtx {
     };
     readonly workflowBranch: {
       readonly id: {
+        find(id: bigint): WorkflowBranchRow | null;
         update(row: WorkflowBranchRow): WorkflowBranchRow;
       };
       readonly runId: {
@@ -296,21 +301,13 @@ export interface WorkflowCtx {
     };
     readonly workflowFinished: {
       readonly runId: { delete(runId: bigint): boolean };
-      readonly finishedAt: {
-        filter(
-          range: Range<Timestamp>
-        ): IteratorObject<WorkflowFinishedRow, undefined>;
-      };
+      readonly finishedAt: TimeIndex<WorkflowFinishedRow>;
       insert(row: WorkflowFinishedRow): WorkflowFinishedRow;
       delete(row: WorkflowFinishedRow): boolean;
       count(): bigint;
     };
     readonly workflowHistory: {
-      readonly ranAt: {
-        filter(
-          range: Range<Timestamp>
-        ): IteratorObject<WorkflowHistoryRow, undefined>;
-      };
+      readonly ranAt: TimeIndex<WorkflowHistoryRow>;
       insert(row: WorkflowHistoryRow): WorkflowHistoryRow;
       delete(row: WorkflowHistoryRow): boolean;
       count(): bigint;
@@ -750,6 +747,15 @@ export function client() {
     insertFire(ctx, run, at + stepTimeoutMicros(run), branch);
   }
 
+  function oldestRow<Row>(index: TimeIndex<Row>, now: Timestamp) {
+    // Index scans return this transaction's inserts before older rows.
+    const earlier = new Range(undefined, { tag: 'excluded', value: now });
+    return (
+      index.filter(earlier).next().value ??
+      index.filter(new Range<Timestamp>()).next().value
+    );
+  }
+
   function recordAttempt(
     ctx: WorkflowCtx,
     run: WorkflowRunRow,
@@ -758,10 +764,8 @@ export function client() {
     error?: string
   ): void {
     const history = ctx.db.workflowHistory;
-    // Prune before inserting: an index scan yields rows inserted in the
-    // current transaction before committed rows.
     if (history.count() >= MAX_ROWS) {
-      const oldest = history.ranAt.filter(new Range<Timestamp>()).next().value;
+      const oldest = oldestRow(history.ranAt, ctx.timestamp);
       if (oldest) history.delete(oldest);
     }
     history.insert({
@@ -784,9 +788,7 @@ export function client() {
   function retire(ctx: WorkflowCtx, runId: bigint): void {
     const finished = ctx.db.workflowFinished;
     if (finished.count() >= MAX_ROWS) {
-      const oldest = finished.finishedAt
-        .filter(new Range<Timestamp>())
-        .next().value;
+      const oldest = oldestRow(finished.finishedAt, ctx.timestamp);
       if (oldest) {
         finished.delete(oldest);
         ctx.db.workflowRun.id.delete(oldest.runId);
@@ -799,12 +801,6 @@ export function client() {
   function journalOf(ctx: WorkflowCtx, runId: bigint): WorkflowJournalRow[] {
     return [...ctx.db.workflowJournal.runId.filter(runId)].sort(
       (a, b) => a.index - b.index
-    );
-  }
-
-  function branchRow(ctx: WorkflowCtx, runId: bigint, branch: number) {
-    return [...ctx.db.workflowBranch.runId.filter(runId)].find(
-      b => b.branch === branch
     );
   }
 
@@ -1099,15 +1095,15 @@ export function client() {
     ctx: WorkflowCtx,
     runId: bigint,
     generation: bigint,
-    branch: number,
-    attempt: number,
+    claimed: WorkflowBranchRow,
     outcome: { result?: string; error?: string }
   ): void {
     const run = waitingOnBranches(ctx, runId, generation);
     if (!run) return;
     const rows = [...ctx.db.workflowBranch.runId.filter(runId)];
-    const row = rows.find(b => b.branch === branch);
-    if (!row?.inFlight || row.attempt !== attempt) return;
+    const { branch } = claimed;
+    const row = rows.find(b => b.id === claimed.id);
+    if (!row || row.done || row.generation !== claimed.generation) return;
     clearFires(ctx, runId, branch);
     const label = `${run.waitingFor!.slice(PARALLEL_PREFIX.length)} #${branch + 1}`;
     recordAttempt(
@@ -1180,25 +1176,26 @@ export function client() {
       const updated = tx.db.workflowBranch.id.update({
         ...row,
         generation: row.generation + 1,
-        attempt: row.attempt + 1,
-        inFlight: true,
       });
       replaceGuard(tx, run, updated);
       return {
         run,
         row: updated,
         inputs: branches.find(b => b.branch === 0)?.inputs,
-        lost: row.inFlight,
         journal: journalOf(tx, run.id),
       };
     });
     if (!claimed) return;
     const { run, row, journal } = claimed;
     const workflow = defined.get(run.workflow)!;
+    const currentBranch = (tx: WorkflowCtx) => {
+      const active = tx.db.workflowBranch.id.find(row.id);
+      return active && !active.done && active.generation === row.generation
+        ? active
+        : undefined;
+    };
     const settle = (outcome: { result?: string; error?: string }) =>
-      ctx.withTx(tx =>
-        settleBranch(tx, run.id, run.generation, branch, row.attempt, outcome)
-      );
+      ctx.withTx(tx => settleBranch(tx, run.id, run.generation, row, outcome));
 
     let cursor = 0;
     let runningItem = false;
@@ -1210,9 +1207,7 @@ export function client() {
     const failReplay = () => {
       ctx.withTx(tx => {
         const current = waitingOnBranches(tx, run.id, run.generation);
-        if (!current) return;
-        const active = branchRow(tx, run.id, branch);
-        if (active?.inFlight && active.attempt === row.attempt)
+        if (current && currentBranch(tx))
           finish(tx, current, 'Failed', failures.replayMismatch);
       });
     };
@@ -1275,27 +1270,36 @@ export function client() {
           return stop();
         }
         const label = `${name} #${branch + 1}`;
-        if (claimed.lost) {
-          if (row.attempt > retry.maxAttempts) {
-            settle({ error: failures.stepLost });
-            return stop();
-          }
-          ctx.withTx(tx => {
-            if (waitingOnBranches(tx, run.id, run.generation)) {
-              recordAttempt(
-                tx,
-                { ...run, attempt: row.attempt - 1 },
-                label,
-                'Failed',
-                failures.stepLost
-              );
-            }
-          });
+        if (row.inFlight && row.attempt >= retry.maxAttempts) {
+          settle({ error: failures.stepLost });
+          return stop();
         }
+        // Replay can time out before the item starts.
+        const attempt = row.attempt + 1;
+        const started = ctx.withTx(tx => {
+          const current = currentBranch(tx);
+          if (!current) return false;
+          if (current.inFlight) {
+            recordAttempt(
+              tx,
+              { ...run, attempt: current.attempt },
+              label,
+              'Failed',
+              failures.stepLost
+            );
+          }
+          tx.db.workflowBranch.id.update({
+            ...current,
+            attempt,
+            inFlight: true,
+          });
+          return true;
+        });
+        if (!started) return stop();
         const info: WorkflowStepInfo = {
           runId: run.id,
           step: label,
-          attempt: row.attempt,
+          attempt,
           idempotencyKey: `${stepKey(run, index)}:${branch}`,
           startedBy: run.startedBy,
         };
@@ -1307,19 +1311,15 @@ export function client() {
         } catch (caught) {
           if (caught instanceof WorkflowSuspended) throw caught;
           const error = errorText(caught);
-          if (
-            caught instanceof SenderError ||
-            row.attempt >= retry.maxAttempts
-          ) {
+          if (caught instanceof SenderError || attempt >= retry.maxAttempts) {
             settle({ error });
           } else {
             ctx.withTx(tx => {
-              if (!waitingOnBranches(tx, run.id, run.generation)) return;
-              const current = branchRow(tx, run.id, branch);
-              if (!current?.inFlight || current.attempt !== row.attempt) return;
+              const current = currentBranch(tx);
+              if (!current) return;
               recordAttempt(
                 tx,
-                { ...run, attempt: row.attempt },
+                { ...run, attempt },
                 info.step,
                 'Failed',
                 error
@@ -1330,7 +1330,7 @@ export function client() {
                 inFlight: false,
               });
               clearFires(tx, run.id, branch);
-              schedule(tx, run, retryDelayMicros(retry, row.attempt), queued);
+              schedule(tx, run, retryDelayMicros(retry, attempt), queued);
             });
           }
         }
@@ -1538,7 +1538,7 @@ export function client() {
       },
       sleep(seconds: number): void {
         if (replay('sleep', 'sleep')) return;
-        const delay = BigInt(Math.ceil(seconds)) * ONE_SECOND_MICROS;
+        const delay = BigInt(Math.ceil(seconds * Number(ONE_SECOND_MICROS)));
         commit((tx, run) => {
           const wakeAt = tx.timestamp.microsSinceUnixEpoch + delay;
           advance(

@@ -6,7 +6,7 @@ import {
   Timestamp,
   Uuid,
 } from 'spacetimedb';
-import { schema, SenderError, t, table } from 'spacetimedb/server';
+import { type Range, schema, SenderError, t, table } from 'spacetimedb/server';
 import {
   client,
   errors,
@@ -70,7 +70,7 @@ const w = {
       appLog.push('two');
       return one + 1;
     });
-    step.sleep(60);
+    step.sleep(60.25);
     step.tx('three', ctx => {
       logOf(ctx).push(`three:${two}`);
     });
@@ -392,11 +392,23 @@ let nextJournalId = 0n;
 let nextFireId = 0n;
 let nextHistoryId = 0n;
 
-const byTime = <T>(rows: Iterable<T>, at: (row: T) => Timestamp) =>
+const byTime = <T>(
+  rows: Iterable<T>,
+  at: (row: T) => Timestamp,
+  range: Range<Timestamp>
+) =>
   [...rows]
-    .sort((a, b) =>
-      Number(at(a).microsSinceUnixEpoch - at(b).microsSinceUnixEpoch)
+    .filter(
+      row =>
+        range.to.tag !== 'excluded' ||
+        at(row).microsSinceUnixEpoch < range.to.value.microsSinceUnixEpoch
     )
+    .sort((a, b) => {
+      const x = at(a).microsSinceUnixEpoch;
+      const y = at(b).microsSinceUnixEpoch;
+      // The server scans this transaction's inserts before committed rows.
+      return Number(y === now) - Number(x === now) || Number(x - y);
+    })
     .values();
 
 const ctx = {
@@ -460,6 +472,7 @@ const ctx = {
     },
     workflowBranch: {
       id: {
+        find: (id: bigint) => branches.get(id) ?? null,
         update(row: Branch) {
           branches.set(row.id, row);
           return row;
@@ -479,7 +492,8 @@ const ctx = {
     workflowFinished: {
       runId: { delete: (runId: bigint) => finished.delete(runId) },
       finishedAt: {
-        filter: () => byTime(finished.values(), row => row.finishedAt),
+        filter: (range: Range<Timestamp>) =>
+          byTime(finished.values(), row => row.finishedAt, range),
       },
       insert(row: { runId: bigint; finishedAt: Timestamp }) {
         finished.set(row.runId, row);
@@ -489,7 +503,10 @@ const ctx = {
       count: () => BigInt(finished.size),
     },
     workflowHistory: {
-      ranAt: { filter: () => byTime(history.values(), row => row.ranAt) },
+      ranAt: {
+        filter: (range: Range<Timestamp>) =>
+          byTime(history.values(), row => row.ranAt, range),
+      },
       insert(row: History) {
         const inserted = { ...row, id: ++nextHistoryId };
         history.set(inserted.id, inserted);
@@ -595,9 +612,10 @@ assert.ok(admins.has(admin.toHexString()));
   workflows.cancel(tx, id);
   advance(10n);
   assert.ok(workflows.restart(tx, id));
-  advance(29n);
+  advance(30n);
   assert.equal(starts, 1);
-  advance(1n);
+  now += SECOND / 4n;
+  runDue();
   assert.equal(starts, 2);
   assert.deepEqual(appLog, ['one', 'two', 'three:2'], 'no step ran twice');
   assert.equal(statusOf(id), 'Completed');
@@ -1260,6 +1278,32 @@ for (const [workflow, reason] of [
   assert.equal(attemptsOf(id).at(-1)?.attempt, 1);
 }
 
+// Recovery during replay must leave the first attempt available to the item.
+{
+  reset();
+  const requests: number[] = [];
+  const parallel = workflows.define(
+    db,
+    'lostItem',
+    { args: Args, stepTimeoutSeconds: 5 },
+    step => {
+      if (++starts === 2) advance(5n);
+      step.runParallel('fetch', [1], (_, _item, info) => {
+        requests.push(info.attempt);
+        advance(5n);
+      });
+    }
+  );
+  const id = workflows.start(tx, parallel, { count: 0 });
+  runDue();
+  assert.equal(statusOf(id), 'Completed');
+  assert.deepEqual(requests, [1]);
+  assert.deepEqual(
+    attemptsOf(id).map(row => [row.attempt, row.error]),
+    [[1, failures.stepLost]]
+  );
+}
+
 // A lost `tx` step never committed, so it repeats even with one attempt.
 {
   reset();
@@ -1417,6 +1461,15 @@ for (const [workflow, reason] of [
   assert.equal(finished.size, 1000);
   assert.equal(runs.has(first), false);
   assert.equal(statusOf(active), 'Waiting');
+
+  now += SECOND;
+  const recent = workflows.start(tx, w.chain, { count: 0 });
+  runDue();
+  workflows.cancel(tx, recent);
+  workflows.cancel(tx, active);
+  assert.equal(finished.size, 1000);
+  assert.ok(workflows.restart(tx, recent));
+  assert.equal(journalOf(recent).length, 3);
 
   for (let i = 0; i < 1100; i++) {
     now += SECOND;
