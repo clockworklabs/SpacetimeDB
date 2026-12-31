@@ -59,7 +59,7 @@ use spacetimedb_lib::{sats, AlgebraicValue, Hash, ProductValue, Timestamp};
 use spacetimedb_schema::auto_migrate::{
     MigrationPolicy as SchemaMigrationPolicy, MigrationToken, PrettyPrintStyle as AutoMigratePrettyPrintStyle,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::time::error::Elapsed;
 use tokio::time::timeout;
 
@@ -199,7 +199,7 @@ pub async fn call<S: ControlStateDelegate + NodeDelegate>(
     let caller_auth: ConnectionAuthCtx = auth.into();
 
     let owner_identity = database.owner_identity;
-    let module = find_database_module(&worker_ctx, &database).await?;
+    let modules = watch_database_module(&worker_ctx, &database).await?;
 
     let fut = async move |module: ModuleHost, caller_identity: Identity, connection_id: ConnectionId| {
         let result = match module
@@ -262,7 +262,7 @@ pub async fn call<S: ControlStateDelegate + NodeDelegate>(
         }
     };
 
-    with_connection(module, caller_auth, caller_identity, fut).await
+    with_connection(modules, caller_auth, caller_identity, fut).await
 }
 
 /// If `confirmed`, waits for a committed reducer's transaction to be durable.
@@ -323,7 +323,7 @@ pub async fn call_from_database<S: ControlStateDelegate + NodeDelegate>(
     }
 
     let owner_identity = database.owner_identity;
-    let module = find_database_module(&worker_ctx, &database).await?;
+    let modules = watch_database_module(&worker_ctx, &database).await?;
 
     // Run the normal connection lifecycle with the authenticated database identity,
     // but do not expose the host's transport credentials as a module JWT.
@@ -355,7 +355,7 @@ pub async fn call_from_database<S: ControlStateDelegate + NodeDelegate>(
         idc_call_response(&owner_identity, &reducer, result, durable_offset).await
     };
 
-    with_connection(module, caller_auth, caller_identity, fut).await
+    with_connection(modules, caller_auth, caller_identity, fut).await
 }
 
 // Return new and replayed results only after their transactions are durable.
@@ -700,6 +700,14 @@ pub(crate) async fn find_database_leader<S: ControlStateDelegate + NodeDelegate>
     let leader = worker_ctx.leader(database.id).await.map_err(Into::into)?;
 
     Ok(leader)
+}
+
+pub(crate) async fn watch_database_module<S: ControlStateDelegate + NodeDelegate>(
+    worker_ctx: &S,
+    database: &Database,
+) -> axum::response::Result<watch::Receiver<ModuleHost>> {
+    let leader = find_database_leader(worker_ctx, database).await?;
+    leader.module_watcher().await.map_err(log_and_500)
 }
 
 pub(crate) async fn find_database_module<S: ControlStateDelegate + NodeDelegate>(
@@ -1089,7 +1097,7 @@ pub struct SqlQueryParams {
 /// succeeds, `client_disconnected` still runs if the handler is dropped or
 /// `fut` returns an error.
 pub(crate) async fn with_connection<F, Fut, R>(
-    module: ModuleHost,
+    mut modules: watch::Receiver<ModuleHost>,
     caller_auth: ConnectionAuthCtx,
     caller_identity: Identity,
     fut: F,
@@ -1101,6 +1109,7 @@ where
 {
     tokio::spawn(async move {
         let connection_id = generate_random_connection_id();
+        let module = modules.borrow().clone();
 
         // Run the module's client_connected reducer, if any.
         // If it rejects the connection, bail before executing `fut`
@@ -1109,15 +1118,18 @@ where
             .await
             .map_err(client_connected_error_to_response)?;
 
-        let result = fut(module.clone(), caller_identity, connection_id).await;
+        let result = fut(module, caller_identity, connection_id).await;
 
-        // Always disconnect, even if authorization or execution failed.
-        module
-            .call_identity_disconnected(caller_identity, connection_id)
-            .await
-            .map_err(client_disconnected_error_to_response)?;
-
-        result
+        // Republish can replace the module during the call or while we start cleanup.
+        loop {
+            let current = modules.borrow_and_update().clone();
+            match current.call_identity_disconnected(caller_identity, connection_id).await {
+                Err(ReducerCallError::NoSuchModule(_)) if modules.has_changed().unwrap_or(false) => continue,
+                // With no replacement, the host disconnected all clients or is shutting down.
+                Ok(()) | Err(ReducerCallError::NoSuchModule(_)) => return result,
+                Err(err) => return Err(client_disconnected_error_to_response(err)),
+            }
+        }
     })
     .await
     .map_err(log_and_500)?
@@ -1136,7 +1148,7 @@ where
 {
     let host = find_database_leader(&worker_ctx, &database).await?;
 
-    let module = host.module().await.map_err(log_and_500)?;
+    let modules = host.module_watcher().await.map_err(log_and_500)?;
     let fut = async move |_module: ModuleHost, caller_identity: Identity, _connection_id: ConnectionId| {
         let sql_auth = worker_ctx
             .authorize_sql(caller_identity, database.database_identity)
@@ -1151,7 +1163,7 @@ where
         .await
     };
 
-    with_connection(module, caller_auth, caller_identity, fut).await
+    with_connection(modules, caller_auth, caller_identity, fut).await
 }
 
 pub async fn sql<S>(

@@ -5,7 +5,7 @@
 //! and an upload reads its identity from the `Authorization` header itself, or gets a new one.
 
 use crate::auth::{SpacetimeAuth, SpacetimeAuthHeader};
-use crate::routes::database::{find_database_module, with_connection, ResolvedDatabase};
+use crate::routes::database::{find_database_module, watch_database_module, with_connection, ResolvedDatabase};
 use crate::{log_and_500, ControlStateDelegate, NodeDelegate};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -26,6 +26,7 @@ use spacetimedb_lib::{ConnectionId, FileRef, Identity, Timestamp, UploadRequest}
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// How long an upload's body may go without sending a byte before the upload is abandoned.
 const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -176,14 +177,14 @@ fn no_allow_file_upload() -> ErrorResponse {
 async fn database_files<S: ControlStateDelegate + NodeDelegate>(
     ctx: &S,
     database: &spacetimedb::messages::control_db::Database,
-) -> axum::response::Result<(Arc<RelationalDB>, Arc<DatabaseFiles>, spacetimedb::host::ModuleHost)> {
-    let module = find_database_module(ctx, database).await?;
-    let db = module.relational_db().clone();
+) -> axum::response::Result<(Arc<RelationalDB>, Arc<DatabaseFiles>, watch::Receiver<ModuleHost>)> {
+    let modules = watch_database_module(ctx, database).await?;
+    let db = modules.borrow().relational_db().clone();
     let files = db
         .files()
         .cloned()
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "this database doesn't support File Storage"))?;
-    Ok((db, files, module))
+    Ok((db, files, modules))
 }
 
 #[derive(Deserialize)]
@@ -262,7 +263,7 @@ async fn upload_inner<S: ControlStateDelegate + NodeDelegate>(
 
     let expected_sha256 = parse_content_digest(&headers)?;
 
-    let (db, files, module) = database_files(&ctx, &database).await?;
+    let (db, files, modules) = database_files(&ctx, &database).await?;
     let max_upload_bytes = files.limits().max_upload_bytes;
     if declared_size > max_upload_bytes {
         return Err(error(
@@ -299,7 +300,7 @@ async fn upload_inner<S: ControlStateDelegate + NodeDelegate>(
         return uploaded_file_response(&db, file_id, StatusCode::CREATED, Some(spooled.hash())).await;
     }
 
-    if !module.accepts_file_uploads() {
+    if !modules.borrow().accepts_file_uploads() {
         return Err(no_allow_file_upload());
     }
     // An upload authorized only by an upload token gets a new identity, as a client that connects without
@@ -320,7 +321,7 @@ async fn upload_inner<S: ControlStateDelegate + NodeDelegate>(
     };
     // The uploader connects for the call, as for a reducer called over HTTP, so `allow_file_upload` sees its JWT.
     let outcome = with_connection(
-        module.clone(),
+        modules.clone(),
         auth.into(),
         sender,
         async move |module: ModuleHost, sender: Identity, connection_id: ConnectionId| match module
@@ -365,7 +366,7 @@ async fn upload_inner<S: ControlStateDelegate + NodeDelegate>(
     // again, since the database may have been published while the bytes were arriving.
     let module = match find_database_module(&ctx, &database).await {
         Ok(current) => current,
-        Err(_) => module,
+        Err(_) => modules.borrow().clone(),
     };
     // Publishing keeps the database, but resetting replaces it, and these bytes went to the old one's
     // store. Recording them in the new one would leave a record its store can never confirm.
@@ -793,10 +794,10 @@ pub async fn delete<S: ControlStateDelegate + NodeDelegate>(
         ));
     };
     let file_ref: FileRef = file_ref.parse().map_err(|_| not_found())?;
-    let (_db, _files, module) = database_files(&ctx, &database).await?;
+    let (_db, _files, modules) = database_files(&ctx, &database).await?;
     let sender = auth.claims.identity;
     let outcome = with_connection(
-        module,
+        modules,
         auth.into(),
         sender,
         async move |module: ModuleHost, sender: Identity, connection_id: ConnectionId| {

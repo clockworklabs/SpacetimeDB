@@ -27,7 +27,7 @@ pub fn fresh(ctx: &spacetimedb::ReducerContext) {
 }
 
 #[procedure]
-pub fn stream(ctx: &mut ProcedureContext) {
+pub fn stream(ctx: &mut ProcedureContext) -> String {
     let mut stream = ctx
         .ai
         .chat_stream(&ChatRequest {
@@ -40,7 +40,7 @@ pub fn stream(ctx: &mut ProcedureContext) {
     ctx.with_tx(|tx| {
         tx.db.writes().insert(Write { marker: "first".into() });
     });
-    let _ = stream.reply();
+    stream.reply().ok().and_then(|reply| reply.text).unwrap_or_default()
 }
 
 #[procedure]
