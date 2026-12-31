@@ -453,12 +453,12 @@ void ValidateNullableVecView(
         {
             Debug.Assert(row1.Pos != null, "Expected NullableVecView row 1 Pos != null");
             Debug.Assert(
-                row1.Pos.X == expectedX,
-                $"Expected row1.Pos.X == {expectedX}, got {row1.Pos.X}"
+                row1.Pos?.X == expectedX,
+                $"Expected row1.Pos.X == {expectedX}, got {row1.Pos?.X}"
             );
             Debug.Assert(
-                row1.Pos.Y == expectedY,
-                $"Expected row1.Pos.Y == {expectedY}, got {row1.Pos.Y}"
+                row1.Pos?.Y == expectedY,
+                $"Expected row1.Pos.Y == {expectedY}, got {row1.Pos?.Y}"
             );
         }
     }
@@ -714,13 +714,13 @@ void ValidateEqualityResults(IRemoteDbContext conn)
     // Validate EqualityPerson data
     var alice = conn.Db.EqualityPerson.Id.Find(1);
     Debug.Assert(alice != null, "Alice should be in EqualityPerson table");
-    Debug.Assert(alice.Name == "Alice", $"Expected Alice, got {alice.Name}");
+    Debug.Assert(alice?.Name == "Alice", $"Expected Alice, got {alice?.Name}");
 
     // Validate EqualityProduct data
     var product = conn.Db.EqualityProduct.Id.Find(1);
     Debug.Assert(product != null, "Widget should be in EqualityProduct table");
-    Debug.Assert(product.Name == "Widget", $"Expected Widget, got {product.Name}");
-    Debug.Assert(product.Price == 999, $"Expected Price=999, got {product.Price}");
+    Debug.Assert(product?.Name == "Widget", $"Expected Widget, got {product?.Name}");
+    Debug.Assert(product?.Price == 999, $"Expected Price=999, got {product?.Price}");
 
     // Validate PlayerAction data (inserted by TestSumTypeEquality)
     var actions = conn.Db.PlayerAction.Iter().ToList();
@@ -846,7 +846,7 @@ void ExecViewPkOnUpdate()
                 var found = ctx.Db.AllViewPkPlayers.Id.Find(playerId);
                 Debug.Assert(found != null, $"Expected AllViewPkPlayers.Id.Find({playerId}) to find a row");
                 Debug.Assert(
-                    found.Id == playerId && found.Name == after,
+                    found?.Id == playerId && found?.Name == after,
                     $"Expected AllViewPkPlayers.Id.Find({playerId}) to return updated row '{after}'"
                 );
 
@@ -1585,8 +1585,8 @@ void OnSubscriptionApplied(SubscriptionEventContext context)
                 // Verify the inserted row has authentication information
                 var rows = context.Db.MyTable.Iter().ToList();
 
-                var authRow = rows.FirstOrDefault(r => r.Field.B.StartsWith("auth:"));
-                Debug.Assert(authRow is not null, "Should have a row with auth data");
+                Debug.Assert(rows.Any(r => r.Field.B.StartsWith("auth:")), "Should have a row with auth data");
+                var authRow = rows.First(r => r.Field.B.StartsWith("auth:"));
                 Debug.Assert(
                     authRow.Field.B.Contains("sender:"),
                     "Auth row should contain sender info"
@@ -1625,8 +1625,8 @@ void OnSubscriptionApplied(SubscriptionEventContext context)
 
                 // Verify the inserted row has the expected offset test data
                 var rows = context.Db.MyTable.Iter().ToList();
-                var offsetRow = rows.FirstOrDefault(r => r.Field.B.StartsWith("offset-test:"));
-                Debug.Assert(offsetRow is not null, "Should have a row with offset-test data");
+                Debug.Assert(rows.Any(r => r.Field.B.StartsWith("offset-test:")), "Should have a row with offset-test data");
+                var offsetRow = rows.First(r => r.Field.B.StartsWith("offset-test:"));
                 Debug.Assert(offsetRow.Field.A == 999, "Offset test row should have A == 999");
 
                 // Note: Transaction offset information is not directly accessible in ProcedureEvent,
@@ -1669,8 +1669,8 @@ void OnSubscriptionApplied(SubscriptionEventContext context)
 
                 // Verify the inserted row has the expected documentation gap test data
                 var rows = context.Db.MyTable.Iter().ToList();
-                var docGapRow = rows.FirstOrDefault(r => r.Field.B.StartsWith("doc-gap:"));
-                Debug.Assert(docGapRow is not null, "Should have a row with doc-gap data");
+                Debug.Assert(rows.Any(r => r.Field.B.StartsWith("doc-gap:")), "Should have a row with doc-gap data");
+                var docGapRow = rows.First(r => r.Field.B.StartsWith("doc-gap:"));
                 Debug.Assert(
                     docGapRow.Field.A == expectedValue,
                     $"Doc gap row should have A == {expectedValue}"

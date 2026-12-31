@@ -13,22 +13,24 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class ViewPkMembershipHandle : RemoteTableHandle<EventContext, ViewPkMembership>
+        public sealed class ViewPkMembershipHandle : RemoteTableHandle<EventContext, ViewPkMembership, ulong>
         {
             public override string RemoteTableName => "view_pk_membership";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(ViewPkMembership row) => row.Id;
+                protected override ulong GetKey(in ViewPkMembership row) => row.Id;
 
                 public IdUniqueIndex(ViewPkMembershipHandle table) : base(table) { }
+
+                public ViewPkMembership? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
 
             public sealed class PlayerIdIndex : BTreeIndexBase<ulong>
             {
-                protected override ulong GetKey(ViewPkMembership row) => row.PlayerId;
+                protected override ulong GetKey(in ViewPkMembership row) => row.PlayerId;
 
                 public PlayerIdIndex(ViewPkMembershipHandle table) : base(table) { }
             }
@@ -41,7 +43,7 @@ namespace SpacetimeDB.Types
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(ViewPkMembership row) => row.Id;
+            protected override ulong GetPrimaryKey(in ViewPkMembership row) => row.Id;
         }
 
         public readonly ViewPkMembershipHandle ViewPkMembership;

@@ -2247,15 +2247,17 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class AvatarHandle : RemoteTableHandle<EventContext, Avatar>
+        public sealed class AvatarHandle : RemoteTableHandle<EventContext, Avatar, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "avatar";
 
             public sealed class OwnerUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Avatar row) => row.Owner;
+                protected override SpacetimeDB.Identity GetKey(in Avatar row) => row.Owner;
 
                 public OwnerUniqueIndex(AvatarHandle table) : base(table) { }
+
+                public Avatar? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly OwnerUniqueIndex Owner;
@@ -2265,7 +2267,7 @@ namespace SpacetimeDB
                 Owner = new(this);
             }
 
-            protected override object GetPrimaryKey(Avatar row) => row.Owner;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Avatar row) => row.Owner;
         }
 
         public readonly AvatarHandle Avatar;
@@ -2310,22 +2312,24 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class GiftHandle : RemoteTableHandle<EventContext, Gift>
+        public sealed class GiftHandle : RemoteTableHandle<EventContext, Gift, ulong>
         {
             public override string RemoteTableName => "gift";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Gift row) => row.Id;
+                protected override ulong GetKey(in Gift row) => row.Id;
 
                 public IdUniqueIndex(GiftHandle table) : base(table) { }
+
+                public Gift? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
 
             public sealed class RecipientIndex : BTreeIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Gift row) => row.Recipient;
+                protected override SpacetimeDB.Identity GetKey(in Gift row) => row.Recipient;
 
                 public RecipientIndex(GiftHandle table) : base(table) { }
             }
@@ -2338,7 +2342,7 @@ namespace SpacetimeDB
                 Recipient = new(this);
             }
 
-            protected override object GetPrimaryKey(Gift row) => row.Id;
+            protected override ulong GetPrimaryKey(in Gift row) => row.Id;
         }
 
         public readonly GiftHandle Gift;
@@ -2389,22 +2393,24 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class IdcOutboxHandle : RemoteTableHandle<EventContext, IdcOutbox>
+        public sealed class IdcOutboxHandle : RemoteTableHandle<EventContext, IdcOutbox, ulong>
         {
             public override string RemoteTableName => "idc_outbox";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(IdcOutbox row) => row.Id;
+                protected override ulong GetKey(in IdcOutbox row) => row.Id;
 
                 public IdUniqueIndex(IdcOutboxHandle table) : base(table) { }
+
+                public IdcOutbox? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
 
             public sealed class ByTagIndex : BTreeIndexBase<string>
             {
-                protected override string GetKey(IdcOutbox row) => row.Tag;
+                protected override string GetKey(in IdcOutbox row) => row.Tag;
 
                 public ByTagIndex(IdcOutboxHandle table) : base(table) { }
             }
@@ -2417,7 +2423,7 @@ namespace SpacetimeDB
                 ByTag = new(this);
             }
 
-            protected override object GetPrimaryKey(IdcOutbox row) => row.Id;
+            protected override ulong GetPrimaryKey(in IdcOutbox row) => row.Id;
         }
 
         public readonly IdcOutboxHandle IdcOutbox;
@@ -2468,33 +2474,39 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class LoggedOutPlayerHandle : RemoteTableHandle<EventContext, Player>
+        public sealed class LoggedOutPlayerHandle : RemoteTableHandle<EventContext, Player, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "logged_out_player";
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Player row) => row.Identity;
 
                 public IdentityUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;
 
             public sealed class NameUniqueIndex : UniqueIndexBase<string>
             {
-                protected override string GetKey(Player row) => row.Name;
+                protected override string GetKey(in Player row) => row.Name;
 
                 public NameUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(string value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly NameUniqueIndex Name;
 
             public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Player row) => row.PlayerId;
+                protected override ulong GetKey(in Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(LoggedOutPlayerHandle table) : base(table) { }
+
+                public Player? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;
@@ -2506,7 +2518,7 @@ namespace SpacetimeDB
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(Player row) => row.Identity;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Player row) => row.Identity;
         }
 
         public readonly LoggedOutPlayerHandle LoggedOutPlayer;
@@ -2659,13 +2671,13 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class PersonHandle : RemoteTableHandle<EventContext, Person>
+        public sealed class PersonHandle : RemoteTableHandle<EventContext, Person, uint>
         {
             public override string RemoteTableName => "person";
 
             public sealed class AgeIndex : BTreeIndexBase<byte>
             {
-                protected override byte GetKey(Person row) => row.Age;
+                protected override byte GetKey(in Person row) => row.Age;
 
                 public AgeIndex(PersonHandle table) : base(table) { }
             }
@@ -2674,9 +2686,11 @@ namespace SpacetimeDB
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(Person row) => row.Id;
+                protected override uint GetKey(in Person row) => row.Id;
 
                 public IdUniqueIndex(PersonHandle table) : base(table) { }
+
+                public Person? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -2687,7 +2701,7 @@ namespace SpacetimeDB
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(Person row) => row.Id;
+            protected override uint GetPrimaryKey(in Person row) => row.Id;
         }
 
         public readonly PersonHandle Person;
@@ -2736,33 +2750,39 @@ namespace SpacetimeDB
 {
     public sealed partial class RemoteTables
     {
-        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player>
+        public sealed class PlayerHandle : RemoteTableHandle<EventContext, Player, SpacetimeDB.Identity>
         {
             public override string RemoteTableName => "player";
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Player row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Player row) => row.Identity;
 
                 public IdentityUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;
 
             public sealed class NameUniqueIndex : UniqueIndexBase<string>
             {
-                protected override string GetKey(Player row) => row.Name;
+                protected override string GetKey(in Player row) => row.Name;
 
                 public NameUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(string value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly NameUniqueIndex Name;
 
             public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Player row) => row.PlayerId;
+                protected override ulong GetKey(in Player row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(PlayerHandle table) : base(table) { }
+
+                public Player? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;
@@ -2774,7 +2794,7 @@ namespace SpacetimeDB
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(Player row) => row.Identity;
+            protected override SpacetimeDB.Identity GetPrimaryKey(in Player row) => row.Identity;
         }
 
         public readonly PlayerHandle Player;
@@ -2917,6 +2937,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Avatar) && !SPACETIME_CLASS_Avatar
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Avatar
+    {
+        [DataMember(Name = "owner")]
+        public SpacetimeDB.Identity Owner;
+        [DataMember(Name = "file")]
+        public U256 File;
+
+        public Avatar(
+            SpacetimeDB.Identity Owner,
+            U256 File
+        )
+        {
+            this.Owner = Owner;
+            this.File = File;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Avatar
@@ -2939,6 +2979,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/Baz.g.cs" = '''
@@ -2953,6 +2994,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Baz) && !SPACETIME_CLASS_Baz
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Baz
+    {
+        [DataMember(Name = "field")]
+        public string Field;
+
+        public Baz(string Field)
+        {
+            this.Field = Field;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Baz
@@ -2970,6 +3025,7 @@ namespace SpacetimeDB
             this.Field = "";
         }
     }
+    #endif
 }
 '''
 "Types/FileOwner.g.cs" = '''
@@ -2984,6 +3040,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_FileOwner) && !SPACETIME_CLASS_FileOwner
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct FileOwner
+    {
+        [DataMember(Name = "file")]
+        public U128 File;
+        [DataMember(Name = "owner")]
+        public SpacetimeDB.Identity Owner;
+
+        public FileOwner(
+            U128 File,
+            SpacetimeDB.Identity Owner
+        )
+        {
+            this.File = File;
+            this.Owner = Owner;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class FileOwner
@@ -3006,6 +3082,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/Foobar.g.cs" = '''
@@ -3038,6 +3115,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Gift) && !SPACETIME_CLASS_Gift
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Gift
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "giver")]
+        public SpacetimeDB.Identity Giver;
+        [DataMember(Name = "recipient")]
+        public SpacetimeDB.Identity Recipient;
+        [DataMember(Name = "image")]
+        public U128 Image;
+
+        public Gift(
+            ulong Id,
+            SpacetimeDB.Identity Giver,
+            SpacetimeDB.Identity Recipient,
+            U128 Image
+        )
+        {
+            this.Id = Id;
+            this.Giver = Giver;
+            this.Recipient = Recipient;
+            this.Image = Image;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Gift
@@ -3068,6 +3173,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/HasSpecialStuff.g.cs" = '''
@@ -3082,6 +3188,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_HasSpecialStuff) && !SPACETIME_CLASS_HasSpecialStuff
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct HasSpecialStuff
+    {
+        [DataMember(Name = "identity")]
+        public SpacetimeDB.Identity Identity;
+        [DataMember(Name = "connection_id")]
+        public SpacetimeDB.ConnectionId ConnectionId;
+
+        public HasSpecialStuff(
+            SpacetimeDB.Identity Identity,
+            SpacetimeDB.ConnectionId ConnectionId
+        )
+        {
+            this.Identity = Identity;
+            this.ConnectionId = ConnectionId;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class HasSpecialStuff
@@ -3104,6 +3230,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/IdcNoopOutbox.g.cs" = '''
@@ -3118,6 +3245,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_IdcNoopOutbox) && !SPACETIME_CLASS_IdcNoopOutbox
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct IdcNoopOutbox
+    {
+        [DataMember(Name = "msg_id")]
+        public ulong MsgId;
+        [DataMember(Name = "target")]
+        public SpacetimeDB.Identity Target;
+
+        public IdcNoopOutbox(
+            ulong MsgId,
+            SpacetimeDB.Identity Target
+        )
+        {
+            this.MsgId = MsgId;
+            this.Target = Target;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class IdcNoopOutbox
@@ -3140,6 +3287,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/IdcOutbox.g.cs" = '''
@@ -3154,6 +3302,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_IdcOutbox) && !SPACETIME_CLASS_IdcOutbox
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct IdcOutbox
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "tag")]
+        public string Tag;
+        [DataMember(Name = "target")]
+        public SpacetimeDB.Identity Target;
+        [DataMember(Name = "message")]
+        public string Message;
+
+        public IdcOutbox(
+            ulong Id,
+            string Tag,
+            SpacetimeDB.Identity Target,
+            string Message
+        )
+        {
+            this.Id = Id;
+            this.Tag = Tag;
+            this.Target = Target;
+            this.Message = Message;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class IdcOutbox
@@ -3186,6 +3362,7 @@ namespace SpacetimeDB
             this.Message = "";
         }
     }
+    #endif
 }
 '''
 "Types/NamespaceTestC.g.cs" = '''
@@ -3236,6 +3413,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_NonrepeatingTestArg) && !SPACETIME_CLASS_NonrepeatingTestArg
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct NonrepeatingTestArg
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+        [DataMember(Name = "prev_time")]
+        public SpacetimeDB.Timestamp PrevTime;
+
+        public NonrepeatingTestArg(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt,
+            SpacetimeDB.Timestamp PrevTime
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+            this.PrevTime = PrevTime;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class NonrepeatingTestArg
@@ -3263,6 +3464,7 @@ namespace SpacetimeDB
             this.ScheduledAt = null!;
         }
     }
+    #endif
 }
 '''
 "Types/Person.g.cs" = '''
@@ -3277,6 +3479,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Person) && !SPACETIME_CLASS_Person
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Person
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "name")]
+        public string Name;
+        [DataMember(Name = "age")]
+        public byte Age;
+
+        public Person(
+            uint Id,
+            string Name,
+            byte Age
+        )
+        {
+            this.Id = Id;
+            this.Name = Name;
+            this.Age = Age;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Person
@@ -3304,6 +3530,7 @@ namespace SpacetimeDB
             this.Name = "";
         }
     }
+    #endif
 }
 '''
 "Types/PkMultiIdentity.g.cs" = '''
@@ -3318,6 +3545,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_PkMultiIdentity) && !SPACETIME_CLASS_PkMultiIdentity
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct PkMultiIdentity
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "other")]
+        public uint Other;
+
+        public PkMultiIdentity(
+            uint Id,
+            uint Other
+        )
+        {
+            this.Id = Id;
+            this.Other = Other;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class PkMultiIdentity
@@ -3340,6 +3587,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/Player.g.cs" = '''
@@ -3354,6 +3602,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Player) && !SPACETIME_CLASS_Player
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Player
+    {
+        [DataMember(Name = "identity")]
+        public SpacetimeDB.Identity Identity;
+        [DataMember(Name = "player_id")]
+        public ulong PlayerId;
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public Player(
+            SpacetimeDB.Identity Identity,
+            ulong PlayerId,
+            string Name
+        )
+        {
+            this.Identity = Identity;
+            this.PlayerId = PlayerId;
+            this.Name = Name;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Player
@@ -3381,6 +3653,7 @@ namespace SpacetimeDB
             this.Name = "";
         }
     }
+    #endif
 }
 '''
 "Types/Point.g.cs" = '''
@@ -3395,6 +3668,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Point) && !SPACETIME_CLASS_Point
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Point
+    {
+        [DataMember(Name = "x")]
+        public long X;
+        [DataMember(Name = "y")]
+        public long Y;
+
+        public Point(
+            long X,
+            long Y
+        )
+        {
+            this.X = X;
+            this.Y = Y;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Point
@@ -3417,6 +3710,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/PrivateTable.g.cs" = '''
@@ -3431,6 +3725,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_PrivateTable) && !SPACETIME_CLASS_PrivateTable
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct PrivateTable
+    {
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public PrivateTable(string Name)
+        {
+            this.Name = Name;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class PrivateTable
@@ -3448,6 +3756,7 @@ namespace SpacetimeDB
             this.Name = "";
         }
     }
+    #endif
 }
 '''
 "Types/ReceivedGift.g.cs" = '''
@@ -3462,6 +3771,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ReceivedGift) && !SPACETIME_CLASS_ReceivedGift
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ReceivedGift
+    {
+        [DataMember(Name = "gift_id")]
+        public ulong GiftId;
+        [DataMember(Name = "giver")]
+        public SpacetimeDB.Identity Giver;
+        [DataMember(Name = "image")]
+        public U256 Image;
+
+        public ReceivedGift(
+            ulong GiftId,
+            SpacetimeDB.Identity Giver,
+            U256 Image
+        )
+        {
+            this.GiftId = GiftId;
+            this.Giver = Giver;
+            this.Image = Image;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ReceivedGift
@@ -3488,6 +3821,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/RemoveTable.g.cs" = '''
@@ -3502,6 +3836,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_RemoveTable) && !SPACETIME_CLASS_RemoveTable
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct RemoveTable
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+
+        public RemoveTable(uint Id)
+        {
+            this.Id = Id;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class RemoveTable
@@ -3518,6 +3866,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/RepeatingTestArg.g.cs" = '''
@@ -3532,6 +3881,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_RepeatingTestArg) && !SPACETIME_CLASS_RepeatingTestArg
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct RepeatingTestArg
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+        [DataMember(Name = "prev_time")]
+        public SpacetimeDB.Timestamp PrevTime;
+
+        public RepeatingTestArg(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt,
+            SpacetimeDB.Timestamp PrevTime
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+            this.PrevTime = PrevTime;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class RepeatingTestArg
@@ -3559,6 +3932,7 @@ namespace SpacetimeDB
             this.ScheduledAt = null!;
         }
     }
+    #endif
 }
 '''
 "Types/TestA.g.cs" = '''
@@ -3573,6 +3947,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestA) && !SPACETIME_CLASS_TestA
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestA
+    {
+        [DataMember(Name = "x")]
+        public uint X;
+        [DataMember(Name = "y")]
+        public uint Y;
+        [DataMember(Name = "z")]
+        public string Z;
+
+        public TestA(
+            uint X,
+            uint Y,
+            string Z
+        )
+        {
+            this.X = X;
+            this.Y = Y;
+            this.Z = Z;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestA
@@ -3600,6 +3998,7 @@ namespace SpacetimeDB
             this.Z = "";
         }
     }
+    #endif
 }
 '''
 "Types/TestB.g.cs" = '''
@@ -3614,6 +4013,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestB) && !SPACETIME_CLASS_TestB
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestB
+    {
+        [DataMember(Name = "foo")]
+        public string Foo;
+
+        public TestB(string Foo)
+        {
+            this.Foo = Foo;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestB
@@ -3631,6 +4044,7 @@ namespace SpacetimeDB
             this.Foo = "";
         }
     }
+    #endif
 }
 '''
 "Types/TestD.g.cs" = '''
@@ -3645,6 +4059,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestD) && !SPACETIME_CLASS_TestD
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestD
+    {
+        [DataMember(Name = "test_c")]
+        public NamespaceTestC? TestC;
+        [DataMember(Name = "test_c_nested")]
+        public System.Collections.Generic.List<NamespaceTestC>? TestCNested;
+
+        public TestD(
+            NamespaceTestC? TestC,
+            System.Collections.Generic.List<NamespaceTestC>? TestCNested
+        )
+        {
+            this.TestC = TestC;
+            this.TestCNested = TestCNested;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestD
@@ -3667,6 +4101,7 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''
 "Types/TestE.g.cs" = '''
@@ -3681,6 +4116,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestE) && !SPACETIME_CLASS_TestE
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestE
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public TestE(
+            ulong Id,
+            string Name
+        )
+        {
+            this.Id = Id;
+            this.Name = Name;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestE
@@ -3704,6 +4159,7 @@ namespace SpacetimeDB
             this.Name = "";
         }
     }
+    #endif
 }
 '''
 "Types/TestFoobar.g.cs" = '''
@@ -3718,6 +4174,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_TestFoobar) && !SPACETIME_CLASS_TestFoobar
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct TestFoobar
+    {
+        [DataMember(Name = "field")]
+        public Foobar Field;
+
+        public TestFoobar(Foobar Field)
+        {
+            this.Field = Field;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class TestFoobar
@@ -3735,6 +4205,7 @@ namespace SpacetimeDB
             this.Field = null!;
         }
     }
+    #endif
 }
 '''
 "Types/UploadRequest.g.cs" = '''
@@ -3749,6 +4220,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB
 {
+    #if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_UploadRequest) && !SPACETIME_CLASS_UploadRequest
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct UploadRequest
+    {
+        [DataMember(Name = "file_id")]
+        public U128 FileId;
+        [DataMember(Name = "size")]
+        public ulong Size;
+        [DataMember(Name = "content_type")]
+        public string? ContentType;
+        [DataMember(Name = "token")]
+        public string? Token;
+
+        public UploadRequest(
+            U128 FileId,
+            ulong Size,
+            string? ContentType,
+            string? Token
+        )
+        {
+            this.FileId = FileId;
+            this.Size = Size;
+            this.ContentType = ContentType;
+            this.Token = Token;
+        }
+    }
+    #else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class UploadRequest
@@ -3779,5 +4278,6 @@ namespace SpacetimeDB
         {
         }
     }
+    #endif
 }
 '''

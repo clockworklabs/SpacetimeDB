@@ -72,7 +72,13 @@ partial struct TestUniqueNotEquatable
 
     public override int GetHashCode()
     {
-        var ___hashUniqueField = UniqueField.GetHashCode();
+        var ___hashUniqueField = 0;
+        if (UniqueField.HasValue)
+        {
+            var ___val0 = UniqueField.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashUniqueField = ___out1;
+        }
         var ___hashPrimaryKeyField = PrimaryKeyField.GetHashCode();
         return ___hashUniqueField ^ ___hashPrimaryKeyField;
     }
@@ -80,7 +86,14 @@ partial struct TestUniqueNotEquatable
 #nullable enable
     public bool Equals(TestUniqueNotEquatable that)
     {
-        var ___eqUniqueField = System.Nullable.Equals(this.UniqueField, that.UniqueField);
+        var ___eqUniqueField = this.UniqueField.HasValue == that.UniqueField.HasValue;
+        if (___eqUniqueField && this.UniqueField.HasValue)
+        {
+            var ___valA0 = this.UniqueField.GetValueOrDefault();
+            var ___valB0 = that.UniqueField.GetValueOrDefault();
+            var ___out1 = ___valA0.Equals(___valB0);
+            ___eqUniqueField = ___out1;
+        }
         var ___eqPrimaryKeyField = this.PrimaryKeyField == that.PrimaryKeyField;
         return ___eqUniqueField && ___eqPrimaryKeyField;
     }
@@ -90,22 +103,10 @@ partial struct TestUniqueNotEquatable
         return that is TestUniqueNotEquatable t && Equals(t);
     }
 
-    public static bool operator ==(TestUniqueNotEquatable this_, TestUniqueNotEquatable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestUniqueNotEquatable this_, TestUniqueNotEquatable that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestUniqueNotEquatable this_, TestUniqueNotEquatable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestUniqueNotEquatable this_, TestUniqueNotEquatable that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestUniqueNotEquatable

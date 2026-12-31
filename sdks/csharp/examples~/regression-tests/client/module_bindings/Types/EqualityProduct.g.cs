@@ -9,6 +9,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_EqualityProduct) && !SPACETIME_CLASS_EqualityProduct
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct EqualityProduct
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "name")]
+        public string Name;
+        [DataMember(Name = "price")]
+        public int Price;
+        [DataMember(Name = "quantity")]
+        public int Quantity;
+
+        public EqualityProduct(
+            uint Id,
+            string Name,
+            int Price,
+            int Quantity
+        )
+        {
+            this.Id = Id;
+            this.Name = Name;
+            this.Price = Price;
+            this.Quantity = Quantity;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class EqualityProduct
@@ -40,4 +68,5 @@ namespace SpacetimeDB.Types
             this.Name = "";
         }
     }
+#endif
 }

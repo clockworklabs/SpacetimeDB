@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@Leaf
 {
     public sealed partial class RemoteTables
     {
-        public sealed class UserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
+        public sealed class UserHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User, int>
         {
             public override string RemoteTableName => "leaf_data.user";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("leaf_data", "user");
@@ -21,16 +21,18 @@ namespace SpacetimeDB.Types.@Leaf
 
             public sealed class IdUniqueIndex : UniqueIndexBase<int>
             {
-                protected override int GetKey(User row) => row.Id;
+                protected override int GetKey(in User row) => row.Id;
 
                 public IdUniqueIndex(UserHandle table) : base(table) { }
+
+                public User? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
 
             public sealed class ByValueIndex : BTreeIndexBase<int>
             {
-                protected override int GetKey(User row) => row.Value;
+                protected override int GetKey(in User row) => row.Value;
 
                 public ByValueIndex(UserHandle table) : base(table) { }
             }
@@ -43,7 +45,7 @@ namespace SpacetimeDB.Types.@Leaf
                 ByValue = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Id;
+            protected override int GetPrimaryKey(in User row) => row.Id;
         }
 
         public readonly UserHandle User;

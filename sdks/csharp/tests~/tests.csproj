@@ -9,6 +9,11 @@
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+
+    <!-- The SDK's Unity-only native rows, tested against stand-ins for Unity's collections (NativeRows/). -->
+    <!-- Appended, so that a DefineConstants from the environment (as in CI) keeps it. -->
+    <DefineConstants>$(DefineConstants);SPACETIMEDB_UNITY_COLLECTIONS</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +33,7 @@
   <ItemGroup>
     <PackageReference Include="xunit" Version="2.8.1" />
     <ProjectReference Include="../SpacetimeDB.ClientSDK.csproj" />
+    <Compile Include="../src/NativeRows.cs" Link="NativeRows/NativeRows.cs" />
 
     <ProjectReference Include="../../../templates/chat-console-cs/client.csproj" />
   </ItemGroup>

@@ -119,22 +119,10 @@ partial struct TestOutboxParamIssues
         return that is TestOutboxParamIssues t && Equals(t);
     }
 
-    public static bool operator ==(TestOutboxParamIssues this_, TestOutboxParamIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestOutboxParamIssues this_, TestOutboxParamIssues that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestOutboxParamIssues this_, TestOutboxParamIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestOutboxParamIssues this_, TestOutboxParamIssues that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestOutboxParamIssues

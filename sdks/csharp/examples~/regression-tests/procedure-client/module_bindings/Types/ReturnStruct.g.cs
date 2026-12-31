@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ReturnStruct) && !SPACETIME_CLASS_ReturnStruct
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ReturnStruct
+    {
+        [DataMember(Name = "a")]
+        public uint A;
+        [DataMember(Name = "b")]
+        public string B;
+
+        public ReturnStruct(
+            uint A,
+            string B
+        )
+        {
+            this.A = A;
+            this.B = B;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ReturnStruct
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.B = "";
         }
     }
+#endif
 }

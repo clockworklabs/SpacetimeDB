@@ -6,6 +6,17 @@ using SpacetimeDB.Types;
 
 public class Tests
 {
+    // CI runs these tests a second time with SPACETIME_STRUCT_TYPES. This fails if that define doesn't reach the generated bindings.
+    [Fact]
+    public static void GeneratedRowsMatchTheStructTypesDefine()
+    {
+#if SPACETIME_STRUCT_TYPES
+        Assert.True(typeof(User).IsValueType);
+#else
+        Assert.False(typeof(User).IsValueType);
+#endif
+    }
+
     [Fact]
     public static void DefaultEqualityComparerCheck()
     {

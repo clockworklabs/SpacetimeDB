@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ConsumeEntityEvent) && !SPACETIME_CLASS_ConsumeEntityEvent
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ConsumeEntityEvent
+    {
+        [DataMember(Name = "consumed_entity_id")]
+        public int ConsumedEntityId;
+        [DataMember(Name = "consumer_entity_id")]
+        public int ConsumerEntityId;
+
+        public ConsumeEntityEvent(
+            int ConsumedEntityId,
+            int ConsumerEntityId
+        )
+        {
+            this.ConsumedEntityId = ConsumedEntityId;
+            this.ConsumerEntityId = ConsumerEntityId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ConsumeEntityEvent
@@ -31,4 +51,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

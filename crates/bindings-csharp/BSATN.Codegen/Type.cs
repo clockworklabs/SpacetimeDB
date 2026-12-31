@@ -101,12 +101,22 @@ public abstract record TypeUse(string Name, string BSATNName)
                     typeInfo,
                     Parse(member, named.TypeArguments[0], diag)
                 ),
-                "System.Nullable<T>" => new NullableUse(type, typeInfo),
+                "System.Nullable<T>" => new NullableUse(
+                    type,
+                    typeInfo,
+                    Parse(member, named.TypeArguments[0], diag)
+                ),
+                UnsafeTextUse.UnityName => new UnsafeTextUse(type, typeInfo),
+                UnsafeListUse.UnityName => new UnsafeListUse(
+                    type,
+                    typeInfo,
+                    Parse(member, named.TypeArguments[0], diag)
+                ),
                 _ => named.IsValueType
                     ? (
                         named.TypeKind == Microsoft.CodeAnalysis.TypeKind.Enum
                             ? new EnumUse(type, typeInfo)
-                            : new ValueUse(type, typeInfo)
+                            : new ValueUse(type, typeInfo, IsNativeRow(named))
                     )
                     : new ReferenceUse(type, typeInfo),
             },
@@ -157,6 +167,17 @@ public abstract record TypeUse(string Name, string BSATNName)
     /// <param name="level">Iteration level counter. You don't need to set this.</param>
     /// <returns></returns>
     public abstract string GetHashCodeStatement(string inVar, string outVar, int level = 0);
+
+    /// <summary>
+    /// Get a statement that frees the native memory of inVar, a variable that can be passed by <c>ref</c>,
+    /// or an empty string if this type owns none.
+    /// Only types used in a <c>SpacetimeDB.INativeRow</c> (Unity's native collections) own native memory.
+    /// </summary>
+    public virtual string DisposeStatement(string inVar, int level = 0) => "";
+
+    /// <summary>Whether <paramref name="type"/> implements the client SDK's <c>SpacetimeDB.INativeRow</c>.</summary>
+    public static bool IsNativeRow(ITypeSymbol type) =>
+        type.AllInterfaces.Any(i => i.ToString() == "SpacetimeDB.INativeRow");
 }
 
 /// <summary>
@@ -228,8 +249,13 @@ public record EnumUse(string Type, string TypeInfo) : TypeUse(Type, TypeInfo)
 /// </summary>
 /// <param name="Type"></param>
 /// <param name="TypeInfo"></param>
-public record ValueUse(string Type, string TypeInfo) : TypeUse(Type, TypeInfo)
+/// <param name="NativeRow">Whether the type implements <c>SpacetimeDB.INativeRow</c>.</param>
+public record ValueUse(string Type, string TypeInfo, bool NativeRow) : TypeUse(Type, TypeInfo)
 {
+    // A constrained call: calling the explicit implementation through a cast would box the struct.
+    public override string DisposeStatement(string inVar, int level = 0) =>
+        NativeRow ? $"SpacetimeDB.NativeRow.Dispose(ref {inVar});" : "";
+
     public override string EqualsStatement(
         string inVar1,
         string inVar2,
@@ -246,17 +272,151 @@ public record ValueUse(string Type, string TypeInfo) : TypeUse(Type, TypeInfo)
 /// </summary>
 /// <param name="Type"></param>
 /// <param name="TypeInfo"></param>
-public record NullableUse(string Type, string TypeInfo) : TypeUse(Type, TypeInfo)
+/// <param name="ValueType">The type of the value.</param>
+public record NullableUse(string Type, string TypeInfo, TypeUse ValueType) : TypeUse(Type, TypeInfo)
 {
+    // Values are compared and hashed as their own type does, not with `System.Nullable.Equals`:
+    // that goes through `EqualityComparer<T>.Default`, which Burst can't compile and which compares
+    // native collections by pointer. The hash of null is 0, as for `Nullable<T>.GetHashCode`.
     public override string EqualsStatement(
         string inVar1,
         string inVar2,
         string outVar,
         int level = 0
-    ) => $"var {outVar} = System.Nullable.Equals({inVar1}, {inVar2});";
+    )
+    {
+        var innerTmp1 = $"___valA{level}";
+        var innerTmp2 = $"___valB{level}";
+        var innerOutVar = $"___out{level + 1}";
+
+        return $$"""
+            var {{outVar}} = {{inVar1}}.HasValue == {{inVar2}}.HasValue;
+            if ({{outVar}} && {{inVar1}}.HasValue) {
+                var {{innerTmp1}} = {{inVar1}}.GetValueOrDefault();
+                var {{innerTmp2}} = {{inVar2}}.GetValueOrDefault();
+                {{ValueType.EqualsStatement(innerTmp1, innerTmp2, innerOutVar, level + 1)}}
+                {{outVar}} = {{innerOutVar}};
+            }
+            """;
+    }
+
+    public override string GetHashCodeStatement(string inVar, string outVar, int level = 0)
+    {
+        var innerTmp = $"___val{level}";
+        var innerOutVar = $"___out{level + 1}";
+
+        return $$"""
+            var {{outVar}} = 0;
+            if ({{inVar}}.HasValue) {
+                var {{innerTmp}} = {{inVar}}.GetValueOrDefault();
+                {{ValueType.GetHashCodeStatement(innerTmp, innerOutVar, level + 1)}}
+                {{outVar}} = {{innerOutVar}};
+            }
+            """;
+    }
+
+    // The value is a copy, but it points to the same native memory.
+    public override string DisposeStatement(string inVar, int level = 0)
+    {
+        var innerTmp = $"___val{level}";
+        var inner = ValueType.DisposeStatement(innerTmp, level + 1);
+        return inner == ""
+            ? ""
+            : $$"""
+                if ({{inVar}}.HasValue) {
+                    var {{innerTmp}} = {{inVar}}.GetValueOrDefault();
+                    {{inner}}
+                }
+                """;
+    }
+}
+
+/// <summary>
+/// A use of Unity's <c>UnsafeText</c>, a UTF-8 string in native memory, in a Burst-compatible type.
+/// Its serializer is in the Unity build of the client SDK.
+/// Compared and hashed by content: <c>UnsafeText</c>'s own <c>Equals</c> compares pointers.
+/// </summary>
+public record UnsafeTextUse(string Type, string TypeInfo) : TypeUse(Type, TypeInfo)
+{
+    public const string UnityName = "Unity.Collections.LowLevel.Unsafe.UnsafeText";
+    public const string BSATNType = "SpacetimeDB.BSATN.UnsafeTextRW";
+
+    public override string EqualsStatement(
+        string inVar1,
+        string inVar2,
+        string outVar,
+        int level = 0
+    ) => $"var {outVar} = {BSATNType}.ContentEquals({inVar1}, {inVar2});";
 
     public override string GetHashCodeStatement(string inVar, string outVar, int level = 0) =>
-        $"var {outVar} = {inVar}.GetHashCode();";
+        $"var {outVar} = {BSATNType}.ContentHash({inVar});";
+
+    public override string DisposeStatement(string inVar, int level = 0) => $"{inVar}.Dispose();";
+}
+
+/// <summary>
+/// A use of Unity's <c>UnsafeList&lt;T&gt;</c>, a list in native memory, in a Burst-compatible type.
+/// Its serializer is in the Unity build of the client SDK.
+/// Compared and hashed by content, with plain arithmetic so that Burst can compile it.
+/// </summary>
+public record UnsafeListUse(string Type, string TypeInfo, TypeUse ElementType)
+    : TypeUse(Type, TypeInfo)
+{
+    public const string UnityName = "Unity.Collections.LowLevel.Unsafe.UnsafeList<T>";
+    public const string BSATNType = "SpacetimeDB.BSATN.UnsafeListRW";
+
+    public override string EqualsStatement(
+        string inVar1,
+        string inVar2,
+        string outVar,
+        int level = 0
+    )
+    {
+        var iterVar = $"___i{level}";
+        var innerTmp1 = $"___tmpA{level}";
+        var innerTmp2 = $"___tmpB{level}";
+        var innerOutVar = $"___out{level + 1}";
+
+        return $$"""
+            var {{outVar}} = {{inVar1}}.Length == {{inVar2}}.Length;
+            for (int {{iterVar}} = 0; {{outVar}} && {{iterVar}} < {{inVar1}}.Length; {{iterVar}}++) {
+                var {{innerTmp1}} = {{inVar1}}[{{iterVar}}];
+                var {{innerTmp2}} = {{inVar2}}[{{iterVar}}];
+                {{ElementType.EqualsStatement(innerTmp1, innerTmp2, innerOutVar, level + 1)}}
+                {{outVar}} = {{innerOutVar}};
+            }
+            """;
+    }
+
+    public override string GetHashCodeStatement(string inVar, string outVar, int level = 0)
+    {
+        var iterVar = $"___i{level}";
+        var innerTmp = $"___tmp{level}";
+        var innerOutVar = $"___out{level + 1}";
+
+        return $$"""
+            var {{outVar}} = {{inVar}}.Length;
+            for (int {{iterVar}} = 0; {{iterVar}} < {{inVar}}.Length; {{iterVar}}++) {
+                var {{innerTmp}} = {{inVar}}[{{iterVar}}];
+                {{ElementType.GetHashCodeStatement(innerTmp, innerOutVar, level + 1)}}
+                {{outVar}} = unchecked({{outVar}} * 31 + {{innerOutVar}});
+            }
+            """;
+    }
+
+    public override string DisposeStatement(string inVar, int level = 0)
+    {
+        var iterVar = $"___i{level}";
+        var element = ElementType.DisposeStatement($"{inVar}.ElementAt({iterVar})", level + 1);
+        return element == ""
+            ? $"{inVar}.Dispose();"
+            : $$"""
+                for (int {{iterVar}} = 0; {{iterVar}} < {{inVar}}.Length; {{iterVar}}++) {
+                    {{element}}
+                }
+                {{inVar}}.Dispose();
+                """;
+    }
 }
 
 /// <summary>
@@ -518,6 +678,12 @@ public abstract record BaseTypeDeclaration<M>
     public readonly string? SourceName;
 
     /// <summary>
+    /// Whether the type implements the client SDK's <c>SpacetimeDB.INativeRow</c>, so its fields
+    /// may own native memory, freed by a generated <c>Dispose</c>.
+    /// </summary>
+    public readonly bool NativeRow;
+
+    /// <summary>
     /// Returns the escaped version of ShortName for use in generated C# code where the type name
     /// appears as an identifier (e.g., in IEquatable&lt;T&gt; or as a base type reference).
     /// </summary>
@@ -602,6 +768,7 @@ public abstract record BaseTypeDeclaration<M>
                 )
                 ?.NamedArguments.FirstOrDefault(arg => arg.Key == "Name")
                 .Value.Value as string;
+        NativeRow = TypeUse.IsNativeRow(type);
         Members = new(
             fields.Select((field, index) => ConvertMember(index, field, diag)).ToImmutableArray()
         );
@@ -764,6 +931,24 @@ public abstract record BaseTypeDeclaration<M>
 
             write = "value.WriteFields(writer);";
 
+            if (NativeRow)
+            {
+                extensions.Contents.Append(
+                    $$"""
+
+                    void SpacetimeDB.INativeRow.Dispose() {
+                        {{string.Join(
+                            "\n        ",
+                            bsatnDecls
+                                .Select(m => m.Type.DisposeStatement($"this.{m.Identifier}"))
+                                .Where(statement => statement != "")
+                        )}}
+                    }
+
+                """
+                );
+            }
+
             static string DeclHashName(MemberDeclaration decl) => $"___hash{decl.Name}";
 
             getHashCode = $$"""
@@ -820,6 +1005,29 @@ public abstract record BaseTypeDeclaration<M>
             var fullNameMaybeRef = $"{FullName}{(Scope.IsStruct ? "" : "?")}";
             static string DeclEqualsName(MemberDeclaration decl) => $"___eq{decl.Name}";
 
+            // A struct can't be null, and casting it to `object` for a null check would box it.
+            var operators = Scope.IsStruct
+                ? $$"""
+                    public static bool operator == ({{FullName}} this_, {{FullName}} that) => this_.Equals(that);
+
+                    public static bool operator != ({{FullName}} this_, {{FullName}} that) => !this_.Equals(that);
+                """
+                : $$"""
+                    public static bool operator == ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
+                        if (((object?)this_) == null || ((object?)that) == null) {
+                            return object.Equals(this_, that);
+                        }
+                        return this_.Equals(that);
+                    }
+
+                    public static bool operator != ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
+                        if (((object?)this_) == null || ((object?)that) == null) {
+                            return !object.Equals(this_, that);
+                        }
+                        return !this_.Equals(that);
+                    }
+                """;
+
             extensions.Contents.Append(
                 $$"""
 
@@ -839,19 +1047,7 @@ public abstract record BaseTypeDeclaration<M>
                     return that is {{FullName}} t && Equals(t);
                 }
 
-                public static bool operator == ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
-                    if (((object?)this_) == null || ((object?)that) == null) {
-                        return object.Equals(this_, that);
-                    }
-                    return this_.Equals(that);
-                }
-
-                public static bool operator != ({{fullNameMaybeRef}} this_, {{fullNameMaybeRef}} that) {
-                    if (((object?)this_) == null || ((object?)that) == null) {
-                        return !object.Equals(this_, that);
-                    }
-                    return !this_.Equals(that);
-                }
+            {{operators}}
             #nullable restore
             """
             );

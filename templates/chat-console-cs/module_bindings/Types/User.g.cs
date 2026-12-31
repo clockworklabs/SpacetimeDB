@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_User) && !SPACETIME_CLASS_User
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct User
+    {
+        [DataMember(Name = "identity")]
+        public SpacetimeDB.Identity Identity;
+        [DataMember(Name = "name")]
+        public string? Name;
+        [DataMember(Name = "online")]
+        public bool Online;
+
+        public User(
+            SpacetimeDB.Identity Identity,
+            string? Name,
+            bool Online
+        )
+        {
+            this.Identity = Identity;
+            this.Name = Name;
+            this.Online = Online;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class User
@@ -35,4 +59,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

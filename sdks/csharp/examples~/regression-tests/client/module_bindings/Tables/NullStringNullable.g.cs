@@ -13,15 +13,17 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class NullStringNullableHandle : RemoteTableHandle<EventContext, NullStringNullable>
+        public sealed class NullStringNullableHandle : RemoteTableHandle<EventContext, NullStringNullable, ulong>
         {
             public override string RemoteTableName => "null_string_nullable";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(NullStringNullable row) => row.Id;
+                protected override ulong GetKey(in NullStringNullable row) => row.Id;
 
                 public IdUniqueIndex(NullStringNullableHandle table) : base(table) { }
+
+                public NullStringNullable? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -31,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(NullStringNullable row) => row.Id;
+            protected override ulong GetPrimaryKey(in NullStringNullable row) => row.Id;
         }
 
         public readonly NullStringNullableHandle NullStringNullable;

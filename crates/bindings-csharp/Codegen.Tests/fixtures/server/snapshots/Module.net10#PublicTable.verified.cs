@@ -219,7 +219,13 @@ partial struct PublicTable : System.IEquatable<PublicTable>, SpacetimeDB.BSATN.I
             }
             ___hashListField = ___hc0.ToHashCode();
         }
-        var ___hashNullableValueField = NullableValueField.GetHashCode();
+        var ___hashNullableValueField = 0;
+        if (NullableValueField.HasValue)
+        {
+            var ___val0 = NullableValueField.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashNullableValueField = ___out1;
+        }
         var ___hashNullableReferenceField =
             NullableReferenceField == null ? 0 : NullableReferenceField.GetHashCode();
         return ___hashId
@@ -312,10 +318,15 @@ partial struct PublicTable : System.IEquatable<PublicTable>, SpacetimeDB.BSATN.I
                 }
             }
         }
-        var ___eqNullableValueField = System.Nullable.Equals(
-            this.NullableValueField,
-            that.NullableValueField
-        );
+        var ___eqNullableValueField =
+            this.NullableValueField.HasValue == that.NullableValueField.HasValue;
+        if (___eqNullableValueField && this.NullableValueField.HasValue)
+        {
+            var ___valA0 = this.NullableValueField.GetValueOrDefault();
+            var ___valB0 = that.NullableValueField.GetValueOrDefault();
+            var ___out1 = ___valA0.Equals(___valB0);
+            ___eqNullableValueField = ___out1;
+        }
         var ___eqNullableReferenceField =
             this.NullableReferenceField == null
                 ? that.NullableReferenceField == null
@@ -355,22 +366,8 @@ partial struct PublicTable : System.IEquatable<PublicTable>, SpacetimeDB.BSATN.I
         return that is PublicTable t && Equals(t);
     }
 
-    public static bool operator ==(PublicTable this_, PublicTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(PublicTable this_, PublicTable that) => this_.Equals(that);
 
-    public static bool operator !=(PublicTable this_, PublicTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(PublicTable this_, PublicTable that) => !this_.Equals(that);
 #nullable restore
 } // PublicTable

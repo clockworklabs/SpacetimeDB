@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@MyAuth
 {
     public sealed partial class RemoteTables
     {
-        public sealed class ScheduleResultHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, ScheduleResult>
+        public sealed class ScheduleResultHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, ScheduleResult, uint>
         {
             public override string RemoteTableName => "auth_data.schedule_result";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("auth_data", "schedule_result");
@@ -21,9 +21,11 @@ namespace SpacetimeDB.Types.@MyAuth
 
             public sealed class JobIdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(ScheduleResult row) => row.JobId;
+                protected override uint GetKey(in ScheduleResult row) => row.JobId;
 
                 public JobIdUniqueIndex(ScheduleResultHandle table) : base(table) { }
+
+                public ScheduleResult? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly JobIdUniqueIndex JobId;
@@ -33,7 +35,7 @@ namespace SpacetimeDB.Types.@MyAuth
                 JobId = new(this);
             }
 
-            protected override object GetPrimaryKey(ScheduleResult row) => row.JobId;
+            protected override uint GetPrimaryKey(in ScheduleResult row) => row.JobId;
         }
 
         public readonly ScheduleResultHandle ScheduleResult;

@@ -19,7 +19,7 @@ namespace SpacetimeDB.Types
 
             public sealed class LevelIndex : BTreeIndexBase<ulong>
             {
-                protected override ulong GetKey(PlayerLevel row) => row.Level;
+                protected override ulong GetKey(in PlayerLevel row) => row.Level;
 
                 public LevelIndex(PlayerLevelHandle table) : base(table) { }
             }
@@ -28,9 +28,11 @@ namespace SpacetimeDB.Types
 
             public sealed class PlayerIdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(PlayerLevel row) => row.PlayerId;
+                protected override ulong GetKey(in PlayerLevel row) => row.PlayerId;
 
                 public PlayerIdUniqueIndex(PlayerLevelHandle table) : base(table) { }
+
+                public PlayerLevel? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PlayerIdUniqueIndex PlayerId;

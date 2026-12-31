@@ -13,15 +13,17 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class EqualityProductHandle : RemoteTableHandle<EventContext, EqualityProduct>
+        public sealed class EqualityProductHandle : RemoteTableHandle<EventContext, EqualityProduct, uint>
         {
             public override string RemoteTableName => "equality_product";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(EqualityProduct row) => row.Id;
+                protected override uint GetKey(in EqualityProduct row) => row.Id;
 
                 public IdUniqueIndex(EqualityProductHandle table) : base(table) { }
+
+                public EqualityProduct? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -31,7 +33,7 @@ namespace SpacetimeDB.Types
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(EqualityProduct row) => row.Id;
+            protected override uint GetPrimaryKey(in EqualityProduct row) => row.Id;
         }
 
         public readonly EqualityProductHandle EqualityProduct;

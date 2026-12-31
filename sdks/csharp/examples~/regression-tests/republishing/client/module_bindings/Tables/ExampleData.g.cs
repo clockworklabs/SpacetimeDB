@@ -13,15 +13,17 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class ExampleDataHandle : RemoteTableHandle<EventContext, ExampleData>
+        public sealed class ExampleDataHandle : RemoteTableHandle<EventContext, ExampleData, uint>
         {
             public override string RemoteTableName => "example_data";
 
             public sealed class PrimaryUniqueIndex : UniqueIndexBase<uint>
             {
-                protected override uint GetKey(ExampleData row) => row.Primary;
+                protected override uint GetKey(in ExampleData row) => row.Primary;
 
                 public PrimaryUniqueIndex(ExampleDataHandle table) : base(table) { }
+
+                public ExampleData? Find(uint value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly PrimaryUniqueIndex Primary;
@@ -31,7 +33,7 @@ namespace SpacetimeDB.Types
                 Primary = new(this);
             }
 
-            protected override object GetPrimaryKey(ExampleData row) => row.Primary;
+            protected override uint GetPrimaryKey(in ExampleData row) => row.Primary;
         }
 
         public readonly ExampleDataHandle ExampleData;

@@ -8,6 +8,17 @@ using System.Diagnostics;
 
 internal static class Util
 {
+    /// <summary>
+    /// Combine two 64-bit hashes. Plain integer arithmetic only, so Burst can compile it.
+    /// </summary>
+    public static ulong CombineHash(ulong a, ulong b) =>
+        unchecked(a ^ (b + 0x9E3779B97F4A7C15UL + (a << 6) + (a >> 2)));
+
+    /// <summary>
+    /// Fold a 64-bit hash into an <see cref="int"/>.
+    /// </summary>
+    public static int FoldHash(ulong h) => unchecked((int)(h ^ (h >> 32)));
+
     public static Span<byte> AsBytes<T>(ref T val)
         where T : struct => MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref val, 1));
 
@@ -132,6 +143,16 @@ public readonly record struct ConnectionId
 
     internal ConnectionId(U128 v) => value = v;
 
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public bool Equals(ConnectionId other) => value.Equals(other.value);
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override int GetHashCode() => value.GetHashCode();
+
     /// <summary>
     /// Create a ConnectionId from a LITTLE-ENDIAN byte array.
     ///
@@ -245,6 +266,16 @@ public readonly record struct Identity : IEquatable<Identity>, IComparable, ICom
 
     internal Identity(U256 val) => value = val;
 
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public bool Equals(Identity other) => value.Equals(other.value);
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override int GetHashCode() => value.GetHashCode();
+
     /// <summary>
     /// Create an Identity from a LITTLE-ENDIAN byte array.
     ///
@@ -353,6 +384,17 @@ public record struct Timestamp(long MicrosecondsSinceUnixEpoch)
     : IStructuralReadWrite,
         IComparable<Timestamp>
 {
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public readonly bool Equals(Timestamp other) =>
+        MicrosecondsSinceUnixEpoch == other.MicrosecondsSinceUnixEpoch;
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override readonly int GetHashCode() => MicrosecondsSinceUnixEpoch.GetHashCode();
+
     public static implicit operator DateTimeOffset(Timestamp t) =>
         DateTimeOffset.UnixEpoch.AddTicks(t.MicrosecondsSinceUnixEpoch * Util.TicksPerMicrosecond);
 
@@ -456,6 +498,16 @@ public record struct Timestamp(long MicrosecondsSinceUnixEpoch)
 [StructLayout(LayoutKind.Sequential)]
 public record struct TimeDuration(long Microseconds) : IStructuralReadWrite
 {
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public readonly bool Equals(TimeDuration other) => Microseconds == other.Microseconds;
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override readonly int GetHashCode() => Microseconds.GetHashCode();
+
     public static readonly TimeDuration ZERO = new(0);
 
     /// <summary>

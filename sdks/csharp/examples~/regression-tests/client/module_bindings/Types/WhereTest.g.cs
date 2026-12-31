@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_WhereTest) && !SPACETIME_CLASS_WhereTest
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct WhereTest
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "value")]
+        public uint Value;
+        [DataMember(Name = "name")]
+        public string Name;
+
+        public WhereTest(
+            uint Id,
+            uint Value,
+            string Name
+        )
+        {
+            this.Id = Id;
+            this.Value = Value;
+            this.Name = Name;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class WhereTest
@@ -36,4 +60,5 @@ namespace SpacetimeDB.Types
             this.Name = "";
         }
     }
+#endif
 }

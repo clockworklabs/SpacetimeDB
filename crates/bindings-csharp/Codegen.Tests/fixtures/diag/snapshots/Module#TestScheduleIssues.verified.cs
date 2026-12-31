@@ -117,22 +117,10 @@ partial struct TestScheduleIssues
         return that is TestScheduleIssues t && Equals(t);
     }
 
-    public static bool operator ==(TestScheduleIssues this_, TestScheduleIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestScheduleIssues this_, TestScheduleIssues that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestScheduleIssues this_, TestScheduleIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestScheduleIssues this_, TestScheduleIssues that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestScheduleIssues

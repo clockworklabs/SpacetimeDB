@@ -91,22 +91,10 @@ partial struct TestIndexIssues
         return that is TestIndexIssues t && Equals(t);
     }
 
-    public static bool operator ==(TestIndexIssues this_, TestIndexIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestIndexIssues this_, TestIndexIssues that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestIndexIssues this_, TestIndexIssues that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestIndexIssues this_, TestIndexIssues that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestIndexIssues

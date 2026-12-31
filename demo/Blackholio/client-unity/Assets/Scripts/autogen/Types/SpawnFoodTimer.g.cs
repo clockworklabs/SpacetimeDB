@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_SpawnFoodTimer) && !SPACETIME_CLASS_SpawnFoodTimer
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct SpawnFoodTimer
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+
+        public SpawnFoodTimer(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class SpawnFoodTimer
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.ScheduledAt = null!;
         }
     }
+#endif
 }

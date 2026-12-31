@@ -13,24 +13,28 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class AccountHandle : RemoteTableHandle<EventContext, Account>
+        public sealed class AccountHandle : RemoteTableHandle<EventContext, Account, ulong>
         {
             public override string RemoteTableName => "account";
 
             public sealed class IdUniqueIndex : UniqueIndexBase<ulong>
             {
-                protected override ulong GetKey(Account row) => row.Id;
+                protected override ulong GetKey(in Account row) => row.Id;
 
                 public IdUniqueIndex(AccountHandle table) : base(table) { }
+
+                public Account? Find(ulong value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
 
             public sealed class IdentityUniqueIndex : UniqueIndexBase<SpacetimeDB.Identity>
             {
-                protected override SpacetimeDB.Identity GetKey(Account row) => row.Identity;
+                protected override SpacetimeDB.Identity GetKey(in Account row) => row.Identity;
 
                 public IdentityUniqueIndex(AccountHandle table) : base(table) { }
+
+                public Account? Find(SpacetimeDB.Identity value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdentityUniqueIndex Identity;
@@ -41,7 +45,7 @@ namespace SpacetimeDB.Types
                 Identity = new(this);
             }
 
-            protected override object GetPrimaryKey(Account row) => row.Id;
+            protected override ulong GetPrimaryKey(in Account row) => row.Id;
         }
 
         public readonly AccountHandle Account;

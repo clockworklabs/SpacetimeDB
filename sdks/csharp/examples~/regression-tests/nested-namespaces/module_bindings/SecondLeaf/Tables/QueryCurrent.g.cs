@@ -13,7 +13,7 @@ namespace SpacetimeDB.Types.@SecondLeaf
 {
     public sealed partial class RemoteTables
     {
-        public sealed class QueryCurrentHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User>
+        public sealed class QueryCurrentHandle : RemoteTableHandle<global::SpacetimeDB.Types.EventContext, User, int>
         {
             public override string RemoteTableName => "second_data.query_current";
             internal static readonly global::SpacetimeDB.SqlTableName SqlName = new global::SpacetimeDB.SqlTableName("second_data", "query_current");
@@ -21,9 +21,11 @@ namespace SpacetimeDB.Types.@SecondLeaf
 
             public sealed class IdUniqueIndex : UniqueIndexBase<int>
             {
-                protected override int GetKey(User row) => row.Id;
+                protected override int GetKey(in User row) => row.Id;
 
                 public IdUniqueIndex(QueryCurrentHandle table) : base(table) { }
+
+                public User? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly IdUniqueIndex Id;
@@ -33,7 +35,7 @@ namespace SpacetimeDB.Types.@SecondLeaf
                 Id = new(this);
             }
 
-            protected override object GetPrimaryKey(User row) => row.Id;
+            protected override int GetPrimaryKey(in User row) => row.Id;
         }
 
         public readonly QueryCurrentHandle QueryCurrent;

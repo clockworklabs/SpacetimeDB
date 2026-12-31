@@ -35,27 +35,29 @@ public partial class ReconnectTests
         public ReducerEvent<Args>? ReducerEvent;
     }
 
-    public sealed class TestTable : RemoteTableHandle<Context, Row>
+    /// <summary>A table whose primary key is <see cref="Row.Id"/>.</summary>
+    public sealed class KeyedTable : RemoteTableHandle<Context, Row, uint>
     {
-        private readonly string name;
-        private readonly bool primaryKey;
-        public override string RemoteTableName => name;
-        protected override object? GetPrimaryKey(Row row) => primaryKey ? row.Id : null;
-        public TestTable(IDbConnection conn, string name, bool primaryKey) : base(conn)
-        {
-            this.name = name;
-            this.primaryKey = primaryKey;
-        }
+        public override string RemoteTableName => "keyed";
+        protected override uint GetPrimaryKey(in Row row) => row.Id;
+        public KeyedTable(IDbConnection conn) : base(conn) { }
+    }
+
+    /// <summary>A table without a primary key.</summary>
+    public sealed class UnkeyedTable : RemoteTableHandle<Context, Row>
+    {
+        public override string RemoteTableName => "unkeyed";
+        public UnkeyedTable(IDbConnection conn) : base(conn) { }
     }
 
     public sealed class Tables : RemoteTablesBase
     {
-        public readonly TestTable Keyed;
-        public readonly TestTable Unkeyed;
+        public readonly KeyedTable Keyed;
+        public readonly UnkeyedTable Unkeyed;
         public Tables(IDbConnection conn)
         {
-            AddTable(Keyed = new(conn, "keyed", true));
-            AddTable(Unkeyed = new(conn, "unkeyed", false));
+            AddTable(Keyed = new(conn));
+            AddTable(Unkeyed = new(conn));
         }
     }
 
@@ -554,6 +556,111 @@ public partial class ReconnectTests
         Pump(conn, () => unkeyed.Applied == 2);
         Assert.Equal("new", observedOtherTable);
         Assert.Equal(new[] { "delete:old", "insert:new" }, changes.OrderBy(x => x));
+    }
+
+    [Fact]
+    public void OnBeforeDeleteSeesDeletedRowsStillCached()
+    {
+        using var conn = Create();
+        Establish(conn);
+        var keyed = Subscribe(conn);
+        Apply(conn, keyed, Query("keyed", new Row { Id = 1, Value = "old" }, new Row { Id = 2 }));
+        var unkeyed = Subscribe(conn, "SELECT * FROM unkeyed");
+        Apply(conn, unkeyed, Query("unkeyed", new Row { Id = 1, Value = "old" }));
+        var beforeDeletes = new List<string>();
+        conn.Db.Keyed.OnBeforeDelete += (_, row) => beforeDeletes.Add($"keyed:{row.Id}:{conn.Db.Keyed.Iter().Any(r => r.Id == row.Id)}");
+        conn.Db.Unkeyed.OnBeforeDelete += (_, row) => beforeDeletes.Add($"unkeyed:{row.Value}:{conn.Db.Unkeyed.Iter().Any(r => r.Value == row.Value)}");
+        Drop(conn);
+        Retry(conn);
+        Establish(conn);
+        conn.Socket.Receive(new ServerMessage.SubscribeBatchApplied(new(Batch(conn).RequestId, new()
+        {
+            new(keyed.Id, new SubscribeSetOutcome.Applied(Query("keyed", new Row { Id = 1, Value = "new" }))),
+            new(unkeyed.Id, new SubscribeSetOutcome.Applied(Query("unkeyed", new Row { Id = 1, Value = "new" })))
+        })));
+        Pump(conn, () => unkeyed.Applied == 2);
+        // Row 1 of `keyed` is updated, not deleted.
+        Assert.Equal(new[] { "keyed:2:True", "unkeyed:old:True" }, beforeDeletes.OrderBy(x => x));
+    }
+
+    [Theory]
+    [InlineData(RemoteTableHandleBase<Context, Row>.MaxReusedUpdateRows, true)]
+    [InlineData(RemoteTableHandleBase<Context, Row>.MaxReusedUpdateRows + 1, false)]
+    public void AppliedUpdatesAreReusedUpToTheLimit(int rows, bool reused)
+    {
+        using var conn = Create();
+        IRemoteTableHandle table = conn.Db.Keyed;
+        var context = new Context();
+        void ApplyUpdate(IParsedTableUpdate update)
+        {
+            table.PreApply(context, update);
+            table.Apply(context, update);
+            table.PostApply(context);
+            table.ReleaseParsedTableUpdate(update);
+        }
+
+        var first = (RemoteTableHandleBase<Context, Row>.ParsedTableUpdate)table.MakeParsedTableUpdate();
+        first.Reserve(rows, 0);
+        for (var i = 0u; i < rows; i++)
+        {
+            first.Insert(new Row { Id = i });
+        }
+        ApplyUpdate(first);
+        Assert.Equal(rows, conn.Db.Keyed.Count);
+
+        var second = (RemoteTableHandleBase<Context, Row>.ParsedTableUpdate)table.MakeParsedTableUpdate();
+        Assert.Equal(reused, ReferenceEquals(first, second));
+        // If the first update's inserts were still in it, they would put row 0 back.
+        second.Reserve(0, 1);
+        second.Delete(new Row { Id = 0 });
+        ApplyUpdate(second);
+        Assert.Equal(rows - 1, conn.Db.Keyed.Count);
+    }
+
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("rejected")]
+    public void UpdatesOfDroppedMessagesAreGivenBack(string how)
+    {
+        using var conn = Create();
+        Establish(conn);
+        IRemoteTableHandle table = conn.Db.Keyed;
+        var handle = Subscribe(conn);
+        // The next message for the table is parsed into this update.
+        var update = table.MakeParsedTableUpdate();
+        table.ReleaseParsedTableUpdate(update);
+
+        var rows = Query("keyed", new Row { Id = 1 });
+        if (how == "disconnect")
+        {
+            var sent = conn.Socket.Sent.OfType<ClientMessage.Subscribe>().Last().Subscribe_;
+            conn.Socket.Receive(new ServerMessage.SubscribeApplied(new(sent.RequestId, handle.Id, rows)));
+        }
+        else
+        {
+            // A replay batch nobody asked for.
+            conn.Socket.Receive(new ServerMessage.SubscribeBatchApplied(new(123, new() { new(handle.Id, new SubscribeSetOutcome.Applied(rows)) })));
+        }
+        var timer = Stopwatch.StartNew();
+        while (!conn.HasMessageToApply && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(1);
+        }
+        Assert.True(conn.HasMessageToApply);
+
+        if (how == "disconnect")
+        {
+            // Empties the apply queue.
+            conn.Disconnect();
+        }
+        else
+        {
+            // Fails the connection without applying the rows.
+            conn.FrameTick();
+        }
+
+        Assert.Equal(0, conn.Db.Keyed.Count);
+        Assert.Same(update, table.MakeParsedTableUpdate());
     }
 
     [Theory]

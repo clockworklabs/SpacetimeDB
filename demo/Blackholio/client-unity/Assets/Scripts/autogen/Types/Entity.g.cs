@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Entity) && !SPACETIME_CLASS_Entity
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Entity
+    {
+        [DataMember(Name = "entity_id")]
+        public int EntityId;
+        [DataMember(Name = "position")]
+        public DbVector2 Position;
+        [DataMember(Name = "mass")]
+        public int Mass;
+
+        public Entity(
+            int EntityId,
+            DbVector2 Position,
+            int Mass
+        )
+        {
+            this.EntityId = EntityId;
+            this.Position = Position;
+            this.Mass = Mass;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Entity
@@ -36,4 +60,5 @@ namespace SpacetimeDB.Types
             this.Position = new();
         }
     }
+#endif
 }

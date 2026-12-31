@@ -89,22 +89,10 @@ partial struct TestAutoIncNotInteger
         return that is TestAutoIncNotInteger t && Equals(t);
     }
 
-    public static bool operator ==(TestAutoIncNotInteger this_, TestAutoIncNotInteger that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestAutoIncNotInteger this_, TestAutoIncNotInteger that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestAutoIncNotInteger this_, TestAutoIncNotInteger that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestAutoIncNotInteger this_, TestAutoIncNotInteger that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestAutoIncNotInteger

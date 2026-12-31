@@ -186,6 +186,9 @@ public static class Utils
                 "System.Collections.Generic.IEnumerable<T>" => $"SpacetimeDB.BSATN.List",
                 // If we're here, then this is nullable *value* type like `int?`.
                 "System.Nullable<T>" => $"SpacetimeDB.BSATN.ValueOption",
+                // Unity's native collections, used by Burst-compatible client types.
+                UnsafeTextUse.UnityName => UnsafeTextUse.BSATNType,
+                UnsafeListUse.UnityName => UnsafeListUse.BSATNType,
                 var name when name.StartsWith("System.") => throw new InvalidOperationException(
                     $"Unsupported system type {name}"
                 ),

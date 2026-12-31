@@ -9,6 +9,34 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types.@class
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ReducerJob) && !SPACETIME_CLASS_ReducerJob
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ReducerJob
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "job_id")]
+        public uint JobId;
+        [DataMember(Name = "due")]
+        public SpacetimeDB.ScheduleAt Due;
+        [DataMember(Name = "payload")]
+        public uint Payload;
+
+        public ReducerJob(
+            ulong Id,
+            uint JobId,
+            SpacetimeDB.ScheduleAt Due,
+            uint Payload
+        )
+        {
+            this.Id = Id;
+            this.JobId = JobId;
+            this.Due = Due;
+            this.Payload = Payload;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ReducerJob
@@ -40,4 +68,5 @@ namespace SpacetimeDB.Types.@class
             this.Due = null!;
         }
     }
+#endif
 }

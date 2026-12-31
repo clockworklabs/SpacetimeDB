@@ -16,6 +16,16 @@ public readonly record struct Uuid : IEquatable<Uuid>, IComparable, IComparable<
 
     public Uuid(U128 val) => value = val;
 
+    // Equals and GetHashCode are written by hand instead of synthesized by the record so that Burst can
+    // compile them: the synthesized members go through EqualityComparer<T>.Default, which Burst rejects.
+    // This lets the type be a key in Unity native containers such as NativeHashMap.
+
+    /// <inheritdoc cref="IEquatable{T}.Equals(T)" />
+    public bool Equals(Uuid other) => value.Equals(other.value);
+
+    /// <inheritdoc cref="object.GetHashCode()" />
+    public override int GetHashCode() => value.GetHashCode();
+
     /// <summary>
     /// The nil <see cref="Uuid"/> (all bits set to zero).
     /// </summary>

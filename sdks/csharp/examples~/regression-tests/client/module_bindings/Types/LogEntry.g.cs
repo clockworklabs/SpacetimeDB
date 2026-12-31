@@ -9,6 +9,26 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_LogEntry) && !SPACETIME_CLASS_LogEntry
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct LogEntry
+    {
+        [DataMember(Name = "message")]
+        public string Message;
+        [DataMember(Name = "timestamp")]
+        public ulong Timestamp;
+
+        public LogEntry(
+            string Message,
+            ulong Timestamp
+        )
+        {
+            this.Message = Message;
+            this.Timestamp = Timestamp;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class LogEntry
@@ -32,4 +52,5 @@ namespace SpacetimeDB.Types
             this.Message = "";
         }
     }
+#endif
 }

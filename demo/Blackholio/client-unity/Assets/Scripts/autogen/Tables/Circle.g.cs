@@ -13,22 +13,24 @@ namespace SpacetimeDB.Types
 {
     public sealed partial class RemoteTables
     {
-        public sealed class CircleHandle : RemoteTableHandle<EventContext, Circle>
+        public sealed class CircleHandle : RemoteTableHandle<EventContext, Circle, int>
         {
             public override string RemoteTableName => "circle";
 
             public sealed class EntityIdUniqueIndex : UniqueIndexBase<int>
             {
-                protected override int GetKey(Circle row) => row.EntityId;
+                protected override int GetKey(in Circle row) => row.EntityId;
 
                 public EntityIdUniqueIndex(CircleHandle table) : base(table) { }
+
+                public Circle? Find(int value) => TryFind(value, out var row) ? row : null;
             }
 
             public readonly EntityIdUniqueIndex EntityId;
 
             public sealed class PlayerIdIndex : BTreeIndexBase<int>
             {
-                protected override int GetKey(Circle row) => row.PlayerId;
+                protected override int GetKey(in Circle row) => row.PlayerId;
 
                 public PlayerIdIndex(CircleHandle table) : base(table) { }
             }
@@ -41,7 +43,7 @@ namespace SpacetimeDB.Types
                 PlayerId = new(this);
             }
 
-            protected override object GetPrimaryKey(Circle row) => row.EntityId;
+            protected override int GetPrimaryKey(in Circle row) => row.EntityId;
         }
 
         public readonly CircleHandle Circle;

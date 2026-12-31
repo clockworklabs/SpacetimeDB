@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_EqualityOrder) && !SPACETIME_CLASS_EqualityOrder
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct EqualityOrder
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+        [DataMember(Name = "customer_name")]
+        public string? CustomerName;
+        [DataMember(Name = "items")]
+        public System.Collections.Generic.List<ProductItem>? Items;
+
+        public EqualityOrder(
+            uint Id,
+            string? CustomerName,
+            System.Collections.Generic.List<ProductItem>? Items
+        )
+        {
+            this.Id = Id;
+            this.CustomerName = CustomerName;
+            this.Items = Items;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class EqualityOrder
@@ -35,4 +59,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

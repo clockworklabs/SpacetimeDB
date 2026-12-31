@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_MyLog) && !SPACETIME_CLASS_MyLog
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct MyLog
+    {
+        [DataMember(Name = "msg")]
+        public SpacetimeDB.Result<MyTable, string> Msg;
+
+        public MyLog(SpacetimeDB.Result<MyTable, string> Msg)
+        {
+            this.Msg = Msg;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class MyLog
@@ -26,4 +40,5 @@ namespace SpacetimeDB.Types
             this.Msg = default!;
         }
     }
+#endif
 }

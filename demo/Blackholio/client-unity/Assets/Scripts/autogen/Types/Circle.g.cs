@@ -9,6 +9,38 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Circle) && !SPACETIME_CLASS_Circle
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Circle
+    {
+        [DataMember(Name = "entity_id")]
+        public int EntityId;
+        [DataMember(Name = "player_id")]
+        public int PlayerId;
+        [DataMember(Name = "direction")]
+        public DbVector2 Direction;
+        [DataMember(Name = "speed")]
+        public float Speed;
+        [DataMember(Name = "last_split_time")]
+        public SpacetimeDB.Timestamp LastSplitTime;
+
+        public Circle(
+            int EntityId,
+            int PlayerId,
+            DbVector2 Direction,
+            float Speed,
+            SpacetimeDB.Timestamp LastSplitTime
+        )
+        {
+            this.EntityId = EntityId;
+            this.PlayerId = PlayerId;
+            this.Direction = Direction;
+            this.Speed = Speed;
+            this.LastSplitTime = LastSplitTime;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Circle
@@ -44,4 +76,5 @@ namespace SpacetimeDB.Types
             this.Direction = new();
         }
     }
+#endif
 }

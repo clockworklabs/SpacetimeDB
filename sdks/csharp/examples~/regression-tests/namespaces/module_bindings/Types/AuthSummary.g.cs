@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_AuthSummary) && !SPACETIME_CLASS_AuthSummary
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct AuthSummary
+    {
+        [DataMember(Name = "score")]
+        public uint Score;
+
+        public AuthSummary(uint Score)
+        {
+            this.Score = Score;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class AuthSummary
@@ -25,4 +39,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

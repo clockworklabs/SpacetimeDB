@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ScheduledTask) && !SPACETIME_CLASS_ScheduledTask
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ScheduledTask
+    {
+        [DataMember(Name = "id")]
+        public ulong Id;
+        [DataMember(Name = "task_name")]
+        public string TaskName;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+
+        public ScheduledTask(
+            ulong Id,
+            string TaskName,
+            SpacetimeDB.ScheduleAt ScheduledAt
+        )
+        {
+            this.Id = Id;
+            this.TaskName = TaskName;
+            this.ScheduledAt = ScheduledAt;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ScheduledTask
@@ -37,4 +61,5 @@ namespace SpacetimeDB.Types
             this.ScheduledAt = null!;
         }
     }
+#endif
 }

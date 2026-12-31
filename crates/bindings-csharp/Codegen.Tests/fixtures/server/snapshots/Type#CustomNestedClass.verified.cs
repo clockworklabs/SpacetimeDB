@@ -117,7 +117,13 @@ partial class CustomNestedClass
         var ___hashNestedNullableClass =
             NestedNullableClass == null ? 0 : NestedNullableClass.GetHashCode();
         var ___hashNestedEnum = NestedEnum.GetHashCode();
-        var ___hashNestedNullableEnum = NestedNullableEnum.GetHashCode();
+        var ___hashNestedNullableEnum = 0;
+        if (NestedNullableEnum.HasValue)
+        {
+            var ___val0 = NestedNullableEnum.GetValueOrDefault();
+            var ___out1 = ___val0.GetHashCode();
+            ___hashNestedNullableEnum = ___out1;
+        }
         var ___hashNestedTaggedEnum = NestedTaggedEnum == null ? 0 : NestedTaggedEnum.GetHashCode();
         var ___hashNestedNullableTaggedEnum =
             NestedNullableTaggedEnum == null ? 0 : NestedNullableTaggedEnum.GetHashCode();
@@ -152,10 +158,15 @@ partial class CustomNestedClass
                 ? that.NestedNullableClass == null
                 : this.NestedNullableClass.Equals(that.NestedNullableClass);
         var ___eqNestedEnum = this.NestedEnum == that.NestedEnum;
-        var ___eqNestedNullableEnum = System.Nullable.Equals(
-            this.NestedNullableEnum,
-            that.NestedNullableEnum
-        );
+        var ___eqNestedNullableEnum =
+            this.NestedNullableEnum.HasValue == that.NestedNullableEnum.HasValue;
+        if (___eqNestedNullableEnum && this.NestedNullableEnum.HasValue)
+        {
+            var ___valA0 = this.NestedNullableEnum.GetValueOrDefault();
+            var ___valB0 = that.NestedNullableEnum.GetValueOrDefault();
+            var ___out1 = ___valA0 == ___valB0;
+            ___eqNestedNullableEnum = ___out1;
+        }
         var ___eqNestedTaggedEnum =
             this.NestedTaggedEnum == null
                 ? that.NestedTaggedEnum == null

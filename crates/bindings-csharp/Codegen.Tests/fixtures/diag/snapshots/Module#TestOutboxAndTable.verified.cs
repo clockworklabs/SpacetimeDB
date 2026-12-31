@@ -66,22 +66,10 @@ partial struct TestOutboxAndTable
         return that is TestOutboxAndTable t && Equals(t);
     }
 
-    public static bool operator ==(TestOutboxAndTable this_, TestOutboxAndTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestOutboxAndTable this_, TestOutboxAndTable that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestOutboxAndTable this_, TestOutboxAndTable that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestOutboxAndTable this_, TestOutboxAndTable that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestOutboxAndTable

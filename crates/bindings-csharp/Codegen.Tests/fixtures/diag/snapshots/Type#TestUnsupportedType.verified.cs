@@ -121,22 +121,10 @@ partial struct TestUnsupportedType
         return that is TestUnsupportedType t && Equals(t);
     }
 
-    public static bool operator ==(TestUnsupportedType this_, TestUnsupportedType that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(TestUnsupportedType this_, TestUnsupportedType that) =>
+        this_.Equals(that);
 
-    public static bool operator !=(TestUnsupportedType this_, TestUnsupportedType that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(TestUnsupportedType this_, TestUnsupportedType that) =>
+        !this_.Equals(that);
 #nullable restore
 } // TestUnsupportedType

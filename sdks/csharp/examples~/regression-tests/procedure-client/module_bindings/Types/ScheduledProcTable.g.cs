@@ -9,6 +9,38 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ScheduledProcTable) && !SPACETIME_CLASS_ScheduledProcTable
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ScheduledProcTable
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+        [DataMember(Name = "reducer_ts")]
+        public SpacetimeDB.Timestamp ReducerTs;
+        [DataMember(Name = "x")]
+        public byte X;
+        [DataMember(Name = "y")]
+        public byte Y;
+
+        public ScheduledProcTable(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt,
+            SpacetimeDB.Timestamp ReducerTs,
+            byte X,
+            byte Y
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+            this.ReducerTs = ReducerTs;
+            this.X = X;
+            this.Y = Y;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ScheduledProcTable
@@ -44,4 +76,5 @@ namespace SpacetimeDB.Types
             this.ScheduledAt = null!;
         }
     }
+#endif
 }

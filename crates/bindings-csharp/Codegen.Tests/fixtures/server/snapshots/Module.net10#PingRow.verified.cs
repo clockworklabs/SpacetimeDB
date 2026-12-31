@@ -88,22 +88,8 @@ partial struct PingRow : System.IEquatable<PingRow>, SpacetimeDB.BSATN.IStructur
         return that is PingRow t && Equals(t);
     }
 
-    public static bool operator ==(PingRow this_, PingRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return object.Equals(this_, that);
-        }
-        return this_.Equals(that);
-    }
+    public static bool operator ==(PingRow this_, PingRow that) => this_.Equals(that);
 
-    public static bool operator !=(PingRow this_, PingRow that)
-    {
-        if (((object?)this_) == null || ((object?)that) == null)
-        {
-            return !object.Equals(this_, that);
-        }
-        return !this_.Equals(that);
-    }
+    public static bool operator !=(PingRow this_, PingRow that) => !this_.Equals(that);
 #nullable restore
 } // PingRow

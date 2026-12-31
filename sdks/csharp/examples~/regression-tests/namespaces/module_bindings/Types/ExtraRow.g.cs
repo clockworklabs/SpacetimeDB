@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_ExtraRow) && !SPACETIME_CLASS_ExtraRow
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct ExtraRow
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+
+        public ExtraRow(uint Id)
+        {
+            this.Id = Id;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class ExtraRow
@@ -25,4 +39,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_Food) && !SPACETIME_CLASS_Food
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct Food
+    {
+        [DataMember(Name = "entity_id")]
+        public int EntityId;
+
+        public Food(int EntityId)
+        {
+            this.EntityId = EntityId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class Food
@@ -25,4 +39,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

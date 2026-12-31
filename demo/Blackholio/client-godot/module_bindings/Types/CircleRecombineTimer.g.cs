@@ -9,6 +9,30 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_CircleRecombineTimer) && !SPACETIME_CLASS_CircleRecombineTimer
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct CircleRecombineTimer
+    {
+        [DataMember(Name = "scheduled_id")]
+        public ulong ScheduledId;
+        [DataMember(Name = "scheduled_at")]
+        public SpacetimeDB.ScheduleAt ScheduledAt;
+        [DataMember(Name = "player_id")]
+        public int PlayerId;
+
+        public CircleRecombineTimer(
+            ulong ScheduledId,
+            SpacetimeDB.ScheduleAt ScheduledAt,
+            int PlayerId
+        )
+        {
+            this.ScheduledId = ScheduledId;
+            this.ScheduledAt = ScheduledAt;
+            this.PlayerId = PlayerId;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class CircleRecombineTimer
@@ -36,4 +60,5 @@ namespace SpacetimeDB.Types
             this.ScheduledAt = null!;
         }
     }
+#endif
 }

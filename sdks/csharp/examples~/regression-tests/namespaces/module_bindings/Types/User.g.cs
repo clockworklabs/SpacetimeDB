@@ -9,6 +9,20 @@ using System.Runtime.Serialization;
 
 namespace SpacetimeDB.Types
 {
+#if (SPACETIME_STRUCT_TYPES || SPACETIME_STRUCT_User) && !SPACETIME_CLASS_User
+    [SpacetimeDB.Type]
+    [DataContract]
+    public partial struct User
+    {
+        [DataMember(Name = "id")]
+        public uint Id;
+
+        public User(uint Id)
+        {
+            this.Id = Id;
+        }
+    }
+#else
     [SpacetimeDB.Type]
     [DataContract]
     public sealed partial class User
@@ -25,4 +39,5 @@ namespace SpacetimeDB.Types
         {
         }
     }
+#endif
 }

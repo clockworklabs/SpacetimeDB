@@ -28,6 +28,7 @@
     <PackageReference Include="SpacetimeDB.BSATN.Runtime" Version="2.19.*" />
 
     <InternalsVisibleTo Include="SpacetimeDB.Tests" />
+    <InternalsVisibleTo Include="PerformanceBenchmarks" />
   </ItemGroup>
 
 

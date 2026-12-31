@@ -88,7 +88,11 @@ macro_rules! declare_tests {
 }
 
 declare_tests! {
-    test_codegen_csharp => Csharp { namespace: "SpacetimeDB" },
+    test_codegen_csharp => Csharp {
+        namespace: "SpacetimeDB",
+        classes_only: false,
+        burst: false,
+    },
     test_codegen_typescript => TypeScript::default(),
     test_codegen_rust => Rust,
 }
@@ -525,6 +529,8 @@ fn csharp_client_for_typescript_submodule_compiles_and_runs() {
             typescript,
             &Csharp {
                 namespace: "SpacetimeDB",
+                classes_only: false,
+                burst: false,
             },
             &CodegenOptions::default(),
         ),
@@ -543,6 +549,26 @@ fn csharp_client_for_typescript_submodule_compiles_and_runs() {
 }
 
 fn compile_csharp_client(files: Vec<spacetimedb_codegen::OutputFile>, program: &str) {
+    let result = run_csharp_client(files, program, &[]);
+    assert!(
+        result.status.success(),
+        "generated client failed:\n{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+/// Builds and runs a C# client from `files` and `program`, with the preprocessor symbols in `defines`.
+fn run_csharp_client(
+    files: Vec<spacetimedb_codegen::OutputFile>,
+    program: &str,
+    defines: &[&str],
+) -> std::process::Output {
+    // Every client packs the same BSATN.Runtime and builds the same SDK project,
+    // so concurrent tests would write the same build outputs at once.
+    static DOTNET: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = DOTNET.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+
     let project = tempfile::tempdir().unwrap();
     for file in files {
         let path = project.path().join(file.filename);
@@ -595,6 +621,20 @@ fn compile_csharp_client(files: Vec<spacetimedb_codegen::OutputFile>, program: &
         );
     }
     fs_err::write(project.path().join("Program.cs"), program).unwrap();
+    // `--burst` bindings need the SDK's Unity-only native rows, which the SDK project doesn't compile
+    // outside Unity, and the SDK tests' stand-ins for Unity's collections.
+    let native_rows = if defines.contains(&NATIVE_ROWS) {
+        format!(
+            r#"<PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="{repo}/sdks/csharp/src/NativeRows.cs" />
+    <Compile Include="{repo}/sdks/csharp/tests~/NativeRows/UnityStandIns.cs" />
+  </ItemGroup>"#,
+            repo = repo.display()
+        )
+    } else {
+        String::new()
+    };
     fs_err::write(
         project.path().join("client.csproj"),
         format!(
@@ -605,24 +645,306 @@ fn compile_csharp_client(files: Vec<spacetimedb_codegen::OutputFile>, program: &
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <AssemblyName>SpacetimeDB.Tests</AssemblyName>
+    <DefineConstants>$(DefineConstants);{}</DefineConstants>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="{}/sdks/csharp/SpacetimeDB.ClientSDK.csproj" /></ItemGroup>
+  {native_rows}
 </Project>"#,
+            defines.join(";"),
             repo.display()
         ),
     )
     .unwrap();
-    let result = std::process::Command::new("dotnet")
+    std::process::Command::new("dotnet")
         .args(["run", "--project"])
         .arg(project.path().join("client.csproj"))
         .arg("-p:TreatWarningsAsErrors=true")
         .arg(format!("-p:RestorePackagesPath={}/packages", project.path().display()))
         .arg(format!("-p:RestoreConfigFile={}", config.display()))
         .output()
-        .expect("dotnet SDK is required for generated C# compilation");
+        .expect("dotnet SDK is required for generated C# compilation")
+}
+
+/// A module with a table of struct-eligible rows, a nested product type, and a recursive type.
+fn csharp_struct_test_module() -> ModuleDef {
+    use spacetimedb_lib::db::raw_def::v9::RawIndexAlgorithm;
+    use spacetimedb_lib::sats::{AlgebraicType, AlgebraicTypeRef};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    // The first type added gets ref 0, so `Node` can refer to itself.
+    let node = builder.add_algebraic_type(
+        [],
+        "Node",
+        AlgebraicType::product([
+            ("value", AlgebraicType::U32),
+            ("next", AlgebraicType::option(AlgebraicTypeRef(0).into())),
+        ]),
+        true,
+    );
+    assert_eq!(node, AlgebraicTypeRef(0));
+    let point = builder.add_algebraic_type(
+        [],
+        "Point",
+        AlgebraicType::product([("x", AlgebraicType::F32), ("y", AlgebraicType::F32)]),
+        true,
+    );
+    builder
+        .build_table_with_new_type(
+            "Item",
+            [
+                ("id", AlgebraicType::U64),
+                ("name", AlgebraicType::String),
+                ("pos", point.into()),
+                ("maybe_pos", AlgebraicType::option(point.into())),
+                ("tags", AlgebraicType::array(AlgebraicType::U32)),
+            ],
+            true,
+        )
+        .with_primary_key(0)
+        .with_unique_constraint(0)
+        .with_index(RawIndexAlgorithm::BTree { columns: 0.into() }, "item_id_idx", "id")
+        .finish();
+    // Table columns can't use recursive types, so `Node` is only a reducer argument.
+    builder.add_reducer(
+        "set_head",
+        spacetimedb_lib::sats::ProductType::from([("head", node.into())]),
+    );
+    builder.finish().try_into().unwrap()
+}
+
+fn csharp_struct_test_files() -> Vec<spacetimedb_codegen::OutputFile> {
+    generate(
+        &csharp_struct_test_module(),
+        &Csharp {
+            namespace: "SpacetimeDB",
+            classes_only: false,
+            burst: false,
+        },
+        &CodegenOptions::default(),
+    )
+}
+
+/// Checks, at run time, which of the test module's types are structs.
+fn csharp_struct_kinds_program(item: bool, point: bool) -> String {
+    format!(
+        r#"class Program {{ static void Main() {{
+            if (typeof(SpacetimeDB.Item).IsValueType != {item}) throw new System.Exception("Item");
+            if (typeof(SpacetimeDB.Point).IsValueType != {point}) throw new System.Exception("Point");
+            if (typeof(SpacetimeDB.Node).IsValueType) throw new System.Exception("Node must stay a class");
+        }} }}"#
+    )
+}
+
+#[test]
+fn csharp_classes_only_writes_no_struct_versions() {
+    let files = generate(
+        &csharp_struct_test_module(),
+        &Csharp {
+            namespace: "SpacetimeDB",
+            classes_only: true,
+            burst: false,
+        },
+        &CodegenOptions::default(),
+    );
+    let item = files.iter().find(|file| file.filename == "Types/Item.g.cs").unwrap();
+    assert!(item.code.contains("public sealed partial class Item"), "{}", item.code);
+    for file in &files {
+        assert!(!file.code.contains("#if"), "{}:\n{}", file.filename, file.code);
+    }
+}
+
+#[test]
+fn csharp_types_are_classes_by_default() {
+    compile_csharp_client(csharp_struct_test_files(), &csharp_struct_kinds_program(false, false));
+}
+
+#[test]
+fn csharp_struct_types_compile_and_round_trip() {
+    let program = r#"class Program { static void Main() {
+        if (!typeof(SpacetimeDB.Item).IsValueType) throw new System.Exception("Item must be a struct");
+        if (!typeof(SpacetimeDB.Point).IsValueType) throw new System.Exception("Point must be a struct");
+        if (typeof(SpacetimeDB.Node).IsValueType) throw new System.Exception("Node must stay a class");
+
+        var item = new SpacetimeDB.Item(
+            7, "seven", new SpacetimeDB.Point(1, 2), new SpacetimeDB.Point(3, 4),
+            new System.Collections.Generic.List<uint> { 5, 6 });
+        var bytes = SpacetimeDB.BSATN.IStructuralReadWrite.ToBytes(item);
+        var back = SpacetimeDB.BSATNHelpers.Decode<SpacetimeDB.Item>(bytes);
+        if (!back.Equals(item)) throw new System.Exception($"round trip: {back}");
+        if (back.MaybePos is not { } p || p.Y != 4) throw new System.Exception("MaybePos");
+        if (back.Tags.Count != 2 || back.Tags[1] != 6) throw new System.Exception("Tags");
+
+        var conn = new SpacetimeDB.DbConnection();
+        try {
+            // `Find` must return `Nullable<Item>` for a struct row: `HasValue` only exists there.
+            SpacetimeDB.Item? found = conn.Db.Item.Id.Find(7);
+            if (found.HasValue) throw new System.Exception("empty cache found a row");
+        } finally { conn.Disconnect(); }
+    } }"#;
+    compile_csharp_client_with(csharp_struct_test_files(), program, &["SPACETIME_STRUCT_TYPES"]);
+}
+
+#[test]
+fn csharp_struct_type_overrides() {
+    // A type-specific class override wins over the project-wide switch.
+    compile_csharp_client_with(
+        csharp_struct_test_files(),
+        &csharp_struct_kinds_program(true, false),
+        &["SPACETIME_STRUCT_TYPES", "SPACETIME_CLASS_Point"],
+    );
+    // A single type can be a struct without the project-wide switch.
+    compile_csharp_client_with(
+        csharp_struct_test_files(),
+        &csharp_struct_kinds_program(false, true),
+        &["SPACETIME_STRUCT_Point"],
+    );
+}
+
+#[test]
+fn csharp_recursive_type_forced_to_struct_is_a_compile_error() {
+    let result = run_csharp_client(
+        csharp_struct_test_files(),
+        "class Program { static void Main() {} }",
+        &["SPACETIME_STRUCT_Node"],
+    );
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!result.status.success(), "expected a compile error:\n{output}");
+    assert!(
+        output.contains("Node refers to itself, directly or through other types, so it can't be a struct"),
+        "expected the recursive-type #error:\n{output}"
+    );
+}
+
+/// The define Unity sets when `com.unity.collections` is installed, which `--burst` bindings need.
+const NATIVE_ROWS: &str = "SPACETIMEDB_UNITY_COLLECTIONS";
+
+#[test]
+fn csharp_burst_types_compile_round_trip_and_free() {
+    let files = generate(
+        &csharp_struct_test_module(),
+        &Csharp {
+            namespace: "SpacetimeDB",
+            classes_only: false,
+            burst: true,
+        },
+        &CodegenOptions::default(),
+    );
+    let program = r#"
+using SpacetimeDB;
+using Unity.Collections.LowLevel.Unsafe;
+
+class Program {
+    static UnsafeText Text(string s) =>
+        new SpacetimeDB.BSATN.UnsafeTextRW().Read(new System.IO.BinaryReader(new System.IO.MemoryStream(
+            SpacetimeDB.BSATN.IStructuralReadWrite.ToBytes(new SpacetimeDB.BSATN.String(), s))));
+
+    static void Main() {
+        if (!typeof(INativeRow).IsAssignableFrom(typeof(Item))) throw new System.Exception("Item must be a Burst struct");
+        if (!typeof(INativeRow).IsAssignableFrom(typeof(Point))) throw new System.Exception("Point must be a Burst struct");
+        if (typeof(Node).IsValueType) throw new System.Exception("Node must stay a class");
+
+        var before = Allocations.Count;
+        var tags = new UnsafeList<uint>(2, Unity.Collections.Allocator.Persistent);
+        tags.Add(5);
+        tags.Add(6);
+        var item = new Item(7, Text("seven"), new Point(1, 2), new Point(3, 4), tags);
+        var back = BSATNHelpers.Decode<Item>(SpacetimeDB.BSATN.IStructuralReadWrite.ToBytes(item));
+        if (!back.Equals(item)) throw new System.Exception($"round trip: {back}");
+        if (back.Name.ToString() != "seven") throw new System.Exception("Name");
+        if (back.MaybePos is not { } p || p.Y != 4) throw new System.Exception("MaybePos");
+        if (back.Tags.Length != 2 || back.Tags[1] != 6) throw new System.Exception("Tags");
+        NativeRow.Dispose(ref item);
+        NativeRow.Dispose(ref back);
+        if (Allocations.Count != before) throw new System.Exception($"{Allocations.Count - before} blocks leaked");
+
+        var conn = new DbConnection();
+        try {
+            Item? found = conn.Db.Item.Id.Find(7);
+            if (found.HasValue) throw new System.Exception("empty cache found a row");
+        } finally { conn.Disconnect(); }
+    }
+}"#;
+    compile_csharp_client_with(files, program, &[NATIVE_ROWS]);
+}
+
+/// Which types `--burst` makes Burst-compatible: those that every use allows.
+#[test]
+fn csharp_burst_types_exclude_types_that_cant_be_unmanaged() {
+    use spacetimedb_lib::sats::{AlgebraicType, AlgebraicTypeRef};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    let shared = builder.add_algebraic_type(
+        [],
+        "Shared",
+        AlgebraicType::product([("name", AlgebraicType::String)]),
+        true,
+    );
+    // A tagged enum is a class, so the `Shared` inside it would hold native memory that nothing frees.
+    builder.add_algebraic_type(
+        [],
+        "Choice",
+        AlgebraicType::sum([("shared", AlgebraicType::from(shared)), ("none", AlgebraicType::unit())]),
+        true,
+    );
+    let tables = [
+        (
+            "Plain",
+            AlgebraicType::product([
+                ("id", AlgebraicType::U32),
+                ("names", AlgebraicType::array(AlgebraicType::String)),
+            ]),
+        ),
+        ("UsesShared", AlgebraicType::product([("shared", shared.into())])),
+        (
+            "OptionalElements",
+            AlgebraicType::product([("xs", AlgebraicType::array(AlgebraicType::option(AlgebraicType::U32)))]),
+        ),
+        (
+            "UsesChoice",
+            AlgebraicType::product([("choice", AlgebraicTypeRef(1).into())]),
+        ),
+    ];
+    for (name, row) in tables {
+        builder
+            .build_table_with_new_type(name, row.into_product().unwrap(), true)
+            .finish();
+    }
+    let module: ModuleDef = builder.finish().try_into().unwrap();
+
+    let files = generate(
+        &module,
+        &Csharp {
+            namespace: "SpacetimeDB",
+            classes_only: false,
+            burst: true,
+        },
+        &CodegenOptions::default(),
+    );
+    let is_burst = |name: &str| {
+        let file = files
+            .iter()
+            .find(|file| file.filename == format!("Types/{name}.g.cs"))
+            .unwrap_or_else(|| panic!("no file for {name}"));
+        file.code.contains(&format!(
+            "public partial struct {name} : global::SpacetimeDB.INativeRow"
+        ))
+    };
+    assert!(is_burst("Plain"));
+    assert!(!is_burst("Shared"), "used by a tagged enum");
+    assert!(!is_burst("UsesShared"), "its field type isn't Burst-compatible");
+    assert!(!is_burst("OptionalElements"), "a list of options has no unmanaged form");
+    assert!(!is_burst("UsesChoice"), "tagged enums are classes");
+}
+
+fn compile_csharp_client_with(files: Vec<spacetimedb_codegen::OutputFile>, program: &str, defines: &[&str]) {
+    let result = run_csharp_client(files, program, defines);
     assert!(
         result.status.success(),
-        "generated client failed:\n{}\n{}",
+        "generated client with {defines:?} failed:\n{}\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
