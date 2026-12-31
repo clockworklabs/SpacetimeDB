@@ -865,7 +865,7 @@ function joinColony(): void {
   }
   const key = parseShareKey(raw);
   if (!key) {
-    showError('Use a raw key or a share link with #key=...');
+    showError('That link has no key. Paste the whole share link.');
     return;
   }
   history.replaceState(null, '', shareLink(key));

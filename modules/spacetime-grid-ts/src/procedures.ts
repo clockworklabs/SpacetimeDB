@@ -1,4 +1,3 @@
-// Pass `ctx.as.grid` from a reducer, or `tx.as.grid` inside `withTx`.
 import {
   t,
   SenderError,

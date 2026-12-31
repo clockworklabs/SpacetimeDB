@@ -41,11 +41,11 @@ $('btn-logout').addEventListener('click', () => window.auth?.logout());
 
 let state = null;
 let selectedUnitId = null;
-let reachableCache = null; // { entityId, cells: Set<"q,r"> } for Dijkstra reachability
-let attackableCache = null; // Set<"q,r"> within the selected unit's attack range
+let reachableCache = null; // { entityId, cells: Set<"q,r"> }
+let attackableCache = null; // Set<"q,r">
 // The unit is drawn along its path while its data already has the destination.
 const animatingUnits = new Map();
-const MS_PER_HEX = 110; // tune for snappiness
+const MS_PER_HEX = 110;
 let rafScheduled = false;
 function scheduleAnimFrame() {
   const hasWork = () =>
@@ -854,7 +854,6 @@ $('board-canvas').addEventListener('click', async e => {
           durationMs,
         });
         scheduleAnimFrame();
-        // Wait for the move animation to finish.
         await new Promise(r => setTimeout(r, durationMs));
       }
       const targetEnt = state.entities.find(en => en.id === targetId);

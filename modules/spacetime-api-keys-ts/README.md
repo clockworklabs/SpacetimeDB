@@ -4,8 +4,8 @@ Create and manage API keys for your SpacetimeDB application.
 
 Create keys with permissions and an expiration time, check them before an
 operation, and revoke or replace them when needed. Your application defines
-what each permission allows. Copy each key when you create or replace it;
-you cannot retrieve it later.
+what each permission allows. A key is shown only when you create or replace it,
+so copy it then.
 
 ## Install
 
@@ -89,9 +89,8 @@ export const uploadWithApiKey = spacetimedb.procedure(
 Return a denial from `withTx` and throw after it. Throwing inside rolls back the
 transaction, including the denial's audit row.
 
-`writeAuthorizedFile` represents the host application's protected mutation. It
-uses the verified subject from the key record as its owner. The generated
-client calls the host wrapper:
+`writeAuthorizedFile` stands for your own function, which saves the file under
+the key's owner. The generated client calls your procedure:
 
 ```ts
 const fileId = await conn.procedures.uploadWithApiKey({
@@ -112,8 +111,8 @@ scoped HTTP routes and one-time key delivery.
 ### Client operations
 
 `create_api_key` creates a key for the caller's SpacetimeDB identity and returns
-the raw key once. Only the hash and lookup prefix are stored. Deliver the key
-to its holder directly; do not log it.
+the raw key once. Only the hash and lookup prefix are stored. Give the key
+straight to its holder, and keep it out of logs.
 
 ```ts
 const { key } = await conn.procedures.apiKeys.createApiKey({
@@ -135,8 +134,8 @@ const { key } = await conn.procedures.apiKeys.createApiKey({
 
 - `create_api_key_for_subject` creates a key for a chosen owner subject.
 - `revoke_api_key_for_subject({ keyId, ownerSubject })` revokes any key.
-- `set_api_keys_config({ secret, retentionSeconds })` stores the operator
-  secret and how long usage rows and revoked or expired keys are kept (default
+- `set_api_keys_config({ secret, retentionSeconds })` stores the secret and how
+  long usage rows and revoked or expired keys are kept (default
   30 days, at least one hour).
 - `add_api_keys_admin({ identity })` and `remove_api_keys_admin({ identity })`
   manage the administrator allowlist. The last administrator cannot be
@@ -167,7 +166,7 @@ Private tables:
 
 - `api_key`: key hash, prefix, owner, scopes, status, expiration, timestamps.
 - `api_key_admin_identity`: submodule admins.
-- `api_key_config`: operator secret, derivation counter, and retention.
+- `api_key_config`: secret, key counter, and retention.
 - `api_key_usage`: audit rows for verification, creation, rotation, and
   revocation.
 
@@ -184,8 +183,7 @@ rows, 5,000 revoked keys, and 5,000 expired keys past the retention window.
 
 ## Security model
 
-- Key secrets are 256-bit HMAC-SHA256 outputs keyed by the operator secret
-  over a stored counter and the transaction timestamp.
+- Each key is a 256-bit HMAC-SHA256 output, made from the configured secret over a stored counter and the transaction timestamp.
 - Audit rows cover recognized keys, including wrong secrets for a known prefix
   and expired, revoked, and scope-denied keys. Malformed keys and unknown
   prefixes are rejected without an audit row.

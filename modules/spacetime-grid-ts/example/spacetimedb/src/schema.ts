@@ -83,7 +83,7 @@ export const AI_BOT_NAME = 'Computer';
 export const playerUnit = table(
   { name: 'player_unit', public: false },
   {
-    entityId: t.u64().primaryKey(), // FK into grid_entity.id
+    entityId: t.u64().primaryKey(),
     matchId: t.u64().index(),
     ownerUserId: t.string().index(),
     typeId: t.string().index(),

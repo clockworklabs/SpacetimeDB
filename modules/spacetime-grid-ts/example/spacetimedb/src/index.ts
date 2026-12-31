@@ -152,7 +152,7 @@ export const router = spacetimedb.httpRouter(
 
 // The grid is a square. Cells outside the hexagon are impassable.
 const GRID_RADIUS = 5;
-const GRID_DIAMETER = 2 * GRID_RADIUS + 1; // 11
+const GRID_DIAMETER = 2 * GRID_RADIUS + 1;
 const DEFAULT_COST = 1;
 
 // Waiting or Active matches per user.
@@ -245,7 +245,7 @@ export const createMatch = spacetimedb.procedure(
             });
             continue;
           }
-          if (spawnKeys.has(`${x},${y}`)) continue; // keep spawns clear
+          if (spawnKeys.has(`${x},${y}`)) continue;
           if (rand() < 0.14) {
             tx.db.grid.cellState.insert({
               id: 0n,

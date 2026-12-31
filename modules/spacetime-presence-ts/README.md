@@ -60,10 +60,9 @@ export default spacetimedb;
 ```
 
 `isRoomMember` and `roomIdsFor` stand for the host's own authorization. The
-subject can be any stable ID; applications with account authentication can
-use a verified session's user ID instead of the identity. See the
-[Presence Chat host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-presence-ts/example/spacetimedb) for authenticated
-subjects, typing scopes, and bounded cleanup.
+subject can be any stable ID, such as a signed-in user's ID. See the
+[Presence Chat host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-presence-ts/example/spacetimedb) for signed-in
+users and typing indicators.
 
 After generating bindings, send heartbeats through the host operation and
 subscribe to the host's view:

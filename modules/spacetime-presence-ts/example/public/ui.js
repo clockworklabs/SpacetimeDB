@@ -111,7 +111,7 @@ async function openAttachmentPreview(button) {
     showImageLightbox(src, name);
   } catch (err) {
     console.warn('attachment preview failed', err);
-    showError('Image preview failed.');
+    showError('Could not open the image.');
   }
 }
 
@@ -134,7 +134,7 @@ function showError(text) {
 }
 function reportAsync(label, promise) {
   Promise.resolve(promise).catch(err =>
-    showError(`${label} failed: ${err.message ?? err}`)
+    showError(`Could not ${label}: ${err.message ?? err}`)
   );
 }
 function resetAtMs(row) {
@@ -331,13 +331,13 @@ function renderThreadPanel() {
     .querySelectorAll('[data-thread-delete]')
     .forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm('Delete this thread message?')) return;
+        if (!confirm('Delete this reply?')) return;
         try {
           await window.chat.deleteThreadMessage(
             BigInt(btn.dataset.threadDelete)
           );
         } catch (err) {
-          showError(`thread delete failed: ${err.message ?? err}`);
+          showError(`Could not delete the reply: ${err.message ?? err}`);
         }
       });
     });
@@ -347,7 +347,7 @@ function setThreadEditTarget(messageId) {
   if (!target || !canEditMessage(target)) return;
   threadEditTargetId = messageId;
   $('threadInput').value = target.content || '';
-  $('threadInput').placeholder = 'Edit thread message';
+  $('threadInput').placeholder = 'Edit reply';
   $('threadInput').focus();
 }
 function clearThreadEditTarget() {
@@ -362,7 +362,7 @@ async function openRoom(roomId) {
   try {
     if (!myMemberships().includes(roomId)) await window.chat.joinRoom(roomId);
   } catch (err) {
-    showError(`open failed: ${err.message ?? err}`);
+    showError(`Could not open the channel: ${err.message ?? err}`);
     return;
   }
   leaveActiveRoom();
@@ -395,7 +395,7 @@ $('roomList').addEventListener('click', async e => {
       await window.chat.leaveRoom(roomId);
       if (state.activeRoomId === roomId) window.chat.setActiveRoom(null);
     } catch (err) {
-      showError(`leave failed: ${err.message ?? err}`);
+      showError(`Could not leave the channel: ${err.message ?? err}`);
     }
   }
 });
@@ -643,9 +643,9 @@ function renderMessages() {
       const mid = BigInt(btn.dataset.mid);
       const emoji = btn.dataset.react;
       try {
-        reportAsync('reaction', window.chat.toggleReaction(mid, emoji));
+        reportAsync('react', window.chat.toggleReaction(mid, emoji));
       } catch (err) {
-        showError(`reaction failed: ${err.message ?? err}`);
+        showError(`Could not react: ${err.message ?? err}`);
       }
     });
   });
@@ -673,10 +673,11 @@ function renderMessages() {
       const mid = BigInt(btn.dataset.pin);
       const isPinned = btn.classList.contains('active');
       try {
-        if (isPinned) reportAsync('unpin', window.chat.unpinMessage(mid));
-        else reportAsync('pin', window.chat.pinMessage(mid));
+        if (isPinned)
+          reportAsync('unpin the message', window.chat.unpinMessage(mid));
+        else reportAsync('pin the message', window.chat.pinMessage(mid));
       } catch (err) {
-        showError(`pin failed: ${err.message ?? err}`);
+        showError(`Could not pin the message: ${err.message ?? err}`);
       }
     });
   });
@@ -691,7 +692,7 @@ function renderMessages() {
       try {
         await window.chat.deleteMessage(BigInt(btn.dataset.delete));
       } catch (err) {
-        showError(`delete failed: ${err.message ?? err}`);
+        showError(`Could not delete the message: ${err.message ?? err}`);
       }
     });
   });
@@ -755,7 +756,7 @@ $('searchForm').addEventListener('submit', async e => {
         .join('') || emptyState('No matches.');
   } catch (err) {
     closeSearchPanel();
-    showError(`search failed: ${err.message ?? err}`);
+    showError(`Could not search: ${err.message ?? err}`);
   }
 });
 $('closeSearchBtn').addEventListener('click', closeSearchPanel);
@@ -909,7 +910,7 @@ window.addEventListener('chat:data', e => {
     const mine = myServers();
     if (mine.length > 0) {
       window.chat.setActiveServer(mine[0].id);
-      return; // setActiveServer fires emitData → another chat:data event will refresh
+      return; // setActiveServer emits another chat:data event.
     }
   }
   if (state.activeServerId !== openedServerId) {
@@ -947,7 +948,7 @@ $('userMenu').addEventListener('submit', async e => {
     await window.chat.heartbeat();
     $('userMenu').hidden = true;
   } catch (err) {
-    showError(`profile update failed: ${err.message ?? err}`);
+    showError(`Could not save your profile: ${err.message ?? err}`);
   }
 });
 
@@ -990,7 +991,7 @@ $('createRoomForm').addEventListener('submit', async e => {
     $('createRoomModal').close();
   } catch (err) {
     window.removeEventListener('chat:data', waitForRoom);
-    showError(`create room failed: ${err.message ?? err}`);
+    showError(`Could not create the channel: ${err.message ?? err}`);
   }
 });
 
@@ -1013,7 +1014,7 @@ $('serverDirectoryList').addEventListener('click', async e => {
     $('createServerModal').close();
     window.chat.setActiveServer(serverId);
   } catch (err) {
-    showError(`join failed: ${err.message ?? err}`);
+    showError(`Could not join the server: ${err.message ?? err}`);
   }
 });
 $('createServerForm').addEventListener('submit', async e => {
@@ -1034,7 +1035,7 @@ $('createServerForm').addEventListener('submit', async e => {
     $('createServerModal').close();
   } catch (err) {
     window.removeEventListener('chat:data', waitForServer);
-    showError(`create server failed: ${err.message ?? err}`);
+    showError(`Could not create the server: ${err.message ?? err}`);
   }
 });
 
@@ -1047,7 +1048,7 @@ $('renameServerForm').addEventListener('submit', async e => {
       await window.chat.renameServer(srv.id, name);
     $('renameServerModal').close();
   } catch (err) {
-    showError(`rename failed: ${err.message ?? err}`);
+    showError(`Could not rename the server: ${err.message ?? err}`);
   }
 });
 
@@ -1077,7 +1078,7 @@ $('serverMenu').addEventListener('click', async e => {
   } else if (action === 'delete') {
     if (
       !confirm(
-        `Delete server "${srv.name}"? This removes all channels and messages.`
+        `Delete server "${srv.name}"? This deletes its channels and messages.`
       )
     )
       return;
@@ -1085,7 +1086,7 @@ $('serverMenu').addEventListener('click', async e => {
       await window.chat.deleteServer(srv.id);
       window.chat.setActiveServer(null);
     } catch (err) {
-      showError(`delete failed: ${err.message ?? err}`);
+      showError(`Could not delete the server: ${err.message ?? err}`);
     }
   } else if (action === 'leave') {
     if (!confirm(`Leave "${srv.name}"?`)) return;
@@ -1093,7 +1094,7 @@ $('serverMenu').addEventListener('click', async e => {
       await window.chat.leaveServer(srv.id);
       window.chat.setActiveServer(null);
     } catch (err) {
-      showError(`leave failed: ${err.message ?? err}`);
+      showError(`Could not leave the server: ${err.message ?? err}`);
     }
   }
 });
@@ -1144,7 +1145,7 @@ $('channelSettingsForm').addEventListener('submit', async e => {
       await window.chat.setRoomPrivacy(csRoomId, newPrivate);
     closeChannelSettings();
   } catch (err) {
-    showError(`save failed: ${err.message ?? err}`);
+    showError(`Could not save the channel: ${err.message ?? err}`);
   }
 });
 $('csAddMemberBtn').addEventListener('click', async () => {
@@ -1154,22 +1155,21 @@ $('csAddMemberBtn').addEventListener('click', async () => {
     await window.chat.addRoomMember(csRoomId, userId);
     closeChannelSettings();
   } catch (err) {
-    showError(`add member failed: ${err.message ?? err}`);
+    showError(`Could not add this person: ${err.message ?? err}`);
   }
 });
 $('csDeleteBtn').addEventListener('click', async () => {
   if (csRoomId === null) return;
   const room = state.rooms.find(r => r.id === csRoomId);
   if (!room) return;
-  if (!confirm(`Delete #${room.name}? This removes all messages and members.`))
-    return;
+  if (!confirm(`Delete #${room.name}? This deletes its messages.`)) return;
   try {
     const deletedId = csRoomId;
     await window.chat.deleteRoom(deletedId);
     closeChannelSettings();
     if (state.activeRoomId === deletedId) window.chat.setActiveRoom(null);
   } catch (err) {
-    showError(`delete failed: ${err.message ?? err}`);
+    showError(`Could not delete the channel: ${err.message ?? err}`);
   }
 });
 
@@ -1218,12 +1218,12 @@ $('attachInput').addEventListener('change', async e => {
   e.target.value = '';
   for (const f of files) {
     if (pendingAtts.length >= ATT_MAX_COUNT) {
-      showError(`Max ${ATT_MAX_COUNT} attachments.`);
+      showError(`Attach up to ${ATT_MAX_COUNT} files.`);
       break;
     }
     if (f.size > ATT_MAX_BYTES) {
       showError(
-        `${f.name}: too large (${fmtBytes(f.size)} > ${fmtBytes(ATT_MAX_BYTES)}).`
+        `${f.name} is ${fmtBytes(f.size)}. The limit is ${fmtBytes(ATT_MAX_BYTES)}.`
       );
       continue;
     }
@@ -1237,7 +1237,7 @@ $('attachInput').addEventListener('change', async e => {
         bytes,
       });
     } catch (err) {
-      showError(`${f.name}: read failed - ${err.message ?? err}`);
+      showError(`Could not read ${f.name}: ${err.message ?? err}`);
     }
   }
   renderPendingAtts();
@@ -1265,7 +1265,7 @@ async function sendCurrentMessage() {
       clearPendingAtts();
     } catch (err) {
       console.error('editMessage failed', err);
-      showError(`edit failed: ${err.message ?? err}`);
+      showError(`Could not edit the message: ${err.message ?? err}`);
     }
     return;
   }
@@ -1290,7 +1290,7 @@ async function sendCurrentMessage() {
     scrollMessagesToBottom();
   } catch (err) {
     console.error('sendMessage failed', err);
-    showError(`send failed: ${err.message ?? err}`);
+    showError(`Could not send the message: ${err.message ?? err}`);
   }
 }
 
@@ -1322,7 +1322,7 @@ $('threadComposer').addEventListener('submit', async e => {
     $('threadInput').value = '';
   } catch (err) {
     console.error('sendThreadMessage failed', err);
-    showError(`thread send failed: ${err.message ?? err}`);
+    showError(`Could not send the reply: ${err.message ?? err}`);
   }
 });
 $('messageInput').addEventListener('input', scheduleTyping);

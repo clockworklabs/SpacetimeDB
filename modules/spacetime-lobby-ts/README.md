@@ -87,8 +87,8 @@ database with its client reducers, views, and administrator operations.
 Client reducers:
 
 - `join_queue({ pool, matchSize, attributesJson, ttlSeconds })` queues the
-  caller for an unranked match of at least two players. A subject waits in one queue at a time, so
-  joining replaces its queued ticket.
+  caller for an unranked match of at least two players. A subject waits in one
+  queue at a time, so joining replaces its queued ticket.
 - `cancel_ticket({ ticketId })`
 - `join_room({ roomId })` marks the caller's reserved seat joined.
 - `leave_room({ roomId })` marks the caller's seat left. Leaving a `Ready` room
@@ -139,28 +139,24 @@ Package entrypoints:
 
 ## Matching
 
-Matching is deterministic:
-
-- tickets match only within the same `pool`
-- tickets match only with the same `matchSize`
-- tickets match only with the same ranked or unranked queue
+- tickets match only within the same `pool`, `matchSize`, and ranked or unranked
+  queue
 - the queue index selects the oldest unexpired tickets in each rating pool
 - matched tickets create one room and one reserved seat per ticket
 - rooms become `Active` when every reserved seat joins
 
-`attributesJson` stores host-defined matching metadata. Host wrappers interpret
-the metadata when applying product-specific rules.
+`attributesJson` stores your own data on a ticket. Matching ignores it.
 
 Ranked queues use a 1,000 starting rating and a widening rating band: 100
 points initially, 50 more for each 10 seconds waited, capped at 800. The oldest
 ticket that can fill a match takes the closest ratings in its rating pool.
-Matching runs when a ticket joins and again on every sweep, so waiting players
-match once their bands overlap. A room can form during the sweep, so set up your
-game's per-room state when players join the room, not only from the queue
-join's return value. A
-host reports a two-player result through `reportMatchResult` after validating
-its game-specific completion rules; seats that left still receive the result.
-Results update both players with Elo K=32.
+Matching runs when a ticket joins and again on every sweep. Two players match
+once their rating difference fits the band of the one who has waited longer.
+
+A room can form during the sweep, so set up your game's per-room state when
+players join the room. After your game decides the winner, call
+`reportMatchResult`. Players who left still receive the result. Both ratings
+change by Elo with K=32.
 
 ## Cleanup
 

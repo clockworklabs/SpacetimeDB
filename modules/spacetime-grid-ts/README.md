@@ -17,11 +17,6 @@ npm install @spacetimedb/grid
 
 Requires SpacetimeDB SDK, CLI, and server 2.12 or later.
 
-If a test database has stored paths, pause path writes and use the deployed
-module to clear `entity_path` before publishing. Copy any paths you need into
-your own table first. Check that the table is empty, then publish and
-regenerate client bindings. Removing the table disconnects clients.
-
 ## Integrate into an application
 
 Add Grid to your module, then expose operations to create a map and move a
@@ -60,7 +55,7 @@ the authenticated caller to that string before calling helpers such as
 `createGrid` or `moveEntity`. Grid tables are private, so the host also
 exposes the rows each caller may see through its own views. See the
 [Grid Tactics host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-grid-ts/example/spacetimedb)
-for an authenticated boundary and scoped views.
+for sign-in checks and views that show players only their own matches.
 
 The generated client calls the host operations:
 
@@ -77,7 +72,9 @@ const gridId = await conn.procedures.createPlayerGrid({
 });
 ```
 
-### Standalone table builders
+## Tables
+
+To define these tables in your own schema, import their row builders:
 
 ```ts
 import { gridRow, cellStateRow, gridEntityRow } from '@spacetimedb/grid/rows';
@@ -99,8 +96,8 @@ import { gridRow, cellStateRow, gridEntityRow } from '@spacetimedb/grid/rows';
 
 ### `cellState`
 
-Sparse cell state stores rows for non-default cells. `cost <= 0` blocks the
-cell; costs are at most 10,000. Rows are indexed by `gridId` and by
+Only cells that differ from the default have a row. `cost <= 0` blocks the cell,
+and costs are at most 10,000. Rows are indexed by `gridId` and by
 `(gridId, x, y)`.
 
 ### `gridEntity`
@@ -143,7 +140,7 @@ Package entrypoints:
 
 - Args: `name`, `kind`, `orientation`, `width`, `height`, `defaultCost`, `connectivity`, `mode`.
 - Returns: `bigint` (the grid `id`).
-- Validates kind / orientation / mode / dimensions (1-1024) / `defaultCost >= 1` / square connectivity in {4, 8}. Hex `connectivity` is forced to 6 regardless of input.
+- Checks every argument against the [`grid`](#grid) limits. Hex `connectivity` is always set to 6.
 
 ### `deleteGrid`
 
@@ -161,7 +158,7 @@ Package entrypoints:
 ### `paintCells`
 
 - Args: `gridId`, `cells: PaintCell[]` (`{ x, y, cost, terrain}`).
-- Batched `setCellCost` for editor brushes / map import.
+- Runs `setCellCost` for each cell, for editor brushes and map imports.
 
 ### `placeEntity`
 
@@ -177,7 +174,7 @@ Package entrypoints:
 ### `moveEntity`
 
 - Args: `entityId`, `toX`, `toY`.
-- Entity-owner-gated (independent of grid mode).
+- Only the entity's owner can move it, in either mode.
 - Rejects with `grid.move_not_adjacent` unless `(toX, toY)` is in the entity's current neighbor set for the grid's `kind` and `connectivity`.
 - Rejects with `grid.move_blocked` when the destination cell costs `<= 0` or holds another entity with `blocksMovement`, or when a diagonal step on a square grid passes a blocked cell beside it.
 
@@ -188,7 +185,7 @@ To follow a path, call `moveEntity` for each step after the starting cell.
 - Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `maxExpansions` (default 50,000).
 - Returns: `PathResult { found, limitReached, cells: PathCell[], cost, expanded }`.
 - If `limitReached` is true, the search stopped before it could determine whether a path exists.
-- A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a kind-aware distance heuristic. Diagonal steps never cut a blocked corner.
+- A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a distance heuristic for the grid's `kind`. A diagonal step needs both cells beside it open.
 
 ### `cellsInRange`
 
@@ -205,13 +202,13 @@ Helpers throw `SenderError` with the stable codes in `errors`, for example
 
 ## Math helpers
 
-`@spacetimedb/grid/math` exports the pathfinding primitives directly so you can run them off the live tables (e.g. for client-side preview or precomputed analysis):
+`@spacetimedb/grid/math` exports the pathfinding functions, so a client can preview a path without calling the server:
 
 - `neighbors(kind, coord, connectivity)`
-- `distance(kind, a, b, connectivity)` - kind-aware heuristic
+- `distance(kind, a, b, connectivity)` returns the heuristic for that kind of grid.
 - `findPathAstar({ start, goal, cost, neighbors, heuristic, maxExpansions })`
 - `dijkstra({ start, cost, neighbors, maxCost, maxExpansions })` returns `{ cells, limitReached }`. The map uses `coordKey`. If `limitReached` is true, the map can be incomplete.
-- `coordKey(coord)` - stable string key for `Map<string, ...>`
+- `coordKey(coord)` returns a string key for a `Map`.
 
 Types: `Coord`, `GridKind`, `Connectivity`.
 
