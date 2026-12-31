@@ -1,0 +1,52 @@
+---
+source: crates/core/tests/subscription_cost.rs
+expression: table
+---
+What it costs to keep a query up to date after a transaction that updates one item and one player.
+`player` has a tenth as many rows as `item`. A row is counted again at each step of the plan that handles it.
+subscription: updated from the transaction's changes; `rows out` are the rows sent to the client.
+view:         the whole query is evaluated again; `rows out` are the rows in its result.
+
+SELECT * FROM item WHERE kind = 1
+  kept as           items  rows scanned  index seeks  rows out
+  subscription       1000             5            0         1
+  subscription      10000             5            0         1
+  subscription     100000             5            0         1
+  subscription    1000000             5            0         1
+  view               1000          2099            0        99
+  view              10000         20999            0       999
+  view             100000        209999            0      9999
+  view            1000000       2099999            0     99999
+
+SELECT item.* FROM item JOIN player ON item.owner = player.id WHERE player.id = 1
+  kept as           items  rows scanned  index seeks  rows out
+  subscription       1000            48           10         2
+  subscription      10000            48           10         2
+  subscription     100000            48           10         2
+  subscription    1000000            48           10         2
+  view               1000            12            2        10
+  view              10000            12            2        10
+  view             100000            12            2        10
+  view            1000000            12            2        10
+
+SELECT item.* FROM item JOIN player ON item.owner = player.id WHERE player.team = 1
+  kept as           items  rows scanned  index seeks  rows out
+  subscription       1000            48           10         2
+  subscription      10000            48           10         2
+  subscription     100000            48           10         2
+  subscription    1000000            48           10         2
+  view               1000           120           11       100
+  view              10000          1200          101      1000
+  view             100000         12000         1001     10000
+  view            1000000        120000        10001    100000
+
+SELECT item.* FROM player JOIN item ON player.trophy = item.id
+  kept as           items  rows scanned  index seeks  rows out
+  subscription       1000           420            6         2
+  subscription      10000          4020            6         2
+  subscription     100000         40020            6         2
+  subscription    1000000        400020            6         2
+  view               1000           300          100       100
+  view              10000          3000         1000      1000
+  view             100000         30000        10000     10000
+  view            1000000        300000       100000    100000

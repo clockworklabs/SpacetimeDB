@@ -1,0 +1,168 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM player WHERE level + 1 = 6;
+  error: Unsupported binary operator: +
+  subscription: error: Unsupported binary operator: +
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE level - 1 = 4;
+  error: Unsupported binary operator: -
+  subscription: error: Unsupported binary operator: -
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE level * 2 = 10;
+  error: Unsupported binary operator: *
+  subscription: error: Unsupported binary operator: *
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE score / 5 = 15;
+  error: Unsupported binary operator: /
+  subscription: error: Unsupported binary operator: /
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE score % 2 = 1;
+  error: Unsupported binary operator: %
+  subscription: error: Unsupported binary operator: %
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE level = 2 + 3;
+  error: Unsupported binary operator: +
+  subscription: error: Unsupported binary operator: +
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE score = -(40);
+  error: Unsupported expression: -(40)
+  subscription: error: Unsupported expression: -(40)
+  reference: ok, 1 rows
+
+SELECT * FROM player WHERE -score = 40;
+  error: Unsupported expression: -score
+  subscription: error: Unsupported expression: -score
+  reference: ok, 1 rows
+
+SELECT id, level + 1 AS next_level FROM player;
+  error: Unsupported projection expression: level + 1
+  subscription: error: Unsupported projection expression: level + 1
+  reference: ok, 5 rows
+
+SELECT id, score * 2 AS doubled FROM player;
+  error: Unsupported projection expression: score * 2
+  subscription: error: Unsupported projection expression: score * 2
+  reference: ok, 5 rows
+
+SELECT id, qty * weight AS total FROM item;
+  error: Unsupported projection expression: qty * weight
+  subscription: error: Unsupported projection expression: qty * weight
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE level IN (1, 5);
+  error: Unsupported expression: level IN (1, 5)
+  subscription: error: Unsupported expression: level IN (1, 5)
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE level NOT IN (1, 5);
+  error: Unsupported expression: level NOT IN (1, 5)
+  subscription: error: Unsupported expression: level NOT IN (1, 5)
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE name IN ('ann', 'cy');
+  error: Unsupported expression: name IN ('ann', 'cy')
+  subscription: error: Unsupported expression: name IN ('ann', 'cy')
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE level BETWEEN 2 AND 3;
+  error: Unsupported expression: level BETWEEN 2 AND 3
+  subscription: error: Unsupported expression: level BETWEEN 2 AND 3
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE level NOT BETWEEN 2 AND 3;
+  error: Unsupported expression: level NOT BETWEEN 2 AND 3
+  subscription: error: Unsupported expression: level NOT BETWEEN 2 AND 3
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE name LIKE 'a%';
+  error: Unsupported expression: name LIKE 'a%'
+  subscription: error: Unsupported expression: name LIKE 'a%'
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE name LIKE '%e';
+  error: Unsupported expression: name LIKE '%e'
+  subscription: error: Unsupported expression: name LIKE '%e'
+  reference: ok, 1 rows
+
+SELECT * FROM player WHERE name LIKE '_y';
+  error: Unsupported expression: name LIKE '_y'
+  subscription: error: Unsupported expression: name LIKE '_y'
+  reference: ok, 1 rows
+
+SELECT * FROM player WHERE name NOT LIKE 'a%';
+  error: Unsupported expression: name NOT LIKE 'a%'
+  subscription: error: Unsupported expression: name NOT LIKE 'a%'
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE name IS NULL;
+  error: Unsupported expression: name IS NULL
+  subscription: error: Unsupported expression: name IS NULL
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE name IS NOT NULL;
+  error: Unsupported expression: name IS NOT NULL
+  subscription: error: Unsupported expression: name IS NOT NULL
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE name = NULL;
+  error: Unsupported literal expression: NULL
+  subscription: error: Unsupported literal expression: NULL
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE lower(name) = 'ann';
+  error: Unsupported expression: lower(name)
+  subscription: error: Unsupported expression: lower(name)
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE upper(name) = 'ANN';
+  error: Unsupported expression: upper(name)
+  subscription: error: Unsupported expression: upper(name)
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE length(name) = 2;
+  error: Unsupported expression: length(name)
+  subscription: error: Unsupported expression: length(name)
+  reference: ok, 1 rows
+
+SELECT * FROM player WHERE abs(score) = 40;
+  error: Unsupported expression: abs(score)
+  subscription: error: Unsupported expression: abs(score)
+  reference: ok, 1 rows
+
+SELECT id, upper(name) AS shout FROM player;
+  error: Unsupported projection expression: upper(name)
+  subscription: error: Unsupported projection expression: upper(name)
+  reference: ok, 5 rows
+
+SELECT id, name || '!' AS excited FROM player;
+  error: Unsupported projection expression: name || '!'
+  subscription: error: Unsupported projection expression: name || '!'
+  reference: ok, 5 rows
+
+SELECT id, coalesce(name, 'nobody') AS n FROM player;
+  error: Unsupported projection expression: coalesce(name, 'nobody')
+  subscription: error: Unsupported projection expression: coalesce(name, 'nobody')
+  reference: ok, 5 rows
+
+SELECT id, CASE WHEN level > 3 THEN 'high' ELSE 'low' END AS tier FROM player;
+  error: Unsupported projection expression: CASE WHEN level > 3 THEN 'high' ELSE 'low' END
+  subscription: error: Unsupported projection expression: CASE WHEN level > 3 THEN 'high' ELSE 'low' END
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE CAST(level AS BIGINT) = 5;
+  error: Unsupported expression: CAST(level AS BIGINT)
+  subscription: error: Unsupported expression: CAST(level AS BIGINT)
+  reference: ok, 2 rows
+
+SELECT id, CAST(score AS TEXT) AS s FROM player;
+  error: Unsupported projection expression: CAST(score AS TEXT)
+  subscription: error: Unsupported projection expression: CAST(score AS TEXT)
+  reference: ok, 5 rows

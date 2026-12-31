@@ -23,6 +23,10 @@ name = "subscription"
 harness = false
 
 [[bench]]
+name = "sql_guard"
+harness = false
+
+[[bench]]
 name = "delete_table"
 harness = false
 
@@ -66,7 +70,10 @@ walkdir.workspace = true
 [dev-dependencies]
 spacetimedb-client-api-messages = { path = "../client-api-messages" }
 spacetimedb-execution = { path = "../execution" }
+spacetimedb-expr = { path = "../expr" }
+spacetimedb-physical-plan = { path = "../physical-plan" }
 spacetimedb-query = { path = "../query" }
+spacetimedb-subscription = { path = "../subscription" }
 spacetimedb-table = { path = "../table" }
 
 ahash.workspace = true

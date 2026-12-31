@@ -1,0 +1,32 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM player WHERE id IN (SELECT owner_id FROM item);
+  error: Unsupported expression: id IN (SELECT owner_id FROM item)
+  subscription: error: Unsupported expression: id IN (SELECT owner_id FROM item)
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE id NOT IN (SELECT owner_id FROM item);
+  error: Unsupported expression: id NOT IN (SELECT owner_id FROM item)
+  subscription: error: Unsupported expression: id NOT IN (SELECT owner_id FROM item)
+  reference: ok, 2 rows
+
+SELECT id FROM player UNION SELECT owner_id FROM item;
+  error: Unsupported: SELECT id FROM player UNION SELECT owner_id FROM item
+  subscription: error: Unsupported set operation: SELECT id FROM player UNION SELECT owner_id FROM item
+  reference: ok, 6 rows
+
+SELECT id FROM player UNION ALL SELECT owner_id FROM item;
+  error: Unsupported: SELECT id FROM player UNION ALL SELECT owner_id FROM item
+  subscription: error: Unsupported set operation: SELECT id FROM player UNION ALL SELECT owner_id FROM item
+  reference: ok, 10 rows
+
+SELECT * FROM player WHERE level = 5 UNION ALL SELECT * FROM player WHERE level = 1;
+  error: Unsupported: SELECT * FROM player WHERE level = 5 UNION ALL SELECT * FROM player WHERE level = 1
+  subscription: error: Unsupported set operation: SELECT * FROM player WHERE level = 5 UNION ALL SELECT * FROM player WHERE level = 1
+  reference: ok, 3 rows
+
+VALUES (1, 'a'), (2, 'b');
+  error: Unsupported: VALUES (1, 'a'), (2, 'b')
+  reference: ok, 2 rows

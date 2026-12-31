@@ -1,0 +1,341 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM player WHERE id = 1;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE 1 = id;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE id <> 1;
+  ok, 4 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE id != 1;
+  ok, 4 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level < 3;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level <= 3;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level > 3;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level >= 3;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE 3 < level;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE score = -40;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE score > -1;
+  ok, 4 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE score = +75;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE name = 'ann';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE name <> 'ann';
+  ok, 3 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE name < 'bob';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE name >= 'cy';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM item WHERE weight = 0.25;
+  ok, 3 rows
+  columns: id, owner_id, kind, qty, weight
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    14, 9, 'potion', 7, 0.25
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM item WHERE weight > 1;
+  ok, 2 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM item WHERE weight > 1.0;
+  ok, 2 rows
+  columns: id, owner_id, kind, qty, weight
+    10, 1, 'sword', 1, 3.5
+    13, 3, 'shield', 1, 6.0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM item WHERE weight < 3.5e0;
+  ok, 3 rows
+  columns: id, owner_id, kind, qty, weight
+    11, 1, 'potion', 5, 0.25
+    12, 2, 'potion', 2, 0.25
+    14, 9, 'potion', 7, 0.25
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE active = true;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE active = false;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    3, 'cy', 5, 0, 0
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE active;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE NOT active;
+  error: Unsupported expression: NOT active
+  subscription: error: Unsupported expression: NOT active
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE true;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE false;
+  ok, 0 rows
+  columns: id, name, level, score, active
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE 1 = 1;
+  error: Cannot resolve type for literal expression
+  subscription: error: Cannot resolve type for literal expression
+  reference: ok, 5 rows
+
+SELECT * FROM player WHERE id = level;
+  error: Unexpected type: (expected) U32 != U64 (inferred)
+  subscription: error: Unexpected type: (expected) U32 != U64 (inferred)
+  reference: ok, 0 rows
+
+SELECT * FROM player WHERE level < id;
+  error: Unexpected type: (expected) U64 != U32 (inferred)
+  subscription: error: Unexpected type: (expected) U64 != U32 (inferred)
+  reference: ok, 2 rows
+
+SELECT * FROM item WHERE id = owner_id;
+  ok, 0 rows
+  columns: id, owner_id, kind, qty, weight
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 5 AND active = true;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 5 OR level = 1;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 5 AND score > 0 AND active = true;
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 1 OR level = 2 OR level = 3;
+  ok, 3 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 5 AND (score > 100 OR active = false);
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    3, 'cy', 5, 0, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE (level = 5 AND score > 100) OR name = 'dee';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level = 5 AND score > 100 OR name = 'dee';
+  ok, 2 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    4, 'dee', 1, 75, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE NOT level = 5;
+  error: Unsupported expression: NOT level = 5
+  subscription: error: Unsupported expression: NOT level = 5
+  reference: ok, 3 rows
+
+SELECT * FROM player WHERE NOT (level = 5 OR level = 1);
+  error: Unsupported expression: NOT (level = 5 OR level = 1)
+  subscription: error: Unsupported expression: NOT (level = 5 OR level = 1)
+  reference: ok, 2 rows
+
+SELECT * FROM player WHERE ((id = 1));
+  ok, 1 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level > 1 AND level < 5;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level >= 2 AND level <= 3;
+  ok, 2 rows
+  columns: id, name, level, score, active
+    2, 'bob', 3, -40, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE level > 5 AND level < 1;
+  ok, 0 rows
+  columns: id, name, level, score, active
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM player WHERE id = 1 AND id = 2;
+  ok, 0 rows
+  columns: id, name, level, score, active
+  subscription: ok
+  reference: agrees

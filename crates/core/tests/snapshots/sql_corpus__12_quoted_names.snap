@@ -1,0 +1,63 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+UPDATE replace SET a = 1;
+  ok, 0 rows
+  reference: agrees
+
+UPDATE "replace" SET a = 1;
+  ok, 0 rows
+  reference: agrees
+
+SELECT id minus FROM guild;
+  ok, 2 rows
+  columns: minus
+    100
+    101
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT id "minus" FROM guild;
+  ok, 2 rows
+  columns: minus
+    100
+    101
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT * FROM guild sample;
+  ok, 2 rows
+  columns: id, name
+    100, 'red'
+    101, 'blue'
+  subscription: ok
+  reference: agrees
+
+SELECT * FROM guild "sample";
+  ok, 2 rows
+  columns: id, name
+    100, 'red'
+    101, 'blue'
+  subscription: ok
+  reference: agrees
+
+SELECT from, name FROM guild;
+  error: `from` is not in scope
+  subscription: error: `from` is not in scope
+  reference: error: near "from": syntax error in SELECT from, name FROM guild at offset 7
+
+SELECT "from", name FROM guild;
+  error: `from` is not in scope
+  subscription: error: `from` is not in scope
+  reference: ok, 2 rows
+
+INSERT INTO guild (select, name) VALUES (102, 'green');
+  ok, 0 rows
+  reference: DISAGREES, error: near "select": syntax error in INSERT INTO guild (select, name) VALUES (102, 'green') at offset 19
+  known bug: INSERT checks only the length of the column list, so names are ignored and values are taken in table order
+
+INSERT INTO guild ("select", name) VALUES (102, 'green');
+  ok, 0 rows
+  reference: DISAGREES, error: table guild has no column named select
+  known bug: INSERT checks only the length of the column list, so names are ignored and values are taken in table order

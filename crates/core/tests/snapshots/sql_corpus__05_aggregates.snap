@@ -1,0 +1,158 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT COUNT(*) AS n FROM player;
+  ok, 1 rows
+  columns: n
+    5
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT COUNT(*) FROM player;
+  error: Aggregate expressions must have column aliases
+  subscription: error: Aggregate expressions must have column aliases
+  reference: ok, 1 rows
+
+SELECT count(*) AS n FROM player;
+  ok, 1 rows
+  columns: n
+    5
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT COUNT(*) AS n FROM player WHERE level = 5;
+  ok, 1 rows
+  columns: n
+    2
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT COUNT(*) AS n FROM player WHERE level = 99;
+  ok, 1 rows
+  columns: n
+    0
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT COUNT(*) AS n FROM player p JOIN item i ON p.id = i.owner_id;
+  ok, 1 rows
+  columns: n
+    4
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT COUNT(id) AS n FROM player;
+  error: Unsupported aggregate function: COUNT(id)
+  subscription: error: Unsupported aggregate function: COUNT(id)
+  reference: ok, 1 rows
+
+SELECT COUNT(DISTINCT name) AS n FROM player;
+  error: Unsupported aggregate function: COUNT(DISTINCT name)
+  subscription: error: Unsupported aggregate function: COUNT(DISTINCT name)
+  reference: ok, 1 rows
+
+SELECT COUNT(DISTINCT level) AS n FROM player;
+  error: Unsupported aggregate function: COUNT(DISTINCT level)
+  subscription: error: Unsupported aggregate function: COUNT(DISTINCT level)
+  reference: ok, 1 rows
+
+SELECT SUM(score) AS total FROM player;
+  error: Unsupported aggregate function: SUM(score)
+  subscription: error: Unsupported aggregate function: SUM(score)
+  reference: ok, 1 rows
+
+SELECT SUM(qty) AS total FROM item;
+  error: Unsupported aggregate function: SUM(qty)
+  subscription: error: Unsupported aggregate function: SUM(qty)
+  reference: ok, 1 rows
+
+SELECT SUM(qty) AS total FROM item WHERE kind = 'potion';
+  error: Unsupported aggregate function: SUM(qty)
+  subscription: error: Unsupported aggregate function: SUM(qty)
+  reference: ok, 1 rows
+
+SELECT MIN(score) AS lowest FROM player;
+  error: Unsupported aggregate function: MIN(score)
+  subscription: error: Unsupported aggregate function: MIN(score)
+  reference: ok, 1 rows
+
+SELECT MAX(score) AS highest FROM player;
+  error: Unsupported aggregate function: MAX(score)
+  subscription: error: Unsupported aggregate function: MAX(score)
+  reference: ok, 1 rows
+
+SELECT AVG(level) AS mean FROM player;
+  error: Unsupported aggregate function: AVG(level)
+  subscription: error: Unsupported aggregate function: AVG(level)
+  reference: ok, 1 rows
+
+SELECT MIN(name) AS first FROM player;
+  error: Unsupported aggregate function: MIN(name)
+  subscription: error: Unsupported aggregate function: MIN(name)
+  reference: ok, 1 rows
+
+SELECT COUNT(*) AS n, SUM(score) AS total FROM player;
+  error: Unsupported projection expression: COUNT(*)
+  subscription: error: Unsupported projection expression: COUNT(*)
+  reference: ok, 1 rows
+
+SELECT MIN(score) AS lowest, MAX(score) AS highest FROM player;
+  error: Unsupported projection expression: MIN(score)
+  subscription: error: Unsupported projection expression: MIN(score)
+  reference: ok, 1 rows
+
+SELECT level, COUNT(*) AS n FROM player GROUP BY level;
+  error: Unsupported: SELECT level, COUNT(*) AS n FROM player GROUP BY level
+  subscription: error: Unsupported SELECT: SELECT level, COUNT(*) AS n FROM player GROUP BY level
+  reference: ok, 4 rows
+
+SELECT name, COUNT(*) AS n FROM player GROUP BY name;
+  error: Unsupported: SELECT name, COUNT(*) AS n FROM player GROUP BY name
+  subscription: error: Unsupported SELECT: SELECT name, COUNT(*) AS n FROM player GROUP BY name
+  reference: ok, 4 rows
+
+SELECT kind, SUM(qty) AS total FROM item GROUP BY kind;
+  error: Unsupported: SELECT kind, SUM(qty) AS total FROM item GROUP BY kind
+  subscription: error: Unsupported SELECT: SELECT kind, SUM(qty) AS total FROM item GROUP BY kind
+  reference: ok, 3 rows
+
+SELECT kind, COUNT(*) AS n, SUM(qty) AS total FROM item GROUP BY kind;
+  error: Unsupported: SELECT kind, COUNT(*) AS n, SUM(qty) AS total FROM item GROUP BY kind
+  subscription: error: Unsupported SELECT: SELECT kind, COUNT(*) AS n, SUM(qty) AS total FROM item GROUP BY kind
+  reference: ok, 3 rows
+
+SELECT owner_id, COUNT(*) AS n FROM item GROUP BY owner_id;
+  error: Unsupported: SELECT owner_id, COUNT(*) AS n FROM item GROUP BY owner_id
+  subscription: error: Unsupported SELECT: SELECT owner_id, COUNT(*) AS n FROM item GROUP BY owner_id
+  reference: ok, 4 rows
+
+SELECT level, active, COUNT(*) AS n FROM player GROUP BY level, active;
+  error: Unsupported: SELECT level, active, COUNT(*) AS n FROM player GROUP BY level, active
+  subscription: error: Unsupported SELECT: SELECT level, active, COUNT(*) AS n FROM player GROUP BY level, active
+  reference: ok, 5 rows
+
+SELECT level FROM player GROUP BY level;
+  error: Unsupported: SELECT level FROM player GROUP BY level
+  subscription: error: Unsupported SELECT: SELECT level FROM player GROUP BY level
+  reference: ok, 4 rows
+
+SELECT p.name, COUNT(*) AS n FROM player p JOIN item i ON p.id = i.owner_id GROUP BY p.name;
+  error: Unsupported: SELECT p.name, COUNT(*) AS n FROM player AS p JOIN item AS i ON p.id = i.owner_id GROUP BY p.name
+  subscription: error: Unsupported SELECT: SELECT p.name, COUNT(*) AS n FROM player AS p JOIN item AS i ON p.id = i.owner_id GROUP BY p.name
+  reference: ok, 3 rows
+
+SELECT kind, SUM(qty) AS total FROM item GROUP BY kind HAVING SUM(qty) > 1;
+  error: Unsupported: SELECT kind, SUM(qty) AS total FROM item GROUP BY kind HAVING SUM(qty) > 1
+  subscription: error: Unsupported SELECT: SELECT kind, SUM(qty) AS total FROM item GROUP BY kind HAVING SUM(qty) > 1
+  reference: ok, 1 rows
+
+SELECT level, COUNT(*) AS n FROM player GROUP BY level HAVING COUNT(*) > 1;
+  error: Unsupported: SELECT level, COUNT(*) AS n FROM player GROUP BY level HAVING COUNT(*) > 1
+  subscription: error: Unsupported SELECT: SELECT level, COUNT(*) AS n FROM player GROUP BY level HAVING COUNT(*) > 1
+  reference: ok, 1 rows
+
+SELECT level, COUNT(*) AS n FROM player WHERE active = true GROUP BY level;
+  error: Unsupported: SELECT level, COUNT(*) AS n FROM player WHERE active = true GROUP BY level
+  subscription: error: Unsupported SELECT: SELECT level, COUNT(*) AS n FROM player WHERE active = true GROUP BY level
+  reference: ok, 3 rows

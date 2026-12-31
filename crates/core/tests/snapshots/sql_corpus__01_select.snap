@@ -1,0 +1,198 @@
+---
+source: crates/core/tests/sql_corpus.rs
+expression: out
+---
+SELECT * FROM player;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT player.* FROM player;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT p.* FROM player p;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT p.* FROM player AS p;
+  ok, 5 rows
+  columns: id, name, level, score, active
+    1, 'ann', 5, 120, 1
+    2, 'bob', 3, -40, 1
+    3, 'cy', 5, 0, 0
+    4, 'dee', 1, 75, 1
+    5, 'ann', 2, 75, 0
+  subscription: ok
+  reference: agrees
+
+SELECT id FROM player;
+  ok, 5 rows
+  columns: id
+    1
+    2
+    3
+    4
+    5
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT id, name FROM player;
+  ok, 5 rows
+  columns: id, name
+    1, 'ann'
+    2, 'bob'
+    3, 'cy'
+    4, 'dee'
+    5, 'ann'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT name, id FROM player;
+  ok, 5 rows
+  columns: name, id
+    'ann', 1
+    'ann', 5
+    'bob', 2
+    'cy', 3
+    'dee', 4
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT p.id, p.name FROM player p;
+  ok, 5 rows
+  columns: id, name
+    1, 'ann'
+    2, 'bob'
+    3, 'cy'
+    4, 'dee'
+    5, 'ann'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT id AS player_id FROM player;
+  ok, 5 rows
+  columns: player_id
+    1
+    2
+    3
+    4
+    5
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT id player_id FROM player;
+  ok, 5 rows
+  columns: player_id
+    1
+    2
+    3
+    4
+    5
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT name AS n, level AS l FROM player;
+  ok, 5 rows
+  columns: n, l
+    'ann', 2
+    'ann', 5
+    'bob', 3
+    'cy', 5
+    'dee', 1
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT *, id FROM player;
+  error: Mixed wildcard projections are not supported
+  subscription: error: Mixed wildcard projections are not supported
+  reference: ok, 5 rows
+
+SELECT id, * FROM player;
+  error: Mixed wildcard projections are not supported
+  subscription: error: Mixed wildcard projections are not supported
+  reference: ok, 5 rows
+
+SELECT id, id FROM player;
+  error: Duplicate name `id`
+  subscription: error: Duplicate name `id`
+  reference: ok, 5 rows
+
+SELECT 1 FROM player;
+  error: Unsupported projection expression: 1
+  subscription: error: Unsupported projection expression: 1
+  reference: ok, 5 rows
+
+SELECT 'x' FROM player;
+  error: Unsupported projection expression: 'x'
+  subscription: error: Unsupported projection expression: 'x'
+  reference: ok, 5 rows
+
+SELECT 1;
+  error: Unsupported projection expression: 1
+  subscription: error: A FROM clause is required
+  reference: ok, 1 rows
+
+SELECT 1 + 1;
+  error: Unsupported projection expression: 1 + 1
+  subscription: error: A FROM clause is required
+  reference: ok, 1 rows
+
+SELECT name FROM player WHERE id = 1;
+  ok, 1 rows
+  columns: name
+    'ann'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT weight FROM item;
+  ok, 5 rows
+  columns: weight
+    0.25
+    0.25
+    0.25
+    3.5
+    6.0
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
+
+SELECT DISTINCT name FROM player;
+  error: Unsupported: SELECT DISTINCT name FROM player
+  subscription: error: Unsupported SELECT: SELECT DISTINCT name FROM player
+  reference: ok, 4 rows
+
+SELECT DISTINCT level FROM player;
+  error: Unsupported: SELECT DISTINCT level FROM player
+  subscription: error: Unsupported SELECT: SELECT DISTINCT level FROM player
+  reference: ok, 4 rows
+
+SELECT ALL name FROM player;
+  ok, 5 rows
+  columns: name
+    'ann'
+    'ann'
+    'bob'
+    'cy'
+    'dee'
+  subscription: error: Column projections are not supported in subscriptions; Subscriptions must return a table type
+  reference: agrees
