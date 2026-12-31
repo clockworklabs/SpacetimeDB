@@ -330,6 +330,22 @@ public static partial class Reducers
     public static void __ReducerWithReservedPrefix(ReducerContext ctx) { }
 }
 
+[SpacetimeDB.Env]
+public struct TestEnvironmentIssues
+{
+    public int NotAString;
+    public static string? StaticField;
+
+    [SpacetimeDB.EnvValues()]
+    public string NoValues;
+
+    [SpacetimeDB.EnvValues("x", "x")]
+    public string RepeatedValue;
+
+    [SpacetimeDB.EnvValues(null!)]
+    public string NullValues;
+}
+
 [SpacetimeDB.Table]
 public partial struct TestAutoIncNotInteger
 {

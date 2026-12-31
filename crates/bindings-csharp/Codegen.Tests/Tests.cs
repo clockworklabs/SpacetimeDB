@@ -97,11 +97,7 @@ public static class GeneratorSnapshotTests
         public Task Verify(string fileName, object target)
         {
             if (
-                (
-                    fileName == nameof(Module)
-                    || fileName == nameof(EnvironmentGenerator)
-                    || fileName == "ExtraCompilationErrors"
-                )
+                (fileName == nameof(Module) || fileName == "ExtraCompilationErrors")
                 && ModuleTargetFramework == "net10.0"
             )
             {
@@ -173,11 +169,6 @@ public static class GeneratorSnapshotTests
                         unverified.SelectMany(generator =>
                             RunGeneratorAndGetResult(generator).GeneratedTrees
                         )
-                    )
-                    .Concat(
-                        generators.Any(generator => generator is SpacetimeDB.Codegen.Module)
-                            ? RunGeneratorAndGetResult(new EnvironmentGenerator()).GeneratedTrees
-                            : []
                     )
             );
     }
@@ -406,11 +397,7 @@ public static class GeneratorSnapshotTests
                 references
             );
             var driver = CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions
             );
             driver.RunGeneratorsAndUpdateCompilation(
@@ -708,11 +695,7 @@ public static class GeneratorSnapshotTests
             );
             CSharpGeneratorDriver
                 .Create(
-                    [
-                        new Type().AsSourceGenerator(),
-                        new Module().AsSourceGenerator(),
-                        new EnvironmentGenerator().AsSourceGenerator(),
-                    ],
+                    [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                     parseOptions: fixture.ParseOptions
                 )
                 .RunGeneratorsAndUpdateCompilation(
@@ -850,11 +833,7 @@ public static class GeneratorSnapshotTests
         CSharpCompilation Generate(CSharpCompilation input)
         {
             var driver = CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions
             );
             driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics);
@@ -984,11 +963,7 @@ public static class GeneratorSnapshotTests
 
         GeneratorDriver TestDriver() =>
             CSharpGeneratorDriver.Create(
-                [
-                    new Type().AsSourceGenerator(),
-                    new Module().AsSourceGenerator(),
-                    new EnvironmentGenerator().AsSourceGenerator(),
-                ],
+                [new Type().AsSourceGenerator(), new Module().AsSourceGenerator()],
                 parseOptions: fixture.ParseOptions,
                 optionsProvider: new TestProjectOptions()
             );
@@ -1583,11 +1558,6 @@ public static class GeneratorSnapshotTests
     public static async Task TypeAndModuleGeneratorsOnServer()
     {
         var fixture = await Fixture.Compile("server");
-        await fixture.Verify(
-            nameof(EnvironmentGenerator),
-            fixture.RunGeneratorAndGetResult(new EnvironmentGenerator())
-        );
-
         var compilationAfterGen = await fixture.RunAndCheckGenerators(
             new SpacetimeDB.Codegen.Type(),
             new SpacetimeDB.Codegen.Module()
@@ -1701,7 +1671,6 @@ public static class GeneratorSnapshotTests
             [
                 new SpacetimeDB.Codegen.Type().AsSourceGenerator(),
                 new SpacetimeDB.Codegen.Module().AsSourceGenerator(),
-                new EnvironmentGenerator().AsSourceGenerator(),
             ],
             driverOptions: new(
                 disabledOutputs: IncrementalGeneratorOutputKind.None,
@@ -1714,6 +1683,113 @@ public static class GeneratorSnapshotTests
         var compilationAfterGen = compilation.AddSyntaxTrees(runResult.GeneratedTrees);
 
         Assert.Empty(GetCompilationErrors(compilationAfterGen));
+    }
+
+    [Fact]
+    public static void DirectIndexDiagnostics()
+    {
+        const string source = """
+            using SpacetimeDB;
+
+            [Table(Accessor = "MemoryRows")]
+            [Table(Accessor = "DiskRows", CachePolicy = TableCachePolicy.RequiredOnDisk)]
+            [SpacetimeDB.Index.BTree(Table = "MemoryRows", Accessor = "Existing", Columns = new[] { nameof(Conflict) })]
+            public partial struct IndexKeys
+            {
+                [Unique, SpacetimeDB.Index.Direct]
+                public int Signed;
+
+                [Unique(Table = "MemoryRows"), SpacetimeDB.Index.Direct]
+                public uint ScopedUnique;
+
+                [Unique, SpacetimeDB.Index.Direct]
+                public uint CacheRestricted;
+
+                [PrimaryKey, SpacetimeDB.Index.Direct(Table = "MemoryRows")]
+                public uint Conflict;
+
+                [Unique, SpacetimeDB.Index.Direct(Table = "Missing")]
+                public uint UnknownTable;
+
+                [Unique, SpacetimeDB.Index.Direct(Name = "shared_index")]
+                public uint SharedName;
+
+                [Unique, SpacetimeDB.Index.Direct(Table = "MemoryRows", Accessor = "invalid name")]
+                public uint InvalidAccessor;
+
+                [Unique]
+                [SpacetimeDB.Index.Direct(Table = "MemoryRows")]
+                [SpacetimeDB.Index.Direct(Table = "MemoryRows", Accessor = "Other")]
+                public uint Duplicate;
+
+                [SpacetimeDB.Index.Direct]
+                public static uint Static;
+            }
+
+            public struct PlainRow
+            {
+                [SpacetimeDB.Index.Direct]
+                public uint Id;
+            }
+
+            [Table(Accessor = "FirstTable")]
+            [Table(Accessor = "SecondTable")]
+            public partial struct EmptyIndexName
+            {
+                [Unique, SpacetimeDB.Index.Direct(Accessor = "class", Name = "")]
+                public uint Id;
+            }
+            """;
+
+        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Append(typeof(TableAttribute).Assembly.Location)
+            .Distinct()
+            .Select(path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create(
+            "InvalidDirectIndexes",
+            [CSharpSyntaxTree.ParseText(source)],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.Empty(
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+        );
+        var driver = CSharpGeneratorDriver.Create(
+            [new SpacetimeDB.Codegen.Module().AsSourceGenerator()]
+        );
+        var diagnostics = driver
+            .RunGenerators(compilation)
+            .GetRunResult()
+            .Diagnostics.OrderBy(d => d.Location.SourceSpan.Start)
+            .Select(d => d.GetMessage());
+
+        Assert.Equal(
+            [
+                "A direct index requires a byte, ushort, uint, or ulong column. 'Signed' has type 'int'.",
+                "A direct index requires [PrimaryKey] or [Unique] on 'DiskRows.ScopedUnique'.",
+                "A direct index on 'DiskRows.CacheRestricted' requires CachePolicy = RequiredInMemory.",
+                "Replace the single-column B-tree index on 'MemoryRows.Conflict' with the direct index.",
+                "Unknown table accessor 'Missing' for the direct index on 'UnknownTable'.",
+                "Specify Table when setting Name on the direct index on 'SharedName' for a row shared by multiple tables.",
+                "The direct index accessor 'invalid name' must be a C# identifier.",
+                "Only one direct index can be declared on 'MemoryRows.Duplicate'.",
+                "A direct index must be declared on a table column. 'Static' is not a table column.",
+                "[Index.Direct] requires a [Table] column.",
+            ],
+            diagnostics
+        );
+
+        var wrongTargets = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(
+                """
+                [assembly: SpacetimeDB.Index.Direct]
+                [module: SpacetimeDB.Index.Direct]
+                """
+            )
+        );
+        Assert.Equal(2, wrongTargets.GetDiagnostics().Count(d => d.Id == "CS0592"));
+        Assert.Null(driver.RunGenerators(wrongTargets).GetRunResult().Results.Single().Exception);
     }
 
     [Fact]

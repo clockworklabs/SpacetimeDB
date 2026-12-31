@@ -248,6 +248,74 @@ namespace SpacetimeDB
             new("BTreeViews", new BTreeViewsCols("BTreeViews"), new BTreeViewsIxCols("BTreeViews"));
     }
 
+    public readonly struct ClassRowTableCols
+    {
+        public readonly global::SpacetimeDB.Col<global::ClassRowTable, uint> Id;
+
+        internal ClassRowTableCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::ClassRowTable, uint>(tableName, "Id");
+        }
+    }
+
+    public readonly struct ClassRowTableIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::ClassRowTable, uint> Id;
+
+        internal ClassRowTableIxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::ClassRowTable, uint>(tableName, "Id");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        public global::SpacetimeDB.Table<
+            global::ClassRowTable,
+            ClassRowTableCols,
+            ClassRowTableIxCols
+        > ClassRowTable() =>
+            new(
+                "ClassRowTable",
+                new ClassRowTableCols("ClassRowTable"),
+                new ClassRowTableIxCols("ClassRowTable")
+            );
+    }
+
+    internal readonly struct DirectIndexRowCols
+    {
+        public readonly global::SpacetimeDB.Col<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    internal readonly struct DirectIndexRowIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowIxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        internal global::SpacetimeDB.Table<
+            global::DirectIndexRow,
+            DirectIndexRowCols,
+            DirectIndexRowIxCols
+        > DirectIndexRow() =>
+            new(
+                "DirectIndexRow",
+                new DirectIndexRowCols("DirectIndexRow"),
+                new DirectIndexRowIxCols("DirectIndexRow")
+            );
+    }
+
     public readonly struct MultiTable1Cols
     {
         public readonly global::SpacetimeDB.Col<global::MultiTableRow, string> Name;
@@ -813,8 +881,6 @@ namespace SpacetimeDB
 
         private ProcedureTxContext? _cached;
 
-        public Local Db => _db;
-
         public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body) =>
             base.WithTx(tx => body((ProcedureTxContext)tx));
 
@@ -940,6 +1006,8 @@ namespace SpacetimeDB
         internal global::SpacetimeDB.Internal.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
             new();
         internal global::SpacetimeDB.Internal.TableHandles.BTreeViews BTreeViews => new();
+        public global::SpacetimeDB.Internal.TableHandles.ClassRowTable ClassRowTable => new();
+        internal global::SpacetimeDB.Internal.TableHandles.DirectIndexRow DirectIndexRow => new();
         public global::SpacetimeDB.Internal.TableHandles.MultiTable1 MultiTable1 => new();
         public global::SpacetimeDB.Internal.TableHandles.MultiTable2 MultiTable2 => new();
         public global::SpacetimeDB.Internal.TableHandles.PingLog PingLog => new();
@@ -1125,6 +1193,9 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             internal global::SpacetimeDB.Internal.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
                 new();
             internal global::SpacetimeDB.Internal.TableHandles.BTreeViews BTreeViews => new();
+            public global::SpacetimeDB.Internal.TableHandles.ClassRowTable ClassRowTable => new();
+            internal global::SpacetimeDB.Internal.TableHandles.DirectIndexRow DirectIndexRow =>
+                new();
             public global::SpacetimeDB.Internal.TableHandles.MultiTable1 MultiTable1 => new();
             public global::SpacetimeDB.Internal.TableHandles.MultiTable2 MultiTable2 => new();
             public global::SpacetimeDB.Internal.TableHandles.PingLog PingLog => new();
@@ -1153,6 +1224,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             internal global::SpacetimeDB.Internal.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
                 new();
             internal global::SpacetimeDB.Internal.ViewHandles.BTreeViewsReadOnly BTreeViews =>
+                new();
+            public global::SpacetimeDB.Internal.ViewHandles.ClassRowTableReadOnly ClassRowTable =>
+                new();
+            internal global::SpacetimeDB.Internal.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
                 new();
             public global::SpacetimeDB.Internal.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
                 new();
@@ -1190,6 +1265,9 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             internal global::SpacetimeDB.Internal.TableHandles.BTreeMultiColumn BTreeMultiColumn =>
                 new();
             internal global::SpacetimeDB.Internal.TableHandles.BTreeViews BTreeViews => new();
+            public global::SpacetimeDB.Internal.TableHandles.ClassRowTable ClassRowTable => new();
+            internal global::SpacetimeDB.Internal.TableHandles.DirectIndexRow DirectIndexRow =>
+                new();
             public global::SpacetimeDB.Internal.TableHandles.MultiTable1 MultiTable1 => new();
             public global::SpacetimeDB.Internal.TableHandles.MultiTable2 MultiTable2 => new();
             public global::SpacetimeDB.Internal.TableHandles.PingLog PingLog => new();
@@ -1214,6 +1292,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
             internal global::SpacetimeDB.Internal.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
                 new();
             internal global::SpacetimeDB.Internal.ViewHandles.BTreeViewsReadOnly BTreeViews =>
+                new();
+            public global::SpacetimeDB.Internal.ViewHandles.ClassRowTableReadOnly ClassRowTable =>
+                new();
+            internal global::SpacetimeDB.Internal.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
                 new();
             public global::SpacetimeDB.Internal.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
                 new();
@@ -1623,6 +1705,154 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 BTreeViewsCols,
                 BTreeViewsIxCols
             > BTreeViews() => new AssemblyDescriptor.Queries(from).BTreeViews();
+        }
+    }
+
+    public readonly struct ClassRowTableCols
+    {
+        public readonly global::SpacetimeDB.Col<global::ClassRowTable, uint> Id;
+
+        internal ClassRowTableCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::ClassRowTable, uint>(tableName, "Id");
+        }
+    }
+
+    public readonly struct ClassRowTableIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::ClassRowTable, uint> Id;
+
+        internal ClassRowTableIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::ClassRowTable, uint>(tableName, "Id");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        private static global::SpacetimeDB.SqlTableName?[] ClassRowTableSqlNames =>
+            field ??= new global::SpacetimeDB.SqlTableName?[
+                global::SpacetimeDB.Internal.Module.InstanceCount
+            ];
+
+        private static global::SpacetimeDB.SqlTableName ClassRowTableSqlName(int contextInstance)
+        {
+            var names = ClassRowTableSqlNames;
+            if (names[contextInstance] is { } name)
+            {
+                return name;
+            }
+            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
+                contextInstance,
+                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+            );
+            var resolvedName = names[instanceId] ??=
+                global::SpacetimeDB.Internal.Module.ResolveSqlName(instanceId, "ClassRowTable");
+            names[contextInstance] = resolvedName;
+            return resolvedName;
+        }
+
+        public readonly partial struct Queries
+        {
+            public global::SpacetimeDB.Table<
+                global::ClassRowTable,
+                ClassRowTableCols,
+                ClassRowTableIxCols
+            > ClassRowTable()
+            {
+                var tableName = ClassRowTableSqlName(__instanceId);
+                return new(
+                    tableName,
+                    new ClassRowTableCols(tableName),
+                    new ClassRowTableIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            public global::SpacetimeDB.Table<
+                global::ClassRowTable,
+                ClassRowTableCols,
+                ClassRowTableIxCols
+            > ClassRowTable() => new AssemblyDescriptor.Queries(from).ClassRowTable();
+        }
+    }
+
+    internal readonly struct DirectIndexRowCols
+    {
+        public readonly global::SpacetimeDB.Col<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    internal readonly struct DirectIndexRowIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        private static global::SpacetimeDB.SqlTableName?[] DirectIndexRowSqlNames =>
+            field ??= new global::SpacetimeDB.SqlTableName?[
+                global::SpacetimeDB.Internal.Module.InstanceCount
+            ];
+
+        private static global::SpacetimeDB.SqlTableName DirectIndexRowSqlName(int contextInstance)
+        {
+            var names = DirectIndexRowSqlNames;
+            if (names[contextInstance] is { } name)
+            {
+                return name;
+            }
+            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
+                contextInstance,
+                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+            );
+            var resolvedName = names[instanceId] ??=
+                global::SpacetimeDB.Internal.Module.ResolveSqlName(instanceId, "DirectIndexRow");
+            names[contextInstance] = resolvedName;
+            return resolvedName;
+        }
+
+        public readonly partial struct Queries
+        {
+            internal global::SpacetimeDB.Table<
+                global::DirectIndexRow,
+                DirectIndexRowCols,
+                DirectIndexRowIxCols
+            > DirectIndexRow()
+            {
+                var tableName = DirectIndexRowSqlName(__instanceId);
+                return new(
+                    tableName,
+                    new DirectIndexRowCols(tableName),
+                    new DirectIndexRowIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            internal global::SpacetimeDB.Table<
+                global::DirectIndexRow,
+                DirectIndexRowCols,
+                DirectIndexRowIxCols
+            > DirectIndexRow() => new AssemblyDescriptor.Queries(from).DirectIndexRow();
         }
     }
 
@@ -2894,6 +3124,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::BTreeViews? Find(SpacetimeDB.Identity key) => FindSingle(key);
 
+            public bool TryFind(SpacetimeDB.Identity key, out global::BTreeViews row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(SpacetimeDB.Identity key) => FindSingle(key) is not null;
+
             public global::BTreeViews Update(global::BTreeViews row) => DoUpdate(row);
         }
 
@@ -2994,6 +3233,218 @@ namespace SpacetimeDB.Internal.TableHandles
         }
 
         internal FactionIndex Faction => new();
+    }
+
+    public readonly struct ClassRowTable
+        : global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>
+    {
+        public static global::ClassRowTable ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::ClassRowTable row
+        )
+        {
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(ClassRowTable),
+                ProductTypeRef: (uint)
+                    new global::ClassRowTable.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "ClassRowTable_Id_idx_btree",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.BTree([0])
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        ClassRowTable,
+                        global::ClassRowTable
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences: [],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>.DoCount();
+
+        public IEnumerable<global::ClassRowTable> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>.DoIter();
+
+        public global::ClassRowTable Insert(global::ClassRowTable row) =>
+            global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>.DoInsert(
+                row
+            );
+
+        public bool Delete(global::ClassRowTable row) =>
+            global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>.DoDelete(
+                row
+            );
+
+        public ulong Clear() =>
+            global::SpacetimeDB.Internal.ITableView<ClassRowTable, global::ClassRowTable>.DoClear();
+
+        public sealed class IdUniqueIndex
+            : global::SpacetimeDB.Internal.RefUniqueIndex<
+                ClassRowTable,
+                global::ClassRowTable,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            internal IdUniqueIndex()
+                : base("ClassRowTable_Id_idx_btree") { }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::ClassRowTable? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)]
+                    out global::ClassRowTable row
+            )
+            {
+                row = FindSingle(key);
+                return row is not null;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+
+            public global::ClassRowTable Update(global::ClassRowTable row) => DoUpdate(row);
+        }
+
+        public IdUniqueIndex Id => new();
+    }
+
+    internal readonly struct DirectIndexRow
+        : global::SpacetimeDB.Internal.ITableView<DirectIndexRow, global::DirectIndexRow>
+    {
+        public static global::DirectIndexRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::DirectIndexRow row
+        )
+        {
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(DirectIndexRow),
+                ProductTypeRef: (uint)
+                    new global::DirectIndexRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "DirectIndexRow_Id_idx_direct",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.Direct(0)
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        DirectIndexRow,
+                        global::DirectIndexRow
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences: [],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoCount();
+
+        public IEnumerable<global::DirectIndexRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoIter();
+
+        public global::DirectIndexRow Insert(global::DirectIndexRow row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoInsert(row);
+
+        public bool Delete(global::DirectIndexRow row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoDelete(row);
+
+        public ulong Clear() =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoClear();
+
+        internal sealed class IdUniqueIndex
+            : global::SpacetimeDB.Internal.UniqueIndex<
+                DirectIndexRow,
+                global::DirectIndexRow,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            internal IdUniqueIndex()
+                : base("DirectIndexRow_Id_idx_direct") { }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::DirectIndexRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::DirectIndexRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+
+            public global::DirectIndexRow Update(global::DirectIndexRow row) => DoUpdate(row);
+        }
+
+        internal IdUniqueIndex Id => new();
     }
 
     public readonly struct MultiTable1
@@ -3097,6 +3548,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::MultiTableRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
 
             public global::MultiTableRow Update(global::MultiTableRow row) => DoUpdate(row);
         }
@@ -3236,6 +3696,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::MultiTableRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         public BarUniqueIndex Bar => new();
@@ -3338,6 +3807,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::PingRow? Find(ulong key) => FindSingle(key);
 
+            public bool TryFind(ulong key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
+
             public global::PingRow Update(global::PingRow row) => DoUpdate(row);
         }
 
@@ -3358,6 +3836,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::PingRow? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public TagUniqueIndex Tag => new();
@@ -3606,6 +4093,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::PublicTable? Find(int key) => FindSingle(key);
 
+            public bool TryFind(int key, out global::PublicTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
+
             public global::PublicTable Update(global::PublicTable row) => DoUpdate(row);
         }
 
@@ -3723,6 +4219,18 @@ namespace SpacetimeDB.Internal.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                out global::RegressionMultipleUniqueIndexesHadSameName row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         internal Unique1UniqueIndex Unique1 => new();
@@ -3743,6 +4251,18 @@ namespace SpacetimeDB.Internal.TableHandles
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                out global::RegressionMultipleUniqueIndexesHadSameName row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         internal Unique2UniqueIndex Unique2 => new();
@@ -3856,6 +4376,15 @@ namespace SpacetimeDB.Internal.TableHandles
             // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
             // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
             public global::Timers.SendMessageTimer? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::Timers.SendMessageTimer row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
 
             public global::Timers.SendMessageTimer Update(global::Timers.SendMessageTimer row) =>
                 DoUpdate(row);
@@ -4029,6 +4558,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("AdmitGenerated_MsgId_idx_btree") { }
 
             public global::AdmitGeneratedRow? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::AdmitGeneratedRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new();
@@ -4060,6 +4598,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("AdmitOutbox_MsgId_idx_btree") { }
 
             public global::AdmitOutboxRow? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::AdmitOutboxRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public MsgIdIndex MsgId => new();
@@ -4228,6 +4775,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("BTreeViews_Id_idx_btree") { }
 
             public global::BTreeViews? Find(SpacetimeDB.Identity key) => FindSingle(key);
+
+            public bool TryFind(SpacetimeDB.Identity key, out global::BTreeViews row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(SpacetimeDB.Identity key) => FindSingle(key) is not null;
         }
 
         public IdIndex Id => new();
@@ -4305,6 +4861,89 @@ namespace SpacetimeDB.Internal.ViewHandles
         internal FactionIndex Faction => new();
     }
 
+    public sealed class ClassRowTableReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::ClassRowTable>
+    {
+        internal ClassRowTableReadOnly()
+            : base("ClassRowTable") { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class IdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyRefUniqueIndex<
+                global::SpacetimeDB.Internal.ViewHandles.ClassRowTableReadOnly,
+                global::ClassRowTable,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            internal IdIndex()
+                : base("ClassRowTable_Id_idx_btree") { }
+
+            public global::ClassRowTable? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)]
+                    out global::ClassRowTable row
+            )
+            {
+                row = FindSingle(key);
+                return row is not null;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+        }
+
+        public IdIndex Id => new();
+    }
+
+    internal sealed class DirectIndexRowReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::DirectIndexRow>
+    {
+        internal DirectIndexRowReadOnly()
+            : base("DirectIndexRow") { }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class IdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Internal.ViewHandles.DirectIndexRowReadOnly,
+                global::DirectIndexRow,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            internal IdIndex()
+                : base("DirectIndexRow_Id_idx_direct") { }
+
+            public global::DirectIndexRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::DirectIndexRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+        }
+
+        public IdIndex Id => new();
+    }
+
     public sealed class MultiTable1ReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::MultiTableRow>
     {
@@ -4331,6 +4970,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("MultiTable1_Foo_idx_btree") { }
 
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::MultiTableRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         public FooIndex Foo => new();
@@ -4389,6 +5037,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("MultiTable2_Bar_idx_btree") { }
 
             public global::MultiTableRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::MultiTableRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         public BarIndex Bar => new();
@@ -4420,6 +5077,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("PingLog_Id_idx_btree") { }
 
             public global::PingRow? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public IdIndex Id => new();
@@ -4436,6 +5102,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("PingLog_Tag_idx_btree") { }
 
             public global::PingRow? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public TagIndex Tag => new();
@@ -4467,6 +5142,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("PingOutbox_Id_idx_btree") { }
 
             public global::PingRow? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public IdIndex Id => new();
@@ -4483,6 +5167,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("PingOutbox_Tag_idx_btree") { }
 
             public global::PingRow? Find(string key) => FindSingle(key);
+
+            public bool TryFind(string key, out global::PingRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(string key) => FindSingle(key) is not null;
         }
 
         public TagIndex Tag => new();
@@ -4529,6 +5222,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("PublicTable_Id_idx_btree") { }
 
             public global::PublicTable? Find(int key) => FindSingle(key);
+
+            public bool TryFind(int key, out global::PublicTable row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(int key) => FindSingle(key) is not null;
         }
 
         public IdIndex Id => new();
@@ -4561,6 +5263,18 @@ namespace SpacetimeDB.Internal.ViewHandles
 
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                out global::RegressionMultipleUniqueIndexesHadSameName row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         public Unique1Index Unique1 => new();
@@ -4578,6 +5292,18 @@ namespace SpacetimeDB.Internal.ViewHandles
 
             public global::RegressionMultipleUniqueIndexesHadSameName? Find(uint key) =>
                 FindSingle(key);
+
+            public bool TryFind(
+                uint key,
+                out global::RegressionMultipleUniqueIndexesHadSameName row
+            )
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
         }
 
         public Unique2Index Unique2 => new();
@@ -4609,6 +5335,15 @@ namespace SpacetimeDB.Internal.ViewHandles
                 : base("SendMessageTimer_ScheduledId_idx_btree") { }
 
             public global::Timers.SendMessageTimer? Find(ulong key) => FindSingle(key);
+
+            public bool TryFind(ulong key, out global::Timers.SendMessageTimer row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(ulong key) => FindSingle(key) is not null;
         }
 
         public ScheduledIdIndex ScheduledId => new();
@@ -4626,6 +5361,10 @@ namespace SpacetimeDB.Internal
         internal global::SpacetimeDB.Internal.ViewHandles.BTreeMultiColumnReadOnly BTreeMultiColumn =>
             new();
         internal global::SpacetimeDB.Internal.ViewHandles.BTreeViewsReadOnly BTreeViews => new();
+        public global::SpacetimeDB.Internal.ViewHandles.ClassRowTableReadOnly ClassRowTable =>
+            new();
+        internal global::SpacetimeDB.Internal.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
+            new();
         public global::SpacetimeDB.Internal.ViewHandles.MultiTable1ReadOnly MultiTable1 => new();
         public global::SpacetimeDB.Internal.ViewHandles.MultiTable2ReadOnly MultiTable2 => new();
         public global::SpacetimeDB.Internal.ViewHandles.PingLogReadOnly PingLog => new();
@@ -4941,6 +5680,14 @@ static class ModuleRegistration
         builder.RegisterTable<
             global::BTreeViews,
             global::SpacetimeDB.Internal.TableHandles.BTreeViews
+        >();
+        builder.RegisterTable<
+            global::ClassRowTable,
+            global::SpacetimeDB.Internal.TableHandles.ClassRowTable
+        >();
+        builder.RegisterTable<
+            global::DirectIndexRow,
+            global::SpacetimeDB.Internal.TableHandles.DirectIndexRow
         >();
         builder.RegisterTable<
             global::MultiTableRow,

@@ -382,7 +382,8 @@ third-party API.
 
 ### 9. Migrate files
 
-Convex File Storage maps to one of two SpacetimeDB patterns:
+In Rust modules, Convex File Storage maps to SpacetimeDB's built-in [File Storage](../00200-core-concepts/00350-file-storage.md).
+In other languages, it maps to one of two patterns:
 
 - Store small binary data directly in table columns when it should be
   transactional and live-updated with the row.

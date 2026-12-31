@@ -71,10 +71,29 @@ impl GithubRelease {
 
     fn wait_for_workflow(&self, run_id: &str) -> Result<(), String> {
         let cmd = cmd!("gh", "run", "watch", run_id, "--repo", REPO, "--exit-status");
-        println!("$> {:?}", cmd);
-        cmd.run()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to execute watch workflow: {e}"))
+        let mut retries = 0;
+        loop {
+            println!("$> {:?}", cmd);
+            let output = cmd
+                .stderr_capture()
+                .unchecked()
+                .run()
+                .map_err(|e| format!("Failed to execute watch workflow: {e}"))?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            eprint!("{stderr}");
+            if output.status.success() {
+                return Ok(());
+            }
+            if retries == 12 || !stderr.contains("HTTP 404: Not Found") {
+                return Err(format!(
+                    "Failed to execute watch workflow: command {:?} exited with {}: {stderr}",
+                    cmd, output.status
+                ));
+            }
+            retries += 1;
+            println!("Watching workflow run {run_id} returned HTTP 404: Not Found; retrying in 5 seconds...");
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
     }
 
     fn publish_release(&self) -> Result<(), String> {

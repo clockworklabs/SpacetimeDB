@@ -125,6 +125,10 @@ const COMMANDS: &[Command] = &[
         package: "ci-llm-benchmark-summary",
     },
     Command {
+        path: &["other-workflows", "ai-review"],
+        package: "ci-ai-review",
+    },
+    Command {
         path: &["other-workflows", "cache-warm"],
         package: "ci-cache-warm",
     },

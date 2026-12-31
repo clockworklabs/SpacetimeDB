@@ -603,11 +603,12 @@ record TableAccessor
 enum TableIndexType
 {
     BTree,
+    Direct,
 }
 
 /// <summary>
 /// Represents an index on a database table accessor, used to optimize queries.
-/// Supports B-tree indexing (and potentially other types in the future).
+/// Supports B-tree and direct indexing.
 /// </summary>
 record TableIndex
 {
@@ -631,7 +632,7 @@ record TableIndex
     /// <param name="canonicalName">Explicit canonical name override for this index, if any.</param>
     /// <param name="columns">The columns that make up this index.</param>
     /// <param name="tableName">The name of the table this index belongs to, if any.</param>
-    /// <param name="type">The type of index (currently only B-tree is supported).</param>
+    /// <param name="type">The index algorithm.</param>
     private TableIndex(
         string? accessorName,
         string? canonicalName,
@@ -646,7 +647,7 @@ record TableIndex
         AccessorName = accessorName ?? columnNames;
         CanonicalName = canonicalName;
         Type = type;
-        StandardNameSuffix = $"_{columnNames}_idx_{Type.ToString().ToLower()}";
+        StandardNameSuffix = $"_{columnNames}_idx_{Type.ToString().ToLowerInvariant()}";
     }
 
     /// <summary>
@@ -733,26 +734,49 @@ record TableIndex
     public TableIndex(ColumnRef col, AttributeData data, DiagReporter diag)
         : this(col, data.ParseAs<global::SpacetimeDB.Index.BTreeAttribute>(), data, diag) { }
 
+    public TableIndex(global::SpacetimeDB.Index.DirectAttribute attr, ColumnRef col)
+        : this(
+            attr.Accessor,
+            attr.Name,
+            ImmutableArray.Create(col),
+            attr.Table,
+            TableIndexType.Direct
+        ) { }
+
     // `FullName` and Roslyn have different ways of representing nested types in full names -
     // one uses a `Parent+Child` syntax, the other uses `Parent.Child`.
     // Manually fixup one to the other.
     private static readonly string BTreeAttrName =
         typeof(global::SpacetimeDB.Index.BTreeAttribute).FullName.Replace('+', '.');
 
+    private static readonly string DirectAttrName =
+        typeof(global::SpacetimeDB.Index.DirectAttribute).FullName.Replace('+', '.');
+
     public static bool CanParse(AttributeData data) =>
         data.AttributeClass?.ToString() == BTreeAttrName;
 
-    public string GenerateIndexDef(TableAccessor tableAccessor) =>
-        $$"""
+    public static bool IsDirectAttribute(AttributeData data) =>
+        data.AttributeClass?.ToString() == DirectAttrName;
+
+    public bool AppliesTo(TableAccessor table) => Table is null || Table == table.Name;
+
+    public bool IndexesOnly(int column) =>
+        Columns.Array.Length == 1 && Columns.Array[0].Index == column;
+
+    public string GenerateIndexDef(TableAccessor tableAccessor)
+    {
+        var columns =
+            Type == TableIndexType.Direct
+                ? $"{Columns.Array[0].Index}"
+                : $"[{string.Join(", ", Columns.Select(c => c.Index))}]";
+        return $$"""
             new(
                 SourceName: "{{StandardIndexName(tableAccessor)}}",
                 AccessorName: "{{AccessorName}}",
-                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.{{Type}}([{{string.Join(
-                    ", ",
-                    Columns.Select(c => c.Index)
-                )}}])
+                Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.{{Type}}({{columns}})
             )
             """;
+    }
 
     public string StandardIndexName(TableAccessor tableAccessor) =>
         tableAccessor.Name + StandardNameSuffix;
@@ -846,6 +870,28 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
         managedAccess
             ? $"internal {typeName}(global::SpacetimeDB.Internal.TableAccessor accessor) : base(accessor, {SymbolDisplay.FormatLiteral(name, true)}) {{ }}"
             : "";
+
+    // Generated next to `Find` for the same reason `Find` is: `Row?` means `Nullable<Row>` for
+    // struct rows and a nullable reference for class rows, so each needs its own body.
+    private string UniqueIndexLookupMethods(string globalName, string keyType) =>
+        (
+            isRowStruct
+                ? $$"""
+                    public bool TryFind({{keyType}} key, out {{globalName}} row)
+                    {
+                        var found = FindSingle(key);
+                        row = found.GetValueOrDefault();
+                        return found.HasValue;
+                    }
+                    """
+                : $$"""
+                    public bool TryFind({{keyType}} key, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out {{globalName}} row)
+                    {
+                        row = FindSingle(key);
+                        return row is not null;
+                    }
+                    """
+        ) + $"\npublic bool Contains({keyType} key) => FindSingle(key) is not null;";
 
     private string ManagedTableAccess(string name, string owner = "db") =>
         managedAccess
@@ -964,16 +1010,134 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                 }
             }
         }
+        var tableIndexes = context
+            .TargetSymbol.GetAttributes()
+            .Where(TableIndex.CanParse)
+            .Select(a => new TableIndex(this, a, diag))
+            .ToImmutableArray();
         Indexes = new(
-            context
-                .TargetSymbol.GetAttributes()
-                .Where(TableIndex.CanParse)
-                .Select(a => new TableIndex(this, a, diag))
-                .ToImmutableArray()
+            tableIndexes.AddRange(
+                ParseDirectIndexes((INamedTypeSymbol)context.TargetSymbol, tableIndexes, diag)
+            )
         );
         if (sharedContexts)
         {
             ValidateGeneratedNames(diag, typeSyntax.GetLocation());
+        }
+    }
+
+    private IEnumerable<TableIndex> ParseDirectIndexes(
+        INamedTypeSymbol row,
+        ImmutableArray<TableIndex> tableIndexes,
+        DiagReporter diag
+    )
+    {
+        foreach (var field in row.GetMembers().OfType<IFieldSymbol>())
+        {
+            var attributes = field.GetAttributes().Where(TableIndex.IsDirectAttribute).ToArray();
+            if (attributes.Length == 0)
+            {
+                continue;
+            }
+            var column = Members.FirstOrDefault(col => col.Name == field.Name);
+            var indexedTables = new HashSet<string>();
+            foreach (var data in attributes)
+            {
+                void Error(string message) =>
+                    diag.Report(ErrorDescriptor.InvalidDirectIndex, (data, message));
+
+                if (column is null)
+                {
+                    Error(
+                        $"A direct index must be declared on a table column. '{field.Name}' is not a table column."
+                    );
+                    continue;
+                }
+                if (
+                    field.Type.SpecialType
+                    is not (
+                        SpecialType.System_Byte
+                        or SpecialType.System_UInt16
+                        or SpecialType.System_UInt32
+                        or SpecialType.System_UInt64
+                    )
+                )
+                {
+                    Error(
+                        $"A direct index requires a byte, ushort, uint, or ulong column. '{field.Name}' has type '{field.Type}'."
+                    );
+                    continue;
+                }
+
+                var attr = data.ParseAs<global::SpacetimeDB.Index.DirectAttribute>();
+                if (
+                    attr.Accessor is { } accessor
+                    && (
+                        !SyntaxFacts.IsValidIdentifier(accessor)
+                        || accessor.StartsWith("@", StringComparison.Ordinal)
+                    )
+                )
+                {
+                    Error($"The direct index accessor '{accessor}' must be a C# identifier.");
+                    continue;
+                }
+                var index = new TableIndex(attr, new ColumnRef(column.ColumnIndex, column.Name));
+                var tables = TableAccessors.Where(index.AppliesTo).ToArray();
+                if (tables.Length == 0)
+                {
+                    Error(
+                        $"Unknown table accessor '{attr.Table}' for the direct index on '{field.Name}'."
+                    );
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(attr.Name) && tables.Length > 1)
+                {
+                    Error(
+                        $"Specify Table when setting Name on the direct index on '{field.Name}' for a row shared by multiple tables."
+                    );
+                    continue;
+                }
+
+                var valid = true;
+                foreach (var table in tables)
+                {
+                    var target = $"'{table.Name}.{field.Name}'";
+                    if (!column.GetAttrs(table).HasFlag(ColumnAttrs.Unique))
+                    {
+                        Error($"A direct index requires [PrimaryKey] or [Unique] on {target}.");
+                    }
+                    else if (table.CachePolicy != TableCachePolicy.RequiredInMemory)
+                    {
+                        Error(
+                            $"A direct index on {target} requires CachePolicy = RequiredInMemory."
+                        );
+                    }
+                    else if (
+                        tableIndexes
+                            .Concat(column.Indexes)
+                            .Any(i => i.AppliesTo(table) && i.IndexesOnly(column.ColumnIndex))
+                    )
+                    {
+                        Error(
+                            $"Replace the single-column B-tree index on {target} with the direct index."
+                        );
+                    }
+                    else if (indexedTables.Contains(table.Name))
+                    {
+                        Error($"Only one direct index can be declared on {target}.");
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    valid = false;
+                }
+                if (valid)
+                {
+                    indexedTables.UnionWith(tables.Select(table => table.Name));
+                    yield return index;
+                }
+            }
         }
     }
 
@@ -1259,6 +1423,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
                     // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
                     public {{globalName}}? Find({{f.Type.Name}} key) => FindSingle(key);
+                    {{UniqueIndexLookupMethods(globalName, f.Type.Name)}}
                     {{updateMethod}}
                 }
                 {{vis}} {{identifier}}UniqueIndex {{identifier}} => {{IndexInstance(
@@ -1368,6 +1533,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
                     {{{(managedAccess ? ManagedIndexConstructor(identifier + "Index", standardIndexName) : $"internal {identifier}Index({(sharedContexts ? "int instanceId" : "")}) : base({HandleLookupName(standardIndexName)}) {{ }}")}}}
 
                     public {{{globalName}}}? Find({{{f.Type.Name}}} key) => FindSingle(key);
+                    {{{UniqueIndexLookupMethods(globalName, f.Type.Name)}}}
                 }
 
                 {{{IndexInstanceCache(identifier + "Index", identifier)}}}
@@ -1946,9 +2112,7 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             .Where(c => c.Attr.HasFlag(filterByAttr));
 
     public IEnumerable<TableIndex> GetIndexes(TableAccessor tableAccessor) =>
-        Indexes
-            .Concat(Members.SelectMany(m => m.Indexes))
-            .Where(i => i.Table == null || i.Table == tableAccessor.Name);
+        Indexes.Concat(Members.SelectMany(m => m.Indexes)).Where(i => i.AppliesTo(tableAccessor));
 
     /// <summary>
     /// The unique columns with their index. Like Rust, a declared single-column index on a
@@ -1961,10 +2125,8 @@ record TableDeclaration : BaseTypeDeclaration<ColumnDeclaration>
             .Select(c =>
                 (
                     c,
-                    GetIndexes(tableAccessor)
-                        .FirstOrDefault(i =>
-                            i.Columns.Array.Length == 1 && i.Columns.Array[0].Index == c.Pos
-                        ) ?? new TableIndex(new ColumnRef(c.Pos, c.Col.Name))
+                    GetIndexes(tableAccessor).FirstOrDefault(i => i.IndexesOnly(c.Pos))
+                        ?? new TableIndex(new ColumnRef(c.Pos, c.Col.Name))
                 )
             );
 
@@ -2016,6 +2178,7 @@ record ViewDeclaration
     public readonly TypeUse? QueryRowType;
     public readonly EquatableArray<MemberDeclaration> Parameters;
     public readonly Scope Scope;
+    private readonly bool sharedContexts;
 
     private static ITypeSymbol? NullableElementType(ITypeSymbol type) =>
         type switch
@@ -2067,6 +2230,7 @@ record ViewDeclaration
 
     public ViewDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
         var attrData = context.Attributes.Single();
@@ -2266,12 +2430,15 @@ record ViewDeclaration
         var interfaceName = IsAnonymous
             ? "global::SpacetimeDB.Internal.IAnonymousView"
             : "global::SpacetimeDB.Internal.IView";
-        var interfaceContext = IsAnonymous
-            ? "global::SpacetimeDB.Internal.IAnonymousViewContext"
-            : "global::SpacetimeDB.Internal.IViewContext";
         var concreteContext = IsAnonymous
             ? "SpacetimeDB.AnonymousViewContext"
             : "SpacetimeDB.ViewContext";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var parameterContext =
+            sharedContexts ? concreteContext
+            : IsAnonymous ? "global::SpacetimeDB.Internal.IAnonymousViewContext"
+            : "global::SpacetimeDB.Internal.IViewContext";
+        var contextArgument = sharedContexts ? "ctx" : $"({concreteContext})ctx";
 
         var isOption =
             ReturnType.BSATNName.Contains("SpacetimeDB.BSATN.ValueOption")
@@ -2335,10 +2502,10 @@ record ViewDeclaration
 
                 public static byte[] Invoke(
                     System.IO.BinaryReader reader,
-                    {{{interfaceContext}}} ctx
+                    {{{parameterContext}}} ctx
                 ) {
                     try {
-                        var returnValue = {{{FullName}}}(({{{concreteContext}}})ctx{{{invocationArgs}}});
+                        var returnValue = {{{FullName}}}({{{contextArgument}}}{{{invocationArgs}}});
                         {{{writeOutput}}}
                     } catch (System.Exception e) {
                         global::SpacetimeDB.Log.Error("Error in view '{{{Name}}}': " + e);
@@ -2356,6 +2523,7 @@ record ViewDeclaration
 record ReducerDeclaration
 {
     private readonly bool managedAccess;
+    private readonly bool sharedContexts;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -2373,7 +2541,8 @@ record ReducerDeclaration
     public ReducerDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
         managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
-        declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
+        declaringAssembly = sharedContexts
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
@@ -2458,8 +2627,12 @@ record ReducerDeclaration
             : $"{FullName}({string.Join(
                 ", ",
                 Args.Select(a => $"{a.Identifier}{TypeUse.BsatnFieldSuffix}.Read(reader)")
-                    .Prepend("(SpacetimeDB.ReducerContext)ctx")
+                    .Prepend(sharedContexts ? "ctx" : "(SpacetimeDB.ReducerContext)ctx")
             )})";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.ReducerContext"
+            : "SpacetimeDB.Internal.IReducerContext";
 
         return $$"""
              sealed class {{Identifier}}: SpacetimeDB.Internal.IReducer {
@@ -2481,7 +2654,7 @@ record ReducerDeclaration
             _ => "null"
         }}};
 
-                 public static void Invoke(BinaryReader reader, SpacetimeDB.Internal.IReducerContext ctx) {
+                 public static void Invoke(BinaryReader reader, {{contextType}} ctx) {
                      {{invocation}};
                  }
              }
@@ -2576,6 +2749,7 @@ record ReducerDeclaration
 record ProcedureDeclaration
 {
     private readonly bool managedAccess;
+    private readonly bool sharedContexts;
     private readonly string? declaringAssembly;
     public readonly string Name;
     public readonly string? CanonicalName;
@@ -2593,7 +2767,8 @@ record ProcedureDeclaration
     public ProcedureDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
         managedAccess = Module.UsesManagedAccess(context.SemanticModel.Compilation);
-        declaringAssembly = Module.UsesSharedContexts(context.SemanticModel.Compilation)
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
+        declaringAssembly = sharedContexts
             ? context.SemanticModel.Compilation.Assembly.Identity.ToString()
             : null;
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
@@ -2666,7 +2841,12 @@ record ProcedureDeclaration
     {
         var invocationArgs =
             Args.Length == 0 ? "" : ", " + string.Join(", ", Args.Select(a => a.Identifier));
-        var invocation = $"{FullName}((SpacetimeDB.ProcedureContext)ctx{invocationArgs})";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.ProcedureContext"
+            : "SpacetimeDB.Internal.IProcedureContext";
+        var contextArgument = sharedContexts ? "ctx" : "(SpacetimeDB.ProcedureContext)ctx";
+        var invocation = $"{FullName}({contextArgument}{invocationArgs})";
 
         var txPayload = TxPayloadType ?? ReturnType;
         var txPayloadIsUnit = TxPayloadIsUnit;
@@ -2760,7 +2940,7 @@ record ProcedureDeclaration
                     Visibility: SpacetimeDB.Internal.FunctionVisibility.ClientCallable
                 );
 
-                public static byte[] Invoke(BinaryReader reader, SpacetimeDB.Internal.IProcedureContext ctx) {
+                public static byte[] Invoke(BinaryReader reader, {{{contextType}}} ctx) {
                     {{{paramReads}}}{{{invokeBody}}}
                 }
             }
@@ -2854,11 +3034,13 @@ record HttpHandlerDeclaration
     public readonly string Name;
     public readonly string FullName;
     private readonly bool HasWrongSignature;
+    private readonly bool sharedContexts;
 
     public string Identifier => EscapeIdentifier(Name);
 
     public HttpHandlerDeclaration(GeneratorAttributeSyntaxContext context, DiagReporter diag)
     {
+        sharedContexts = Module.UsesSharedContexts(context.SemanticModel.Compilation);
         var methodSyntax = (MethodDeclarationSyntax)context.TargetNode;
         var method = (IMethodSymbol)context.TargetSymbol;
         var compilation = context.SemanticModel.Compilation;
@@ -2939,9 +3121,15 @@ record HttpHandlerDeclaration
 
     public string GenerateClass()
     {
-        var body = HasWrongSignature
-            ? "throw new System.InvalidOperationException(\"Invalid HTTP handler signature.\");"
+        var body =
+            HasWrongSignature
+                ? "throw new System.InvalidOperationException(\"Invalid HTTP handler signature.\");"
+            : sharedContexts ? $"return {FullName}(ctx, request);"
             : $"return {FullName}((SpacetimeDB.HandlerContext)ctx, request);";
+        // On .NET 10 the runtime creates the concrete context, so no cast is needed.
+        var contextType = sharedContexts
+            ? "SpacetimeDB.HandlerContext"
+            : "SpacetimeDB.HandlerContextBase";
 
         return $$"""
             sealed class {{Identifier}} : SpacetimeDB.Internal.IHttpHandler {
@@ -2950,7 +3138,7 @@ record HttpHandlerDeclaration
                 );
 
                 public static SpacetimeDB.HttpResponse Invoke(
-                    SpacetimeDB.HandlerContextBase ctx,
+                    {{contextType}} ctx,
                     SpacetimeDB.HttpRequest request
                 ) {
                     {{body}}
@@ -3587,6 +3775,8 @@ public class Module : IIncrementalGenerator
     {
         var isTestProject = TestModule.IsTestProject(context);
         TestModule.Register(context, isTestProject);
+        var environmentDeclarations = Environment.Declarations(context);
+        Environment.Register(context, environmentDeclarations, isTestProject);
         var settings = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 fullyQualifiedMetadataName: typeof(SettingsAttribute).FullName,
@@ -3645,6 +3835,28 @@ public class Module : IIncrementalGenerator
             )
             .ReportDiagnostics(context)
             .WithTrackingName("SpacetimeDB.Outbox.Parse");
+
+        context.RegisterSourceOutput(
+            context
+                .SyntaxProvider.ForAttributeWithMetadataName(
+                    fullyQualifiedMetadataName: typeof(global::SpacetimeDB.Index.DirectAttribute).FullName!,
+                    predicate: (node, ct) => true, // already covered by attribute restrictions
+                    transform: (context, ct) =>
+                        context.TargetSymbol is not IFieldSymbol field
+                        || field
+                            .ContainingType.GetAttributes()
+                            .Any(a =>
+                                a.AttributeClass?.ToString() == typeof(TableAttribute).FullName
+                                || a.AttributeClass?.ToString() == typeof(OutboxAttribute).FullName
+                            )
+                            ? null
+                            : ErrorDescriptor.InvalidDirectIndex.ToDiag(
+                                (context.Attributes[0], "[Index.Direct] requires a [Table] column.")
+                            )
+                )
+                .Where(diag => diag is not null),
+            (ctx, diag) => ctx.ReportDiagnostic(diag!)
+        );
 
         foreach (var tables in new[] { rowTables, outboxTables })
         {
@@ -3894,15 +4106,13 @@ public class Module : IIncrementalGenerator
             .Combine(columnDefaultValues)
             .Select((tuple, ct) => FlattenModuleOutputInputs(tuple));
 
-        var environment = EnvironmentGenerator
-            .Declarations(context)
-            .Select(
-                (types, _) =>
-                    (
-                        HasDeclarations: types.Length != 0,
-                        Registrations: EnvironmentGenerator.RegistrationCode(types)
-                    )
-            );
+        var environment = environmentDeclarations.Select(
+            (types, _) =>
+                (
+                    HasDeclarations: types.Length != 0,
+                    Registrations: Environment.RegistrationCode(types)
+                )
+        );
         var extensionNamespace = context
             .CompilationProvider.Select(
                 (compilation, _) =>
@@ -4604,8 +4814,6 @@ public class Module : IIncrementalGenerator
                                 _cached ??= new ProcedureTxContext(inner);
 
                             private ProcedureTxContext? _cached;
-
-                            public Local Db => _db;
 
                             public TResult WithTx<TResult>(Func<ProcedureTxContext, TResult> body) =>
                                 base.WithTx(tx => body((ProcedureTxContext)tx));

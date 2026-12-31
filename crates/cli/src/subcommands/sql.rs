@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::subcommands::db_arg_resolution::{
     load_config_db_targets, resolve_database_arg, resolve_optional_database_parts, ResolvedDbArgs,
 };
-use crate::util::{database_identity, get_auth_header, ResponseExt, UNSTABLE_WARNING};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut, ResponseExt, UNSTABLE_WARNING};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use reqwest::RequestBuilder;
@@ -57,7 +57,15 @@ pub(crate) async fn parse_req(
 
     Ok(Connection {
         host: config.get_host_url(server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, database_name_or_identity, server).await?,
         database: database_name_or_identity.to_string(),
     })
@@ -146,6 +154,7 @@ fn print_stmt_result(
 }
 
 pub(crate) async fn run_sql(
+    api: &ClientApi,
     builder: RequestBuilder,
     sql: &str,
     with_stats: bool,
@@ -153,9 +162,8 @@ pub(crate) async fn run_sql(
 ) -> Result<(), anyhow::Error> {
     let now = Instant::now();
 
-    let json = builder
-        .body(sql.to_owned())
-        .send()
+    let json = api
+        .send(builder.body(sql.to_owned()))
         .await?
         .ensure_content_type("application/json")
         .await?
@@ -251,12 +259,13 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         let confirmed = args.get_one::<bool>("confirmed").copied();
 
         let con = parse_req(config, args, &resolved.database, resolved.server.as_deref()).await?;
-        let mut api = ClientApi::new(con).sql();
+        let api = ClientApi::new(con);
+        let mut request = api.sql();
         if let Some(confirmed) = confirmed {
-            api = api.query(&[("confirmed", if confirmed { "true" } else { "false" })]);
+            request = request.query(&[("confirmed", if confirmed { "true" } else { "false" })]);
         }
 
-        run_sql(api, &query, false, format).await?;
+        run_sql(&api, request, &query, false, format).await?;
     }
     Ok(())
 }
@@ -306,7 +315,7 @@ mod tests {
     use spacetimedb_lib::sats::time_duration::TimeDuration;
     use spacetimedb_lib::sats::timestamp::Timestamp;
     use spacetimedb_lib::sats::{product, GroundSpacetimeType, ProductType};
-    use spacetimedb_lib::{AlgebraicType, AlgebraicValue, ConnectionId, Identity, Uuid};
+    use spacetimedb_lib::{AlgebraicType, AlgebraicValue, ConnectionId, FileId, FileRef, Identity, Uuid};
 
     fn make_row(row: &[AlgebraicValue]) -> Result<Box<RawValue>, serde_json::Error> {
         let json = serde_json::json!(row);
@@ -523,6 +532,20 @@ Roundtrip time: 1.00ms"#,
         let mut table = table.split('\n').map(|x| x.trim_end()).join("\n");
         table.insert(0, '\n');
         assert_eq!(expected, table);
+    }
+
+    // A `FileRef` prints like an `Identity`, so after its `0x` is the text the upload API returns.
+    #[test]
+    fn output_file_ref() {
+        let file_ref = FileRef::new(FileId(1), 2);
+        let kind: ProductType = [("file", AlgebraicType::file_ref())].into();
+        let row = product![product![file_ref.to_u256()]];
+        for client in [PsqlClient::SpacetimeDB, PsqlClient::Postgres] {
+            let table = build_table(client, &kind, std::iter::once(Ok::<_, ()>(row.clone())))
+                .unwrap()
+                .to_string();
+            assert!(table.contains(&format!("0x{file_ref}")), "{table}");
+        }
     }
 
     // Verify the output of `sql` matches the inputs that return true for [`AlgebraicType::is_special()`]

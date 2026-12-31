@@ -1,5 +1,5 @@
 use crate::bench::types::RunOutcome;
-use crate::eval::ScoreDetails;
+use crate::eval::{Lang, ScoreDetails};
 use crate::llm::prompt::BuiltPrompt;
 use crate::llm::segmentation::Segment;
 use crate::llm::types::Vendor;
@@ -7,8 +7,19 @@ use crate::llm::{LlmProvider, ModelRoute};
 use anyhow::{Context, Result};
 use spacetimedb_data_structures::map::HashMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
-const MAX_CONTEXT_CHARS: usize = 20_000;
+const MAX_CODE_CHARS: usize = 8_000;
+const MAX_REASON_CHARS: usize = 5_000;
+
+/// A failed task as the analysis sees it.
+pub struct Failure {
+    pub task: String,
+    pub passed: u32,
+    pub total: u32,
+    pub scorers: HashMap<String, ScoreDetails>,
+    pub output: Option<String>,
+}
 
 pub async fn run_analysis(
     outcomes: &[RunOutcome],
@@ -19,16 +30,23 @@ pub async fn run_analysis(
     bench_root: &Path,
     llm: &dyn LlmProvider,
 ) -> Result<Option<String>> {
-    let failures: Vec<&RunOutcome> = outcomes
+    let failures: Vec<Failure> = outcomes
         .iter()
         .filter(|o| o.passed_tests < o.total_tests && o.llm_output.is_some())
+        .map(|o| Failure {
+            task: o.task.clone(),
+            passed: o.passed_tests,
+            total: o.total_tests,
+            scorers: o.scorer_details.clone().unwrap_or_default(),
+            output: o.llm_output.clone(),
+        })
         .collect();
 
     if failures.is_empty() {
         return Ok(None);
     }
 
-    let prompt = build_prompt(lang, mode, model_name, context, bench_root, &failures);
+    let prompt = build_prompt(lang, mode, model_name, Some(context), bench_root, &failures);
 
     let route = analysis_route()?;
 
@@ -77,7 +95,8 @@ pub fn system_prompt() -> String {
 
 pub const SYSTEM_PROMPT: &str = "\
 You turn LLM benchmark failures for SpacetimeDB into evidence-based, structured markdown. \
-Each failure includes the model's generated code, the scorer error, and the golden (correct) answer when available. \
+Each failure includes the errors from each failed scorer and the model's generated code, \
+and when available the task prompt and the golden (correct) answer. \
 Write in third person for a public benchmark page. Do not address the reader. \
 Recommend repository changes only when the supplied evidence supports them.";
 
@@ -107,43 +126,57 @@ fn context_name(mode: &str) -> &'static str {
     }
 }
 
-/// Read the golden answer for a task from disk.
-/// Scans `bench_root/<category>/<task_id>/answers/{rust.rs,csharp.cs,typescript.ts}`.
-fn read_golden(bench_root: &Path, task_id: &str, lang: &str) -> Option<String> {
-    let answer_file = match lang {
-        "rust" => "rust.rs",
-        "csharp" => "csharp.cs",
-        "typescript" => "typescript.ts",
-        _ => return None,
-    };
-
-    // Scan categories to find the task directory
-    let Ok(cats) = std::fs::read_dir(bench_root) else {
-        return None;
-    };
-    for cat in cats.filter_map(|e| e.ok()) {
-        let task_dir = cat.path().join(task_id);
-        let path = task_dir.join("answers").join(answer_file);
-        if path.is_file() {
-            return std::fs::read_to_string(&path).ok();
-        }
-    }
-    None
+/// Read `bench_root/<category>/<task_id>/<file>`.
+fn read_task_file(bench_root: &Path, task_id: &str, file: &str) -> Option<String> {
+    std::fs::read_dir(bench_root)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|cat| cat.path().join(task_id).join(file))
+        .find(|path| path.is_file())
+        .and_then(|path| std::fs::read_to_string(path).ok())
 }
 
+/// The scorer error from its first error line, in each `--- stderr ---` or `--- stdout ---` part,
+/// so config, login and build progress before it are left out.
+fn reason_excerpt(reason: &str) -> String {
+    // Not after a hyphen: task names such as `t_102_caller_error_message` appear in database and config paths.
+    static ERROR_LINE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)(^|[^\w-])error\b").unwrap());
+
+    let mut lines: Vec<&str> = Vec::new();
+    let mut in_error = false;
+    for line in reason.lines() {
+        if line.starts_with("--- ") && line.ends_with(" ---") {
+            in_error = false;
+            continue;
+        }
+        in_error |= ERROR_LINE.is_match(line);
+        if in_error {
+            lines.push(line);
+        }
+    }
+    let excerpt = if lines.is_empty() {
+        reason.to_string()
+    } else {
+        lines.join("\n")
+    };
+    truncate(&excerpt, MAX_REASON_CHARS).to_string()
+}
+
+/// `context` is `None` when the context the model was given is not available.
 pub fn build_prompt(
     lang: &str,
     mode: &str,
     model_name: &str,
-    context: &str,
+    context: Option<&str>,
     bench_root: &Path,
-    failures: &[&RunOutcome],
+    failures: &[Failure],
 ) -> String {
-    let lang_display = match lang {
-        "rust" => "Rust",
-        "csharp" => "C#",
-        "typescript" => "TypeScript",
-        _ => lang,
+    let lang_display = lang.parse().map_or(lang, |l: Lang| l.display_name());
+    let extension = match lang {
+        "rust" => "rs",
+        "csharp" => "cs",
+        "typescript" => "ts",
+        _ => "",
     };
 
     let mut prompt = format!(
@@ -153,30 +186,40 @@ pub fn build_prompt(
         count = failures.len(),
     );
 
-    let context_is_complete = context.chars().count() <= MAX_CONTEXT_CHARS;
-    if has_context(mode) {
-        prompt.push_str("### Context supplied to the model\n\n");
-        prompt.push_str(&format!("```\n{}\n```\n", truncate(context, MAX_CONTEXT_CHARS)));
-        if !context_is_complete {
-            prompt.push_str("The context excerpt was truncated. Treat context-gap conclusions as low confidence.\n");
-        }
-        prompt.push('\n');
+    let context = context.filter(|_| has_context(mode));
+    if let Some(context) = context {
+        prompt.push_str(&format!("### Context supplied to the model\n\n```\n{context}\n```\n\n"));
     }
 
     for f in failures.iter().take(15) {
-        prompt.push_str(&format!("### {} ({}/{})\n", f.task, f.passed_tests, f.total_tests));
+        prompt.push_str(&format!("### {} ({}/{})\n", f.task, f.passed, f.total));
 
-        let reasons = f.scorer_details.as_ref().map(extract_reasons).unwrap_or_default();
+        if let Some(task) = read_task_file(bench_root, &f.task, &format!("tasks/{lang}.txt")) {
+            prompt.push_str(&format!("Task:\n```\n{task}\n```\n"));
+        }
+
+        if let Some(setup) = read_task_file(bench_root, &f.task, &format!("setup/{lang}.{extension}")) {
+            prompt.push_str(&format!("Existing module to update:\n```{lang}\n{setup}\n```\n"));
+        }
+
+        let reasons = extract_reasons(&f.scorers);
         if !reasons.is_empty() {
-            prompt.push_str(&format!("Error: {}\n", reasons.join("; ")));
+            prompt.push_str(&format!("Errors:\n```\n{}\n```\n", reasons.join("\n")));
         }
 
-        if let Some(ref out) = f.llm_output {
-            prompt.push_str(&format!("Generated:\n```{}\n{}\n```\n", lang, truncate(out, 1500)));
+        if let Some(output) = &f.output {
+            let code = crate::bench::templates::strip_code_fences(output);
+            prompt.push_str(&format!(
+                "Generated:\n```{lang}\n{}\n```\n",
+                truncate(&code, MAX_CODE_CHARS)
+            ));
         }
 
-        if let Some(golden) = read_golden(bench_root, &f.task, lang) {
-            prompt.push_str(&format!("Expected:\n```{}\n{}\n```\n", lang, truncate(&golden, 1500)));
+        if let Some(golden) = read_task_file(bench_root, &f.task, &format!("answers/{lang}.{extension}")) {
+            prompt.push_str(&format!(
+                "Expected:\n```{lang}\n{}\n```\n",
+                truncate(&golden, MAX_CODE_CHARS)
+            ));
         }
 
         prompt.push('\n');
@@ -186,27 +229,23 @@ pub fn build_prompt(
         prompt.push_str(&format!("({} more failures not shown)\n\n", failures.len() - 15));
     }
 
-    prompt.push_str(&analysis_instructions_with_context(mode, context_is_complete));
+    prompt.push_str(&analysis_instructions(mode, context.is_some()));
     prompt
 }
 
-pub fn analysis_instructions(mode: &str) -> String {
-    analysis_instructions_with_context(mode, false)
-}
-
-fn analysis_instructions_with_context(mode: &str, context_is_complete: bool) -> String {
+fn analysis_instructions(mode: &str, context_supplied: bool) -> String {
     let context_gap_line = if has_context(mode) {
         let name = context_name(mode);
-        if context_is_complete {
+        if context_supplied {
             format!("- **{name} gap:** What is missing or unclear in the {name}, or `None`\n")
         } else {
-            format!("- **{name} gap:** `Needs manual review`; the complete {name} was not supplied\n")
+            format!("- **{name} gap:** `Needs manual review`; the {name} was not supplied to this analysis\n")
         }
     } else {
         String::new()
     };
-    let context_rule = if has_context(mode) && !context_is_complete {
-        "- Because the complete context was not supplied, do not classify a group as `Skill problem` or `Documentation problem`.\n"
+    let context_rule = if has_context(mode) && !context_supplied {
+        "- Because the context was not supplied to this analysis, do not classify a group as `Skill problem` or `Documentation problem`.\n"
     } else {
         ""
     };
@@ -357,13 +396,23 @@ fn percent(passed: u32, total: u32) -> f64 {
     }
 }
 
+/// Each failed scorer's error, or the values it recorded when it failed without one.
 fn extract_reasons(details: &HashMap<String, ScoreDetails>) -> Vec<String> {
     details
         .iter()
-        .filter_map(|(name, score)| {
-            score
-                .failure_reason()
-                .map(|r| format!("{}: {}", name, truncate(&r, 150)))
+        .filter(|(_, score)| !score.pass)
+        .map(|(name, score)| {
+            let reason = match score.notes.get("error").and_then(|e| e.as_str()) {
+                Some(error) => reason_excerpt(error),
+                None => {
+                    let mut notes = score.notes.clone();
+                    if let Some(fields) = notes.as_object_mut() {
+                        fields.retain(|_, value| !value.is_null());
+                    }
+                    truncate(&notes.to_string(), MAX_REASON_CHARS).to_string()
+                }
+            };
+            format!("{name}: {reason}")
         })
         .collect()
 }
@@ -407,7 +456,7 @@ mod tests {
 
     #[test]
     fn instructions_request_actionable_evidence_based_output() {
-        let instructions = analysis_instructions("guidelines");
+        let instructions = analysis_instructions("guidelines", false);
 
         assert!(instructions.contains("## Recommended actions"));
         assert!(instructions.contains("Eval problem"));
@@ -421,7 +470,7 @@ mod tests {
 
     #[test]
     fn no_context_does_not_request_a_context_gap() {
-        let instructions = analysis_instructions("no_context");
+        let instructions = analysis_instructions("no_context", false);
 
         assert!(!instructions.contains("context gap:"));
         assert!(!instructions.contains("guidelines gap:"));
@@ -445,20 +494,25 @@ mod tests {
 
     #[test]
     fn live_prompt_supplies_context_for_gap_analysis() {
-        let failed = outcome("t_001", 0, 1);
+        let failed = Failure {
+            task: "t_001".to_string(),
+            passed: 0,
+            total: 1,
+            scorers: HashMap::default(),
+            output: None,
+        };
+        let context = "Use transactions for procedure writes.\n".repeat(2_000);
         let prompt = build_prompt(
             "typescript",
             "guidelines",
             "test-model",
-            "Use transactions for procedure writes.",
+            Some(&context),
             Path::new("missing-benchmark-root"),
-            &[&failed],
+            &[failed],
         );
-
-        assert!(prompt.contains("### Context supplied to the model"));
-        assert!(prompt.contains("Use transactions for procedure writes."));
+        assert!(prompt.contains(&context));
         assert!(prompt.contains("What is missing or unclear in the AI guidelines"));
-        assert!(!prompt.contains("complete AI guidelines was not supplied"));
+        assert!(!prompt.contains("AI guidelines was not supplied"));
     }
 
     #[test]
@@ -506,5 +560,49 @@ mod tests {
         assert!(report.contains("### Invalid API"));
         assert!(report.contains("Model output unavailable (1 task)"));
         assert!(report.contains("`t_002`"));
+    }
+
+    const PUBLISH_ERROR: &str = "spacetime publish failed (exit=1)\n--- stderr ---\n\
+        Saving config to /tmp/stdb-llm-cli-1-reducers-t-102-caller-error-message/config/cli.toml.\n\
+        error[E0308]: mismatched types\n\
+        \x20 --> src/lib.rs:58:68\n\
+        --- stdout ---\n\
+        Logged in with identity c200\n\
+        Lib.cs(9,4): error CS1001: Identifier expected\n";
+
+    #[test]
+    fn reason_excerpt_starts_at_the_first_error_line() {
+        assert_eq!(
+            reason_excerpt(PUBLISH_ERROR),
+            "error[E0308]: mismatched types\n\
+             \x20 --> src/lib.rs:58:68\n\
+             Lib.cs(9,4): error CS1001: Identifier expected"
+        );
+        assert_eq!(reason_excerpt("expected 3 rows, got 2"), "expected 3 rows, got 2");
+    }
+
+    #[test]
+    fn reasons_show_the_error_or_the_recorded_values() {
+        let failed = |notes| ScoreDetails {
+            pass: false,
+            partial: 0.0,
+            notes,
+        };
+        let scorers = [
+            (
+                "publish".to_string(),
+                failed(serde_json::json!({ "error": PUBLISH_ERROR })),
+            ),
+            (
+                "rows".to_string(),
+                failed(serde_json::json!({ "actual": 0, "db": null, "expected": 1 })),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let reasons = extract_reasons(&scorers).join("\n");
+
+        assert!(reasons.contains("src/lib.rs:58:68"), "{reasons}");
+        assert!(reasons.contains(r#"rows: {"actual":0,"expected":1}"#), "{reasons}");
     }
 }
