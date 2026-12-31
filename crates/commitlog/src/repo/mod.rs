@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    io::{self, Seek},
+    io::{self, BufRead as _, Read as _, Seek},
 };
 
 use log::{debug, warn};
@@ -86,6 +86,11 @@ pub trait SegmentReader: io::BufRead + SegmentLen + Send + Sync {
 pub trait SegmentWriter: FileLike + io::Read + io::Write + SegmentLen + Send + Sync {}
 impl<T: FileLike + io::Read + io::Write + SegmentLen + Send + Sync> SegmentWriter for T {}
 
+// Distinguish the optional default from I/O errors opening an existing index.
+#[derive(Debug, thiserror::Error)]
+#[error("not implemented")]
+struct NoOffsetIndex;
+
 /// A repository of log segments.
 ///
 /// This is mainly an internal trait to allow testing against an in-memory
@@ -165,7 +170,7 @@ pub trait Repo: Clone + fmt::Display {
 
     /// Get [`TxOffsetIndex`] for the given `offset`.
     fn get_offset_index(&self, _offset: TxOffset) -> io::Result<TxOffsetIndex> {
-        Err(io::Error::other("not implemented"))
+        Err(io::Error::other(NoOffsetIndex))
     }
 }
 
@@ -279,7 +284,7 @@ pub fn create_segment_writer<R: Repo>(
 
 /// Outcome of [resume_segment_writer].
 pub enum ResumedSegment<W: io::Write> {
-    /// The segment contains at most the header bytes.
+    /// The segment is empty or contains only zeroes after the header.
     ///
     /// It is not safe to resume without first checking integrity of
     /// the preceeding segment. The empty segment should be removed.
@@ -296,6 +301,68 @@ pub enum ResumedSegment<W: io::Write> {
     /// The [Metadata] is guaranteed to contain at least one valid commit.
     /// A new segment should be created at `Metadata::tx_range.end()`.
     Corrupted(Metadata),
+}
+
+/// A crash during the first write can leave only zeroes after the durable
+/// header. Metadata extraction seeks back to the start on a miss.
+pub(crate) fn segment_is_empty<R: Repo>(
+    repo: &R,
+    offset: u64,
+    reader: &mut R::SegmentReader,
+    max_version: u8,
+) -> io::Result<bool> {
+    let context = |e| with_segment_context("checking for empty segment", repo, offset, e);
+    let len = reader.segment_len().map_err(context)?;
+    if len <= Header::LEN as u64 {
+        return Ok(true);
+    }
+
+    // Unlike normal decoding, require the reserved bytes to be zero before deletion.
+    reader.rewind().map_err(context)?;
+    let mut header = [0; Header::LEN];
+    reader.read_exact(&mut header).map_err(context)?;
+    let fields = header.strip_prefix(&segment::MAGIC);
+    let Some(&[version, Commit::CHECKSUM_ALGORITHM, 0, 0]) = fields else {
+        return Ok(false);
+    };
+    if version > max_version.min(segment::DEFAULT_LOG_FORMAT_VERSION) {
+        return Ok(false);
+    }
+
+    let mut remaining = len - Header::LEN as u64;
+    while remaining > 0 {
+        let bytes = reader.fill_buf().map_err(context)?;
+        let count = bytes.len() as u64;
+        if count == 0 || count > remaining || bytes.iter().any(|&byte| byte != 0) {
+            return Ok(false);
+        }
+        reader.consume(count as usize);
+        remaining -= count;
+    }
+    if !reader.fill_buf().map_err(context)?.is_empty() {
+        return Ok(false);
+    }
+
+    // Only the newest segment can have an interrupted first write.
+    if repo.existing_offsets()?.last() != Some(&offset) {
+        let error = io::Error::new(io::ErrorKind::InvalidData, "older segment is zero-filled");
+        return Err(context(error));
+    }
+
+    // Don't discard evidence of a commit if the index can't be read.
+    match repo.get_offset_index(offset) {
+        Ok(index) if index.entries().next().is_some() => {
+            let error = io::Error::new(io::ErrorKind::InvalidData, "indexed segment is zero-filled");
+            return Err(context(error));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) if e.get_ref().is_some_and(|source| source.is::<NoOffsetIndex>()) => {}
+        Err(e) => return Err(context(e)),
+    }
+
+    warn!("repo {repo}: treating zero-filled segment {offset} as empty");
+    Ok(true)
 }
 
 /// Open the existing segment at `offset` for writing.
@@ -322,12 +389,7 @@ pub fn resume_segment_writer<R: Repo>(
         .open_segment_reader(offset)
         .map_err(|source| with_segment_context("opening segment for resume", repo, offset, source))?;
 
-    // If the segment at `offset` is empty, remove it and try the previous.
-    // Return an error if no previous segment is found.
-    let len = reader
-        .segment_len()
-        .map_err(|source| with_segment_context("determining segment file size for resume", repo, offset, source))?;
-    if len <= segment::Header::LEN as u64 {
+    if segment_is_empty(repo, offset, &mut reader, opts.log_format_version)? {
         debug!("repo {}: segment {} is empty", repo, offset);
         return Ok(ResumedSegment::Empty);
     }
