@@ -7,10 +7,15 @@ import { createInterface } from 'node:readline';
 
 // Server frames are unmasked, so the length is all that follows the two header bytes.
 function webSocketFrameLength(data) {
+  if (data.length < 2) return Infinity;
   const length = data[1] & 0x7f;
-  if (length === 126) return 4 + data.readUInt16BE(2);
-  if (length === 127) return 10 + Number(data.readBigUInt64BE(2));
-  return 2 + length;
+  if (length < 126) return 2 + length;
+  const headerLength = length === 126 ? 4 : 10;
+  if (data.length < headerLength) return Infinity;
+  return (
+    headerLength +
+    (length === 126 ? data.readUInt16BE(2) : Number(data.readBigUInt64BE(2)))
+  );
 }
 
 export const SANDBOX = [
@@ -34,7 +39,9 @@ export function removeContainer(name) {
       result.stderr ?? ''
     )
   ) {
-    throw new Error(`Container cleanup failed: ${result.error ?? result.stderr}`);
+    throw new Error(
+      `Container cleanup failed: ${result.error ?? result.stderr}`
+    );
   }
 }
 
@@ -89,6 +96,22 @@ export async function startTransport(host, database) {
         ? { type: 'token', id, status: 503, data: '' }
         : { type: 'close', id }
     );
+  }
+  function forward(id, connection, data) {
+    if (holding) {
+      connection.held = Buffer.concat([connection.held, data]);
+      if (connection.opened) return;
+      const length = webSocketFrameLength(connection.held);
+      if (connection.held.length < length) return;
+      data = connection.held.subarray(0, length);
+      connection.held = connection.held.subarray(length);
+    }
+    connection.opened = true;
+    if (hideReplies) return;
+    if (!send({ type: 'data', id, data: data.toString('base64') })) {
+      connection.socket.pause();
+      child.stdin.once('drain', () => connection.socket.resume());
+    }
   }
   const ready = new Promise((resolve, reject) => {
     child.on('error', error => {
@@ -170,7 +193,12 @@ export async function startTransport(host, database) {
           path: message.path,
           headers: message.headers,
         });
-        const connection = { request, socket: null, held: [] };
+        const connection = {
+          request,
+          socket: null,
+          opened: false,
+          held: Buffer.alloc(0),
+        };
         sockets.set(message.id, connection);
         request.on('error', () => disconnect(message.id));
         request.on('response', response => {
@@ -185,7 +213,6 @@ export async function startTransport(host, database) {
             return;
           }
           connection.socket = socket;
-          connection.sentFirstFrame = head.length > 0;
           socket.setTimeout(0);
           const headers = [];
           for (let i = 0; i < response.rawHeaders.length; i += 2) {
@@ -196,37 +223,12 @@ export async function startTransport(host, database) {
           send({
             type: 'data',
             id: message.id,
-            data: Buffer.concat([
-              Buffer.from(
-                `HTTP/1.1 101 Switching Protocols\r\n${headers.join('\r\n')}\r\n\r\n`
-              ),
-              head,
-            ]).toString('base64'),
+            data: Buffer.from(
+              `HTTP/1.1 101 Switching Protocols\r\n${headers.join('\r\n')}\r\n\r\n`
+            ).toString('base64'),
           });
-          socket.on('data', received => {
-            let data = received;
-            if (holding) {
-              if (connection.sentFirstFrame) {
-                connection.held.push(data);
-                return;
-              }
-              connection.sentFirstFrame = true;
-              const length = webSocketFrameLength(data);
-              connection.held.push(data.subarray(length));
-              data = data.subarray(0, length);
-            }
-            if (
-              !hideReplies &&
-              !send({
-                type: 'data',
-                id: message.id,
-                data: data.toString('base64'),
-              })
-            ) {
-              socket.pause();
-              child.stdin.once('drain', () => socket.resume());
-            }
-          });
+          if (head.length > 0) forward(message.id, connection, head);
+          socket.on('data', data => forward(message.id, connection, data));
           socket.on('error', () => disconnect(message.id));
           socket.on('close', () => disconnect(message.id));
         });
@@ -291,11 +293,14 @@ export async function startTransport(host, database) {
       holding = value;
       if (holding) return;
       for (const [id, connection] of sockets) {
-        for (const data of connection.held ?? []) {
-          send({ type: 'data', id, data: data.toString('base64') });
-        }
-        connection.held = [];
+        if (!connection.held?.length) continue;
+        const data = connection.held;
+        connection.held = Buffer.alloc(0);
+        forward(id, connection, data);
       }
+    },
+    receivedFirstFrame() {
+      return [...sockets.values()].some(connection => connection.opened);
     },
     openSockets() {
       return sockets.size;

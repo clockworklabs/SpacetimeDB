@@ -69,6 +69,8 @@ server.on('upgrade', (request, socket, head) => {
       process.stdout.once('drain', () => socket.resume());
     }
   });
+  // Node's HTTP server leaves its side open after the client closes.
+  socket.on('end', () => socket.destroy());
   socket.on('error', () => socket.destroy());
   socket.on('close', () => {
     sockets.delete(id);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { SANDBOX, startTransport } from './client_transport.mjs';
 
 test('isolated client can upgrade only its own database WebSocket', async () => {
@@ -115,6 +116,104 @@ test('isolated client can upgrade only its own database WebSocket', async () => 
     try {
       transport?.close();
     } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
+
+test('a first frame split across TCP chunks arrives whole before replies are held', async () => {
+  const text = value => {
+    const payload = Buffer.from(value);
+    const header =
+      payload.length < 126
+        ? Buffer.from([0x81, payload.length])
+        : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 0xff]);
+    return Buffer.concat([header, payload]);
+  };
+  const server = http.createServer();
+  let upstream;
+  server.on('upgrade', async (request, socket) => {
+    upstream = socket;
+    socket.on('error', () => {});
+    socket.setNoDelay(true);
+    const accept = createHash('sha1')
+      .update(
+        request.headers['sec-websocket-key'] +
+          '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+      )
+      .digest('base64');
+    const first = text('first'.padEnd(200, '.'));
+    const chunks = [
+      Buffer.concat([
+        Buffer.from(
+          `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`
+        ),
+        first.subarray(0, 1),
+      ]),
+      first.subarray(1, 3),
+      first.subarray(3, 50),
+      Buffer.concat([first.subarray(50), text('second')]),
+    ];
+    for (const chunk of chunks) {
+      socket.write(chunk);
+      await sleep(50);
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let transport;
+  let child;
+  try {
+    transport = await startTransport(
+      `http://127.0.0.1:${server.address().port}`,
+      'task-a'
+    );
+    transport.holdAfterFirstFrame(true);
+    const source = `
+      const ws = new WebSocket('ws://127.0.0.1:8080/v1/database/task-a/subscribe');
+      ws.onmessage = event => {
+        console.log(event.data.replaceAll('.', ''));
+        if (event.data === 'second') process.exit(0);
+      };
+      ws.onerror = () => process.exit(1);
+    `;
+    child = spawn(
+      'docker',
+      [
+        'run',
+        ...SANDBOX,
+        `--network=container:${transport.name}`,
+        'node:22-bookworm-slim',
+        'timeout',
+        '--kill-after=1',
+        '10',
+        'node',
+        '-e',
+        source,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    let output = '';
+    child.stdout.on('data', data => {
+      output += data;
+    });
+    const exited = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', resolve);
+    });
+    const deadline = Date.now() + 10000;
+    while (output === '' && Date.now() < deadline) await sleep(20);
+    await sleep(300);
+    assert.equal(output, 'first\n');
+    assert.ok(transport.receivedFirstFrame());
+    transport.holdAfterFirstFrame(false);
+    assert.equal(await exited, 0);
+    assert.equal(output, 'first\nsecond\n');
+  } finally {
+    child?.kill();
+    try {
+      transport?.close();
+    } finally {
+      upstream?.destroy();
       await new Promise(resolve => server.close(resolve));
     }
   }

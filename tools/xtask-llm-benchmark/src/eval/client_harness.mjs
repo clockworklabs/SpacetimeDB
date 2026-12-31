@@ -134,6 +134,12 @@ async function until(predicate) {
 async function assertNotReadyBeforeApply(connect) {
   transport.holdAfterFirstFrame(true);
   await connect();
+  const deadline = Date.now() + 20000;
+  while (!transport.receivedFirstFrame()) {
+    transport.check();
+    assert.ok(Date.now() < deadline, 'client did not connect');
+    await sleep(50);
+  }
   await sleep(1500);
   const applying = await rpc('snapshot');
   assert.equal(applying.ready, false, 'ready before the subscription applied');
@@ -256,12 +262,9 @@ try {
   const stopped = await rpc('snapshot');
   assert.equal(stopped.ready, false);
   assert.equal(stopped.changes, 4, 'stopped client kept receiving updates');
-  // A correct C# client still shows this connection open. The cause is not known yet.
-  if (language !== 'csharp') {
-    const closing = Date.now() + 10000;
-    while (transport.openSockets() > 0 && Date.now() < closing) await sleep(50);
-    assert.equal(transport.openSockets(), 0, 'stop must close the connection');
-  }
+  const closing = Date.now() + 10000;
+  while (transport.openSockets() > 0 && Date.now() < closing) await sleep(50);
+  assert.equal(transport.openSockets(), 0, 'stop must close the connection');
   console.log('CLIENT_RECOVERY_OK');
 } finally {
   try {
