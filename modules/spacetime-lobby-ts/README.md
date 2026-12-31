@@ -43,14 +43,15 @@ Players can queue, cancel, join, and leave through the submodule's own reducers,
 which identify them with `ctx.sender.toHexString()`. For ranked matches, your
 game chooses the rating pool and reports the result through server-side helpers.
 
-This example queues a player for a ranked duel. Replace `userIdFor` with your
-application's authenticated user lookup:
+This example queues a player for a ranked duel. The `my_lobby_*` views and the
+client reducers look players up by the same `ctx.sender.toHexString()`. If your
+application uses its own user IDs, write views and reducers that use them.
 
 ```ts
 export const findDuel = spacetimedb.reducer({}, ctx => {
   lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: 'duel',
-    subject: userIdFor(ctx),
+    subject: ctx.sender.toHexString(),
     attributesJson: JSON.stringify({ region: 'iad' }),
   });
 });

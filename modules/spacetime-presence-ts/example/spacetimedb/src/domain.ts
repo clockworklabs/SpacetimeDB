@@ -57,13 +57,15 @@ export function ensureUser(tx: Tx, userId: string) {
   return row;
 }
 
-/** Invisible users have no presence row. */
+/** Invisible users have no presence rows. */
 export function updateGlobalPresence(
   tx: Tx,
   user: ReturnType<typeof ensureUser>
 ): void {
   if (user.status.tag === 'Invisible') {
-    presence.removePresence(tx.as.presence, PRESENCE_SCOPE_GLOBAL, user.userId);
+    const entries = tx.as.presence.db.presenceEntry;
+    for (const entry of [...entries.subject.filter(user.userId)])
+      entries.delete(entry);
     return;
   }
   presence.upsertPresence(tx.as.presence, {

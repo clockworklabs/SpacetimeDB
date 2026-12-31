@@ -212,6 +212,7 @@ export const lobbyOpenMatches = spacetimedb.view(
     })
   ),
   ctx => {
+    if (!callerUserId(ctx)) return [];
     const out = [];
     for (const m of ctx.db.match.status.filter(MatchStatus.Waiting)) {
       const seat0 = [...ctx.db.matchParticipant.matchId.filter(m.matchId)].find(
