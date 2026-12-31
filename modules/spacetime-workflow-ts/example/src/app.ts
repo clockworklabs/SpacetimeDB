@@ -353,23 +353,25 @@ function renderMessages(): void {
     );
   }
 
-  const lost = steps.find(row => row.error === STEP_LOST);
+  const lost = currentRound.find(row => row.error === STEP_LOST);
   if (lost) {
-    const kept = steps.filter(
-      row => row.id < lost.id && row.status.tag === 'Ok'
-    ).length;
+    const kept = currentRound
+      .filter(row => row.id < lost.id && row.status.tag === 'Ok')
+      .map(row => row.step);
     const tokens = notes
-      .filter(
-        note =>
-          note.savedAt.microsSinceUnixEpoch < lost.ranAt.microsSinceUnixEpoch
+      .filter(note =>
+        kept.includes(`Research #${dossier.topics.indexOf(note.topic) + 1}`)
       )
-      .reduce((sum, note) => sum + note.tokens, dossier.planTokens);
+      .reduce(
+        (sum, note) => sum + note.tokens,
+        kept.includes('Plan the research') ? dossier.planTokens : 0
+      );
     nodes.push(
       message(
         'tool',
         'Resumed',
         document.createTextNode(
-          `Resumed after an interruption  ·  ${kept} finished steps kept  ·  ${tokens.toLocaleString()} tokens not spent again`
+          `Resumed after an interruption  ·  ${kept.length} finished steps kept  ·  ${tokens.toLocaleString()} tokens not spent again`
         )
       )
     );
@@ -437,6 +439,7 @@ function renderMessages(): void {
   }
 
   if (
+    waiting &&
     wrap.contains(document.activeElement) &&
     document.activeElement?.tagName === 'INPUT'
   ) {

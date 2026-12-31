@@ -25,5 +25,4 @@ export default __t.row({
     return __t.array(Source);
   },
   tokens: __t.u32(),
-  savedAt: __t.timestamp().name("saved_at"),
 });

@@ -58,7 +58,6 @@ const topicNote = table(
     summary: t.option(t.string()),
     sources: t.array(source),
     tokens: t.u32(),
-    savedAt: t.timestamp(),
   }
 );
 
@@ -239,7 +238,6 @@ const research = workflows.define(
               summary: note?.text,
               sources,
               tokens: note?.tokens ?? 0,
-              savedAt: tx.timestamp,
             };
             const saved = tx.db.topicNote.key.find(key);
             if (saved) tx.db.topicNote.id.update({ ...row, id: saved.id });

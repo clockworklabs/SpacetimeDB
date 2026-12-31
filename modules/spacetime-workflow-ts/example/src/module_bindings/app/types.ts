@@ -56,7 +56,6 @@ export const TopicNote = __t.object("TopicNote", {
     return __t.array(Source);
   },
   tokens: __t.u32(),
-  savedAt: __t.timestamp(),
 });
 export type TopicNote = __Infer<typeof TopicNote>;
 
