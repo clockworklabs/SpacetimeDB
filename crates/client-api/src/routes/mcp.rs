@@ -3,7 +3,11 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::response::{ErrorResponse, IntoResponse, Response};
 use axum::{Extension, Json};
+use bytes::Bytes;
+use futures::TryStreamExt;
 use http::StatusCode;
+use log::warn;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use spacetimedb::auth::identity::ConnectionAuthCtx;
 use spacetimedb::host::{FunctionArgs, ReducerOutcome};
@@ -20,7 +24,7 @@ use super::database::{
 use crate::auth::SpacetimeAuth;
 use crate::routes::subscribe::generate_random_connection_id;
 use crate::util::NameOrIdentity;
-use crate::{log_and_500, Authorization, ControlStateDelegate, NodeDelegate};
+use crate::{log_and_500, Action, Authorization, ControlStateDelegate, NodeDelegate};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -35,6 +39,13 @@ const INVALID_PARAMS: i64 = -32602;
 const MODULE_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+
+/// tool results feed a model's context, so bytes are capped as well as counts
+const MAX_RESULT_BYTES: usize = 256 * 1024;
+
+const DEFAULT_LOG_LINES: u32 = 100;
+
+const MAX_LOG_LINES: u32 = 1000;
 
 type RpcError = (i64, String);
 
@@ -119,14 +130,16 @@ fn initialize_result(host_wide: bool) -> Value {
     let instructions = if host_wide {
         "Tools for the SpacetimeDB databases you can reach on this host. Every data tool takes a \
          `database` argument, either a name or an identity. Use list_databases to see the ones you \
-         own, get_schema to see a database's tables and reducers, sql to query data, and call to \
-         invoke a reducer. Reducers are the usual way to write, and SQL writes require ownership. \
-         Everything runs with your identity, exactly as over the HTTP API."
+         own, get_schema to see a database's tables and reducers, sql to query data, call to \
+         invoke a reducer, and logs to read the module log of a database you own. Reducers are \
+         the usual way to write, and SQL writes require ownership. Everything runs with your \
+         identity, exactly as over the HTTP API."
     } else {
-        "Tools for the addressed SpacetimeDB database: ping, get_schema, sql, and call. \
-         Use get_schema to see its tables and reducers, sql to query data, and call to \
-         invoke a reducer. Reducers are the usual way to write, and SQL writes require \
-         ownership. Everything runs with your identity, exactly as over the HTTP API."
+        "Tools for the addressed SpacetimeDB database: ping, get_schema, sql, call, and logs. \
+         Use get_schema to see its tables and reducers, sql to query data, call to invoke a \
+         reducer, and logs to read its module log if you own it. Reducers are the usual way to \
+         write, and SQL writes require ownership. Everything runs with your identity, exactly as \
+         over the HTTP API."
     };
     json!({
         "protocolVersion": PROTOCOL_VERSION,
@@ -158,17 +171,33 @@ fn tools_list(host_wide: bool) -> Value {
         "reducer": { "type": "string", "description": "The name of the reducer to invoke." },
         "args": { "type": "array", "description": "A JSON array of arguments to the reducer, in order. Omit or pass [] for none." }
     });
+    let mut logs_properties = json!({
+        "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_LOG_LINES,
+            "description": format!("How many of the latest lines to return, default {DEFAULT_LOG_LINES}.")
+        },
+        "level": {
+            "type": "string",
+            "enum": ["trace", "debug", "info", "warn", "error", "panic"],
+            "description": format!("Keep only records at this level or above, searched in the latest {MAX_LOG_LINES} lines.")
+        }
+    });
     let mut get_schema_required = vec![];
     let mut sql_required = vec!["sql"];
     let mut call_required = vec!["reducer"];
+    let mut logs_required = vec![];
 
     if host_wide {
         get_schema_properties["database"] = database_property();
         sql_properties["database"] = database_property();
         call_properties["database"] = database_property();
+        logs_properties["database"] = database_property();
         get_schema_required.push("database");
         sql_required.insert(0, "database");
         call_required.insert(0, "database");
+        logs_required.push("database");
     }
 
     let mut tools = vec![];
@@ -206,6 +235,14 @@ fn tools_list(host_wide: bool) -> Value {
         "inputSchema": input_schema(call_properties, call_required),
         "annotations": { "title": "Call reducer", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
     }));
+    tools.push(json!({
+        "name": "logs",
+        "description": format!("Read the latest module log lines of a database you own, one JSON record per line, \
+                                oldest first, within {} KiB. Use it to see what a failed reducer or procedure \
+                                logged.", MAX_RESULT_BYTES / 1024),
+        "inputSchema": input_schema(logs_properties, logs_required),
+        "annotations": { "title": "Read logs", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
+    }));
 
     json!({ "tools": tools })
 }
@@ -226,7 +263,7 @@ where
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err((INVALID_PARAMS, "missing tool name".to_owned()));
     };
-    let arguments = params.get("arguments");
+    let arguments = tool_arguments(params);
 
     let outcome: axum::response::Result<String> = match name {
         "ping" => Ok(match arguments.and_then(|a| a.get("message")).and_then(Value::as_str) {
@@ -251,6 +288,11 @@ where
             };
             let args_json = reducer_args_json(arguments)?;
             tool_call_reducer(ctx, target, auth, reducer.to_owned(), args_json, addressed).await
+        }
+        "logs" => {
+            let target = target_database(&scope, arguments)?;
+            let (lines, level) = logs_arguments(arguments)?;
+            tool_logs(ctx, target, auth.claims.identity, lines, level, addressed).await
         }
         other => return Err((INVALID_PARAMS, format!("unknown tool: {other}"))),
     };
@@ -281,6 +323,11 @@ impl Target {
 
         Ok(database)
     }
+}
+
+/// some clients send arguments: null for no arguments
+fn tool_arguments(params: &Value) -> Option<&Value> {
+    params.get("arguments").filter(|arguments| !arguments.is_null())
 }
 
 fn target_database(scope: &Option<Database>, arguments: Option<&Value>) -> Result<Target, RpcError> {
@@ -423,6 +470,114 @@ where
     reducer_outcome_text(&reducer, result.outcome)
 }
 
+/// lowercase in tool arguments, capitalized in log records
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LogLevel {
+    #[serde(alias = "Trace")]
+    Trace,
+    #[serde(alias = "Debug")]
+    Debug,
+    #[serde(alias = "Info")]
+    Info,
+    #[serde(alias = "Warn")]
+    Warn,
+    #[serde(alias = "Error")]
+    Error,
+    #[serde(alias = "Panic")]
+    Panic,
+}
+
+#[derive(Deserialize)]
+struct LogsArguments {
+    lines: Option<u32>,
+    level: Option<LogLevel>,
+}
+
+fn logs_arguments(arguments: Option<&Value>) -> Result<(u32, Option<LogLevel>), RpcError> {
+    let Some(arguments) = arguments else {
+        return Ok((DEFAULT_LOG_LINES, None));
+    };
+    let LogsArguments { lines, level } =
+        LogsArguments::deserialize(arguments).map_err(|e| (INVALID_PARAMS, format!("invalid logs arguments: {e}")))?;
+
+    let lines = lines.unwrap_or(DEFAULT_LOG_LINES);
+    if !(1..=MAX_LOG_LINES).contains(&lines) {
+        return Err((INVALID_PARAMS, format!("lines must be between 1 and {MAX_LOG_LINES}")));
+    }
+
+    Ok((lines, level))
+}
+
+/// like the http logs route, minus follow and the on disk fallback
+async fn tool_logs<S>(
+    ctx: &S,
+    target: Target,
+    caller: Identity,
+    lines: u32,
+    level: Option<LogLevel>,
+    addressed: &mut Option<Identity>,
+) -> axum::response::Result<String>
+where
+    S: ControlStateDelegate + NodeDelegate + Authorization,
+{
+    let database = target.resolve(ctx, addressed).await?;
+    ctx.authorize_action(caller, database.database_identity, Action::ViewModuleLogs)
+        .await?;
+
+    let module = find_database_module(ctx, &database).await?;
+    // a level filter has to look back further than the lines asked for
+    let tail = if level.is_some() { MAX_LOG_LINES } else { lines };
+    let logs = module.database_logger().tail(Some(tail), false).await.map_err(|e| {
+        warn!("database={} unable to tail logs: {e:#}", database.database_identity);
+        (StatusCode::SERVICE_UNAVAILABLE, "Logs are temporarily not available")
+    })?;
+    let chunks: Vec<Bytes> = logs.try_collect().await.map_err(log_and_500)?;
+    let text = String::from_utf8_lossy(&chunks.concat()).into_owned();
+
+    latest_log_lines(&text, lines, level)
+}
+
+#[derive(Deserialize)]
+struct LogRecordLevel {
+    level: LogLevel,
+}
+
+/// the newest lines at or above the level that fit MAX_RESULT_BYTES, unparsable lines are kept
+fn latest_log_lines(text: &str, lines: u32, min_level: Option<LogLevel>) -> axum::response::Result<String> {
+    let at_or_above = |line: &&str| {
+        min_level.is_none_or(|min_level| {
+            serde_json::from_str::<LogRecordLevel>(line)
+                .ok()
+                .is_none_or(|record| record.level >= min_level)
+        })
+    };
+
+    let mut newest = text.lines().rev().filter(at_or_above).take(lines as usize).peekable();
+    // otherwise the result is empty and reads as no logs
+    if newest.peek().is_some_and(|line| line.len() + 1 > MAX_RESULT_BYTES) {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!(
+                "the newest log record is over {} KiB, read it with spacetime logs",
+                MAX_RESULT_BYTES / 1024
+            ),
+        )
+            .into());
+    }
+
+    let mut bytes = 0;
+    let mut kept: Vec<&str> = newest
+        .take_while(|line| {
+            bytes += line.len() + 1;
+            bytes <= MAX_RESULT_BYTES
+        })
+        .collect();
+    kept.reverse();
+
+    Ok(kept.iter().map(|line| format!("{line}\n")).collect())
+}
+
 fn reducer_outcome_text(reducer: &str, outcome: ReducerOutcome) -> axum::response::Result<String> {
     let failed = outcome.is_err();
     let text = match outcome {
@@ -464,7 +619,7 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["ping", "get_schema", "sql", "call"]);
+        assert_eq!(names, ["ping", "get_schema", "sql", "call", "logs"]);
 
         let sql_tool = listed["tools"]
             .as_array()
@@ -522,11 +677,11 @@ mod tests {
         let listed = tools_list(true);
         let tools = listed["tools"].as_array().unwrap().clone();
         let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_databases", "ping", "get_schema", "sql", "call"]);
+        assert_eq!(names, ["list_databases", "ping", "get_schema", "sql", "call", "logs"]);
 
         let tool = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap().clone();
 
-        for name in ["get_schema", "sql", "call"] {
+        for name in ["get_schema", "sql", "call", "logs"] {
             let schema = tool(name)["inputSchema"].clone();
             assert!(
                 schema["properties"]["database"].is_object(),
@@ -540,6 +695,7 @@ mod tests {
         }
         assert_eq!(tool("sql")["inputSchema"]["required"], json!(["database", "sql"]));
         assert_eq!(tool("call")["inputSchema"]["required"], json!(["database", "reducer"]));
+        assert_eq!(tool("logs")["inputSchema"]["required"], json!(["database"]));
 
         assert!(tool("ping")["inputSchema"]["properties"]["database"].is_null());
         assert!(tool("list_databases")["inputSchema"]["properties"]["database"].is_null());
@@ -663,6 +819,92 @@ mod tests {
         );
         assert!(reducer_args_json(Some(&json!({ "args": "nope" }))).is_err());
         assert!(reducer_args_json(Some(&json!({ "args": {} }))).is_err());
+    }
+
+    #[test]
+    fn logs_arguments_default_and_bound_the_line_count() {
+        assert_eq!(logs_arguments(None).unwrap(), (DEFAULT_LOG_LINES, None));
+        assert_eq!(
+            logs_arguments(Some(&json!({ "database": "mydb" }))).unwrap(),
+            (DEFAULT_LOG_LINES, None)
+        );
+        assert_eq!(
+            logs_arguments(Some(&json!({ "lines": null, "level": null }))).unwrap(),
+            (DEFAULT_LOG_LINES, None)
+        );
+        assert_eq!(
+            logs_arguments(tool_arguments(&json!({ "name": "logs", "arguments": null }))).unwrap(),
+            (DEFAULT_LOG_LINES, None)
+        );
+        assert_eq!(logs_arguments(Some(&json!({ "lines": 1 }))).unwrap(), (1, None));
+        assert_eq!(
+            logs_arguments(Some(&json!({ "lines": MAX_LOG_LINES, "level": "error" }))).unwrap(),
+            (MAX_LOG_LINES, Some(LogLevel::Error))
+        );
+        assert_eq!(
+            logs_arguments(Some(&json!({ "level": "Warn" }))).unwrap().1,
+            Some(LogLevel::Warn)
+        );
+
+        for invalid in [
+            json!({ "lines": 0 }),
+            json!({ "lines": MAX_LOG_LINES + 1 }),
+            json!({ "lines": -1 }),
+            json!({ "lines": 2.5 }),
+            json!({ "lines": "10" }),
+            json!({ "level": "loud" }),
+        ] {
+            let (code, _) = logs_arguments(Some(&invalid)).unwrap_err();
+            assert_eq!(code, INVALID_PARAMS, "{invalid} must be rejected");
+        }
+    }
+
+    #[test]
+    fn log_lines_keep_the_newest_at_or_above_the_level() {
+        let text = concat!(
+            "{\"level\":\"Info\",\"message\":\"started\"}\n",
+            "{\"level\":\"Warn\",\"message\":\"slow\"}\n",
+            "not json at all\n",
+            "{\"level\":\"Error\",\"message\":\"boom\"}\n",
+            "{\"level\":\"Panic\",\"message\":\"crash\",\"trace\":[]}\n",
+        );
+
+        let errors = latest_log_lines(text, 100, Some(LogLevel::Error)).unwrap();
+        assert!(errors.contains("boom") && errors.contains("crash"), "{errors}");
+        assert!(!errors.contains("started") && !errors.contains("slow"));
+        assert!(errors.contains("not json at all"), "an unparsable line is kept");
+
+        assert_eq!(latest_log_lines(text, 100, Some(LogLevel::Trace)).unwrap(), text);
+        assert_eq!(latest_log_lines(text, 100, None).unwrap(), text);
+
+        // the level filters before the line count
+        let newest = latest_log_lines(text, 1, Some(LogLevel::Error)).unwrap();
+        assert!(newest.contains("crash") && !newest.contains("boom"), "{newest}");
+        assert!(latest_log_lines(text, 2, None)
+            .unwrap()
+            .starts_with("{\"level\":\"Error\""));
+
+        let huge = format!(
+            "{{\"level\":\"Info\",\"message\":\"{}\"}}\n",
+            "y".repeat(MAX_RESULT_BYTES / 2)
+        );
+        let kept = latest_log_lines(&huge.repeat(3), 100, None).unwrap();
+        assert_eq!(kept, huge, "only the newest line fits the byte budget");
+
+        // an oversized newest record is an error unless the level skips it
+        let oversized = format!(
+            "{{\"level\":\"Info\",\"message\":\"{}\"}}\n",
+            "z".repeat(MAX_RESULT_BYTES)
+        );
+        let with_oversized = format!("{text}{oversized}");
+        assert!(latest_log_lines(&with_oversized, 100, None).is_err());
+        let errors = latest_log_lines(&with_oversized, 100, Some(LogLevel::Error)).unwrap();
+        assert!(errors.contains("crash"), "{errors}");
+
+        assert!(LogLevel::Trace < LogLevel::Debug && LogLevel::Debug < LogLevel::Info);
+        assert!(
+            LogLevel::Info < LogLevel::Warn && LogLevel::Warn < LogLevel::Error && LogLevel::Error < LogLevel::Panic
+        );
     }
 
     #[test]
