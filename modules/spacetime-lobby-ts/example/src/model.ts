@@ -1,3 +1,5 @@
+import type { EventContext } from './module_bindings';
+
 export interface ServerConfig {
   spacetimeUri: string;
   databaseName: string;
@@ -294,4 +296,3 @@ export function maneuverFx(move: ManeuverCatalogRow): string {
     .map(c => `<i class="fx ${c.cost ? 'fx-cost' : 'fx-buff'}">${c.text}</i>`)
     .join('');
 }
-import type { EventContext } from './module_bindings';

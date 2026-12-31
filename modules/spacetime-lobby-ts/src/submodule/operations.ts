@@ -546,23 +546,8 @@ function deleteRoom(ctx: WriteCtx, room: RoomRow): void {
   ctx.db.lobbyRoom.delete(room);
 }
 
-export function sweep(ctx: WriteCtx): void {
+function matchRankedQueues(ctx: WriteCtx): void {
   const config = getConfig(ctx);
-
-  for (const ticket of take(
-    ctx.db.lobbyQueueTicket.byStatusExpiresAt.filter([
-      TicketStatus.Queued,
-      new Range(undefined, { tag: 'included', value: ctx.timestamp }),
-    ]),
-    SWEEP_BATCH
-  )) {
-    ctx.db.lobbyQueueTicket.ticketId.update({
-      ...ticket,
-      status: TicketStatus.Expired,
-      updatedAt: ctx.timestamp,
-    });
-  }
-
   // Continue within the same queue before moving to the next queue.
   const after = config.rankedSweepAfter;
   const afterRating = config.rankedSweepRatingPool;
@@ -616,6 +601,26 @@ export function sweep(ctx: WriteCtx): void {
       rankedSweepRatingPool: next?.ratingPool,
     });
   }
+}
+
+export function sweep(ctx: WriteCtx): void {
+  const config = getConfig(ctx);
+
+  for (const ticket of take(
+    ctx.db.lobbyQueueTicket.byStatusExpiresAt.filter([
+      TicketStatus.Queued,
+      new Range(undefined, { tag: 'included', value: ctx.timestamp }),
+    ]),
+    SWEEP_BATCH
+  )) {
+    ctx.db.lobbyQueueTicket.ticketId.update({
+      ...ticket,
+      status: TicketStatus.Expired,
+      updatedAt: ctx.timestamp,
+    });
+  }
+
+  matchRankedQueues(ctx);
 
   const retained = olderThan(ctx, config.retentionSeconds);
   for (const status of [TicketStatus.Cancelled, TicketStatus.Expired]) {

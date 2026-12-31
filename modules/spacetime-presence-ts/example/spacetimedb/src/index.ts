@@ -11,26 +11,6 @@ import {
   RATE_LIMIT_TYPING,
   typingScope,
 } from './chat-policy';
-import { registerChatViews } from './views';
-import { spacetimedb } from './schema';
-
-const TYPING_TTL_SECONDS = 4;
-const ROOM_NAME_MAX = 64;
-const DISPLAY_NAME_MAX = 32;
-const MESSAGE_MAX = 2000;
-const ATTACHMENT_MAX_BYTES = 4_000_000;
-const ATTACHMENT_MAX_COUNT = 5;
-const ATTACHMENT_MIME_MAX = 128;
-const ATTACHMENT_FILENAME_MAX = 256;
-
-const ALLOWED_REACTIONS = new Set(['+1', 'heart', 'joy', 'wow', 'sad', 'fire']);
-
-const consoleSendMail: auth.SendMailFn = (_ctx, params) => {
-  console.log(
-    `[mail] to=${params.to} subject=${params.subject}\n${params.text}`
-  );
-};
-
 import { chatUserStatus, message } from './model';
 import {
   canModerateRoom,
@@ -53,6 +33,25 @@ import {
   upsertRoomReadCursor,
   type Tx,
 } from './domain';
+import { registerChatViews } from './views';
+import { spacetimedb } from './schema';
+
+const TYPING_TTL_SECONDS = 4;
+const ROOM_NAME_MAX = 64;
+const DISPLAY_NAME_MAX = 32;
+const MESSAGE_MAX = 2000;
+const ATTACHMENT_MAX_BYTES = 4_000_000;
+const ATTACHMENT_MAX_COUNT = 5;
+const ATTACHMENT_MIME_MAX = 128;
+const ATTACHMENT_FILENAME_MAX = 256;
+
+const ALLOWED_REACTIONS = new Set(['+1', 'heart', 'joy', 'wow', 'sad', 'fire']);
+
+const consoleSendMail: auth.SendMailFn = (_ctx, params) => {
+  console.log(
+    `[mail] to=${params.to} subject=${params.subject}\n${params.text}`
+  );
+};
 
 export default spacetimedb;
 
