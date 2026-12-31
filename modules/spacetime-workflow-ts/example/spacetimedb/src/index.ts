@@ -270,6 +270,10 @@ const research = workflows.define(
           reportSources: cited,
           reportedAt: ctx.timestamp,
         });
+        topics.forEach((topic, i) => {
+          if (!researched[i].ok)
+            ctx.db.topicNote.key.delete(`${dossierId}:${topic}`);
+        });
       });
     };
 
