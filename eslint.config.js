@@ -127,7 +127,7 @@ export default tseslint.config(
   {
     files: ['modules/spacetime-*-ts/**/example/public/*.js'],
     languageOptions: {
-      sourceType: 'script',
+      sourceType: 'module',
       globals: globals.browser,
     },
   },
