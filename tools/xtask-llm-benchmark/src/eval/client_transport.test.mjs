@@ -198,7 +198,7 @@ test('a first frame split across TCP chunks arrives whole before replies are hel
     });
     const exited = new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', resolve);
+      child.once('close', resolve);
     });
     const deadline = Date.now() + 10000;
     while (output === '' && Date.now() < deadline) await sleep(20);
