@@ -10,7 +10,7 @@ use std::{
 use spacetimedb_durability::TxOffset;
 use spacetimedb_fs_utils::{
     compression::{CompressReader, CompressType},
-    dir_trie::{o_excl, o_rdonly, CountCreated, DirTrie},
+    dir_trie::{o_excl, o_rdonly, DirTrie},
     lockfile::Lockfile,
 };
 use spacetimedb_lib::bsatn;
@@ -19,13 +19,7 @@ use spacetimedb_paths::{
     FromPathUnchecked as _,
 };
 use spacetimedb_primitives::TableId;
-use spacetimedb_table::{
-    blob_store::BlobHash,
-    page::Page,
-    page_pool::PagePool,
-    table::Table,
-    tiered::{BlobMap, BlobScan},
-};
+use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, tiered::BlobMap};
 use tempfile::NamedTempFile;
 
 use crate::{
@@ -242,81 +236,6 @@ fn reconstruct_one_table_pages(
             }
         })
         .collect()
-}
-
-pub(crate) fn write_blobs<'a>(
-    repo: &DirTrie,
-    parent: Option<&DirTrie>,
-    mut on_write: impl FnMut(BlobEntry),
-    counter: &mut CountCreated,
-    blobs: BlobScan<'a>,
-) -> Result<(), SnapshotError> {
-    let io_error = |hash, cause| SnapshotError::WriteObject {
-        ty: ObjectType::Blob(hash),
-        dest_repo: repo.root().to_path_buf(),
-        source_repo: parent.map(|src| src.root().to_path_buf()),
-        cause,
-    };
-    for blob in blobs.iter() {
-        repo.hardlink_or_write(
-            parent,
-            &blob.hash.data,
-            || blob.data().map_err(io::Error::other),
-            counter,
-        )
-        .map_err(|e| io_error(blob.hash, e))?;
-        on_write(BlobEntry {
-            hash: blob.hash,
-            uses: blob.uses.get() as u32,
-        });
-    }
-
-    Ok(())
-}
-
-pub(crate) fn write_tables<'a>(
-    repo: &DirTrie,
-    parent: Option<&DirTrie>,
-    mut on_write: impl FnMut(TableEntry),
-    counter: &mut CountCreated,
-    tables: impl Iterator<Item = &'a mut Table>,
-) -> Result<(), SnapshotError> {
-    for table in tables {
-        let mut pages = Vec::new();
-        for page in table.iter_pages_with_hashes() {
-            let hash = match page? {
-                None => ZERO_HASH_DENOTING_ABSENT_PAGE,
-                Some((hash, page)) => {
-                    let page = page.read();
-                    debug_assert!(page.unmodified_hash().copied() == Some(hash));
-
-                    repo.hardlink_or_write(
-                        parent,
-                        hash.as_bytes(),
-                        || bsatn::to_vec(&*page).map_err(io::Error::other),
-                        counter,
-                    )
-                    .map_err(|cause| SnapshotError::WriteObject {
-                        ty: ObjectType::Page(hash),
-                        dest_repo: repo.root().to_path_buf(),
-                        source_repo: parent.map(|src| src.root().to_path_buf()),
-                        cause,
-                    })?;
-
-                    hash
-                }
-            };
-
-            pages.push(hash);
-        }
-
-        on_write(TableEntry {
-            table_id: table.schema.table_id,
-            pages,
-        });
-    }
-
-    Ok(())
 }
 
 pub(crate) fn write_snapshot_file(
