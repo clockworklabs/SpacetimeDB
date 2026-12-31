@@ -150,6 +150,7 @@ struct DatabaseRow {
 }
 
 pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
+    crate::credentials::set_long_running();
     let project_path = args.get_one::<PathBuf>("project-path").unwrap();
     let module_path_from_cli = args.get_one::<PathBuf>("module-path");
     let module_bindings_path = args.get_one::<PathBuf>("module-bindings-path").unwrap();
@@ -1375,7 +1376,7 @@ async fn start_log_stream(
 ) -> Result<JoinHandle<()>, anyhow::Error> {
     let server = server.map(|s| s.to_string());
     let host_url = config.get_host_url(server.as_deref())?;
-    let auth_header = get_auth_header(
+    let mut auth_header = get_auth_header(
         &mut config,
         false,
         IfLoggedOut::LogIn {
@@ -1391,6 +1392,11 @@ async fn start_log_stream(
                 eprintln!("\n{} Log streaming error: {}", "Error:".red().bold(), e);
                 eprintln!("{}", "Reconnecting in 10 seconds...".yellow());
                 tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+            // The access token may have expired while the stream was open.
+            match get_auth_header(&mut config, false, IfLoggedOut::Anonymous).await {
+                Ok(header) => auth_header = header,
+                Err(e) => eprintln!("\n{} Could not refresh your login: {e:#}", "Error:".red().bold()),
             }
         }
     });

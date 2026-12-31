@@ -36,7 +36,7 @@ anyhow.workspace = true
 base64.workspace = true
 bytes.workspace = true
 cargo_metadata.workspace = true
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 clap = { workspace = true, features = ["derive", "env", "string"] }
 colored.workspace = true
 convert_case.workspace = true
@@ -68,6 +68,7 @@ termtree.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
+toml.workspace = true
 toml_edit.workspace = true
 url.workspace = true
 walkdir.workspace = true

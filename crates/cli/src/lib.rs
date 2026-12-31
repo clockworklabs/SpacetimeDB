@@ -1,6 +1,7 @@
 pub mod api;
 mod common_args;
 mod config;
+pub mod credentials;
 pub(crate) mod detect;
 mod edit_distance;
 mod errors;
