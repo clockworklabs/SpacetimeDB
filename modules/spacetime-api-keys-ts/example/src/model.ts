@@ -16,20 +16,14 @@ export {
   roleLabel,
 };
 
-export type TimestampLike = { microsSinceUnixEpoch: bigint };
-export type EnumTag<T extends string = string> = { tag: T };
+type TimestampLike = { microsSinceUnixEpoch: bigint };
+type EnumTag<T extends string = string> = { tag: T };
 
 export type ServerConfig = {
   spacetimeUri: string;
   databaseName: string;
 };
 
-export type World = {
-  ownerSubject: string;
-  gridId: bigint;
-  name: string;
-  updatedAt: TimestampLike;
-};
 export type Grid = { id: bigint; width: number; height: number };
 export type CellState = {
   id: bigint;
@@ -92,7 +86,7 @@ export const ZOOM_STEP = 1.18;
 export const HEARTBEAT_MS = 80;
 export const KEEPALIVE_MS = 9000;
 export const PRESENCE_NAME_MAX = 64;
-export const PRESENCE_ROLE_MAX = 32;
+const PRESENCE_ROLE_MAX = 32;
 
 export function safePresenceColor(value: unknown, fallback = ''): string {
   return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
@@ -219,7 +213,7 @@ export const REMOVE_GLYPH =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
 export const CLIENT_NATURE = new Set(['tree', 'shrub', 'boulder']);
 
-export const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <path d="M6 71 A44 13 0 0 0 94 71 L94 79 A44 13 0 0 1 6 79 Z" fill="#aeb6bd" stroke="#20242a" stroke-width="1.6" stroke-linejoin="round"/>
   <ellipse cx="50" cy="71" rx="44" ry="13" fill="#ccd3d9" stroke="#20242a" stroke-width="1.6"/>
   <path d="M12 69 A38 38 0 0 1 88 69 Z" fill="rgba(190,238,250,0.5)" stroke="#3a63c0" stroke-width="2" stroke-linejoin="round"/>
@@ -234,9 +228,9 @@ export const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000
   <path d="M68 68 Q59 49 55.5 36.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
 </svg>`;
 
-export const POD_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="podg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ecf1"/><stop offset="1" stop-color="#8a97a2"/></linearGradient></defs><ellipse cx="50" cy="86" rx="30" ry="7" fill="rgba(0,0,0,0.28)"/><path d="M28 84 V52 a22 22 0 0 1 44 0 V84 Z" fill="url(#podg)" stroke="#454f58" stroke-width="2.5" stroke-linejoin="round"/><path d="M28 70 H72" stroke="#454f58" stroke-width="1.6"/><circle cx="50" cy="47" r="9" fill="#bdf0ff" stroke="#2c8aab" stroke-width="2.2"/><circle cx="47" cy="44" r="3" fill="#ffffff" opacity="0.85"/><path d="M43 84 V75 a7 7 0 0 1 14 0 V84 Z" fill="#59646f"/></svg>`;
+const POD_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="podg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ecf1"/><stop offset="1" stop-color="#8a97a2"/></linearGradient></defs><ellipse cx="50" cy="86" rx="30" ry="7" fill="rgba(0,0,0,0.28)"/><path d="M28 84 V52 a22 22 0 0 1 44 0 V84 Z" fill="url(#podg)" stroke="#454f58" stroke-width="2.5" stroke-linejoin="round"/><path d="M28 70 H72" stroke="#454f58" stroke-width="1.6"/><circle cx="50" cy="47" r="9" fill="#bdf0ff" stroke="#2c8aab" stroke-width="2.2"/><circle cx="47" cy="44" r="3" fill="#ffffff" opacity="0.85"/><path d="M43 84 V75 a7 7 0 0 1 14 0 V84 Z" fill="#59646f"/></svg>`;
 
-export const SOLAR_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="52" cy="88" rx="24" ry="6" fill="rgba(0,0,0,0.25)"/><path d="M50 60 L50 85" stroke="#59636d" stroke-width="5"/><path d="M20 40 L66 30 L80 54 L34 64 Z" fill="#22437f" stroke="#5b86cc" stroke-width="2.4" stroke-linejoin="round"/><path d="M35.5 37 L49.5 58 M50 34.5 L64 55 M27 47 L73 42" stroke="#4066ad" stroke-width="1.5" fill="none"/></svg>`;
+const SOLAR_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="52" cy="88" rx="24" ry="6" fill="rgba(0,0,0,0.25)"/><path d="M50 60 L50 85" stroke="#59636d" stroke-width="5"/><path d="M20 40 L66 30 L80 54 L34 64 Z" fill="#22437f" stroke="#5b86cc" stroke-width="2.4" stroke-linejoin="round"/><path d="M35.5 37 L49.5 58 M50 34.5 L64 55 M27 47 L73 42" stroke="#4066ad" stroke-width="1.5" fill="none"/></svg>`;
 
 // Picked by tile position so every viewer sees the same one.
 export const TREE_SVGS = [
@@ -279,7 +273,7 @@ export function colorFor(subject: string): string {
   return PRESENCE_PALETTE[hash % PRESENCE_PALETTE.length];
 }
 
-export type PresencePayload = {
+type PresencePayload = {
   name: string;
   role: string;
   color: string;

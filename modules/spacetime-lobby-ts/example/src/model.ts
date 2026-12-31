@@ -10,7 +10,7 @@ export type TableEvents<T> = {
   onDelete(cb: (ctx: EventContext, row: T) => void): void;
 };
 
-export type EnumTag<T extends string = string> = { tag: T };
+type EnumTag<T extends string = string> = { tag: T };
 export type ShipClass = 'Bulwark' | 'Interceptor' | 'Phantom' | 'Artillery';
 export type ManeuverSlot = 'Primary' | 'Defensive' | 'Risky';
 
@@ -123,7 +123,7 @@ export type RatingRow = {
   matches: number;
 };
 
-export type LobbyScreen = 'setupScreen' | 'waitingScreen' | 'duelScreen';
+type LobbyScreen = 'setupScreen' | 'waitingScreen' | 'duelScreen';
 
 export function selectLatestTicket(
   tickets: readonly LobbyTicket[]
@@ -252,7 +252,7 @@ export const maneuverSlotMeta: Record<
   },
 };
 
-export function maneuverEffects(
+function maneuverEffects(
   move: ManeuverCatalogRow
 ): Array<{ text: string; cost: boolean }> {
   const signPct = (bps: number) =>

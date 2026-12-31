@@ -2,54 +2,29 @@
 
 :root {
   --font-inter: 'Inter Variable', 'Inter', sans-serif;
-  --font-source: 'Source Code Pro Variable', 'Source Code Pro', monospace;
   --font-ibm: 'IBM Plex Mono', monospace;
 
   --color-green: #4cf490;
   --color-green-10: #4cf4901a;
   --color-green-20: #4cf49033;
   --color-green-25: #4cf49040;
-  --color-green-50: #4cf49080;
-  --color-green-75: #4cf490bf;
   --color-white: #d7d8d9;
-  --color-yellow: #fbdc8e;
-  --color-yellow-10: #fbdc8e1a;
-  --color-yellow-20: #fbdc8e33;
-  --color-purple: #a880ff;
-  --color-purple-2: #8a38f5;
   --color-orange: #ff9e9e;
-  --color-blue: #02befa;
-  --color-blue-10: #02befa1a;
-  --color-blue-20: #02befa33;
-  --color-pink: #ff80fb;
-  --color-teal: #00ccb4;
   --color-red: #ff4c4c;
-  --color-brown: #3b3b3b;
 
   --color-n1: #e6e9f0;
   --color-n2: #ced3e0;
   --color-n3: #b6c0cf;
   --color-n4: #6f7987;
-  --color-n5: #363840;
-  --color-n6: #202126;
-  --color-n7: #050505;
   --color-n8: #060606;
 
   --color-shade1: #162d38;
-  --color-shade2: #122530;
   --color-shade3: #122129;
   --color-shade4: #121e24;
   --color-shade5: #0f191f;
   --color-shade6: #0e161a;
   --color-shade7: #0b1114;
   --color-shade8: #0b0e12;
-
-  --color-border: var(--color-shade4);
-  --color-text: var(--color-n1);
-  --color-muted: var(--color-n4);
-
-  --25px: 1.5625rem;
-  --28px: 1.75rem;
 
   --radius-sm: 6px;
   --radius: 10px;

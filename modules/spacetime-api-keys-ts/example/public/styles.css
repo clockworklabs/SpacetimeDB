@@ -1,17 +1,14 @@
 :root {
   color-scheme: dark;
   --bg: #0a0605;
-  --panel: #17100d;
   --line: #3a251c;
   --line-soft: #281812;
   --text: #f6ece6;
   --muted: #b08c7d;
   --rust: #e07a4a;
-  --cyan: #59c6d6;
   --green: #74c56a;
   --yellow: #f0c05a;
   --red: #f07676;
-  --sky: #8fb7d6;
   --button: #eadfd7;
   --button-text: #1a0f0a;
 }
