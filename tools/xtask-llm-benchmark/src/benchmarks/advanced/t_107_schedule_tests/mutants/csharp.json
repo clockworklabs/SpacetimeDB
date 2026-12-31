@@ -1,5 +1,5 @@
 [
   ["early expiry","ctx.Timestamp.MicrosecondsSinceUnixEpoch >= row.Deadline.MicrosecondsSinceUnixEpoch","true"],
   ["late expiry",">=",">"],
-  ["cancelled reservation","!row.Cancelled && ",""]
+  ["cancelled reservation expires late","!row.Cancelled && ","(!row.Cancelled || ctx.Timestamp.MicrosecondsSinceUnixEpoch > row.Deadline.MicrosecondsSinceUnixEpoch) && "]
 ]

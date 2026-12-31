@@ -1,5 +1,5 @@
 [
   ["early expiry","ctx.timestamp.microsSinceUnixEpoch >= row.deadline.microsSinceUnixEpoch","true"],
   ["late expiry",">=",">"],
-  ["cancelled reservation","!row.cancelled && ",""]
+  ["cancelled reservation expires late","!row.cancelled && ","(!row.cancelled || ctx.timestamp.microsSinceUnixEpoch > row.deadline.microsSinceUnixEpoch) && "]
 ]

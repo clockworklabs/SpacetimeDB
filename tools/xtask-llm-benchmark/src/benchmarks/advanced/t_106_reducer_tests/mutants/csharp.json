@@ -3,5 +3,6 @@
   ["ignored edit","ctx.Db.Note.Id.Update(row);",""],
   ["unauthorized edit","!row.Owner.Equals(ctx.Sender)","false"],
   ["wrong text on create","Owner = ctx.Sender, Text = text","Owner = ctx.Sender, Text = \"\""],
-  ["lost owner","ctx.Db.Note.Id.Update(row);","ctx.Db.Note.Id.Update(row with { Owner = default });"]
+  ["lost owner","ctx.Db.Note.Id.Update(row);","ctx.Db.Note.Id.Update(row with { Owner = default });"],
+  ["wrong owner on create","row.Text = text;\n            ctx.Db.Note.Id.Update(row);\n            if (!row.Owner.Equals(ctx.Sender)) throw new System.Exception(\"not owner\");\n        }\n        else ctx.Db.Note.Insert(new Note { Id = id, Owner = ctx.Sender, Text = text","if (row.Owner.Equals(default(Identity))) row.Owner = ctx.Sender; row.Text = text;\n            ctx.Db.Note.Id.Update(row);\n            if (!row.Owner.Equals(ctx.Sender)) throw new System.Exception(\"not owner\");\n        }\n        else ctx.Db.Note.Insert(new Note { Id = id, Owner = default, Text = text"]
 ]
