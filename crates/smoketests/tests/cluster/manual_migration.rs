@@ -78,17 +78,33 @@ fn csharp_manual_migration() {
         .unwrap();
 
     let relative_module = module.strip_prefix(test.project_dir.path()).unwrap();
-    test.spacetime(&[
-        "migrate",
-        "generate",
-        &database,
-        "--server",
-        &test.server_url,
-        "--module-path",
-        relative_module.to_str().unwrap(),
-        "--yes",
-    ])
-    .unwrap();
+    let generate = |test: &Smoketest, extra: &[&str]| {
+        let mut args = vec![
+            "migrate",
+            "generate",
+            &database,
+            "--server",
+            &test.server_url,
+            "--module-path",
+            relative_module.to_str().unwrap(),
+            "--yes",
+        ];
+        args.extend_from_slice(extra);
+        test.spacetime(&args)
+    };
+
+    // `migrate generate` doesn't replace a `Dropped.g.cs` that it didn't write.
+    let elsewhere = test.project_dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let unrelated = "// Someone else's file.\n";
+    fs::write(elsewhere.join("Dropped.g.cs"), unrelated).unwrap();
+    let error = generate(&test, &["--out", elsewhere.to_str().unwrap()])
+        .expect_err("`migrate generate` should refuse to replace an unrelated file");
+    assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+    assert_eq!(fs::read_to_string(elsewhere.join("Dropped.g.cs")).unwrap(), unrelated);
+    assert!(!elsewhere.join("Migrate.cs").exists());
+
+    generate(&test, &[]).unwrap();
     let folder = fs::read_dir(module.join("Migrations"))
         .unwrap()
         .next()

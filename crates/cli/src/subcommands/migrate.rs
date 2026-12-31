@@ -12,7 +12,9 @@ use crate::util::{database_identity, detect_module_language, get_auth_header, If
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
-use spacetimedb_codegen::csharp::{generate_migration_files, is_csharp_namespace, MigrationFile};
+use spacetimedb_codegen::csharp::{
+    generate_migration_files, is_csharp_namespace, MigrationFile, GENERATED_DROPPED_HEADER,
+};
 use spacetimedb_codegen::{DroppedSchema, Lang, Rust, GENERATED_MIGRATION_MARKER};
 use spacetimedb_schema::def::ModuleDef;
 use std::collections::BTreeSet;
@@ -234,6 +236,15 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
             // `Migrations/<16 hex digits of the hash>`, where the files' names put them.
             None => module_path.join(Path::new(&files[0].file.filename).parent().unwrap()),
         };
+        let generated = files
+            .iter()
+            .find(|file| !file.user_owned)
+            .expect("a C# migration has a generated file");
+        let generated = folder.join(Path::new(&generated.file.filename).file_name().unwrap());
+        if !may_replace(&generated, GENERATED_DROPPED_HEADER, force)? {
+            println!("Aborting");
+            return Ok(());
+        }
         let written = write_csharp_migration(&folder, files)?;
         print_csharp_migration(&written);
         return Ok(());
@@ -539,25 +550,38 @@ fn choose_out_path(args: &ArgMatches, default_path: &Path, force: bool) -> anyho
         PathBuf::from(entered)
     };
 
-    // A tables file from an earlier run holds nothing of the user's, so it's replaced freely.
-    let is_generated = std::fs::read_to_string(&path).is_ok_and(|code| code.starts_with(GENERATED_MIGRATION_MARKER));
-    if path.exists() && !is_generated {
-        // Anything else may be the user's own work, so never replace it without asking.
-        if force || !std::io::stdin().is_terminal() {
-            anyhow::bail!(
-                "{} already exists. Delete it or pass --out to write the migration elsewhere.",
-                path.display()
-            );
-        }
-        if !YesOrNo::new(format!("{} already exists. Overwrite it?", path.display()))
-            .force(false)
-            .default(false)
-            .prompt()?
-        {
-            return Ok(None);
-        }
+    Ok(may_replace(&path, GENERATED_MIGRATION_MARKER, force)?.then_some(path))
+}
+
+/// Whether the generated file at `path` may be written: it doesn't exist, it starts with `marker`
+/// because an earlier run wrote it, or the user agrees to replace it.
+///
+/// Fails instead of asking with `--yes` or without a terminal.
+fn may_replace(path: &Path, marker: &str, force: bool) -> anyhow::Result<bool> {
+    // Line by line, since an editor or Git may have changed the file's line endings.
+    fn starts_with_lines(code: &str, marker: &str) -> bool {
+        let mut lines = code.lines();
+        marker
+            .lines()
+            .all(|line| lines.next().is_some_and(|l| l.starts_with(line)))
     }
-    Ok(Some(path))
+
+    // A file from an earlier run holds nothing of the user's, so it's replaced freely.
+    let is_generated = std::fs::read_to_string(path).is_ok_and(|code| starts_with_lines(&code, marker));
+    if !path.exists() || is_generated {
+        return Ok(true);
+    }
+    // Anything else may be the user's own work, so never replace it without asking.
+    if force || !std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "{} already exists. Delete it or pass --out to write the migration elsewhere.",
+            path.display()
+        );
+    }
+    YesOrNo::new(format!("{} already exists. Overwrite it?", path.display()))
+        .force(false)
+        .default(false)
+        .prompt()
 }
 
 /// `path`, relative to the current directory if it's inside it.
@@ -574,6 +598,26 @@ fn display_relative(path: &Path) -> String {
 mod tests {
     use super::*;
     use spacetimedb_codegen::OutputFile;
+
+    /// A generated file is only replaced if an earlier run wrote it. With `--yes`, anything else
+    /// stops the command and is left as it is.
+    #[test]
+    fn may_replace_only_generated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Dropped.g.cs");
+        assert!(may_replace(&path, GENERATED_DROPPED_HEADER, true).unwrap());
+
+        std::fs::write(&path, format!("{GENERATED_DROPPED_HEADER} DO NOT MODIFY IT.\n")).unwrap();
+        assert!(may_replace(&path, GENERATED_DROPPED_HEADER, true).unwrap());
+        let crlf = format!("{GENERATED_DROPPED_HEADER} DO NOT MODIFY IT.\n").replace('\n', "\r\n");
+        std::fs::write(&path, crlf).unwrap();
+        assert!(may_replace(&path, GENERATED_DROPPED_HEADER, true).unwrap());
+
+        std::fs::write(&path, "// Someone else's file.\n").unwrap();
+        let error = may_replace(&path, GENERATED_DROPPED_HEADER, true).unwrap_err();
+        assert!(error.to_string().contains("already exists"), "{error:#}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "// Someone else's file.\n");
+    }
 
     #[test]
     fn schema_without_accessor_names_is_refused_for_csharp() {
