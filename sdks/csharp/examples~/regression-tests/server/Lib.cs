@@ -387,6 +387,10 @@ public static partial class Module
         return rows;
     }
 
+    [SpacetimeDB.View(Accessor = "users_by_role", Public = true)]
+    public static List<User> UsersByRole(AnonymousViewContext ctx, bool isAdmin, byte minAge) =>
+        ctx.Db.user.IsAdmin.Filter(isAdmin).Where(user => user.Age >= minAge).ToList();
+
     [SpacetimeDB.View(Accessor = "scores_player_123", Public = true)]
     public static List<Score> ScoresPlayer123(AnonymousViewContext ctx)
     {

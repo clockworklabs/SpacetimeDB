@@ -112,7 +112,7 @@ public readonly record struct U128 : IEquatable<U128>, IComparable, IComparable<
     private BigInteger AsBigInt() =>
         new(
             MemoryMarshal.AsBytes(stackalloc[] { this }),
-            isUnsigned: false,
+            isUnsigned: true,
             isBigEndian: !BitConverter.IsLittleEndian
         );
 
