@@ -2,7 +2,7 @@ use spacetimedb_smoketests::{random_string, require_dotnet, ModuleLanguage, Smok
 use std::fs;
 
 /// A module with one table. v1's `points` is a `uint`, and v2 widens it to a `ulong`, which the
-/// automatic migration can't do. `Id` has a direct index, and `ByPoints` is an index whose
+/// automatic migration can't do. `Rank` has a direct index, and `ByPoints` is an index whose
 /// accessor isn't its column's name.
 fn csharp_module(points_type: &str) -> String {
     format!(
@@ -12,8 +12,10 @@ fn csharp_module(points_type: &str) -> String {
 public partial struct Score
 {{
     [SpacetimeDB.PrimaryKey]
-    [SpacetimeDB.Index.Direct]
     public uint Id;
+    [SpacetimeDB.Unique]
+    [SpacetimeDB.Index.Direct]
+    public uint Rank;
     public {points_type} Points;
 }}
 "#
@@ -33,6 +35,10 @@ public static partial class MIGRATION_CLASS
         {
             throw new System.InvalidOperationException("the old row wasn't found through its `Id` index");
         }
+        if (ctx.Dropped.Score.Rank.Find(7) is not { Id: 1 })
+        {
+            throw new System.InvalidOperationException("the old row wasn't found through its `Rank` index");
+        }
         var byPoints = 0;
         foreach (var _ in ctx.Dropped.Score.ByPoints.Filter(10u))
         {
@@ -44,7 +50,7 @@ public static partial class MIGRATION_CLASS
         }
         foreach (var old in ctx.Dropped.Score.Iter())
         {
-            ctx.Db.Score.Insert(new Score { Id = old.Id, Points = old.Points * 1_000_000_000_000UL });
+            ctx.Db.Score.Insert(new Score { Id = old.Id, Rank = old.Rank, Points = old.Points * 1_000_000_000_000UL });
         }
     }
 }
@@ -62,7 +68,8 @@ fn csharp_manual_migration() {
         .source(ModuleLanguage::CSharp, "manual-migration-v1", csharp_module("uint"))
         .run()
         .unwrap();
-    test.sql("INSERT INTO score (id, points) VALUES (1, 10)").unwrap();
+    test.sql("INSERT INTO score (id, rank, points) VALUES (1, 7, 10)")
+        .unwrap();
 
     // Generate the migration for v2 into the v2 project.
     let v2 = csharp_module("ulong");
