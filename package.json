@@ -60,7 +60,12 @@
       "@remix-run/dev>minimatch": "^9.0.0",
       "uuid@8": "^11.1.1",
       "css-what@6": "^8.1.0",
-      "css-what@7": "^8.1.0"
+      "css-what@7": "^8.1.0",
+      "domutils@2": "^4.1.0",
+      "domutils@3": "^4.1.0"
+    },
+    "patchedDependencies": {
+      "domutils@4.1.2": "patches/domutils@4.1.2.patch"
     }
   }
 }
