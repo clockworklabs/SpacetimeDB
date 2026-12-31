@@ -988,6 +988,63 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// Test that a limit applies to the union of the rows visible through each RLS rule
+    #[tokio::test]
+    async fn test_rls_rules_with_limit() -> anyhow::Result<()> {
+        let db = TestDB::in_memory()?;
+
+        let id_for_a = identity_from_u8(1);
+        let id_for_b = identity_from_u8(2);
+
+        let schema = [
+            ("id", AlgebraicType::U64),
+            ("owner", AlgebraicType::identity()),
+            ("public", AlgebraicType::Bool),
+        ];
+
+        // Both rules compile to index scans for `t`,
+        // but only one of them compiles to an index scan for `s`.
+        let t_id = db.create_table_for_test("t", &schema, &[1.into(), 2.into()])?;
+        let s_id = db.create_table_for_test("s", &schema, &[1.into()])?;
+
+        for table_id in [t_id, s_id] {
+            insert_rows(
+                &db,
+                table_id,
+                (0..5u64)
+                    .map(|id| product![id, id_for_a, false])
+                    .chain((5..10u64).map(|id| product![id, id_for_b, true])),
+            )?;
+        }
+
+        insert_rls_rules(
+            &db,
+            [t_id, t_id, s_id, s_id],
+            [
+                "select * from t where owner = :sender",
+                "select * from t where public = true",
+                "select * from s where owner = :sender",
+                "select * from s where public = true",
+            ],
+        )?;
+
+        let auth = AuthCtx::new(Identity::ZERO, id_for_a);
+
+        for (sql, expected) in [
+            ("select * from t limit 3", 3),
+            ("select * from t limit 7", 7),
+            ("select * from t limit 20", 10),
+            ("select * from s limit 3", 3),
+            ("select * from s limit 7", 7),
+            ("select * from s limit 20", 10),
+        ] {
+            let result = run(db.clone(), sql.to_string(), auth.clone(), None, None, &mut vec![]).await?;
+            assert_eq!(result.rows.len(), expected, "{sql}");
+        }
+
+        Ok(())
+    }
+
     /// Test querying tables with multiple levels of RLS rules
     #[tokio::test]
     async fn test_nested_rls_rules() -> anyhow::Result<()> {

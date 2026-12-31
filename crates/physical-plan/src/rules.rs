@@ -201,18 +201,28 @@ impl RewriteRule for PushLimit {
         };
         match plan {
             ProjectListPlan::Limit(scan, n) => match *scan {
-                ProjectListPlan::Name(plans) => Ok(ProjectListPlan::Name(
-                    plans
-                        .into_iter()
-                        .map(|plan| match plan {
-                            ProjectPlan::None(
-                                scan @ PhysicalPlan::TableScan(TableScan { limit: None, .. }, _)
-                                | scan @ PhysicalPlan::IxScan(IxScan { limit: None, .. }, _),
-                            ) => limit_scan(scan, n),
-                            _ => plan,
-                        })
-                        .collect(),
-                )),
+                ProjectListPlan::Name(plans) => {
+                    let is_union = plans.len() > 1;
+                    let plans = ProjectListPlan::Name(
+                        plans
+                            .into_iter()
+                            .map(|plan| match plan {
+                                ProjectPlan::None(
+                                    scan @ PhysicalPlan::TableScan(TableScan { limit: None, .. }, _)
+                                    | scan @ PhysicalPlan::IxScan(IxScan { limit: None, .. }, _),
+                                ) => limit_scan(scan, n),
+                                _ => plan,
+                            })
+                            .collect(),
+                    );
+                    // The limit applies to the union as a whole,
+                    // so limiting each scan does not make it redundant.
+                    Ok(if is_union {
+                        ProjectListPlan::Limit(Box::new(plans), n)
+                    } else {
+                        plans
+                    })
+                }
                 input => Ok(ProjectListPlan::Limit(Box::new(input), n)),
             },
             _ => Ok(plan),
