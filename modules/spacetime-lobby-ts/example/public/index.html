@@ -7,125 +7,103 @@
       name="description"
       content="A SpacetimeDB matchmaking example with queues, ratings, room assignment, and duel results."
     />
-    <link rel="icon" href="data:," />
-    <title>Starclash</title>
+    <link rel="icon" href="/assets/logo.svg" />
+    <title>SpacetimeDB Starclash</title>
+    <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main class="app">
-      <section class="shell">
-        <section id="setupScreen" class="screen setup-screen active">
-          <section class="panel launch-card">
-            <div class="launch-controls">
-              <div class="launch-hero">
-                <h1>Starclash</h1>
-                <p>Pick your ship and find a match.</p>
-              </div>
-              <div class="field">
-                <label for="displayName">Name</label>
-                <input
-                  id="displayName"
-                  placeholder="Your name"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="ranked-card">
-                <div>
-                  <span>Ranked rating</span>
-                  <strong id="myRating">1000</strong>
-                </div>
-                <small id="myRecord">0W 0L</small>
-              </div>
-              <button id="findDuel" class="primary queue-button">
-                Find Match
-              </button>
-              <div class="leaderboard-section">
-                <span class="eyebrow">Top Pilots</span>
-                <div id="leaderboard" class="leaderboard"></div>
-              </div>
-            </div>
-            <section class="ship-carousel" aria-label="Ship selection">
-              <div
-                id="selectedShipVisual"
-                class="ship-preview interceptor"
-              ></div>
-              <div
-                id="shipRoster"
-                class="ship-roster"
-                role="tablist"
-                aria-label="Ships"
-              ></div>
-              <div class="ship-details">
-                <span id="selectedShipRole" class="eyebrow">Fast attack</span>
-                <h2 id="selectedShipName">Interceptor</h2>
-                <p id="selectedShipDescription">
-                  Fast glass cannon. Hits hard before the enemy settles.
-                </p>
-              </div>
-              <div id="selectedShipStats" class="ship-stat-list"></div>
-              <div id="shipAbilities" class="ship-abilities"></div>
-            </section>
-          </section>
-        </section>
+    <div class="shell">
+      <header class="topnav">
+        <div class="brand">
+          <a
+            href="https://spacetimedb.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
+          /></a>
+          <span class="brand-sub">Starclash</span>
+        </div>
+      </header>
 
-        <section id="waitingScreen" class="screen waiting-screen">
-          <section class="waiting-card">
-            <div>
-              <div class="scanner"></div>
-              <h1>Searching for Rival</h1>
-              <button id="cancelSearch">Cancel</button>
+      <main>
+        <section id="setupScreen" class="screen panel hangar">
+          <div class="pilot">
+            <div class="field">
+              <label for="displayName">Pilot name</label>
+              <input id="displayName" maxlength="32" autocomplete="off" />
             </div>
-          </section>
-        </section>
-
-        <section id="duelScreen" class="screen duel-screen">
-          <section class="panel arena">
-            <div class="arena-head">
-              <span id="duelStatus"></span>
-            </div>
-            <div id="combatants" class="combatants"></div>
-            <div id="maneuverActions" class="maneuver-actions" hidden></div>
-            <div class="actions">
-              <button id="forfeitDuel" class="danger">Forfeit</button>
-              <button id="newDuel" class="primary" hidden>New Duel</button>
-              <button id="home" hidden>Home</button>
-            </div>
-          </section>
-        </section>
-      </section>
-
-      <dialog id="forfeitDialog" class="confirm-dialog">
-        <section class="confirm-card">
-          <div>
-            <span class="eyebrow">Confirm forfeit</span>
-            <h2>Leave this duel?</h2>
+            <dl class="record">
+              <div>
+                <dt>Rating</dt>
+                <dd id="myRating"></dd>
+              </div>
+              <div>
+                <dt>Record</dt>
+                <dd id="myRecord"></dd>
+              </div>
+            </dl>
+            <button id="findDuel" class="btn primary large">Find match</button>
+            <h2>Top pilots</h2>
+            <div id="leaderboard" class="leaderboard"></div>
           </div>
-          <p>
-            Forfeiting ends the match, gives your opponent the win, and returns
-            you to the hangar.
-          </p>
-          <div class="confirm-actions">
-            <button id="cancelForfeit" type="button">Cancel</button>
-            <button id="confirmForfeit" type="button" class="danger">
-              Forfeit Duel
-            </button>
+          <div class="stage">
+            <div id="selectedShip" class="stage-ship"></div>
+            <div
+              id="shipRoster"
+              class="roster"
+              role="tablist"
+              aria-label="Ships"
+            ></div>
+          </div>
+          <div class="sheet">
+            <h1 id="selectedShipName"></h1>
+            <p id="selectedShipDescription"></p>
+            <div id="selectedShipStats" class="stats"></div>
+            <h2>Maneuvers</h2>
+            <div id="shipManeuvers" class="moves"></div>
           </div>
         </section>
-      </dialog>
 
-      <div id="toast" class="toast">Connecting to SpacetimeDB.</div>
-      <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
-      <footer class="page-foot">
-        <span class="by">Built on</span>
-        <a
-          href="https://spacetimedb.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          style="display: inline-flex"
-          ><img src="/assets/brand.svg" alt="SpacetimeDB"
-        /></a>
-      </footer>
-    </main>
+        <section id="waitingScreen" class="screen panel waiting">
+          <div id="scanner" class="scanner"></div>
+          <h1>Finding a rival</h1>
+          <p>If nobody joins in a few seconds, you play the computer.</p>
+          <button id="cancelSearch" class="btn">Cancel</button>
+        </section>
+
+        <section id="duelScreen" class="screen panel arena">
+          <header class="arena-head" role="status">
+            <h1 id="duelStatus"></h1>
+            <p id="duelHint"></p>
+          </header>
+          <div id="combatants" class="combatants"></div>
+          <div class="actions">
+            <button id="forfeitDuel" class="btn danger">Forfeit</button>
+            <button id="home" class="btn" hidden>Back to hangar</button>
+            <button id="newDuel" class="btn primary" hidden>New duel</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="forfeitDialog" aria-labelledby="forfeitTitle">
+      <h2 id="forfeitTitle">Forfeit this duel?</h2>
+      <p>Your opponent gets the win.</p>
+      <div class="actions">
+        <button id="cancelForfeit" class="btn" type="button">
+          Keep fighting
+        </button>
+        <button id="confirmForfeit" class="btn danger" type="button">
+          Forfeit
+        </button>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="alert"></div>
 
     <script type="module" src="/app.js"></script>
   </body>

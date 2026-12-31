@@ -231,29 +231,26 @@ export const shipClasses: ShipClass[] = [
 export const maneuverSlots: ManeuverSlot[] = ['Primary', 'Defensive', 'Risky'];
 
 export const shipColors: Record<ShipClass, string> = {
-  Bulwark: 'var(--green)',
-  Interceptor: 'var(--yellow)',
-  Phantom: 'var(--violet)',
-  Artillery: 'var(--red)',
+  Bulwark: 'var(--color-green)',
+  Interceptor: 'var(--color-yellow)',
+  Phantom: 'var(--color-purple)',
+  Artillery: 'var(--color-red)',
 };
 
 export const maneuverSlotMeta: Record<
   ManeuverSlot,
-  { color: string; label: string; icon: string }
+  { color: string; icon: string }
 > = {
   Primary: {
-    color: 'var(--red)',
-    label: 'Primary',
+    color: 'var(--color-orange)',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
   },
   Defensive: {
-    color: 'var(--cyan)',
-    label: 'Defensive',
+    color: 'var(--color-blue)',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4-3 6.8-7 8.5-4-1.7-7-4.5-7-8.5V6z"/></svg>',
   },
   Risky: {
-    color: 'var(--violet)',
-    label: 'Special',
+    color: 'var(--color-purple)',
     icon: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.4L20 10l-6.2 1.6L12 18l-1.8-6.4L4 10l6.2-1.6z"/></svg>',
   },
 };
@@ -266,12 +263,12 @@ function maneuverEffects(
   const fx: Array<{ text: string; cost: boolean }> = [];
   if (move.damageBps)
     fx.push({
-      text: `${signPct(move.damageBps)} dmg`,
+      text: `${Math.round(move.damageBps / 100)}% damage`,
       cost: move.damageBps < 0,
     });
   if (move.defenseBps)
     fx.push({
-      text: `${signPct(move.defenseBps)} def`,
+      text: `${signPct(move.defenseBps)} defense`,
       cost: move.defenseBps < 0,
     });
   if (move.critBonusBps)
@@ -293,6 +290,6 @@ function maneuverEffects(
 
 export function maneuverFx(move: ManeuverCatalogRow): string {
   return maneuverEffects(move)
-    .map(c => `<i class="fx ${c.cost ? 'fx-cost' : 'fx-buff'}">${c.text}</i>`)
+    .map(c => `<span class="${c.cost ? 'cost' : ''}">${c.text}</span>`)
     .join('');
 }

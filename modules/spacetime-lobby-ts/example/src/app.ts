@@ -1,3 +1,4 @@
+import '@spacetimedb/example-ui/styles.css';
 import { DbConnection, tables, type ErrorContext } from './module_bindings';
 
 import {
@@ -30,6 +31,7 @@ import {
   type RoundLog,
   type RatingRow,
 } from './model';
+import { shipSvg } from './ships';
 
 let conn: DbConnection | null = null;
 let me = '';
@@ -43,106 +45,6 @@ let playedRoomId: string | null = null;
 let arenaSignature = '';
 let animatedRound = -1;
 const prevVitals = new Map<string, { hull: number; shields: number }>();
-
-function registerTooltipHandlers(): void {
-  const tip = $('tooltip');
-  let current: Element | null = null;
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
-  let showTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const place = (el: Element) => {
-    const r = el.getBoundingClientRect();
-    const tr = tip.getBoundingClientRect();
-    const left = Math.max(
-      8,
-      Math.min(
-        r.left + r.width / 2 - tr.width / 2,
-        window.innerWidth - tr.width - 8
-      )
-    );
-    const above = r.top - tr.height - 8;
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(above < 8 ? r.bottom + 8 : above)}px`;
-  };
-
-  const show = (el: Element) => {
-    const id = el.getAttribute('data-maneuver-id');
-    const move = id
-      ? rows(maneuverCatalogTable()).find(m => m.maneuverId === id)
-      : undefined;
-    if (!move) return;
-    const meta = maneuverSlotMeta[move.slot.tag];
-    const fx = maneuverFx(move);
-    tip.style.setProperty('--slot', meta.color);
-    tip.innerHTML = `
-      <div class="tip-head"><span class="tip-slot">${meta.label}</span><span class="tip-name">${escapeHtml(move.name)}</span></div>
-      ${fx ? `<div class="tip-fx">${fx}</div>` : ''}
-      <div class="tip-desc">${escapeHtml(move.description)}</div>
-    `;
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = null;
-    }
-    if (showTimer) {
-      clearTimeout(showTimer);
-      showTimer = null;
-    }
-    tip.hidden = false;
-    place(el);
-    showTimer = setTimeout(() => tip.classList.add('show'), 10);
-  };
-
-  const hide = () => {
-    if (showTimer) {
-      clearTimeout(showTimer);
-      showTimer = null;
-    }
-    tip.classList.remove('show');
-    hideTimer = setTimeout(() => {
-      tip.hidden = true;
-    }, 130);
-  };
-
-  const enter = (target: EventTarget | null) => {
-    const el =
-      target instanceof Element ? target.closest('[data-maneuver-id]') : null;
-    if (!el || el === current) return;
-    current = el;
-    show(el);
-  };
-  const leave = (related: EventTarget | null) => {
-    if (!current) return;
-    if (related instanceof Node && current.contains(related)) return;
-    current = null;
-    hide();
-  };
-
-  document.addEventListener('pointerover', ev => enter(ev.target));
-  document.addEventListener('pointerout', ev => leave(ev.relatedTarget));
-  document.addEventListener('focusin', ev => enter(ev.target));
-  document.addEventListener('focusout', () => {
-    if (current) {
-      current = null;
-      hide();
-    }
-  });
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (current) {
-        current = null;
-        hide();
-      }
-    },
-    true
-  );
-  window.addEventListener('resize', () => {
-    if (current) {
-      current = null;
-      hide();
-    }
-  });
-}
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -176,10 +78,9 @@ function syncAiFallback(ticket?: LobbyTicket): void {
   const delay = Math.max(0, MATCH_FALLBACK_MS - elapsed);
   const timer = setTimeout(async () => {
     try {
-      showToast('No rival found. Launching vs Arena AI.');
       await requireConn().reducers.fallbackToAi({});
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
+      showError(err instanceof Error ? err.message : String(err));
     }
   }, delay);
   fallback = { ticketId: ticket.ticketId, timer };
@@ -191,10 +92,14 @@ function setScreen(id: 'setupScreen' | 'waitingScreen' | 'duelScreen'): void {
   }
 }
 
-function showToast(message: string, kind: 'ok' | 'error' = 'ok'): void {
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function showError(message: string, durationMs = 5000): void {
   const el = $('toast');
   el.textContent = message;
-  el.className = `toast ${kind}`;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  if (Number.isFinite(durationMs))
+    toastTimer = setTimeout(() => el.classList.remove('show'), durationMs);
 }
 
 function errorMessage(err: unknown): string {
@@ -344,7 +249,7 @@ function connectOnce(
         resolve(connection);
       })
       .onDisconnect((_ctx, err) => {
-        showToast(err?.message ?? 'Disconnected.', 'error');
+        showError(err?.message ?? 'Disconnected. Reload the page.', Infinity);
       })
       .onConnectError((_ctx, err) => reject(err))
       .build();
@@ -358,7 +263,7 @@ async function connect(config: ServerConfig): Promise<DbConnection> {
   } catch (err) {
     if (!token || !isStaleTokenError(err)) throw err;
     clearStdbToken(config);
-    showToast('Session expired. Reconnecting.', 'error');
+    showError('Session expired. Reconnecting.');
     return connectOnce(config);
   }
 }
@@ -396,25 +301,43 @@ function statRows(ship: ShipCatalogRow): Array<[string, number, string]> {
   ];
 }
 
-function renderShipCarousel(): void {
+function maneuversFor(ship: ShipClass): ManeuverCatalogRow[] {
+  return rows(maneuverCatalogTable())
+    .filter(move => move.shipClass.tag === ship)
+    .sort(
+      (a, b) =>
+        maneuverSlots.indexOf(a.slot.tag) - maneuverSlots.indexOf(b.slot.tag)
+    );
+}
+
+function maneuverHtml(
+  move: ManeuverCatalogRow,
+  used = false,
+  choose = false
+): string {
+  const { color, icon } = maneuverSlotMeta[move.slot.tag];
+  const tag = choose ? 'button' : 'div';
+  return `
+    <${tag} class="move ${used ? 'used' : ''}" style="--slot: ${color}" title="${escapeHtml(move.description)}" ${choose ? `type="button" data-slot="${move.slot.tag}"` : ''}>
+      ${icon}
+      <span>${escapeHtml(move.name)}</span>
+      <span class="fx">${maneuverFx(move)}</span>
+    </${tag}>
+  `;
+}
+
+function renderShip(): void {
   const details = selectedShipCatalog();
-  const card = document.querySelector('.launch-card');
-  if (card instanceof HTMLElement)
-    card.style.setProperty('--ship', shipColors[selectedShip]);
-  setText('selectedShipRole', details?.role ?? 'Loading');
+  $('setupScreen').style.setProperty('--ship', shipColors[selectedShip]);
   setText('selectedShipName', selectedShip);
-  setText(
-    'selectedShipDescription',
-    details?.description ?? 'Loading ship catalog from SpacetimeDB.'
-  );
-  $('selectedShipVisual').className =
-    `ship-preview ${selectedShip.toLowerCase()}`;
+  setText('selectedShipDescription', details?.description ?? '');
+  $('selectedShip').innerHTML = shipSvg(selectedShip);
   $('shipRoster').innerHTML = shipClasses
     .map(
       cls => `
-    <button type="button" role="tab" class="ship-chip ${cls.toLowerCase()} ${cls === selectedShip ? 'active' : ''}" data-ship="${cls}" style="--chip: ${shipColors[cls]}" aria-selected="${cls === selectedShip}">
-      <i class="chip-ship" aria-hidden="true"></i>
-      <span>${cls}</span>
+    <button type="button" role="tab" data-ship="${cls}" style="--ship: ${shipColors[cls]}" aria-selected="${cls === selectedShip}">
+      ${shipSvg(cls)}
+      ${cls}
     </button>
   `
     )
@@ -423,45 +346,23 @@ function renderShipCarousel(): void {
     ? statRows(details)
         .map(
           ([label, pctValue, value]) => `
-    <div class="ship-stat">
-      <div class="ship-stat-label"><span>${label}</span><strong>${value}</strong></div>
-      <div class="ship-stat-track"><i style="width:${pctValue}%"></i></div>
+    <div class="stat">
+      <span>${label}</span>
+      <div class="bar"><i style="width:${pctValue}%"></i></div>
+      <strong>${value}</strong>
     </div>
   `
         )
         .join('')
-    : '<div class="empty wide">Loading ship catalog.</div>';
-
-  const moves = rows(maneuverCatalogTable())
-    .filter(move => move.shipClass.tag === selectedShip)
-    .sort(
-      (a, b) =>
-        maneuverSlots.indexOf(a.slot.tag) - maneuverSlots.indexOf(b.slot.tag)
-    );
-  $('shipAbilities').innerHTML =
-    moves.length === 0
-      ? ''
-      : `
-    <span class="eyebrow">Maneuvers</span>
-    <div class="ability-cards compact">
-      ${moves
-        .map(move => {
-          const meta = maneuverSlotMeta[move.slot.tag];
-          return `
-        <div class="ability-card" style="--slot: ${meta.color}" data-maneuver-id="${move.maneuverId}" tabindex="0">
-          <div class="maneuver-top"><span class="maneuver-icon">${meta.icon}</span><span class="maneuver-slot">${meta.label}</span></div>
-          <strong>${escapeHtml(move.name)}</strong>
-        </div>
-      `;
-        })
-        .join('')}
-    </div>
-  `;
+    : '';
+  $('shipManeuvers').innerHTML = maneuversFor(selectedShip)
+    .map(move => maneuverHtml(move))
+    .join('');
 }
 
 async function chooseShip(ship: ShipClass): Promise<void> {
   selectedShip = ship;
-  renderShipCarousel();
+  renderShip();
   await requireConn().reducers.selectShip({ shipClass: { tag: ship } });
 }
 
@@ -473,7 +374,7 @@ function renderProfile(): void {
   if (document.activeElement !== nameInput || !nameInput.value.trim()) {
     nameInput.value = nextName;
   }
-  renderShipCarousel();
+  renderShip();
 }
 
 function renderRanked(): void {
@@ -496,14 +397,14 @@ function renderRanked(): void {
     .slice(0, 10);
   $('leaderboard').innerHTML =
     leaderboard.length === 0
-      ? '<p class="leaderboard-empty">No ranked pilots yet. Win a duel to get on the board.</p>'
+      ? '<p>No ranked pilots yet.</p>'
       : leaderboard
           .map(
             (row, index) => `
       <div class="leaderboard-row ${row.subject === me ? 'me' : ''}">
-        <span class="lb-rank rank-${index + 1}">${index + 1}</span>
-        <strong>${escapeHtml(displayNameFor(row.subject))}${row.subject === me ? ' <span class="lb-you">(you)</span>' : ''}</strong>
-        <em>${row.rating}</em>
+        <span>${index + 1}</span>
+        <strong>${escapeHtml(displayNameFor(row.subject))}</strong>
+        ${row.rating}
       </div>
     `
           )
@@ -525,7 +426,7 @@ async function maybeAutoJoin(): Promise<void> {
     await requireConn().reducers.joinDuelRoom({ roomId: room.roomId });
   } catch (err) {
     autoJoinedRoom = null;
-    if (!isBenignDuelError(err)) showToast(errorMessage(err), 'error');
+    if (!isBenignDuelError(err)) showError(errorMessage(err));
   }
 }
 
@@ -550,7 +451,7 @@ async function forfeitActiveDuel(): Promise<void> {
   try {
     await requireConn().reducers.leaveDuel({ roomId: room.roomId });
   } catch (err) {
-    if (!isBenignDuelError(err)) showToast(errorMessage(err), 'error');
+    if (!isBenignDuelError(err)) showError(errorMessage(err));
   }
 }
 
@@ -567,74 +468,31 @@ function desiredScreen(): 'setupScreen' | 'waitingScreen' | 'duelScreen' {
 }
 
 function combatantCardHtml(row: Combatant): string {
+  const ship = row.shipClass.tag;
+  const vital = (label: string, name: string) => `
+    <div class="stat">
+      <span>${label}</span>
+      <div class="bar"><i class="${name}-fill"></i></div>
+      <strong class="${name}-text"></strong>
+    </div>
+  `;
   return `
-    <article class="combatant ${row.subject === me ? 'mine' : ''}" data-subject="${row.subject}">
-      <div class="ship-visual ${row.shipClass.tag.toLowerCase()}"></div>
-      <div class="pops"></div>
-      <div>
-        <span class="eyebrow">${row.subject === me ? 'Your ship' : 'Opponent'}</span>
-        <h3>${escapeHtml(row.displayName)}</h3>
-        <p>${row.shipClass.tag}</p>
-      </div>
-      <div class="ship-abilities"></div>
-      <div class="bar-block">
-        <div class="bar-label"><span>Hull</span><strong class="hull-text"></strong></div>
-        <div class="bar"><i class="hull-fill"></i></div>
-        <div class="bar-label"><span>Shields</span><strong class="shield-text"></strong></div>
-        <div class="bar shield"><i class="shield-fill"></i></div>
-      </div>
+    <article class="combatant ${row.subject === me ? 'mine' : ''}" data-subject="${row.subject}" style="--ship: ${shipColors[ship]}">
+      <header>
+        <h2>${escapeHtml(row.displayName)}</h2>
+        <span>${ship}</span>
+      </header>
+      <div class="stats">${vital('Hull', 'hull')}${vital('Shields', 'shield')}</div>
+      <div class="ship-visual">${shipSvg(ship)}</div>
+      <div class="moves"></div>
     </article>
   `;
 }
 
-function highlightedManeuverFor(
-  duel: Duel | undefined,
-  row: Combatant
-): DuelManeuver | undefined {
-  return selectHighlightedManeuver(duel, row, rows(maneuversTable()));
-}
-
-function abilitiesHtml(duel: Duel | undefined, row: Combatant): string {
-  const abilities = rows(maneuverCatalogTable())
-    .filter(move => move.shipClass.tag === row.shipClass.tag)
-    .sort(
-      (a, b) =>
-        maneuverSlots.indexOf(a.slot.tag) - maneuverSlots.indexOf(b.slot.tag)
-    );
-  if (abilities.length === 0) return '';
-  const highlighted = highlightedManeuverFor(duel, row);
-  return `
-    <span class="eyebrow">Abilities</span>
-    <div class="ability-cards compact">
-      ${abilities
-        .map(move => {
-          const meta = maneuverSlotMeta[move.slot.tag];
-          return `
-        <div class="ability-card ${highlighted?.maneuverId === move.maneuverId ? 'active' : ''}" style="--slot: ${meta.color}" data-maneuver-id="${move.maneuverId}" tabindex="0">
-          <div class="maneuver-top"><span class="maneuver-icon">${meta.icon}</span><span class="maneuver-slot">${meta.label}</span></div>
-          <strong>${escapeHtml(move.name)}</strong>
-        </div>
-      `;
-        })
-        .join('')}
-    </div>
-  `;
-}
-
-function flashCard(card: HTMLElement, kind: string): void {
-  const cls = `flash-${kind}`;
-  card.classList.remove('flash-hit', 'flash-crit', 'flash-shield');
+function shakeCard(card: HTMLElement): void {
+  card.classList.remove('shake');
   void card.offsetWidth;
-  card.classList.add(cls);
-  setTimeout(() => card.classList.remove(cls), 420);
-}
-
-function shakeCard(card: HTMLElement, hard: boolean): void {
-  const cls = hard ? 'shake-hard' : 'shake';
-  card.classList.remove('shake', 'shake-hard');
-  void card.offsetWidth;
-  card.classList.add(cls);
-  setTimeout(() => card.classList.remove(cls), 480);
+  card.classList.add('shake');
 }
 
 function lungeCard(card: HTMLElement): void {
@@ -643,16 +501,10 @@ function lungeCard(card: HTMLElement): void {
 }
 
 function popNumber(card: HTMLElement, text: string, kind: string): void {
-  const layer = card.querySelector('.pops');
-  if (!layer) return;
   const pop = document.createElement('div');
   pop.className = `pop ${kind}`;
   pop.textContent = text;
-  pop.style.setProperty(
-    '--pop-x',
-    `${Math.round((Math.random() - 0.5) * 44)}px`
-  );
-  layer.appendChild(pop);
+  card.querySelector('.ship-visual')!.append(pop);
   setTimeout(() => pop.remove(), 900);
 }
 
@@ -689,77 +541,14 @@ function animateRound(
       const isCrit = critRound && !d.shieldOnly && d.dmg === maxDmg;
       const kind = d.shieldOnly ? 'shield' : isCrit ? 'crit' : 'hit';
       popNumber(card, `-${d.dmg}`, kind);
-      flashCard(card, kind);
-      shakeCard(card, isCrit);
+      shakeCard(card);
       for (const other of cards) {
         if (other[0] !== d.subject) lungeCard(other[1]);
       }
     } else if (hadEvade) {
-      popNumber(card, 'EVADE', 'evade');
+      popNumber(card, 'Evaded', 'evade');
     }
   }
-}
-
-function renderManeuvers(
-  duel: Duel | undefined,
-  combatants: Combatant[],
-  complete: boolean
-): void {
-  const host = $('maneuverActions');
-  if (!duel || complete || duel.status.tag !== 'Active') {
-    host.innerHTML = '';
-    host.hidden = true;
-    return;
-  }
-  const mine = combatants.find(row => row.subject === me);
-  if (!mine) {
-    host.innerHTML = '';
-    host.hidden = true;
-    return;
-  }
-  const round = duel.round + 1;
-  const chosen = rows(maneuversTable()).find(
-    row =>
-      row.roomId === duel.roomId && row.round === round && row.subject === me
-  );
-  const catalog = rows(maneuverCatalogTable())
-    .filter(row => row.shipClass.tag === mine.shipClass.tag)
-    .sort(
-      (a, b) =>
-        maneuverSlots.indexOf(a.slot.tag) - maneuverSlots.indexOf(b.slot.tag)
-    );
-  host.hidden = false;
-  host.innerHTML = `
-    <div class="maneuver-head">
-      <span class="eyebrow ${chosen ? 'locked' : ''}">${chosen ? '&#10003; Locked in | waiting for opponent' : `Choose your maneuver | Round ${round}`}</span>
-    </div>
-    <div class="maneuver-grid">
-      ${catalog
-        .map(row => {
-          const meta = maneuverSlotMeta[row.slot.tag];
-          const isChosen = chosen?.slot.tag === row.slot.tag;
-          return `
-        <button
-          type="button"
-          class="maneuver-button ${isChosen ? 'active' : ''} ${chosen && !isChosen ? 'dimmed' : ''}"
-          data-slot="${row.slot.tag}"
-          style="--slot: ${meta.color}"
-          title="${escapeHtml(row.description)}"
-          ${chosen ? 'disabled' : ''}
-        >
-          <div class="maneuver-top">
-            <span class="maneuver-icon">${meta.icon}</span>
-            <span class="maneuver-slot">${meta.label}</span>
-            ${isChosen ? '<span class="maneuver-lock">&#10003;</span>' : ''}
-          </div>
-          <strong>${escapeHtml(row.name)}</strong>
-          <div class="maneuver-fx">${maneuverFx(row)}</div>
-        </button>
-      `;
-        })
-        .join('')}
-    </div>
-  `;
 }
 
 function renderArena(): void {
@@ -770,13 +559,12 @@ function renderArena(): void {
 
   const host = $('combatants');
   if (combatants.length === 0) {
-    host.innerHTML =
-      '<div class="empty wide">Queue from two tabs to create the duel.</div>';
+    host.innerHTML = '';
     arenaSignature = '';
     animatedRound = -1;
     prevVitals.clear();
-    $('duelStatus').hidden = true;
-    renderManeuvers(undefined, [], false);
+    setText('duelStatus', '');
+    setText('duelHint', '');
     $('forfeitDuel').hidden = false;
     $('newDuel').hidden = true;
     $('home').hidden = true;
@@ -800,6 +588,16 @@ function renderArena(): void {
   const complete =
     !!duel &&
     (duel.status.tag === 'Complete' || duel.status.tag === 'Abandoned');
+
+  const choices = rows(maneuversTable());
+  const choosing =
+    duel?.status.tag === 'Active' &&
+    !choices.some(
+      choice =>
+        choice.roomId === duel.roomId &&
+        choice.round === round + 1 &&
+        choice.subject === me
+    );
 
   // Animate before the new bar values apply.
   if (duel && round > animatedRound) {
@@ -831,34 +629,46 @@ function renderArena(): void {
       'loser',
       complete && !!duel!.winnerSubject && row.subject !== duel!.winnerSubject
     );
-    const abilities = card.querySelector('.ship-abilities') as HTMLElement;
-    abilities.innerHTML = abilitiesHtml(duel, row);
+    const choose = choosing && row.subject === me;
+    const used = choose
+      ? undefined
+      : selectHighlightedManeuver(duel, row, choices);
+    card.querySelector('.moves')!.innerHTML = maneuversFor(row.shipClass.tag)
+      .map(move =>
+        maneuverHtml(move, used?.maneuverId === move.maneuverId, choose)
+      )
+      .join('');
   }
 
   prevVitals.clear();
   for (const c of combatants)
     prevVitals.set(c.subject, { hull: c.hull, shields: c.shields });
 
-  const statusEl = $('duelStatus');
-  if (complete) {
-    const abandoned = duel!.status.tag === 'Abandoned';
-    const youWon = duel!.winnerSubject === me;
-    statusEl.textContent = abandoned
-      ? 'Duel Abandoned'
-      : youWon
-        ? 'Victory'
-        : 'Defeat';
-    statusEl.className = `${abandoned ? 'abandoned' : youWon ? 'win' : 'lose'} show`;
-    statusEl.hidden = false;
-  } else if (duel) {
-    statusEl.textContent = round >= 1 ? `Round ${round}` : 'Ready';
-    statusEl.className = '';
-    statusEl.hidden = false;
-  } else {
-    statusEl.hidden = true;
-  }
+  const youWon = duel?.winnerSubject === me;
+  const abandoned = duel?.status.tag === 'Abandoned';
+  $('duelStatus').className =
+    !complete || abandoned ? '' : youWon ? 'win' : 'lose';
+  setText(
+    'duelStatus',
+    abandoned
+      ? 'Duel abandoned'
+      : complete
+        ? youWon
+          ? 'Victory'
+          : 'Defeat'
+        : `Round ${round + 1}`
+  );
+  setText(
+    'duelHint',
+    complete
+      ? ''
+      : choosing
+        ? 'Choose a maneuver'
+        : duel?.status.tag === 'Active'
+          ? 'Waiting for your opponent'
+          : 'Waiting for both pilots to join'
+  );
 
-  renderManeuvers(duel, combatants, complete);
   $('forfeitDuel').hidden = complete;
   $('newDuel').hidden = !complete;
   $('home').hidden = !complete;
@@ -912,6 +722,7 @@ function registerRowCallbacks(): void {
 }
 
 function registerUiHandlers(): void {
+  $('scanner').innerHTML = shipSvg('Interceptor');
   const moveShip = async (direction: -1 | 1) => {
     const index = shipClasses.indexOf(selectedShip);
     const next =
@@ -921,7 +732,7 @@ function registerUiHandlers(): void {
     try {
       await chooseShip(next);
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   };
   $('shipRoster').addEventListener('click', ev => {
@@ -930,7 +741,7 @@ function registerUiHandlers(): void {
     if (!(btn instanceof HTMLElement) || !btn.dataset.ship) return;
     const ship = btn.dataset.ship as ShipClass;
     if (ship !== selectedShip)
-      void chooseShip(ship).catch(err => showToast(errorMessage(err), 'error'));
+      void chooseShip(ship).catch(err => showError(errorMessage(err)));
   });
   document.addEventListener('keydown', ev => {
     if (!$('setupScreen').classList.contains('active')) return;
@@ -944,7 +755,7 @@ function registerUiHandlers(): void {
     try {
       await requireConn().reducers.setDisplayName({ displayName: value });
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   };
   input('displayName').addEventListener('change', () => void saveDisplayName());
@@ -965,12 +776,11 @@ function registerUiHandlers(): void {
         shipClass: { tag: selectedShip },
       });
       await requireConn().reducers.findDuel({});
-      showToast('Looking for match.');
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   });
-  $('maneuverActions').addEventListener('click', async ev => {
+  $('combatants').addEventListener('click', async ev => {
     const btn =
       ev.target instanceof Element ? ev.target.closest('[data-slot]') : null;
     if (!(btn instanceof HTMLElement) || !btn.dataset.slot) return;
@@ -983,7 +793,7 @@ function registerUiHandlers(): void {
         slot: { tag: btn.dataset.slot as ManeuverSlot },
       });
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   });
   $('forfeitDuel').addEventListener('click', () => {
@@ -1000,9 +810,8 @@ function registerUiHandlers(): void {
       screenOverride = null;
       autoJoinedRoom = null;
       await requireConn().reducers.findDuel({});
-      showToast('Looking for match.');
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showError(errorMessage(err));
     }
   });
   $('home').addEventListener('click', () => {
@@ -1020,7 +829,7 @@ function registerUiHandlers(): void {
           ticketId: ticket.ticketId,
         });
       } catch (err) {
-        if (!isBenignDuelError(err)) showToast(errorMessage(err), 'error');
+        if (!isBenignDuelError(err)) showError(errorMessage(err));
       }
     }
   });
@@ -1056,11 +865,9 @@ async function main(): Promise<void> {
   registerRowCallbacks();
   subscribeToTables(connection);
   registerUiHandlers();
-  registerTooltipHandlers();
-  showToast('Connected.');
   render();
 }
 
 main().catch(err => {
-  showToast(errorMessage(err), 'error');
+  showError(errorMessage(err));
 });

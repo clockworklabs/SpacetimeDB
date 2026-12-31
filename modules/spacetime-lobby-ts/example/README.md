@@ -30,7 +30,7 @@ Open <http://127.0.0.1:8797>.
 
 1. Open the app in a normal window and a private browser window.
 2. Choose a pilot name and ship in each window.
-3. Click **Find Match** in both windows to queue the two pilots.
+3. Click **Find match** in both windows to queue the two pilots.
 4. Choose a maneuver for each pilot. The round resolves after both choose.
 5. Continue until one ship is destroyed, then check the ratings.
 
