@@ -1,0 +1,9 @@
+What is still missing
+
+The address of this post ends in /post?slug=what-is-still-missing. A route cannot carry a parameter yet, so the name of the post has to go in the query string. With path parameters it would be /posts/what-is-still-missing.
+
+The stylesheet has the same problem. A route cannot contain a dot, so it is served as /files?path=/css/site.css and not as /css/site.css.
+
+A handler is not told who is calling. That is why the comment form asks for a name and takes whatever you type, and why new posts are deployed from a folder by the owner of the database, not written in a form on the site.
+
+The whole site lives under /v1/database/<name>/route and is not told so, which is why every link on these pages is relative. To be a real website it needs its own address.

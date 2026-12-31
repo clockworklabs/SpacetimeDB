@@ -1,0 +1,5 @@
+dist
+node_modules
+pnpm-lock.yaml
+.prettierrc
+client/src/module_bindings

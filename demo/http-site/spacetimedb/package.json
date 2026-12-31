@@ -1,0 +1,12 @@
+{
+  "name": "stdb-http-site-module",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "^2.2.0",
+    "spacetimedb": "link:../../../crates/bindings-typescript"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,5 @@
+packages:
+  - 'spacetimedb'
+  - 'client'
+
+minimumReleaseAge: 1440
