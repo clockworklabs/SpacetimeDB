@@ -976,7 +976,8 @@ export function client() {
     appendJournal(ctx, run, name, entry);
     const updated = ctx.db.workflowRun.id.update({
       ...run,
-      attempt: run.completing ? run.attempt : 1,
+      attempt: run.completing ? run.attempt : 0,
+      inFlight: false,
       pendingStep: undefined,
       stepCount: run.stepCount + 1,
       lastStep: name,
@@ -1058,20 +1059,15 @@ export function client() {
       finish(ctx, run, 'Failed', `${failures.unknownWorkflow}:${run.workflow}`);
       return undefined;
     }
-    // Between steps the host can stop before the next request starts.
-    const betweenSteps = run.inFlight && run.pendingStep === undefined;
     const claimed = ctx.db.workflowRun.id.update({
       ...run,
       requiresCompletion: needsCompletion(run),
       generation: run.generation + 1n,
-      attempt: betweenSteps ? 1 : run.attempt + 1,
-      inFlight: true,
       updatedAt: ctx.timestamp,
     });
     replaceGuard(ctx, claimed);
     return {
       run: claimed,
-      lost: run.inFlight && !betweenSteps,
       journal: journalOf(ctx, run.id),
     };
   }
@@ -1365,8 +1361,7 @@ export function client() {
     const { id: runId, generation, startedBy } = loaded.run;
     let pendingStep = loaded.run.pendingStep;
     const workflow = defined.get(loaded.run.workflow)!;
-    let attempt = loaded.run.attempt;
-    let lost = loaded.lost;
+    let attempt = loaded.run.attempt + 1;
     let cursor = 0;
     let suspended = false;
 
@@ -1437,31 +1432,11 @@ export function client() {
 
     const giveUp = (kind: StepKind, name: string, error: string): never => {
       commit((tx, run) => {
-        recordAttempt(tx, run, name, 'GaveUp', error);
+        recordAttempt(tx, { ...run, attempt }, name, 'GaveUp', error);
         commitStep(tx, run, name, { kind, error });
       });
       attempt = 1;
       throw new WorkflowStepError(name, error);
-    };
-
-    /** The first step that has not finished, after a lost attempt. */
-    const accountForLostAttempt = (
-      kind: StepKind,
-      name: string,
-      limit: number
-    ): void => {
-      if (!lost) return;
-      lost = false;
-      if (attempt > limit) giveUp(kind, name, failures.stepLost);
-      commit((tx, run) => {
-        recordAttempt(
-          tx,
-          { ...run, attempt: attempt - 1 },
-          name,
-          'Failed',
-          failures.stepLost
-        );
-      });
     };
 
     const handleFailure = (
@@ -1477,11 +1452,11 @@ export function client() {
         giveUp(kind, name, error);
       }
       commit((tx, run) => {
-        recordAttempt(tx, run, name, 'Failed', error);
+        recordAttempt(tx, { ...run, attempt }, name, 'Failed', error);
         pause(
           tx,
           run,
-          { pendingStep: `${kind}:${name}` },
+          { attempt, pendingStep: `${kind}:${name}` },
           retryDelayMicros(retry, attempt)
         );
       });
@@ -1505,9 +1480,6 @@ export function client() {
         const saved = replay('tx', name);
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
-        // Nothing commits if the host stops during a transaction, so a lost
-        // attempt is safe to repeat up to the overall limit.
-        accountForLostAttempt('tx', name, MAX_ATTEMPTS);
         const stepInfo = info(name);
         try {
           const result = commit((tx, claimed) => {
@@ -1518,7 +1490,7 @@ export function client() {
             const expected = cancelled ? generation + 1n : generation;
             if (run?.generation !== expected)
               throw new SenderError(failures.replayMismatch);
-            recordAttempt(tx, claimed, name, 'Ok');
+            recordAttempt(tx, { ...claimed, attempt }, name, 'Ok');
             commitStep(tx, run, name, { kind: 'tx', result: encoded });
             return cancelled ? null : encoded;
           });
@@ -1537,11 +1509,21 @@ export function client() {
         const saved = replay('run', name);
         if (saved) return saved.value as T;
         const retry = stepRetry(workflow, name, options);
-        accountForLostAttempt('run', name, retry.maxAttempts);
-        // Record the operation before the provider can receive its request key.
-        commit((tx, run) =>
-          tx.db.workflowRun.id.update({ ...run, pendingStep: `run:${name}` })
-        );
+        // A restart during replay must leave this attempt available.
+        if (attempt > retry.maxAttempts) {
+          attempt--;
+          giveUp('run', name, failures.stepLost);
+        }
+        commit((tx, run) => {
+          if (run.inFlight)
+            recordAttempt(tx, run, name, 'Failed', failures.stepLost);
+          tx.db.workflowRun.id.update({
+            ...run,
+            pendingStep: `run:${name}`,
+            attempt,
+            inFlight: true,
+          });
+        });
         try {
           const encoded = invoke(() => fn(ctx, info(name)));
           commit((tx, run) => {

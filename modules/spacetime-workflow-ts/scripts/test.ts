@@ -1217,14 +1217,33 @@ for (const [workflow, reason] of [
   assert.equal(statusOf(id), 'Completed');
 }
 
-// The host stopped after the claim, before the provider step started.
+// The recovery timer fires during replay, before the second request starts.
 {
   reset();
-  const id = workflows.start(tx, w.slowRunOnce, { count: 0 });
-  runs.set(id, { ...run(id), inFlight: true, attempt: 1 });
+  const requests: number[] = [];
+  const replay = workflows.define(
+    db,
+    'replay',
+    {
+      args: Args,
+      stepTimeoutSeconds: 5,
+      retry: { maxAttempts: 2, backoffSeconds: 1 },
+    },
+    step => {
+      step.tx('prepare', ctx => logOf(ctx).push('ready'));
+      if (++starts === 2) advance(5n);
+      step.run('fetch', (_, info) => {
+        requests.push(info.attempt);
+        if (info.attempt === 1) throw new Error('retry');
+      });
+    }
+  );
+  const id = workflows.start(tx, replay, { count: 0 });
   runDue();
+  advance(1n);
   assert.equal(statusOf(id), 'Completed');
-  assert.equal(attemptsOf(id)[0].attempt, 1);
+  assert.deepEqual(appLog, ['ready']);
+  assert.deepEqual(requests, [1, 2]);
 }
 
 // A lost `run` with no attempts left gives up, which fails an uncaught run.
@@ -1238,6 +1257,7 @@ for (const [workflow, reason] of [
   runDue();
   assert.equal(statusOf(id), 'Failed');
   assert.equal(run(id).error, failures.stepLost);
+  assert.equal(attemptsOf(id).at(-1)?.attempt, 1);
 }
 
 // A lost `tx` step never committed, so it repeats even with one attempt.
@@ -1253,8 +1273,6 @@ for (const [workflow, reason] of [
   runs.set(id, {
     ...row,
     generation: row.generation + 1n,
-    attempt: 1,
-    inFlight: true,
   });
   for (const other of firesOf(id)) fires.delete(other.scheduledId);
   fires.set(1_000_000n, {
