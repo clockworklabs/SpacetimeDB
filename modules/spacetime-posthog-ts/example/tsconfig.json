@@ -12,7 +12,6 @@
     "noImplicitAny": true,
     "moduleResolution": "Bundler",
     "isolatedDeclarations": false,
-    "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "useDefineForClassFields": true,
     "isolatedModules": true

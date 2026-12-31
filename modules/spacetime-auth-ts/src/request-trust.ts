@@ -1,9 +1,7 @@
 import type { Request } from 'spacetimedb/server';
 
 export type TrustedProxyHeader =
-  | 'cf-connecting-ip'
-  | 'x-real-ip'
-  | 'x-forwarded-for';
+  'cf-connecting-ip' | 'x-real-ip' | 'x-forwarded-for';
 
 function hasControlCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index++) {

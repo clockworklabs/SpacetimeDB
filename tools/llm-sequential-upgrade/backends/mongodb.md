@@ -93,7 +93,7 @@ Create the Express + Socket.io server:
       "@types/cors": "^2.8.17",
       "dotenv": "^16.4.5",
       "tsx": "^4.19.0",
-      "typescript": "^5.4.0"
+      "typescript": "~6.0"
     }
   }
   ```
@@ -105,7 +105,6 @@ Create the Express + Socket.io server:
       "target": "ES2022",
       "module": "ES2022",
       "moduleResolution": "bundler",
-      "esModuleInterop": true,
       "strict": true,
       "outDir": "dist",
       "rootDir": "src",
@@ -166,7 +165,7 @@ Skip — MongoDB has no binding generation. The client calls REST/Socket.io APIs
       "@types/react": "^18.3.12",
       "@types/react-dom": "^18.3.1",
       "@vitejs/plugin-react": "^4.3.4",
-      "typescript": "^5.4.0",
+      "typescript": "~6.0",
       "vite": "^6.0.0"
     }
   }

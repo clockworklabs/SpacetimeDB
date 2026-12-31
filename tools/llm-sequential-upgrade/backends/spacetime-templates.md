@@ -12,7 +12,7 @@
     "spacetimedb": "^2.0.0"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "typescript": "~6.0"
   }
 }
 ```
@@ -25,7 +25,6 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
-    "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "./dist"
   },
@@ -66,7 +65,7 @@ Why this structure? Avoids circular dependency issues between tables and reducer
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.7.2",
+    "typescript": "~6.0",
     "vite": "^6.0.3"
   }
 }

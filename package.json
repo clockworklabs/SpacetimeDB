@@ -18,8 +18,8 @@
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "@types/node": "^22.10.2",
-    "@typescript-eslint/eslint-plugin": "^8.18.2",
-    "@typescript-eslint/parser": "^8.18.2",
+    "@typescript-eslint/eslint-plugin": "^8.58",
+    "@typescript-eslint/parser": "^8.58",
     "eslint": "^9.17.0",
     "eslint-plugin-jsdoc": "^61.5.0",
     "eslint-plugin-react-hooks": "^5.0.0",
@@ -27,8 +27,8 @@
     "globals": "^15.14.0",
     "prettier": "^3.3.3",
     "rimraf": "^6.0.1",
-    "typescript": "~5.6.2",
-    "typescript-eslint": "^8.18.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.58",
     "vitest": "^3.2.7"
   },
   "pnpm": {

@@ -36,7 +36,7 @@ fn cli_build_bun_windows_module() -> anyhow::Result<()> {
             "name": "bun-build-module",
             "private": true,
             "dependencies": { "spacetimedb": format!("file:{}", sdk_path.to_string_lossy().replace('\\', "/")) },
-            "devDependencies": { "typescript": "5.9.3" }
+            "devDependencies": { "typescript": "~6.0" }
         }))?,
     )?;
     Command::new("bun")

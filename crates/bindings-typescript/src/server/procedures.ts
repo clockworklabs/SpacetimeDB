@@ -127,8 +127,9 @@ export interface ProcedureCtx<S extends UntypedSchemaDef> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface TransactionCtx<S extends UntypedSchemaDef>
-  extends ReducerCtx<S> {}
+export interface TransactionCtx<
+  S extends UntypedSchemaDef,
+> extends ReducerCtx<S> {}
 
 function registerProcedure<
   S extends UntypedSchemaDef,
@@ -221,10 +222,12 @@ export function callProcedure(
   return retBuf.getBuffer();
 }
 
-type IProcedureCtx<S extends UntypedSchemaDef> = ProcedureCtx<S>;
-export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
-  implements IProcedureCtx<S>
-{
+export class ProcedureCtxImpl<
+  S extends UntypedSchemaDef,
+> implements ProcedureCtx<S> {
+  static name = 'ProcedureCtx';
+  [Symbol.toStringTag] = 'ProcedureCtx';
+
   #identity: Identity | undefined;
   #uuidCounter: { value: 0 } | undefined;
   #random: Random | undefined;
@@ -324,4 +327,4 @@ export const ProcedureCtxImpl = class ProcedureCtx<S extends UntypedSchemaDef>
     const counter = (this.#uuidCounter ??= { value: 0 });
     return Uuid.fromCounterV7(counter, this.timestamp, bytes);
   }
-};
+}

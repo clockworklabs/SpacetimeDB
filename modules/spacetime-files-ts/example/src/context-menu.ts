@@ -3,8 +3,7 @@ import { icon } from './rendering';
 import { escapeHtml } from './presentation';
 
 export type ContextTarget =
-  | { type: 'file' | 'folder'; path: string }
-  | { type: 'background' };
+  { type: 'file' | 'folder'; path: string } | { type: 'background' };
 
 type ContextItem = {
   label: string;

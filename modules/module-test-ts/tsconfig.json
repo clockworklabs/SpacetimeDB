@@ -15,7 +15,6 @@
     "isolatedDeclarations": false,
 
     // This library is ESM-only, do not import commonjs modules
-    "esModuleInterop": false,
     "allowSyntheticDefaultImports": false,
     "useDefineForClassFields": true,
 
