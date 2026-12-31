@@ -133,7 +133,8 @@ impl SnapshotRepo {
         manifest: &Snapshot,
         metrics: &mut SnapshotReadKindMetrics,
     ) -> Result<BlobMap, SnapshotError> {
-        common::reconstruct_blob_store(&manifest.blobs, &self.inner, metrics)
+        let blobs = manifest.blobs.iter().map(|entry| (&entry.hash, u64::from(entry.uses)));
+        common::reconstruct_blob_store(blobs, &self.inner, metrics)
     }
 
     pub fn reconstruct_tables(

@@ -40,7 +40,7 @@ use spacetimedb_paths::FromPathUnchecked;
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{bsatn, de::Deserialize, ser::Serialize};
 use spacetimedb_table::tiered::{
-    BlobError, BlobMap, BlobScan, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
+    BlobError, BlobMap, BlobSet, ObjectKey, ObjectMap, ObjectStoreError, PageError, PageHash,
 };
 use spacetimedb_table::{blob_store::BlobHash, page::Page, page_pool::PagePool, table::Table};
 use std::collections::BTreeSet;
@@ -116,7 +116,7 @@ pub struct SnapshotReadMetrics {
     pub metadata: SnapshotReadKindMetrics,
     pub page: SnapshotReadKindMetrics,
     pub blob: SnapshotReadKindMetrics,
-    /// Number of files skipped due to having [`ZERO_HASH_DENOTING_ABSENT_PAGE`] as their hash.
+    /// Number of absent page slots.
     ///
     /// This is only meaningful for pages, so is stored separate from the other metrics.
     pub absent_pages: u64,
@@ -567,11 +567,11 @@ impl WritableSnapshot {
         }
     }
 
-    fn write_objects<'db, 'a>(
+    fn write_objects<'db>(
         &mut self,
         parent: Option<&ParentRepo>,
         tables: impl Iterator<Item = &'db mut Table>,
-        blobs: BlobScan<'a>,
+        blobs: &BlobSet,
         counter: &mut CountCreated,
     ) -> Result<(), SnapshotError> {
         match &mut self.inner {
@@ -582,7 +582,7 @@ impl WritableSnapshot {
                     ParentRepo::V1(_) => None,
                 }),
                 tables,
-                blobs,
+                blobs.scan(),
                 counter,
             ),
             RepoAndManifest::V1 { manifest, repo } => manifest.write_objects(repo, parent, tables, blobs, counter),
@@ -709,7 +709,7 @@ impl Snapshot {
     fn version(&self) -> u8 {
         match self {
             Self::V0(inner) => inner.version,
-            Self::V1(inner) => inner.version,
+            Self::V1(_) => v1::SNAPSHOT_VERSION,
         }
     }
 
@@ -731,20 +731,6 @@ impl Snapshot {
         match self {
             Self::V0(inner) => inner.module_abi_version,
             Self::V1(inner) => inner.module_abi_version,
-        }
-    }
-
-    fn blobs(&self) -> &Vec<BlobEntry> {
-        match self {
-            Self::V0(inner) => &inner.blobs,
-            Self::V1(inner) => &inner.blobs,
-        }
-    }
-
-    fn tables(&self) -> &Vec<TableEntry> {
-        match self {
-            Self::V0(inner) => &inner.tables,
-            Self::V1(inner) => &inner.tables,
         }
     }
 
@@ -953,11 +939,21 @@ impl SnapshotRepository {
     /// Also note that the snapshot remains locked for as long as [UnflushedSnapshot]
     /// is alive. It will not appear in [Self::all_snapshots] nor can it be
     /// modified by methods in [SnapshotRepository].
-    pub fn create_snapshot<'db, 'b>(
+    pub fn create_snapshot<'db>(
         &self,
         tables: impl Iterator<Item = &'db mut Table>,
-        blobs: BlobScan<'b>,
+        blobs: &BlobSet,
         tx_offset: TxOffset,
+    ) -> Result<UnflushedSnapshot, SnapshotError> {
+        self.create_snapshot_with_version(tables, blobs, tx_offset, CURRENT_SNAPSHOT_VERSION)
+    }
+
+    fn create_snapshot_with_version<'db>(
+        &self,
+        tables: impl Iterator<Item = &'db mut Table>,
+        blobs: &BlobSet,
+        tx_offset: TxOffset,
+        version: u8,
     ) -> Result<UnflushedSnapshot, SnapshotError> {
         // Invalidate equal to or newer than `tx_offset`.
         //
@@ -981,7 +977,7 @@ impl SnapshotRepository {
         snapshot_dir.create()?;
 
         // Build the in-memory `Snapshot` object.
-        let manifest = self.empty_manifest(tx_offset);
+        let manifest = self.empty_manifest(tx_offset, version);
 
         let mut counter = CountCreated::default();
 
@@ -1011,10 +1007,10 @@ impl SnapshotRepository {
         })
     }
 
-    fn empty_manifest(&self, tx_offset: TxOffset) -> Snapshot {
+    fn empty_manifest(&self, tx_offset: TxOffset, version: u8) -> Snapshot {
         let manifest = v0::Snapshot {
             magic: MAGIC,
-            version: CURRENT_SNAPSHOT_VERSION,
+            version,
             database_identity: self.database_identity,
             replica_id: self.replica_id,
             module_abi_version: CURRENT_MODULE_ABI_VERSION,
@@ -1023,10 +1019,10 @@ impl SnapshotRepository {
             tables: vec![],
         };
 
-        match CURRENT_SNAPSHOT_VERSION {
+        match version {
             v0::SNAPSHOT_VERSION => Snapshot::V0(manifest),
             v1::SNAPSHOT_VERSION => Snapshot::V1(v1::Snapshot::new(manifest)),
-            v => unreachable!("invalid CURRENT_SNAPSHOT_VERSION: {v}"),
+            _ => unreachable!("unsupported write version {version}"),
         }
     }
 
@@ -1093,23 +1089,20 @@ impl SnapshotRepository {
             metadata: metadata_metrics,
             ..Default::default()
         };
-        read_metrics.blob.files = snapshot.blobs().len() as u64;
-        read_metrics.page.files = snapshot
-            .tables()
-            .iter()
-            .map(|table| table.present_pages().count() as u64)
-            .sum();
-        read_metrics.absent_pages = snapshot
-            .tables()
-            .iter()
-            .map(|table| {
-                table
-                    .pages
-                    .iter()
-                    .filter(|page| **page == ZERO_HASH_DENOTING_ABSENT_PAGE)
-                    .count() as u64
-            })
-            .sum();
+        let (blobs, page_slots) = match &snapshot {
+            Snapshot::V0(manifest) => (
+                manifest.blobs.len(),
+                manifest.tables.iter().map(|table| table.pages.len()).sum::<usize>(),
+            ),
+            Snapshot::V1(manifest) => (
+                manifest.blobs.len(),
+                manifest.tables.iter().map(|table| table.pages.len()).sum(),
+            ),
+        };
+        let present_pages = snapshot.total_objects() - blobs;
+        read_metrics.blob.files = blobs as u64;
+        read_metrics.page.files = present_pages as u64;
+        read_metrics.absent_pages = (page_slots - present_pages) as u64;
 
         if snapshot.magic() != MAGIC {
             return Err(SnapshotError::BadMagic {
@@ -1489,10 +1482,10 @@ pub trait SnapshotRepo: Send + Sync {
     fn database_identity(&self) -> Identity;
 
     /// Start creating a snapshot at `tx_offset` from the provided tables and blob store.
-    fn create_snapshot<'a, 'b>(
+    fn create_snapshot(
         &self,
-        tables: &mut dyn Iterator<Item = &'a mut Table>,
-        blobs: BlobScan<'b>,
+        tables: &mut dyn Iterator<Item = &mut Table>,
+        blobs: &BlobSet,
         tx_offset: TxOffset,
     ) -> Result<Self::Pending, SnapshotError>;
 
@@ -1530,10 +1523,10 @@ impl SnapshotRepo for SnapshotRepository {
         SnapshotRepository::database_identity(self)
     }
 
-    fn create_snapshot<'a, 'b>(
+    fn create_snapshot(
         &self,
-        tables: &mut dyn Iterator<Item = &'a mut Table>,
-        blobs: BlobScan<'b>,
+        tables: &mut dyn Iterator<Item = &mut Table>,
+        blobs: &BlobSet,
         tx_offset: TxOffset,
     ) -> Result<Self::Pending, SnapshotError> {
         Ok(Box::new(SnapshotRepository::create_snapshot(
