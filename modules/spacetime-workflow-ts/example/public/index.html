@@ -1,94 +1,62 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
       content="A SpacetimeDB research agent built with @spacetimedb/workflow. Its work survives server restarts."
     />
+    <link rel="icon" href="/assets/logo.svg" />
     <title>SpacetimeDB Dossier</title>
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="shell" id="shell" role="main">
-      <aside class="sidebar" id="sidebar">
-        <header class="sidebar-head">
-          <div class="brand">
-            <a
-              href="https://spacetimedb.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              style="display: inline-flex"
-              ><img
-                class="brand-logo"
-                src="/assets/brand.svg"
-                alt="SpacetimeDB"
-            /></a>
-            <span class="brand-sub">Dossier</span>
-          </div>
-          <button
-            class="btn toggle"
-            id="btn-toggle-sidebar"
-            title="Toggle sidebar"
-            aria-label="Toggle sidebar"
-          >
-            «
-          </button>
-        </header>
-        <div class="sidebar-new">
-          <button class="btn primary" id="btn-new">+ New dossier</button>
-        </div>
-        <div class="threads" id="dossier-list">
-          <div class="empty">no dossiers yet</div>
-        </div>
-      </aside>
-
-      <section class="chat">
-        <div class="head">
-          <button class="btn small back" id="btn-back" type="button">
-            ‹ Dossiers
-          </button>
-          <span class="title" id="chat-title">New dossier</span>
-          <span class="conn" id="conn-status" hidden>Reconnecting…</span>
-          <div class="actions" id="chat-actions"></div>
-        </div>
-
-        <div class="messages" id="msg-list" hidden></div>
-        <div class="empty-hero" id="empty-hero">
+    <div class="shell">
+      <header class="topnav">
+        <div class="brand">
           <a
             href="https://spacetimedb.com"
             target="_blank"
             rel="noopener noreferrer"
-            style="display: inline-flex"
-            ><img class="hero-logo" src="/assets/logo.svg" alt="SpacetimeDB"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
           /></a>
-          <h1>SpacetimeDB Dossier</h1>
-          <p>
-            A research agent running inside an STDB module. Ask a question,
-            approve its plan, and restart the server whenever you like.
-          </p>
+          <span class="brand-sub">Dossier</span>
         </div>
+        <span id="connection" role="status" hidden>Reconnecting</span>
+        <button class="btn" id="btn-list" type="button">Dossiers</button>
+      </header>
 
-        <form class="composer-wrap" id="composer">
-          <div class="composer">
-            <textarea
-              id="composer-input"
-              aria-label="Question"
-              placeholder="Ask a question…"
+      <main class="panel" id="workspace">
+        <nav class="sidebar" aria-label="Dossiers">
+          <button class="btn" id="btn-new" type="button">New dossier</button>
+          <ul id="dossier-list"></ul>
+        </nav>
+
+        <form class="ask" id="ask">
+          <h1><label for="question">What should I research?</label></h1>
+          <div>
+            <input
+              id="question"
               maxlength="300"
-              rows="1"
-            ></textarea>
-            <button class="btn primary" id="btn-send" type="submit" disabled>
-              Start
-            </button>
+              autocomplete="off"
+              placeholder="Ask a question"
+            />
+            <button class="btn primary" id="btn-send" disabled>Start</button>
           </div>
         </form>
-      </section>
+
+        <div class="scroll" id="scroll" hidden>
+          <article class="dossier" id="dossier"></article>
+        </div>
+      </main>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="alert"></div>
 
     <script type="module" src="/app.js"></script>
   </body>
