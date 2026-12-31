@@ -1,3 +1,5 @@
+/* global document */
+
 const COLORS = {
   hull: '#c9d2dc',
   dark: '#3b4854',
