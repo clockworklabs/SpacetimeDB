@@ -1,4 +1,5 @@
 use crate::http::{HttpClient, Request, StreamingBody, Timeout};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub use serde_json::json;
@@ -7,8 +8,6 @@ pub type JsonObject = serde_json::Map<String, Json>;
 
 mod stream;
 pub use stream::ChatStream;
-
-const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
 
 /// Can't be used inside a transaction.
 #[non_exhaustive]
@@ -38,14 +37,7 @@ impl Ai {
     }
 
     pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
-        let body = embed_body(req);
-        if !body["encoding_format"].is_null() && body["encoding_format"] != "float" {
-            return Err(AiError {
-                code: "invalid_request".into(),
-                message: "Only float embeddings are supported.".into(),
-            });
-        }
-        parse_embed_reply(self.post("embeddings", body)?)
+        parse_embed_reply(self.post("embeddings", embed_body(req))?)
     }
 
     /// Reads text as it arrives. The stream owns the response so you can commit between reads.
@@ -58,21 +50,12 @@ impl Ai {
             .send_streaming(request)
             .map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
-        let json = response
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"));
         let body = response.into_body();
         let direct = self.openrouter_key.is_some();
-        if !status.is_success() || json {
+        if !status.is_success() {
             let mut bytes = Vec::new();
             for chunk in body {
                 bytes.extend_from_slice(&chunk.map_err(|err| upstream_error(err.to_string()))?);
-                if bytes.len() > 1024 * 1024 {
-                    return Err(upstream_error("Response too large."));
-                }
             }
             let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
             return Err(reply_error(&reply["error"], status.as_u16(), direct));
@@ -81,7 +64,8 @@ impl Ai {
             body: Some(body),
             direct,
             pending: Vec::new(),
-            output_bytes: 0,
+            tools: BTreeMap::new(),
+            done: false,
             reply: ChatReply::default(),
         })
     }
@@ -105,11 +89,7 @@ impl Ai {
         let request = self.request(path, body)?;
         let response = self.http.send(request).map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
-        let bytes = response.into_body().into_bytes();
-        if self.openrouter_key.is_some() && bytes.len() > MAX_REPLY_BYTES {
-            return Err(upstream_error("Response too large."));
-        }
-        let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+        let reply: Json = serde_json::from_slice(&response.into_body().into_bytes()).unwrap_or_default();
         let error = &reply["error"];
         if status.is_success() && error.is_null() {
             return Ok(reply);
@@ -344,22 +324,10 @@ fn chat_body(req: &ChatRequest) -> Result<Json, AiError> {
         "response_format": req.response_format,
     });
     let body = with_extra(without_nulls(body), &req.extra);
-    if body.get("stream").is_some() || (!body["n"].is_null() && body["n"].as_f64() != Some(1.0)) {
+    if body.get("stream").is_some() {
         return Err(AiError {
             code: "invalid_request".into(),
-            message: "Use chat_stream for streaming and request one choice.".into(),
-        });
-    }
-    let choice = &body["tool_choice"];
-    let tools = body["tools"].as_array().into_iter().flatten();
-    if (choice == "required" || choice.is_object())
-        && !tools
-            .filter_map(|t| t["function"]["name"].as_str())
-            .any(|name| !name.trim().is_empty() && (choice == "required" || choice["function"]["name"] == name))
-    {
-        return Err(AiError {
-            code: "invalid_request".into(),
-            message: "Tool choice requires a matching tool.".into(),
+            message: "Use chat_stream to stream a reply.".into(),
         });
     }
     Ok(body)
@@ -415,31 +383,15 @@ fn chat_usage(usage: &Json, previous: ChatUsage) -> ChatUsage {
     }
 }
 
-impl ChatReply {
-    fn has_output(&self) -> bool {
-        (self.text.as_ref().is_some_and(|s| !s.is_empty()) || !self.tool_calls.is_empty())
-            && self
-                .tool_calls
-                .iter()
-                .all(|t| !t.id.is_empty() && !t.name.is_empty() && !t.arguments.is_empty())
-    }
-}
-
 fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     let choice = &body["choices"][0];
     let message = &choice["message"];
-    if body["choices"].as_array().is_none_or(|c| c.len() != 1)
-        || choice.get("index").is_some_and(|i| i.as_f64() != Some(0.0))
-        || (!choice["finish_reason"].is_null()
-            && choice["finish_reason"]
-                .as_str()
-                .is_none_or(|s| s == "error" || s.trim().is_empty()))
-    {
-        return Err(upstream_error("Invalid chat choice."));
+    if !message.is_object() {
+        return Err(upstream_error("The provider returned no message."));
     }
     let tool_calls = message["tool_calls"].as_array().into_iter().flatten();
     let usage = &body["usage"];
-    let reply = ChatReply {
+    Ok(ChatReply {
         text: message["content"].as_str().map(str::to_owned),
         tool_calls: tool_calls
             .map(|call| ToolCall {
@@ -451,21 +403,16 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
         finish_reason: string(&choice["finish_reason"]),
         usage: chat_usage(usage, ChatUsage::default()),
         body,
-    };
-    if !reply.has_output() {
-        return Err(upstream_error("Incomplete chat reply."));
-    }
-    Ok(reply)
+    })
 }
 
 fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
     let vector = |item: &Json| -> Option<Vec<f32>> {
-        let numbers = item["embedding"].as_array().filter(|v| !v.is_empty())?.iter();
+        let numbers = item["embedding"].as_array()?.iter();
         numbers.map(|number| Some(number.as_f64()? as f32)).collect()
     };
     let embeddings = body["data"]
         .as_array()
-        .filter(|data| !data.is_empty())
         .and_then(|data| data.iter().map(vector).collect())
         .ok_or_else(|| upstream_error("The provider returned no embeddings."))?;
     let usage = &body["usage"];
@@ -551,14 +498,6 @@ mod tests {
     }
 
     #[test]
-    fn reject_empty_and_failed_replies() {
-        assert!(parse_chat_reply(json!({"choices":[{"message":{}}]})).is_err());
-        assert!(
-            parse_chat_reply(json!({"choices":[{"message":{"content":"partial"},"finish_reason":"error"}]})).is_err()
-        );
-    }
-
-    #[test]
     fn embeddings_must_be_numbers() {
         let reply = parse_embed_reply(json!({
             "data": [{ "embedding": [0.5, 1] }],
@@ -567,13 +506,7 @@ mod tests {
         .unwrap();
         assert_eq!(reply.embeddings, [[0.5, 1.0]]);
         assert_eq!((reply.usage.prompt_tokens, reply.usage.energy_tev), (2, 0.01));
-        for data in [
-            json!([]),
-            json!([{"embedding":[]}]),
-            json!(null),
-            json!([{}]),
-            json!([{ "embedding": [0.5, null] }]),
-        ] {
+        for data in [json!(null), json!([{}]), json!([{ "embedding": [0.5, null] }])] {
             assert!(parse_embed_reply(json!({ "data": data })).is_err());
         }
     }

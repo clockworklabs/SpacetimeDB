@@ -65,15 +65,6 @@ public class AiTests
     }
 
     [Fact]
-    public void DirectChatRejectsOversizedReplies()
-    {
-        var reply =
-            new string(' ', 8 * 1024 * 1024) + """{"choices":[{"message":{"content":"hi"}}]}""";
-        var result = Call(reply, ai => ai.OpenRouter("mine").Chat(Hi));
-        Assert.Equal("upstream_error", result.Match<string?>(_ => null, e => e.Code));
-    }
-
-    [Fact]
     public void StreamAssemblesInterleavedToolArguments()
     {
         const string start =
@@ -96,46 +87,6 @@ public class AiTests
             new ToolCall("b", "set", "{\"y\":\"" + new string('b', 4096) + "\"}"),
             tools[1]
         );
-    }
-
-    [Theory]
-    [InlineData("", 0)]
-    [InlineData("", 1)]
-    [InlineData("界", 0)]
-    [InlineData("界", 1)]
-    public void StreamLimitsTotalOutputBytes(string text, int extra)
-    {
-        var events = new System.Text.StringBuilder();
-        for (var i = 0; i < 16; i++)
-        {
-            const string json = """{"x":"界"}""";
-            var id = $"界{i}";
-            const string name = "get";
-            var bytes = System.Text.Encoding.UTF8.GetByteCount(text + id + name + json);
-            var args = json + new string(' ', 512 * 1024 - bytes + (i == 15 ? extra : 0));
-            var tool = new
-            {
-                index = i,
-                id,
-                function = new { name, arguments = args },
-            };
-            var delta = new { content = text, tool_calls = new[] { tool } };
-            var data = System.Text.Json.JsonSerializer.Serialize(
-                new { choices = new[] { new { delta } } }
-            );
-            events.Append($"data: {data}\n\n");
-        }
-        events.Append(
-            """data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"界0","function":{"name":"get"}}]},"finish_reason":"tool_calls"}]}"""
-                + "\n\ndata: [DONE]\n\n"
-        );
-        using var chat = Call(events.ToString(), ai => ai.OpenRouter("mine").ChatStream(Hi))
-            .UnwrapOrThrow();
-        var result = chat.Reply();
-        if (extra == 0)
-            Assert.Equal(16, result.UnwrapOrThrow().ToolCalls.Count);
-        else
-            Assert.Equal("upstream_error", result.Match<string?>(_ => null, e => e.Code));
     }
 
     [Fact]
@@ -191,12 +142,12 @@ public class AiTests
     }
 
     [Fact]
-    public void DirectStreamReportsJsonErrors()
+    public void DirectStreamReportsAnErrorReply()
     {
         var http = new HttpClient(_ => new HttpResponse(
-            200,
+            429,
             HttpVersion.Http11,
-            [new HttpHeader("content-type", "Application/JSON; charset=utf-8")],
+            [],
             HttpBody.FromString("""{"error":{"code":429,"message":"slow down"}}""")
         ));
         var result = new Ai(http).OpenRouter("mine").ChatStream(Hi);
@@ -215,38 +166,16 @@ public class AiTests
         Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
     }
 
-    [Theory]
-    [InlineData("{\"stream\":true}")]
-    [InlineData("{\"n\":2}")]
-    [InlineData("""{"tool_choice":"required","tools":[]}""")]
-    [InlineData(
-        """{"tool_choice":{"type":"function","function":{"name":"set"}},"tools":[{"type":"function","function":{"name":"get"}}]}"""
-    )]
-    public void InvalidOptionsFailBeforeSending(string extra)
+    [Fact]
+    public void StreamOptionFailsBeforeSending()
     {
         var request = new ChatRequest
         {
             Model = "a/b",
             Messages = [],
-            Extra = JsonNode.Parse(extra)!.AsObject(),
+            Extra = new() { ["stream"] = true },
         };
         var result = Call("{}", ai => ai.Chat(request));
-        Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
-        var stream = Call("{}", ai => ai.OpenRouter("mine").ChatStream(request));
-        Assert.Equal("invalid_request", stream.Match<string?>(_ => null, e => e.Code));
-        Assert.Null(sent);
-    }
-
-    [Fact]
-    public void RejectBase64BeforeSending()
-    {
-        var request = new EmbedRequest
-        {
-            Model = "a/b",
-            Input = ["hi"],
-            Extra = new() { ["encoding_format"] = "base64" },
-        };
-        var result = Call("{}", ai => ai.Embed(request));
         Assert.Equal("invalid_request", result.Match<string?>(_ => null, e => e.Code));
         Assert.Null(sent);
     }
@@ -410,13 +339,6 @@ public class AiTests
         "The AI call failed."
     )]
     [InlineData(502, "<html>", "upstream_error", "The AI call failed.")]
-    [InlineData(200, """{"choices":[{"message":{}}],"data":[]}""", "upstream_error", null)]
-    [InlineData(
-        200,
-        """{"choices":[{"message":{"content":"partial"},"finish_reason":"error"}],"data":[{"embedding":[]}]}""",
-        "upstream_error",
-        null
-    )]
     [InlineData(200, "{}", "upstream_error", null)]
     [InlineData(200, """{"choices":[{"message":"x"}],"data":{}}""", "upstream_error", null)]
     [InlineData(200, """{"data":[{"embedding":[0.5,null]}]}""", "upstream_error", null)]

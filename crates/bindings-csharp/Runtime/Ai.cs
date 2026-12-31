@@ -145,7 +145,6 @@ public sealed partial class Ai
 {
     /// <summary>The longest that <c>ctx.Http</c> allows.</summary>
     private static readonly TimeSpan OpenRouterTimeout = TimeSpan.FromSeconds(180);
-    internal const int MaxReplyBytes = 8 * 1024 * 1024;
 
     private readonly HttpClient http;
     private readonly string? openRouterKey;
@@ -164,12 +163,7 @@ public sealed partial class Ai
         Call(() => ParseChatReply(Post("chat/completions", ChatBody(request))));
 
     public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
-        Call(() =>
-        {
-            if (request.Extra?["encoding_format"] is { } format && StringOf(format) != "float")
-                throw new AiError("invalid_request", "Only float embeddings are supported.");
-            return ParseEmbedReply(Post("embeddings", EmbedBody(request)));
-        });
+        Call(() => ParseEmbedReply(Post("embeddings", EmbedBody(request))));
 
     internal static Result<T, AiError> Call<T>(Func<T> call)
     {
@@ -215,8 +209,6 @@ public sealed partial class Ai
     {
         var response = http.Send(Request(path, body))
             .UnwrapOrElse(error => throw UpstreamError(error.Message));
-        if (openRouterKey is not null && response.Body.Bytes.Length > MaxReplyBytes)
-            throw UpstreamError("Response too large.");
         JsonNode? reply = null;
         try
         {
@@ -256,15 +248,8 @@ public sealed partial class Ai
 
     private static JsonObject ChatBody(ChatRequest request)
     {
-        var extra = request.Extra;
-        if (
-            extra?.ContainsKey("stream") == true
-            || (extra?["n"] is { } n && !JsonNode.DeepEquals(n, JsonValue.Create(1)))
-        )
-            throw new AiError(
-                "invalid_request",
-                "Use ChatStream for streaming and request one choice."
-            );
+        if (request.Extra?.ContainsKey("stream") == true)
+            throw new AiError("invalid_request", "Use ChatStream to stream a reply.");
         var tools = request.Tools?.Select(tool =>
             Function(
                 new()
@@ -291,26 +276,7 @@ public sealed partial class Ai
             },
             ["response_format"] = request.ResponseFormat?.DeepClone(),
         };
-        WithExtra(WithoutNulls(body), request.Extra);
-        var selected = body["tool_choice"];
-        var required = StringOf(selected) == "required";
-        if (required || selected is JsonObject)
-        {
-            static string? ToolName(JsonNode? tool) =>
-                tool is JsonObject obj && obj["function"] is JsonObject fn
-                    ? StringOf(fn["name"])
-                    : null;
-
-            var name = ToolName(selected);
-            if (
-                body["tools"] is not JsonArray available
-                || !available
-                    .Select(ToolName)
-                    .Any(t => !string.IsNullOrWhiteSpace(t) && (required || t == name))
-            )
-                throw new AiError("invalid_request", "Tool choice requires a matching tool.");
-        }
-        return body;
+        return WithExtra(WithoutNulls(body), request.Extra);
     }
 
     private static JsonObject EmbedBody(EmbedRequest request) =>
@@ -383,29 +349,15 @@ public sealed partial class Ai
         return body;
     }
 
-    internal static bool HasOutput(bool hasText, List<ToolCall> tools) =>
-        (hasText || tools.Count > 0)
-        && tools.All(t => t.Id.Length > 0 && t.Name.Length > 0 && t.Arguments.Length > 0);
-
     private static ChatReply ParseChatReply(JsonNode? body)
     {
-        var choices = ArrayOf(body, "choices");
-        var choice = choices?.Count == 1 ? choices[0] : null;
+        var choice = ArrayOf(body, "choices")?.FirstOrDefault();
         if ((choice as JsonObject)?["message"] is not JsonObject message)
         {
             throw UpstreamError("The provider returned no message.");
         }
         var calls = message["tool_calls"] as JsonArray ?? [];
-        var finish = StringOf(choice["finish_reason"]);
-        if (
-            (
-                choice["finish_reason"] is not null
-                && (string.IsNullOrWhiteSpace(finish) || finish == "error")
-            )
-            || (choice["index"] is { } index && (!IsNumber(index) || index.GetValue<double>() != 0))
-        )
-            throw UpstreamError("Invalid chat choice.");
-        var reply = new ChatReply
+        return new()
         {
             Text = StringOf(message["content"]),
             ToolCalls =
@@ -420,13 +372,10 @@ public sealed partial class Ai
                     );
                 }),
             ],
-            FinishReason = finish ?? "",
+            FinishReason = StringOf(choice["finish_reason"]) ?? "",
             Usage = ChatUsageOf(body),
             Body = body,
         };
-        if (!HasOutput(!string.IsNullOrEmpty(reply.Text), reply.ToolCalls))
-            throw UpstreamError("Incomplete chat reply.");
-        return reply;
     }
 
     internal static ChatUsage ChatUsageOf(JsonNode? body, ChatUsage previous = default)
@@ -447,8 +396,8 @@ public sealed partial class Ai
     {
         var embeddings = ArrayOf(body, "data")?.Select(item => ArrayOf(item, "embedding")).ToList();
         if (
-            embeddings is not { Count: > 0 }
-            || !embeddings.All(vector => vector is { Count: > 0 } && vector.All(IsNumber))
+            embeddings is null
+            || !embeddings.All(vector => vector is not null && vector.All(IsNumber))
         )
         {
             throw UpstreamError("The provider returned no embeddings.");

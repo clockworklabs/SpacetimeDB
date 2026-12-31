@@ -93,7 +93,6 @@ export interface Ai {
 
 /** The longest that `ctx.http` allows. */
 const OPENROUTER_TIMEOUT = TimeDuration.fromMillis(180_000);
-const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 
 function chatBody(req: ChatRequest) {
   const { extra, messages, tools, tool_choice, ...fields } = req;
@@ -117,32 +116,8 @@ function chatBody(req: ChatRequest) {
         : tool_choice,
     ...extra,
   };
-  if (body.seed != null && !Number.isSafeInteger(body.seed)) {
-    throw new AiError('invalid_request', 'The seed must be a safe integer.');
-  }
-  if ('stream' in body || (body.n != null && body.n !== 1)) {
-    throw new AiError(
-      'invalid_request',
-      'Use chatStream for streaming and request one choice.'
-    );
-  }
-  const choice = body.tool_choice;
-  if (choice === 'required' || (choice && typeof choice === 'object')) {
-    const name =
-      choice === 'required'
-        ? undefined
-        : (choice as { function?: Tool }).function?.name;
-    if (
-      !Array.isArray(body.tools) ||
-      !body.tools.some(tool => {
-        const declared = string(tool?.function?.name);
-        return declared.trim() && (choice === 'required' || declared === name);
-      })
-    )
-      throw new AiError(
-        'invalid_request',
-        'Tool choice requires a matching tool.'
-      );
+  if ('stream' in body) {
+    throw new AiError('invalid_request', 'Use chatStream to stream a reply.');
   }
   return body;
 }
@@ -203,11 +178,6 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
       if (!(e instanceof errors.HttpError)) throw e;
       throw new AiError('upstream_error', e.message);
     }
-    if (
-      openrouterKey !== undefined &&
-      response.bytes().byteLength > MAX_REPLY_BYTES
-    )
-      throw new AiError('upstream_error', 'Response too large.');
     let reply: any;
     try {
       reply = response.json();
@@ -241,26 +211,15 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
       }
     },
     embed({ extra, ...fields }: EmbedRequest): EmbedReply {
-      if (extra?.encoding_format != null && extra.encoding_format !== 'float')
-        throw new AiError(
-          'invalid_request',
-          'Only float embeddings are supported.'
-        );
       const body = post('embeddings', { ...fields, ...extra });
-      const data = body?.data;
-      const embeddings = Array.isArray(data)
-        ? data.map((item: any) => item?.embedding)
-        : undefined;
-      const isVector = (v: unknown) =>
-        Array.isArray(v) && v.length > 0 && v.every(Number.isFinite);
-      if (!embeddings?.length || !embeddings.every(isVector)) {
+      if (!Array.isArray(body?.data)) {
         throw new AiError(
           'upstream_error',
           'The provider returned no embeddings.'
         );
       }
       return {
-        embeddings,
+        embeddings: body.data.map((item: any) => item.embedding),
         usage: {
           prompt_tokens: number(body.usage?.prompt_tokens),
           energy_tev: number(body.usage?.energy_tev),
@@ -287,38 +246,19 @@ function replyError(error: any, status: number, direct: boolean) {
   return new AiError(string(error?.code) || 'upstream_error', message);
 }
 
-function hasOutput(text: string | null, tools: ToolCall[]) {
-  return (
-    (!!text || tools.length > 0) &&
-    tools.every(t => t.id && t.name && t.arguments)
-  );
-}
-
 function chatReply(body: any): ChatReply {
   const choice = body?.choices?.[0];
   const message = choice?.message;
-  const text = typeof message?.content === 'string' ? message.content : null;
-  const tools = (
-    Array.isArray(message?.tool_calls) ? message.tool_calls : []
-  ).map((call: any) => ({
-    id: string(call?.id),
-    name: string(call?.function?.name),
-    arguments: string(call?.function?.arguments),
-  }));
-  if (
-    !Array.isArray(body?.choices) ||
-    body.choices.length !== 1 ||
-    (choice?.index !== undefined && choice.index !== 0) ||
-    (choice?.finish_reason != null &&
-      (!string(choice.finish_reason).trim() ||
-        choice.finish_reason === 'error')) ||
-    !hasOutput(text, tools)
-  ) {
-    throw new AiError('upstream_error', 'Invalid chat reply.');
+  if (!message) {
+    throw new AiError('upstream_error', 'The provider returned no message.');
   }
   return {
-    text,
-    tool_calls: tools,
+    text: typeof message.content === 'string' ? message.content : null,
+    tool_calls: (message.tool_calls ?? []).map((call: any) => ({
+      id: string(call.id),
+      name: string(call.function?.name),
+      arguments: string(call.function?.arguments),
+    })),
     finish_reason: string(choice.finish_reason),
     usage: chatUsage(body.usage),
     body,
@@ -333,27 +273,17 @@ export interface ChatStream extends Iterable<string> {
 }
 
 function readChat(response: StreamingResponse, direct: boolean): ChatStream {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  const type = response.headers
-    .get('content-type')
-    ?.split(';', 1)[0]
-    .trim()
-    .toLowerCase();
-  if (!response.ok || type === 'application/json') {
+  const decoder = new TextDecoder();
+  if (!response.ok) {
     let body = '';
-    let size = 0;
+    for (const chunk of response) {
+      body += decoder.decode(chunk, { stream: true });
+    }
     let error;
     try {
-      for (const chunk of response) {
-        size += chunk.byteLength;
-        if (size > 1024 * 1024)
-          throw new AiError('upstream_error', 'Response too large.');
-        body += decoder.decode(chunk, { stream: true });
-      }
-      error = JSON.parse(body + decoder.decode())?.error;
-    } catch (cause) {
-      if (cause instanceof AiError) throw cause;
-      // A proxy may return an HTML error page or invalid UTF-8.
+      error = JSON.parse(body).error;
+    } catch {
+      // A proxy may return an HTML error page.
     }
     throw replyError(error, response.status, direct);
   }
@@ -361,128 +291,49 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
   let reply: ChatReply | undefined;
   function* read() {
     let pending = '';
-    let size = 0;
-    let separator = '';
-    const encoder = new TextEncoder();
     let text: string | null = null;
-    let reason = '';
-    const tools: ToolCall[] = [];
-    let outputBytes = 0;
+    let finish_reason = '';
+    const tools = new Map<number, ToolCall>();
     let usage = {};
     let last;
     try {
       for (const bytes of response) {
-        // Only a partial blank line can join the next chunk to form a separator.
-        const parts = (
-          separator + decoder.decode(bytes, { stream: true })
-        ).split(/\r?\n\r?\n/);
-        for (let i = 0; i < parts.length; i++) {
-          let part = parts[i];
-          const partial = i === parts.length - 1;
-          if (partial) {
-            separator = part.match(/(?:\r?\n)?\r?$/)![0];
-            part = part.slice(0, part.length - separator.length);
-          }
-          size += encoder.encode(part).byteLength;
-          if (size > 1024 * 1024) {
-            throw new AiError('upstream_error', 'Chat event too large.');
-          }
-          pending += part;
-          if (partial) {
-            break;
-          }
-          const event = pending;
-          pending = '';
-          size = 0;
+        pending += decoder.decode(bytes, { stream: true }).replaceAll('\r', '');
+        const events = pending.split('\n\n');
+        pending = events.pop()!;
+        for (const event of events) {
           const data = event
-            .split(/\r?\n/)
+            .split('\n')
             .filter(line => line.startsWith('data:'))
             .map(line => line.slice(5).trimStart())
             .join('\n');
           if (!data) continue;
           if (data === '[DONE]') {
-            if (!reason || !hasOutput(text, tools))
-              throw new AiError('upstream_error', 'Incomplete chat stream.');
             reply = {
               text,
-              finish_reason: reason,
-              tool_calls: tools,
+              finish_reason,
+              tool_calls: [...tools.values()],
               usage: chatUsage(usage),
               body: last,
             };
             return;
           }
           last = JSON.parse(data);
+          if (last.error) throw replyError(last.error, 502, direct);
+          usage = { ...usage, ...last.usage };
           const choice = last.choices?.[0];
-          if (last.error || choice?.finish_reason === 'error') {
-            throw replyError(last.error, 502, direct);
+          finish_reason = string(choice?.finish_reason) || finish_reason;
+          for (const part of choice?.delta?.tool_calls ?? []) {
+            let call = tools.get(part.index);
+            if (!call) {
+              call = { id: '', name: '', arguments: '' };
+              tools.set(part.index, call);
+            }
+            call.id ||= string(part.id);
+            call.name ||= string(part.function?.name);
+            call.arguments += string(part.function?.arguments);
           }
-          if (
-            !Array.isArray(last.choices) ||
-            last.choices.length > 1 ||
-            (last.choices.length &&
-              (!choice ||
-                typeof choice !== 'object' ||
-                Array.isArray(choice) ||
-                (choice.index !== undefined && choice.index !== 0))) ||
-            (choice?.finish_reason != null &&
-              !string(choice.finish_reason).trim())
-          )
-            throw new AiError('upstream_error', 'Invalid chat choice.');
-          const delta = choice?.delta;
-          // OpenRouter repeats the finish reason in its final usage event.
-          if (
-            choice &&
-            reason &&
-            (choice.finish_reason !== reason ||
-              !(
-                typeof last.usage?.cost === 'number' ||
-                typeof last.usage?.prompt_tokens === 'number' ||
-                typeof last.usage?.completion_tokens === 'number'
-              ) ||
-              delta?.content !== '' ||
-              Object.keys(delta).some(
-                key => key !== 'content' && key !== 'role'
-              ))
-          )
-            throw new AiError(
-              'upstream_error',
-              'Unexpected choice after finish.'
-            );
-          if (last.usage) usage = { ...usage, ...last.usage };
-          reason = string(choice?.finish_reason) || reason;
-          for (const part of delta?.tool_calls ?? []) {
-            const index = part.index;
-            if (!Number.isInteger(index) || index < 0 || index > tools.length) {
-              throw new AiError('upstream_error', 'Invalid tool call index.');
-            }
-            const call = (tools[index] ??= { id: '', name: '', arguments: '' });
-            const id = string(part.id);
-            const name = string(part.function?.name);
-            if (
-              (id && call.id && id !== call.id) ||
-              (name && call.name && name !== call.name)
-            )
-              throw new AiError(
-                'upstream_error',
-                'Tool call ID or name changed.'
-              );
-            if (id && !call.id) {
-              outputBytes += encoder.encode(id).byteLength;
-              call.id = id;
-            }
-            if (name && !call.name) {
-              outputBytes += encoder.encode(name).byteLength;
-              call.name = name;
-            }
-            const args = string(part.function?.arguments);
-            outputBytes += encoder.encode(args).byteLength;
-            call.arguments += args;
-          }
-          const content = string(delta?.content);
-          if (content) outputBytes += encoder.encode(content).byteLength;
-          if (outputBytes > MAX_REPLY_BYTES)
-            throw new AiError('upstream_error', 'Chat output too large.');
+          const content = string(choice?.delta?.content);
           if (content) {
             text = (text ?? '') + content;
             yield content;

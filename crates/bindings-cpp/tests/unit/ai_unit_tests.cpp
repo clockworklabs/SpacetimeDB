@@ -109,13 +109,6 @@ TEST_CASE(ai_own_key_goes_to_openrouter) {
     }
 }
 
-TEST_CASE(ai_direct_reply_size_limit) {
-    HttpResponse response{200, HttpVersion::Http11, {}, HttpBody::from_string("{}")};
-    response.body.bytes.resize(8 * 1024 * 1024 + 1, ' ');
-    auto result = ai::detail::parse_response(response, true);
-    ASSERT_EQ(std::string("upstream_error"), result.unwrap_err().code);
-}
-
 TEST_CASE(ai_openrouter_errors_have_our_codes) {
     auto error = [](uint16_t status, const char* body) {
         HttpResponse response{status, HttpVersion::Http11, {}, HttpBody::from_string(body)};
@@ -134,7 +127,7 @@ size_t offset;
 int opens;
 int closes;
 bool split;
-bool json_response;
+uint16_t stream_status = 200;
 }
 
 extern "C" Status procedure_http_request(const uint8_t*, size_t, const uint8_t*, size_t, BytesSource[2]) {
@@ -164,11 +157,7 @@ extern "C" void procedure_http_stream_close(uint32_t id) {
 std::vector<uint8_t> SpacetimeDB::Internal::ConsumeBytes(BytesSource source) {
     if (source.inner == 1) {
         wire::HttpResponse head{};
-        head.code = 200;
-        if (json_response) {
-            std::string type = "Application/JSON; charset=utf-8";
-            head.headers.entries.push_back({"content-type", {type.begin(), type.end()}});
-        }
+        head.code = stream_status;
         bsatn::Writer writer;
         bsatn::serialize(writer, head);
         return writer.take_buffer();
@@ -216,38 +205,6 @@ TEST_CASE(ai_stream_cases) {
     }
 }
 
-TEST_CASE(ai_stream_limits_total_output_bytes) {
-    split = false;
-    json_response = false;
-    auto opened = Ai{}.openrouter("mine").chat_stream({});
-    auto& stream = opened.unwrap();
-    // Feed one event at a time so the test fits in the module's 16 MiB memory.
-    for (int i = 0; i < 32; ++i) {
-        std::string args = R"({"x":"界"})";
-        auto id = "界" + std::to_string(i);
-        std::string name = "get";
-        args.resize(256 * 1024 - 1 - id.size() - name.size(), ' ');
-        Json tool = {{"index", i}, {"id", id}, {"function", {{"name", name}, {"arguments", args}}}};
-        events = R"(data: {"choices":[{"delta":{"content":".","tool_calls":[)" + tool.dump() + "]}}]}\n\n";
-        if (i == 0) {
-            events = R"(data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"界0","function":{"name":"get"}}]}}]})"
-                     "\n\n" + events;
-        }
-        offset = 0;
-        ASSERT_EQ(std::string("."), stream.next().unwrap().value());
-    }
-    events = R"(data: {"choices":[{"delta":{"content":"."}}]})" "\n\n";
-    offset = 0;
-    ASSERT_EQ(std::string("upstream_error"), stream.next().unwrap_err().code);
-}
-
-TEST_CASE(ai_rejects_empty_or_failed_replies) {
-    ASSERT_TRUE(ai::detail::parse_chat_reply(json(R"({"choices":[{"message":{}}]})")).is_err());
-    ASSERT_TRUE(ai::detail::parse_chat_reply(json(R"({"choices":[{"message":{"content":"partial"},"finish_reason":"error"}]})")).is_err());
-    ASSERT_TRUE(ai::detail::parse_embed_reply(json(R"({"data":[]})")).is_err());
-    ASSERT_TRUE(ai::detail::parse_embed_reply(json(R"({"data":[{"embedding":[]}]})")).is_err());
-}
-
 TEST_CASE(ai_handles_missing_fields_and_malformed_json) {
     using ai::detail::field;
     using ai::detail::parse_json;
@@ -272,12 +229,15 @@ TEST_CASE(ai_rejects_invalid_utf8) {
 }
 
 TEST_CASE(ai_rejects_wrong_json_types_without_trapping) {
-    for (auto bad : {"42", "null", R"({"choices":[1]})", R"({"choices":[{"message":{"content":7}}]})",
-                     R"({"choices":[{"message":{"tool_calls":[{"function":false}]}}]})"}) {
+    for (auto bad : {"42", "null", R"({"choices":[1]})", R"({"choices":[{"message":7}]})"}) {
         ASSERT_TRUE(ai::detail::parse_chat_reply(json(bad)).is_err());
     }
-    events = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[null]}}]}\n\n";
-    json_response = false;
+    for (auto odd : {R"({"choices":[{"message":{"content":7,"tool_calls":7},"finish_reason":7}],"usage":7})",
+                     R"({"choices":[{"message":{"tool_calls":[7,{"function":false}]}}]})"}) {
+        ASSERT_TRUE(!ai::detail::parse_chat_reply(json(odd)).unwrap().text);
+    }
+    events = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[null]}}]}\n\n"
+             "data: {\"choices\":[7],\"usage\":7}\n\ndata: {\"choices\":[{\"delta\":7}]}\n\n";
     auto opened = Ai{}.chat_stream({});
     ASSERT_TRUE(opened.unwrap().next().is_err());
 }
@@ -294,27 +254,19 @@ TEST_CASE(ai_stream_closes_once) {
     ASSERT_EQ(before + 1, closes);
 }
 
-TEST_CASE(ai_invalid_options_fail_before_sending) {
+TEST_CASE(ai_stream_option_fails_before_sending) {
     auto before = opens;
-    for (auto extra : {json(R"({"stream":true})"), json(R"({"n":2})"),
-                       json(R"({"tool_choice":"required","tools":[]})"),
-                       json(R"({"tool_choice":"required","tools":[{"type":"function","function":{"name":" "}}]})"),
-                       json(R"({"tool_choice":{"type":"function","function":{"name":"set"}},"tools":[{"type":"function","function":{"name":"get"}}]})")}) {
-        ChatRequest request{.extra = extra};
-        ASSERT_EQ(std::string("invalid_request"), Ai{}.chat(request).unwrap_err().code);
-        auto result = Ai{}.openrouter("mine").chat_stream(request);
-        ASSERT_EQ(std::string("invalid_request"), result.unwrap_err().code);
-    }
-    EmbedRequest base64{.extra = json(R"({"encoding_format":"base64"})")};
-    ASSERT_EQ(std::string("invalid_request"), Ai{}.embed(base64).unwrap_err().code);
+    ChatRequest request{.extra = json(R"({"stream":true})")};
+    ASSERT_EQ(std::string("invalid_request"), Ai{}.chat(request).unwrap_err().code);
+    ASSERT_EQ(std::string("invalid_request"), Ai{}.chat_stream(request).unwrap_err().code);
     ASSERT_EQ(before, opens);
 }
 
-TEST_CASE(ai_direct_stream_reports_json_errors) {
+TEST_CASE(ai_direct_stream_reports_an_error_reply) {
     events = R"({"error":{"code":429,"message":"slow down"}})";
-    json_response = true;
+    stream_status = 429;
     auto result = Ai{}.openrouter("mine").chat_stream({});
-    json_response = false;
+    stream_status = 200;
     ASSERT_TRUE(result.is_err());
     ASSERT_EQ(std::string("rate_limit_exceeded"), result.unwrap_err().code);
 }
