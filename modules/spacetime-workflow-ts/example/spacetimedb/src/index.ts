@@ -282,7 +282,6 @@ const research = workflows.define(
               ...saved,
               summary: undefined,
               sources: [],
-              tokens: 0,
               ...result.value,
             });
           else ctx.db.topicNote.id.delete(saved.id);
