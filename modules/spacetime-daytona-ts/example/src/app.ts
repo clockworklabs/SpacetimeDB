@@ -1,8 +1,9 @@
 import './style.css';
 import { DbConnection, tables } from './module_bindings/app';
-import type { RunStatus, SandboxStatus } from './module_bindings/app/types';
+import type { SandboxStatus } from './module_bindings/app/types';
 import { RunSelection } from './selection';
 import { presets } from './presets';
+import { resultLabel } from './result';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -163,26 +164,10 @@ function render() {
         ? 'The output was deleted with its sandbox.'
         : 'This run has no output.';
   }
-  const failed = current?.finished && current.state.tag !== 'Succeeded';
+  const failed =
+    current?.error || (current?.finished && current.state.tag !== 'Succeeded');
   $('result-meta').className = failed ? 'failed' : '';
-  $('result-meta').textContent = resultLabel(current);
-}
-
-function resultLabel(current: RunStatus | undefined): string {
-  if (!current) return '';
-  if (current.state.tag === 'Unknown')
-    return 'Outcome unknown. Check the sandbox in Daytona.';
-  if (!current.finished)
-    return current.cancelRequested ? 'Stopping' : 'Running';
-  if (current.state.tag === 'Succeeded')
-    return outputTruncated ? 'Output shortened' : '';
-  if (current.error === 'daytona.command_timeout') return 'Timed out';
-  return (
-    current.error ??
-    (current.exitCode === undefined
-      ? current.state.tag
-      : `Exit code ${current.exitCode}`)
-  );
+  $('result-meta').textContent = resultLabel(current, outputTruncated);
 }
 
 async function loadOutput(id: bigint) {
