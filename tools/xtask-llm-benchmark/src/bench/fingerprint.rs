@@ -27,7 +27,7 @@ pub fn task_fingerprints(
         src.join("bench").join("templates.rs"),
         src.join("bench").join("publishers.rs"),
     ] {
-        hash_tree(&mut grading, src, &path)?;
+        hash_tree(&mut grading, src, &path, lang)?;
     }
 
     tasks
@@ -40,14 +40,7 @@ pub fn task_fingerprints(
                 hasher.update(&normalize_lf(text.as_bytes()));
                 hasher.update(&[0]);
             }
-            hash_tree(&mut hasher, &task.root, &task.root.join("spec.rs"))?;
-            let answers = task.root.join("answers");
-            for entry in fs::read_dir(&answers).with_context(|| format!("read {}", answers.display()))? {
-                let path = entry?.path();
-                if path.file_stem().and_then(|stem| stem.to_str()) == Some(lang.as_str()) {
-                    hash_tree(&mut hasher, &task.root, &path)?;
-                }
-            }
+            hash_tree(&mut hasher, &task.root, &task.root, lang)?;
             Ok((task_slug(&task.root), hasher.finalize().to_hex().to_string()))
         })
         .collect()
@@ -66,8 +59,9 @@ pub fn same_call(a: &str, b: &str) -> bool {
     matches!((a.split_once('-'), b.split_once('-')), (Some((x, _)), Some((y, _))) if x == y)
 }
 
+/// Skips files and folders named after another language.
 /// A symlink hashes as its target path, like a checkout without symlinks.
-fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path) -> Result<()> {
+fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path, lang: Lang) -> Result<()> {
     let rel = stable_rel_for_hash(base, path);
     let meta = fs::symlink_metadata(path).with_context(|| format!("read {}", path.display()))?;
     if meta.is_dir() {
@@ -75,8 +69,12 @@ fn hash_tree(hasher: &mut Hasher, base: &Path, path: &Path) -> Result<()> {
             .map(|e| e.map(|e| e.path()))
             .collect::<Result<Vec<_>, _>>()?;
         entries.sort();
-        for entry in entries {
-            hash_tree(hasher, base, &entry)?;
+        let other_lang = |entry: &Path| {
+            let stem = entry.file_stem().and_then(|stem| stem.to_str());
+            stem != Some(lang.as_str()) && matches!(stem, Some("rust" | "csharp" | "typescript"))
+        };
+        for entry in entries.iter().filter(|entry| !other_lang(entry)) {
+            hash_tree(hasher, base, entry, lang)?;
         }
         return Ok(());
     }
@@ -106,7 +104,7 @@ mod tests {
             fs::write(path, contents).unwrap();
         }
         let mut hasher = Hasher::new();
-        hash_tree(&mut hasher, &dir, &dir).unwrap();
+        hash_tree(&mut hasher, &dir, &dir, Lang::Rust).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         hasher.finalize().to_hex().to_string()
     }
@@ -117,6 +115,20 @@ mod tests {
         assert_eq!(base, tree_hash(&[("a/x.rs", "fn a() {}\r\n"), ("b.rs", "b\r\n")]));
         assert_ne!(base, tree_hash(&[("a/y.rs", "fn a() {}\n"), ("b.rs", "b\n")]));
         assert_ne!(base, tree_hash(&[("a/x.rs", "fn b() {}\n"), ("b.rs", "b\n")]));
+    }
+
+    #[test]
+    fn tree_hash_skips_only_files_for_other_languages() {
+        let base = tree_hash(&[("receiver/lib.rs", "a"), ("mutants/rust.json", "b")]);
+        assert_ne!(base, tree_hash(&[("receiver/lib.rs", "x"), ("mutants/rust.json", "b")]));
+        assert_ne!(base, tree_hash(&[("receiver/lib.rs", "a"), ("mutants/rust.json", "x")]));
+        let with_csharp = [
+            ("receiver/lib.rs", "a"),
+            ("mutants/rust.json", "b"),
+            ("mutants/csharp.json", "x"),
+            ("client/csharp/Program.cs", "x"),
+        ];
+        assert_eq!(base, tree_hash(&with_csharp));
     }
 
     #[test]
