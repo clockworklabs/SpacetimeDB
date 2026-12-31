@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 const [sdkArg, projectArg, mode] = process.argv.slice(2);
 const sdk = resolve(sdkArg);
 const project = resolve(projectArg);
+const tests = mode === 'test';
 mkdirSync(join(project, 'node_modules'), { recursive: true });
 symlinkSync(
   sdk,
@@ -28,7 +29,8 @@ writeFileSync(
       moduleResolution: 'Bundler',
       strict: true,
       skipLibCheck: true,
-      types: [],
+      types: tests ? ['node'] : [],
+      typeRoots: [join(sdk, '../../node_modules/@types')],
       noEmit: true,
     },
     include: ['**/*.ts'],
@@ -47,7 +49,6 @@ if (result.status === 0) {
     realpathSync(join(sdk, 'node_modules/tsup/package.json'))
   )('esbuild');
   const plugins = [];
-  const tests = mode === 'test';
   if (tests) {
     const dir = join(sdk, 'dist/server/test-utils');
     cpSync(

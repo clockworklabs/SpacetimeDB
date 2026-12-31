@@ -27,13 +27,17 @@ fn check_typescript_sdk(sdk: &Path) -> Result<()> {
     for required in [
         "node_modules/typescript/bin/tsc",
         "node_modules/tsup/package.json",
+        "../../node_modules/@types/node/index.d.ts",
+        "dist/index.d.ts",
+        "dist/server/index.d.ts",
+        "dist/server/test-utils/index.d.ts",
         "dist/server/test-utils/vitest.mjs",
         "dist/server/test-utils/portable-datastore-wasm/spacetimedb_portable_datastore_wasm.cjs",
         "dist/server/test-utils/portable-datastore-wasm/spacetimedb_portable_datastore_wasm_bg.wasm",
     ] {
         ensure!(
             sdk.join(required).is_file(),
-            "Missing {required}. Build the TypeScript SDK and run pnpm prepare:test-utils-wasm."
+            "Missing {required}. Run pnpm install, build the TypeScript SDK, and run pnpm prepare:test-utils-wasm."
         );
     }
     Ok(())
