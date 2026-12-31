@@ -1067,7 +1067,8 @@ async fn generate_build_and_publish(
             println!("{}", "Generating receiver bindings from spacetime.json...".cyan());
             // Dependencies carry receiver build settings; do not inherit the sender's SDK version.
             let entries = with_dotnet_version_for_dev(entries, dotnet_version, &[]);
-            generate::exec_from_entries(entries, crate::generate::extract_descriptions, yes, config_dir).await?;
+            generate::exec_from_entries(config, entries, crate::generate::extract_descriptions, yes, config_dir)
+                .await?;
         }
     }
 
@@ -1118,8 +1119,14 @@ async fn generate_build_and_publish(
             println!("{}", "Generating module bindings from spacetime.json...".cyan());
             let generate_configs =
                 with_dotnet_version_for_dev(generate_configs.to_vec(), dotnet_version, publish_configs);
-            generate::exec_from_entries(generate_configs, crate::generate::extract_descriptions, yes, config_dir)
-                .await?;
+            generate::exec_from_entries(
+                config,
+                generate_configs,
+                crate::generate::extract_descriptions,
+                yes,
+                config_dir,
+            )
+            .await?;
         }
     } else {
         let resolved_client_language = generate::resolve_language(spacetimedb_dir, client_language.copied())?;
@@ -1134,6 +1141,7 @@ async fn generate_build_and_publish(
             generate_entry.insert("dotnet-version".to_string(), json!(version));
         }
         generate::exec_from_entries(
+            config,
             vec![generate_entry],
             crate::generate::extract_descriptions,
             yes,

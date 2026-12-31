@@ -262,6 +262,72 @@ fn idc_outbox_delivers_between_two_rust_modules() {
 }
 
 #[test]
+fn idc_outbox_delivers_with_bindings_from_published_receiver() {
+    let mut test = Smoketest::builder().autopublish(false).build();
+    let receiver_db = format!("idc-receiver-{}", random_string());
+    let sender_db = format!("idc-sender-{}", random_string());
+    let project = test.project_dir.path().to_path_buf();
+    for name in ["receiver", "sender"] {
+        let dir = project.join(name);
+        copy_module_fixture(&format!("idc-{name}"), &dir).expect("failed to copy module fixture");
+        patch_module_cargo_to_local_bindings(&dir).expect("failed to patch module Cargo.toml");
+    }
+    test.spacetime(&[
+        "publish",
+        "--no-config",
+        "--server",
+        &test.server_url,
+        "--module-path",
+        project.join("receiver").to_str().unwrap(),
+        "--yes=all",
+        &receiver_db,
+    ])
+    .expect("failed to publish receiver");
+    // The receiver's bindings must come from its published schema, not from its source.
+    std::fs::remove_dir_all(project.join("receiver")).unwrap();
+    std::fs::write(
+        project.join("spacetime.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "server": test.server_url,
+            "database": sender_db,
+            "module-path": "./sender",
+            "dependencies": [{ "name": "game_world", "database": receiver_db, "server": test.server_url }]
+        }))
+        .unwrap(),
+    )
+    .expect("failed to write spacetime.json");
+    test.spacetime(&["generate", &sender_db])
+        .expect("failed to generate receiver bindings from the published receiver");
+    test.spacetime(&["publish", "--server", &test.server_url, "--yes=all"])
+        .expect("failed to publish sender");
+
+    let identity = |database: &str| {
+        let response = test
+            .api_call("GET", &format!("/v1/database/{database}/identity"))
+            .expect("failed to resolve database identity");
+        assert!(response.is_success(), "identity lookup failed for {database}");
+        response.text().expect("invalid database identity response")
+    };
+    let receiver = identity(&receiver_db);
+    let sender = identity(&sender_db);
+    test.database_identity = Some(sender.clone());
+    let suite = IdcTest {
+        test,
+        auth_receiver: receiver.clone(),
+        receiver,
+        sender,
+    };
+    suite
+        .test
+        .call(
+            "enqueue_ping",
+            &[&serde_json::to_string(&suite.receiver).unwrap(), "\"hello-published\""],
+        )
+        .expect("failed to enqueue ping");
+    suite.wait_for_messages(&[("hello-published".into(), 1)]);
+}
+
+#[test]
 fn idc_outbox_delivers_twenty_messages_in_order() {
     let suite = IdcTest::new();
     let bodies: Vec<_> = (0..20).map(|index| format!("message-{index}")).collect();
