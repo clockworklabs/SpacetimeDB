@@ -7,7 +7,7 @@ use crate::spacetime_config::find_and_load_with_env;
 use crate::subcommands::db_arg_resolution::{load_config_db_targets, resolve_database_arg};
 use crate::subcommands::publish::default_publish_module_path;
 use crate::subcommands::{build, generate};
-use crate::util::{database_identity, get_auth_header, YesOrNo};
+use crate::util::{database_identity, get_auth_header, IfLoggedOut, YesOrNo};
 use anyhow::Context;
 use clap::{Arg, ArgAction, ArgMatches};
 use dialoguer::{theme::ColorfulTheme, Input};
@@ -123,7 +123,15 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
     // The schema the database is running now...
     let api = ClientApi::new(crate::api::Connection {
         host: config.get_host_url(server)?,
-        auth_header: get_auth_header(&mut config, anon_identity, server, !force).await?,
+        auth_header: get_auth_header(
+            &mut config,
+            anon_identity,
+            IfLoggedOut::LogIn {
+                server,
+                interactive: !force,
+            },
+        )
+        .await?,
         database_identity: database_identity(&config, &resolved.database, server).await?,
         database: resolved.database.clone(),
     });
