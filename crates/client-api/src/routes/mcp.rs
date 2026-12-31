@@ -4,13 +4,15 @@ use axum::extract::State;
 use axum::response::{ErrorResponse, IntoResponse, Response};
 use axum::{Extension, Json};
 use http::StatusCode;
+use serde::Serialize;
 use serde_json::{json, Value};
 use spacetimedb::auth::identity::ConnectionAuthCtx;
 use spacetimedb::host::{FunctionArgs, ReducerOutcome};
 use spacetimedb::identity::Identity;
 use spacetimedb::messages::control_db::Database;
+use spacetimedb_client_api_messages::http::SqlStmtResult;
 use spacetimedb_lib::db::raw_def::v9::RawModuleDefV9;
-use spacetimedb_lib::sats;
+use spacetimedb_lib::{sats, ProductValue};
 
 use super::database::{
     client_connected_error_to_response, client_disconnected_error_to_response, count_response_egress,
@@ -35,6 +37,13 @@ const INVALID_PARAMS: i64 = -32602;
 const MODULE_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+
+/// tool results feed a model's context, so bytes are capped as well as counts
+const MAX_RESULT_BYTES: usize = 256 * 1024;
+
+const DEFAULT_ROW_LIMIT: usize = 100;
+
+const MAX_ROW_LIMIT: usize = 1000;
 
 type RpcError = (i64, String);
 
@@ -152,7 +161,13 @@ fn tools_list(host_wide: bool) -> Value {
     let mut get_schema_properties = json!({});
     let mut sql_properties = json!({
         "sql": { "type": "string", "description": "The SQL statement to execute." },
-        "confirmed": { "type": "boolean", "description": "Wait for the read to be durably confirmed." }
+        "confirmed": { "type": "boolean", "description": "Wait for the read to be durably confirmed." },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_ROW_LIMIT,
+            "description": format!("Maximum rows to return per statement, default {DEFAULT_ROW_LIMIT}.")
+        }
     });
     let mut call_properties = json!({
         "reducer": { "type": "string", "description": "The name of the reducer to invoke." },
@@ -194,8 +209,10 @@ fn tools_list(host_wide: bool) -> Value {
     }));
     tools.push(json!({
         "name": "sql",
-        "description": "Run a SQL query against the database and return the rows as JSON. \
-                        Write queries require ownership of the database.",
+        "description": format!("Run a SQL query against the database and return the rows as JSON. \
+                                Write queries require ownership of the database. A statement returns at most \
+                                limit rows within {} KiB, and a cut off result carries truncated: true \
+                                and total_rows.", MAX_RESULT_BYTES / 1024),
         "inputSchema": input_schema(sql_properties, sql_required),
         "annotations": { "title": "Run SQL", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
     }));
@@ -242,7 +259,8 @@ where
                 return Err((INVALID_PARAMS, "sql argument must be a string".to_owned()));
             };
             let confirmed = arguments.and_then(|a| a.get("confirmed")).and_then(Value::as_bool);
-            tool_sql(ctx, target, auth, sql.to_owned(), confirmed, addressed).await
+            let limit = sql_row_limit(arguments)?;
+            tool_sql(ctx, target, auth, sql.to_owned(), confirmed, limit, addressed).await
         }
         "call" => {
             let target = target_database(&scope, arguments)?;
@@ -300,6 +318,22 @@ fn reducer_args_json(arguments: Option<&Value>) -> Result<String, RpcError> {
         None | Some(Value::Null) => Ok("[]".to_owned()),
         Some(args @ Value::Array(_)) => Ok(args.to_string()),
         Some(_) => Err((INVALID_PARAMS, "args must be a JSON array".to_owned())),
+    }
+}
+
+fn sql_row_limit(arguments: Option<&Value>) -> Result<usize, RpcError> {
+    match arguments.and_then(|a| a.get("limit")) {
+        None | Some(Value::Null) => Ok(DEFAULT_ROW_LIMIT),
+        Some(limit) => limit
+            .as_u64()
+            .and_then(|limit| usize::try_from(limit).ok())
+            .filter(|limit| (1..=MAX_ROW_LIMIT).contains(limit))
+            .ok_or_else(|| {
+                (
+                    INVALID_PARAMS,
+                    format!("limit must be an integer between 1 and {MAX_ROW_LIMIT}"),
+                )
+            }),
     }
 }
 
@@ -361,6 +395,7 @@ async fn tool_sql<S>(
     auth: SpacetimeAuth,
     sql: String,
     confirmed: Option<bool>,
+    limit: usize,
     addressed: &mut Option<Identity>,
 ) -> axum::response::Result<String>
 where
@@ -369,7 +404,7 @@ where
     let caller_identity = auth.claims.identity;
     let caller_auth: ConnectionAuthCtx = auth.into();
     let database = target.resolve(ctx, addressed).await?;
-    let rows = sql_direct(
+    let results = sql_direct(
         ctx.clone(),
         database,
         SqlQueryParams { confirmed },
@@ -378,8 +413,47 @@ where
         sql,
     )
     .await?;
-    let json = serde_json::to_string(&rows).map_err(log_and_500)?;
-    Ok(json)
+    sql_results_json(results, limit)
+}
+
+fn sql_results_json(results: Vec<SqlStmtResult<ProductValue>>, limit: usize) -> axum::response::Result<String> {
+    let statements = results
+        .into_iter()
+        .map(|mut result| {
+            let total_rows = result.rows.len();
+            result.rows.truncate(limit);
+            result.rows.truncate(rows_within_budget(&result.rows)?);
+            let truncated = result.rows.len() < total_rows;
+            Ok(CappedStmtResult {
+                result,
+                truncated,
+                total_rows: truncated.then_some(total_rows),
+            })
+        })
+        .collect::<axum::response::Result<Vec<_>>>()?;
+    serde_json::to_string(&statements).map_err(log_and_500)
+}
+
+fn rows_within_budget(rows: &[ProductValue]) -> axum::response::Result<usize> {
+    let mut bytes = 0;
+    for (count, row) in rows.iter().enumerate() {
+        bytes += serde_json::to_string(row).map_err(log_and_500)?.len();
+        if bytes > MAX_RESULT_BYTES {
+            return Ok(count);
+        }
+    }
+    Ok(rows.len())
+}
+
+/// serialized directly because serde_json::Value cannot hold u128 columns
+#[derive(Serialize)]
+struct CappedStmtResult {
+    #[serde(flatten)]
+    result: SqlStmtResult<ProductValue>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_rows: Option<usize>,
 }
 
 async fn tool_call_reducer<S>(
@@ -484,6 +558,7 @@ mod tests {
 
         assert_eq!(sql_tool["annotations"]["readOnlyHint"], false);
         assert_eq!(call_tool["annotations"]["readOnlyHint"], false);
+        assert_eq!(sql_tool["inputSchema"]["properties"]["limit"]["maximum"], MAX_ROW_LIMIT);
 
         // every tool carries human readable title so MCP clients can label it
         let every_tool = [tools_list(false), tools_list(true)];
@@ -663,6 +738,106 @@ mod tests {
         );
         assert!(reducer_args_json(Some(&json!({ "args": "nope" }))).is_err());
         assert!(reducer_args_json(Some(&json!({ "args": {} }))).is_err());
+    }
+
+    #[test]
+    fn sql_row_limit_defaults_and_bounds() {
+        assert_eq!(sql_row_limit(None).unwrap(), DEFAULT_ROW_LIMIT);
+        assert_eq!(
+            sql_row_limit(Some(&json!({ "sql": "SELECT 1" }))).unwrap(),
+            DEFAULT_ROW_LIMIT
+        );
+        assert_eq!(
+            sql_row_limit(Some(&json!({ "limit": null }))).unwrap(),
+            DEFAULT_ROW_LIMIT
+        );
+        assert_eq!(sql_row_limit(Some(&json!({ "limit": 1 }))).unwrap(), 1);
+        assert_eq!(
+            sql_row_limit(Some(&json!({ "limit": MAX_ROW_LIMIT }))).unwrap(),
+            MAX_ROW_LIMIT
+        );
+
+        for invalid in [json!(0), json!(MAX_ROW_LIMIT + 1), json!(-5), json!(2.5), json!("10")] {
+            let (code, message) = sql_row_limit(Some(&json!({ "limit": invalid }))).unwrap_err();
+            assert_eq!(code, INVALID_PARAMS, "limit {invalid} must be rejected");
+            assert!(message.contains(&MAX_ROW_LIMIT.to_string()));
+        }
+    }
+
+    #[test]
+    fn sql_results_are_capped_per_statement() {
+        use spacetimedb_lib::{AlgebraicValue, ProductType};
+
+        let statement = |rows: usize| SqlStmtResult {
+            schema: ProductType::from([("n", spacetimedb_lib::AlgebraicType::U64)]),
+            rows: (0..rows)
+                .map(|n| ProductValue::from_iter([AlgebraicValue::U64(n as u64)]))
+                .collect(),
+            total_duration_micros: 0,
+            stats: Default::default(),
+        };
+
+        let json: Value =
+            serde_json::from_str(&sql_results_json(vec![statement(5), statement(2)], 3).unwrap()).unwrap();
+        let statements = json.as_array().unwrap();
+        assert_eq!(statements.len(), 2);
+
+        let capped = &statements[0];
+        assert_eq!(capped["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(capped["truncated"], true);
+        assert_eq!(capped["total_rows"], 5);
+
+        let whole = &statements[1];
+        assert_eq!(whole["rows"].as_array().unwrap().len(), 2);
+        assert!(
+            whole.get("truncated").is_none(),
+            "an uncapped statement must not claim truncation"
+        );
+        assert!(whole.get("total_rows").is_none());
+        assert!(whole["schema"].is_object() && whole["stats"].is_object());
+
+        let exact: Value = serde_json::from_str(&sql_results_json(vec![statement(3)], 3).unwrap()).unwrap();
+        assert!(
+            exact[0].get("truncated").is_none(),
+            "a result that fits exactly is not truncated"
+        );
+
+        let wide = SqlStmtResult {
+            schema: ProductType::from([("id", spacetimedb_lib::AlgebraicType::U128)]),
+            rows: vec![ProductValue::from_iter([AlgebraicValue::U128(u128::MAX.into())])],
+            total_duration_micros: 0,
+            stats: Default::default(),
+        };
+        let json = sql_results_json(vec![wide], 3).unwrap();
+        assert!(
+            json.contains(&u128::MAX.to_string()),
+            "a u128 column must survive the cap: {json}"
+        );
+    }
+
+    #[test]
+    fn sql_results_are_capped_by_size() {
+        use spacetimedb_lib::{AlgebraicValue, ProductType};
+
+        let label = "x".repeat(100 * 1024);
+        let wide = SqlStmtResult {
+            schema: ProductType::from([("label", spacetimedb_lib::AlgebraicType::String)]),
+            rows: (0..5)
+                .map(|_| ProductValue::from_iter([AlgebraicValue::String(label.as_str().into())]))
+                .collect(),
+            total_duration_micros: 0,
+            stats: Default::default(),
+        };
+
+        let json: Value = serde_json::from_str(&sql_results_json(vec![wide], 10).unwrap()).unwrap();
+        let capped = &json[0];
+        assert_eq!(
+            capped["rows"].as_array().unwrap().len(),
+            2,
+            "two 100 KiB rows fit the budget"
+        );
+        assert_eq!(capped["truncated"], true);
+        assert_eq!(capped["total_rows"], 5);
     }
 
     #[test]
