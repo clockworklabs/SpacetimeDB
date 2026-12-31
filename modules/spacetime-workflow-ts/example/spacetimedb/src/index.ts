@@ -243,14 +243,14 @@ const research = workflows.define(
             if (saved) tx.db.topicNote.id.update({ ...row, id: saved.id });
             else tx.db.topicNote.insert(row);
           });
-          return note
-            ? { summary: note.text, sources, tokens: note.tokens }
-            : undefined;
+          return { summary: note?.text, sources, tokens: note?.tokens ?? 0 };
         }
       );
       const notes: Note[] = topics.flatMap((topic, i) => {
         const result = researched[i];
-        return result.ok && result.value ? [{ topic, ...result.value }] : [];
+        if (!result.ok || !result.value.summary) return [];
+        const { summary, sources } = result.value;
+        return [{ topic, summary, sources }];
       });
       if (notes.length === 0) {
         throw new Error('Could not find any sources for this question');
@@ -275,14 +275,10 @@ const research = workflows.define(
           if (!saved) return;
           const result = researched[i];
           // A late attempt can overwrite the note of the one that counted.
-          if (result.ok)
-            ctx.db.topicNote.id.update({
-              ...saved,
-              summary: undefined,
-              sources: [],
-              ...result.value,
-            });
-          else ctx.db.topicNote.id.delete(saved.id);
+          if (result.ok) {
+            const { summary, sources, tokens } = result.value;
+            ctx.db.topicNote.id.update({ ...saved, summary, sources, tokens });
+          } else ctx.db.topicNote.id.delete(saved.id);
         });
       });
     };

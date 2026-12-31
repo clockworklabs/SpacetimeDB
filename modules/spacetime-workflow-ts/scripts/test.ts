@@ -622,8 +622,6 @@ assert.ok(admins.has(admin.toHexString()));
   reset();
   const id = workflows.start(tx, w.results, { count: 0 });
   runDue();
-  const saved = journalOf(id).find(row => row.name === 'data')!;
-  journal.set(saved.id, { ...saved, result: '{"$object":[["id",7]]}' });
   advance(1n);
   assert.deepEqual(appLog, ['12345678901234567890:3:undefined']);
   assert.equal(statusOf(id), 'Completed');

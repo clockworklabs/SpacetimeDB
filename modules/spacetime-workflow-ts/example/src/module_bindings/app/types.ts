@@ -69,13 +69,13 @@ export const WorkflowBranch = __t.object("WorkflowBranch", {
   id: __t.u64(),
   runId: __t.u64(),
   branch: __t.u32(),
+  generation: __t.u32(),
   attempt: __t.u32(),
   inFlight: __t.bool(),
   done: __t.bool(),
+  inputs: __t.option(__t.string()),
   result: __t.option(__t.string()),
   error: __t.option(__t.string()),
-  inputs: __t.option(__t.string()),
-  generation: __t.u32(),
 });
 export type WorkflowBranch = __Infer<typeof WorkflowBranch>;
 
@@ -120,11 +120,11 @@ export const WorkflowJournal = __t.object("WorkflowJournal", {
   id: __t.u64(),
   runId: __t.u64(),
   index: __t.u32(),
+  kind: __t.string(),
   name: __t.string(),
+  inputs: __t.option(__t.string()),
   result: __t.option(__t.string()),
   error: __t.option(__t.string()),
-  kind: __t.string(),
-  inputs: __t.option(__t.string()),
 });
 export type WorkflowJournal = __Infer<typeof WorkflowJournal>;
 
@@ -147,18 +147,18 @@ export const WorkflowRun = __t.object("WorkflowRun", {
   stepCount: __t.u32(),
   lastStep: __t.option(__t.string()),
   waitingFor: __t.option(__t.string()),
+  pendingStep: __t.option(__t.string()),
+  restartCount: __t.u64(),
   get pendingEvents() {
     return __t.array(WorkflowPendingEvent);
   },
   error: __t.option(__t.string()),
   result: __t.option(__t.string()),
   completing: __t.bool(),
+  requiresCompletion: __t.bool(),
   startedBy: __t.identity(),
   startedAt: __t.timestamp(),
   updatedAt: __t.timestamp(),
-  requiresCompletion: __t.bool(),
-  pendingStep: __t.option(__t.string()),
-  restartCount: __t.u64(),
 });
 export type WorkflowRun = __Infer<typeof WorkflowRun>;
 
@@ -171,3 +171,4 @@ export const WorkflowStatus = __t.enum("WorkflowStatus", {
   Cancelled: __t.unit(),
 });
 export type WorkflowStatus = __Infer<typeof WorkflowStatus>;
+

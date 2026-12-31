@@ -325,18 +325,6 @@ ones are removed.
 
 ## Changing a workflow
 
-Before updating a development database, pause new work and let all in-flight
-attempts and pending retries finish. Let older runs finish if they lack saved
-step kinds or parallel inputs.
-
-If the update adds `requiresCompletion`, keep the callbacks registered. After
-publishing, set the flag for each active run that uses `onComplete`. Replace
-`1` with the run ID before you execute this SQL.
-
-```sql
-UPDATE workflow_run SET requiresCompletion = true WHERE id = 1
-```
-
 A new version of a function has to replay the steps that active runs already
 finished:
 

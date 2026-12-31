@@ -101,18 +101,18 @@ const runColumns = {
   stepCount: t.u32(),
   lastStep: t.option(t.string()),
   waitingFor: t.option(t.string()),
+  pendingStep: t.option(t.string()),
+  restartCount: t.u64(),
   /** Events sent before the run waited for them, oldest first. */
   pendingEvents: t.array(pendingEvent),
   error: t.option(t.string()),
   result: t.option(t.string()),
   /** The run finished and its `onComplete` has not run yet. */
   completing: t.bool(),
+  requiresCompletion: t.bool(),
   startedBy: t.identity().index(),
   startedAt: t.timestamp(),
   updatedAt: t.timestamp(),
-  requiresCompletion: t.bool().default(false),
-  pendingStep: t.option(t.string()).default(undefined),
-  restartCount: t.u64().default(0n),
 };
 const workflowRun: ReturnType<
   typeof table<typeof runColumns, typeof runOptions>
@@ -131,11 +131,11 @@ const journalColumns = {
   id: t.u64().primaryKey().autoInc(),
   runId: t.u64().index(),
   index: t.u32(),
+  kind: t.string(),
   name: t.string(),
+  inputs: t.option(t.string()),
   result: t.option(t.string()),
   error: t.option(t.string()),
-  kind: t.string().default(''),
-  inputs: t.option(t.string()).default(undefined),
 };
 const workflowJournal: ReturnType<
   typeof table<typeof journalColumns, typeof journalOptions>
@@ -149,7 +149,7 @@ const fireColumns = {
   generation: t.u64(),
   /** Set when the fire runs one item of a parallel step. */
   branch: t.option(t.u32()),
-  branchGeneration: t.u32().default(0),
+  branchGeneration: t.u32(),
 };
 const workflowFire: ReturnType<
   typeof table<typeof fireColumns, typeof fireOptions>
@@ -160,13 +160,13 @@ const branchColumns = {
   id: t.u64().primaryKey().autoInc(),
   runId: t.u64().index(),
   branch: t.u32(),
+  generation: t.u32(),
   attempt: t.u32(),
   inFlight: t.bool(),
   done: t.bool(),
+  inputs: t.option(t.string()),
   result: t.option(t.string()),
   error: t.option(t.string()),
-  inputs: t.option(t.string()).default(undefined),
-  generation: t.u32().default(0),
 };
 const workflowBranch: ReturnType<
   typeof table<typeof branchColumns, typeof branchOptions>
@@ -448,9 +448,6 @@ const SPACETIME_TYPES = [
   ['$uuid', Uuid, '__uuid__'],
 ] as const;
 
-// Distinguish escaped keys from a literal $object field in plain JSON.
-const ESCAPED = 'v1:';
-
 function requireSync(value: unknown): void {
   if (
     typeof (value as { then?: unknown } | null | undefined)?.then === 'function'
@@ -461,8 +458,7 @@ function requireSync(value: unknown): void {
 
 function serialize(value: unknown): string | undefined {
   requireSync(value);
-  let escaped = false;
-  const json = JSON.stringify(
+  return JSON.stringify(
     value,
     function (this: Record<string, unknown>, key: string) {
       // The raw value, before JSON.stringify applies any toJSON method.
@@ -484,7 +480,6 @@ function serialize(value: unknown): string | undefined {
       if (proto === Object.prototype || proto === null) {
         // Escape user keys that overlap the tags for saved values.
         if (fields.some(field => field.startsWith('$'))) {
-          escaped = true;
           return {
             $object: Object.entries(item).filter(
               ([, value]) => value !== undefined
@@ -512,7 +507,6 @@ function serialize(value: unknown): string | undefined {
       );
     }
   );
-  return escaped ? ESCAPED + json : json;
 }
 
 function encodeResult(value: unknown): string | undefined {
@@ -528,14 +522,11 @@ function encodeResult(value: unknown): string | undefined {
 
 function decodeResult(json: string | undefined): unknown {
   if (json === undefined || json === '') return undefined;
-  const escaped = json.startsWith(ESCAPED);
-  if (escaped) json = json.slice(ESCAPED.length);
   return JSON.parse(json, (_key, item) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       return item;
     }
-    if (escaped && Array.isArray(item.$object))
-      return Object.fromEntries(item.$object);
+    if (Array.isArray(item.$object)) return Object.fromEntries(item.$object);
     if (typeof item.$bigint === 'string') return BigInt(item.$bigint);
     if (typeof item.$bytes === 'string') {
       return Uint8Array.from(item.$bytes.match(/../g) ?? [], (h: string) =>
