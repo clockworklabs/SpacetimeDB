@@ -670,6 +670,11 @@ fn run_mode_benchmarks(
             run.len(),
             tasks.len()
         );
+        if config.hash_only && run.len() < tasks.len() {
+            for task in &run {
+                println!("      {}", task_slug(&task.root));
+            }
+        }
         if !run.is_empty() {
             plans.push(RoutePlan {
                 route,
