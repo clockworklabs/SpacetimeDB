@@ -687,6 +687,31 @@ assert.ok(admins.has(admin.toHexString()));
   assert.equal(run(id).error, undefined);
 }
 
+// A loop that catches only step errors still pauses.
+{
+  reset();
+  let polls = 0;
+  const poller = workflows.define(db, 'poller', { args: Args }, step => {
+    for (;;) {
+      try {
+        step.run('poll', () => {
+          polls++;
+          throw new Error('down');
+        });
+      } catch (error) {
+        if (!(error instanceof WorkflowStepError)) throw error;
+      }
+      step.sleep(60);
+    }
+  });
+  const id = workflows.start(tx, poller, { count: 0 });
+  runDue();
+  assert.equal(polls, 1);
+  advance(60n);
+  assert.equal(polls, 2);
+  assert.equal(statusOf(id), 'Running');
+}
+
 // Catching the pause signal does not keep the function going.
 {
   reset();

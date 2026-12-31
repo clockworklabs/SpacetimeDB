@@ -153,7 +153,8 @@ for a research agent that keeps its work across restarts.
 
 ## Steps
 
-Loops, branches, local variables, and `try/catch` work as usual around these:
+Use loops, branches, and local variables around these as usual. In a `catch`,
+[rethrow the errors that pause a run](#catching-errors).
 
 - `step.tx(name, (ctx, run) => result)` runs in one transaction. The step's
   writes and its saved result commit together, so they happen exactly once. If it
@@ -198,6 +199,25 @@ rest:
 const page = step.run('fetch', ctx => fetchPage(ctx, url), {
   retry: { maxAttempts: 5, backoffSeconds: 2 },
 });
+```
+
+### Catching errors
+
+A step that gives up throws a `WorkflowStepError`. Steps also throw to pause the
+run, and a loop that catches those errors never ends. Rethrow everything except
+`WorkflowStepError`:
+
+```ts
+import { WorkflowStepError } from '@spacetimedb/workflow';
+
+for (;;) {
+  try {
+    step.run('poll', ctx => pollOrders(ctx));
+  } catch (error) {
+    if (!(error instanceof WorkflowStepError)) throw error;
+  }
+  step.sleep(60);
+}
 ```
 
 ## When a run ends
@@ -328,7 +348,9 @@ finished:
   checks the order and values of the inputs.
 - Changing a workflow's arguments does not change the schema. Active runs keep the
   arguments they started with, so add fields as optional.
-- Removing a workflow fails its active runs with `workflow.unknown_workflow`.
+- Removing a workflow fails its active runs with `workflow.unknown_workflow` when
+  they next resume. A run waiting for an event stays `Waiting` until you send the
+  event or cancel the run.
 
 ## API
 

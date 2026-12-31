@@ -124,8 +124,7 @@ function stepLines(
 ): string {
   return steps
     .map(row => {
-      if (row.error === STEP_LOST)
-        return `${row.step}  ·  interrupted by a restart`;
+      if (row.error === STEP_LOST) return `${row.step}  ·  interrupted`;
       if (row.error) return `${row.step}  ·  ${row.error}`;
       return row.attempt > 1
         ? `${row.step}  ·  done on attempt ${row.attempt}`
@@ -368,9 +367,9 @@ function renderMessages(): void {
     nodes.push(
       message(
         'tool',
-        'Restart',
+        'Resumed',
         document.createTextNode(
-          `Resumed after a restart  ·  ${kept} finished steps kept  ·  ${tokens.toLocaleString()} tokens not spent again`
+          `Resumed after an interruption  ·  ${kept} finished steps kept  ·  ${tokens.toLocaleString()} tokens not spent again`
         )
       )
     );
