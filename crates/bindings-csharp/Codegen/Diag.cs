@@ -578,4 +578,13 @@ internal static class ErrorDescriptor
                 $"Table {ctx.table.Name} is declared in migration {ctx.migration.Name} but outside its Dropped class, so it would be a table of the new schema. Declare the old schema's tables inside Dropped, and the new schema's outside the migration.",
             ctx => ctx.table
         );
+
+    public static readonly ErrorDescriptor<AttributeData> ConditionalMigrate =
+        new(
+            group,
+            "Migrate can't be conditional",
+            attr =>
+                $"Migrate can't be marked [Conditional]. A build without its symbol would skip Migrate, and the dropped tables would be deleted without their rows being copied.",
+            attr => attr
+        );
 }

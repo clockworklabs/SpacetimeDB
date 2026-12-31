@@ -95,6 +95,19 @@ internal record MigrationDeclaration
                 (migration, migrate.FirstOrDefault(m => !IsMigrate(m)))
             );
             IsValid = false;
+            return;
+        }
+        // A build without the attribute's symbol leaves the call to `Migrate` out, and the dropped
+        // tables would be deleted without their rows being copied.
+        var conditional = method
+            .GetAttributes()
+            .FirstOrDefault(attr =>
+                attr.AttributeClass?.ToDisplayString() == "System.Diagnostics.ConditionalAttribute"
+            );
+        if (conditional is not null)
+        {
+            diag.Report(ErrorDescriptor.ConditionalMigrate, conditional);
+            IsValid = false;
         }
     }
 

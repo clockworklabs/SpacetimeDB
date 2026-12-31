@@ -188,3 +188,13 @@ public static partial class TestMigrationAsyncPartialMigrate
     public static async partial void Migrate(MigrationContext ctx) =>
         await System.Threading.Tasks.Task.Yield();
 }
+
+// Invalid: a build without DEBUG would skip Migrate, and the dropped tables would be deleted.
+[SpacetimeDB.Migration(Hash = "0x000000000000000000000000000000000000000000000000000000000000000d")]
+public static partial class TestMigrationConditionalMigrate
+{
+    internal static partial class Dropped { }
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    public static void Migrate(MigrationContext ctx) { }
+}

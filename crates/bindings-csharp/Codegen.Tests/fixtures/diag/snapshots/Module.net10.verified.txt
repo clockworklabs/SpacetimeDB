@@ -1337,6 +1337,23 @@ public static partial class TestMigrationWithoutMigrate
         IsEnabledByDefault: true
       }
     },
+    {/*
+
+    [System.Diagnostics.Conditional("DEBUG")]
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    public static void Migrate(MigrationContext ctx) { }
+*/
+      Message: Migrate can't be marked [Conditional]. A build without its symbol would skip Migrate, and the dropped tables would be deleted without their rows being copied.,
+      Severity: Error,
+      Descriptor: {
+        Id: STDB0062,
+        Title: Migrate can't be conditional,
+        MessageFormat: Migrate can't be marked [Conditional]. A build without its symbol would skip Migrate, and the dropped tables would be deleted without their rows being copied.,
+        Category: SpacetimeDB,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
     {
       Location: ,
       Message: Migration with the same export name 0000000000000000000000000000000000000000000000000000000000000007 is registered in multiple places: TestMigrationDuplicateHash1, TestMigrationDuplicateHash2,
