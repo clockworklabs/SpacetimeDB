@@ -58,7 +58,7 @@ in the browser. Restart the example server after changes.
 ## Change the example
 
 - [spacetimedb/src/index.ts](./spacetimedb/src/index.ts): chat and presence actions.
-- [spacetimedb/src/chat-policy.ts](./spacetimedb/src/chat-policy.ts): presence and activity limits.
+- [spacetimedb/src/chat-policy.ts](./spacetimedb/src/chat-policy.ts): presence scopes and rate limits.
 - [public/ui.js](./public/ui.js): rooms and message controls.
 
 After changing server code, run `pnpm run build:module`. Restart

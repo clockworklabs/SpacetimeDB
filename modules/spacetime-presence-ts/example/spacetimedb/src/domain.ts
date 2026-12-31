@@ -9,10 +9,6 @@ import { PRESENCE_SCOPE_GLOBAL, typingScope } from './chat-policy';
 import { ChatUserStatus } from './model';
 import type { DbSchema } from './schema';
 
-export const ACTIVITY_WINDOW_MICROS = 5n * 60n * 1_000_000n;
-const ROOM_ACTIVITY_HOT_THRESHOLD = 20;
-const ROOM_ACTIVITY_ACTIVE_THRESHOLD = 5;
-
 export type Tx = ReducerCtx<DbSchema>;
 
 export function senderError(message: string): never {
@@ -94,32 +90,6 @@ export function requireMembership(tx: Tx, roomId: bigint, userId: string) {
   const membership = findMembership(tx, roomId, userId);
   if (!membership) senderError('chat.not_room_member');
   return membership;
-}
-
-function countRecentActivityEvents(tx: Tx, roomId: bigint): number {
-  const cutoff = tx.timestamp.microsSinceUnixEpoch - ACTIVITY_WINDOW_MICROS;
-  let count = 0;
-  for (const event of tx.db.roomActivityEvent.roomId.filter(roomId)) {
-    if (event.createdAt.microsSinceUnixEpoch >= cutoff) count++;
-  }
-  return count;
-}
-
-function activityLabel(score: number): string {
-  if (score >= ROOM_ACTIVITY_HOT_THRESHOLD) return 'hot';
-  if (score >= ROOM_ACTIVITY_ACTIVE_THRESHOLD) return 'active';
-  return score > 0 ? 'warm' : 'quiet';
-}
-
-export function updateRoomActivity(tx: Tx, roomId: bigint): void {
-  const room = tx.db.room.id.find(roomId);
-  if (!room) return;
-  const score = countRecentActivityEvents(tx, roomId);
-  tx.db.room.id.update({
-    ...room,
-    activityScore: score,
-    activityLabel: activityLabel(score),
-  });
 }
 
 export function deleteAttachmentWithFile(
@@ -207,8 +177,6 @@ export function insertRoom(
     createdByUserId: options.createdByUserId,
     createdAt: tx.timestamp,
     isPrivate: options.isPrivate,
-    activityLabel: 'quiet',
-    activityScore: 0,
   });
   tx.db.roomMember.insert({
     id: 0n,

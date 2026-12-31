@@ -60,8 +60,6 @@ export const room = table(
     createdByUserId: t.string().index(),
     createdAt: t.timestamp().index(),
     isPrivate: t.bool(),
-    activityLabel: t.string().index(),
-    activityScore: t.u32(),
   }
 );
 
@@ -163,14 +161,5 @@ export const roomReadCursor = table(
     userId: t.string().index(),
     lastReadMessageId: t.u64(),
     lastReadAt: t.timestamp().index(),
-  }
-);
-
-export const roomActivityEvent = table(
-  { name: 'room_activity_event', public: false },
-  {
-    id: t.u64().primaryKey().autoInc(),
-    roomId: t.u64().index(),
-    createdAt: t.timestamp().index(),
   }
 );

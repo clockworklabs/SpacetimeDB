@@ -44,12 +44,6 @@ export const ChatRateLimitStatus = __t.object("ChatRateLimitStatus", {
 });
 export type ChatRateLimitStatus = __Infer<typeof ChatRateLimitStatus>;
 
-export const ChatSweepTick = __t.object("ChatSweepTick", {
-  scheduledId: __t.u64(),
-  scheduledAt: __t.scheduleAt(),
-});
-export type ChatSweepTick = __Infer<typeof ChatSweepTick>;
-
 export const ChatUser = __t.object("ChatUser", {
   userId: __t.string(),
   displayName: __t.string(),
@@ -164,17 +158,8 @@ export const Room = __t.object("Room", {
   createdByUserId: __t.string(),
   createdAt: __t.timestamp(),
   isPrivate: __t.bool(),
-  activityLabel: __t.string(),
-  activityScore: __t.u32(),
 });
 export type Room = __Infer<typeof Room>;
-
-export const RoomActivityEvent = __t.object("RoomActivityEvent", {
-  id: __t.u64(),
-  roomId: __t.u64(),
-  createdAt: __t.timestamp(),
-});
-export type RoomActivityEvent = __Infer<typeof RoomActivityEvent>;
 
 export const RoomAttachment = __t.object("RoomAttachment", {
   id: __t.u64(),

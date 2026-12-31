@@ -1,4 +1,3 @@
-import { ScheduleAt } from 'spacetimedb';
 import { Router, t } from 'spacetimedb/server';
 import * as presence from '@spacetimedb/presence/submodule';
 import * as auth from '@spacetimedb/auth/submodule';
@@ -13,11 +12,9 @@ import {
   typingScope,
 } from './chat-policy';
 import { registerChatViews } from './views';
-import { chatSweepTick, spacetimedb } from './schema';
+import { spacetimedb } from './schema';
 
 const TYPING_TTL_SECONDS = 4;
-const CHAT_SWEEP_INTERVAL_MICROS = 10n * 1_000_000n;
-const ACTIVITY_CLEANUP_BATCH = 1000;
 const ROOM_NAME_MAX = 64;
 const DISPLAY_NAME_MAX = 32;
 const MESSAGE_MAX = 2000;
@@ -36,7 +33,6 @@ const consoleSendMail: auth.SendMailFn = (_ctx, params) => {
 
 import { chatUserStatus, message } from './model';
 import {
-  ACTIVITY_WINDOW_MICROS,
   canModerateRoom,
   canReadAttachmentFile,
   deleteMessageTree,
@@ -54,7 +50,6 @@ import {
   requireServerMembership,
   senderError,
   updateGlobalPresence,
-  updateRoomActivity,
   upsertRoomReadCursor,
   type Tx,
 } from './domain';
@@ -82,10 +77,6 @@ export const init = spacetimedb.init(ctx => {
   auth.install(ctx.as.auth);
   rateLimit.install(ctx.as.rateLimit);
   presence.install(ctx.as.presence);
-  ctx.db.chatSweepTick.insert({
-    scheduledId: 0n,
-    scheduledAt: ScheduleAt.interval(CHAT_SWEEP_INTERVAL_MICROS),
-  });
 });
 
 export const heartbeat = spacetimedb.reducer({}, ctx => {
@@ -182,8 +173,6 @@ export const deleteServer = spacetimedb.reducer(
         tx.db.roomReadCursor.id.delete(c.id);
       for (const mem of [...tx.db.roomMember.roomId.filter(r.id)])
         tx.db.roomMember.id.delete(mem.id);
-      for (const ev of [...tx.db.roomActivityEvent.roomId.filter(r.id)])
-        tx.db.roomActivityEvent.id.delete(ev.id);
       tx.db.room.id.delete(r.id);
     }
     for (const sm of [...tx.db.serverMember.serverId.filter(serverId)])
@@ -365,8 +354,6 @@ export const deleteRoom = spacetimedb.reducer(
       tx.db.roomReadCursor.id.delete(c.id);
     for (const mem of [...tx.db.roomMember.roomId.filter(roomId)])
       tx.db.roomMember.id.delete(mem.id);
-    for (const ev of [...tx.db.roomActivityEvent.roomId.filter(roomId)])
-      tx.db.roomActivityEvent.id.delete(ev.id);
     tx.db.room.id.delete(roomId);
   }
 );
@@ -493,12 +480,6 @@ export const sendMessage = spacetimedb.reducer(
       });
     }
 
-    tx.db.roomActivityEvent.insert({
-      id: 0n,
-      roomId: args.roomId,
-      createdAt: tx.timestamp,
-    });
-    updateRoomActivity(tx, args.roomId);
     removeTypingPresence(tx, args.roomId, userId);
   }
 );
@@ -757,27 +738,6 @@ export const searchMessages = spacetimedb.procedure(
       );
       return matches.slice(0, SEARCH_MAX_RESULTS);
     });
-  }
-);
-
-export const chatSweep = spacetimedb.reducer(
-  { onSchedule: chatSweepTick },
-  { arg: chatSweepTick.rowType },
-  ctx => {
-    const cutoff = ctx.timestamp.microsSinceUnixEpoch - ACTIVITY_WINDOW_MICROS;
-    let deleted = 0;
-    const affectedRoomIds = new Set<bigint>();
-    for (const evt of ctx.db.roomActivityEvent.iter()) {
-      if (deleted >= ACTIVITY_CLEANUP_BATCH) break;
-      if ((evt.createdAt.microsSinceUnixEpoch as bigint) >= cutoff) continue;
-      affectedRoomIds.add(evt.roomId);
-      ctx.db.roomActivityEvent.delete(evt);
-      deleted++;
-    }
-
-    for (const roomId of affectedRoomIds) {
-      updateRoomActivity(ctx, roomId);
-    }
   }
 );
 

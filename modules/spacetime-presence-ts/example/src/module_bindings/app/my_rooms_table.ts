@@ -18,6 +18,4 @@ export default __t.row({
   createdByUserId: __t.string().name("created_by_user_id"),
   createdAt: __t.timestamp().name("created_at"),
   isPrivate: __t.bool().name("is_private"),
-  activityLabel: __t.string().name("activity_label"),
-  activityScore: __t.u32().name("activity_score"),
 });
