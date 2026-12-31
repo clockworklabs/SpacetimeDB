@@ -62,7 +62,6 @@ export const room = table(
     isPrivate: t.bool(),
     activityLabel: t.string().index(),
     activityScore: t.u32(),
-    lastActivityAt: t.option(t.timestamp()),
   }
 );
 

@@ -166,7 +166,6 @@ export const Room = __t.object("Room", {
   isPrivate: __t.bool(),
   activityLabel: __t.string(),
   activityScore: __t.u32(),
-  lastActivityAt: __t.option(__t.timestamp()),
 });
 export type Room = __Infer<typeof Room>;
 

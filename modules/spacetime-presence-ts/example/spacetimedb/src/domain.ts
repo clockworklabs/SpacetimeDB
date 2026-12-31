@@ -119,7 +119,6 @@ export function updateRoomActivity(tx: Tx, roomId: bigint): void {
     ...room,
     activityScore: score,
     activityLabel: activityLabel(score),
-    lastActivityAt: score > 0 ? tx.timestamp : room.lastActivityAt,
   });
 }
 
@@ -210,7 +209,6 @@ export function insertRoom(
     isPrivate: options.isPrivate,
     activityLabel: 'quiet',
     activityScore: 0,
-    lastActivityAt: undefined,
   });
   tx.db.roomMember.insert({
     id: 0n,
