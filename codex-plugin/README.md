@@ -74,8 +74,10 @@ and the agent names a database per call: `list_databases` shows the ones you own
 To pin a single database instead, pass it (`"args": ["mcp", "mydb"]`) or set `SPACETIMEDB_DB_NAME`.
 The tools then drop the `database` argument.
 
-To use the same server from Claude Desktop or Claude Code, add the command to your own config,
-wrapped in a top-level `mcpServers` key, the same shape as this plugin's `.mcp.json`:
+Claude Code has its own plugin with the same skills and server (see
+`claude-plugin/plugins/spacetimedb/README.md` at the repository root). To use the server from Claude
+Desktop, add the command to your own config, wrapped in a top-level `mcpServers` key, the same shape
+as this plugin's `.mcp.json`:
 
 ```json
 { "mcpServers": { "spacetimedb": { "command": "spacetime", "args": ["mcp"] } } }
