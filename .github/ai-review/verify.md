@@ -18,3 +18,5 @@ Do not look for new problems. Do not raise or lower a finding because of how it 
 - `disposition`: one of the four values above.
 - `body`: for blockers and NITs, the final comment using REVIEW.md's three questions. Preserve an unchanged explanation. For informational notes, briefly explain the concern and why it is outside scope or uncertain; do not demand a fix. For discarded claims, explain the failed condition for the internal record; this text will not be posted.
 - `summary`: a short final assessment consistent with these decisions. Preserve useful informational comments from the first-pass summary. Do not repeat rejected claims as blockers. Informational notes are appended by the posting tooling, so do not duplicate them here.
+
+The posting code renders the title and severity above the body. Do not repeat the title or add a heading in `body`; for blockers and NITs, start directly with **What's the problem?**.

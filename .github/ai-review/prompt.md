@@ -16,3 +16,5 @@ The review guidelines below decide what is `blocking` and what is a `nit`. Set `
 - `findings`: one entry per finding. `file` is the path relative to the repository root, or an empty string for a finding about the pull request as a whole. `line` is a line number in the new version of the file, or 0 when there is no single line. Point at a line the pull request adds or changes wherever you can, because the finding is posted as a comment on that line.
 
 - Use the three question labels from REVIEW.md in each finding's `body`. Use a short, factual `title` describing the problem. Do not include severity in `title`; the posting code adds the visible `Blocking:` or `NIT:` prefix.
+
+The posting code renders the title and severity above the body. Do not repeat the title or add a heading in `body`; for blockers and NITs, start directly with **What's the problem?**.
