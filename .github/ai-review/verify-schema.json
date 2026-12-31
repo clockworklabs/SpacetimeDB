@@ -2,7 +2,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "checks"
+    "checks",
+    "summary"
   ],
   "properties": {
     "checks": {
@@ -12,21 +13,30 @@
         "additionalProperties": false,
         "required": [
           "index",
-          "confirmed",
-          "reason"
+          "disposition",
+          "body"
         ],
         "properties": {
           "index": {
             "type": "integer"
           },
-          "confirmed": {
-            "type": "boolean"
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "nit",
+              "informational",
+              "discard"
+            ]
           },
-          "reason": {
+          "body": {
             "type": "string"
           }
         }
       }
+    },
+    "summary": {
+      "type": "string"
     }
   }
 }
