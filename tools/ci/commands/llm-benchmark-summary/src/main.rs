@@ -584,6 +584,16 @@ fn format_of(path: &Path) -> Result<Format> {
     })
 }
 
+fn run_note(failed: bool, reruns: Option<Counts>) -> Option<String> {
+    match (failed, reruns) {
+        // A job that stopped early leaves its counts incomplete.
+        (true, Some(_)) => Some("The run failed. The rates cover only results that reran.".to_owned()),
+        (true, None) => Some("The run failed, so some results may be missing.".to_owned()),
+        (false, Some((ran, planned))) => Some(format!("Reran {ran} of {planned} results; the rates cover only those.")),
+        (false, None) => None,
+    }
+}
+
 fn main() -> Result<()> {
     let args = Cli::parse();
     let format = format_of(&args.attachment)?;
@@ -597,15 +607,7 @@ fn main() -> Result<()> {
         .join("out-of-credits.txt")
         .exists()
         .then(|| "⚠️ **OpenRouter ran out of credits**, so some models didn't finish.".to_owned());
-    let rerun = reruns.map(|(ran, planned)| {
-        if args.failed {
-            // A job that stopped early leaves its counts incomplete.
-            "The run failed. The rates cover only results that reran.".to_owned()
-        } else {
-            format!("Reran {ran} of {planned} results; the rates cover only those.")
-        }
-    });
-    let notes: Vec<_> = credits.into_iter().chain(rerun).collect();
+    let notes: Vec<_> = credits.into_iter().chain(run_note(args.failed, reruns)).collect();
     let summary = summarize(&reports);
     fs::write(
         &args.output,
@@ -778,6 +780,14 @@ mod tests {
             payload(&summarize(&reports), &[], "", "")["embeds"][0]["description"],
             "No analysis reports were produced."
         );
+    }
+
+    #[test]
+    fn a_failed_run_says_so_with_or_without_rerun_counts() {
+        for reruns in [None, Some((0, 0)), Some((2, 20))] {
+            assert!(run_note(true, reruns).unwrap().starts_with("The run failed"));
+        }
+        assert_eq!(run_note(false, None), None);
     }
 
     #[test]
