@@ -46,13 +46,13 @@ public class AiTests
             Assert.True(sent!["stream"]!.GetValue<bool>());
             if (test["error"] is { } error)
             {
-                Assert.Equal(error.ToString(), chat.Reply().Match<string?>(_ => null, e => e.Code));
+                Assert.Equal(error.ToString(), chat.Response().Match<string?>(_ => null, e => e.Code));
                 continue;
             }
             if (test["text"] is { } text)
             {
                 Assert.Equal("Hi 🌍", chat.ReadNext().UnwrapOrThrow());
-                var reply = chat.Reply().UnwrapOrThrow();
+                var reply = chat.Response().UnwrapOrThrow();
                 Assert.Equal(text.ToString(), reply.Text);
                 Assert.Equal(new ToolCall("a", "get", "{}"), Assert.Single(reply.ToolCalls));
                 Assert.Equal(2, reply.Usage.EnergyTev);
@@ -60,7 +60,7 @@ public class AiTests
                 Assert.Equal(4UL, reply.Usage.CompletionTokens);
             }
             else
-                Assert.True(chat.Reply().UnwrapOrThrow().Usage.BillingPending);
+                Assert.True(chat.Response().UnwrapOrThrow().Usage.BillingPending);
         }
     }
 
@@ -78,7 +78,7 @@ public class AiTests
             + string.Concat(Enumerable.Repeat($"data: {part}\n\n", 4096))
             + $"data: {end}\n\ndata: [DONE]\n\n";
         using var chat = Call(events, ai => ai.ChatStream(Hi)).UnwrapOrThrow();
-        var tools = chat.Reply().UnwrapOrThrow().ToolCalls;
+        var tools = chat.Response().UnwrapOrThrow().ToolCalls;
         Assert.Equal(
             new ToolCall("a", "get", "{\"x\":\"" + new string('界', 4096) + "\"}"),
             tools[0]
@@ -106,7 +106,7 @@ public class AiTests
         stream.Dispose();
         stream.Dispose();
         Assert.Equal(1, closed);
-        Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
+        Assert.Equal("upstream_error", stream.Response().Match<string?>(_ => null, e => e.Code));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class AiTests
             )
             .UnwrapOrThrow();
         stream.Dispose();
-        Assert.Equal("upstream_error", stream.Reply().Match<string?>(_ => null, e => e.Code));
+        Assert.Equal("upstream_error", stream.Response().Match<string?>(_ => null, e => e.Code));
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public class AiTests
         var reply = Call(body, ai => ai.Chat(Hi)).UnwrapOrThrow();
         Assert.Equal(new ToolCall("c1", "f", """{"a":1}"""), Assert.Single(reply.ToolCalls));
 
-        var next = new ChatRequest { Model = "a/b", Messages = [ChatMessage.FromReply(reply)] };
+        var next = new ChatRequest { Model = "a/b", Messages = [ChatMessage.FromResponse(reply)] };
         Call(body, ai => ai.Chat(next)).UnwrapOrThrow();
         AssertSent($$"""{"model":"a/b","messages":[{{message}}]}""");
     }

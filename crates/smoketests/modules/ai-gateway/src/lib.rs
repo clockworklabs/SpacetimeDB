@@ -40,7 +40,7 @@ pub fn stream(ctx: &mut ProcedureContext) -> String {
     ctx.with_tx(|tx| {
         tx.db.writes().insert(Write { marker: "first".into() });
     });
-    stream.reply().ok().and_then(|reply| reply.text).unwrap_or_default()
+    stream.response().ok().and_then(|reply| reply.text).unwrap_or_default()
 }
 
 #[procedure]
@@ -59,7 +59,7 @@ pub fn complete(ctx: &mut ProcedureContext) -> String {
         })
         .unwrap();
     assert_eq!(chat.next().unwrap().unwrap(), "first");
-    let reply = chat.reply().unwrap();
+    let reply = chat.response().unwrap();
     assert_eq!(reply.text.as_deref(), Some("first second"));
     assert_eq!(reply.tool_calls[0].arguments, "{}");
     assert_eq!(reply.usage.energy_tev, 10.0);
@@ -93,7 +93,7 @@ pub fn live_chat(ctx: &mut ProcedureContext, tool: bool) -> String {
         })
         .unwrap();
     let parts = chat.by_ref().collect::<Result<Vec<_>, _>>().unwrap();
-    let reply = chat.reply().unwrap();
+    let reply = chat.response().unwrap();
     let output = if tool {
         let [call] = reply.tool_calls.as_slice() else {
             panic!("Expected one tool call")

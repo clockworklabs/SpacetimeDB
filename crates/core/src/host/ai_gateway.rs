@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The module libraries send AI calls to this host.
-const HOST: &str = "ai.spacetime.internal";
+const HOSTNAME: &str = "ai.spacetime.internal";
 const PATHS: [&str; 2] = ["/v1/chat/completions", "/v1/embeddings"];
 
 /// Keeps AI tokens apart from login tokens, which are signed with the same key.
@@ -51,7 +51,7 @@ struct Claims<'a> {
 }
 
 pub fn is_ai_call(uri: &http::Uri) -> bool {
-    uri.host() == Some(HOST)
+    uri.host() == Some(HOSTNAME)
 }
 
 impl AiGateway {
@@ -204,7 +204,7 @@ mod tests {
     async fn call(gateway: &Arc<AiGateway>, method: http::Method, path: &str) -> (u16, String) {
         let request = http::Request::builder()
             .method(method)
-            .uri(format!("https://{HOST}{path}"))
+            .uri(format!("https://{HOSTNAME}{path}"))
             .body(())
             .unwrap();
         let (response, body) = gateway
@@ -284,7 +284,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let gateway = gateway(format!("http://{}", listener.local_addr()?), &JwtKeys::generate()?)?;
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let request = http::Request::post(format!("https://{HOST}/v1/chat/completions")).body(())?;
+        let request = http::Request::post(format!("https://{HOSTNAME}/v1/chat/completions")).body(())?;
         let (headers, mut body) = gateway
             .call(
                 database(),

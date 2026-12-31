@@ -26,7 +26,7 @@ SPACETIMEDB_PROCEDURE(std::string, live_chat, ProcedureContext ctx, bool tool) {
         if (!next.unwrap()) break;
         parts.push_back(*next.unwrap());
     }
-    auto result = stream.reply();
+    auto result = stream.response();
     if (result.is_err()) return result.unwrap_err().message;
     const auto& reply = result.unwrap();
     Json output = {{"parts", parts}, {"text", reply.text.value_or("")}};

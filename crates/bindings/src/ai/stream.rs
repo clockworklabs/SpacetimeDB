@@ -1,20 +1,20 @@
 use std::collections::BTreeMap;
 
-use super::{chat_usage, reply_error, string, upstream_error, AiError, ChatReply, Json, StreamingBody, ToolCall};
+use super::{chat_usage, reply_error, string, upstream_error, AiError, ChatResponse, Json, StreamingBody, ToolCall};
 
 /// A single pass over the text of a chat completion.
 pub struct ChatStream {
     pub(super) body: Option<StreamingBody>,
-    pub(super) direct: bool,
+    pub(super) from_openrouter: bool,
     pub(super) pending: Vec<u8>,
     pub(super) tools: BTreeMap<u64, ToolCall>,
     pub(super) done: bool,
-    pub(super) reply: ChatReply,
+    pub(super) reply: ChatResponse,
 }
 
 impl ChatStream {
-    /// Read the remaining events and return the assembled reply with the last event in `body`.
-    pub fn reply(mut self) -> Result<ChatReply, AiError> {
+    /// Read the remaining events and return the assembled response with the last event in `body`.
+    pub fn response(mut self) -> Result<ChatResponse, AiError> {
         for text in &mut self {
             text?;
         }
@@ -52,7 +52,7 @@ impl ChatStream {
             }
             let chunk: Json = serde_json::from_str(&data).map_err(|err| upstream_error(err.to_string()))?;
             if !chunk["error"].is_null() {
-                return Err(reply_error(&chunk["error"], 502, self.direct));
+                return Err(reply_error(&chunk["error"], 502, self.from_openrouter));
             }
             self.reply.usage = chat_usage(&chunk["usage"], self.reply.usage);
             let choice = &chunk["choices"][0];

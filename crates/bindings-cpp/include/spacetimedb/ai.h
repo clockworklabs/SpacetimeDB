@@ -41,7 +41,7 @@ struct ChatUsage {
     bool billing_pending = false;
 };
 
-struct ChatReply {
+struct ChatResponse {
     std::optional<std::string> text{};
     std::vector<ToolCall> tool_calls{};
     std::string finish_reason{};
@@ -63,8 +63,8 @@ struct ChatMessage {
     static ChatMessage user(std::string text) { return {.role = Role::User, .content = std::move(text)}; }
     static ChatMessage assistant(std::string text) { return {.role = Role::Assistant, .content = std::move(text)}; }
     /// Send this back with the tool results.
-    static ChatMessage from_reply(const ChatReply& reply) {
-        return {.role = Role::Assistant, .content = reply.text, .tool_calls = reply.tool_calls};
+    static ChatMessage from_response(const ChatResponse& response) {
+        return {.role = Role::Assistant, .content = response.text, .tool_calls = response.tool_calls};
     }
     static ChatMessage tool_result(std::string tool_call_id, std::string text) {
         return {.role = Role::Tool, .content = std::move(text), .tool_call_id = std::move(tool_call_id)};
@@ -115,7 +115,7 @@ struct EmbedUsage {
     bool billing_pending = false;
 };
 
-struct EmbedReply {
+struct EmbedResponse {
     std::vector<std::vector<float>> embeddings{};
     EmbedUsage usage;
     Json body{};
@@ -212,14 +212,14 @@ inline ChatUsage chat_usage(const Json& body, ChatUsage previous = {}) {
     return previous;
 }
 
-inline AiResult<ChatReply> parse_chat_reply(Json body) {
+inline AiResult<ChatResponse> parse_chat_response(Json body) {
     const auto& choices = field(body, "choices");
     if (!choices.is_array() || choices.empty() || !field(choices.front(), "message").is_object()) {
-        return AiResult<ChatReply>::err(upstream_error("The provider returned no message."));
+        return AiResult<ChatResponse>::err(upstream_error("The provider returned no message."));
     }
     const auto& choice = choices.front();
     const auto& message = field(choice, "message");
-    ChatReply reply{
+    ChatResponse reply{
         .text = text(field(message, "content")),
         .finish_reason = text(field(choice, "finish_reason")).value_or(""),
         .usage = chat_usage(body),
@@ -231,15 +231,15 @@ inline AiResult<ChatReply> parse_chat_reply(Json body) {
                                     text(field(function, "arguments")).value_or("")});
     }
     reply.body = std::move(body);
-    return AiResult<ChatReply>::ok(std::move(reply));
+    return AiResult<ChatResponse>::ok(std::move(reply));
 }
 
-inline AiResult<EmbedReply> parse_embed_reply(Json body) {
-    auto error = AiResult<EmbedReply>::err(upstream_error("The provider returned no embeddings."));
+inline AiResult<EmbedResponse> parse_embed_response(Json body) {
+    auto error = AiResult<EmbedResponse>::err(upstream_error("The provider returned no embeddings."));
     const auto& data = field(body, "data");
     if (!data.is_array()) return error;
     auto usage = chat_usage(body);
-    EmbedReply reply{.usage = {usage.prompt_tokens, usage.energy_tev, usage.billing_pending}};
+    EmbedResponse reply{.usage = {usage.prompt_tokens, usage.energy_tev, usage.billing_pending}};
     for (const auto& item : data) {
         const auto& values = field(item, "embedding");
         if (!values.is_array()) return error;
@@ -251,7 +251,7 @@ inline AiResult<EmbedReply> parse_embed_reply(Json body) {
         reply.embeddings.push_back(std::move(embedding));
     }
     reply.body = std::move(body);
-    return AiResult<EmbedReply>::ok(std::move(reply));
+    return AiResult<EmbedResponse>::ok(std::move(reply));
 }
 
 /// `openrouter_key` is set for calls that go directly to OpenRouter.
@@ -308,11 +308,11 @@ inline std::optional<AiError> check_options(const Json& body) {
 /// Closing the stream stops reads. The gateway can still charge for a completed call.
 class ChatStream {
     HttpStream stream_;
-    bool direct_ = false;
+    bool from_openrouter_ = false;
     bool done_ = false;
     std::map<uint64_t, ToolCall> tools_;
     std::string pending_;
-    ChatReply reply_;
+    ChatResponse reply_;
     using Next = AiResult<std::optional<std::string>>;
 
     Next fail(AiError error) {
@@ -340,7 +340,8 @@ class ChatStream {
 
 public:
     ChatStream() = default;
-    ChatStream(HttpStream stream, bool direct) : stream_(std::move(stream)), direct_(direct) {}
+    ChatStream(HttpStream stream, bool from_openrouter)
+        : stream_(std::move(stream)), from_openrouter_(from_openrouter) {}
 
     void close() {
         pending_.clear();
@@ -374,7 +375,7 @@ public:
             using detail::field;
             if (!chunk.is_object()) return fail(detail::upstream_error("Invalid chat event."));
             if (const auto& error = field(chunk, "error"); !error.is_null())
-                return fail(detail::reply_error(error, 502, direct_));
+                return fail(detail::reply_error(error, 502, from_openrouter_));
             reply_.usage = detail::chat_usage(chunk, reply_.usage);
             const auto& choices = field(chunk, "choices");
             if (!choices.is_array() || choices.empty()) continue;
@@ -398,14 +399,14 @@ public:
         return Next::ok(std::nullopt);
     }
 
-    /// Drain the remaining events and consume the assembled reply.
-    AiResult<ChatReply> reply() {
+    /// Drain the remaining events and consume the assembled response.
+    AiResult<ChatResponse> response() {
         while (!done_) {
             auto result = next();
-            if (result.is_err()) return AiResult<ChatReply>::err(result.unwrap_err());
+            if (result.is_err()) return AiResult<ChatResponse>::err(result.unwrap_err());
         }
         done_ = false;
-        return AiResult<ChatReply>::ok(std::move(reply_));
+        return AiResult<ChatResponse>::ok(std::move(reply_));
     }
 };
 
@@ -418,12 +419,12 @@ public:
         return ai;
     }
 
-    AiResult<ChatReply> chat(const ChatRequest& request) {
+    AiResult<ChatResponse> chat(const ChatRequest& request) {
         auto body = detail::chat_body(request);
-        if (auto error = detail::check_options(body)) return AiResult<ChatReply>::err(*error);
+        if (auto error = detail::check_options(body)) return AiResult<ChatResponse>::err(*error);
         auto reply = post("chat/completions", body);
-        return reply.is_ok() ? detail::parse_chat_reply(std::move(reply.unwrap()))
-                             : AiResult<ChatReply>::err(reply.unwrap_err());
+        return reply.is_ok() ? detail::parse_chat_response(std::move(reply.unwrap()))
+                             : AiResult<ChatResponse>::err(reply.unwrap_err());
     }
     AiResult<ChatStream> chat_stream(const ChatRequest& request) {
         using Result = AiResult<ChatStream>;
@@ -448,11 +449,11 @@ public:
         return Result::ok(ChatStream(std::move(stream), openrouter_key_.has_value()));
     }
 
-    AiResult<EmbedReply> embed(const EmbedRequest& request) {
+    AiResult<EmbedResponse> embed(const EmbedRequest& request) {
         auto body = detail::embed_body(request);
         auto reply = post("embeddings", body);
-        return reply.is_ok() ? detail::parse_embed_reply(std::move(reply.unwrap()))
-                             : AiResult<EmbedReply>::err(reply.unwrap_err());
+        return reply.is_ok() ? detail::parse_embed_response(std::move(reply.unwrap()))
+                             : AiResult<EmbedResponse>::err(reply.unwrap_err());
     }
 
 private:

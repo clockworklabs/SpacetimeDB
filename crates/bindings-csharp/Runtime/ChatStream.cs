@@ -49,7 +49,7 @@ public sealed partial class Ai
 public sealed class ChatStream : IDisposable
 {
     private readonly HttpStream stream;
-    private readonly bool direct;
+    private readonly bool fromOpenRouter;
     private readonly IEnumerator<string> events;
     private readonly SortedDictionary<
         int,
@@ -62,10 +62,10 @@ public sealed class ChatStream : IDisposable
     private bool done;
     private bool closed;
 
-    internal ChatStream(HttpStream stream, bool direct)
+    internal ChatStream(HttpStream stream, bool fromOpenRouter)
     {
         this.stream = stream;
-        this.direct = direct;
+        this.fromOpenRouter = fromOpenRouter;
         events = Events(stream).GetEnumerator();
     }
 
@@ -103,12 +103,12 @@ public sealed class ChatStream : IDisposable
     /// <summary>Read the next text fragment. A null value indicates completion.</summary>
     public Result<string?, AiError> ReadNext() => Ai.Call(Read);
 
-    /// <summary>Read any remaining events and return the assembled reply.</summary>
-    public Result<ChatReply, AiError> Reply() =>
+    /// <summary>Read any remaining events and return the assembled response.</summary>
+    public Result<ChatResponse, AiError> Response() =>
         Ai.Call(() =>
         {
             while (Read() is not null) { }
-            return new ChatReply
+            return new ChatResponse
             {
                 Text = text.Length > 0 ? text.ToString() : null,
                 ToolCalls =
@@ -140,7 +140,7 @@ public sealed class ChatStream : IDisposable
                     JsonNode.Parse(data) as JsonObject
                     ?? throw Ai.UpstreamError("Invalid chat event.");
                 if (last["error"] is not null)
-                    throw Ai.ReplyError(last["error"] as JsonObject, 502, direct);
+                    throw Ai.ReplyError(last["error"] as JsonObject, 502, fromOpenRouter);
                 usage = Ai.ChatUsageOf(last, usage);
                 var choice = (last["choices"] as JsonArray)?.FirstOrDefault() as JsonObject;
                 reason = Ai.StringOf(choice?["finish_reason"]) ?? reason;

@@ -198,7 +198,7 @@ test('chatStream decodes split characters and assembles tool calls and usage', (
   const stream = ai.chatStream({ model: 'a/b', messages: [user] });
   expect(stream[Symbol.iterator]().next().value).toBe('🌍');
   expect(close).not.toHaveBeenCalled();
-  expect(stream.reply()).toMatchObject({
+  expect(stream.response()).toMatchObject({
     text: '🌍',
     tool_calls: [{ id: 'a', name: 'test', arguments: '{}' }],
     finish_reason: 'tool_calls',
@@ -214,7 +214,7 @@ test('chatStream decodes split characters and assembles tool calls and usage', (
 test('a finish reason without [DONE] leaves the stream incomplete', () => {
   const { ai } = streamAi('data: {"choices":[{"finish_reason":"stop"}]}\n\n');
   expect(() =>
-    ai.chatStream({ model: 'a/b', messages: [user] }).reply()
+    ai.chatStream({ model: 'a/b', messages: [user] }).response()
   ).toThrow('Incomplete');
 });
 
@@ -230,7 +230,7 @@ test('direct streams use the developer key and release the body on break', () =>
     break;
   }
   expect(close).toHaveBeenCalledOnce();
-  expect(() => stream.reply()).toThrow('Incomplete');
+  expect(() => stream.response()).toThrow('Incomplete');
   expect(fetchStreaming).toHaveBeenCalledWith(
     'https://openrouter.ai/api/v1/chat/completions',
     expect.objectContaining({
@@ -266,11 +266,11 @@ test.each(fixtures)('chat stream fixture %#', fixture => {
   );
   const stream = ai.chatStream({ model: 'm', messages: [] });
   if (fixture.error) {
-    expect(() => stream.reply()).toThrow(
+    expect(() => stream.response()).toThrow(
       expect.objectContaining({ code: fixture.error })
     );
   } else {
-    const reply = stream.reply();
+    const reply = stream.response();
     if (fixture.text) {
       expect(reply.text).toBe(fixture.text);
       expect(reply.tool_calls).toEqual([

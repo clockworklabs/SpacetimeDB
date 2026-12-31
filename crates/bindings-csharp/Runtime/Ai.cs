@@ -36,12 +36,12 @@ public sealed class ChatMessage
         new() { Role = ChatRole.Assistant, Content = text };
 
     /// <summary>Send this back with the tool results.</summary>
-    public static ChatMessage FromReply(ChatReply reply) =>
+    public static ChatMessage FromResponse(ChatResponse response) =>
         new()
         {
             Role = ChatRole.Assistant,
-            Content = reply.Text,
-            ToolCalls = [.. reply.ToolCalls],
+            Content = response.Text,
+            ToolCalls = [.. response.ToolCalls],
         };
 
     public static ChatMessage ToolResult(string toolCallId, string text) =>
@@ -97,7 +97,7 @@ public readonly record struct ChatUsage(
     bool BillingPending = false
 );
 
-public sealed class ChatReply
+public sealed class ChatResponse
 {
     public string? Text { get; init; }
     public List<ToolCall> ToolCalls { get; init; } = [];
@@ -121,7 +121,7 @@ public readonly record struct EmbedUsage(
     bool BillingPending = false
 );
 
-public sealed class EmbedReply
+public sealed class EmbedResponse
 {
     public List<float[]> Embeddings { get; init; } = [];
     public EmbedUsage Usage { get; init; }
@@ -159,11 +159,11 @@ public sealed partial class Ai
     // An unset key must not send the call to the gateway, which charges energy.
     public Ai OpenRouter(string? apiKey) => new(http, apiKey ?? "");
 
-    public Result<ChatReply, AiError> Chat(ChatRequest request) =>
-        Call(() => ParseChatReply(Post("chat/completions", ChatBody(request))));
+    public Result<ChatResponse, AiError> Chat(ChatRequest request) =>
+        Call(() => ParseChatResponse(Post("chat/completions", ChatBody(request))));
 
-    public Result<EmbedReply, AiError> Embed(EmbedRequest request) =>
-        Call(() => ParseEmbedReply(Post("embeddings", EmbedBody(request))));
+    public Result<EmbedResponse, AiError> Embed(EmbedRequest request) =>
+        Call(() => ParseEmbedResponse(Post("embeddings", EmbedBody(request))));
 
     internal static Result<T, AiError> Call<T>(Func<T> call)
     {
@@ -223,10 +223,10 @@ public sealed partial class Ai
         throw ReplyError(error, response.StatusCode, openRouterKey is not null);
     }
 
-    internal static AiError ReplyError(JsonObject? error, ushort statusCode, bool direct)
+    internal static AiError ReplyError(JsonObject? error, ushort statusCode, bool fromOpenRouter)
     {
         var message = StringOf(error?["message"]) ?? "The AI call failed.";
-        if (direct)
+        if (fromOpenRouter)
         {
             // OpenRouter can report an error in a 200 reply. Its code is then the real status.
             var status = IsNumber(error?["code"]) ? error!["code"]!.GetValue<double>() : statusCode;
@@ -349,7 +349,7 @@ public sealed partial class Ai
         return body;
     }
 
-    private static ChatReply ParseChatReply(JsonNode? body)
+    private static ChatResponse ParseChatResponse(JsonNode? body)
     {
         var choice = ArrayOf(body, "choices")?.FirstOrDefault();
         if ((choice as JsonObject)?["message"] is not JsonObject message)
@@ -392,7 +392,7 @@ public sealed partial class Ai
         );
     }
 
-    private static EmbedReply ParseEmbedReply(JsonNode? body)
+    private static EmbedResponse ParseEmbedResponse(JsonNode? body)
     {
         var embeddings = ArrayOf(body, "data")?.Select(item => ArrayOf(item, "embedding")).ToList();
         if (

@@ -51,10 +51,10 @@ export type { JsonObject, JsonValue } from '../lib/reducers.ts';
 export type {
   Ai,
   ChatMessage,
-  ChatReply,
+  ChatResponse,
   ChatStream,
   ChatRequest,
-  EmbedReply,
+  EmbedResponse,
   EmbedRequest,
   Tool,
   ToolCall,

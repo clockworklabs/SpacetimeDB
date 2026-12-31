@@ -46,33 +46,33 @@ TEST_CASE(ai_tool_calls_go_back_into_the_conversation) {
     const std::string message =
         R"({"role":"assistant","content":null,"tool_calls":[)"
         R"({"id":"c1","type":"function","function":{"name":"f","arguments":"{\"a\":1}"}}]})";
-    auto reply = ai::detail::parse_chat_reply(json(
+    auto reply = ai::detail::parse_chat_response(json(
         R"({"choices":[{"message":)" + message + R"(,"finish_reason":"tool_calls"}],)"
         R"("usage":{"prompt_tokens":3,"completion_tokens":4,"energy_tev":0.25}})")).unwrap();
     ASSERT_TRUE(!reply.text);
     ASSERT_EQ(std::string("tool_calls"), reply.finish_reason);
     ASSERT_TRUE(reply.usage.prompt_tokens == 3 && reply.usage.completion_tokens == 4);
     ASSERT_EQ(0.25, reply.usage.energy_tev);
-    ASSERT_EQ(message, ai::detail::message_json(ChatMessage::from_reply(reply)).dump());
+    ASSERT_EQ(message, ai::detail::message_json(ChatMessage::from_response(reply)).dump());
 }
 
 TEST_CASE(ai_embeddings_must_be_numbers) {
     EmbedRequest request{.model = "e/m", .input = {"a"}, .dimensions = 2};
     ASSERT_EQ(std::string(R"({"model":"e/m","input":["a"],"dimensions":2})"), ai::detail::embed_body(request).dump());
 
-    auto reply = ai::detail::parse_embed_reply(
+    auto reply = ai::detail::parse_embed_response(
         json(R"({"data":[{"embedding":[0.5,1]}],"usage":{"prompt_tokens":2,"energy_tev":0.01}})")).unwrap();
     ASSERT_EQ((std::vector<float>{0.5f, 1.0f}), reply.embeddings.at(0));
     ASSERT_TRUE(reply.usage.prompt_tokens == 2 && reply.usage.energy_tev == 0.01);
     for (const char* bad : {"{}", R"({"data":[{}]})", R"({"data":[{"embedding":[0.5,null]}]})"}) {
-        ASSERT_TRUE(ai::detail::parse_embed_reply(json(bad)).is_err());
+        ASSERT_TRUE(ai::detail::parse_embed_response(json(bad)).is_err());
     }
 }
 
 TEST_CASE(ai_billing_can_finish_after_the_reply) {
-    auto chat = ai::detail::parse_chat_reply(
+    auto chat = ai::detail::parse_chat_response(
         json(R"({"choices":[{"message":{"content":"hi"}}],"usage":{"billing_pending":true}})")).unwrap();
-    auto embed = ai::detail::parse_embed_reply(
+    auto embed = ai::detail::parse_embed_response(
         json(R"({"data":[{"embedding":[1]}],"usage":{"billing_pending":true}})")).unwrap();
     ASSERT_TRUE(chat.usage.billing_pending && embed.usage.billing_pending);
 }
@@ -86,9 +86,9 @@ TEST_CASE(ai_errors_keep_their_code) {
     ASSERT_EQ(std::string("insufficient_quota"), refused.code);
     ASSERT_EQ(std::string("over the cap"), refused.message);
     ASSERT_EQ(std::string("upstream_error"), error(502, "<html>").code);
-    ASSERT_TRUE(ai::detail::parse_chat_reply(Json()).is_err());
+    ASSERT_TRUE(ai::detail::parse_chat_response(Json()).is_err());
 
-    auto negative = ai::detail::parse_chat_reply(
+    auto negative = ai::detail::parse_chat_response(
         json(R"({"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":-1,"completion_tokens":1e300}})")).unwrap();
     ASSERT_TRUE(negative.usage.prompt_tokens == 0 && negative.usage.completion_tokens == 0);
 }
@@ -186,7 +186,7 @@ TEST_CASE(ai_stream_cases) {
                 ASSERT_EQ(std::string("Hi 🌍"), fragment.unwrap().value());
                 if (split) ASSERT_TRUE(offset < events.size());
             }
-            auto answer = stream.reply();
+            auto answer = stream.response();
             if (test.contains("error")) {
                 ASSERT_TRUE(answer.is_err());
                 ASSERT_EQ(test["error"].get<std::string>(), answer.unwrap_err().code);
@@ -230,11 +230,11 @@ TEST_CASE(ai_rejects_invalid_utf8) {
 
 TEST_CASE(ai_rejects_wrong_json_types_without_trapping) {
     for (auto bad : {"42", "null", R"({"choices":[1]})", R"({"choices":[{"message":7}]})"}) {
-        ASSERT_TRUE(ai::detail::parse_chat_reply(json(bad)).is_err());
+        ASSERT_TRUE(ai::detail::parse_chat_response(json(bad)).is_err());
     }
     for (auto odd : {R"({"choices":[{"message":{"content":7,"tool_calls":7},"finish_reason":7}],"usage":7})",
                      R"({"choices":[{"message":{"tool_calls":[7,{"function":false}]}}]})"}) {
-        ASSERT_TRUE(!ai::detail::parse_chat_reply(json(odd)).unwrap().text);
+        ASSERT_TRUE(!ai::detail::parse_chat_response(json(odd)).unwrap().text);
     }
     events = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[null]}}]}\n\n"
              "data: {\"choices\":[7],\"usage\":7}\n\ndata: {\"choices\":[{\"delta\":7}]}\n\n";
@@ -249,7 +249,7 @@ TEST_CASE(ai_stream_closes_once) {
         auto opened = Ai{}.chat_stream({});
         auto stream = std::move(opened.unwrap());
         stream.close();
-        ASSERT_TRUE(stream.reply().is_err());
+        ASSERT_TRUE(stream.response().is_err());
     }
     ASSERT_EQ(before + 1, closes);
 }

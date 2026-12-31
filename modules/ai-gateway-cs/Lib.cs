@@ -23,7 +23,7 @@ public static partial class Module
         var parts = new JsonArray();
         while (stream.ReadNext().UnwrapOrThrow() is { } part)
             parts.Add((JsonNode)part);
-        var reply = stream.Reply().UnwrapOrThrow();
+        var reply = stream.Response().UnwrapOrThrow();
         var output = new JsonObject { ["parts"] = parts, ["text"] = reply.Text };
         if (tool)
         {

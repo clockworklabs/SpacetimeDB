@@ -32,12 +32,12 @@ impl Ai {
         }
     }
 
-    pub fn chat(&self, req: &ChatRequest) -> Result<ChatReply, AiError> {
-        parse_chat_reply(self.post("chat/completions", chat_body(req)?)?)
+    pub fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, AiError> {
+        parse_chat_response(self.post("chat/completions", chat_body(req)?)?)
     }
 
-    pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedReply, AiError> {
-        parse_embed_reply(self.post("embeddings", embed_body(req))?)
+    pub fn embed(&self, req: &EmbedRequest) -> Result<EmbedResponse, AiError> {
+        parse_embed_response(self.post("embeddings", embed_body(req))?)
     }
 
     /// Reads text as it arrives. The stream owns the response so you can commit between reads.
@@ -51,22 +51,22 @@ impl Ai {
             .map_err(|err| upstream_error(err.to_string()))?;
         let status = response.status();
         let body = response.into_body();
-        let direct = self.openrouter_key.is_some();
+        let from_openrouter = self.openrouter_key.is_some();
         if !status.is_success() {
             let mut bytes = Vec::new();
             for chunk in body {
                 bytes.extend_from_slice(&chunk.map_err(|err| upstream_error(err.to_string()))?);
             }
             let reply: Json = serde_json::from_slice(&bytes).unwrap_or_default();
-            return Err(reply_error(&reply["error"], status.as_u16(), direct));
+            return Err(reply_error(&reply["error"], status.as_u16(), from_openrouter));
         }
         Ok(ChatStream {
             body: Some(body),
-            direct,
+            from_openrouter,
             pending: Vec::new(),
             tools: BTreeMap::new(),
             done: false,
-            reply: ChatReply::default(),
+            reply: ChatResponse::default(),
         })
     }
 
@@ -98,9 +98,9 @@ impl Ai {
     }
 }
 
-fn reply_error(error: &Json, status: u16, direct: bool) -> AiError {
+fn reply_error(error: &Json, status: u16, from_openrouter: bool) -> AiError {
     let message = error["message"].as_str().unwrap_or("The AI call failed.");
-    if direct {
+    if from_openrouter {
         return openrouter_error(error["code"].as_u64().unwrap_or(status.into()), message);
     }
     AiError {
@@ -166,11 +166,11 @@ impl ChatMessage {
         Self::text(Role::Assistant, text)
     }
     /// Send this back with the tool results.
-    pub fn from_reply(reply: &ChatReply) -> Self {
+    pub fn from_response(response: &ChatResponse) -> Self {
         Self {
             role: Role::Assistant,
-            content: reply.text.clone().map(Content::Text),
-            tool_calls: reply.tool_calls.clone(),
+            content: response.text.clone().map(Content::Text),
+            tool_calls: response.tool_calls.clone(),
             tool_call_id: None,
         }
     }
@@ -207,7 +207,7 @@ pub enum ToolChoice {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct ChatReply {
+pub struct ChatResponse {
     pub text: Option<String>,
     pub tool_calls: Vec<ToolCall>,
     pub finish_reason: String,
@@ -233,7 +233,7 @@ pub struct EmbedRequest {
 }
 
 #[derive(Clone, Debug)]
-pub struct EmbedReply {
+pub struct EmbedResponse {
     pub embeddings: Vec<Vec<f32>>,
     pub usage: EmbedUsage,
     pub body: Json,
@@ -383,7 +383,7 @@ fn chat_usage(usage: &Json, previous: ChatUsage) -> ChatUsage {
     }
 }
 
-fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
+fn parse_chat_response(body: Json) -> Result<ChatResponse, AiError> {
     let choice = &body["choices"][0];
     let message = &choice["message"];
     if !message.is_object() {
@@ -391,7 +391,7 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     }
     let tool_calls = message["tool_calls"].as_array().into_iter().flatten();
     let usage = &body["usage"];
-    Ok(ChatReply {
+    Ok(ChatResponse {
         text: message["content"].as_str().map(str::to_owned),
         tool_calls: tool_calls
             .map(|call| ToolCall {
@@ -406,7 +406,7 @@ fn parse_chat_reply(body: Json) -> Result<ChatReply, AiError> {
     })
 }
 
-fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
+fn parse_embed_response(body: Json) -> Result<EmbedResponse, AiError> {
     let vector = |item: &Json| -> Option<Vec<f32>> {
         let numbers = item["embedding"].as_array()?.iter();
         numbers.map(|number| Some(number.as_f64()? as f32)).collect()
@@ -416,7 +416,7 @@ fn parse_embed_reply(body: Json) -> Result<EmbedReply, AiError> {
         .and_then(|data| data.iter().map(vector).collect())
         .ok_or_else(|| upstream_error("The provider returned no embeddings."))?;
     let usage = &body["usage"];
-    Ok(EmbedReply {
+    Ok(EmbedResponse {
         embeddings,
         usage: EmbedUsage {
             prompt_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
@@ -484,7 +484,7 @@ mod tests {
         let message = json!({ "role": "assistant", "content": null, "tool_calls": [
             { "id": "c1", "type": "function", "function": { "name": "f", "arguments": "{\"a\":1}" } }
         ] });
-        let reply = parse_chat_reply(json!({
+        let reply = parse_chat_response(json!({
             "choices": [{ "message": message, "finish_reason": "tool_calls" }],
             "usage": { "prompt_tokens": 3, "completion_tokens": 4, "energy_tev": 0.25 },
         }))
@@ -494,12 +494,12 @@ mod tests {
         assert_eq!(reply.tool_calls[0].arguments, r#"{"a":1}"#);
         assert_eq!((reply.usage.prompt_tokens, reply.usage.completion_tokens), (3, 4));
         assert_eq!(reply.usage.energy_tev, 0.25);
-        assert_eq!(message_json(&ChatMessage::from_reply(&reply)), message);
+        assert_eq!(message_json(&ChatMessage::from_response(&reply)), message);
     }
 
     #[test]
     fn embeddings_must_be_numbers() {
-        let reply = parse_embed_reply(json!({
+        let reply = parse_embed_response(json!({
             "data": [{ "embedding": [0.5, 1] }],
             "usage": { "prompt_tokens": 2, "energy_tev": 0.01 },
         }))
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(reply.embeddings, [[0.5, 1.0]]);
         assert_eq!((reply.usage.prompt_tokens, reply.usage.energy_tev), (2, 0.01));
         for data in [json!(null), json!([{}]), json!([{ "embedding": [0.5, null] }])] {
-            assert!(parse_embed_reply(json!({ "data": data })).is_err());
+            assert!(parse_embed_response(json!({ "data": data })).is_err());
         }
     }
 }

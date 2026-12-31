@@ -37,7 +37,7 @@ export type ToolCall = {
   arguments: string;
 };
 
-export type ChatReply = {
+export type ChatResponse = {
   text: string | null;
   tool_calls: ToolCall[];
   finish_reason: string;
@@ -56,7 +56,7 @@ export type EmbedRequest = {
   dimensions?: number;
   extra?: JsonObject;
 };
-export type EmbedReply = {
+export type EmbedResponse = {
   embeddings: number[][];
   usage: {
     prompt_tokens: number;
@@ -84,9 +84,9 @@ export class AiError extends Error {
 
 /** Throws {@link AiError}. */
 export interface Ai {
-  chat(req: ChatRequest): ChatReply;
+  chat(req: ChatRequest): ChatResponse;
   chatStream(req: ChatRequest): ChatStream;
-  embed(req: EmbedRequest): EmbedReply;
+  embed(req: EmbedRequest): EmbedResponse;
   /** Calls OpenRouter directly with your own key. These calls cost no energy. */
   openrouter(apiKey: string): Ai;
 }
@@ -190,9 +190,9 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
   }
 
   return Object.freeze({
-    chat(req: ChatRequest): ChatReply {
+    chat(req: ChatRequest): ChatResponse {
       const body = post('chat/completions', chatBody(req));
-      return chatReply(body);
+      return chatResponse(body);
     },
     chatStream(req: ChatRequest): ChatStream {
       const args = request('chat/completions', {
@@ -210,7 +210,7 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
         throw err;
       }
     },
-    embed({ extra, ...fields }: EmbedRequest): EmbedReply {
+    embed({ extra, ...fields }: EmbedRequest): EmbedResponse {
       const body = post('embeddings', { ...fields, ...extra });
       if (!Array.isArray(body?.data)) {
         throw new AiError(
@@ -235,9 +235,9 @@ export function makeAi(http: HttpClient, openrouterKey?: string): Ai {
   });
 }
 
-function replyError(error: any, status: number, direct: boolean) {
+function replyError(error: any, status: number, fromOpenrouter: boolean) {
   const message = string(error?.message) || 'The AI call failed.';
-  if (direct) {
+  if (fromOpenrouter) {
     return new AiError(
       openrouterErrorCode(number(error?.code) || status),
       'OpenRouter: ' + message
@@ -246,7 +246,7 @@ function replyError(error: any, status: number, direct: boolean) {
   return new AiError(string(error?.code) || 'upstream_error', message);
 }
 
-function chatReply(body: any): ChatReply {
+function chatResponse(body: any): ChatResponse {
   const choice = body?.choices?.[0];
   const message = choice?.message;
   if (!message) {
@@ -266,13 +266,16 @@ function chatReply(body: any): ChatReply {
 }
 
 export interface ChatStream extends Iterable<string> {
-  /** Read the rest of the stream and return the assembled reply. */
-  reply(): ChatReply;
+  /** Read the rest of the stream and return the assembled response. */
+  response(): ChatResponse;
   /** A loop break also closes the response. The gateway can still charge for a completed call. */
   close(): void;
 }
 
-function readChat(response: StreamingResponse, direct: boolean): ChatStream {
+function readChat(
+  response: StreamingResponse,
+  fromOpenrouter: boolean
+): ChatStream {
   const decoder = new TextDecoder();
   if (!response.ok) {
     let body = '';
@@ -285,10 +288,10 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
     } catch {
       // A proxy may return an HTML error page.
     }
-    throw replyError(error, response.status, direct);
+    throw replyError(error, response.status, fromOpenrouter);
   }
 
-  let reply: ChatReply | undefined;
+  let reply: ChatResponse | undefined;
   function* read() {
     let pending = '';
     let text: string | null = null;
@@ -319,7 +322,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
             return;
           }
           last = JSON.parse(data);
-          if (last.error) throw replyError(last.error, 502, direct);
+          if (last.error) throw replyError(last.error, 502, fromOpenrouter);
           usage = { ...usage, ...last.usage };
           const choice = last.choices?.[0];
           finish_reason = string(choice?.finish_reason) || finish_reason;
@@ -353,7 +356,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
       iterator.return();
       response.close();
     },
-    reply() {
+    response() {
       while (!iterator.next().done) {
         /* drain */
       }
@@ -364,7 +367,7 @@ function readChat(response: StreamingResponse, direct: boolean): ChatStream {
   };
 }
 
-function chatUsage(usage: any): ChatReply['usage'] {
+function chatUsage(usage: any): ChatResponse['usage'] {
   return {
     prompt_tokens: number(usage?.prompt_tokens),
     completion_tokens: number(usage?.completion_tokens),

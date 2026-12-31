@@ -1295,14 +1295,17 @@ fn ai_chat_stream_assembles_deltas_and_rejects_truncation() {
     };
     let mut stream = chat("data: [DONE]");
     assert_eq!(stream.next().unwrap().unwrap(), "hi");
-    let reply = stream.reply().unwrap();
+    let reply = stream.response().unwrap();
     assert_eq!(reply.text.as_deref(), Some("hi"));
     assert_eq!(reply.tool_calls[0].arguments, "{}");
     assert_eq!(reply.tool_calls[0].name, "get");
     assert!(reply.usage.billing_pending);
-    assert_eq!(chat("").reply().unwrap_err().code, "upstream_error");
+    assert_eq!(chat("").response().unwrap_err().code, "upstream_error");
     assert_eq!(
-        chat(r#"data: {"error":{"code":"timeout"}}"#).reply().unwrap_err().code,
+        chat(r#"data: {"error":{"code":"timeout"}}"#)
+            .response()
+            .unwrap_err()
+            .code,
         "timeout"
     );
 }
@@ -1348,7 +1351,7 @@ fn shared_chat_stream_cases() {
             .procedure_context_builder(TestAuth::internal())
             .http(move |_, _| Ok(Response::builder().body(Body::from(events.clone())).unwrap()))
             .build();
-        let reply = ctx.ai.chat_stream(&ChatRequest::default()).unwrap().reply();
+        let reply = ctx.ai.chat_stream(&ChatRequest::default()).unwrap().response();
         if let Some(error) = case["error"].as_str() {
             assert_eq!(reply.err().unwrap().code, error);
         } else {

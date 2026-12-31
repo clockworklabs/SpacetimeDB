@@ -26,7 +26,7 @@ public static partial class Module
             Model = "fake/model", Messages = [ChatMessage.User("hi")]
         }).UnwrapOrThrow();
         if (stream.ReadNext().UnwrapOrThrow() != "first") return "bad delta";
-        var reply = stream.Reply().UnwrapOrThrow();
+        var reply = stream.Response().UnwrapOrThrow();
         if (reply.Text != "first second" || reply.Usage.EnergyTev != 10 ||
             reply.Usage.PromptTokens != 3 || reply.ToolCalls[0].Arguments != "{}") return "bad reply";
         return reply.FinishReason;
@@ -51,7 +51,7 @@ SPACETIMEDB_PROCEDURE(std::string, complete, ProcedureContext ctx) {
     auto& stream = opened.unwrap();
     auto first = stream.next();
     if (first.is_err() || first.unwrap().value_or("") != "first") return std::string("bad delta");
-    auto result = stream.reply();
+    auto result = stream.response();
     if (result.is_err()) return result.unwrap_err().message;
     const auto& reply = result.unwrap();
     if (reply.text != "first second" || reply.usage.energy_tev != 10 ||
