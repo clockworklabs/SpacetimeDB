@@ -106,7 +106,6 @@ p {
   line-height: 1.45;
 }
 
-/* ============ the world IS the screen ============ */
 #gridViewport {
   position: fixed;
   inset: 0;
@@ -178,7 +177,6 @@ p {
   z-index: 2;
 }
 
-/* Mars surface terrain */
 .tile.regolith {
   background: #7a4229;
 }
@@ -294,7 +292,6 @@ p {
   }
 }
 
-/* structures + nature */
 .entity {
   position: absolute;
   left: 50%;
@@ -305,8 +302,6 @@ p {
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
   z-index: 2;
 }
-/* Chunky 2.5D objects: top-lit, sitting on the tile with a footprint + shadow. */
-/* Biodome: an isometric gridded glass shell (drawn as inline SVG). */
 .entity.dome {
   width: 82%;
   height: 78%;
@@ -321,7 +316,6 @@ p {
   overflow: visible;
 }
 
-/* Placed objects drawn as inline SVG (see ENTITY_SVG in app.ts). */
 .entity svg {
   width: 100%;
   height: 100%;
@@ -482,7 +476,6 @@ p {
   }
 }
 
-/* live cursors, positioned in world space so they pan/zoom with the map */
 #cursorLayer {
   position: absolute;
   inset: 0;
@@ -518,7 +511,6 @@ p {
   color: #120a07;
 }
 
-/* ============ floating HUD ============ */
 .hud {
   position: fixed;
   z-index: 10;
@@ -671,7 +663,6 @@ p {
   font-size: 15px;
 }
 
-/* share panel */
 .role-grid {
   display: grid;
   gap: 6px;
@@ -795,7 +786,6 @@ p {
   overflow: auto;
 }
 
-/* roster */
 .you-editor {
   display: flex;
   gap: 8px;
@@ -858,7 +848,6 @@ p {
   font-size: 12px;
 }
 
-/* toolbar */
 .toolbar {
   display: flex;
   align-items: stretch;
@@ -939,7 +928,6 @@ p {
   padding: 10px 16px;
 }
 
-/* log drawer */
 .drawer {
   position: fixed;
   right: 16px;
@@ -1002,7 +990,6 @@ p {
   font-size: 11.5px;
 }
 
-/* view controls */
 .view-controls {
   display: flex;
   align-items: center;
@@ -1065,7 +1052,6 @@ p {
   color: #ffb8b3;
 }
 
-/* access-removed overlay (holder) */
 .overlay {
   position: fixed;
   inset: 0;

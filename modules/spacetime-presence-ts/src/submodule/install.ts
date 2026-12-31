@@ -7,7 +7,7 @@ const SWEEP_INTERVAL_MICROS = 10n * 1_000_000n;
 
 type InstallCtx = ReducerCtx<InferSchema<typeof spacetimedb>>;
 
-/** Makes the caller the first presence administrator, seeds config, and schedules expiry sweeps. */
+/** Makes the caller the first administrator and starts the cleanup schedule. */
 export function install(ctx: InstallCtx) {
   if (ctx.db.presenceAdminIdentity.identity.find(ctx.sender) == null) {
     ctx.db.presenceAdminIdentity.insert({

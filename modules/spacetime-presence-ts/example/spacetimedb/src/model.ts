@@ -22,8 +22,7 @@ export const chatUser = table(
   }
 );
 
-// Clients see a user's status only through presence rows, which are removed
-// while the user is invisible.
+// Omits status, so an invisible user looks offline.
 export const chatUserProfile = t.object('ChatUserProfile', {
   userId: t.string(),
   displayName: t.string(),
@@ -50,8 +49,7 @@ export const serverMember = table(
   }
 );
 
-// Chat tables are scoped per-user via views below. Clients subscribe to the
-// `my_*` views; the underlying tables are private.
+// These tables are private. Clients read the `my_*` views.
 export const room = table(
   { name: 'room', public: false },
   {

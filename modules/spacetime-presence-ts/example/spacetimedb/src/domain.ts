@@ -61,7 +61,7 @@ export function ensureUser(tx: Tx, userId: string) {
   return row;
 }
 
-/** Publishes the user's global presence, or removes it while invisible. */
+/** Invisible users have no presence row. */
 export function updateGlobalPresence(
   tx: Tx,
   user: ReturnType<typeof ensureUser>

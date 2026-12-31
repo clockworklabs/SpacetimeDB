@@ -1140,7 +1140,6 @@ window.addEventListener('chat:data', e => {
     clearComposerTarget();
     closeThreadPanel();
   }
-  // Auto-pick a server when none is active and the user belongs to at least one.
   if (state.authenticated && state.activeServerId === null) {
     const mine = myServers();
     if (mine.length > 0) {
@@ -1346,7 +1345,6 @@ $('renameServerSubmitBtn')?.addEventListener('click', async () => {
   }
 });
 
-// Sidebar header dropdown (server menu)
 function toggleServerMenu(force) {
   const menu = $('serverMenu');
   if (!menu) return;

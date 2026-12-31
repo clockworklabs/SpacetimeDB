@@ -1,4 +1,3 @@
-// Key lifecycle and sweep checks against an in-memory database fake.
 import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
@@ -127,8 +126,7 @@ now += 2n * SECOND;
 assert.equal(verifyApiKey(tx, { key: shortLived.key }).reason, 'expired');
 assert.equal(db.apiKey.keyId.find(shortLived.keyId).status.tag, 'Expired');
 
-// Expired keys do not count toward the active-key limit, and creating a key
-// marks them Expired.
+// Expired keys do not count toward the active-key limit.
 for (let i = 0; i < 49; i++) create({ expiresInSeconds: 1 });
 now += 2n * SECOND;
 for (let i = 0; i < 49; i++) create();

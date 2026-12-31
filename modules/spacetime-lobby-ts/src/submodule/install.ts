@@ -3,7 +3,7 @@ import type { ReducerModuleCtx } from './schema.js';
 
 const SWEEP_INTERVAL_MICROS = 15n * 1_000_000n;
 
-/** Seeds the default config, makes the caller the first lobby administrator, and schedules cleanup. */
+/** Makes the caller the first administrator and starts the cleanup schedule. */
 export function install(ctx: ReducerModuleCtx) {
   if (ctx.db.lobbyConfig.singleton.find(true) == null) {
     ctx.db.lobbyConfig.insert({

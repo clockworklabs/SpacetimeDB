@@ -1,8 +1,5 @@
-// Scopes a share key can carry and the role each combination is shown as.
-// The module and the browser client both import this file.
+// Shared by the module and the browser client.
 
-// view is read; the three edit scopes are the granular powers a share link
-// can grant.
 export const SCOPE_VIEW = 'colony:view';
 export const SCOPE_TERRAFORM = 'colony:terraform';
 export const SCOPE_BUILD = 'colony:build';

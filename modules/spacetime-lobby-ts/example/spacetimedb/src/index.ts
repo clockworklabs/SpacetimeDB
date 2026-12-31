@@ -29,7 +29,6 @@ export { default } from './schema';
 export * from './views';
 
 const ONE_SECOND_MICROS = 1_000_000n;
-// A pilot who stays disconnected this long forfeits their unfinished duels.
 const DISCONNECT_GRACE_SECONDS = 30n;
 const SWEEP_INTERVAL_SECONDS = 5n;
 const SWEEP_BATCH = 200;
@@ -161,8 +160,7 @@ function ensurePilot(ctx: WriteCtx, subject: string) {
   return row;
 }
 
-// Every AI match uses one shared AI pilot and pool, so public views never
-// reveal which player is facing the AI. Its ship is picked per match.
+// One shared AI pilot, so public views never reveal who is facing the AI.
 function ensureAiPilot(ctx: WriteCtx) {
   const existing = ensurePilot(ctx, AI_SUBJECT);
   const ships = Object.values(ShipClass);
@@ -294,8 +292,7 @@ function refreshDuelStatus(ctx: WriteCtx, roomId: bigint) {
   return updated;
 }
 
-// Rolls come from the transaction's RNG, so a player cannot compute them
-// before submitting a maneuver.
+// Rolled inside the transaction, so a player cannot predict it.
 function roll(ctx: WriteCtx): number {
   return ctx.random.integerInRange(0, 9_999);
 }
@@ -404,8 +401,7 @@ function attackOnce(
   return updated;
 }
 
-// The AI picks from the RNG of the transaction that resolves the round, after
-// the player's choice is final, so the player cannot predict it.
+// Picked after the player commits, so the player cannot predict it.
 function ensureAiChoice(
   ctx: WriteCtx,
   roomId: bigint,
@@ -425,10 +421,7 @@ function ensureAiChoice(
   );
 }
 
-/**
- * Marks the duel won and finishes its lobby room. Ranked rooms report the
- * result so both ratings update; AI rooms close without a rating change.
- */
+// AI rooms close without a rating change.
 function finishDuel(
   ctx: WriteCtx,
   d: DuelRow,
@@ -460,7 +453,7 @@ function abandonDuel(ctx: WriteCtx, d: DuelRow, message: string): void {
   log(ctx, d.roomId, d.round, message);
 }
 
-// A pilot who left through the lobby forfeits before any later action.
+// Leaving the lobby room forfeits the duel.
 function settleForfeit(ctx: WriteCtx, d: DuelRow, resigning?: string): boolean {
   const room = duelRoom(ctx, d.roomId);
   if (!isOpenRoom(room)) {
@@ -672,7 +665,7 @@ function forfeitOpenDuels(ctx: WriteCtx, subject: string): void {
   }
 }
 
-// Queueing again forfeits any duel the player has not finished.
+// Queueing again forfeits an unfinished duel.
 export const findDuel = spacetimedb.reducer({}, ctx => {
   const subject = subjectFor(ctx);
   forfeitOpenDuels(ctx, subject);
@@ -687,15 +680,13 @@ export const findDuel = spacetimedb.reducer({}, ctx => {
   if (result.roomId !== undefined) ensureDuelForRoom(ctx, result.roomId);
 });
 
-// Falls back to an AI opponent only while the player has no open seat, so a
-// real match that formed just before the client's timer is kept.
+// Keeps a real match that formed just before the timer.
 export const fallbackToAi = spacetimedb.reducer({}, ctx => {
   const subject = subjectFor(ctx);
   if (hasOpenSeat(ctx, subject)) return;
   const p = ensurePilot(ctx, subject);
   const aiPilot = ensureAiPilot(ctx);
-  // Queueing in the AI pool replaces the player's public ticket. AI rooms
-  // close without a result, so the AI pool never gains ratings.
+  // AI rooms report no result, so this pool never gains ratings.
   lobby.joinRankedQueueForSubject(ctx.as.lobby, {
     pool: AI_DUEL_POOL,
     subject,
@@ -782,8 +773,7 @@ export const onConnect = spacetimedb.clientConnected(ctx => {
   ctx.db.pilotConnection.insert({ connectionId: ctx.connectionId, subject });
 });
 
-// When a pilot's last connection closes, a forfeit check runs after a grace
-// period, so reloading the page does not forfeit the duel.
+// The grace period lets a player reload the page.
 export const onDisconnect = spacetimedb.clientDisconnected(ctx => {
   if (ctx.connectionId) {
     ctx.db.pilotConnection.connectionId.delete(ctx.connectionId);
@@ -820,13 +810,8 @@ export const forfeitDisconnected = spacetimedb.reducer(
   }
 );
 
-/**
- * Reconciles unfinished duels with lobby changes made outside the duel
- * reducers, then deletes finished duels once the lobby's retention period
- * has passed:
- * - a room that closed or timed out abandons its duel
- * - a player who left an active room through `lobby.leave_room` forfeits
- */
+// Handles rooms that closed, timed out, or lost a player outside the duel
+// reducers.
 export const duelSweep = spacetimedb.reducer(
   { onSchedule: duelSweepTick },
   { arg: duelSweepTick.rowType },

@@ -131,7 +131,6 @@ export function permissionsFor(mode: AccessMode, scopes: string[]) {
   };
 }
 
-// Share roles: a small, honest set that maps straight onto scopes.
 export const ROLES: Array<{
   id: string;
   name: string;
@@ -220,8 +219,6 @@ export const REMOVE_GLYPH =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
 export const CLIENT_NATURE = new Set(['tree', 'shrub', 'boulder']);
 
-// A biodome drawn in 3/4 isometric perspective: a gridded glass shell (latitude
-// rings + meridians + top cap) on a short cylindrical base.
 export const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <path d="M6 71 A44 13 0 0 0 94 71 L94 79 A44 13 0 0 1 6 79 Z" fill="#aeb6bd" stroke="#20242a" stroke-width="1.6" stroke-linejoin="round"/>
   <ellipse cx="50" cy="71" rx="44" ry="13" fill="#ccd3d9" stroke="#20242a" stroke-width="1.6"/>
@@ -237,14 +234,11 @@ export const DOME_SVG = `<svg viewBox="0 0 100 96" xmlns="http://www.w3.org/2000
   <path d="M68 68 Q59 49 55.5 36.5" fill="none" stroke="#3a63c0" stroke-width="1.1"/>
 </svg>`;
 
-// Solid isometric objects, each sitting on a ground shadow.
 export const POD_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="podg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ecf1"/><stop offset="1" stop-color="#8a97a2"/></linearGradient></defs><ellipse cx="50" cy="86" rx="30" ry="7" fill="rgba(0,0,0,0.28)"/><path d="M28 84 V52 a22 22 0 0 1 44 0 V84 Z" fill="url(#podg)" stroke="#454f58" stroke-width="2.5" stroke-linejoin="round"/><path d="M28 70 H72" stroke="#454f58" stroke-width="1.6"/><circle cx="50" cy="47" r="9" fill="#bdf0ff" stroke="#2c8aab" stroke-width="2.2"/><circle cx="47" cy="44" r="3" fill="#ffffff" opacity="0.85"/><path d="M43 84 V75 a7 7 0 0 1 14 0 V84 Z" fill="#59646f"/></svg>`;
 
 export const SOLAR_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="52" cy="88" rx="24" ry="6" fill="rgba(0,0,0,0.25)"/><path d="M50 60 L50 85" stroke="#59636d" stroke-width="5"/><path d="M20 40 L66 30 L80 54 L34 64 Z" fill="#22437f" stroke="#5b86cc" stroke-width="2.4" stroke-linejoin="round"/><path d="M35.5 37 L49.5 58 M50 34.5 L64 55 M27 47 L73 42" stroke="#4066ad" stroke-width="1.5" fill="none"/></svg>`;
 
-// A few tree and boulder variants for natural variety; the variant is chosen
-// from the tile position so it is stable across renders and identical for
-// everyone viewing the colony.
+// Picked by tile position so every viewer sees the same one.
 export const TREE_SVGS = [
   `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="88" rx="20" ry="6" fill="rgba(0,0,0,0.25)"/><rect x="45" y="58" width="10" height="30" rx="3" fill="#6f4a29"/><rect x="45" y="58" width="4" height="30" rx="2" fill="#8a5f38"/><ellipse cx="50" cy="42" rx="27" ry="25" fill="#469a3f" stroke="#2f7a30" stroke-width="2"/><ellipse cx="42" cy="35" rx="11" ry="9" fill="#83d472" opacity="0.9"/></svg>`,
   `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="50" cy="90" rx="18" ry="5" fill="rgba(0,0,0,0.25)"/><rect x="45" y="74" width="10" height="16" rx="2" fill="#6f4a29"/><path d="M50 18 L67 48 L33 48 Z" fill="#57ac4d" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/><path d="M50 36 L72 66 L28 66 Z" fill="#4b9f43" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/><path d="M50 52 L77 80 L23 80 Z" fill="#3f8f3a" stroke="#2f7a30" stroke-width="1.5" stroke-linejoin="round"/></svg>`,

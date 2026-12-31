@@ -1,5 +1,3 @@
-/* Signed-in chat shell */
-
 .app:not(.signed-out) {
   background: var(--color-shade7);
   padding: 0 !important;
@@ -23,9 +21,6 @@ main.shell:not(.signed-out) {
   box-shadow: none !important;
 }
 
-/* Channel header sits across the top of (main + members), so toggling
-   member count keeps the header icons stable. chat-column is a
-   vertical stack: header on top, chat-body row underneath. */
 main.shell:not(.signed-out) > .chat-column {
   flex: 1 1 0;
   min-width: 0;
@@ -45,13 +40,10 @@ main.shell:not(.signed-out) > .chat-column > .chat-body > .main {
   min-width: 0;
 }
 
-/* Members toggle hides the panel under the header without affecting the
-   header layout. */
 main.shell:not(.signed-out) .members.collapsed {
   display: none !important;
 }
 
-/* ---- server rail (far-left, 72px) ---- */
 main.shell:not(.signed-out) > .rail {
   flex: 0 0 72px;
   background: var(--color-shade7);
@@ -221,7 +213,6 @@ main.shell:not(.signed-out) > .rail::-webkit-scrollbar {
   color: var(--color-n1);
 }
 
-/* ---- channel sidebar (240px) ---- */
 main.shell:not(.signed-out) > .sidebar {
   flex: 0 0 240px;
   background: var(--color-shade7);
@@ -281,7 +272,6 @@ main.shell:not(.signed-out) > .sidebar {
   background: var(--color-shade7);
 }
 
-/* Categories */
 .category > summary {
   list-style: none;
   cursor: pointer;
@@ -334,7 +324,6 @@ main.shell:not(.signed-out) > .sidebar {
   flex: 1;
 }
 
-/* Channel rows (Discord-tight) */
 .room-row {
   border: 1px solid transparent;
   display: flex;
@@ -387,7 +376,6 @@ main.shell:not(.signed-out) > .sidebar {
   font-size: 12px;
 }
 
-/* User panel at sidebar foot */
 main.shell:not(.signed-out) > .sidebar > .user-panel {
   height: 52px;
   background: rgba(0, 0, 0, 0.25);
@@ -498,7 +486,6 @@ main.shell:not(.signed-out) > .sidebar > .user-panel > #openAuthBtn {
   color: var(--color-n1);
 }
 
-/* ---- main chat area ---- */
 main.shell:not(.signed-out) .chat-body > .main {
   flex: 1;
   background: var(--color-shade7);
@@ -510,7 +497,6 @@ main.shell:not(.signed-out) .chat-body > .main {
   border: none;
 }
 
-/* Channel header */
 .channel-header {
   height: 48px;
   padding: 0 16px;
@@ -600,7 +586,6 @@ main.shell:not(.signed-out) .chat-body > .main {
   display: none;
 }
 
-/* Messages */
 main.shell:not(.signed-out) .chat-body > .main > .message-scroll {
   flex: 1;
   overflow-y: auto;
@@ -714,7 +699,6 @@ main.shell:not(.signed-out) .chat-body > .main > .message-scroll > .messages {
   color: var(--color-green);
 }
 
-/* Typing line */
 main.shell:not(.signed-out) .chat-body > .main > .typing {
   padding: 0 16px;
   height: 24px;
@@ -785,7 +769,6 @@ main.shell:not(.signed-out) .chat-body > .main > .typing {
   display: none;
 }
 
-/* Composer */
 main.shell:not(.signed-out) .chat-body > .main > .composer {
   padding: 0 16px 24px;
   background: var(--color-shade7);
@@ -1037,7 +1020,6 @@ main.shell:not(.signed-out) .chat-body > .main > .composer.hidden {
   border-color: var(--color-n4);
 }
 
-/* Members panel */
 main.shell:not(.signed-out) .chat-body > .members {
   flex: 0 0 240px;
   background: var(--color-shade7);
@@ -1047,7 +1029,6 @@ main.shell:not(.signed-out) .chat-body > .members {
   display: none;
 }
 
-/* Auto-hide the chat shell sections during the anon (signed-out) view */
 main.shell.signed-out > .rail,
 main.shell.signed-out > .sidebar,
 main.shell.signed-out > .chat-column,
@@ -1056,8 +1037,7 @@ main.shell.signed-out > .members {
   display: none;
 }
 
-/* Cover the interface until restoreSession resolves to keep valid sessions
-   from flashing the login card. */
+/* Keeps a valid session from flashing the login card. */
 .boot-splash {
   position: fixed;
   inset: 0;
@@ -1100,7 +1080,6 @@ main.shell.signed-out > .members {
   display: none !important;
 }
 
-/* Channel-header overlay panels (pinned messages / search results) */
 main.shell:not(.signed-out) .chat-body > .main {
   position: relative;
 }
@@ -1375,7 +1354,6 @@ main.shell:not(.signed-out) .chat-body > .main {
   margin-left: 6px;
 }
 
-/* Search input is a fixed-width inline field (no awkward expand) */
 .search-submit {
   background: transparent;
   border: none;

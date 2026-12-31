@@ -8,7 +8,7 @@ export function chebyshev(a: Coord, b: Coord): number {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
-// Hex axial distance. (q,r) stored as (x,y).
+// Axial coordinates: q is x and r is y.
 export function hexDistance(a: Coord, b: Coord): number {
   return (
     (Math.abs(a.x - b.x) +

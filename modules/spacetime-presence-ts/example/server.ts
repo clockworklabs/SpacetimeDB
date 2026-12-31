@@ -26,8 +26,7 @@ function loadEnv(pathname: string, override: boolean): void {
   }
 }
 
-// Shared env supplies secrets; example-local env supplies app defaults.
-// Blank placeholders in the example .env should not erase shared secrets.
+// Blank values in the example .env must not erase shared secrets.
 loadEnv(path.resolve(__dirname, '..', '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '..', '.env'), false);
 loadEnv(path.resolve(__dirname, '.env'), true);
@@ -86,10 +85,7 @@ function setAuthConfig(privateKeyPem: string | undefined): boolean {
   return result.status === 0;
 }
 
-// The signing key keys every session token and one-time token, so it is
-// generated here rather than inside the module. Without a configured key the
-// database keeps the key it already stores; after a fresh publish a new one
-// is generated.
+// Without a configured key the database keeps the one it already stores.
 function configureAuthFromEnv(): void {
   const pem = configuredPem(process.env.AUTH_ES256_PRIVATE_KEY_PEM);
   if (setAuthConfig(pem)) return;

@@ -44,7 +44,6 @@ let arenaSignature = '';
 let animatedRound = -1;
 const prevVitals = new Map<string, { hull: number; shields: number }>();
 
-// Maneuver cards appear on hover or focus for elements with [data-maneuver-id].
 function registerTooltipHandlers(): void {
   const tip = $('tooltip');
   let current: Element | null = null;
@@ -211,7 +210,7 @@ function errorMessage(err: unknown): string {
   return message;
 }
 
-// Suppress expected leave and teardown errors after a duel or room has ended.
+// Leaving an ended duel or a closed room can fail.
 function isBenignDuelError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return /room_closed|not_in_room|room_not_found|duel_not_ready|not_active/i.test(
@@ -551,7 +550,6 @@ async function forfeitActiveDuel(): Promise<void> {
   try {
     await requireConn().reducers.leaveDuel({ roomId: room.roomId });
   } catch (err) {
-    // Surface only actionable errors while leaving a room that may already be closed.
     if (!isBenignDuelError(err)) showToast(errorMessage(err), 'error');
   }
 }
@@ -785,7 +783,7 @@ function renderArena(): void {
     return;
   }
 
-  // Rebuild cards only when the combatant set changes, so HP bars can animate in place.
+  // Keep the cards when the pilots are the same, so HP bars animate.
   const round = duel?.round ?? 0;
   const signature = `${duel?.roomId ?? ''}:${combatants.map(c => c.subject).join('|')}`;
   if (signature !== arenaSignature) {
@@ -803,7 +801,7 @@ function renderArena(): void {
     !!duel &&
     (duel.status.tag === 'Complete' || duel.status.tag === 'Abandoned');
 
-  // Animate a freshly resolved round before applying the new bar values.
+  // Animate before the new bar values apply.
   if (duel && round > animatedRound) {
     animateRound(host, duel, combatants, round);
     animatedRound = round;

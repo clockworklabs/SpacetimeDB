@@ -34,9 +34,6 @@ const consoleSendMail: auth.SendMailFn = (_ctx, params) => {
   );
 };
 
-// Chat presence states. The presence-ts submodule's presence_entry.status
-// stays a free-form string (the submodule is consumer-agnostic); chat_user
-// pins down the exact set of values this app supports.
 import { chatUserStatus, message } from './model';
 import {
   ACTIVITY_WINDOW_MICROS,
@@ -284,8 +281,7 @@ export const joinRoom = spacetimedb.reducer(
   }
 );
 
-// Room admins add server members to a room; this is how private rooms gain
-// members.
+// Private rooms gain members only through this reducer.
 export const addRoomMember = spacetimedb.reducer(
   { roomId: t.u64(), userId: t.string() },
   (ctx, args) => {
@@ -831,9 +827,7 @@ export const authEmailVerify = spacetimedb.httpHandler((ctx, req) =>
   authHttp.emailVerify(ctx.as.auth, req)
 );
 
-// Attachments are readable by their owner and by members of the room they
-// were posted in; the request's session cookie or bearer token identifies the
-// caller.
+// Allows the owner and members of the room where the file was posted.
 export const fileServe = spacetimedb.httpHandler((ctx, req) => {
   const userId = ctx.withTx(tx => auth.requestUserId(tx.as.auth, req));
   return files.serveFile(

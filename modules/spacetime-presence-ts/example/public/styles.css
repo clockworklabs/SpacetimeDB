@@ -1,7 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
 :root {
-  /* Tokens match spacetime-web/spacetimedb.com/app/styles/variables.css */
   --font-inter: 'Inter Variable', 'Inter', sans-serif;
   --font-source: 'Source Code Pro Variable', 'Source Code Pro', monospace;
   --font-ibm: 'IBM Plex Mono', monospace;
@@ -263,11 +262,6 @@ select:focus {
   border-color: var(--color-green);
 }
 
-/* Buttons match spacetimedb.com Button.module.css:
-   default (tertiary) = shade7 bg, n2 text, shade4 hover bg, green active text
-   primary  = n3 bg, n8 text, white hover bg, green active bg
-   secondary = transparent bg, shade1 border, green-on-active text
-   ghost / text = transparent bg, green text, shade5 hover bg */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -453,7 +447,6 @@ select:focus {
   height: 18px;
   display: inline-block;
 }
-/* Chunk-start rows carry timestamps. */
 .edited-tag {
   color: var(--color-n4);
   font-size: 10px;

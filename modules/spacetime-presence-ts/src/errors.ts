@@ -1,4 +1,3 @@
-/** SenderError codes thrown by the presence reducers, procedures, and helpers. */
 export const errors = {
   notAuthorized: 'presence.not_authorized',
   cannotRemoveLastAdmin: 'presence.cannot_remove_last_admin',

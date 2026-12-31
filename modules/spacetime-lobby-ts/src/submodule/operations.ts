@@ -51,7 +51,7 @@ export type JoinQueueArgs = {
 };
 
 export type JoinRankedQueueArgs = Omit<JoinQueueArgs, 'matchSize'> & {
-  /** Rating pool the result updates. Defaults to `pool`. */
+  /** Defaults to `pool`. */
   ratingPool?: string | undefined;
 };
 
@@ -324,7 +324,7 @@ function enqueue(
   return { ticketId, roomId: ticket?.roomId };
 }
 
-/** Queues `subject` for an unranked match, replacing its queued ticket. */
+/** Replaces the subject's queued ticket. */
 export function joinQueueForSubject(
   ctx: WriteCtx,
   args: JoinQueueArgs
@@ -332,10 +332,7 @@ export function joinQueueForSubject(
   return enqueue(ctx, args);
 }
 
-/**
- * Queues `subject` for a ranked two-player match.
- * Rating pools appear on the public leaderboard, so only the host chooses them.
- */
+/** Rating pools are public, so do not let clients choose one. */
 export function joinRankedQueueForSubject(
   ctx: WriteCtx,
   args: JoinRankedQueueArgs
@@ -372,11 +369,7 @@ function applyResultRow(
   return next;
 }
 
-/**
- * Records the result of an active ranked room, updates both Elo ratings, and
- * closes the room. The host determines the winner from its own game state;
- * seats that left still receive the result.
- */
+/** The host must determine the winner. Seats that left still get the result. */
 export function reportMatchResult(
   ctx: WriteCtx,
   args: ReportMatchResultArgs
@@ -457,7 +450,7 @@ export function cancelTicketForSubject(
   });
 }
 
-/** Marks `subject`'s reserved seat joined. The room activates once every seat joins. */
+/** The room activates once every seat joins. */
 export function joinRoomForSubject(ctx: WriteCtx, args: RoomSubjectArgs): void {
   const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
@@ -494,9 +487,8 @@ export function joinRoomForSubject(ctx: WriteCtx, args: RoomSubjectArgs): void {
 }
 
 /**
- * Marks `subject`'s seat left. Leaving a ready room abandons it. An active
- * room stays active, so the host can still report its result, until every
- * seat has left.
+ * Leaving a ready room abandons it. An active room stays open for its result
+ * until every seat has left.
  */
 export function leaveRoomForSubject(
   ctx: WriteCtx,
@@ -523,7 +515,7 @@ export function leaveRoomForSubject(
   }
 }
 
-/** Closes a room without a result. Use `reportMatchResult` to finish a ranked match. */
+/** Records no result. For ranked matches, use `reportMatchResult`. */
 export function closeRoom(ctx: WriteCtx, roomId: bigint): void {
   const room = ctx.db.lobbyRoom.roomId.find(roomId);
   if (!room) fail(errors.roomNotFound);
@@ -554,11 +546,6 @@ function deleteRoom(ctx: WriteCtx, room: RoomRow): void {
   ctx.db.lobbyRoom.delete(room);
 }
 
-/**
- * One bounded pass: expires tickets, retries ranked pools whose rating bands
- * have widened, times out rooms, and deletes finished rows after retention.
- * Runs on the schedule `install` creates.
- */
 export function sweep(ctx: WriteCtx): void {
   const config = getConfig(ctx);
 

@@ -272,9 +272,6 @@ function setActiveMatch(matchId: bigint | null): void {
     return;
   }
 
-  // Per-active-match subscription for the grid entities and cell states in
-  // this match's grid, plus the player_unit rows for this match. The match
-  // row + unit_type rows + auth_user rows are already in the global sub.
   matchSub = currentConn
     .subscriptionBuilder()
     .onApplied(() => emitGridState())
@@ -305,8 +302,7 @@ function registerRowCallbacks(connection: DbConnection): void {
     t.onUpdate(() => emitGridState());
     t.onDelete(() => emitGridState());
   }
-  // The server writes one ai_turn_log row per AI turn. Animate new turns in
-  // the active match, not rows delivered by the initial subscription.
+  // Skip rows delivered by the initial subscription.
   const onAiTurn = (ctx: EventContext, row: AiTurnLog) => {
     if (ctx.event.tag !== 'SubscribeApplied' && row.matchId === activeMatchId) {
       emitAppEvent('grid:ai-events', { events: row.events });
@@ -332,8 +328,7 @@ function subscribeToTables(connection: DbConnection): SubscriptionHandle {
     ]);
 }
 
-// Throws if connecting or auth.linkConnection fails. A failed link leaves the
-// user signed out with the error shown on the auth panel.
+// Throws if linking fails, which leaves the user signed out.
 async function bindSession(
   token: string,
   user: AuthUser,
@@ -352,7 +347,6 @@ async function bindSession(
 
     globalSub = subscribeToTables(conn);
 
-    // Re-open per-match subscription if a match was active before reconnect.
     const previousActive = activeMatchId;
     activeMatchId = null;
     matchSub = null;
@@ -489,7 +483,6 @@ async function main(): Promise<void> {
     },
     attackUnit: (attackerId, targetId) =>
       requireConn().reducers.attackUnit({ attackerId, targetId }),
-    // The server schedules the AI's turn when its seat becomes active.
     endTurn: matchId => requireConn().reducers.endTurn({ matchId }),
     getCellsInRange: async (gridId, originX, originY, maxCost) => {
       const r = await requireConn().procedures.getCellsInRange({

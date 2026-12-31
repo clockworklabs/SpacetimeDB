@@ -76,8 +76,7 @@ function myThreadIds(
   return out;
 }
 
-// The caller and everyone who shares a server with them. Room members are
-// always members of the room's server.
+// Room members always belong to the room's server.
 function myVisibleUserIds(ctx: ViewCtx<DbSchema>): Set<string> {
   const out = new Set<string>();
   const userId = callerUserId(ctx);
@@ -113,7 +112,6 @@ export function registerChatViews(spacetimedb: SpacetimeDb) {
     }
   );
 
-  // Servers a signed-in caller can join.
   const serverDirectory = spacetimedb.view(
     { name: 'server_directory', public: true },
     t.array(server.rowType),
@@ -177,8 +175,7 @@ export function registerChatViews(spacetimedb: SpacetimeDb) {
     }
   );
 
-  // Joined rooms plus the public rooms of the caller's servers, which the
-  // caller can join.
+  // Includes public rooms the caller can join.
   const myRooms = spacetimedb.view(
     { name: 'my_rooms', public: true },
     t.array(room.rowType),

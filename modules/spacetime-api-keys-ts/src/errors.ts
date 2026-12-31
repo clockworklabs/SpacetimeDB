@@ -1,4 +1,3 @@
-/** SenderError codes thrown by the API key reducers, procedures, and helpers. */
 export const errors = {
   notAuthorized: 'api_keys.not_authorized',
   cannotRemoveLastAdmin: 'api_keys.cannot_remove_last_admin',

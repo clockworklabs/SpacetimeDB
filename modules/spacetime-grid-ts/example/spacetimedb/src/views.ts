@@ -12,9 +12,6 @@ import {
 } from './schema';
 export { default } from './schema';
 
-// Per-match scoping. Caller sees matches they participate in, the grid
-// state for those matches, and other seats' participant rows so the lobby
-// can render opponent names. Other matches are invisible.
 function callerUserId(ctx: ViewCtx<Schema>): string | undefined {
   return ctx.db.auth.authConnectionBinding.stdbIdentity.find(ctx.sender)
     ?.userId;
@@ -136,8 +133,6 @@ export const myAiTurns = spacetimedb.view(
   }
 );
 
-// Discriminator for actor_directory rows. User = real auth_user; Npc =
-// npc_actor row (built-in opponents).
 const actorKind = t.enum('ActorKind', ['User', 'Npc']);
 const ActorKind = {
   User: { tag: 'User' as const },
@@ -168,8 +163,7 @@ function visibleActorIds(ctx: ViewCtx<Schema>): Set<string> {
   return ids;
 }
 
-// Safe profile fields for actors the caller can currently encounter: the
-// caller, participants in their matches, and hosts of joinable matches.
+// Only players in the caller's matches and hosts of open matches.
 export const actorDirectory = spacetimedb.view(
   { name: 'actor_directory', public: true },
   t.array(
@@ -207,8 +201,7 @@ export const actorDirectory = spacetimedb.view(
   }
 );
 
-// Public discovery of joinable matches. Anyone signed in can see Waiting
-// matches and call join_match.
+// Visible to anyone signed in.
 export const lobbyOpenMatches = spacetimedb.view(
   { name: 'lobby_open_matches', public: true },
   t.array(

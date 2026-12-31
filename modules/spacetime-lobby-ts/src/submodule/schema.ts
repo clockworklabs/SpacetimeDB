@@ -67,11 +67,11 @@ const lobbyConfigColumns = {
   singleton: t.bool().primaryKey(),
   defaultTicketTtlSeconds: t.u32(),
   maxMatchSize: t.u32(),
-  /** Ready rooms whose seats are not all joined by then are abandoned. */
+  /** Ready rooms are abandoned after this. */
   readyTimeoutSeconds: t.u32(),
-  /** Active rooms the host has not closed by then are abandoned. */
+  /** Active rooms are abandoned after this. */
   activeTimeoutSeconds: t.u32(),
-  /** Finished tickets, rooms, seats, and results are deleted after this. */
+  /** Finished rows are deleted after this. */
   retentionSeconds: t.u32(),
   updatedAt: t.timestamp(),
   rankedSweepAfter: t.option(t.string()).default(undefined),
@@ -225,7 +225,7 @@ const lobbyRoomColumns = {
   pool: t.string(),
   status: roomStatus,
   capacity: t.u32(),
-  /** Set on ranked rooms: the rating pool their result updates. */
+  /** Set on ranked rooms only. */
   ratingPool: t.option(t.string()),
   createdAt: t.timestamp(),
   updatedAt: t.timestamp(),

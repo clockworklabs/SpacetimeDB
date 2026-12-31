@@ -37,8 +37,7 @@ export const worldEvent = table(
   }
 );
 
-// The key each holder connection joined a colony with. memberKey is
-// `${identity hex}/${colony owner subject}`.
+// memberKey is `${identity hex}/${colony owner subject}`.
 export const colonyMember = table(
   { name: 'colony_member', public: false },
   {

@@ -1,6 +1,4 @@
-// Owner is passed explicitly so the submodule is identity-scheme-agnostic.
-// Each helper runs inside the caller's transaction: pass `ctx.as.grid` from a
-// reducer or `tx.as.grid` inside a procedure's `withTx`.
+// Pass `ctx.as.grid` from a reducer, or `tx.as.grid` inside `withTx`.
 import {
   t,
   SenderError,
@@ -129,7 +127,7 @@ export function deleteGrid(
   tx.db.grid.delete(grid);
 }
 
-// cost<=0 blocks, cost==defaultCost removes the sparse row.
+// A cost of 0 or less blocks. The default cost removes the row.
 export const setCellCostParams = {
   gridId: t.u64(),
   x: t.i32(),
@@ -212,7 +210,6 @@ export const removeEntityParams = {
   entityId: t.u64(),
 };
 
-/** Deletes an owned entity. */
 export function removeEntity(
   tx: ReducerModuleCtx,
   args: InferTypeOfParams<typeof removeEntityParams>,
@@ -230,8 +227,7 @@ export const moveEntityParams = {
   toY: t.i32(),
 };
 
-// Moves one step to an adjacent cell that is not blocked by terrain or by
-// another blocking entity. A diagonal step needs both cells beside it open.
+// A diagonal step needs both cells beside it open.
 export function moveEntity(
   tx: ReducerModuleCtx,
   args: InferTypeOfParams<typeof moveEntityParams>,
@@ -349,7 +345,7 @@ export function cellsInRange(
   };
 }
 
-// Owner mode restricts every operation to the grid owner.
+// Owner mode allows only the grid owner.
 function requireGrid(
   tx: ReducerModuleCtx,
   gridId: bigint,
@@ -454,7 +450,7 @@ function upsertCellState(
   });
 }
 
-// Cache only the cells visited by this search.
+// Caches only the cells this search visits.
 function costLookup(tx: ReducerModuleCtx, grid: GridRow): (c: Coord) => number {
   const costs = new Map<string, number>();
   return c => {

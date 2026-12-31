@@ -1,4 +1,3 @@
-// Queue and room lifecycle checks against an in-memory database fake.
 import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
@@ -227,7 +226,7 @@ for (const existing of [false, true]) {
   assert.equal(pilot.db.duel.roomId.find(roomId).winnerSubject, 'carol');
 }
 
-// Expired tickets never match, and the TTL sets the expiry.
+// Expired tickets never match.
 at(100);
 const first = joinQueueForSubject(tx, {
   pool: 'arena',

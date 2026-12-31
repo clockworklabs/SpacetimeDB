@@ -1,4 +1,3 @@
-// Grid helper checks against an in-memory table fake.
 import assert from 'node:assert/strict';
 import { Timestamp } from 'spacetimedb';
 import {

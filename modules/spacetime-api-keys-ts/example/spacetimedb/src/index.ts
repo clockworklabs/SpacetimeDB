@@ -42,7 +42,7 @@ const PRESENCE_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 export default spacetimedb;
 
-// Surface terrain. regolith is the default (no row); the rest are stored.
+// The default terrain has no row.
 const DEFAULT_TERRAIN = 'regolith';
 const terrainCost: Record<string, number> = {
   rock: 0,
@@ -52,8 +52,6 @@ const terrainCost: Record<string, number> = {
 };
 const validTerrain = new Set([DEFAULT_TERRAIN, ...Object.keys(terrainCost)]);
 
-// Placeable objects. Structures are gated by colony:build, nature by
-// colony:plant, so a build-only and a plant-only key are visibly different.
 const STRUCTURE_KINDS = new Set(['dome', 'pod', 'solar', 'road']);
 const NATURE_KINDS = new Set(['tree', 'shrub', 'boulder']);
 
@@ -167,8 +165,7 @@ function insertEvent(
     createdAt: tx.timestamp,
   });
 
-  // Allowed and rejected events are retained separately, so rejected attempts
-  // cannot push real activity out of the feed.
+  // Rejected attempts must not push real activity out of the feed.
   const rows = [...tx.db.worldEvent.ownerSubject.filter(ownerSubject)].filter(
     row => row.allowed === allowed
   );
@@ -207,7 +204,6 @@ function upsertTerrain(
   if (!validTerrain.has(terrain))
     throw new SenderError(`world.invalid_terrain:${terrain}`);
   const existing = findCell(tx, gridId, x, y);
-  // Regolith is the bare surface, so painting it clears the cell row.
   if (terrain === DEFAULT_TERRAIN) {
     if (existing) tx.db.grid.cellState.delete(existing);
     return;
@@ -217,9 +213,7 @@ function upsertTerrain(
   else tx.db.grid.cellState.insert({ id: 0n, gridId, x, y, cost, terrain });
 }
 
-// Core mutations shared by the owner reducers and the scoped
-// HTTP routes. keyPrefix is '' for native owner edits, or the key prefix
-// for share-key edits (for the activity feed).
+// `keyPrefix` is empty for owner edits.
 
 function doTerraform(
   tx: Tx,
@@ -265,9 +259,7 @@ function doBuild(
   const w = ensureWorldTx(tx, ownerSubject);
   const occupant = findEntityAt(tx, w.gridId, x, y);
   if (occupant) {
-    // Dragging a road into an existing road merges the connection into it (so
-    // adjacent existing roads link when you drag between them); anything else
-    // on the cell blocks the build.
+    // Dragging a road into an existing road links them.
     if (kind === 'road' && occupant.kind === 'road') {
       const merged = mergeRoadMask(occupant.label ?? '', label ?? '');
       if (merged !== (occupant.label ?? '')) {
@@ -281,8 +273,7 @@ function doBuild(
     }
     throw new SenderError(`world.cell_occupied:${x},${y}`);
   }
-  // Roads carry a connection mask (which sides link) in label, computed as you
-  // draw and reduced to the n/e/s/w letters; other structures store their kind.
+  // A road stores which sides link, as n/e/s/w letters.
   const entity = tx.db.grid.gridEntity.insert({
     id: 0n,
     gridId: w.gridId,
@@ -405,9 +396,8 @@ function readWorldSnapshot(tx: Tx, ownerSubject: string) {
   };
 }
 
-// Denials that prove the caller holds the real key. Wrong or unknown secrets
-// are left out of the owner's feed, since anyone who has seen a key prefix
-// could otherwise fill it.
+// Only denials that prove the caller holds the real key. Otherwise anyone who
+// saw a key prefix could fill the feed.
 const LOGGED_DENIALS = new Set(['revoked', 'expired', 'scope_denied']);
 
 function verifyKey(
@@ -423,8 +413,7 @@ function verifyKey(
     action,
   });
   if (!result.allowed) {
-    // verifyApiKey does not return the owner of a denied key, so the feed
-    // owner is looked up from the key row by its prefix.
+    // verifyApiKey does not return the owner of a denied key.
     const ownerSubject =
       LOGGED_DENIALS.has(result.reason) && result.prefix
         ? tx.db.apiKeys.apiKey.prefix.find(result.prefix)?.ownerSubject
@@ -554,13 +543,7 @@ export const clear = spacetimedb.reducer(
   }
 );
 
-// Presence includes the live roster and mouse cursors. Subject is derived from
-// the caller identity to prevent spoofing. Scope is the colony id, so presence is
-// per-colony. cx/cy are fractional tile coordinates.
-
-// A holder browser opens a colony by sending its share key here over its
-// SpacetimeDB connection. The membership row lets presenceHeartbeat derive the
-// holder's role from that key on every beat.
+// presenceHeartbeat derives the role from the key saved here.
 export const joinColony = spacetimedb.procedure(
   { key: t.string() },
   t.object('JoinColonyResult', {
@@ -569,8 +552,7 @@ export const joinColony = spacetimedb.procedure(
     scopes: t.array(t.string()),
   }),
   (ctx, args) => {
-    // A denial returns from the transaction so its usage row and feed event
-    // commit, then fails the call.
+    // Return the denial so its usage row and feed event commit.
     const out = ctx.withTx(tx => {
       const auth = verifyKey(tx, args.key.trim(), SCOPE_VIEW, 'join');
       if (!auth.allowed) return { error: auth.reason };
@@ -598,9 +580,6 @@ export const joinColony = spacetimedb.procedure(
   }
 );
 
-// The owner is shown as Owner. A holder must have joined this colony with a
-// key that is still active, unexpired, and not rotated; its role comes from
-// that key's scopes.
 function presenceRole(ctx: Tx, scope: string): string {
   const subject = senderSubject(ctx);
   if (subject === scope) return 'Owner';
@@ -666,12 +645,6 @@ export const presenceHeartbeat = spacetimedb.reducer(
   }
 );
 
-// Reads. world and world_event are public tables the client subscribes to
-// with a WHERE on the colony id. The grid and presence submodules' tables are
-// reached through these public projection views, filtered by grid_id or
-// colony id. A holder learns the colony id (owner subject) from verifyApiKey,
-// then the grid id from the world row.
-
 function allGridIds(ctx: ReadCtx): Set<bigint> {
   const ids = new Set<bigint>();
   for (const w of ctx.db.world.iter()) ids.add(w.gridId);
@@ -731,9 +704,6 @@ export const colonyPresence = spacetimedb.view(
   }
 );
 
-// Scoped HTTP routes. A share-key holder calls these with the key as a
-// bearer token; verifyApiKey checks the scope and resolves the colony owner.
-
 export const colonySnapshot = spacetimedb.httpHandler((ctx, req) =>
   handleAuthedWorldAction(
     ctx,
@@ -742,9 +712,6 @@ export const colonySnapshot = spacetimedb.httpHandler((ctx, req) =>
     'snapshot',
     (tx, ownerSubject, _keyPrefix, scopes) => {
       const snapshot = readWorldSnapshot(tx, ownerSubject);
-      // The holder learns which world it is (owner subject + grid id) and what
-      // this key can do (scopes) in one call, so it can subscribe and enable
-      // only the allowed tools.
       return { ...snapshot, ownerSubject, scopes };
     }
   )

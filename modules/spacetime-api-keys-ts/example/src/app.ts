@@ -64,8 +64,6 @@ let gridId = 0n;
 let myScopes: string[] = [];
 let selectedTool = 'soil';
 let subscribed = false;
-// The last road placed in the current stroke, so roads connect along the
-// direction you draw. This keeps connections intentional.
 let lastRoad: { x: number; y: number } | null = null;
 
 let reconnectTimer: number | null = null;
@@ -82,7 +80,6 @@ let panStartClientY = 0;
 let panStartViewX = 0;
 let panStartViewY = 0;
 let panMoved = false;
-// Left-drag paints the current tool across tiles (draw roads, brush terrain).
 let isPainting = false;
 let paintRemove = false;
 let lastPaintTile: { x: number; y: number } | null = null;
@@ -249,9 +246,6 @@ function scheduleReconnect(): void {
   }, 2000);
 }
 
-// Subscriptions. Owner and holder subscribe to the same colony by id;
-// only the id differs. Reads are public-by-colony; writes are gated.
-
 function subscribeToTables(): void {
   if (subscribed) return;
   subscribed = true;
@@ -395,9 +389,7 @@ function flashTile(
   }
 }
 
-// A road renders exactly the arms in its own stored mask. Connections are
-// written to both roads when they are drawn/dragged together, so there is no
-// mirror guessing: a road only links where you explicitly drew a link.
+// Roads link only where they were drawn.
 function entitySpan(entity: GridEntity): string {
   if (entity.kind === 'road') {
     const own = entity.label ?? '';
@@ -431,8 +423,6 @@ function renderGrid(): void {
     }
   }
   worldGrid.innerHTML = html;
-  // Placement is handled on the viewport (pointer down + drag), not per-tile,
-  // so a click-drag can paint/draw a path across tiles.
   if (
     !viewInitialized ||
     width !== lastGridWidth ||
@@ -586,7 +576,6 @@ function renderPresence(): void {
   $('roster').innerHTML = rosterHtml;
   $('rosterCount').textContent = String(people.length || 1);
 
-  // live cursors (world-space, so they pan/zoom with the map)
   const layer = $('cursorLayer');
   let html = '';
   for (const p of people) {
@@ -626,8 +615,7 @@ async function applyTool(x: number, y: number): Promise<void> {
       lastRoad = null;
     } else if (tool.group === 'structure') {
       if (tool.kind === 'road') {
-        // Link the new tile and the preceding tile in this stroke, on both
-        // sides. Nothing else (perpendicular neighbours) is touched.
+        // Link only this tile and the previous one, on both sides.
         const prev = lastRoad;
         const toPrev = prev ? stepDirection(x, y, prev.x, prev.y) : '';
         lastRoad = { x, y };
@@ -687,7 +675,6 @@ async function removeAt(x: number, y: number): Promise<void> {
   }
 }
 
-// Owner mutates via native reducers; holder via scoped HTTP routes.
 function requiredNumber(body: Record<string, unknown>, field: string): number {
   const value = body[field];
   if (typeof value !== 'number' || !Number.isFinite(value))
@@ -750,7 +737,6 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-// Shows the access overlay when an error means the share key no longer works.
 function checkAccessLost(message: string): boolean {
   if (
     !/world\.access_denied|revoked|expired|unknown_key|invalid_key|not_member/i.test(
@@ -873,9 +859,7 @@ function showAccessRemoved(reason: string): void {
   }
 }
 
-// The module derives the role shown to others from the owner identity or the
-// holder's key, and rejects the beat once that key is revoked, rotated, or
-// expired. The keepalive beat therefore also surfaces lost access.
+// The module rejects the beat once the key stops working.
 function sendBeat(): void {
   if (!conn || !colonyId || accessLost) return;
   lastBeatAt = Date.now();
@@ -926,8 +910,7 @@ function applyAtTile(x: number, y: number, remove: boolean): void {
   else void applyTool(x, y);
 }
 
-// Fill in every tile along a drag so a fast drag never leaves gaps (and roads
-// chain tile-by-tile). Walks orthogonally so each step is adjacent to the last.
+// Fills the gaps when the pointer moves fast.
 
 function toggle(id: string, others: string[]): void {
   const panel = $(id);
@@ -982,7 +965,7 @@ function registerUiHandlers(): void {
   });
   viewport.addEventListener('pointerdown', event => {
     const touch = event.pointerType === 'touch';
-    // Middle / right / touch drag pans. Left mouse paints the current tool.
+    // Left drag paints. Other drags pan.
     const wantsPan = touch || event.button === 1 || event.button === 2;
     if (wantsPan) {
       if (!touch) event.preventDefault();
@@ -1046,8 +1029,6 @@ function registerUiHandlers(): void {
         if (tile) applyAtTile(tile.x, tile.y, false);
       }
     }
-    // End the stroke: roads only chain within a single continuous drag, so a
-    // A separate click beside the road starts a distinct stroke.
     if (isPainting) {
       isPainting = false;
       lastPaintTile = null;
@@ -1157,8 +1138,6 @@ async function openColony(connection: DbConnection): Promise<void> {
     mode = 'holder';
     holderKey = urlKey;
     setStatus('Opening colony');
-    // Joining verifies the key, resolves the colony, its grid, and this key's
-    // scopes, and registers this connection for presence.
     const joined = await connection.procedures.joinColony({ key: holderKey });
     colonyId = joined.ownerSubject;
     gridId = joined.gridId;

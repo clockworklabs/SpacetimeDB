@@ -33,9 +33,7 @@ let state = null;
 let selectedUnitId = null;
 let reachableCache = null; // { entityId, cells: Set<"q,r"> } for Dijkstra reachability
 let attackableCache = null; // Set<"q,r"> within the selected unit's attack range
-// Active move animations: entityId → { pathPx: [(x,y)…], startMs, durationMs }.
-// While present, drawBoard renders the unit at the interpolated pixel
-// position while the data x/y already contains the destination.
+// The unit is drawn along its path while its data already has the destination.
 const animatingUnits = new Map();
 const MS_PER_HEX = 110; // tune for snappiness
 let rafScheduled = false;
@@ -107,9 +105,7 @@ window.addEventListener('grid:state', e => {
   renderAll();
 });
 
-// Visual overrides applied while attack animations are playing.
-// Keep the data-state HP/death hidden until the flash completes,
-// so the player sees: move → pause → flash → HP drop / death.
+// Hides new HP and deaths until the attack flash plays.
 const visualHp = new Map(); // entityId → preferred HP (overrides data)
 const ghostUnits = new Map(); // entityId → { x, y, ownerUserId, typeId, currentHp }; rendered during removal animations
 const attackFlashes = []; // [{ from, to, startMs, durationMs }]
@@ -129,10 +125,6 @@ function spawnDamageNumber(px, py, dmg, killed, atMs) {
   scheduleAnimFrame();
 }
 
-// Snapshot a target's current visual state, push an attack flash + a
-// floating damage number, then release the HP/ghost override after
-// FLASH_MS so the data-state HP/death is shown only after the flash
-// plays. Used by both player + AI attacks.
 function flashAttack(attackerId, target, dmg, killed) {
   visualHp.set(target.entityId, target.currentHp);
   ghostUnits.set(target.entityId, {
@@ -161,8 +153,6 @@ function flashAttack(attackerId, target, dmg, killed) {
   }, FLASH_MS);
 }
 
-// Schedule each AI-turn event and release its visual override. The event
-// list arrives in execution order.
 window.addEventListener('grid:ai-events', e => {
   const events = e.detail?.events ?? [];
   let cursorMs = performance.now();
@@ -187,8 +177,7 @@ window.addEventListener('grid:ai-events', e => {
       cursorMs = moveEndMs + PAUSE_MS;
     }
 
-    // Preserve the target's pre-attack visual until the flash fires. A defeated
-    // target may already be absent from state, so render it as a temporary ghost.
+    // A defeated target may already be gone from state, so draw it as a ghost.
     if (ev.attack) {
       const a = ev.attack;
       visualHp.set(a.targetId, a.targetPreHp);
@@ -592,8 +581,6 @@ $('btn-end-turn').addEventListener('click', async () => {
 
 function drawBoard(grid, entities, cells, units, match, myUserId) {
   const canvas = $('board-canvas');
-  // Canvas only needs to hold the hex-shape bounding box (computed at
-  // module load from HEX_RADIUS). Out-of-hex axial cells aren't drawn.
   const width = Math.ceil(HEX_MAX_X - HEX_MIN_X + 2 * PAD);
   const height = Math.ceil(HEX_MAX_Y - HEX_MIN_Y + 2 * PAD);
   canvas.width = width;
@@ -690,13 +677,10 @@ function drawBoard(grid, entities, cells, units, match, myUserId) {
   };
 
   for (const u of units) {
-    // Skip if this unit is being ghost-rendered (its data state may
-    // be stale during the animation; the ghost below supplies the visual).
+    // The ghost below draws this unit.
     if (ghostUnits.has(u.entityId)) continue;
     const ent = entities.find(e => e.id === u.entityId);
     if (!ent) continue;
-    // Use the interpolated pixel position while a unit is moving. Its
-    // data x/y already contains the destination.
     let cx, cy;
     const anim = animatingUnits.get(u.entityId);
     if (anim) {
@@ -712,7 +696,6 @@ function drawBoard(grid, entities, cells, units, match, myUserId) {
       cx = c.cx;
       cy = c.cy;
     }
-    // Use visual HP override if pending attack hasn't fired yet.
     const hp = visualHp.has(u.entityId)
       ? visualHp.get(u.entityId)
       : u.currentHp;
@@ -840,10 +823,7 @@ $('board-canvas').addEventListener('click', async e => {
       entityId: unitAtHex.entityId,
       cells: new Set(reachCells.map(c => cellKey(c.x, c.y))),
     };
-    // Influence range = "movement zone with attack range tacked on the
-    // outside". For each reachable cell, fan out by attackRange. Strip
-    // the cells that are already in the movement zone so cyan shows the
-    // movement halo and red shows only the OUTER attack ring.
+    // Red marks only the cells outside movement range.
     if (type && !unitAtHex.hasAttacked) {
       const influence = new Set();
       for (const r of reachCells) {
@@ -894,7 +874,6 @@ $('board-canvas').addEventListener('click', async e => {
       selectedUnitId = null;
       reachableCache = null;
       attackableCache = null;
-      // Snapshot the target so its HP/death is held until the flash fires.
       const targetEnt = state.entities.find(en => en.id === targetId);
       if (targetEnt) {
         const dmg = type.attackDmg;
@@ -922,8 +901,7 @@ $('board-canvas').addEventListener('click', async e => {
       return;
     }
 
-    // Need to move first. Pick the CHEAPEST reachable cell that puts the
-    // target within attackRange. Has to be one cellsInRange returned.
+    // Move to the cheapest cell within attack range first.
     if (
       attacker.hasMoved ||
       !reachableCache ||
@@ -978,13 +956,9 @@ $('board-canvas').addEventListener('click', async e => {
           durationMs,
         });
         scheduleAnimFrame();
-        // Hold the attack until the move animation completes so the unit
-        // is visibly adjacent before the HP drop on the target.
+        // Wait for the move animation to finish.
         await new Promise(r => setTimeout(r, durationMs));
       }
-      // Snapshot target's current visual state before the RPC, then
-      // flash + release after FLASH_MS. Re-fetch from state in case
-      // anything changed during the move animation.
       const targetEnt = state.entities.find(en => en.id === targetId);
       const targetUnit = state.units.find(u => u.entityId === targetId);
       if (targetEnt && targetUnit) {
@@ -1027,7 +1001,7 @@ $('board-canvas').addEventListener('click', async e => {
         const { cx, cy } = hexCenter(c.x, c.y);
         return { x: cx, y: cy };
       });
-      // path includes the origin cell; need >= 2 points to animate.
+      // The path includes the origin cell.
       if (pathPx.length >= 2) {
         const hops = pathPx.length - 1;
         animatingUnits.set(movingId, {

@@ -231,7 +231,6 @@ export const shipColors: Record<ShipClass, string> = {
   Artillery: 'var(--red)',
 };
 
-// Each maneuver slot reads as a distinct tactical stance: strike / guard / gamble.
 export const maneuverSlotMeta: Record<
   ManeuverSlot,
   { color: string; label: string; icon: string }

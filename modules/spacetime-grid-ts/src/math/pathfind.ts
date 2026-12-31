@@ -1,5 +1,4 @@
-// Pathfinding over an abstract graph. Caller injects `cost` and `neighbors`
-// so this module knows nothing about STDB or grid kind. cost <= 0 = blocked.
+// A cost of 0 or less blocks the cell.
 
 import type { Coord } from './coords.js';
 import { coordKey } from './coords.js';
@@ -19,8 +18,7 @@ export interface PathfindOpts {
 
 const DEFAULT_MAX_EXPANSIONS = 100_000;
 
-// Binary min-heap. Each item carries its priority `key`, avoiding an
-// external decrease-key. Duplicate pushes allow stale pops to be skipped.
+// Duplicate pushes replace decrease-key. Stale entries are skipped on pop.
 interface HeapEntry {
   key: number;
   node: Coord;
@@ -101,7 +99,6 @@ export function findPathAstar(opts: PathfindOpts): PathResult {
     const cur = open.pop()!;
     const curKey = coordKey(cur.node);
 
-    // Skip stale heap entries (a better path landed after this one was pushed).
     if (cur.gScore > (gScore.get(curKey) ?? Infinity)) continue;
     if (expanded >= cap) return { found: false, limitReached: true, expanded };
     expanded++;

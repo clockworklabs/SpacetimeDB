@@ -598,8 +598,7 @@ label {
   background: #0f1518;
 }
 
-/* Fixed-height slot shared by the round indicator and the win/lose result,
-   so the outcome swaps in without shifting the page. */
+/* Fixed height, so the result does not shift the page. */
 .arena-head {
   display: flex;
   align-items: center;
@@ -772,7 +771,6 @@ label {
   background: var(--red);
 }
 
-/* --- combat animation layer --- */
 .ship-visual {
   transition:
     transform 170ms ease,

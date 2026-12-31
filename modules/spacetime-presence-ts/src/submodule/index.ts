@@ -77,7 +77,7 @@ export default spacetimedb;
 type Schema = InferSchema<typeof spacetimedb>;
 type Tx = ReducerCtx<Schema>;
 
-/** The scope the client-callable operations write. Hosts choose their own scopes. */
+/** Used by `heartbeat`. Hosts choose their own scopes. */
 export const GLOBAL_SCOPE = 'presence.global';
 const MAX_VIEW_ROWS = 1000;
 
@@ -116,7 +116,7 @@ const heartbeatArgs = {
   activity: t.option(t.string()),
   payloadJson: t.option(t.string()),
 };
-/** Records the caller's global presence. The subject is the caller's identity. */
+/** The subject is the caller's identity. */
 export const heartbeat: ProcedureExport<
   typeof spacetimedb.schemaType,
   typeof heartbeatArgs,
@@ -195,7 +195,7 @@ export const updateConfig: ReducerExport<
 
 const presenceOnlineResult: ArrayBuilder<typeof presenceMember> =
   t.array(presenceMember);
-/** Up to 1,000 global presence entries, including their activity and payload. */
+/** Returns up to 1,000 entries with their activity and payload. */
 export const presenceOnline: ViewExport<
   (
     ctx: ViewCtx<typeof spacetimedb.schemaType>

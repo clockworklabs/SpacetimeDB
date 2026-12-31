@@ -85,8 +85,7 @@ export const myDuelRoundLogs = spacetimedb.view(
       .slice(-ROUND_LOG_LIMIT)
 );
 
-// The caller sees its own choices and every choice from resolved rounds. The
-// opponent's choice for the round in progress stays hidden until it resolves.
+// The opponent's choice stays hidden until the round resolves.
 export const myDuelManeuvers = spacetimedb.view(
   { name: 'my_duel_maneuvers', public: true },
   t.array(duelManeuver.rowType),

@@ -1,4 +1,3 @@
-/** SenderError codes thrown by the grid helpers. */
 export const errors = {
   invalidName: 'grid.invalid_name',
   invalidKind: 'grid.invalid_kind',

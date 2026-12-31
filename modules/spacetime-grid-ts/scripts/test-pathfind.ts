@@ -1,5 +1,3 @@
-// Minimal sanity tests for pathfind.ts. Run: pnpm exec tsx scripts/test-pathfind.ts
-
 import {
   type Coord,
   neighbors,
@@ -21,10 +19,7 @@ function check(name: string, cond: boolean, extra?: string): void {
   }
 }
 
-// Helper: build a sparse obstacle map from a 2D character grid.
-//   '.' = open (cost 1)
-//   '#' = wall (cost -1)
-//   digits = explicit cost
+// `.` is open, `#` is a wall, and a digit is a cost.
 function buildGrid(rows: string[]) {
   const h = rows.length;
   const w = rows[0].length;
@@ -43,10 +38,8 @@ function buildGrid(rows: string[]) {
   return { w, h, cost, neighbors: nb };
 }
 
-// A* test cases
 process.stdout.write('A* tests\n');
 
-// 1. Trivial: start == goal
 {
   const g = buildGrid(['..']);
   const r = findPathAstar({
@@ -61,7 +54,6 @@ process.stdout.write('A* tests\n');
   );
 }
 
-// 2. Straight line, no obstacles
 {
   const g = buildGrid(['.....']);
   const r = findPathAstar({
@@ -77,7 +69,6 @@ process.stdout.write('A* tests\n');
   );
 }
 
-// 4. Goal walled off
 {
   const g = buildGrid(['...#.', '...#.', '...#.', '...#.']);
   const r = findPathAstar({
@@ -90,7 +81,6 @@ process.stdout.write('A* tests\n');
   check('goal unreachable -> found:false', !r.found);
 }
 
-// 5. Forced detour
 {
   const g = buildGrid(['..#..', '..#..', '..#..', '.....']);
   const r = findPathAstar({
@@ -100,7 +90,6 @@ process.stdout.write('A* tests\n');
     neighbors: g.neighbors,
     heuristic: (a, b) => distance('square', a, b, 4),
   });
-  // 0,0 -> 0,3 -> 4,3 -> 4,0 = 3 + 4 + 3 = 10
   check(
     'forced detour around vertical wall -> cost 10',
     r.found && r.cost === 10,
@@ -108,7 +97,6 @@ process.stdout.write('A* tests\n');
   );
 }
 
-// 6. Weighted terrain (swamp cost=3)
 {
   const g = buildGrid(['.....', '.333.', '.333.', '.....']);
   const straight = findPathAstar({
@@ -118,9 +106,7 @@ process.stdout.write('A* tests\n');
     neighbors: g.neighbors,
     heuristic: (a, b) => distance('square', a, b, 4),
   });
-  // Cheapest is around the swamp via edges.
   check('weighted terrain finds path', straight.found);
-  // 0,0 -> 4,0 -> 4,3 = cost 4 + 3 = 7 (all open).
   check(
     'weighted terrain picks cheap route (cost 7)',
     straight.found && straight.cost === 7,
@@ -128,7 +114,6 @@ process.stdout.write('A* tests\n');
   );
 }
 
-// 7. Hex grid: 3 cells apart in axial coords
 {
   const cost = (_c: Coord) => 1;
   const nb = (c: Coord) => neighbors('hex', c);
@@ -145,10 +130,8 @@ process.stdout.write('A* tests\n');
   );
 }
 
-// Dijkstra test cases
 process.stdout.write('\nDijkstra tests\n');
 
-// 8. 5x5 open grid, range = 2 -> 13 cells (manhattan disk).
 {
   const g = buildGrid(['.....', '.....', '.....', '.....', '.....']);
   const { cells: r } = dijkstra({
@@ -186,7 +169,6 @@ process.stdout.write('\nDijkstra tests\n');
   );
 }
 
-// 9. Range 0 returns only the start.
 {
   const g = buildGrid(['.']);
   const { cells: r } = dijkstra({
@@ -198,7 +180,6 @@ process.stdout.write('\nDijkstra tests\n');
   check('dijkstra range 0 -> 1 reachable (start only)', r.size === 1);
 }
 
-// 10. Reachable record carries cost + parent.
 {
   const g = buildGrid(['...', '...', '...']);
   const { cells: r } = dijkstra({
@@ -216,7 +197,6 @@ process.stdout.write('\nDijkstra tests\n');
   );
 }
 
-// 11. Wall reduces reachable set.
 {
   const g = buildGrid(['...', '###', '...']);
   const { cells: r } = dijkstra({
@@ -225,7 +205,6 @@ process.stdout.write('\nDijkstra tests\n');
     neighbors: g.neighbors,
     maxCost: 100,
   });
-  // Only the top row is reachable.
   check(
     'dijkstra: wall blocks lower half -> 3 reachable',
     r.size === 3,

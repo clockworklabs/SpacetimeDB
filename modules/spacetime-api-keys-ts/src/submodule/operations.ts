@@ -649,9 +649,6 @@ export const removeApiKeysAdmin: ReducerExport<
 const apiKeysSweepArgs: { arg: typeof apiKeySweepTick.rowType } = {
   arg: apiKeySweepTick.rowType,
 };
-/**
- * Marks idle keys as expired and removes old records in bounded batches.
- */
 export function sweep(ctx: WriteCtx): void {
   const expired = new Range(
     { tag: 'included', value: new Timestamp(0n) },

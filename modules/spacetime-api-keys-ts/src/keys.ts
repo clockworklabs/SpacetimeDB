@@ -6,15 +6,14 @@ import {
   timingSafeEqual,
 } from '@spacetimedb/crypto';
 
-// Hex characters of the secret stored as the lookup prefix (64 bits).
+// 64 bits of the secret.
 const LOOKUP_SECRET_CHARS = 16;
 const SECRET_PATTERN = /^[0-9a-f]{64}$/;
 const textEncoder = new TextEncoder();
 
 // ctx.random is seeded from the call timestamp, so it cannot produce secrets.
-// Key material is HMAC-SHA256 keyed by the operator's secret over a
-// database-wide counter and the transaction timestamp. The counter makes each
-// draw unique; the timestamp separates databases recreated with one secret.
+// The counter makes each key unique. The timestamp separates databases that
+// share a secret.
 export function deriveKeySecret(
   operatorSecret: string,
   counter: bigint,
@@ -26,7 +25,6 @@ export function deriveKeySecret(
   );
 }
 
-/** Formats a key as `${keyPrefix}_${hex secret}` with its stored lookup prefix. */
 export function formatApiKey(
   keyPrefix: string,
   secret: Uint8Array
@@ -38,7 +36,7 @@ export function formatApiKey(
   };
 }
 
-/** Returns the stored lookup prefix of a well-formed key, else undefined. */
+/** Returns undefined for a malformed key. */
 export function extractLookupPrefix(key: string): string | undefined {
   const lastUnderscore = key.lastIndexOf('_');
   if (lastUnderscore <= 0) return undefined;
@@ -47,7 +45,6 @@ export function extractLookupPrefix(key: string): string | undefined {
   return key.slice(0, lastUnderscore + 1 + LOOKUP_SECRET_CHARS);
 }
 
-/** The `keyPrefix` a stored lookup prefix was formatted with. */
 export function keyPrefixOf(lookupPrefix: string): string {
   return lookupPrefix.slice(0, lookupPrefix.lastIndexOf('_'));
 }

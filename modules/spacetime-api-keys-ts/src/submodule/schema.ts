@@ -57,7 +57,6 @@ const apiKeyColumns = {
   status: apiKeyStatus,
   createdAt: t.timestamp(),
   createdAtOrder: t.i64().index(),
-  /** Set on create, rotate, revoke, and expiry. */
   updatedAt: t.timestamp(),
   expiresAt: t.option(t.timestamp()),
   lastUsedAt: t.option(t.timestamp()),
@@ -82,7 +81,7 @@ export const apiKeyAdminIdentity: ReturnType<
   >
 > = table(apiKeyAdminIdentityOptions, apiKeyAdminIdentityColumns);
 
-// Created by setApiKeysConfig. `counter` advances with every derived secret.
+// `counter` advances with every derived secret.
 const apiKeyConfigOptions = { name: 'api_key_config', public: false };
 const apiKeyConfigColumns = {
   singleton: t.bool().primaryKey(),

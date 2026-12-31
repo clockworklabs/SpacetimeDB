@@ -3,7 +3,7 @@ import type { ReducerModuleCtx } from './schema.js';
 
 const SWEEP_INTERVAL_MICROS = 10n * 1_000_000n;
 
-/** Makes the caller the first API key administrator and schedules usage cleanup. */
+/** Makes the caller the first administrator and starts the cleanup schedule. */
 export function install(ctx: ReducerModuleCtx) {
   if (ctx.db.apiKeyAdminIdentity.identity.find(ctx.sender) == null) {
     ctx.db.apiKeyAdminIdentity.insert({

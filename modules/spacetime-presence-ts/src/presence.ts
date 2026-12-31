@@ -34,7 +34,6 @@ interface PresenceConfigRow {
   updatedAt: Timestamp;
 }
 
-/** A transaction over the presence entry and config tables. */
 export interface PresenceTxLike {
   timestamp: Timestamp;
   db: {
@@ -135,7 +134,7 @@ export function buildPresenceKey(scope: string, subject: string): string {
   return `${normalizedScope.length}:${normalizedScope}${normalizedSubject.length}:${normalizedSubject}`;
 }
 
-/** Inserts the config row once. Later calls keep the stored config. */
+/** Keeps an existing config. */
 export function installPresenceConfig(
   ctx: PresenceConfigCtxLike,
   opts?: PresenceInstallOpts
@@ -233,7 +232,7 @@ export function upsertPresence(
   return updated;
 }
 
-/** Extends a lease and keeps its status, activity, and payload. */
+/** Keeps the status, activity, and payload. */
 export function touchPresence(
   tx: PresenceTxLike,
   scope: string,
@@ -255,7 +254,7 @@ export function touchPresence(
   return updated;
 }
 
-/** The entry under `key`, unless its lease has expired. */
+/** Treats an expired row as missing. */
 function liveEntry(tx: PresenceTxLike, key: string) {
   const row = tx.db.presenceEntry.key.find(key);
   return row &&
@@ -276,11 +275,7 @@ export function removePresence(
   return true;
 }
 
-/**
- * Deletes up to the configured sweep batch of expired rows from `rows`,
- * usually the `expiresAt` index filtered to rows at or before now. Unexpired
- * rows are skipped, so any iterable is safe.
- */
+/** Skips unexpired rows, so any iterable is safe. */
 export function runPresenceSweep(
   tx: PresenceTxLike,
   rows: Iterable<PresenceEntryRow>

@@ -52,9 +52,7 @@ function setApiKeysSecret(secret: string | undefined): boolean {
   return result.status === 0;
 }
 
-// The secret keys every API key the module mints, so it is generated here
-// rather than inside the module. Without API_KEYS_SECRET the database keeps
-// the secret it already stores; after a fresh publish a new one is generated.
+// Without API_KEYS_SECRET the database keeps the secret it already stores.
 function configureApiKeysSecret(): void {
   const secret = process.env.API_KEYS_SECRET?.trim() || undefined;
   if (setApiKeysSecret(secret)) return;
@@ -79,8 +77,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true, databaseName: DB_NAME });
 });
 
-// Only the module's colony routes are forwarded. The action is matched
-// against this list, so no request path reaches another upstream endpoint.
+// Only these paths reach the database.
 const COLONY_ROUTES = new Set([
   'snapshot',
   'terraform',

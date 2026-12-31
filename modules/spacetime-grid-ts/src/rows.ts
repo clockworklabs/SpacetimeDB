@@ -1,5 +1,4 @@
-// ownerUserId is opaque and may contain an identity, application user ID, or
-// host-defined actor ID. Owner mode restricts access to that value.
+// ownerUserId can be an identity, a user id, or any host-defined actor id.
 import { t } from 'spacetimedb/server';
 
 export const GRID_KIND_SQUARE = 'square';
@@ -26,7 +25,7 @@ export const gridRow = {
   updatedAt: t.timestamp(),
 };
 
-// Sparse: only non-default cells have a row. cost<=0 means blocked.
+// Only cells that differ from the default have a row. cost <= 0 blocks.
 export const cellStateRow = {
   id: t.u64().primaryKey().autoInc(),
   gridId: t.u64().index(),

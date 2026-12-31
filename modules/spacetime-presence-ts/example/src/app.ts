@@ -536,7 +536,6 @@ function installApi(): void {
       return requireConn().reducers.setDisplayName({ displayName });
     },
     setStatus: status => {
-      // UI passes lowercase strings; map to ChatUserStatus enum tags.
       const tag = (status.charAt(0).toUpperCase() + status.slice(1)) as
         | 'Online'
         | 'Away'
@@ -672,8 +671,7 @@ function installApi(): void {
         /* The reload below drops this connection either way. */
       }
       await callJson('/auth/logout', {});
-      // Reconnect with a new SpacetimeDB identity so the next sign-in on this
-      // browser starts from a fresh connection.
+      // The next sign-in on this browser needs a new identity.
       try {
         localStorage.removeItem(STDB_TOKEN_KEY);
       } catch {

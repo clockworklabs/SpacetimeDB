@@ -1,4 +1,3 @@
-/** SenderError codes thrown by the lobby reducers and helpers. */
 export const errors = {
   notAuthorized: 'lobby.not_authorized',
   cannotRemoveLastAdmin: 'lobby.cannot_remove_last_admin',

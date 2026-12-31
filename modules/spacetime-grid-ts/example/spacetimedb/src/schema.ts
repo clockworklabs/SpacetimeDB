@@ -15,7 +15,6 @@ export const consoleSendMail: SendMailFn = (_ctx, params: MailParams) => {
   );
 };
 
-// Static unit catalog. Seeded once in init.
 export const unitType = table(
   { name: 'unit_type', public: true },
   {
@@ -29,8 +28,6 @@ export const unitType = table(
   }
 );
 
-// Match lifecycle. Waiting = seats not yet filled. Active = playing.
-// Ended = a side has won (winnerUserId is set).
 export const matchStatus = t.enum('MatchStatus', [
   'Waiting',
   'Active',
@@ -42,7 +39,6 @@ export const MatchStatus = {
   Ended: { tag: 'Ended' as const },
 };
 
-// One row per match. Participant userIds live in match_participant, not here.
 export const match = table(
   { name: 'match', public: false },
   {
@@ -57,10 +53,7 @@ export const match = table(
   }
 );
 
-// Seats in a match. matchId+userId pair via two indexes  -  no host/opponent
-// asymmetry, naturally extends past 2 seats, and a player's matches are
-// reachable through matchParticipant.userId in O(log n). team groups allies
-// for win-check semantics; in free-for-all each seat is its own team.
+// Allies share a team. In free-for-all each seat has its own.
 export const matchParticipant = table(
   { name: 'match_participant', public: false },
   {
@@ -73,9 +66,7 @@ export const matchParticipant = table(
   }
 );
 
-// Non-player actors include the built-in AI. Their actorId shares the
-// auth_user.userId namespace for ownership columns. A separate table keeps
-// NPCs out of authentication and user-directory rows.
+// actorId shares the auth_user.userId namespace.
 export const npcActor = table(
   { name: 'npc_actor', public: true },
   {
@@ -89,8 +80,6 @@ export const npcActor = table(
 export const AI_BOT_USER_ID = 'ai-bot-001';
 export const AI_BOT_NAME = 'Xeno Garrison';
 
-// Combat state per unit. The grid submodule owns positional state
-// (gridEntity.x/y); this row holds the game-specific layer on top.
 export const playerUnit = table(
   { name: 'player_unit', public: false },
   {
@@ -105,7 +94,6 @@ export const playerUnit = table(
   }
 );
 
-// Fires the AI's turn when its seat becomes active.
 export const aiTurnSchedule = table(
   { name: 'ai_turn_schedule' },
   {
@@ -115,7 +103,6 @@ export const aiTurnSchedule = table(
   }
 );
 
-// Deletes a match that is still Waiting when this fires.
 export const matchExpirySchedule = table(
   { name: 'match_expiry_schedule' },
   {
@@ -125,8 +112,7 @@ export const matchExpirySchedule = table(
   }
 );
 
-// One event per acting AI unit, in execution order. The client animates the
-// move path, then the attack, using the target snapshot taken before damage.
+// The target snapshot is taken before damage.
 export const aiTurnEvent = t.object('AiTurnEvent', {
   entityId: t.u64(),
   movePath: t.option(
