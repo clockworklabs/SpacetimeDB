@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { Timestamp, Uuid } from '../src';
+import { Identity, Timestamp, Uuid } from '../src';
+import { makeRandom } from '../src/server/rng';
+import { ReducerCtxImpl } from '../src/server/runtime';
 import * as crypto from 'crypto';
 
 describe('Uuid', () => {
@@ -105,5 +107,77 @@ describe('Uuid', () => {
       ).toBeLessThan(b.getCounter());
       a = b;
     }
+  });
+});
+
+describe('ReducerCtx UUID generation across calls sharing a timestamp (#6944)', () => {
+  const sender = Identity.fromString(
+    '0000000000000000000000000000000000000000000000000000000000000001'
+  );
+  const emptyDb = {} as any;
+
+  test('resetHost produces distinct ordered v7 and distinct v4 UUIDs at the same timestamp', () => {
+    const ts = new Timestamp(1_791_964_800_000_000n);
+    const ctx = new ReducerCtxImpl(sender, ts, null, emptyDb);
+    const v7s: Uuid[] = [];
+    const v4s: string[] = [];
+    const draws: number[] = [];
+
+    for (let i = 0; i < 100; i++) {
+      ReducerCtxImpl.resetHost(ctx, sender, ts, null);
+      v7s.push(ctx.newUuidV7());
+      v4s.push(ctx.newUuidV4().toString());
+      draws.push(ctx.random());
+    }
+
+    expect(new Set(v7s.map(u => u.toString())).size).toBe(100);
+    expect(new Set(v4s).size).toBe(100);
+    expect(new Set(draws).size).toBe(100);
+
+    for (let i = 1; i < v7s.length; i++) {
+      expect(v7s[i - 1].compareTo(v7s[i])).toBeLessThan(0);
+    }
+  });
+
+  test('reset and new ReducerCtxImpl instances share same-microsecond state', () => {
+    const ts = new Timestamp(1_791_964_800_000_001n);
+    const ctx1 = new ReducerCtxImpl(sender, ts, null, emptyDb);
+    const a1 = ctx1.newUuidV7();
+    const a2 = ctx1.newUuidV7();
+
+    ReducerCtxImpl.reset(ctx1, sender, ts, null);
+    const b1 = ctx1.newUuidV7();
+
+    const ctx2 = new ReducerCtxImpl(sender, ts, null, emptyDb);
+    const c1 = ctx2.newUuidV7();
+
+    expect(a1.getCounter()).toBe(0);
+    expect(a2.getCounter()).toBe(1);
+    expect(b1.getCounter()).toBe(2);
+    expect(c1.getCounter()).toBe(3);
+    expect(a2.compareTo(b1)).toBeLessThan(0);
+    expect(b1.compareTo(c1)).toBeLessThan(0);
+  });
+
+  test('advancing timestamp resets counter and preserves default RNG seed', () => {
+    const t0 = new Timestamp(1_791_964_800_000_010n);
+    const t1 = new Timestamp(1_791_964_800_000_011n);
+    const ctx = new ReducerCtxImpl(sender, t0, null, emptyDb);
+
+    // First call at t0 and second call at t0
+    ctx.newUuidV7();
+    ReducerCtxImpl.resetHost(ctx, sender, t0, null);
+    const t0SecondDraw = ctx.random();
+
+    // Advance to t1: counter resets to 0, RNG matches makeRandom(t1)
+    ReducerCtxImpl.resetHost(ctx, sender, t1, null);
+    const t1Uuid = ctx.newUuidV7();
+    const t1FirstDraw = ctx.random();
+
+    const expectedRng = makeRandom(t1);
+    expectedRng.fill(new Uint8Array(4)); // consumed by newUuidV7()
+    expect(t1Uuid.getCounter()).toBe(0);
+    expect(t1FirstDraw).toBe(expectedRng());
+    expect(t0SecondDraw).not.toBe(makeRandom(t1)());
   });
 });
