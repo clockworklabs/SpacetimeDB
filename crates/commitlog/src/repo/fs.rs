@@ -59,13 +59,9 @@ impl SizeOnDisk {
     }
 
     #[cfg(not(unix))]
-    fn add(&mut self, _stat: std::fs::Metadata) {
-        let imaginary_blocks = if self.total_bytes > 0 {
-            8 * self.total_bytes.div_ceil(4096)
-        } else {
-            0
-        };
-        self.total_blocks = imaginary_blocks;
+    fn add(&mut self, stat: std::fs::Metadata) {
+        self.total_bytes += stat.len();
+        self.total_blocks += 8 * stat.len().div_ceil(4096);
     }
 }
 
@@ -377,6 +373,9 @@ impl Repo for Fs {
 
         let mut dst = NamedTempFile::new_in(&self.root)?;
         let stats = f.compress(&mut src, &mut dst)?;
+        // On Windows, NamedTempFile::persist uses MoveFileExW. Our own open
+        // reader can prevent it from replacing the original segment.
+        drop(src);
         self.persist_durably(dst, &self.segment_path(offset))?;
 
         Ok(stats)
