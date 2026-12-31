@@ -9,7 +9,9 @@
 #include "ModuleBindings/Tables/NearbyPlayersTable.g.h"
 #include "ModuleBindings/Tables/PlayerTable.g.h"
 #include "ModuleBindings/Tables/PlayerLevelTable.g.h"
+#include "ModuleBindings/Tables/PlayersAtLevelTable.g.h"
 #include "ModuleBindings/Tables/PlayersAtLevel0Table.g.h"
+#include "ModuleBindings/Tables/PlayersByLocationTable.g.h"
 
 UDbConnection::UDbConnection(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -27,7 +29,9 @@ UDbConnection::UDbConnection(const FObjectInitializer& ObjectInitializer) : Supe
 	RegisterTable<FPlayerLocationType, UNearbyPlayersTable, FEventContext>(TEXT("nearby_players"), Db->NearbyPlayers);
 	RegisterTable<FPlayerType, UPlayerTable, FEventContext>(TEXT("player"), Db->Player);
 	RegisterTable<FPlayerLevelType, UPlayerLevelTable, FEventContext>(TEXT("player_level"), Db->PlayerLevel);
+	RegisterTable<FPlayerType, UPlayersAtLevelTable, FEventContext>(TEXT("players_at_level"), Db->PlayersAtLevel);
 	RegisterTable<FPlayerType, UPlayersAtLevel0Table, FEventContext>(TEXT("players_at_level_0"), Db->PlayersAtLevel0);
+	RegisterTable<FPlayerType, UPlayersByLocationTable, FEventContext>(TEXT("players_by_location"), Db->PlayersByLocation);
 }
 
 FContextBase::FContextBase(UDbConnection* InConn)
@@ -71,7 +75,9 @@ void URemoteTables::Initialize()
 	NearbyPlayers = NewObject<UNearbyPlayersTable>(this);
 	Player = NewObject<UPlayerTable>(this);
 	PlayerLevel = NewObject<UPlayerLevelTable>(this);
+	PlayersAtLevel = NewObject<UPlayersAtLevelTable>(this);
 	PlayersAtLevel0 = NewObject<UPlayersAtLevel0Table>(this);
+	PlayersByLocation = NewObject<UPlayersByLocationTable>(this);
 	/**/
 
 	/** Initialization */
@@ -80,7 +86,9 @@ void URemoteTables::Initialize()
 	NearbyPlayers->PostInitialize();
 	Player->PostInitialize();
 	PlayerLevel->PostInitialize();
+	PlayersAtLevel->PostInitialize();
 	PlayersAtLevel0->PostInitialize();
+	PlayersByLocation->PostInitialize();
 	/**/
 }
 
@@ -472,7 +480,23 @@ USubscriptionBuilder* USubscriptionBuilder::AddPlayerLevelQuery(const FPlayerLev
 	return AddBlueprintQuery(GenericQuery);
 }
 
+USubscriptionBuilder* USubscriptionBuilder::AddPlayersAtLevelQuery(const FPlayersAtLevelQuery& Query)
+{
+	FBlueprintQuery GenericQuery;
+	GenericQuery.Sql = Query.Sql;
+	GenericQuery.ResultSourceName = Query.ResultSourceName;
+	return AddBlueprintQuery(GenericQuery);
+}
+
 USubscriptionBuilder* USubscriptionBuilder::AddPlayersAtLevel0Query(const FPlayersAtLevel0Query& Query)
+{
+	FBlueprintQuery GenericQuery;
+	GenericQuery.Sql = Query.Sql;
+	GenericQuery.ResultSourceName = Query.ResultSourceName;
+	return AddBlueprintQuery(GenericQuery);
+}
+
+USubscriptionBuilder* USubscriptionBuilder::AddPlayersByLocationQuery(const FPlayersByLocationQuery& Query)
 {
 	FBlueprintQuery GenericQuery;
 	GenericQuery.Sql = Query.Sql;

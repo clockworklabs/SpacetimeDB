@@ -26,3 +26,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     "SpacetimeDB.TestViewClient.ViewBlueprintQueryBuilderRuntimeTest",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
 )
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FViewBlueprintViewCallTest,
+    "SpacetimeDB.TestViewClient.ViewBlueprintViewCallTest",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FViewCallRuntimeTest,
+    "SpacetimeDB.TestViewClient.ViewCallRuntimeTest",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)

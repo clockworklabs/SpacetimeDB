@@ -5,6 +5,7 @@
 
 #include "ModuleBindings/SpacetimeDBClient.g.h"
 #include "ModuleBindings/Tables/PlayersAtLevel0Table.g.h"
+#include "ModuleBindings/Tables/PlayersAtLevelTable.g.h"
 
 namespace
 {
@@ -67,6 +68,10 @@ bool FViewQueryBuilderDirectSourcesTest::RunTest(const FString& Parameters)
         NearbyPlayersFilteredSql,
         TEXT("SELECT * FROM \"nearby_players\" WHERE (\"nearby_players\".\"active\" = TRUE)")
     );
+    TestEqual(
+        TEXT("players_at_level call sql"),
+        ToFString(Q.From.PlayersAtLevel(5).into_sql()),
+        TEXT("SELECT * FROM \"players_at_level\"(5)"));
 
     USubscriptionBuilder* Builder = NewObject<USubscriptionBuilder>();
     Builder->AddQuery([](const FQueryBuilder& Query)
@@ -125,6 +130,68 @@ bool FViewBlueprintQueryBuilderFlowTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("blueprint nearby players builder sql count"), Handle->GetQuerySqls().Num(), 1);
     TestEqual(TEXT("blueprint nearby players builder sql"), Handle->GetQuerySqls()[0], Query.Sql);
 
+    return true;
+}
+
+bool FViewBlueprintViewCallTest::RunTest(const FString& Parameters)
+{
+    const FPlayersByLocationQuery Query = UQueryBuilderBlueprintLibrary::FromPlayersByLocation(true, -3);
+    TestEqual(TEXT("players_by_location call sql"), Query.Sql, TEXT("SELECT * FROM \"players_by_location\"(TRUE, -3)"));
+
+    // Blueprint has no uint64 pins, so only the view without one gets a node.
+    const UClass* Library = UQueryBuilderBlueprintLibrary::StaticClass();
+    TestNotNull(TEXT("players_by_location node"), Library->FindFunctionByName(TEXT("FromPlayersByLocation")));
+    TestNull(TEXT("players_at_level node"), Library->FindFunctionByName(TEXT("FromPlayersAtLevel")));
+
+    return true;
+}
+
+bool FViewCallRuntimeTest::RunTest(const FString& Parameters)
+{
+    const FString RuntimeTestName = TEXT("ViewCallRuntime");
+
+    if (!ValidateParameterConfig(this))
+    {
+        return false;
+    }
+
+    // This handler fails on any player other than `ExpectedIdentity`.
+    UViewBlueprintRuntimeHandler* Handler = CreateTestHandler<UViewBlueprintRuntimeHandler>();
+    Handler->Counter->Register(TEXT("players_at_level_0_insert"));
+
+    ConnectThen(Handler->Counter, RuntimeTestName, [Handler](UDbConnection* Conn)
+    {
+        Conn->Db->PlayersAtLevel->OnInsert.AddDynamic(Handler, &UViewBlueprintRuntimeHandler::OnPlayersAtLevel0Insert);
+
+        UTestHelperDelegates* SubHelper = NewObject<UTestHelperDelegates>();
+        SubHelper->AddToRoot();
+
+        SubHelper->OnSubscriptionApplied = [Handler](FSubscriptionEventContext Ctx)
+        {
+            Ctx.Reducers->InsertPlayer(FSpacetimeDBIdentity(), static_cast<uint64>(0));
+            Ctx.Reducers->InsertPlayer(Handler->ExpectedIdentity, static_cast<uint64>(1));
+        };
+
+        SubHelper->OnSubscriptionError = [Handler](FErrorContext Ctx)
+        {
+            Handler->Counter->MarkFailure(TEXT("players_at_level_0_insert"), FString::Printf(TEXT("Subscription error: %s"), *Ctx.Error));
+            Handler->Counter->Abort();
+        };
+
+        FOnSubscriptionApplied AppliedDelegate;
+        BIND_DELEGATE_SAFE(AppliedDelegate, SubHelper, UTestHelperDelegates, HandleSubscriptionApplied);
+
+        FOnSubscriptionError ErrorDelegate;
+        BIND_DELEGATE_SAFE(ErrorDelegate, SubHelper, UTestHelperDelegates, HandleSubscriptionError);
+
+        Conn->SubscriptionBuilder()
+            ->OnApplied(AppliedDelegate)
+            ->OnError(ErrorDelegate)
+            ->AddQuery([](const FQueryBuilder& Q) { return Q.From.PlayersAtLevel(1); })
+            ->Subscribe();
+    });
+
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitForTestCounter(*this, RuntimeTestName, Handler->Counter, FPlatformTime::Seconds()));
     return true;
 }
 

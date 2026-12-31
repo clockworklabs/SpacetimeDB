@@ -2,7 +2,7 @@
 use crate::code_indenter::CodeIndenter;
 use crate::util::{
     fmt_fn, iter_table_names_and_types, iter_tables, iter_views, print_auto_generated_file_comment,
-    print_auto_generated_version_comment, CodegenVisibility,
+    print_auto_generated_version_comment, view_call_params, CodegenVisibility,
 };
 use crate::util::{iter_indexes, iter_procedures, iter_reducers, iter_unique_cols};
 use crate::Lang;
@@ -3241,7 +3241,7 @@ fn generate_query_builder_types(
         )
     }
 
-    struct QueryBuilderSourceMeta {
+    struct QueryBuilderSourceMeta<'a> {
         row_struct: String,
         cols_struct: String,
         ix_cols_struct: String,
@@ -3252,6 +3252,8 @@ fn generate_query_builder_types(
         can_be_lookup: bool,
         /// A view that takes arguments
         takes_args: bool,
+        /// The params of a view that takes arguments, or `None` if SQL can't express them
+        call_params: Option<&'a [(Identifier, AlgebraicTypeUse)]>,
     }
 
     writeln!(output, "// QueryBuilder types");
@@ -3309,6 +3311,7 @@ fn generate_query_builder_types(
             source_pascal,
             can_be_lookup: !table.is_event,
             takes_args: false,
+            call_params: None,
         });
     }
 
@@ -3347,9 +3350,12 @@ fn generate_query_builder_types(
             source_pascal,
             can_be_lookup: true,
             takes_args: !view.params.elements.is_empty(),
+            call_params: view_call_params(view),
         });
     }
 
+    // Views with args count too, though they get no column structs: leaving them out would rename
+    // the column structs of another source with the same row type.
     let mut row_struct_counts = HashMap::<String, usize>::new();
     for source_meta in &source_metas {
         *row_struct_counts.entry(source_meta.row_struct.clone()).or_default() += 1;
@@ -3373,8 +3379,9 @@ fn generate_query_builder_types(
 
     source_metas.sort_by(|a, b| a.source_pascal.cmp(&b.source_pascal));
 
+    // Views with args can't be filtered or joined yet, so they get no column structs.
     let mut declared_helper_structs = HashSet::<String>::new();
-    for source_meta in &source_metas {
+    for source_meta in source_metas.iter().filter(|source_meta| !source_meta.takes_args) {
         if declared_helper_structs.insert(source_meta.cols_struct.clone()) {
             writeln!(output, "struct {api_macro} {};", source_meta.cols_struct);
         }
@@ -3384,7 +3391,7 @@ fn generate_query_builder_types(
     }
     writeln!(output);
 
-    for source_meta in &source_metas {
+    for source_meta in source_metas.iter().filter(|source_meta| !source_meta.takes_args) {
         let row_struct = &source_meta.row_struct;
         let cols_struct = &source_meta.cols_struct;
         let ix_cols_struct = &source_meta.ix_cols_struct;
@@ -3459,6 +3466,38 @@ fn generate_query_builder_types(
         }
     }
 
+    let call_param_name = |name: &Identifier| {
+        let name = name.deref().to_case(Case::Pascal);
+        // Unreal gives every Blueprint function's return value this name, and its names ignore case.
+        if name.eq_ignore_ascii_case("ReturnValue") {
+            format!("{name}_")
+        } else {
+            name
+        }
+    };
+    let call_param_decls = |params: &[(Identifier, AlgebraicTypeUse)]| {
+        params
+            .iter()
+            .map(|(name, ty)| {
+                let cpp_ty = cpp_ty_fmt_with_module(module_prefix, module, ty, module_name);
+                let by_ref = if should_pass_by_value_in_delegate(module, ty) {
+                    ""
+                } else {
+                    "&"
+                };
+                format!("const {cpp_ty}{by_ref} {}", call_param_name(name))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let call_param_names = |params: &[(Identifier, AlgebraicTypeUse)]| {
+        params
+            .iter()
+            .map(|(name, _)| call_param_name(name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
     writeln!(output, "struct {api_macro} F{module_prefix}From");
     writeln!(output, "{{");
     for source_meta in &source_metas {
@@ -3466,6 +3505,18 @@ fn generate_query_builder_types(
         let source_pascal = &source_meta.source_pascal;
         let cols_struct = &source_meta.cols_struct;
         let ix_cols_struct = &source_meta.ix_cols_struct;
+        if source_meta.takes_args {
+            if let Some(params) = source_meta.call_params {
+                writeln!(
+                    output,
+                    "    [[nodiscard]] ::SpacetimeDB::query_builder::ViewCall<{row_struct}> {source_pascal}({}) const {{ return ::SpacetimeDB::query_builder::ViewCall<{row_struct}>(\"{}\", {}); }}",
+                    call_param_decls(params),
+                    source_meta.source_name,
+                    call_param_names(params)
+                );
+            }
+            continue;
+        }
         writeln!(
             output,
             "    [[nodiscard]] ::SpacetimeDB::query_builder::Table<{row_struct}, {cols_struct}, {ix_cols_struct}> {source_pascal}() const {{ return ::SpacetimeDB::query_builder::Table<{row_struct}, {cols_struct}, {ix_cols_struct}>(\"{}\", {cols_struct}(\"{}\"), {ix_cols_struct}(\"{}\")); }}",
@@ -3600,21 +3651,38 @@ fn generate_query_builder_types(
         let source_name = &source_meta.source_name;
         let query_struct = format!("F{module_prefix}{source_pascal}Query");
 
-        writeln!(
-            output,
-            "    UFUNCTION(BlueprintPure, Category=\"SpacetimeDB|Queries|{source_pascal}\", meta=(DisplayName=\"From {source_pascal}\"))"
-        );
-        writeln!(output, "    static {query_struct} From{source_pascal}()");
-        writeln!(output, "    {{");
-        writeln!(output, "        {query_struct} Query;");
-        writeln!(
-            output,
-            "        Query.Sql = FString(UTF8_TO_TCHAR(F{module_prefix}QueryBuilder().From.{source_pascal}().into_sql().c_str()));"
-        );
-        writeln!(output, "        Query.ResultSourceName = TEXT(\"{source_name}\");");
-        writeln!(output, "        return Query;");
-        writeln!(output, "    }}");
-        writeln!(output);
+        let params = source_meta.call_params.unwrap_or_default();
+        if !source_meta.takes_args || source_meta.call_params.is_some() {
+            if params.iter().all(|(_, ty)| is_blueprintable(module, ty)) {
+                writeln!(
+                    output,
+                    "    UFUNCTION(BlueprintPure, Category=\"SpacetimeDB|Queries|{source_pascal}\", meta=(DisplayName=\"From {source_pascal}\"))"
+                );
+            } else {
+                writeln!(
+                    output,
+                    "    // NOTE: Not exposed to Blueprint because some parameter types are not Blueprint-compatible"
+                );
+            }
+            // Param names are PascalCase, so the underscore keeps this from clashing with one called `query`.
+            let local = if params.is_empty() { "Query" } else { "Query_" };
+            writeln!(
+                output,
+                "    static {query_struct} From{source_pascal}({})",
+                call_param_decls(params)
+            );
+            writeln!(output, "    {{");
+            writeln!(output, "        {query_struct} {local};");
+            writeln!(
+                output,
+                "        {local}.Sql = FString(UTF8_TO_TCHAR(F{module_prefix}QueryBuilder().From.{source_pascal}({}).into_sql().c_str()));",
+                call_param_names(params)
+            );
+            writeln!(output, "        {local}.ResultSourceName = TEXT(\"{source_name}\");");
+            writeln!(output, "        return {local};");
+            writeln!(output, "    }}");
+            writeln!(output);
+        }
 
         writeln!(
             output,
@@ -3634,6 +3702,10 @@ fn generate_query_builder_types(
         writeln!(output, "        return GenericQuery;");
         writeln!(output, "    }}");
         writeln!(output);
+
+        if source_meta.takes_args {
+            continue;
+        }
 
         for (field_name_raw, field_name_pascal, _field_type, field_ty) in &source_meta.fields {
             if !supports_blueprint_query_filter(module, field_ty) {
