@@ -178,7 +178,7 @@ pub fn is_built_in_meta_row(table_id: TableId, row: &ProductValue) -> Result<boo
         }
         ST_CONNECTION_CREDENTIALS_ID => false,
         // We don't define any system views, so none of the view-related tables can be system meta-descriptors.
-        ST_VIEW_ID | ST_VIEW_PARAM_ID | ST_VIEW_COLUMN_ID | ST_VIEW_SUB_ID | ST_VIEW_ARG_ID => false,
+        ST_VIEW_ID | ST_VIEW_PARAM_ID | ST_VIEW_COLUMN_ID | ST_VIEW_SUB_ID | ST_VIEW_ARG_ID | ST_VIEW_EVENT_ID => false,
         ST_EVENT_TABLE_ID => {
             let row: StEventTableRow = to_typed_row(row)?;
             table_id_is_reserved(row.table_id)
@@ -224,9 +224,10 @@ pub enum SystemTable {
     st_event_table = ST_EVENT_TABLE_ID.0 as _,
     st_outbox = ST_OUTBOX_ID.0 as _,
     st_table_cache_policy = ST_TABLE_CACHE_POLICY_ID.0 as _,
+    st_view_event = ST_VIEW_EVENT_ID.0 as _,
 }
 
-pub fn system_tables() -> [TableSchema; 32] {
+pub fn system_tables() -> [TableSchema; 33] {
     [
         // The order should match the `id` of the system table, that start with [ST_TABLE_IDX].
         st_table_schema(),
@@ -261,6 +262,7 @@ pub fn system_tables() -> [TableSchema; 32] {
         st_upload_schema(),
         st_file_deleted_schema(),
         st_file_storage_schema(),
+        st_view_event_schema(),
     ]
 }
 
@@ -386,6 +388,7 @@ pub(crate) const ST_FILE_STAGED_IDX: usize = 28;
 pub(crate) const ST_UPLOAD_IDX: usize = 29;
 pub(crate) const ST_FILE_DELETED_IDX: usize = 30;
 pub(crate) const ST_FILE_STORAGE_IDX: usize = 31;
+pub(crate) const ST_VIEW_EVENT_IDX: usize = 32;
 
 macro_rules! st_fields_enum {
     ($(#[$attr:meta])* enum $ty_name:ident { $($name:expr, $var:ident = $discr:expr,)* }) => {
@@ -425,10 +428,12 @@ mod cache_policy;
 mod environment;
 mod file;
 mod idc;
+mod view_event;
 pub use cache_policy::*;
 pub use environment::*;
 pub use file::*;
 pub use idc::*;
+pub use view_event::*;
 
 // WARNING: For a stable schema, don't change the field names and discriminants.
 st_fields_enum!(enum StTableFields {
@@ -791,6 +796,7 @@ fn system_module_def() -> ModuleDef {
     cache_policy::register_table(&mut builder);
     idc::register_tables(&mut builder);
     file::register_tables(&mut builder);
+    view_event::register_table(&mut builder);
 
     let result = builder
         .finish()
@@ -829,6 +835,7 @@ fn system_module_def() -> ModuleDef {
     validate_system_table::<StUploadFields>(&result, ST_UPLOAD_NAME);
     validate_system_table::<StFileDeletedFields>(&result, ST_FILE_DELETED_NAME);
     validate_system_table::<StFileStorageFields>(&result, ST_FILE_STORAGE_NAME);
+    validate_system_table::<StViewEventFields>(&result, ST_VIEW_EVENT_NAME);
 
     result
 }
@@ -890,6 +897,7 @@ lazy_static::lazy_static! {
         m.insert("st_file_staged_content_hash_key", ConstraintId(36));
         m.insert("st_upload_sender_idempotency_key_key", ConstraintId(37));
         m.insert("st_file_deleted_file_id_key", ConstraintId(38));
+        m.insert("st_view_event_view_id_key", ConstraintId(39));
         m
     };
 }
@@ -943,6 +951,7 @@ lazy_static::lazy_static! {
         m.insert("st_upload_sender_idempotency_key_idx_btree", IndexId(42));
         m.insert("st_file_deleted_file_id_idx_btree", IndexId(43));
         m.insert("st_file_deleted_content_hash_idx_btree", IndexId(44));
+        m.insert("st_view_event_view_id_idx_btree", IndexId(45));
         m
     };
 }
@@ -1146,6 +1155,7 @@ pub(crate) fn system_table_schema(table_id: TableId) -> Option<TableSchema> {
         ST_UPLOAD_ID => Some(st_upload_schema()),
         ST_FILE_DELETED_ID => Some(st_file_deleted_schema()),
         ST_FILE_STORAGE_ID => Some(st_file_storage_schema()),
+        ST_VIEW_EVENT_ID => Some(st_view_event_schema()),
         _ => None,
     }
 }

@@ -11,6 +11,7 @@ use super::{
     SharedWriteGuard,
 };
 use crate::system_tables::{StTableCachePolicyFields, StTableCachePolicyRow, ST_TABLE_CACHE_POLICY_ID};
+use crate::system_tables::{StViewEventFields, StViewEventRow, ST_VIEW_EVENT_ID};
 use crate::traits::TxOffset;
 use crate::{
     error::ViewError,
@@ -1271,6 +1272,7 @@ impl MutTxId {
 
         let schedule = table_schema.schedule.clone();
         let is_event = table_schema.is_event;
+        let view_id = table_schema.view_info.as_ref().map(|info| info.view_id);
         let outbox = table_schema.outbox.clone();
         let mut schema_internal = table_schema;
         // Extract all indexes, constraints, and sequences from the schema.
@@ -1301,10 +1303,14 @@ impl MutTxId {
             table.with_mut_schema(|s| s.schedule.as_mut().unwrap().schedule_id = id);
         }
 
-        // Insert into st_event_table if this is an event table.
+        // Event views are marked by view in `st_view_event`, other event tables in `st_event_table`.
         if is_event {
-            let row = StEventTableRow { table_id };
-            self.insert_via_serialize_bsatn(ST_EVENT_TABLE_ID, &row)?;
+            if let Some(view_id) = view_id {
+                assert_ne!(view_id, ViewId::SENTINEL);
+                self.insert_via_serialize_bsatn(ST_VIEW_EVENT_ID, &StViewEventRow { view_id })?;
+            } else {
+                self.insert_via_serialize_bsatn(ST_EVENT_TABLE_ID, &StEventTableRow { table_id })?;
+            }
         }
 
         if let Some(outbox) = outbox {
@@ -1570,6 +1576,11 @@ impl MutTxId {
         self.delete_col_eq(ST_VIEW_SUB_ID, StViewSubFields::ViewId.col_id(), &view_id.into())
     }
 
+    /// Drops the row in `st_view_event` for this `view_id`, if any.
+    fn drop_st_view_event(&mut self, view_id: ViewId) -> Result<()> {
+        self.delete_col_eq(ST_VIEW_EVENT_ID, StViewEventFields::ViewId.col_id(), &view_id.into())
+    }
+
     fn insert_st_outbox(&mut self, table_id: TableId, outbox: OutboxSchema) -> Result<()> {
         self.insert_via_serialize_bsatn(ST_OUTBOX_ID, &StOutboxRow::from((table_id, outbox)))?;
         Ok(())
@@ -1615,13 +1626,17 @@ impl MutTxId {
             )?;
         }
 
-        // Remove the table's row from `st_event_table`, if it is an event table.
+        // Undo the event flag `create_table` recorded, so no caller can orphan it.
         if schema.is_event {
-            self.delete_col_eq(
-                ST_EVENT_TABLE_ID,
-                StEventTableFields::TableId.col_id(),
-                &table_id.into(),
-            )?;
+            if let Some(view_info) = &schema.view_info {
+                self.drop_st_view_event(view_info.view_id)?;
+            } else {
+                self.delete_col_eq(
+                    ST_EVENT_TABLE_ID,
+                    StEventTableFields::TableId.col_id(),
+                    &table_id.into(),
+                )?;
+            }
         }
 
         if schema.outbox.is_some() {
