@@ -103,6 +103,7 @@ members = [
   "tools/ci/commands/docs",
   "tools/ci/commands/codeowners-check",
   "tools/ci/commands/new-script-check",
+  "tools/ci/commands/plan-jobs",
   "tools/ci/script-policy",
   "tools/ci/commands/cla-assistant",
   "tools/ci/commands/workflow-coordinator",
