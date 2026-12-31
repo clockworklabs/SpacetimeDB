@@ -200,9 +200,10 @@ spacetime logout
 
 ### SpacetimeAuth Management (2.13+)
 
-`spacetime auth` manages SpacetimeAuth settings; it is not a replacement for `spacetime login`. Log in and enable SpacetimeAuth for the database first. Pass the database **name**, not its identity. For example:
+`spacetime auth` manages SpacetimeAuth settings; it is not a replacement for `spacetime login`. Log in and publish the database to Maincloud first. `enable` turns SpacetimeAuth on and creates a default client; the other commands need it. If the CLI has no `auth enable`, upgrade it or use the dashboard. Pass the database **name**, not its identity. For example:
 
 ```bash
+spacetime auth enable my-database
 spacetime auth config set my-database display_name 'My App'
 spacetime auth idp enable my-database github
 spacetime auth client create my-database --name web
@@ -211,7 +212,7 @@ spacetime auth client get my-database --name web
 spacetime auth client set my-database --name web redirect_uris 'https://example.com/callback'
 ```
 
-The command families are `config set/reset`, `idp set/enable/disable`, and `client create/delete/get/set`. `idp set <database> <idp> <client_id>` prompts for the OAuth secret when omitted (or reads it from stdin); avoid embedding real secrets in shell history. `client get --include-secret` explicitly prints a client's secret; ordinary create/get output does not. These commands use the SpacetimeAuth management service, not the database `--server` target. Use each subcommand's `--help` for supported providers, settings, and values.
+Besides `enable`, the command families are `config set/reset`, `idp set/enable/disable`, and `client create/delete/get/set`. `idp set <database> <idp> <client_id>` prompts for the OAuth secret when omitted (or reads it from stdin); avoid embedding real secrets in shell history. `client get --include-secret` explicitly prints a client's secret; ordinary create/get output does not. These commands use the SpacetimeAuth management service, not the database `--server` target. Use each subcommand's `--help` for supported providers, settings, and values.
 
 ## Default Servers
 

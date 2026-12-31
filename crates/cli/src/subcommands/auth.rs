@@ -117,6 +117,15 @@ fn secret_hint(database: &str, name: &str) -> String {
     )
 }
 
+fn enable_hint(database: &str) -> String {
+    format!(
+        "To get the client ID for your app, run:\n  \
+         spacetime auth client get {database}\n\
+         To set the URIs it may redirect to after login, run:\n  \
+         spacetime auth client set {database} redirect_uris <uris>"
+    )
+}
+
 fn read_client_secret() -> anyhow::Result<String> {
     let secret = if std::io::stdin().is_terminal() {
         dialoguer::Password::new()
@@ -160,6 +169,13 @@ pub fn cli() -> Command {
 
 fn get_subcommands() -> Vec<Command> {
     vec![
+        Command::new("enable")
+            .about("Enable SpacetimeAuth for a database published on Maincloud")
+            .long_about(
+                "Enable SpacetimeAuth for a database published on Maincloud, and create a default OAuth client. \
+                 If SpacetimeAuth is already enabled, this changes nothing",
+            )
+            .arg(database_arg()),
         Command::new("config")
             .about("Manage SpacetimeAuth configuration for a database")
             .subcommand_required(true)
@@ -264,11 +280,19 @@ fn get_subcommands() -> Vec<Command> {
 
 pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     let (cmd, args) = args.subcommand().expect("Subcommand required");
-    let (subcmd, args) = args.subcommand().expect("Subcommand required");
+    // `enable` has no subcommand.
+    let (subcmd, args) = args.subcommand().unwrap_or(("", args));
     let database = args.get_one::<String>("database").unwrap();
     let mut hint = None;
 
     let body = match (cmd, subcmd) {
+        ("enable", _) => {
+            hint = Some(enable_hint(database));
+            serde_json::json!({
+                "action": "enable",
+                "database": database,
+            })
+        }
         ("config", "set") => {
             let key = args.get_one::<AuthConfigSetting>("key").unwrap();
             let value = args.get_one::<String>("value").unwrap();
@@ -459,6 +483,16 @@ mod tests {
     fn secret_hint_quotes_the_client_name() {
         assert!(secret_hint("my-db", "Default Client")
             .ends_with("spacetime auth client get my-db --name \"Default Client\" --include-secret"));
+    }
+
+    #[test]
+    fn enable_takes_only_a_database() {
+        let matches = cli().try_get_matches_from(["auth", "enable", "my-db"]).unwrap();
+        let (cmd, enable) = matches.subcommand().unwrap();
+        assert_eq!(cmd, "enable");
+        assert!(enable.subcommand().is_none());
+        assert_eq!(enable.get_one::<String>("database").unwrap(), "my-db");
+        assert!(cli().try_get_matches_from(["auth", "enable"]).is_err());
     }
 
     #[test]

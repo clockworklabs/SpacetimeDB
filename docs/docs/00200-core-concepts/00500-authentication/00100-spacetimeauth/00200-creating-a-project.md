@@ -14,17 +14,43 @@ guide to learn how to publish a module.
 
 ## 1. Enabling SpacetimeAuth for a module
 
-1. Deploy your module to Maincloud if you haven't already.
-2. Navigate to the dashboard of your deployed module on Maincloud:
+Deploy your module to Maincloud if you haven't already, then enable SpacetimeAuth
+from the CLI or the dashboard. You must be the owner, an admin or a developer of
+the database.
+
+### From the CLI
+
+Pass the name of your database, not its identity:
+
+```bash
+spacetime login
+spacetime auth enable my-database
+```
+
+If SpacetimeAuth is already enabled, this changes nothing.
+
+Then set the redirect URI of the default client. The output includes the client ID
+(`id`) to use in your app:
+
+```bash
+spacetime auth client set my-database redirect_uris https://myapp.com/callback
+```
+
+See the [`spacetime auth` reference](../../../00300-resources/00100-cli-reference/00100-cli-reference.md#spacetime-auth)
+for the other settings.
+
+### From the dashboard
+
+1. Navigate to the dashboard of your deployed module on Maincloud:
    1. Click on your profile picture in the top right corner.
    2. Select "My profile" from the dropdown menu.
    3. Click on the desired module from the list of your deployed modules.
       ![Module dashboard](/images/spacetimeauth/module-dashboard.png)
-3. In the left sidebar, click on "SpacetimeAuth".
+2. In the left sidebar, click on "SpacetimeAuth".
 
    ![Module sidebar](/images/spacetimeauth/module-sidebar.png)
 
-4. Click on the "Use SpacetimeAuth" button.
+3. Click on the "Use SpacetimeAuth" button.
    ![Enable SpacetimeAuth](/images/spacetimeauth/use-spacetimeauth.png)
 
 ## 2. Exploring the Dashboard
