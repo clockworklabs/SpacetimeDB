@@ -34,8 +34,14 @@ namespace
 		FDatabaseUpdateType Update;
 		for (const FSingleTableRowsType& TableRows : Rows.Tables)
 		{
-			FTableUpdateType TableUpdate;
-			TableUpdate.TableName = TableRows.Table;
+			// Several queries can return rows from one table. Merge them, or only the last query's callbacks fire.
+			FTableUpdateType* TableUpdate = Update.Tables.FindByPredicate(
+			    [&](const FTableUpdateType& Other) { return Other.TableName == TableRows.Table; });
+			if (!TableUpdate)
+			{
+				TableUpdate = &Update.Tables.AddDefaulted_GetRef();
+				TableUpdate->TableName = TableRows.Table;
+			}
 
 			FPersistentTableRowsType PersistentRows;
 			if (bAsDeletes)
@@ -46,8 +52,7 @@ namespace
 			{
 				PersistentRows.Inserts = TableRows.Rows;
 			}
-			TableUpdate.Rows.Add(FTableUpdateRowsType::PersistentTable(PersistentRows));
-			Update.Tables.Add(TableUpdate);
+			TableUpdate->Rows.Add(FTableUpdateRowsType::PersistentTable(PersistentRows));
 		}
 		return Update;
 	}
