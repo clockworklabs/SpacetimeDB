@@ -1107,6 +1107,8 @@ pub(in crate::host) struct V8HeapMetrics {
     used_heap_size_bytes: IntGauge,
     heap_size_limit_bytes: IntGauge,
     external_memory_bytes: IntGauge,
+    malloced_memory_bytes: IntGauge,
+    peak_malloced_memory_bytes: IntGauge,
     native_contexts: IntGauge,
     detached_contexts: IntGauge,
     module_instance_memory_tracker: ModuleInstanceMemoryTracker,
@@ -1131,6 +1133,8 @@ struct V8HeapSnapshot {
     used_heap_size_bytes: i64,
     heap_size_limit_bytes: i64,
     external_memory_bytes: i64,
+    malloced_memory_bytes: i64,
+    peak_malloced_memory_bytes: i64,
     native_contexts: i64,
     detached_contexts: i64,
 }
@@ -1144,6 +1148,8 @@ impl V8HeapSnapshot {
             used_heap_size_bytes: stats.used_heap_size() as i64,
             heap_size_limit_bytes: stats.heap_size_limit() as i64,
             external_memory_bytes: stats.external_memory() as i64,
+            malloced_memory_bytes: stats.malloced_memory() as i64,
+            peak_malloced_memory_bytes: stats.peak_malloced_memory() as i64,
             native_contexts: stats.number_of_native_contexts() as i64,
             detached_contexts: stats.number_of_detached_contexts() as i64,
         }
@@ -1170,6 +1176,12 @@ impl V8HeapMetrics {
                 .remove_label_values(database_identity, &worker_kind);
             let _ = WORKER_METRICS
                 .v8_external_memory_bytes
+                .remove_label_values(database_identity, &worker_kind);
+            let _ = WORKER_METRICS
+                .v8_malloced_memory_bytes
+                .remove_label_values(database_identity, &worker_kind);
+            let _ = WORKER_METRICS
+                .v8_peak_malloced_memory_bytes
                 .remove_label_values(database_identity, &worker_kind);
             let _ = WORKER_METRICS
                 .v8_native_contexts
@@ -1200,6 +1212,12 @@ impl V8HeapMetrics {
             external_memory_bytes: WORKER_METRICS
                 .v8_external_memory_bytes
                 .with_label_values(database_identity, &worker_kind),
+            malloced_memory_bytes: WORKER_METRICS
+                .v8_malloced_memory_bytes
+                .with_label_values(database_identity, &worker_kind),
+            peak_malloced_memory_bytes: WORKER_METRICS
+                .v8_peak_malloced_memory_bytes
+                .with_label_values(database_identity, &worker_kind),
             native_contexts: WORKER_METRICS
                 .v8_native_contexts
                 .with_label_values(database_identity, &worker_kind),
@@ -1221,6 +1239,8 @@ impl V8HeapMetrics {
         adjust_gauge(&self.used_heap_size_bytes, delta.used_heap_size_bytes);
         adjust_gauge(&self.heap_size_limit_bytes, delta.heap_size_limit_bytes);
         adjust_gauge(&self.external_memory_bytes, delta.external_memory_bytes);
+        adjust_gauge(&self.malloced_memory_bytes, delta.malloced_memory_bytes);
+        adjust_gauge(&self.peak_malloced_memory_bytes, delta.peak_malloced_memory_bytes);
         adjust_gauge(&self.native_contexts, delta.native_contexts);
         adjust_gauge(&self.detached_contexts, delta.detached_contexts);
         // Each live V8 isolate reports only the delta from its last heap sample.
@@ -1242,6 +1262,8 @@ impl V8HeapMetrics {
             used_heap_size_bytes: next.used_heap_size_bytes - self.last_observed.used_heap_size_bytes,
             heap_size_limit_bytes: next.heap_size_limit_bytes - self.last_observed.heap_size_limit_bytes,
             external_memory_bytes: next.external_memory_bytes - self.last_observed.external_memory_bytes,
+            malloced_memory_bytes: next.malloced_memory_bytes - self.last_observed.malloced_memory_bytes,
+            peak_malloced_memory_bytes: next.peak_malloced_memory_bytes - self.last_observed.peak_malloced_memory_bytes,
             native_contexts: next.native_contexts - self.last_observed.native_contexts,
             detached_contexts: next.detached_contexts - self.last_observed.detached_contexts,
         });
@@ -1258,6 +1280,8 @@ impl Drop for V8HeapMetrics {
             used_heap_size_bytes: -self.last_observed.used_heap_size_bytes,
             heap_size_limit_bytes: -self.last_observed.heap_size_limit_bytes,
             external_memory_bytes: -self.last_observed.external_memory_bytes,
+            malloced_memory_bytes: -self.last_observed.malloced_memory_bytes,
+            peak_malloced_memory_bytes: -self.last_observed.peak_malloced_memory_bytes,
             native_contexts: -self.last_observed.native_contexts,
             detached_contexts: -self.last_observed.detached_contexts,
         });
