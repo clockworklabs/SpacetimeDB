@@ -155,6 +155,7 @@ jobs:
     with:
       use-release-tag: ${{ !inputs.dry_run }}
       release-tag: ${{ inputs.release_tag }}
+      need-packages: true
 
   release-csharp:
     needs: [build-cargo-release, validate-csharp-packages]
