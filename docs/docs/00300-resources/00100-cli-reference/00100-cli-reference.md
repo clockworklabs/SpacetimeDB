@@ -436,9 +436,11 @@ Manage manual migrations of a database's schema
 
 Generate a manual migration from a database's current schema to the module's schema.
 
-Builds the module, compares its schema to the one the database is running, and writes a Rust file declaring the tables the new schema removes or changes incompatibly, along with a `migrate` function to fill in, in a `migrate.rs` submodule. Add the file to your module and publish it to migrate the database's data to the new schema.
+Builds the module, compares its schema to the one the database is running, and writes code declaring the tables the new schema removes or changes incompatibly, along with a function to fill in that migrates their rows. Publish the module with it to migrate the database's data to the new schema.
 
-Run the command again after changing the module's schema further: it replaces the declared tables, and leaves an existing `migrate.rs` as it is.
+For a Rust module, this is a file declaring the tables, to add to your module, with a `migrate` function to fill in, in a `migrate.rs` submodule. For a C# module, it's a folder: `Dropped.g.cs` declares the tables, and `Migrate.cs` holds the `Migrate` method to fill in.
+
+Run the command again after changing the module's schema further: it replaces the declared tables, and leaves an existing `migrate.rs` or `Migrate.cs` as it is.
 
 **Usage:** `spacetime migrate generate [OPTIONS] [database]`
 
@@ -449,12 +451,13 @@ Run the command again after changing the module's schema further: it replaces th
 ###### **Options:**
 
 * `-s`, `--server <SERVER>` — The nickname, host name or URL of the server hosting the database
-* `--module-path <MODULE_PATH>` — Path to the Rust module project. Defaults to the project's configured module path
+* `--module-path <MODULE_PATH>` — Path to the Rust or C# module project. Defaults to the project's configured module path
 * `--bin-path <WASM_FILE>` — Read the new schema from this compiled module, instead of building the module
 * `--build-options <BUILD_OPTIONS>` — Options to pass to the build command, for example --build-options='--lint-dir='
 
   Default value: ``
-* `-o`, `--out <OUT>` — Where to write the migration's tables, instead of asking. Defaults to `src/migration/migration_<hash>.rs` in the module. The `migrate` function goes in `migrate.rs`, in the directory of the same name
+* `-o`, `--out <OUT>` — Where to write the migration, instead of asking. For a Rust module, the file declaring its tables, defaulting to `src/migration/migration_<hash>.rs` in the module; the `migrate` function goes in `migrate.rs`, in the directory of the same name. For a C# module, a folder, defaulting to `Migrations/<hash>` in the module
+* `--namespace <NAMESPACE>` — The C# namespace of the migration (C# modules only). Defaults to `migrations-namespace` in spacetime.json, else `<RootNamespace>.Migrations`, else `Migrations`
 * `--anonymous` — Perform this action with an anonymous identity
 * `-y`, `--yes` — Run non-interactively wherever possible. This will answer "yes" to almost all prompts, but will sometimes answer "no" to preserve non-interactivity (e.g. when prompting whether to log in with spacetimedb.com).
 * `--no-config` — Ignore spacetime.json configuration

@@ -23,7 +23,7 @@
     }
   },
   {/*
-
+        builder.RegisterHttpRouter(TestMigrationDroppedContents.Dropped.DroppedHttpRouter());
         builder.RegisterClientVisibilityFilter(global::Module.MY_FILTER);
                                                               ^^^^^^^^^
         builder.RegisterClientVisibilityFilter(global::Module.MY_FOURTH_FILTER);
@@ -279,7 +279,7 @@ public partial struct TestDefaultFieldValues
         builder.RegisterClientVisibilityFilter(global::Module.MY_SECOND_FILTER);
         builder.RegisterClientVisibilityFilter(global::Module.MY_THIRD_FILTER);
                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        {
+        builder.RegisterClientVisibilityFilter(global::TestMigrationDroppedContents.Dropped.DroppedFilter);
 */
     Message: Argument 1: cannot convert from 'string' to 'SpacetimeDB.Filter',
     Severity: Error,
@@ -518,6 +518,29 @@ public partial struct TestDefaultFieldValues
       Title: ,
       HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0426),
       MessageFormat: The type name '{0}' does not exist in the type '{1}',
+      Category: Compiler,
+      DefaultSeverity: Error,
+      IsEnabledByDefault: true,
+      CustomTags: [
+        Compiler,
+        Telemetry,
+        NotConfigurable
+      ]
+    }
+  },
+  {/*
+
+    public static void Migrate(MigrationContext ctx) { }
+                               ^^^^^^^^^^^^^^^^
+}
+*/
+    Message: The type or namespace name 'MigrationContext' could not be found (are you missing a using directive or an assembly reference?),
+    Severity: Error,
+    Descriptor: {
+      Id: CS0246,
+      Title: ,
+      HelpLink: https://msdn.microsoft.com/query/roslyn.query?appId=roslyn&k=k(CS0246),
+      MessageFormat: The type or namespace name '{0}' could not be found (are you missing a using directive or an assembly reference?),
       Category: Compiler,
       DefaultSeverity: Error,
       IsEnabledByDefault: true,

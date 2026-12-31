@@ -1,5 +1,6 @@
+use spacetimedb_codegen::csharp::generate_migration_files;
 use spacetimedb_codegen::{
-    generate, generate_migration, generate_receiver_bindings, CodegenOptions, Csharp, ImportExtension,
+    generate, generate_migration, generate_receiver_bindings, CodegenOptions, Csharp, DroppedSchema, ImportExtension,
     ReceiverLanguage, Rust, TypeScript, GENERATED_MIGRATION_MARKER,
 };
 use spacetimedb_data_structures::map::HashMap;
@@ -326,28 +327,80 @@ fn test_codegen_rust_migration() {
     insta::assert_snapshot!("codegen_rust_migration_migrate", unhash(&files.migrate.code));
 }
 
-/// `spacetime migrate generate` rebuilds the database's schema from the JSON of the server's
-/// `RawModuleDefV10`, and the migration it generates only runs if that rebuilt schema
-/// has the same hash as the server's own.
-#[test]
-fn migration_hash_survives_schema_endpoint_round_trip() {
+/// Rebuilds a schema the way `spacetime migrate generate` does: from the JSON of a `RawModuleDefV10`
+/// sent by the server's `schema?version=10` endpoint.
+fn round_trip_schema(raw: &spacetimedb_lib::db::raw_def::v10::RawModuleDefV10) -> ModuleDef {
     use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
     use spacetimedb_lib::de::serde::DeserializeWrapper;
     use spacetimedb_lib::sats::serde::SerdeWrapper;
 
-    let old = compiled_module();
-    // What the server's `schema?version=10` endpoint sends.
-    let json = serde_json::to_string(&SerdeWrapper(RawModuleDefV10::from(old.clone()))).unwrap();
-    // What the CLI does with it.
+    let json = serde_json::to_string(&SerdeWrapper(raw)).unwrap();
     let DeserializeWrapper::<RawModuleDefV10>(raw) = serde_json::from_str(&json).unwrap();
-    let rebuilt: ModuleDef = raw.try_into().unwrap();
-    assert_eq!(hash_value(&rebuilt), hash_value(old));
+    raw.try_into().unwrap()
+}
+
+/// The migration `spacetime migrate generate` writes only runs if the schema it rebuilt from the
+/// server's has the same hash as the server's own. That holds for the raw def the module was
+/// validated from, which the CLI asks for with `accessor_names=true`, and for the converted
+/// `ModuleDef` that servers without that parameter send.
+#[test]
+fn migration_hash_survives_schema_endpoint_round_trip() {
+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
+
+    for old in [compiled_module(), compiled_typescript_module()] {
+        let kept = old
+            .raw_def_v10()
+            .expect("a V10 module keeps the raw def it was validated from");
+        assert_eq!(hash_value(round_trip_schema(kept)), hash_value(old));
+        let converted = RawModuleDefV10::from(old.clone());
+        assert_eq!(hash_value(round_trip_schema(&converted)), hash_value(old));
+    }
+}
+
+/// The raw def the CLI asks for keeps the accessors of every table, column and index, so a
+/// migration declares the old tables with the names the module gave them.
+#[test]
+fn schema_endpoint_round_trip_keeps_accessor_names() {
+    // TypeScript's accessors are camelCase and its canonical names snake_case.
+    let old = compiled_typescript_module();
+    assert!(
+        old.tables()
+            .flat_map(|table| &table.columns)
+            .any(|column| column.accessor_name != column.name),
+        "the module should have a column whose accessor differs from its canonical name"
+    );
+
+    let rebuilt = round_trip_schema(old.raw_def_v10().unwrap());
+    for table in old.tables() {
+        let rebuilt_table = rebuilt.table(&table.name).unwrap();
+        assert_eq!(rebuilt_table.accessor_name, table.accessor_name);
+        let accessors = |table: &spacetimedb_schema::def::TableDef| {
+            table
+                .columns
+                .iter()
+                .map(|c| c.accessor_name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            accessors(rebuilt_table),
+            accessors(table),
+            "columns of `{}`",
+            table.name
+        );
+        for (name, index) in &table.indexes {
+            assert_eq!(
+                rebuilt_table.indexes[name].accessor_name, index.accessor_name,
+                "index `{name}` of `{}`",
+                table.name
+            );
+        }
+    }
 }
 
 /// Only a changed table has a new version to copy rows into, so the example in `migrate` uses one,
 /// and the check on a removed table says how to discard its rows instead.
 #[test]
-fn test_codegen_rust_migration_distinguishes_removed_tables() {
+fn test_codegen_migration_distinguishes_removed_tables() {
     use spacetimedb_lib::{AlgebraicType, ProductType};
     fn def(tables: &[(&'static str, AlgebraicType)]) -> ModuleDef {
         let mut builder = RawModuleDefV10Builder::new();
@@ -373,6 +426,121 @@ fn test_codegen_rust_migration_distinguishes_removed_tables() {
         code.contains("\"rows of the old `apples` table have not been migrated\""),
         "{code}"
     );
+
+    // C#'s `Migrate.cs` follows the same rules.
+    let files = generate_migration_files(&DroppedSchema::new(&old, &new).unwrap(), "Migrations");
+    let code = &files[1].file.code;
+    assert!(
+        code.contains("//     foreach (var row in ctx.Dropped.apples.Iter())"),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"the new schema removes the `pears` table; delete this check to discard its rows\""),
+        "{code}"
+    );
+    assert!(
+        code.contains("\"rows of the old `apples` table have not been migrated\""),
+        "{code}"
+    );
+}
+
+/// An index on one column keeps the accessor the module gave it, so `Migrate` can use it by that name.
+/// An index named after its column stays on the column.
+#[test]
+fn test_codegen_migration_keeps_single_column_index_accessors() {
+    use spacetimedb_lib::db::raw_def::v9::btree;
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    builder
+        .build_table_with_new_type(
+            "user",
+            ProductType::from([("id", AlgebraicType::U32), ("email", AlgebraicType::String)]),
+            true,
+        )
+        .with_index(btree(0), "user_id_idx_btree", "id")
+        .with_index(btree(1), "user_email_idx_btree", "ByEmail")
+        .finish();
+    let old: ModuleDef = builder.finish().try_into().unwrap();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let dropped = DroppedSchema::new(&old, &new).unwrap();
+
+    let files = generate_migration_files(&dropped, "Migrations");
+    let code = &files[0].file.code;
+    assert!(
+        code.contains("[SpacetimeDB.Index.BTree(Accessor = \"ByEmail\", Columns = new[] { \"email\" })]"),
+        "{code}"
+    );
+    assert!(
+        code.contains("[SpacetimeDB.Index.BTree]\n            public uint id;"),
+        "{code}"
+    );
+
+    let code = generate_migration(&old, &new, &Rust).unwrap().dropped.code;
+    assert!(
+        code.contains("index(accessor = ByEmail, btree(columns = [email]))"),
+        "{code}"
+    );
+}
+
+/// A direct index stays a direct index, with the accessor the module gave it, so `Migrate` looks
+/// rows up by the index the old table has.
+#[test]
+fn test_codegen_csharp_migration_keeps_direct_indexes() {
+    use spacetimedb_lib::db::raw_def::v9::direct;
+    use spacetimedb_lib::{AlgebraicType, ProductType};
+
+    let mut builder = RawModuleDefV10Builder::new();
+    builder
+        .build_table_with_new_type(
+            "player",
+            ProductType::from([("id", AlgebraicType::U32), ("rank", AlgebraicType::U16)]),
+            true,
+        )
+        .with_primary_key(0)
+        .with_unique_constraint(0)
+        .with_unique_constraint(1)
+        .with_index(direct(0), "player_id_idx_direct", "id")
+        .with_index(direct(1), "player_rank_idx_direct", "ByRank")
+        .finish();
+    let old: ModuleDef = builder.finish().try_into().unwrap();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let dropped = DroppedSchema::new(&old, &new).unwrap();
+
+    let files = generate_migration_files(&dropped, "Migrations");
+    let code = &files[0].file.code;
+    assert!(
+        code.contains("[SpacetimeDB.PrimaryKey]\n            [SpacetimeDB.Index.Direct]\n            public uint id;"),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "[SpacetimeDB.Unique]\n            [SpacetimeDB.Index.Direct(Accessor = \"ByRank\")]\n            public ushort rank;"
+        ),
+        "{code}"
+    );
+}
+
+/// The C# migration for `module-test` migrated to an empty schema: `Dropped.g.cs` declares every
+/// table and the types they use, and `Migrate.cs` has a check for each.
+#[test]
+fn test_codegen_csharp_migration() {
+    let old = compiled_module();
+    let new: ModuleDef = RawModuleDefV10Builder::new().finish().try_into().unwrap();
+    let files = generate_migration_files(&DroppedSchema::new(old, &new).unwrap(), "MyModule.Migrations");
+    // The hash changes whenever `module-test` does, which shouldn't churn the snapshot.
+    let hash = hash_value(old).to_hex();
+    let code = files
+        .iter()
+        .map(|f| {
+            let owner = if f.user_owned { "user-owned" } else { "generated" };
+            format!("//// {} ({owner})\n{}", f.file.filename, f.file.code)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(&*hash, "HASH")
+        .replace(&hash[..16], "SHORT_HASH");
+    insta::assert_snapshot!(code);
 }
 
 /// The server continues a changed table's sequence only in a new sequence of the same name,
