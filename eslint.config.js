@@ -125,7 +125,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['modules/spacetime-*-ts/**/example/public/ui.js'],
+    files: ['modules/spacetime-*-ts/**/example/public/*.js'],
     languageOptions: {
       sourceType: 'script',
       globals: globals.browser,

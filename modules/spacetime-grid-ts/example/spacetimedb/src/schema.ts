@@ -78,7 +78,7 @@ export const npcActor = table(
 );
 
 export const AI_BOT_USER_ID = 'ai-bot-001';
-export const AI_BOT_NAME = 'Xeno Garrison';
+export const AI_BOT_NAME = 'Computer';
 
 export const playerUnit = table(
   { name: 'player_unit', public: false },

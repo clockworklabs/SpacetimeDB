@@ -28,11 +28,11 @@ Open <http://localhost:8793>.
 
 ## Try it
 
-1. Create an account and click **Deploy solo (vs aliens)**.
+1. Create an account and click **Play the computer**.
 2. Select one of your units. Choose a reachable cell to move it.
 3. Attack an enemy in range, then click **End turn**.
 4. Wait for the computer to take its turn. Continue until the match ends.
-5. For a two-player match, create a human match. Open a private browser window,
+5. For a two-player match, click **Host a match**. Open a private browser window,
    create a second account, and join it.
 
 Closing or reloading the page does not stop the computer's turn.

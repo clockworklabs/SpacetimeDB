@@ -14,17 +14,27 @@ import {
   pixelToHex,
   samplePathPixels,
 } from './hex-geometry.js';
+import { unitImage, unitSvg } from './unit-art.js';
 
 const $ = id => document.getElementById(id);
+const MINE = '#02befa';
+const ENEMY = '#ff6b5e';
+
 let toastTimer = null;
-function toast(kind, msg) {
+function showError(err) {
   const el = $('toast');
-  el.textContent = msg;
-  el.className = `toast ${kind} show`;
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.classList.remove('show');
-  }, 3000);
+  el.textContent = err.message ?? String(err);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
+}
+
+function escapeHtml(value) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 }
 
 $('btn-logout').addEventListener('click', () => window.auth?.logout());
@@ -83,8 +93,8 @@ function showMatchView() {
   $('match-view').hidden = false;
 }
 
-window.addEventListener('grid:ready', () => {
-  /* initial render kicked by auth:state */
+window.addEventListener('grid:conn', e => {
+  $('connection').hidden = e.detail.state !== 'error';
 });
 
 window.addEventListener('grid:auth', e => {
@@ -92,9 +102,6 @@ window.addEventListener('grid:auth', e => {
   if (u) {
     showShell();
     $('user-name').textContent = u.name || u.email;
-    $('user-avatar').textContent = (u.name || u.email)
-      .slice(0, 1)
-      .toUpperCase();
   } else {
     showAuth();
   }
@@ -242,10 +249,6 @@ function renderAll() {
   }
 }
 
-function statusKey(s) {
-  return s?.tag ? s.tag.toLowerCase() : 'unknown';
-}
-
 function seatsForMatch(matchId) {
   const seats = {};
   for (const p of state.participants ?? []) {
@@ -256,154 +259,106 @@ function seatsForMatch(matchId) {
 function actorById(id) {
   return id ? (state.actors ?? []).find(a => a.actorId === id) : null;
 }
-function displayName(actor, fallbackId) {
-  if (!actor) return fallbackId ? fallbackId.slice(0, 8) : 'Unknown';
-  return actor.name || actor.actorId.slice(0, 8);
+function playerName(id) {
+  return actorById(id)?.name || id?.slice(0, 8) || 'Player';
 }
 
-function textSpan(className, text) {
-  const span = document.createElement('span');
-  span.className = className;
-  span.textContent = text;
-  return span;
+function openMatch(matchId) {
+  clearSelection();
+  window.grid.setActiveMatch(matchId);
+}
+function clearSelection() {
+  selectedUnitId = null;
+  reachableCache = null;
+  attackableCache = null;
 }
 
-function hint(text) {
-  const div = document.createElement('div');
-  div.className = 'hint';
-  div.textContent = text;
-  return div;
-}
-
-function infoRow(label, value) {
-  const row = document.createElement('div');
-  row.className = 'row';
-  row.appendChild(textSpan('label', label));
-  row.appendChild(textSpan('value', value));
-  return row;
+function matchRow(matchId, title, detail, action) {
+  return `<div>
+    <div><strong>${escapeHtml(title)}</strong><small>${detail}</small></div>
+    <button class="btn" type="button" data-match="${matchId}">${action}</button>
+  </div>`;
 }
 
 function renderLobby() {
-  const list = $('match-list');
-  const my = state.myUserId;
-  const myMatches = state.matches ?? [];
-  const openOther = (state.openMatches ?? []).filter(
-    o => !myMatches.some(m => m.matchId === o.matchId)
+  const mine = state.matches ?? [];
+  const open = (state.openMatches ?? []).filter(
+    o => !mine.some(m => m.matchId === o.matchId)
   );
-  if (myMatches.length === 0 && openOther.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'lobby-empty';
-    empty.textContent = 'No missions in this sector. Deploy one to begin.';
-    list.replaceChildren(empty);
-    return;
-  }
-  list.replaceChildren();
+  $('match-list').innerHTML =
+    open
+      .map(o =>
+        matchRow(o.matchId, playerName(o.hostUserId), 'Hosting', 'Join')
+      )
+      .join('') +
+    mine
+      .map(m => {
+        const seats = seatsForMatch(m.matchId);
+        if (m.status.tag === 'Waiting')
+          return matchRow(m.matchId, 'Your match', 'No opponent yet', 'Open');
+        const rival = seats[0] === state.myUserId ? seats[1] : seats[0];
+        const title = `vs ${playerName(rival)}`;
+        if (m.status.tag === 'Ended')
+          return matchRow(
+            m.matchId,
+            title,
+            m.winnerUserId === state.myUserId ? 'Won' : 'Lost',
+            'View'
+          );
+        const myTurn = seats[m.currentSeatIdx] === state.myUserId;
+        return matchRow(
+          m.matchId,
+          title,
+          `Turn ${m.turnNumber}${myTurn ? ', yours' : ''}`,
+          'Resume'
+        );
+      })
+      .join('');
 
-  for (const o of openOther) {
-    const row = document.createElement('div');
-    row.className = 'match-row';
-    const meta = document.createElement('div');
-    meta.className = 'match-meta';
-    const hostName = displayName(actorById(o.hostUserId), o.hostUserId);
-    meta.appendChild(textSpan('id', `#${o.matchId}`));
-    meta.appendChild(textSpan('players', `${hostName} waiting for opponent`));
-    const status = document.createElement('span');
-    status.className = 'match-status waiting';
-    status.textContent = 'waiting';
-    const actions = document.createElement('div');
-    actions.style.display = 'flex';
-    actions.style.gap = '8px';
-    actions.style.alignItems = 'center';
-    actions.appendChild(status);
-    const btn = document.createElement('button');
-    btn.className = 'btn small primary';
-    btn.textContent = 'Join';
-    btn.addEventListener('click', async () => {
-      try {
-        await window.grid.joinMatch(o.matchId);
-        window.grid.setActiveMatch(o.matchId);
-      } catch (err) {
-        toast('err', err.message ?? String(err));
-      }
-    });
-    actions.appendChild(btn);
-    row.appendChild(meta);
-    row.appendChild(actions);
-    list.appendChild(row);
-  }
+  $('unit-types').innerHTML = (state.unitTypes ?? [])
+    .map(
+      type => `<article>
+        ${unitSvg(type.typeId, MINE)}
+        <h1>${type.name}</h1>
+        <dl class="stats">${stat('HP', type.hp)}${unitStats(type)}</dl>
+      </article>`
+    )
+    .join('');
+}
 
-  for (const m of myMatches) {
-    const row = document.createElement('div');
-    row.className = 'match-row';
-    const meta = document.createElement('div');
-    meta.className = 'match-meta';
-    const seats = seatsForMatch(m.matchId);
-    const hostUid = seats[0];
-    const oppUid = seats[1];
-    const isVsAi = oppUid === window.grid.aiBotUserId;
-    const hostName = displayName(actorById(hostUid), hostUid);
-    const oppName = isVsAi
-      ? 'Alien Hive'
-      : displayName(actorById(oppUid), oppUid);
-    meta.appendChild(textSpan('id', `#${m.matchId}`));
-    const players = textSpan('players', `${hostName} vs ${oppName}`);
-    if (isVsAi) {
-      players.append(' ');
-      players.appendChild(textSpan('mode-badge ai', 'SOLO'));
-    }
-    meta.appendChild(players);
-    const status = document.createElement('span');
-    status.className = `match-status ${statusKey(m.status)}`;
-    status.textContent = statusKey(m.status);
-    const actions = document.createElement('div');
-    actions.style.display = 'flex';
-    actions.style.gap = '8px';
-    actions.style.alignItems = 'center';
-    actions.appendChild(status);
-
-    const inMatch = Object.values(seats).includes(my);
-    if (m.status.tag === 'Waiting' && !inMatch) {
-      const btn = document.createElement('button');
-      btn.className = 'btn small primary';
-      btn.textContent = 'Join';
-      btn.addEventListener('click', async () => {
-        try {
-          await window.grid.joinMatch(m.matchId);
-          window.grid.setActiveMatch(m.matchId);
-        } catch (err) {
-          toast('err', err.message ?? String(err));
-        }
-      });
-      actions.appendChild(btn);
-    } else if (m.status.tag === 'Active' && inMatch) {
-      const btn = document.createElement('button');
-      btn.className = 'btn small primary';
-      btn.textContent = 'Resume';
-      btn.addEventListener('click', () =>
-        window.grid.setActiveMatch(m.matchId)
-      );
-      actions.appendChild(btn);
-    } else if (m.status.tag === 'Waiting' && inMatch) {
-      const btn = document.createElement('button');
-      btn.className = 'btn small';
-      btn.textContent = 'View';
-      btn.addEventListener('click', () =>
-        window.grid.setActiveMatch(m.matchId)
-      );
-      actions.appendChild(btn);
-    } else {
-      const btn = document.createElement('button');
-      btn.className = 'btn small';
-      btn.textContent = 'Spectate';
-      btn.addEventListener('click', () =>
-        window.grid.setActiveMatch(m.matchId)
-      );
-      actions.appendChild(btn);
-    }
-    row.appendChild(meta);
-    row.appendChild(actions);
-    list.appendChild(row);
+$('match-list').addEventListener('click', async e => {
+  const button = e.target.closest('[data-match]');
+  if (!button) return;
+  const matchId = BigInt(button.dataset.match);
+  try {
+    if (!state.matches.some(m => m.matchId === matchId))
+      await window.grid.joinMatch(matchId);
+    openMatch(matchId);
+  } catch (err) {
+    showError(err);
   }
+});
+
+function stat(label, value, used = false) {
+  return `<div class="${used ? 'used' : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
+}
+function unitStats(type, unit) {
+  return (
+    stat('Move', type.movement, unit?.hasMoved) +
+    stat('Damage', type.attackDmg, unit?.hasAttacked) +
+    stat('Range', type.attackRange, unit?.hasAttacked)
+  );
+}
+
+function unitRow(unit, color) {
+  const type = state.unitTypes.find(t => t.typeId === unit.typeId);
+  if (!type) return '';
+  const spent = unit.hasMoved && unit.hasAttacked && color === MINE;
+  return `<div class="${spent ? 'spent' : ''}">
+    ${unitSvg(type.typeId, color)}
+    <div>${type.name}<div class="hp"><i style="width:${(100 * unit.currentHp) / type.hp}%"></i></div></div>
+    <small>${unit.currentHp}/${type.hp}</small>
+  </div>`;
 }
 
 function renderMatch() {
@@ -412,148 +367,70 @@ function renderMatch() {
   if (!m || !grid) return;
   const my = state.myUserId;
   const seats = seatsForMatch(m.matchId);
-  const mySeatIdx = Object.entries(seats).find(([, uid]) => uid === my)?.[0];
-  const isHost = mySeatIdx === '0';
-  const myTurn =
-    m.status.tag === 'Active' &&
-    mySeatIdx !== undefined &&
-    Number(mySeatIdx) === m.currentSeatIdx;
+  const playing = Object.values(seats).includes(my);
+  const rival = playerName(seats[0] === my ? seats[1] : seats[0]);
+  const active = m.status.tag === 'Active';
+  const ended = m.status.tag === 'Ended';
+  const myTurn = active && seats[m.currentSeatIdx] === my;
+  const won = m.winnerUserId === my;
 
-  const isVsAi = seats[1] === window.grid.aiBotUserId;
-  $('match-title').textContent =
-    `Sector ${m.matchId}${isVsAi ? ' · solo' : ''}`;
-  $('match-subtitle').textContent = `, turn ${m.turnNumber}`;
-
-  const banner = $('turn-banner');
-  if (m.status.tag === 'Waiting') {
-    banner.className = 'turn-banner waiting';
-    banner.textContent = isHost
-      ? 'Waiting for an opponent to join…'
-      : 'Match is waiting for a host';
-  } else if (m.status.tag === 'Ended') {
-    banner.className = 'turn-banner';
-    banner.textContent =
-      m.winnerUserId === my ? 'You won this match.' : 'Match ended.';
-  } else if (myTurn) {
-    banner.className = 'turn-banner mine';
-    banner.textContent = 'Your turn';
-  } else {
-    banner.className = 'turn-banner theirs';
-    banner.textContent = isVsAi ? 'Aliens advancing…' : "Opponent's turn";
-  }
-
+  $('turn').textContent = ended
+    ? won
+      ? 'Victory'
+      : 'Defeat'
+    : !active
+      ? 'Waiting for an opponent'
+      : myTurn
+        ? 'Your turn'
+        : `${rival}'s turn`;
+  $('turn-number').textContent = active ? `Turn ${m.turnNumber}` : '';
+  $('btn-end-turn').hidden = !active;
   $('btn-end-turn').disabled = !myTurn;
-  const abandon = $('btn-abandon-match');
-  abandon.hidden = mySeatIdx === undefined || m.status.tag === 'Ended';
-  abandon.textContent = m.status.tag === 'Waiting' ? 'Cancel match' : 'Forfeit';
+  $('btn-abandon-match').hidden = !playing || ended;
+  $('btn-abandon-match').textContent = active ? 'Forfeit' : 'Cancel match';
 
-  const my0 = [];
-  const en = [];
-  for (const u of state.units) {
-    const type = state.unitTypes.find(t => t.typeId === u.typeId);
-    const entity = state.entities.find(e => e.id === u.entityId);
-    const item = { u, type, entity };
-    (u.ownerUserId === my ? my0 : en).push(item);
-  }
-  function pill(item) {
-    const div = document.createElement('div');
-    div.className = `unit-pill ${item.u.ownerUserId === my ? 'mine' : 'enemy'}`;
-    const left = document.createElement('span');
-    left.textContent = `${item.type?.glyph ?? '?'} ${item.type?.name ?? item.u.typeId} (${item.entity?.x},${item.entity?.y})`;
-    const right = document.createElement('span');
-    right.textContent = `${item.u.currentHp}/${item.type?.hp ?? '?'} HP`;
-    div.appendChild(left);
-    div.appendChild(right);
-    return div;
-  }
-  const myList = $('my-units');
-  const enList = $('enemy-units');
-  myList.replaceChildren();
-  enList.replaceChildren();
-  for (const x of my0) myList.appendChild(pill(x));
-  for (const x of en) enList.appendChild(pill(x));
-  if (my0.length === 0) myList.appendChild(hint('no units'));
-  if (en.length === 0) enList.appendChild(hint('no units'));
+  const mine = state.units.filter(u => u.ownerUserId === my);
+  const enemies = state.units.filter(u => u.ownerUserId !== my);
+  $('my-units').innerHTML = mine.map(u => unitRow(u, MINE)).join('');
+  $('enemy-units').innerHTML = enemies.map(u => unitRow(u, ENEMY)).join('');
+  $('enemy-name').textContent = enemies.length ? rival : '';
 
-  const selUnit =
-    selectedUnitId !== null
-      ? state.units.find(u => u.entityId === selectedUnitId)
-      : null;
-  const selEntity = selUnit
-    ? state.entities.find(e => e.id === selUnit.entityId)
-    : null;
-  const selType = selUnit
-    ? state.unitTypes.find(t => t.typeId === selUnit.typeId)
-    : null;
-  const sel = $('selected-unit-info');
-  if (selUnit && selType && selEntity) {
-    const card = document.createElement('div');
-    card.className = 'selected-unit';
-    card.appendChild(infoRow('Unit', `${selType.glyph} ${selType.name}`));
-    card.appendChild(infoRow('Position', `(${selEntity.x}, ${selEntity.y})`));
-    card.appendChild(infoRow('HP', `${selUnit.currentHp} / ${selType.hp}`));
-    card.appendChild(
-      infoRow(
-        'Movement',
-        `${selType.movement} (used: ${selUnit.hasMoved ? 'yes' : 'no'})`
-      )
-    );
-    card.appendChild(
-      infoRow(
-        'Attack',
-        `${selType.attackDmg} dmg · range ${selType.attackRange} (used: ${selUnit.hasAttacked ? 'yes' : 'no'})`
-      )
-    );
-    sel.replaceChildren(card);
-  } else {
-    sel.replaceChildren(hint('click one of your units to select'));
-  }
+  const unit = mine.find(u => u.entityId === selectedUnitId);
+  const type = unit && state.unitTypes.find(t => t.typeId === unit.typeId);
+  $('selected-unit').innerHTML = type
+    ? `<div class="unit-card">${unitSvg(type.typeId, MINE)}<dl class="stats">${unitStats(type, unit)}</dl></div>`
+    : myTurn
+      ? '<p>Select a unit on the map.</p>'
+      : '';
 
-  drawBoard(grid, state.entities, state.cells, state.units, m, my);
+  drawBoard(grid, state.entities, state.cells, state.units, my);
 
-  if (m.status.tag === 'Ended') {
-    $('end-title').textContent = m.winnerUserId === my ? 'Victory!' : 'Defeat';
-    $('end-title').className = m.winnerUserId === my ? 'win' : 'lose';
-    const winner = actorById(m.winnerUserId);
-    const winnerName = winner
-      ? winner.name || m.winnerUserId.slice(0, 8)
-      : 'someone';
-    $('end-body').textContent =
-      m.winnerUserId === my
-        ? `You secured the sector.`
-        : `${winnerName} overran the outpost.`;
-    $('end-backdrop').classList.add('open');
-  } else {
-    $('end-backdrop').classList.remove('open');
-  }
+  const dialog = $('end-dialog');
+  if (ended && !dialog.open) {
+    $('end-title').textContent = won ? 'Victory' : 'Defeat';
+    $('end-title').className = won ? 'win' : 'lose';
+    dialog.showModal();
+  } else if (!ended && dialog.open) dialog.close();
 }
 
 $('end-back-to-lobby').addEventListener('click', () => {
-  $('end-backdrop').classList.remove('open');
-  window.grid.setActiveMatch(null);
+  $('end-dialog').close();
+  openMatch(null);
 });
-$('btn-leave-match').addEventListener('click', () => {
-  selectedUnitId = null;
-  reachableCache = null;
-  attackableCache = null;
-  window.grid.setActiveMatch(null);
-});
-$('btn-create-match').addEventListener('click', async () => {
-  try {
-    const r = await window.grid.createMatch(false);
-    window.grid.setActiveMatch(r.matchId);
-  } catch (err) {
-    toast('err', err.message ?? String(err));
-  }
-});
-$('btn-create-match-ai').addEventListener('click', async () => {
-  try {
-    const r = await window.grid.createMatch(true);
-    window.grid.setActiveMatch(r.matchId);
-  } catch (err) {
-    toast('err', err.message ?? String(err));
-  }
-});
+$('btn-leave-match').addEventListener('click', () => openMatch(null));
+for (const [id, vsAi] of [
+  ['btn-create-match', false],
+  ['btn-create-match-ai', true],
+]) {
+  $(id).addEventListener('click', async () => {
+    try {
+      const { matchId } = await window.grid.createMatch(vsAi);
+      openMatch(matchId);
+    } catch (err) {
+      showError(err);
+    }
+  });
+}
 // Cancel deletes a Waiting match; forfeit ends an Active one.
 $('btn-abandon-match').addEventListener('click', async () => {
   const m = state?.activeMatch;
@@ -562,118 +439,146 @@ $('btn-abandon-match').addEventListener('click', async () => {
   if (!cancel && !window.confirm('Forfeit this match?')) return;
   try {
     await window.grid.leaveMatch(m.matchId);
-    if (cancel) window.grid.setActiveMatch(null);
+    if (cancel) openMatch(null);
   } catch (err) {
-    toast('err', err.message ?? String(err));
+    showError(err);
   }
 });
 $('btn-end-turn').addEventListener('click', async () => {
   if (!state?.activeMatchId) return;
   try {
-    selectedUnitId = null;
-    reachableCache = null;
-    attackableCache = null;
+    clearSelection();
     await window.grid.endTurn(state.activeMatchId);
   } catch (err) {
-    toast('err', err.message ?? String(err));
+    showError(err);
   }
 });
 
-function drawBoard(grid, entities, cells, units, match, myUserId) {
+const BOARD_W = HEX_MAX_X - HEX_MIN_X + 2 * PAD;
+const BOARD_H = HEX_MAX_Y - HEX_MIN_Y + 2 * PAD;
+const HEX_DEPTH = 7;
+const ROCK_SHADES = ['#31434f', '#2d3e49', '#354854', '#2f414c'];
+
+new ResizeObserver(() => {
+  if (state?.activeMatch) renderMatch();
+}).observe($('board-canvas').parentElement);
+
+function drawBoard(grid, entities, cells, units, myUserId) {
   const canvas = $('board-canvas');
-  const width = Math.ceil(HEX_MAX_X - HEX_MIN_X + 2 * PAD);
-  const height = Math.ceil(HEX_MAX_Y - HEX_MIN_Y + 2 * PAD);
-  canvas.width = width;
-  canvas.height = height;
+  const box = canvas.parentElement;
+  const padding = 2 * parseFloat(getComputedStyle(box).paddingLeft);
+  const scale = Math.min(
+    (box.clientWidth - padding) / BOARD_W,
+    (box.clientHeight - padding) / BOARD_H
+  );
+  if (scale <= 0) return;
+  const pixels = scale * window.devicePixelRatio;
+  canvas.style.width = `${BOARD_W * scale}px`;
+  canvas.style.height = `${BOARD_H * scale}px`;
+  canvas.width = Math.round(BOARD_W * pixels);
+  canvas.height = Math.round(BOARD_H * pixels);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle =
-    getComputedStyle(document.body).getPropertyValue('--color-shade7').trim() ||
-    '#0b1114';
-  ctx.fillRect(0, 0, width, height);
-  const starSeed = (grid.width * 31 + grid.height) | 0;
-  let s = starSeed;
-  for (let i = 0; i < 60; i++) {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const sx = ((s % 1000) / 1000) * width;
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const sy = ((s % 1000) / 1000) * height;
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const a = 0.12 + ((s % 1000) / 1000) * 0.25;
-    ctx.fillStyle = `rgba(160, 180, 200, ${a})`;
-    ctx.fillRect(sx, sy, 1, 1);
-  }
+  ctx.scale(pixels, pixels);
 
-  const cellMap = new Map(cells.map(c => [cellKey(c.x, c.y), c]));
-  const reachable = reachableCache?.cells ?? null;
-
-  for (let y = 0; y < grid.height; y++) {
-    for (let x = 0; x < grid.width; x++) {
-      if (!isInHexShape(x, y)) continue;
-      const { cx, cy } = hexCenter(x, y);
-      const corners = hexCorners(cx, cy, HEX_SIZE - 1);
-      const cell = cellMap.get(cellKey(x, y));
-      let fill = '#0e161a'; // shade6 regolith (default)
-      let stroke = '#162d38'; // shade1
-      if (cell && cell.terrain === 'crater') {
-        fill = '#080c0e';
-        stroke = '#3a1a22';
-      }
-      const isReachable = reachable && reachable.has(cellKey(x, y));
-      const isAttackable =
-        attackableCache && attackableCache.has(cellKey(x, y));
-      ctx.beginPath();
-      ctx.moveTo(corners[0][0], corners[0][1]);
-      for (let i = 1; i < 6; i++) ctx.lineTo(corners[i][0], corners[i][1]);
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      if (isAttackable) {
-        ctx.fillStyle = 'rgba(255, 76, 76, 0.28)';
-        ctx.fill();
-        ctx.strokeStyle = '#ff4c4c';
-        ctx.lineWidth = 1.5;
-      } else if (isReachable) {
-        ctx.fillStyle = 'rgba(2, 190, 250, 0.20)';
-        ctx.fill();
-        ctx.strokeStyle = '#02befa';
-        ctx.lineWidth = 1.5;
-      } else {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 1;
-      }
-      ctx.stroke();
-    }
-  }
-
-  const drawUnit = (u, posX, posY, hpForBar) => {
-    const type = state.unitTypes.find(t => t.typeId === u.typeId);
-    const isMine = u.ownerUserId === myUserId;
-    const color = isMine ? '#02befa' : '#4cf490';
+  const hexPath = (cx, cy, size) => {
     ctx.beginPath();
-    ctx.arc(posX, posY, HEX_SIZE * 0.55, 0, Math.PI * 2);
-    ctx.fillStyle = color;
+    for (const [x, y] of hexCorners(cx, cy, size)) ctx.lineTo(x, y);
+    ctx.closePath();
+  };
+  const eachHex = draw => {
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        if (!isInHexShape(x, y)) continue;
+        const { cx, cy } = hexCenter(x, y);
+        draw(cx, cy, cellKey(x, y), ROCK_SHADES[(x * 7 + y * 13) % 4]);
+      }
+    }
+  };
+  const craters = new Set(
+    cells.filter(c => c.terrain === 'crater').map(c => cellKey(c.x, c.y))
+  );
+  const enemyCells = new Set(
+    units
+      .filter(u => u.ownerUserId !== myUserId)
+      .map(u => entities.find(e => e.id === u.entityId))
+      .map(e => e && cellKey(e.x, e.y))
+  );
+  const selected = entities.find(e => e.id === selectedUnitId);
+  const selectedKey = selected && cellKey(selected.x, selected.y);
+
+  eachHex((cx, cy) => {
+    hexPath(cx, cy + HEX_DEPTH, HEX_SIZE);
+    ctx.fillStyle = '#17222a';
     ctx.fill();
-    ctx.strokeStyle = u.entityId === selectedUnitId ? '#fbdc8e' : '#000a';
-    ctx.lineWidth = u.entityId === selectedUnitId ? 3 : 2;
-    ctx.stroke();
-    ctx.fillStyle = '#060606';
-    ctx.font = 'bold 14px "Source Code Pro", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(type?.glyph ?? '?', posX, posY);
-    const hpPct = type ? hpForBar / type.hp : 0;
-    const barW = HEX_SIZE * 0.9;
-    ctx.fillStyle = '#000a';
-    ctx.fillRect(posX - barW / 2, posY + HEX_SIZE * 0.6, barW, 4);
-    ctx.fillStyle =
-      hpPct > 0.5 ? '#4cf490' : hpPct > 0.25 ? '#fbdc8e' : '#ff4c4c';
-    ctx.fillRect(posX - barW / 2, posY + HEX_SIZE * 0.6, barW * hpPct, 4);
-    if (isMine && u.hasMoved && u.hasAttacked) {
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  });
+  eachHex((cx, cy, key, shade) => {
+    hexPath(cx, cy, HEX_SIZE - 0.75);
+    ctx.fillStyle = shade;
+    ctx.fill();
+    if (craters.has(key)) {
+      ctx.fillStyle = '#46606f';
       ctx.beginPath();
-      ctx.arc(posX, posY, HEX_SIZE * 0.55, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, HEX_SIZE * 0.74, HEX_SIZE * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0d151a';
+      ctx.beginPath();
+      ctx.ellipse(
+        cx,
+        cy - 1,
+        HEX_SIZE * 0.62,
+        HEX_SIZE * 0.47,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
     }
+    const highlight =
+      key === selectedKey
+        ? '#fbdc8e'
+        : attackableCache?.has(key) && enemyCells.has(key)
+          ? ENEMY
+          : reachableCache?.cells.has(key)
+            ? MINE
+            : null;
+    if (!highlight) return;
+    hexPath(cx, cy, HEX_SIZE - 2);
+    ctx.fillStyle = `${highlight}40`;
+    ctx.fill();
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  const drawUnit = (u, posX, posY, hp) => {
+    const type = state.unitTypes.find(t => t.typeId === u.typeId);
+    if (!type) return;
+    const isMine = u.ownerUserId === myUserId;
+    const color = isMine ? MINE : ENEMY;
+    const size = HEX_SIZE * 1.4;
+    ctx.globalAlpha = isMine && u.hasMoved && u.hasAttacked ? 0.5 : 1;
+    ctx.fillStyle = '#0008';
+    ctx.beginPath();
+    ctx.ellipse(
+      posX,
+      posY + size * 0.42,
+      size * 0.42,
+      size * 0.14,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    const image = unitImage(type.typeId, color, renderMatch);
+    if (image.complete)
+      ctx.drawImage(image, posX - size / 2, posY - size * 0.56, size, size);
+    ctx.globalAlpha = 1;
+    const barW = HEX_SIZE;
+    const barY = posY + HEX_SIZE * 0.68;
+    ctx.fillStyle = '#060606';
+    ctx.fillRect(posX - barW / 2 - 1, barY - 1, barW + 2, 5);
+    ctx.fillStyle = color;
+    ctx.fillRect(posX - barW / 2, barY, (barW * hp) / type.hp, 3);
   };
 
   for (const u of units) {
@@ -765,8 +670,8 @@ function drawBoard(grid, entities, cells, units, match, myUserId) {
     const py = d.y - drift;
     const text = d.killed ? `−${d.dmg} KO` : `−${d.dmg}`;
     ctx.font = d.killed
-      ? 'bold 18px "Source Code Pro", monospace'
-      : 'bold 15px "Source Code Pro", monospace';
+      ? '800 18px Inter, sans-serif'
+      : '800 15px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     // Dark stroke first so the number stays readable over any hex.
@@ -790,8 +695,8 @@ $('board-canvas').addEventListener('click', async e => {
   if (!myTurn) return;
 
   const rect = e.target.getBoundingClientRect();
-  const px = e.clientX - rect.left;
-  const py = e.clientY - rect.top;
+  const px = ((e.clientX - rect.left) * BOARD_W) / rect.width;
+  const py = ((e.clientY - rect.top) * BOARD_H) / rect.height;
   const hex = pixelToHex(px, py, grid.width, grid.height);
   if (!hex) return;
 
@@ -823,7 +728,6 @@ $('board-canvas').addEventListener('click', async e => {
       entityId: unitAtHex.entityId,
       cells: new Set(reachCells.map(c => cellKey(c.x, c.y))),
     };
-    // Red marks only the cells outside movement range.
     if (type && !unitAtHex.hasAttacked) {
       const influence = new Set();
       for (const r of reachCells) {
@@ -855,7 +759,7 @@ $('board-canvas').addEventListener('click', async e => {
       : null;
     if (!attacker || !attackerEnt || !type) return;
     if (attacker.hasAttacked) {
-      toast('err', 'this unit has already attacked');
+      showError('This unit has already attacked.');
       return;
     }
 
@@ -871,9 +775,7 @@ $('board-canvas').addEventListener('click', async e => {
       targetY
     );
     if (fromHere <= type.attackRange) {
-      selectedUnitId = null;
-      reachableCache = null;
-      attackableCache = null;
+      clearSelection();
       const targetEnt = state.entities.find(en => en.id === targetId);
       if (targetEnt) {
         const dmg = type.attackDmg;
@@ -896,7 +798,7 @@ $('board-canvas').addEventListener('click', async e => {
       try {
         await window.grid.attackUnit(attackerId, targetId);
       } catch (err) {
-        toast('err', err.message ?? String(err));
+        showError(err);
       }
       return;
     }
@@ -907,7 +809,7 @@ $('board-canvas').addEventListener('click', async e => {
       !reachableCache ||
       reachableCache.entityId !== attackerId
     ) {
-      toast('err', 'target out of range');
+      showError('That target is out of range.');
       return;
     }
     let bestStep = null;
@@ -929,13 +831,11 @@ $('board-canvas').addEventListener('click', async e => {
       }
     }
     if (!bestStep) {
-      toast('err', 'target out of range');
+      showError('That target is out of range.');
       return;
     }
 
-    selectedUnitId = null;
-    reachableCache = null;
-    attackableCache = null;
+    clearSelection();
     renderMatch();
     try {
       const { path } = await window.grid.moveUnit(
@@ -980,7 +880,7 @@ $('board-canvas').addEventListener('click', async e => {
       }
       await window.grid.attackUnit(attackerId, targetId);
     } catch (err) {
-      toast('err', err.message ?? String(err));
+      showError(err);
     }
     return;
   }
@@ -991,9 +891,7 @@ $('board-canvas').addEventListener('click', async e => {
     reachableCache.cells.has(cellKey(hex.x, hex.y))
   ) {
     const movingId = selectedUnitId;
-    selectedUnitId = null;
-    reachableCache = null;
-    attackableCache = null;
+    clearSelection();
     renderMatch();
     try {
       const { path } = await window.grid.moveUnit(movingId, hex.x, hex.y);
@@ -1012,7 +910,7 @@ $('board-canvas').addEventListener('click', async e => {
         scheduleAnimFrame();
       }
     } catch (err) {
-      toast('err', err.message ?? String(err));
+      showError(err);
     }
   }
 });

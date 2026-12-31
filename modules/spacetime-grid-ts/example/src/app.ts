@@ -32,18 +32,7 @@ interface ReachableCell {
 
 declare global {
   interface Window {
-    auth?: {
-      signup: (args: {
-        email: string;
-        password: string;
-        name?: string;
-      }) => Promise<void>;
-      login: (args: { email: string; password: string }) => Promise<void>;
-      logout: () => Promise<void>;
-      oauthStart: (provider: 'google' | 'github') => void;
-      forgotPassword: (email: string) => Promise<void>;
-      requestEmailVerify: () => Promise<void>;
-    };
+    auth?: { logout: () => Promise<void> };
     grid?: {
       createMatch: (
         vsAi: boolean
@@ -64,7 +53,6 @@ declare global {
         originY: number,
         maxCost: number
       ) => Promise<ReachableCell[]>;
-      aiBotUserId: string;
     };
   }
 }
@@ -434,10 +422,6 @@ async function resetPassword(
 ): Promise<void> {
   await callJson('/auth/password/reset', { token, newPassword });
 }
-async function requestEmailVerify(): Promise<void> {
-  await callJson('/auth/email/verify-request', {});
-}
-
 const authResult = authUrlState(window.location);
 const authPanelRoot = document.getElementById('auth-panel');
 if (!authPanelRoot) throw new Error('missing_auth_panel');
@@ -462,17 +446,9 @@ if (authResult.verified) {
 clearAuthResultParams(window.location, window.history);
 
 async function main(): Promise<void> {
-  window.auth = {
-    signup,
-    login,
-    logout,
-    oauthStart,
-    forgotPassword,
-    requestEmailVerify,
-  };
+  window.auth = { logout };
 
   window.grid = {
-    aiBotUserId: 'ai-bot-001',
     createMatch: async vsAi => requireConn().procedures.createMatch({ vsAi }),
     joinMatch: matchId => requireConn().reducers.joinMatch({ matchId }),
     leaveMatch: matchId => requireConn().reducers.leaveMatch({ matchId }),
@@ -498,7 +474,6 @@ async function main(): Promise<void> {
   emitConnectionState('idle');
   serverCfg = await loadServerConfig();
   await restoreSession();
-  emitAppEvent('grid:ready', {});
 }
 
 main().catch(err => {
