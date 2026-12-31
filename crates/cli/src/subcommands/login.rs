@@ -89,7 +89,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
     Ok(())
 }
 
-/// Registers the key that `spacetime start` signs with, so the AI Gateway knows who pays for this machine's servers.
+/// Registers this machine's server key, so the AI Gateway knows which account to charge.
 async fn register_server_key(config: &Config, host: &Url, session_token: &str) -> anyhow::Result<()> {
     let dir = &config.server_key_dir;
     let keys = EcKeyPair::get_or_create(&dir.jwt_pub_key(), &dir.jwt_priv_key())?;

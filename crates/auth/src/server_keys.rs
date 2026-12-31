@@ -28,7 +28,7 @@ impl EcKeyPair {
 
     /// Reads the pair, or creates it if neither file exists.
     pub fn get_or_create(public_key_path: &PubKeyPath, private_key_path: &PrivKeyPath) -> anyhow::Result<Self> {
-        // Only a missing file counts as missing, so that a key we can't read is never replaced.
+        // Don't replace a key that exists but can't be read.
         let read = |path: &Path| match std::fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),

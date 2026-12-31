@@ -1,4 +1,4 @@
-//! Forwards the AI calls of modules to the gateway, signed so that it knows which database is calling.
+//! Signs AI calls from modules and sends them to the gateway.
 
 use crate::auth::JwtKeys;
 use crate::config::AiGatewayConfig;
@@ -68,7 +68,7 @@ impl AiGateway {
         }))
     }
 
-    /// Failures come back as error replies in the gateway's format, for the module libraries to read.
+    /// Returns failures as error replies in the gateway's format.
     pub async fn call(
         self: Arc<Self>,
         database: Database,
