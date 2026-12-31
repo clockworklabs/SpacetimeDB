@@ -429,6 +429,8 @@ struct WrittenCsharpMigration {
     written: Vec<PathBuf>,
     /// The user-owned files that already existed, and were left alone.
     kept: Vec<PathBuf>,
+    /// Whether `Dropped.g.cs` changed since the previous run, or there's no previous one to compare.
+    schema_changed: bool,
     /// Tables that the regenerated `Dropped.g.cs` declares and the previous one didn't.
     added_tables: Vec<String>,
     /// Tables that the previous `Dropped.g.cs` declared and the regenerated one doesn't.
@@ -444,6 +446,7 @@ fn write_csharp_migration(folder: &Path, files: Vec<MigrationFile>) -> anyhow::R
     let mut written = WrittenCsharpMigration {
         written: vec![],
         kept: vec![],
+        schema_changed: true,
         added_tables: vec![],
         removed_tables: vec![],
     };
@@ -457,6 +460,7 @@ fn write_csharp_migration(folder: &Path, files: Vec<MigrationFile>) -> anyhow::R
             continue;
         }
         if !user_owned && let Ok(previous) = std::fs::read_to_string(&path) {
+            written.schema_changed = previous != file.code;
             let (old, new) = (declared_tables(&previous), declared_tables(&file.code));
             written.added_tables = new.difference(&old).cloned().collect();
             written.removed_tables = old.difference(&new).cloned().collect();
@@ -484,8 +488,12 @@ fn print_csharp_migration(written: &WrittenCsharpMigration) {
     for path in &written.kept {
         println!("Kept {}, which already exists.", path.display());
     }
-    // A kept `Migrate.cs` was written for the previous set of dropped tables.
-    if !written.kept.is_empty() {
+    // A kept `Migrate.cs` was written for the previous dropped tables.
+    if !written.kept.is_empty() && written.schema_changed {
+        eprintln!(
+            "Warning: the dropped tables have changed since the last `spacetime migrate generate`. \
+             Make sure `Migrate` covers the changes, or rows may be lost."
+        );
         if !written.added_tables.is_empty() {
             println!(
                 "The migration now also drops these tables. `Migrate` must copy their rows, or they're lost: {}",
@@ -703,8 +711,8 @@ mod tests {
         ]
     }
 
-    /// Regenerating rewrites `Dropped.g.cs`, keeps the user's `Migrate.cs`, and reports the tables
-    /// that `Migrate` now has to handle or no longer can.
+    /// Regenerating rewrites `Dropped.g.cs`, keeps the user's `Migrate.cs`, and reports whether the
+    /// dropped tables changed, and which tables `Migrate` now has to handle or no longer can.
     #[test]
     fn regenerating_a_csharp_migration_keeps_migrate_cs() {
         let module = tempfile::tempdir().unwrap();
@@ -726,7 +734,18 @@ mod tests {
             declared_tables(&std::fs::read_to_string(&dropped).unwrap()),
             BTreeSet::from(["apples".to_owned(), "plums".to_owned()])
         );
+        assert!(second.schema_changed);
         assert_eq!(second.added_tables, ["plums"]);
         assert_eq!(second.removed_tables, ["pears"]);
+
+        let unchanged = write_csharp_migration(&folder, migration(&["apples", "plums"])).unwrap();
+        assert!(!unchanged.schema_changed);
+
+        // A dropped table changes again, with the same tables dropped.
+        let mut files = migration(&["apples", "plums"]);
+        files[0].file.code.push_str("        public ulong Weight;\n");
+        let changed = write_csharp_migration(&folder, files).unwrap();
+        assert!(changed.schema_changed);
+        assert!(changed.added_tables.is_empty() && changed.removed_tables.is_empty());
     }
 }
